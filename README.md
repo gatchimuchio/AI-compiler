@@ -2,15 +2,15 @@
 
 **AICompiler：既存言語・compilerの機械語変換基準と現実の実績を照合し、AIが自然言語から既存機械語へ最も効率よくアクセス・操作・変換するための操作記号フォーマットと変換基盤を設計・実証するプロジェクト。**
 
-> **現在の状態（2026-11-13）：初期R2範囲とtarget profileのCPU floor/ELF参照版はOwner採用済み、R3一気通貫実装はWIRED、R4の局所QCを観測済み。** Linux x86-64はAMD64 psABI 1.0 `baseline`以上、gABI共通object規則は安定版ELF Object File Format 4.2を契約参照版とします。CLI target `x86_64-linux-gnu`はこのprofileのプロジェクト固有aliasです。新G0–G6を含む2026-11-13改訂3点セットは設計案として記録済みで、正式採用待ちです。広いR1調査、全target QA、β版公開は未完了・未承認です。
+> **現行基準（2026-11-28／R6）：** 要求・設計・実装工程・品質工程・施工指示・作業要領は[6文書のR6セット](docs/r6/)を正本とします。採用済みの変換基盤はAIC/0.2、Linux x86-64 baseline／System V ABI／ELF64 ET_RELです。R6は実装と後続品質を分け、以前のR4文書は履歴として保持します。
 
-[English](README.en.md) · [統合仕様書](docs/01_統合仕様書.md) · [工程表](docs/02_工程表.md) · [Codex施工指示書](docs/03_Codex施工指示書.md) · [参照と継承範囲](docs/REFERENCES.md) · [開発規則](AGENTS.md)
+[English](README.en.md) · [R6 要求仕様](docs/r6/01_AICompiler_R6_Requirements.jsonl) · [R6 設計仕様](docs/r6/02_AICompiler_R6_Design.jsonl) · [R6 実装工程](docs/r6/03_AICompiler_R6_Implementation.jsonl) · [R6 品質工程](docs/r6/04_AICompiler_R6_Quality.jsonl) · [R6 施工指示](docs/r6/05_AICompiler_R6_Instructions.jsonl) · [R6 作業要領](docs/r6/06_AICompiler_R6_Procedure.jsonl) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
 
 ## 主語と目的
 
 本プロジェクトの主語は**AICompiler**です。目的は、現在の機械語・ISA・ABI・OS・object形式と知見を前提として、**既存機械語への最適なアクセス・アプローチ基盤**を確立することです。先に、既存言語・compilerの画一化された機械語変換の規則・基準を、実際の生成物・実行成果・制約・反例と照合します。そのうえで、AIが自然言語の目的・条件・制約を記号化し、生成・編集・検証して既存機械語へ変換できる、効率的な操作記号フォーマットを比較・設計・実証します。機械語自体の最適化・再設計は対象外です。
 
-**現状のAIC/0.2は初期の変換実証基盤であり、最適操作記号の選定・検証完了を意味しません。** 改訂3点セットのG0–G6は正式採用待ちの設計案で、旧実装履歴R0–R5とOwner採用済みのAIC/0.2契約を区別します。最適性の評価対象・尺度・母集団と採否権限は[統合仕様書](docs/01_統合仕様書.md)・[工程表](docs/02_工程表.md)で管理します。
+AIC/0.2は採用済みの変換基盤です。最終的なAI用記号形式や候補の採否は未確定です。[R6要求仕様](docs/r6/01_AICompiler_R6_Requirements.jsonl)と[R6設計仕様](docs/r6/02_AICompiler_R6_Design.jsonl)を現行正本とし、製品実装と後続品質を別工程として扱います。
 
 - **入力：** AIの生成・変更・検証に適した専用の文字列表現。人間の可読性は必須要件ではありません。
 - **変換：** 操作の意味を保持し、規格・制約を処理する新規コンパイラ。
@@ -50,9 +50,9 @@
 
 技術的な成立判定は、**対象・条件を明示した範囲**について行います。コンパイラ側は入力意味の定義、変換の正当性、出力の規格適合性を担い、外部環境側は自らの仕様に従った実行を担います。テストや解析は適合性の証拠であり、局所的な結果を全環境へ一般化しません。
 
-最初のβ版は対応範囲を限定できますが、**対応範囲内の品質要求を緩和しません**。初期範囲と未決定項目は[統合仕様書](docs/01_統合仕様書.md)で管理します。
+初期範囲と未決定項目は[R6要求仕様](docs/r6/01_AICompiler_R6_Requirements.jsonl)と[R6設計仕様](docs/r6/02_AICompiler_R6_Design.jsonl)で管理します。品質判定は[R6品質工程](docs/r6/04_AICompiler_R6_Quality.jsonl)に従って、実装引渡し後に行います。
 
-## 現在の実装と検査
+## 2026-11-13時点の実装と検査記録（履歴）
 
 Rust compilerはAIC/0.2のparse、型/CFG/SSA/Phi検査、参照interpreter、x86-64 assembly生成からGNU as objectまでを接続しています。実行時に`as --version`のGNU assembler識別名を確認し、C++20 harnessから生成objectをlink・実行します。branch fixtureの全u16入力とu64境界値、loop/Phi-cycle fixtureの0..255、3つのloop-header Phiと2つのbackedgeを持ち一方でswapするloop、24段・各3 predecessorのPhi合流を持つ生成CFG、長いstack frameの結果を、参照interpreterと独立した期待値計算の両方に照合します。ELF header/symbol/relocation/disassembly、ABIのRSP/RBP/callee-saved GPR・DF・x87 CW・MXCSR control状態、同一環境でのbyte determinismも確認します。ABI probeは非default丸めモードで実行し、RBP・DF・x87 CW・MXCSR controlの破壊を拒否し、許容されるMXCSR status変更を受理します。probe自身のcaller状態復元もC++側で照合します。parserのfixture変異・切り詰め耐性も検査しています。objectはprivate一時directory内で生成し、header・section範囲と`sh_addr`/`sh_addralign`整列、文字列表・symbolと`aic_main`定義を限定検査してから出力先へinstallします。不整列section addressはELF 4.2違反として拒否します。SHT_GROUP sectionとSHF_GROUP member flagは、COMDAT等のlinker selectionでentry codeが除去され得る未対応shapeとして拒否します。SHT_PREINIT_ARRAY、SHT_INIT_ARRAY、SHT_FINI_ARRAYも、初期化・終了関数pointer arrayを追加し得る未対応shapeとして拒否します。extended numberingや解釈対象のcompressed tableは現在非対応です。現行backendが生成しないREL/RELA、dynamic表、非null未定義symbol、COMMONもinstall前に拒否します。process entry addressやprogram headerのoffset/countが非zeroの出力も、現producerの期待範囲外として拒否します。一般ELFの不正判定や、機械語のpure性・すべての再配置不在を証明する検査ではありません。これらはhost上の局所QCで、ISA/gABIの完全照合や形式的意味保存証明ではありません。
 
@@ -82,11 +82,14 @@ cargo run -- compile --target x86_64-linux-gnu examples/branch_phi.aic -o branch
 
 ## リポジトリの正本
 
-- [`docs/01_統合仕様書.md`](docs/01_統合仕様書.md)：目的、責任境界、成立条件、技術仕様
-- [`docs/02_工程表.md`](docs/02_工程表.md)：段階、依存関係、完了条件
-- [`docs/03_Codex施工指示書.md`](docs/03_Codex施工指示書.md)：AI実装担当の作業手順
-- [`AGENTS.md`](AGENTS.md)：全作業の基底規律
-- [`docs/REFERENCES.md`](docs/REFERENCES.md)：参照リポジトリと継承・非継承の境界
+現行R6正本は六文書で役割を分けています。
+
+- [要求仕様](docs/r6/01_AICompiler_R6_Requirements.jsonl) と [設計仕様](docs/r6/02_AICompiler_R6_Design.jsonl)
+- [実装工程](docs/r6/03_AICompiler_R6_Implementation.jsonl) と [品質工程](docs/r6/04_AICompiler_R6_Quality.jsonl)
+- [施工指示](docs/r6/05_AICompiler_R6_Instructions.jsonl) と [作業要領](docs/r6/06_AICompiler_R6_Procedure.jsonl)
+- [R4仕様書](docs/01_統合仕様書.md)、[R4工程表](docs/02_工程表.md)、[R4施工指示書](docs/03_Codex施工指示書.md) は履歴資料
+- [`AGENTS.md`](AGENTS.md) は全作業の共通要領
+- [`docs/REFERENCES.md`](docs/REFERENCES.md) は参照リポジトリと継承・非継承の境界
 
 ## ライセンス
 
