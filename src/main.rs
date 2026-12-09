@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use ai_compiler::Diagnostic;
 use ai_compiler::driver::compile_object;
 use ai_compiler::limits::MAX_SOURCE_BYTES;
+use ai_compiler::runner::{Invocation, inspect, run_request, verify};
+use ai_compiler::wire::Command;
 
 fn main() {
     std::process::exit(run());
@@ -25,6 +27,36 @@ fn run() -> i32 {
     if command == "--version" {
         println!("aic {}", env!("CARGO_PKG_VERSION"));
         return 0;
+    }
+    let normal_command = match command.as_ref() {
+        "run" => Some(Command::Run),
+        "inspect" => Some(Command::Inspect),
+        "verify" => Some(Command::Verify),
+        _ => None,
+    };
+    if let Some(command) = normal_command {
+        let invocation = match command {
+            Command::Run => match paths(args, "--request", Some("--result-dir")) {
+                Some((request, Some(result_dir))) => run_request(&request, &result_dir),
+                _ => Invocation::usage(command, "expected --request and --result-dir"),
+            },
+            Command::Inspect => match paths(args, "--result", None) {
+                Some((result, None)) => inspect(&result),
+                _ => Invocation::usage(command, "expected --result"),
+            },
+            Command::Verify => match paths(args, "--result", Some("--execution-profile")) {
+                Some((result, Some(profile))) => verify(&result, &profile),
+                _ => Invocation::usage(command, "expected --result and --execution-profile"),
+            },
+        };
+        for diagnostic in &invocation.response.diagnostics {
+            eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
+        }
+        println!(
+            "{}",
+            serde_json::to_string(&invocation.response).expect("valid response wire")
+        );
+        return invocation.exit_code;
     }
     if command != "compile" {
         eprintln!(
@@ -139,6 +171,33 @@ fn run() -> i32 {
     }
 }
 
+fn paths(
+    mut args: impl Iterator<Item = std::ffi::OsString>,
+    first: &str,
+    second: Option<&str>,
+) -> Option<(PathBuf, Option<PathBuf>)> {
+    let mut first_path = None;
+    let mut second_path = None;
+    while let Some(arg) = args.next() {
+        let slot = if arg == first {
+            &mut first_path
+        } else if second.is_some_and(|name| arg == name) {
+            &mut second_path
+        } else {
+            return None;
+        };
+        let path = args.next()?;
+        if slot.is_some() || path.is_empty() || path.to_str().is_some_and(|s| s.starts_with("--")) {
+            return None;
+        }
+        *slot = Some(PathBuf::from(path));
+    }
+    if second.is_some() != second_path.is_some() {
+        return None;
+    }
+    Some((first_path?, second_path))
+}
+
 fn same_path(input: &Path, output: &Path) -> bool {
     if let (Ok(input), Ok(output)) = (fs::canonicalize(input), fs::canonicalize(output)) {
         return input == output;
@@ -160,5 +219,8 @@ fn absolute_path(path: &Path) -> PathBuf {
 
 fn print_usage() {
     println!("Usage: aic compile --target x86_64-linux-gnu INPUT -o OUTPUT");
+    println!("       aic run --request REQUEST_JSON --result-dir DIRECTORY");
+    println!("       aic inspect --result RESULT_JSON");
+    println!("       aic verify --result RESULT_JSON --execution-profile PROFILE_JSON");
     println!("       aic --version");
 }

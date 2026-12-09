@@ -1,0 +1,34 @@
+AIC-J/0.2-candidate.1 — isolated candidate for AIC/0.2 semantics
+When extraction_rule is WHOLE_CONTENT, return one complete UTF-8 JSON module, with no Markdown fence, surrounding text, or comments.
+When extraction_rule is SOURCE_AND_RELATIONS, put that exact JSON module text in source of the
+requested response object. For every declared clause report clause_id, relation_status, supporting
+symbol_ids (aic_main, %value, or ^block identifiers), and evidence. Report residual uncertainty.
+Use only these object fields. No duplicates, additional fields, or null values.
+
+module: {"format":"AIC-J/0.2-candidate.1","function":function}
+function: {"name":"aic_main","params":[{"id":ID,"type":"u64"}],"result":"u64","blocks":[block,...]}
+block: {"id":ID,"ops":[op,...],"term":terminator}
+op:
+  {"id":ID,"op":"const.u64","value":U64_STRING}
+  {"id":ID,"op":"add.wrap.u64","args":[ID,ID]}
+  {"id":ID,"op":"sub.wrap.u64","args":[ID,ID]}
+  {"id":ID,"op":"eq.u64","args":[ID,ID]}
+  {"id":ID,"op":"phi.u64","incoming":[{"block":ID,"value":ID},...]}
+terminator:
+  {"op":"br","target":ID}
+  {"op":"br.if","condition":ID,"true":ID,"false":ID}
+  {"op":"ret.u64","value":ID}
+
+An ID is an ASCII string matching [a-z][a-z0-9_]{0,62}, with no % or ^ prefix.
+A U64_STRING is a decimal string in 0..18446744073709551615, with no sign or leading zeros.
+There is exactly one parameter and at least one block. The first block is named entry.
+Each block has exactly one terminator; its ops array may be empty.
+Value IDs are unique across the parameter and all definitions. Block IDs have a separate namespace.
+Use only declared blocks and values, and satisfy dominance and typing. A conditional branch uses
+the boolean result of eq.u64. Its two successors differ. All blocks are reachable.
+Wrap addition and subtraction modulo 2^64. Each phi.u64 appears at the head of its block,
+has one incoming per distinct predecessor, and reads on the corresponding incoming edge.
+The entry block has no predecessors and no Phi. Return one u64. No memory, calls, or other operations.
+Keep array order and all requested edit preservation conditions. Keep unrelated IDs and operations.
+When using canonical spelling, write object keys in ASCII alphabetical order, preserving array order,
+without optional whitespace, BOM, trailing newline, or Unicode or slash escapes.

@@ -1,11 +1,18 @@
+mod artifacts;
+mod candidate;
+mod consumer;
 pub mod diagnostic;
 pub mod driver;
+mod edit;
 mod elf;
 pub mod interpreter;
 pub mod ir;
 pub mod limits;
+mod openai;
 pub mod parser;
+pub mod runner;
 pub mod validate;
+pub mod wire;
 pub mod x86_64;
 
 pub use diagnostic::{Diagnostic, Result, Span};

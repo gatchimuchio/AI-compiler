@@ -482,9 +482,7 @@ fn parse_terminator(tokens: &[Token], line: usize) -> Result<Terminator> {
             }
         }
         _ => {
-            let code = if operation.contains('.') {
-                "E_UNSUPPORTED_OP"
-            } else if operation == "br" || operation == "br.if" || operation == "ret.u64" {
+            let code = if matches!(operation, "br" | "br.if" | "ret.u64") {
                 "E_SYNTAX"
             } else {
                 "E_UNSUPPORTED_OP"

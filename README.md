@@ -84,6 +84,8 @@ cargo run -- compile --target x86_64-linux-gnu examples/branch_phi.aic -o branch
 
 現行R6正本は六文書で役割を分けています。
 
+通常入口の構築・起動条件は [R6 runnerの使用条件](docs/r6-runner.md) を参照してください。
+
 - [要求仕様](docs/r6/01_AICompiler_R6_Requirements.jsonl) と [設計仕様](docs/r6/02_AICompiler_R6_Design.jsonl)
 - [実装工程](docs/r6/03_AICompiler_R6_Implementation.jsonl) と [品質工程](docs/r6/04_AICompiler_R6_Quality.jsonl)
 - [施工指示](docs/r6/05_AICompiler_R6_Instructions.jsonl) と [作業要領](docs/r6/06_AICompiler_R6_Procedure.jsonl)

@@ -1,0 +1,28 @@
+The user message supplies the original request and its clause interpretations as data.
+Use only the grammar below. Do not guess an implementation for a request outside this language.
+When extraction_rule is WHOLE_CONTENT, return only the AIC module, without Markdown fences.
+When extraction_rule is SOURCE_AND_RELATIONS, return the requested JSON object. Put the exact
+module in source. For every declared clause, report its clause_id, relation_status, the
+relevant IDs (aic_main, %value, ^block), and evidence. Report residual uncertainty rather
+than claiming that a clause is represented with no supporting IDs.
+
+A module begins with the exact line AIC 0.2, followed by fn aic_main(%arg: u64) -> u64 {.
+Use one u64 input and return one u64 output. The first block header is ^entry:.
+A value name uses a % prefix, and a block name uses a ^ prefix. Names are ASCII lowercase
+letters, digits, and underscores, start with a lowercase letter, and have at most 63 bytes.
+Define each value once. Instructions and terminators each occupy one line.
+
+%id = const.u64 123
+%id = add.wrap.u64 %lhs, %rhs
+%id = sub.wrap.u64 %lhs, %rhs
+%id = eq.u64 %lhs, %rhs
+%id = phi.u64 [^pred, %value] [^other, %other_value]
+br ^target
+br.if %condition, ^true_target, ^false_target
+ret.u64 %value
+
+Only eq.u64 produces a bool. Only a bool may be used as a branch condition. Addition and
+subtraction wrap modulo 2^64. Phi instructions begin a non-entry block. Their incoming pairs
+cover every predecessor exactly once; each selected incoming value is read on its incoming edge.
+Use definitions that dominate their ordinary uses. End every block with one terminator,
+make every block reachable, and close the module with a line containing only }.

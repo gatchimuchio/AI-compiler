@@ -1,17 +1,23 @@
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use sha2::{Digest, Sha256};
+
 use crate::diagnostic::{Diagnostic, Result};
 use crate::elf::verify_elf64_rel_x86_64_bytes;
+use crate::ir::Module;
 use crate::limits::{MAX_ASSEMBLER_RUNTIME_SECONDS, MAX_ASSEMBLER_STREAM_BYTES, MAX_OBJECT_BYTES};
 use crate::parser::parse;
 use crate::validate::validate;
@@ -19,7 +25,7 @@ use crate::x86_64::emit_validated_assembly;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-struct TempDirectory(PathBuf);
+pub(crate) struct TempDirectory(pub(crate) PathBuf);
 
 impl Drop for TempDirectory {
     fn drop(&mut self) {
@@ -27,8 +33,94 @@ impl Drop for TempDirectory {
     }
 }
 
+/// Compile with process-atomic publication under a single-writer assumption.
+/// A change observed at the destination before rename prevents replacement.
 pub fn compile_object(input: &[u8], target: &str, output: &Path) -> Result<()> {
     compile_object_with_assembler(input, target, output, OsStr::new("as"))
+}
+
+/// Limits applied to one native pipeline stage. File limits bound the bytes
+/// accepted after reading, not the child process's temporary disk allocation.
+#[derive(Clone, Copy, Debug)]
+pub struct NativeLimits {
+    pub wall: Duration,
+    pub max_output_bytes: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct ToolIdentity {
+    pub path: PathBuf,
+    pub version: String,
+    pub sha256: String,
+}
+
+#[derive(Debug)]
+pub struct NativeBuild {
+    pub assembly: Vec<u8>,
+    pub object: Vec<u8>,
+    pub assembler: ToolIdentity,
+    pub argv: Vec<String>,
+    pub environment: BTreeMap<String, String>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// Generate a native object inside the caller's run directory and retain the
+/// exact input assembly and guarded object bytes from the same invocation.
+pub fn build_native(
+    module: &Module,
+    target: &str,
+    assembler: &Path,
+    work_dir: &Path,
+    limits: NativeLimits,
+) -> Result<NativeBuild> {
+    if target != "x86_64-linux-gnu" {
+        return Err(Diagnostic::global("E_TARGET", "supported target is x86_64-linux-gnu"));
+    }
+    let mut stage = NativeStage::new(limits)?;
+    let validated = validate(module)?;
+    let assembly = emit_validated_assembly(module, &validated)?.into_bytes();
+    stage.charge(assembly.len())?;
+
+    let mut environment = native_environment();
+    // GNU as does not spawn a separate tool from PATH.
+    environment.remove("PATH");
+    let assembler = stage.identify_tool(assembler, "GNU assembler", &environment)?;
+    if !assembler.version.starts_with("GNU assembler") {
+        return Err(Diagnostic::global("E_TOOL", "selected assembler does not identify itself as GNU assembler"));
+    }
+    let root = fs::canonicalize(work_dir)
+        .map_err(|error| Diagnostic::global("E_OUTPUT", format!("could not resolve build directory: {error}")))?;
+    let temporary = reserve_native_directory(&root)?;
+    let assembly_path = temporary.0.join("input.s");
+    let object_path = temporary.0.join("output.o");
+    write_file(&assembly_path, &assembly)?;
+    let args = assembler_arguments(&assembly_path, &object_path);
+    let mut command = native_command(&assembler.path, &environment);
+    command.current_dir(&temporary.0).args(args);
+    let argv = command_argv(&command)?;
+    let output = stage.run(
+        &mut command,
+        "GNU assembler",
+        Stdio::null(),
+        Some(MAX_ASSEMBLER_STREAM_BYTES),
+    )?.completed("GNU assembler")?;
+    stage.check_tool(&assembler)?;
+    let object = read_elf_object(&object_path, stage.bytes_left().min(MAX_OBJECT_BYTES))?;
+    stage.charge(object.len())?;
+    Ok(NativeBuild {
+        assembly,
+        object,
+        assembler,
+        argv,
+        environment,
+        stdout: output.stdout,
+        stderr: output.stderr,
+    })
+}
+
+fn assembler_arguments<'a>(assembly: &'a Path, object: &'a Path) -> [&'a OsStr; 5] {
+    [OsStr::new("--64"), OsStr::new("-march=generic64"), OsStr::new("-o"), object.as_os_str(), assembly.as_os_str()]
 }
 
 fn compile_object_with_assembler(
@@ -61,9 +153,6 @@ fn compile_object_with_assembler_runtime_limit(
             "supported target is x86_64-linux-gnu",
         ));
     }
-    verify_gnu_assembler(assembler, runtime_limit)?;
-    let assembly = emit_validated_assembly(&module, &validated)?;
-
     let parent = output
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -74,6 +163,9 @@ fn compile_object_with_assembler_runtime_limit(
             "output directory does not exist",
         ));
     }
+    let expected_output = observe_output(output)?;
+    verify_gnu_assembler(assembler, runtime_limit)?;
+    let assembly = emit_validated_assembly(&module, &validated)?;
     let temporary = reserve_temp_directory(parent)?;
     let assembly_path = temporary.0.join("input.s");
     let object_path = temporary.0.join("output.o");
@@ -81,11 +173,7 @@ fn compile_object_with_assembler_runtime_limit(
 
     let result = run_bounded_tool(
         Command::new(assembler)
-            .arg("--64")
-            .arg("-march=generic64")
-            .arg("-o")
-            .arg(&object_path)
-            .arg(&assembly_path),
+            .args(assembler_arguments(&assembly_path, &object_path)),
         "GNU assembler",
         MAX_ASSEMBLER_STREAM_BYTES,
         runtime_limit,
@@ -101,6 +189,21 @@ fn compile_object_with_assembler_runtime_limit(
         return Err(Diagnostic::global("E_TOOL", detail));
     }
     verify_elf64_rel_x86_64(&object_path)?;
+    // The compatibility entry assumes a single writer. This check detects
+    // changes we can observe before rename; it is not an atomic compare and
+    // swap or protection against a writer acting after the observation.
+    let current_output = observe_output(output).map_err(|error| {
+        Diagnostic::global(
+            "E_ARTIFACT_CONFLICT",
+            format!("cannot confirm the expected output before replacement: {error}"),
+        )
+    })?;
+    if current_output != expected_output {
+        return Err(Diagnostic::global(
+            "E_ARTIFACT_CONFLICT",
+            "output changed during compilation; refusing replacement",
+        ));
+    }
     fs::rename(&object_path, output).map_err(|error| {
         Diagnostic::global(
             "E_OUTPUT",
@@ -108,6 +211,72 @@ fn compile_object_with_assembler_runtime_limit(
         )
     })?;
     Ok(())
+}
+
+#[derive(PartialEq, Eq)]
+enum OutputVersion {
+    Absent,
+    Regular(String),
+    Symlink(String),
+}
+
+fn observe_output(path: &Path) -> Result<OutputVersion> {
+    let unavailable = |error| {
+        Diagnostic::global("E_OUTPUT", format!("could not observe existing output: {error}"))
+    };
+    let before = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(OutputVersion::Absent),
+        Err(error) => return Err(unavailable(error)),
+    };
+    let changed = || {
+        Diagnostic::global("E_ARTIFACT_CONFLICT", "output changed while reading its expected version")
+    };
+    let version = if before.is_file() {
+        if before.len() > MAX_OBJECT_BYTES as u64 {
+            return Err(Diagnostic::global("E_OUTPUT", "existing output exceeds the object byte limit"));
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        // Avoid following a swapped symlink or waiting on a swapped FIFO
+        // when opening the final path component on the adopted host.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        options.custom_flags(0o400000 | 0o4000); // O_NOFOLLOW | O_NONBLOCK
+        let file = options.open(path).map_err(unavailable)?;
+        let opened = file.metadata().map_err(unavailable)?;
+        if !opened.is_file() || !same_output_observation(&before, &opened) {
+            return Err(changed());
+        }
+        let mut bytes = Vec::new();
+        file.take((MAX_OBJECT_BYTES + 1) as u64).read_to_end(&mut bytes).map_err(unavailable)?;
+        if bytes.len() as u64 != before.len() {
+            return Err(changed());
+        }
+        OutputVersion::Regular(sha256(&bytes))
+    } else if before.file_type().is_symlink() {
+        // rename replaces the symlink entry, so observe its link text and
+        // never read or modify the referenced target.
+        let target = fs::read_link(path).map_err(unavailable)?;
+        OutputVersion::Symlink(sha256(target.as_os_str().as_encoded_bytes()))
+    } else {
+        return Err(Diagnostic::global("E_OUTPUT", "existing output is not a regular file or symlink"));
+    };
+    let after = fs::symlink_metadata(path).map_err(unavailable)?;
+    if !same_output_observation(&before, &after) {
+        return Err(changed());
+    }
+    Ok(version)
+}
+
+fn same_output_observation(before: &fs::Metadata, after: &fs::Metadata) -> bool {
+    before.dev() == after.dev()
+        && before.ino() == after.ino()
+        && before.mode() == after.mode()
+        && before.len() == after.len()
+        && before.mtime() == after.mtime()
+        && before.mtime_nsec() == after.mtime_nsec()
+        && before.ctime() == after.ctime()
+        && before.ctime_nsec() == after.ctime_nsec()
 }
 
 fn verify_gnu_assembler(assembler: &OsStr, runtime_limit: Duration) -> Result<()> {
@@ -137,25 +306,16 @@ fn verify_gnu_assembler(assembler: &OsStr, runtime_limit: Duration) -> Result<()
     Ok(())
 }
 
-fn stop_child(child: &mut Child, original: Diagnostic, operation: &str) -> Diagnostic {
-    let _ = child.kill();
-    match child.wait() {
-        Ok(_) => original,
-        Err(error) => Diagnostic::global(
-            original.code,
-            format!("{}; could not reap {operation}: {error}", original.detail),
-        ),
-    }
-}
-
 fn read_available(
     stream: &mut UnixStream,
     captured: &mut Vec<u8>,
     stream_name: &str,
     operation: &str,
     limit: usize,
+    check_time: impl Fn() -> Result<()>,
 ) -> Result<bool> {
     loop {
+        check_time()?;
         let remaining = limit
             .checked_add(1)
             .and_then(|bound| bound.checked_sub(captured.len()))
@@ -205,6 +365,53 @@ fn run_bounded_tool(
     stream_limit: usize,
     runtime_limit: Duration,
 ) -> Result<Output> {
+    observe_tool(
+        command,
+        operation,
+        Stdio::null(),
+        stream_limit,
+        None,
+        runtime_limit,
+        "E_TOOL",
+    )?.into_output()
+}
+
+pub(crate) struct ProcessObservation {
+    pub(crate) status: Option<ExitStatus>,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
+    pub(crate) failure: Option<Diagnostic>,
+    pub(crate) termination_confirmed: bool,
+}
+
+impl ProcessObservation {
+    fn into_output(self) -> Result<Output> {
+        if let Some(failure) = self.failure {
+            return Err(failure);
+        }
+        let status = self.status.ok_or_else(|| Diagnostic::global("E_TOOL", "child status unavailable"))?;
+        Ok(Output { status, stdout: self.stdout, stderr: self.stderr })
+    }
+
+    pub(crate) fn completed(self, operation: &str) -> Result<Output> {
+        let output = self.into_output()?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr);
+            return Err(Diagnostic::global("E_TOOL", format!("{operation} exited with {}: {}", output.status, detail.trim())));
+        }
+        Ok(output)
+    }
+}
+
+fn observe_tool(
+    command: &mut Command,
+    operation: &str,
+    stdin: Stdio,
+    stream_limit: usize,
+    combined_limit: Option<usize>,
+    runtime_limit: Duration,
+    timeout_code: &'static str,
+) -> Result<ProcessObservation> {
     let (mut stdout, child_stdout) = UnixStream::pair().map_err(|error| {
         Diagnostic::global(
             "E_TOOL",
@@ -232,7 +439,7 @@ fn run_bounded_tool(
     let stdout_fd: OwnedFd = child_stdout.into();
     let stderr_fd: OwnedFd = child_stderr.into();
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::from(stdout_fd))
         .stderr(Stdio::from(stderr_fd))
         .spawn()
@@ -245,17 +452,39 @@ fn run_bounded_tool(
     let mut stderr_bytes = Vec::new();
     let mut stdout_eof = false;
     let mut stderr_eof = false;
-    loop {
+    let stream_cap = |other_size| {
+        stream_limit.min(combined_limit.map_or(usize::MAX, |cap| cap.saturating_sub(other_size)))
+    };
+    let timeout = || {
+        Diagnostic::global(
+            timeout_code,
+            format!(
+                "{operation} exceeded the runtime limit ({} ms)",
+                runtime_limit.as_millis()
+            ),
+        )
+    };
+    let check_time = || {
+        // The legacy tool capture has a small per-stream cap and retains
+        // its existing polling behavior. A run profile may have a larger
+        // budget, so also check its deadline inside the drain.
+        if combined_limit.is_some() && started.elapsed() >= runtime_limit {
+            return Err(timeout());
+        }
+        Ok(())
+    };
+    let error = loop {
         if !stdout_eof {
             stdout_eof = match read_available(
                 &mut stdout,
                 &mut stdout_bytes,
                 "stdout",
                 operation,
-                stream_limit,
+                stream_cap(stderr_bytes.len()),
+                check_time,
             ) {
                 Ok(done) => done,
-                Err(error) => return Err(stop_child(&mut child, error, operation)),
+                Err(error) => break error,
             };
         }
 
@@ -265,55 +494,72 @@ fn run_bounded_tool(
                 &mut stderr_bytes,
                 "stderr",
                 operation,
-                stream_limit,
+                stream_cap(stdout_bytes.len()),
+                check_time,
             ) {
                 Ok(done) => done,
-                Err(error) => return Err(stop_child(&mut child, error, operation)),
+                Err(error) => break error,
             };
         }
 
         let status = match child.try_wait() {
             Ok(status) => status,
-            Err(error) => {
-                let failure = Diagnostic::global(
-                    "E_TOOL",
-                    format!("could not inspect {operation} status: {error}"),
-                );
-                return Err(stop_child(&mut child, failure, operation));
-            }
+            Err(error) => break Diagnostic::global("E_TOOL", format!("could not inspect {operation} status: {error}")),
         };
         if let Some(status) = status {
             // Read currently available bytes after exit; inherited descendant streams
             // are outside this direct-child lifecycle and are not awaited.
-            for (stream, bytes, name, eof) in [
-                (&mut stdout, &mut stdout_bytes, "stdout", &mut stdout_eof),
-                (&mut stderr, &mut stderr_bytes, "stderr", &mut stderr_eof),
-            ] {
-                if !*eof {
-                    *eof = read_available(stream, bytes, name, operation, stream_limit)?;
-                }
+            let mut failure = None;
+            if !stdout_eof {
+                failure = read_available(
+                    &mut stdout,
+                    &mut stdout_bytes,
+                    "stdout",
+                    operation,
+                    stream_cap(stderr_bytes.len()),
+                    check_time,
+                ).err();
             }
-            return Ok(Output {
-                status,
+            if failure.is_none() && !stderr_eof {
+                failure = read_available(
+                    &mut stderr,
+                    &mut stderr_bytes,
+                    "stderr",
+                    operation,
+                    stream_cap(stdout_bytes.len()),
+                    check_time,
+                ).err();
+            }
+            return Ok(ProcessObservation {
+                status: Some(status),
                 stdout: stdout_bytes,
                 stderr: stderr_bytes,
+                failure,
+                termination_confirmed: true,
             });
         }
         if started.elapsed() >= runtime_limit {
-            let failure = Diagnostic::global(
-                "E_TOOL",
-                format!(
-                    "{operation} exceeded the runtime limit ({} ms)",
-                    runtime_limit.as_millis()
-                ),
-            );
-            return Err(stop_child(&mut child, failure, operation));
+            break timeout();
         }
         thread::sleep(Duration::from_millis(2));
-    }
+    };
+    let _ = child.kill();
+    let (status, failure) = match child.wait() {
+        Ok(status) => (Some(status), error),
+        Err(reap_error) => (None, Diagnostic::global(error.code, format!("{}; could not reap {operation}: {reap_error}", error.detail))),
+    };
+    // Keep the observed prefix even when the child is stopped or unavailable.
+    // Direct-child termination does not assert termination of descendants.
+    Ok(ProcessObservation {
+        status,
+        stdout: stdout_bytes,
+        stderr: stderr_bytes,
+        failure: Some(failure),
+        termination_confirmed: status.is_some(),
+    })
 }
 
-fn reserve_temp_directory(parent: &Path) -> Result<TempDirectory> {
+pub(crate) fn reserve_temp_directory(parent: &Path) -> Result<TempDirectory> {
     for _ in 0..100 {
         let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let path = parent.join(format!(".aic-{}-{sequence}", std::process::id()));
@@ -336,7 +582,21 @@ fn reserve_temp_directory(parent: &Path) -> Result<TempDirectory> {
     ))
 }
 
-fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn reserve_native_directory(parent: &Path) -> Result<TempDirectory> {
+    let temporary = reserve_temp_directory(parent)?;
+    let metadata = fs::symlink_metadata(&temporary.0).map_err(|error| {
+        Diagnostic::global("E_OUTPUT", format!("could not inspect staging directory: {error}"))
+    })?;
+    if !metadata.is_dir() || metadata.permissions().mode() & 0o777 != 0o700 {
+        return Err(Diagnostic::global(
+            "E_OUTPUT",
+            "filesystem did not create a private 0700 staging directory",
+        ));
+    }
+    Ok(temporary)
+}
+
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -356,16 +616,21 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 fn verify_elf64_rel_x86_64(path: &Path) -> Result<()> {
-    let metadata = fs::symlink_metadata(path).map_err(|error| {
-        Diagnostic::global(
-            "E_OUTPUT",
-            format!("could not inspect assembler output: {error}"),
-        )
-    })?;
+    read_elf_object(path, MAX_OBJECT_BYTES).map(drop)
+}
+
+fn read_elf_object(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    let bytes = read_regular_bytes(path, limit, "assembler output")?;
+    verify_elf64_rel_x86_64_bytes(&bytes)?;
+    Ok(bytes)
+}
+
+pub(crate) fn read_regular_bytes(path: &Path, limit: usize, name: &str) -> Result<Vec<u8>> {
+    let metadata = fs::symlink_metadata(path).map_err(|error| Diagnostic::global("E_OUTPUT", format!("could not inspect {name}: {error}")))?;
     if !metadata.file_type().is_file() {
         return Err(Diagnostic::global(
             "E_OUTPUT",
-            "assembler output is not a regular file",
+            format!("{name} is not a regular file"),
         ));
     }
     // Bound the observed bytes even if a regular file grows after inspection.
@@ -373,17 +638,179 @@ fn verify_elf64_rel_x86_64(path: &Path) -> Result<()> {
     let bytes = fs::File::open(path)
         .and_then(|file| {
             let mut bytes = Vec::new();
-            file.take((MAX_OBJECT_BYTES + 1) as u64)
+            file.take((limit as u64).saturating_add(1))
                 .read_to_end(&mut bytes)?;
             Ok(bytes)
         })
         .map_err(|error| {
             Diagnostic::global(
                 "E_OUTPUT",
-                format!("could not read assembler output: {error}"),
+                format!("could not read {name}: {error}"),
             )
         })?;
-    verify_elf64_rel_x86_64_bytes(&bytes)
+    if bytes.len() > limit {
+        return Err(Diagnostic::global("E_LIMIT", format!("{name} exceeds the {limit}-byte limit")));
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn native_environment() -> BTreeMap<String, String> {
+    [
+        ("LC_ALL".into(), "C".into()),
+        ("PATH".into(), "/usr/bin:/bin".into()),
+    ].into()
+}
+
+pub(crate) fn native_command(
+    path: &Path,
+    environment: &BTreeMap<String, String>,
+) -> Command {
+    let mut command = Command::new(path);
+    command.env_clear().envs(environment);
+    command
+}
+
+pub(crate) fn command_argv(command: &Command) -> Result<Vec<String>> {
+    std::iter::once(command.get_program())
+        .chain(command.get_args())
+        .map(|argument| {
+            argument
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| Diagnostic::global("E_TOOL", "cannot record a non-UTF-8 tool argument"))
+        })
+        .collect()
+}
+
+/// Budget for retained streams and artifacts, plus the remaining time for
+/// subprocess calls in this stage. It does not set a disk quota and controls
+/// only the direct child. File reads, spawn and OS reap can outlast a deadline.
+pub(crate) struct NativeStage {
+    limits: NativeLimits,
+    consumed: usize,
+    started: Instant,
+}
+
+impl NativeStage {
+    pub(crate) fn new(limits: NativeLimits) -> Result<Self> {
+        if limits.wall.is_zero() || limits.max_output_bytes == 0 {
+            return Err(Diagnostic::global("E_LIMIT", "native stage limits must be positive"));
+        }
+        Ok(Self { limits, consumed: 0, started: Instant::now() })
+    }
+
+    pub(crate) fn bytes_left(&self) -> usize {
+        self.limits.max_output_bytes - self.consumed
+    }
+
+    pub(crate) fn charge(&mut self, amount: usize) -> Result<()> {
+        if amount > self.bytes_left() {
+            return Err(Diagnostic::global("E_LIMIT", "native stage output byte limit exceeded"));
+        }
+        self.consumed += amount;
+        Ok(())
+    }
+
+    fn time_left(&self) -> Result<Duration> {
+        self.limits.wall.checked_sub(self.started.elapsed())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| Diagnostic::global("E_TIMEOUT", "native stage deadline reached"))
+    }
+
+    pub(crate) fn run(
+        &mut self,
+        command: &mut Command,
+        operation: &str,
+        stdin: Stdio,
+        per_stream_limit: Option<usize>,
+    ) -> Result<ProcessObservation> {
+        let bytes_left = self.bytes_left().min(usize::MAX - 1);
+        let observation = observe_tool(
+            command,
+            operation,
+            stdin,
+            per_stream_limit.unwrap_or(bytes_left),
+            Some(bytes_left),
+            self.time_left()?,
+            "E_TIMEOUT",
+        )?;
+        self.charge(observation.stdout.len())?;
+        self.charge(observation.stderr.len())?;
+        Ok(observation)
+    }
+
+    pub(crate) fn identify_tool(
+        &mut self,
+        requested: &Path,
+        operation: &str,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<ToolIdentity> {
+        if !requested.is_absolute() {
+            return Err(Diagnostic::global("E_TOOL_PATH", "expected an allowed absolute tool path"));
+        }
+        let path = fs::canonicalize(requested)
+            .map_err(|error| Diagnostic::global("E_TOOL_PATH", format!("could not resolve {operation}: {error}")))?;
+        if path.to_str().is_none() {
+            return Err(Diagnostic::global("E_TOOL_PATH", "cannot record a non-UTF-8 tool path"));
+        }
+        let sha256 = self.hash_tool(&path)?;
+        let mut command = native_command(&path, environment);
+        command.arg("--version");
+        let output = self.run(
+            &mut command,
+            &format!("{operation} version query"),
+            Stdio::null(),
+            Some(MAX_ASSEMBLER_STREAM_BYTES),
+        )?.completed(operation)?;
+        let version = std::str::from_utf8(&output.stdout).ok()
+            .and_then(|text| text.lines().next())
+            .filter(|line| !line.trim().is_empty())
+            .ok_or_else(|| Diagnostic::global("E_TOOL", format!("{operation} has no identifiable version banner")))?
+            .to_owned();
+        let identity = ToolIdentity { path, version, sha256 };
+        self.check_tool(&identity)?;
+        Ok(identity)
+    }
+
+    pub(crate) fn check_tool(&self, identity: &ToolIdentity) -> Result<()> {
+        if self.hash_tool(&identity.path)? != identity.sha256 {
+            return Err(Diagnostic::global("E_TOOL_CHANGED", "tool identity changed during the stage"));
+        }
+        Ok(())
+    }
+
+    fn hash_tool(&self, path: &Path) -> Result<String> {
+        const MAX_TOOL_BYTES: u64 = 128 * 1024 * 1024;
+        let bad_read = |error| Diagnostic::global("E_TOOL_PATH", format!("could not read tool identity: {error}"));
+        let metadata = fs::symlink_metadata(path).map_err(bad_read)?;
+        if !metadata.file_type().is_file() {
+            return Err(Diagnostic::global("E_TOOL_PATH", "tool is not a regular file"));
+        }
+        if metadata.len() == 0 || metadata.len() > MAX_TOOL_BYTES {
+            return Err(Diagnostic::global("E_LIMIT", "tool identity exceeds the supported range"));
+        }
+        let mut file = fs::File::open(path).map_err(bad_read)?.take(MAX_TOOL_BYTES + 1);
+        let mut count = 0;
+        let mut hash = Sha256::new();
+        let mut chunk = [0; 16384];
+        loop {
+            self.time_left()?;
+            let size = file.read(&mut chunk).map_err(bad_read)?;
+            if size == 0 {
+                break;
+            }
+            count += size as u64;
+            hash.update(&chunk[..size]);
+        }
+        if count > MAX_TOOL_BYTES {
+            return Err(Diagnostic::global("E_LIMIT", "tool identity exceeds the supported range"));
+        }
+        Ok(format!("{:x}", hash.finalize()))
+    }
+}
+
+pub(crate) fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 #[cfg(test)]
