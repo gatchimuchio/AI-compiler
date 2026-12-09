@@ -2,15 +2,15 @@
 
 **AICompiler：既存言語・compilerの機械語変換基準と現実の実績を照合し、AIが自然言語から既存機械語へ最も効率よくアクセス・操作・変換するための操作記号フォーマットと変換基盤を設計・実証するプロジェクト。**
 
-> **現行基準（2026-11-28／R6）：** 要求・設計・実装工程・品質工程・施工指示・作業要領は[6文書のR6セット](docs/r6/)を正本とします。採用済みの変換基盤はAIC/0.2、Linux x86-64 baseline／System V ABI／ELF64 ET_RELです。R6は実装と後続品質を分け、以前のR4文書は履歴として保持します。
+> **現行基準 R7**。正本は[添付原本に一致する7文書](docs/r7/)です。第1世代はJava 17で、採用済みの変換基盤はAIC/0.2、Linux x86-64 baseline／System V ABI／ELF64 ET_RELです。R7では設計、実装、実装引渡し後の品質を別工程として扱います。
 
-[English](README.en.md) · [R6 要求仕様](docs/r6/01_AICompiler_R6_Requirements.jsonl) · [R6 設計仕様](docs/r6/02_AICompiler_R6_Design.jsonl) · [R6 実装工程](docs/r6/03_AICompiler_R6_Implementation.jsonl) · [R6 品質工程](docs/r6/04_AICompiler_R6_Quality.jsonl) · [R6 施工指示](docs/r6/05_AICompiler_R6_Instructions.jsonl) · [R6 作業要領](docs/r6/06_AICompiler_R6_Procedure.jsonl) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
+[English](README.en.md) · [R7正本](docs/r7/) · [R6履歴](docs/r6/) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
 
 ## 主語と目的
 
 本プロジェクトの主語は**AICompiler**です。目的は、現在の機械語・ISA・ABI・OS・object形式と知見を前提として、**既存機械語への最適なアクセス・アプローチ基盤**を確立することです。先に、既存言語・compilerの画一化された機械語変換の規則・基準を、実際の生成物・実行成果・制約・反例と照合します。そのうえで、AIが自然言語の目的・条件・制約を記号化し、生成・編集・検証して既存機械語へ変換できる、効率的な操作記号フォーマットを比較・設計・実証します。機械語自体の最適化・再設計は対象外です。
 
-AIC/0.2は採用済みの変換基盤です。最終的なAI用記号形式や候補の採否は未確定です。[R6要求仕様](docs/r6/01_AICompiler_R6_Requirements.jsonl)と[R6設計仕様](docs/r6/02_AICompiler_R6_Design.jsonl)を現行正本とし、製品実装と後続品質を別工程として扱います。
+AIC/0.2は採用済みの変換基盤です。最終的なAI用記号形式や候補の採否は未確定です。[R7要求仕様](docs/r7/01_AICompiler_R7_Requirements.jsonl)と[R7設計仕様](docs/r7/02_AICompiler_R7_Design.jsonl)に製品契約を定めています。
 
 - **入力：** AIの生成・変更・検証に適した専用の文字列表現。人間の可読性は必須要件ではありません。
 - **変換：** 操作の意味を保持し、規格・制約を処理する新規コンパイラ。
@@ -50,7 +50,7 @@ AIC/0.2は採用済みの変換基盤です。最終的なAI用記号形式や�
 
 技術的な成立判定は、**対象・条件を明示した範囲**について行います。コンパイラ側は入力意味の定義、変換の正当性、出力の規格適合性を担い、外部環境側は自らの仕様に従った実行を担います。テストや解析は適合性の証拠であり、局所的な結果を全環境へ一般化しません。
 
-初期範囲と未決定項目は[R6要求仕様](docs/r6/01_AICompiler_R6_Requirements.jsonl)と[R6設計仕様](docs/r6/02_AICompiler_R6_Design.jsonl)で管理します。品質判定は[R6品質工程](docs/r6/04_AICompiler_R6_Quality.jsonl)に従って、実装引渡し後に行います。
+初期範囲と未決定項目は[R7要求仕様](docs/r7/01_AICompiler_R7_Requirements.jsonl)と[R7設計仕様](docs/r7/02_AICompiler_R7_Design.jsonl)で管理します。品質判定は実装引渡し後に行います。[R7品質工程](docs/r7/04_AICompiler_R7_Quality_Plan.jsonl) · [R7品質指示](docs/r7/06_AICompiler_R7_Quality_Instructions.jsonl)
 
 ## 2026-11-13時点の実装と検査記録（履歴）
 
@@ -77,13 +77,13 @@ bash build.sh
 
 ## リポジトリの正本
 
-現行R6正本は六文書で役割を分けています。
+現行のR7正本は、原文7文書を[SHA-256一覧](docs/r7/SHA256SUMS)で固定しています。
 
-通常入口の構築・起動条件は [R6 runnerの使用条件](docs/r6-runner.md) を参照してください。
+既存Java版の起動例は[runnerの使用条件](docs/r6-runner.md)にあります。[R6設計の実bytes](docs/r6/02_AICompiler_R6_Design.jsonl)は、AIC/0.2の実行時互換資材としてJARに同梱されます。
 
-- [要求仕様](docs/r6/01_AICompiler_R6_Requirements.jsonl) と [設計仕様](docs/r6/02_AICompiler_R6_Design.jsonl)
-- [実装工程](docs/r6/03_AICompiler_R6_Implementation.jsonl) と [品質工程](docs/r6/04_AICompiler_R6_Quality.jsonl)
-- [施工指示](docs/r6/05_AICompiler_R6_Instructions.jsonl) と [作業要領](docs/r6/06_AICompiler_R6_Procedure.jsonl)
+- [要求仕様](docs/r7/01_AICompiler_R7_Requirements.jsonl) と [設計仕様](docs/r7/02_AICompiler_R7_Design.jsonl)
+- [設計工程](docs/r7/03_AICompiler_R7_Design_Plan.jsonl) と [実装指示・実装手順](docs/r7/05_AICompiler_R7_Implementation_Instructions.jsonl)
+- [品質工程](docs/r7/04_AICompiler_R7_Quality_Plan.jsonl)、[品質指示](docs/r7/06_AICompiler_R7_Quality_Instructions.jsonl)、[作業要領](docs/r7/07_AICompiler_R7_Procedure.jsonl)
 - [R4仕様書](docs/01_統合仕様書.md)、[R4工程表](docs/02_工程表.md)、[R4施工指示書](docs/03_Codex施工指示書.md) は履歴資料
 - [`AGENTS.md`](AGENTS.md) は全作業の共通要領
 - [`docs/REFERENCES.md`](docs/REFERENCES.md) は参照リポジトリと継承・非継承の境界

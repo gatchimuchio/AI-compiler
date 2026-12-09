@@ -2,15 +2,15 @@
 
 **AICompiler: a project for auditing existing languages' and compilers' machine-code transformation rules against actual compiled artifacts and real-world results, then designing and validating the most efficient AI-operable symbolic format and access/translation infrastructure for existing machine code.**
 
-> **Current reference set (2026-11-28, R6):** The [six R6 documents](docs/r6/) define requirements, design, implementation, quality, construction instructions, and work procedure. The adopted compiler baseline remains AIC/0.2 for Linux x86-64 System V ABI and ELF64 ET_REL. R6 keeps implementation and later quality work in separate stages. The R4 documents remain historical records.
+> **Current reference set, R7.** The [seven R7 documents](docs/r7/) cover design, implementation, and quality after implementation handoff. The first generation uses Java 17. Its compilation baseline is AIC/0.2 for Linux x86-64 System V ABI and ELF64 ET_REL.
 
-[日本語正本](README.md) · [R6 requirements](docs/r6/01_AICompiler_R6_Requirements.jsonl) · [R6 design](docs/r6/02_AICompiler_R6_Design.jsonl) · [R6 implementation](docs/r6/03_AICompiler_R6_Implementation.jsonl) · [R6 quality](docs/r6/04_AICompiler_R6_Quality.jsonl) · [R6 instructions](docs/r6/05_AICompiler_R6_Instructions.jsonl) · [R6 procedure](docs/r6/06_AICompiler_R6_Procedure.jsonl) · [Agent rules](AGENTS.md)
+[日本語正本](README.md) · [R7 documents](docs/r7/) · [R7 checksums](docs/r7/SHA256SUMS) · [R6 history](docs/r6/) · [Agent rules](AGENTS.md)
 
 ## Goal
 
 **Subject: AICompiler.** Its purpose is to establish an optimal approach and access/translation infrastructure for **existing** machine code using current knowledge, tooling, ISA, ABI, OS interfaces, and object formats. First compare existing compilers' transformation rules and conventions with their actual artifacts, execution results, constraints, and counterexamples. Then evaluate and design an efficient symbolic format that AI can generate, modify, and verify from natural-language requirements and translate into machine instructions and executable artifacts without losing declared semantics. **Optimizing or redesigning machine language itself is outside the project.**
 
-AIC/0.2 is the adopted translation baseline. The final AI-operable symbolic format and candidate adoption remain open. The R6 requirements and design documents under `docs/r6/` are the current source for scope and technical contracts.
+AIC/0.2 is the adopted translation baseline. The final AI-operable symbolic format and candidate adoption remain open. The R7 requirements and design define the product scope and contracts. [R7 requirements](docs/r7/01_AICompiler_R7_Requirements.jsonl) · [R7 design](docs/r7/02_AICompiler_R7_Design.jsonl)
 
 **Human readability is not a mandatory property of the AI-native input representation.** The semantics must nevertheless remain unambiguous and mechanically checkable.
 

@@ -1,7 +1,8 @@
 # R6 runnerの構築と使用条件
 
 対象はLinux x86-64上のJava 17版AICompiler。Windows開発ではWSL2のUbuntuをhostとして使う。
-R6の入出力契約と適用する診断は[設計仕様](r6/02_AICompiler_R6_Design.jsonl)に従う。
+このページはR7の基準となったJava版の利用案内です。現行の製品契約は[R7設計仕様](r7/02_AICompiler_R7_Design.jsonl)にあります。
+ビルドは[R6設計JSONLの実bytes](r6/02_AICompiler_R6_Design.jsonl)をAIC/0.2の互換資材として同梱します。
 
 ## 構築と入口
 
@@ -73,4 +74,4 @@ OracleReportを指定する。記号の照合に使う参照interpreterはparser
 最初の失敗候補に照らして差分を検査できる場合に限り、修復後の候補を通常経路へ戻す。
 構文が壊れて比較の基準を作れない場合や、送信後の結果が不明な場合は追加送信しない。
 編集からの修復では、元の編集baseと直前候補の両方を保持し、元の編集baseに対して差分を検査する。
-品質結果は[R6品質工程](r6/04_AICompiler_R6_Quality.jsonl)で引渡し対象版を固定して記録する。
+R7の品質工程では、引渡し対象版を固定して品質結果を記録します。[R7品質工程](r7/04_AICompiler_R7_Quality_Plan.jsonl)
