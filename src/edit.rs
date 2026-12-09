@@ -649,13 +649,6 @@ pub fn validate_contract(
     contract: &EditContract,
     operation: Operation,
 ) -> Result<(), EditError> {
-    if contract.base_version != "0.2" {
-        return Err(EditError::unsupported(
-            "aic_main",
-            "base_version",
-            "AIC/0.2 edit base version required",
-        ));
-    }
     let definitions = checked_base(base, operation)?;
     EditScope::read(&definitions, contract)?;
     Ok(())
@@ -910,13 +903,6 @@ pub fn compare_preservation(
     contract: &EditContract,
     operation: Operation,
 ) -> Result<(), EditError> {
-    if contract.base_version != "0.2" {
-        return Err(EditError::unsupported(
-            "aic_main",
-            "base_version",
-            "AIC/0.2 edit base version required",
-        ));
-    }
     let definitions = checked_base(base, operation)?;
     let scope = EditScope::read(&definitions, contract)?;
     check_representability(candidate).map_err(EditError::native)?;

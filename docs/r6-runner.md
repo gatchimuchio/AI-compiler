@@ -63,6 +63,10 @@ OracleReportを指定する。記号の照合に使う参照interpreterはparser
 
 編集で命令を追加する場合は `field=insert` として新規IDを指定し、`insertion` で挿入先ブロックと
 `BEFORE_INSTRUCTION`（直前の基準命令IDを指定）または `BEFORE_TERMINATOR` を宣言する。
-通常入口の施工状況と品質判定は別管理。元の編集baseを持たない自動修復、
-外部作用の結果が不明な場合の自動再送はこの版で使えない。
+自動修復には、元のModelProfile、許可した失敗種別、必須節のID、残り予算を
+`repair_policy` で指定する。生成で修復する場合、`base_symbol_ref` は
+`NOT_CREATED` とし、`allowed_edit_scope` に変更してよい記号IDとfieldを列挙する。
+最初の失敗候補に照らして差分を検査できる場合に限り、修復後の候補を通常経路へ戻す。
+構文が壊れて比較の基準を作れない場合や、送信後の結果が不明な場合は追加送信しない。
+編集からの修復では、元の編集baseと直前候補の両方を保持し、元の編集baseに対して差分を検査する。
 品質結果は[R6品質工程](r6/04_AICompiler_R6_Quality.jsonl)で引渡し対象版を固定して記録する。

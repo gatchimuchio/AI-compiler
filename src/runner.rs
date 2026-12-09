@@ -344,6 +344,12 @@ struct Prepared {
     symbol_expected: Option<(Vec<u64>, ContentRef, ContentRef)>,
 }
 
+struct GeneratedRepairScope {
+    base: crate::Module,
+    contract: wire::EditContract,
+    source: String,
+}
+
 struct Run {
     store: RunStore,
     execution: ExecutionProfile,
@@ -1131,7 +1137,7 @@ fn prepare(run: &mut Run, loaded: &Loaded) -> Result<Prepared, Failure> {
             .map_err(|error| edit_failure(stage, error))?;
         let base = run.put(stage, "edit-base.raw", registered.media_type, &bytes)?;
         run.original_edit_base = base.clone();
-        let source = String::from_utf8(bytes).expect("AIC parser validated ASCII base");
+        let source = String::from_utf8(bytes).expect("the selected parser validated base encoding");
         (Some((module, base)), WireValue::known(source))
     } else {
         (
@@ -1584,38 +1590,65 @@ fn execute_with_repair(
     mut prepared: Prepared,
 ) -> Result<OverallStatus, Failure> {
     let original_prompt = prepared.messages.clone();
+    let mut generated_scope = None;
     loop {
-        let failure = match execute(run, loaded, &prepared) {
+        let failure = match execute(run, loaded, &prepared, generated_scope.as_ref()) {
             Ok(overall) => return Ok(overall),
             Err(failure) => failure,
         };
         if !repair_allowed(run, loaded, &prepared, &failure) {
             return Err(failure);
         }
-        let candidate = artifacts::read_ref(
+        let source_ref = run
+            .stages
+            .iter()
+            .find(|record| record.stage == Stage::Extract)
+            .and_then(|record| record.output_refs.first());
+        let candidate_ref = source_ref.unwrap_or(&run.model_content_ref).clone();
+        let Ok(bytes) = artifacts::read_ref(
             run.store.dir(),
-            &run.model_content_ref,
+            &candidate_ref,
             crate::limits::MAX_SOURCE_BYTES as u64,
-        );
-        let Ok(candidate) = candidate.and_then(|bytes| {
-            String::from_utf8(bytes).map_err(|_| {
-                // Candidate content is retained as bytes. Do not send undeclared decoding.
-                ArtifactError {
-                    kind: ArtifactErrorKind::HashMismatch,
-                    message: "candidate is not UTF-8".into(),
-                }
-            })
-        }) else {
+        ) else {
+            return Err(failure);
+        };
+        let Ok(candidate) = String::from_utf8(bytes) else {
             return Err(failure);
         };
         let policy = &loaded.execution.repair_policy;
+        if loaded.request.operation == Operation::Generate {
+            if source_ref.is_none() {
+                return Err(failure);
+            }
+            if generated_scope.is_none() {
+                let Ok(base) = parse_symbol(&prepared.format, candidate.as_bytes()) else {
+                    return Err(failure);
+                };
+                let contract = wire::EditContract {
+                    base_symbol: candidate_ref.clone(),
+                    base_version: prepared.format.version.clone(),
+                    allowed_changes: policy.allowed_edit_scope.clone(),
+                    preserved_conditions: Vec::new(),
+                    rename: BTreeMap::new(),
+                };
+                if crate::edit::validate_contract(&base, &contract, Operation::Repair).is_err() {
+                    return Err(failure);
+                }
+                generated_scope = Some(GeneratedRepairScope {
+                    base,
+                    contract,
+                    source: candidate.clone(),
+                });
+            }
+        }
         let next = run.attempt_index + 1;
         run.prior_attempts
             .push(run.attempt(loaded.request.operation, failure.overall()));
         run.attempt_index = next;
         run.repair_parent = WireValue::known(run.attempt_id.clone());
         run.attempt_id = format!("{}-{next:x}", run.store.run_id());
-        run.repair_candidate_ref = std::mem::replace(&mut run.model_content_ref, absent());
+        run.repair_candidate_ref = candidate_ref;
+        run.model_content_ref = absent();
         run.started_attempt = true;
         run.generation_ref = absent();
         run.symbol_ref = absent();
@@ -1636,22 +1669,38 @@ fn execute_with_repair(
         }
         prepared.operation = Operation::Repair;
         prepared.messages = original_prompt.clone();
+        let scope_source = match generated_scope.as_ref() {
+            Some(scope)
+                if !same_content(&scope.contract.base_symbol, &run.repair_candidate_ref) =>
+            {
+                WireValue::known(scope.source.as_str())
+            }
+            Some(_) => WireValue::not_applicable("the previous candidate is the scope base"),
+            None => WireValue::not_applicable("the original request contains the edit base"),
+        };
         prepared.messages.push(PromptMessage { role: "user".into(), content: json!({
-            "operation":"REPAIR", "previous_candidate":candidate, "diagnostic_code":failure.diagnostic.code,
+            "operation":"REPAIR", "previous_candidate":candidate, "format_version":prepared.format.version,
+            "diagnostic_code":failure.diagnostic.code,
             "native_code":failure.diagnostic.native_code, "span":failure.diagnostic.span,
             "allowed_edit_scope":policy.allowed_edit_scope, "preserved_clauses":policy.preserved_clauses,
+            "additional_scope_base_source":scope_source,
         }).to_string() });
     }
 }
 
 fn repair_allowed(run: &Run, loaded: &Loaded, prepared: &Prepared, failure: &Failure) -> bool {
-    if !matches!(
-        failure.diagnostic.stage,
-        Stage::Extract | Stage::ParseValidate
-    ) || !matches!(
-        failure.status,
-        StageStatus::Rejected | StageStatus::Fail | StageStatus::Unsupported
-    ) || !is_present(&run.model_content_ref)
+    let candidate_failure = matches!(
+        (failure.diagnostic.stage, failure.status),
+        (
+            Stage::Extract | Stage::ParseValidate,
+            StageStatus::Rejected | StageStatus::Fail | StageStatus::Unsupported
+        )
+    );
+    let request_mismatch = failure.diagnostic.code == "E_ORACLE_MISMATCH"
+        && run.symbol_oracle.verdict == Verdict::Pass
+        && run.request_oracle.verdict == Verdict::Fail;
+    if !(candidate_failure || request_mismatch)
+        || !is_present(&run.model_content_ref)
         || !prepared
             .model
             .capabilities
@@ -1661,8 +1710,16 @@ fn repair_allowed(run: &Run, loaded: &Loaded, prepared: &Prepared, failure: &Fai
         return false;
     }
     let policy = &run.execution.repair_policy;
-    let Some(edit) = loaded.request.edit_contract.as_known() else {
-        return false;
+    let scope_authorized = match loaded.request.edit_contract.as_known() {
+        Some(edit) => {
+            same_content(&policy.base_symbol_ref, &edit.base_symbol)
+                && policy.allowed_edit_scope == edit.allowed_changes
+        }
+        None => {
+            loaded.request.operation == Operation::Generate
+                && matches!(policy.base_symbol_ref, ContentRef::NotCreated { .. })
+                && !policy.allowed_edit_scope.is_empty()
+        }
     };
     let max_attempts = run.execution.limits.stages[&Stage::Model]
         .max_attempts
@@ -1678,9 +1735,8 @@ fn repair_allowed(run: &Run, loaded: &Loaded, prepared: &Prepared, failure: &Fai
         && policy
             .allowed_failure_classes
             .contains(&failure.diagnostic.class)
-        && same_content(&policy.base_symbol_ref, &edit.base_symbol)
+        && scope_authorized
         && same_content(&policy.model_profile, &loaded.request.model_profile)
-        && policy.allowed_edit_scope == edit.allowed_changes
         && loaded
             .request
             .clauses
@@ -1792,16 +1848,21 @@ fn id_resolves(module: &crate::Module, id: &str) -> bool {
     false
 }
 
-fn execute(run: &mut Run, loaded: &Loaded, prepared: &Prepared) -> Result<OverallStatus, Failure> {
+fn execute(
+    run: &mut Run,
+    loaded: &Loaded,
+    prepared: &Prepared,
+    generated_scope: Option<&GeneratedRepairScope>,
+) -> Result<OverallStatus, Failure> {
     let registered = registered_format(&prepared.format).expect("format was resolved at preflight");
-    let model_content = run.stage(
-        Stage::Model,
-        vec![prepared.model_ref.clone(), prepared.original_ref.clone()],
-        |run| {
-            let (candidate, reference) = generate(run, prepared)?;
-            Ok((candidate, vec![reference]))
-        },
-    )?;
+    let mut model_inputs = vec![prepared.model_ref.clone(), prepared.original_ref.clone()];
+    if is_present(&run.repair_candidate_ref) {
+        model_inputs.push(run.repair_candidate_ref.clone());
+    }
+    let model_content = run.stage(Stage::Model, model_inputs, |run| {
+        let (candidate, reference) = generate(run, prepared)?;
+        Ok((candidate, vec![reference]))
+    })?;
     let (candidate, candidate_ref, supplied) =
         run.stage(Stage::Extract, vec![run.generation_ref.clone()], |run| {
             if model_content.is_empty() {
@@ -1869,7 +1930,11 @@ fn execute(run: &mut Run, loaded: &Loaded, prepared: &Prepared) -> Result<Overal
             Ok(((symbol.clone(), artifact), vec![relation, symbol]))
         },
     )?;
-    let (module, ir_ref) = run.stage(Stage::ParseValidate, vec![symbol.clone()], |run| {
+    let mut validation_inputs = vec![symbol.clone()];
+    if let Some(scope) = generated_scope {
+        validation_inputs.push(scope.contract.base_symbol.clone());
+    }
+    let (module, ir_ref) = run.stage(Stage::ParseValidate, validation_inputs, |run| {
         let outcome = parse_symbol(&prepared.format, &candidate).and_then(|module| {
             crate::validate(&module)?;
             Ok(module)
@@ -1925,6 +1990,10 @@ fn execute(run: &mut Run, loaded: &Loaded, prepared: &Prepared) -> Result<Overal
                 edit_failure(stage, error)
             })?;
             run.request_oracle.assertions.push(assertion("edit_preservation", Verdict::Pass, "candidate complies with the declared structural edit contract"));
+        }
+        if let Some(scope) = generated_scope {
+            crate::edit::compare_preservation(&scope.base, &module, &scope.contract, Operation::Repair)
+                .map_err(|error| edit_failure(stage, error))?;
         }
         let canonical = canonical_symbol(&prepared.format, &module)
             .map_err(|err| Failure::native(stage, err, candidate_ref.clone()))?;
