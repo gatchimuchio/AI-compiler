@@ -1,0 +1,348 @@
+package aic;
+
+import static aic.Json.obj;
+import static aic.RunState.absent;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+final class RequestPlan {
+    static final String TARGET = "x86_64-linux-gnu";
+    private static final String STAGE = "REQUEST_CHECK";
+    final Map<String, Object> model;
+    final Format format;
+    final List<OpenAi.Message> messages;
+    final Map<String, Object> originalRef;
+    final Map<String, Object> modelRef;
+    final Map<String, Object> formatRef;
+    final Map<String, Object> targetRef;
+    final Map<String, Object> semanticRef;
+    final Map<String, Object> templateRef;
+    final Path assembler;
+    final Runner.NativePlan nativePlan;
+    final Core.Module editBase;
+    final Map<String, Object> editContract;
+
+    private RequestPlan(Map<String, Object> model, Format format, List<OpenAi.Message> messages,
+                        Map<String, Object> originalRef, Map<String, Object> modelRef, Map<String, Object> formatRef,
+                        Map<String, Object> targetRef, Map<String, Object> semanticRef, Map<String, Object> templateRef,
+                        Path assembler, Runner.NativePlan nativePlan, Core.Module editBase, Map<String, Object> editContract) {
+        this.model = model;
+        this.format = format;
+        this.messages = messages;
+        this.originalRef = originalRef;
+        this.modelRef = modelRef;
+        this.formatRef = formatRef;
+        this.targetRef = targetRef;
+        this.semanticRef = semanticRef;
+        this.templateRef = templateRef;
+        this.assembler = assembler;
+        this.nativePlan = nativePlan;
+        this.editBase = editBase;
+        this.editContract = editContract;
+    }
+
+    record Format(String id, String version, boolean candidate, String extraction, String media,
+                  String fileName, byte[] card, byte[] schema, byte[] codec) {
+        Core.Module parse(byte[] bytes) {
+            return candidate ? Core.parseCandidate(bytes) : Core.parse(bytes);
+        }
+
+        byte[] canonical(Core.Module module) {
+            return Core.canonical(module, candidate);
+        }
+    }
+
+    static Format format(Map<String, Object> profile) {
+        Wire.fields(profile, "schema format_id version semantic_profile schema_ref parser_ref canonicalizer_ref "
+                + "capabilities extraction_rule prompt_card_ref compatibility status", "extensions");
+        Wire.schema(profile, "AIC.FormatProfile/1");
+        Wire.refs(profile, "semantic_profile schema_ref parser_ref canonicalizer_ref prompt_card_ref");
+        Wire.strings(profile, "capabilities");
+        Wire.nonempty(profile.get("compatibility"));
+        String id = Wire.id(profile.get("format_id"));
+        String version = Wire.nonempty(profile.get("version"));
+        String extraction = Wire.str(profile, "extraction_rule");
+        if (!Set.of("WHOLE_CONTENT", "SOURCE_AND_RELATIONS").contains(extraction)) {
+            throw unsupported("unregistered extraction rule");
+        }
+        if (id.equals("AIC") && version.equals("0.2") && "BASELINE".equals(profile.get("status"))) {
+            return new Format(id, version, false, extraction, "text/plain; charset=utf-8", "symbol.aic",
+                    resource("aic-0.2-card.txt"), resource("baseline-schema.jsonl"), resource("CoreParse.java"));
+        }
+        if (id.equals("AIC-J") && version.equals("0.2-candidate.1") && "CANDIDATE".equals(profile.get("status"))) {
+            return new Format(id, version, true, extraction, "application/json", "symbol-candidate.json",
+                    resource("aic-j-0.2-candidate.1-card.txt"), resource("aic-j-0.2-candidate.1.schema.json"),
+                    resource("CoreCandidate.java"));
+        }
+        throw unsupported("format profile is not registered");
+    }
+
+    static byte[] resource(String name) {
+        try (var stream = RequestPlan.class.getResourceAsStream("/aic/" + name)) {
+            if (stream == null) throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "missing packaged component " + name);
+            return stream.readNBytes((int) Wire.RECORD_BYTES + 1);
+        } catch (IOException e) {
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "cannot read packaged component " + name);
+        }
+    }
+
+    static void confirmHost(Wire.Execution execution) {
+        var profile = execution.profile();
+        if (!"1".equals(profile.get("version"))) throw unsupported("unsupported execution profile version");
+        if (!"Linux".equals(System.getProperty("os.name"))
+                || !Set.of("amd64", "x86_64").contains(System.getProperty("os.arch"))
+                || !"NATIVE".equals(profile.get("consumer_mode")) || !"PROCESS_ATOMIC".equals(profile.get("durability"))
+                || !Wire.list(profile, "enforcement").isEmpty()) {
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE",
+                    "native execution requires Linux x86-64 and private process-atomic storage");
+        }
+        if (!"TRUSTED_LOCAL_TOOLS".equals(profile.get("trust_scope"))) {
+            throw new AicException("E_ACTION_NOT_ALLOWED", "unsupported execution trust scope");
+        }
+    }
+
+    static Path tool(byte[] bytes, String schema, Wire.Execution execution) {
+        var profile = Wire.fields(Json.parse(bytes), "schema id version executable_path", "");
+        Wire.schema(profile, schema);
+        Wire.id(profile.get("id"));
+        if (!"1".equals(profile.get("version"))) throw unsupported("unsupported tool profile version");
+        var specified = Path.of(Wire.nonempty(profile.get("executable_path")));
+        if (!specified.isAbsolute()) throw Wire.invalid("tool must be an absolute path");
+        var resolved = Native.resolveTool(specified.toString());
+        if (!Wire.strings(execution.profile(), "allowed_tools").contains(resolved.toString())) {
+            throw new AicException("E_ACTION_NOT_ALLOWED", "resolved executable is not authorized");
+        }
+        return resolved;
+    }
+
+    static RequestPlan read(RunState state, Path root, byte[] executionBytes) {
+        var request = state.request;
+        var execution = state.execution;
+        confirmHost(execution);
+        var clauses = Wire.list(request, "clauses").stream().map(Json::object).toList();
+        if (clauses.stream().anyMatch(c -> Wire.yes(c.get("required")) && "CONFLICTING".equals(c.get("resolution")))) {
+            throw new AicException("E_REQUEST_CONFLICT", "required clauses contain explicitly contradictory conditions");
+        }
+        if (clauses.stream().anyMatch(c -> Wire.yes(c.get("required")) && "UNRESOLVED".equals(c.get("resolution")))) {
+            throw new AicException("E_REQUIRED_UNRESOLVED", "a required clause has unresolved meaning");
+        }
+        var verification = Wire.map(request, "verification");
+        var bank = Wire.ref(verification.get("input_bank"));
+        boolean consumes = Wire.present(bank);
+        for (String stage : Wire.STAGES) {
+            if (consumes || !Set.of("LINK", "EXECUTE", "ORACLE").contains(stage)) execution.stage(stage);
+        }
+        if (execution.calls() < 2) throw new AicException("E_RESOURCE_LIMIT", "model count and generation need two calls");
+        state.put(STAGE, "execution-profile.json", "application/json", executionBytes);
+
+        var original = Wire.ref(request.get("original_request"));
+        byte[] requestText = Archive.readRef(root, original, Wire.RECORD_BYTES);
+        String wording = Wire.utf8(requestText);
+        Wire.spanMatches(Wire.map(request, "subject"), original, requestText);
+        Wire.spanMatches(Wire.map(request, "goal"), original, requestText);
+        clauses.forEach(c -> Wire.spanMatches(c, original, requestText));
+        var originalRef = state.put(STAGE, "original-request.txt", "text/plain; charset=utf-8", requestText);
+
+        byte[] formatBytes = profile(root, request, "format_profile");
+        byte[] targetBytes = profile(root, request, "target_profile");
+        byte[] modelBytes = profile(root, request, "model_profile");
+        var formatDocument = Json.object(Json.parse(formatBytes));
+        var format = format(formatDocument);
+        var target = target(targetBytes);
+        var model = model(modelBytes);
+        var formatRef = state.put(STAGE, "format-profile.json", "application/json", formatBytes);
+        var targetRef = state.put(STAGE, "target-profile.json", "application/json", targetBytes);
+        var modelRef = state.put(STAGE, "model-profile.json", "application/json", modelBytes);
+        var semanticReference = Wire.ref(formatDocument.get("semantic_profile"));
+        if (!Wire.same(semanticReference, Wire.ref(target.get("semantic_profile")))) {
+            throw mismatch("format and target bind different semantics");
+        }
+        byte[] semanticBytes = Archive.readRef(root, semanticReference, Wire.PROFILE_BYTES);
+        var semantic = Json.object(Json.parse(semanticBytes));
+        if (!"AIC.SemanticProfile/1".equals(semantic.get("schema")) || !"AIC".equals(semantic.get("id"))
+                || !"0.2".equals(semantic.get("version"))) {
+            throw unsupported("semantic profile must identify AIC/0.2");
+        }
+        var semanticRef = state.put(STAGE, "semantic-profile.json", "application/json", semanticBytes);
+        component(state, root, formatDocument, "schema_ref", "format-schema", format.schema());
+        component(state, root, formatDocument, "parser_ref", "format-parser", format.codec());
+        component(state, root, formatDocument, "canonicalizer_ref", "format-canonicalizer", format.codec());
+        byte[] card = profile(root, formatDocument, "prompt_card_ref");
+        byte[] template = profile(root, model, "template_ref");
+        if (!Arrays.equals(card, format.card()) || !Arrays.equals(template, format.card())) {
+            throw mismatch("format card and template must match registered bytes");
+        }
+        var templateRef = state.put(STAGE, "prompt-card.txt", "text/plain; charset=utf-8", template);
+        byte[] assemblerBytes = profile(root, target, "assembler_profile");
+        Path assembler = tool(assemblerBytes, "AIC.AssemblerProfile/1", execution);
+        state.put(STAGE, "assembler-profile.json", "application/json", assemblerBytes);
+
+        Path linker = null;
+        List<Long> inputs = null;
+        var bankRef = absent();
+        var linkerProfile = absent();
+        var consumerProfile = absent();
+        if (consumes) {
+            byte[] linkerBytes = profile(root, target, "linker_profile");
+            linker = tool(linkerBytes, "AIC.LinkerProfile/1", execution);
+            linkerProfile = state.put(STAGE, "linker-profile.json", "application/json", linkerBytes);
+            byte[] consumerBytes = profile(root, target, "consumer_profile");
+            var consumer = Json.object(Json.parse(consumerBytes));
+            if (!"AIC.ConsumerProfile/1".equals(consumer.get("schema"))
+                    || !"AIC_CPP20_ABI_PROBE".equals(consumer.get("id"))
+                    || !"1".equals(consumer.get("version"))) throw unsupported("unsupported consumer profile");
+            consumerProfile = state.put(STAGE, "consumer-profile.json", "application/json", consumerBytes);
+            byte[] bankBytes = Archive.readRef(root, bank, Wire.PROFILE_BYTES);
+            inputs = bank(bankBytes);
+            if (inputs.isEmpty()) throw Wire.invalid("declared input bank is empty");
+            if ((long) inputs.size() * 21 > state.outputBytes("EXECUTE")) {
+                throw new AicException("E_RESOURCE_LIMIT", "input bank cannot fit the consumer output allowance");
+            }
+            bankRef = state.put(STAGE, "input-bank.json", "application/json", bankBytes);
+        } else if (!"NOT_CREATED".equals(bank.get("availability"))) {
+            throw new AicException("E_ARTIFACT_MISSING", "declared input bank is unavailable");
+        }
+        var symbolOracle = expectation(state, root, verification, bank, inputs, "symbol");
+        var requestOracle = expectation(state, root, verification, bank, inputs, "request");
+        var host = state.json(STAGE, "host-profile.json", obj("schema", "AIC.HostProfile/1",
+                "id", "linux-x86_64-native", "version", "1", "os", "linux", "arch", "x86_64",
+                "process_api", "Java ProcessBuilder", "filesystem_semantics", "PROCESS_ATOMIC",
+                "tool_locations", linker == null ? obj("assembler", Archive.known(assembler.toString()))
+                        : obj("assembler", Archive.known(assembler.toString()), "linker", Archive.known(linker.toString())),
+                "available_enforcement", List.of(), "execution_capabilities", List.of("NATIVE")));
+        var nativePlan = new Runner.NativePlan(linker, inputs, bankRef, linkerProfile, consumerProfile,
+                host, symbolOracle, requestOracle);
+
+        Core.Module base = null;
+        Map<String, Object> edit = null;
+        var baseSource = Archive.notApplicable("generation does not edit a base");
+        var constraints = Archive.notApplicable("no edit constraints");
+        Object editValue = Wire.value(request, "edit_contract");
+        if (editValue != null) {
+            edit = Json.object(editValue);
+            if (!format.version().equals(edit.get("base_version"))) throw mismatch("edit base has a different version");
+            byte[] bytes = Archive.readRef(root, Wire.ref(edit.get("base_symbol")), Wire.SOURCE_BYTES);
+            base = format.parse(bytes);
+            Core.checkEdit(base, null, edit, Wire.str(request, "operation"));
+            state.originalEditBase = state.put(STAGE, "edit-base.raw", format.media(), bytes);
+            baseSource = Archive.known(Wire.utf8(bytes));
+            constraints = Archive.known(obj("allowed_changes", edit.get("allowed_changes"),
+                    "preserved_conditions", edit.get("preserved_conditions"), "rename", edit.get("rename")));
+        }
+        var messages = List.of(new OpenAi.Message("developer", Wire.utf8(card)),
+                new OpenAi.Message("user", Json.stringify(obj("operation", request.get("operation"),
+                        "original_request", wording, "base_source", baseSource,
+                        "extraction_rule", format.extraction(), "subject", Wire.map(request, "subject").get("meaning"),
+                        "goal", Wire.map(request, "goal").get("meaning"),
+                        "clauses", clauses.stream().map(clause -> obj("clause_id", clause.get("clause_id"),
+                                "required", clause.get("required"), "kind", clause.get("kind"),
+                                "meaning", clause.get("meaning"))).toList(), "edit_constraints", constraints))));
+        return new RequestPlan(model, format, messages, originalRef, modelRef, formatRef, targetRef, semanticRef,
+                templateRef, assembler, nativePlan, base, edit);
+    }
+
+    private static Map<String, Object> target(byte[] bytes) {
+        var target = Wire.fields(Json.parse(bytes), "schema id version semantic_profile isa floor endianness "
+                + "word_width abi os_interface object_format symbol_contract assembler_profile linker_profile "
+                + "consumer_profile reference_snapshots required_features status", "extensions");
+        Wire.schema(target, "AIC.TargetProfile/1");
+        Wire.refs(target, "semantic_profile assembler_profile linker_profile consumer_profile");
+        for (Object item : Wire.list(target, "reference_snapshots")) {
+            var snapshot = Wire.fields(item, "url version retrieved_at sha256", "");
+            for (String name : List.of("url", "version", "retrieved_at")) Wire.typedValue(snapshot, name, "text");
+            Wire.typedValue(snapshot, "sha256", "sha");
+        }
+        var expected = obj("id", TARGET, "version", "1", "isa", "x86-64", "floor", "baseline", "word_width", "64",
+                "endianness", "little", "object_format", "ELF64 ET_REL", "abi", "System V AMD64 LP64",
+                "os_interface", "Linux userspace", "symbol_contract", "aic_main(u64)->u64", "status", "BASELINE",
+                "required_features", List.of());
+        if (!target.entrySet().containsAll(expected.entrySet())) throw unsupported("unsupported Linux x86-64 target");
+        return target;
+    }
+
+    private static Map<String, Object> model(byte[] bytes) {
+        var model = Wire.fields(Json.parse(bytes), "schema profile_id version adapter_id mode connection model_id "
+                + "revision weights_hash template_ref template_parameters sampling tokenizer context_limit capabilities "
+                + "credential_ref", "extensions");
+        Wire.schema(model, "AIC.ModelProfile/1");
+        Wire.id(model.get("profile_id"));
+        Wire.nonempty(model.get("version"));
+        Wire.id(model.get("adapter_id"));
+        Wire.id(model.get("model_id"));
+        Wire.refs(model, "template_ref");
+        Wire.map(model, "template_parameters");
+        for (String field : List.of("revision", "tokenizer", "credential_ref")) Wire.typedValue(model, field, "text");
+        Wire.typedValue(model, "weights_hash", "sha");
+        Wire.typedValue(model, "context_limit", "decimal");
+        Wire.strings(model, "capabilities");
+        for (Object item : Wire.list(model, "sampling")) {
+            var sampling = Wire.fields(item, "name value applicable", "");
+            Wire.nonempty(sampling.get("name"));
+            Wire.yes(sampling.get("applicable"));
+        }
+        var connection = Wire.map(model, "connection");
+        switch (Wire.choice(model.get("mode"), Set.of("REAL_LOCAL", "REAL_REMOTE", "FIXTURE"))) {
+            case "REAL_LOCAL" -> Wire.fields(connection, "kind executable argv model_path", "");
+            case "REAL_REMOTE" -> Wire.fields(connection, "kind provider_id endpoint", "");
+            case "FIXTURE" -> Wire.fields(connection, "kind response_set_ref", "");
+        }
+        return model;
+    }
+
+    private static Runner.OraclePlan expectation(RunState state, Path root, Map<String, Object> verification,
+                                                Map<String, Object> bank, List<Long> inputs, String role) {
+        var declared = Wire.ref(verification.get(role + "_oracle"));
+        if ("NOT_CREATED".equals(declared.get("availability"))) return null;
+        byte[] planBytes = Archive.readRef(root, declared, Wire.PROFILE_BYTES);
+        var plan = Wire.fields(Json.parse(planBytes), "schema oracle_id version source_ref method independence domain "
+                + "input_bank_ref expected_ref observed_ref assertions verdict limits", "");
+        Wire.schema(plan, "AIC.OracleReport/1");
+        Wire.refs(plan, "source_ref input_bank_ref expected_ref observed_ref");
+        for (String field : List.of("method", "independence", "domain")) Wire.typedValue(plan, field, "text");
+        Wire.strings(plan, "limits");
+        if (!"NOT_RUN".equals(plan.get("verdict")) || !Wire.same(bank, Wire.ref(plan.get("input_bank_ref")))) {
+            throw mismatch("oracle must bind an unexecuted expectation to this input bank");
+        }
+        for (Object item : Wire.list(plan, "assertions")) {
+            var assertion = Wire.fields(item, "assertion_id required verdict explanation", "");
+            Wire.id(assertion.get("assertion_id"));
+            Wire.yes(assertion.get("required"));
+            Wire.nonempty(assertion.get("explanation"));
+            if (!"NOT_RUN".equals(assertion.get("verdict"))) throw mismatch("oracle assertion already has a verdict");
+        }
+        byte[] bytes = profile(root, plan, "expected_ref");
+        List<Long> expected = bank(bytes);
+        if (inputs == null || expected.size() != inputs.size()) throw Wire.invalid("expected outputs do not match input count");
+        return new Runner.OraclePlan(plan, expected,
+                state.put(STAGE, role + "-oracle-plan.json", "application/json", planBytes),
+                state.put(STAGE, role + "-expected.json", "application/json", bytes));
+    }
+
+    static List<Long> bank(byte[] bytes) {
+        return Json.array(Json.parse(bytes)).stream().map(Wire::decimal).toList();
+    }
+
+    static byte[] profile(Path root, Map<String, Object> record, String field) {
+        return Archive.readRef(root, Wire.ref(record.get(field)), Wire.PROFILE_BYTES);
+    }
+
+    private static void component(RunState state, Path root, Map<String, Object> record, String field,
+                                  String slot, byte[] registered) {
+        byte[] bytes = profile(root, record, field);
+        if (!Arrays.equals(bytes, registered)) throw mismatch(field + " differs from the packaged Java implementation");
+        state.put(STAGE, slot, "application/octet-stream", bytes);
+    }
+
+    static AicException unsupported(String message) {
+        return new AicException("E_PROFILE_UNKNOWN", message);
+    }
+
+    static AicException mismatch(String message) {
+        return new AicException("E_PROFILE_MISMATCH", message);
+    }
+}

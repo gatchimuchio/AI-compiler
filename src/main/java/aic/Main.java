@@ -1,0 +1,152 @@
+package aic;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+public final class Main {
+    private Main() {}
+
+    public static void main(String[] args) {
+        System.exit(run(args));
+    }
+
+    static int run(String[] args) {
+        if (args.length == 0) {
+            usage();
+            return 2;
+        }
+        return switch (args[0]) {
+            case "--help", "-h" -> {
+                usage();
+                yield 0;
+            }
+            case "--version" -> {
+                System.out.println("aic 0.1.0");
+                yield 0;
+            }
+            case "compile" -> compile(args);
+            case "run", "inspect", "verify" -> normal(args);
+            default -> {
+                print(new AicException("E_USAGE", "expected compile command"));
+                usage();
+                yield 2;
+            }
+        };
+    }
+
+    private static int normal(String[] args) {
+        String command = args[0].toUpperCase(Locale.ROOT);
+        var required = switch (command) {
+            case "RUN" -> Set.of("--request", "--result-dir");
+            case "INSPECT" -> Set.of("--result");
+            default -> Set.of("--result", "--execution-profile");
+        };
+        AICompiler.Invocation invocation;
+        try {
+            Map<String, Path> paths = paths(args, required);
+            invocation = switch (command) {
+                case "RUN" -> AICompiler.run(paths.get("--request"), paths.get("--result-dir"));
+                case "INSPECT" -> AICompiler.inspect(paths.get("--result"));
+                default -> AICompiler.verify(paths.get("--result"), paths.get("--execution-profile"));
+            };
+        } catch (IllegalArgumentException e) {
+            String expectation = switch (command) {
+                case "RUN" -> "expected --request and --result-dir";
+                case "INSPECT" -> "expected --result";
+                default -> "expected --result and --execution-profile";
+            };
+            invocation = AICompiler.usage(command, expectation);
+        }
+        for (Object item : Wire.list(invocation.response(), "diagnostics")) {
+            var diagnostic = Json.object(item);
+            print(new AicException(Wire.str(diagnostic, "code"), Wire.str(diagnostic, "message")));
+        }
+        System.out.writeBytes(Json.bytes(invocation.response()));
+        System.out.println();
+        return invocation.exitCode();
+    }
+
+    private static Map<String, Path> paths(String[] args, Set<String> required) {
+        Map<String, Path> paths = new HashMap<>();
+        for (int i = 1; i < args.length; i += 2) {
+            if (!required.contains(args[i]) || paths.containsKey(args[i]) || i + 1 == args.length
+                    || args[i + 1].isEmpty() || args[i + 1].startsWith("--")) {
+                throw new IllegalArgumentException("unexpected arguments");
+            }
+            paths.put(args[i], Path.of(args[i + 1]));
+        }
+        if (!paths.keySet().equals(required)) throw new IllegalArgumentException("missing arguments");
+        return paths;
+    }
+
+    private static int compile(String[] args) {
+        try {
+            String target = null;
+            Path input = null;
+            Path output = null;
+            boolean options = true;
+            for (int i = 1; i < args.length; i++) {
+                String argument = args[i];
+                if (options && argument.equals("--")) {
+                    options = false;
+                } else if (options && argument.equals("--target")) {
+                    if (target != null) throw new AicException("E_USAGE", "--target may be specified only once");
+                    if (++i == args.length) throw new AicException("E_USAGE", "--target requires a value");
+                    target = args[i];
+                } else if (options && argument.equals("-o")) {
+                    if (output != null) throw new AicException("E_USAGE", "-o may be specified only once");
+                    if (++i == args.length) throw new AicException("E_USAGE", "-o requires a path");
+                    output = Path.of(args[i]);
+                } else if (input == null) {
+                    if (options && argument.startsWith("-")) {
+                        throw new AicException("E_USAGE", "unknown option; use -- before an input path beginning with '-'");
+                    }
+                    input = Path.of(argument);
+                } else {
+                    throw new AicException("E_USAGE", "unexpected extra argument");
+                }
+            }
+            if (target == null || input == null || output == null) {
+                print(new AicException("E_USAGE", "target, input, and -o are required"));
+                usage();
+                return 2;
+            }
+            if (input.toAbsolutePath().normalize().equals(output.toAbsolutePath().normalize())
+                    || Files.exists(output) && Files.isSameFile(input, output)) {
+                throw new AicException("E_OUTPUT", "input and output paths must differ");
+            }
+            byte[] source;
+            try (var stream = Files.newInputStream(input)) {
+                source = stream.readNBytes(Native.MAX_SOURCE_BYTES + 1);
+            }
+            AICompiler.compile(source, target, output);
+            System.out.println("wrote ELF64 ET_REL object for " + target);
+            return 0;
+        } catch (AicException e) {
+            print(e);
+        } catch (IOException e) {
+            print(new AicException("E_INPUT", "could not read source: " + e.getMessage()));
+        } catch (InvalidPathException e) {
+            print(new AicException("E_USAGE", "invalid path"));
+        }
+        return 2;
+    }
+
+    private static void print(AicException error) {
+        System.err.println(error.diagnostic());
+    }
+
+    private static void usage() {
+        System.out.println("Usage: aic compile --target x86_64-linux-gnu INPUT -o OUTPUT");
+        System.out.println("       aic run --request REQUEST_JSON --result-dir DIRECTORY");
+        System.out.println("       aic inspect --result RESULT_JSON");
+        System.out.println("       aic verify --result RESULT_JSON --execution-profile PROFILE_JSON");
+        System.out.println("       aic --version");
+    }
+}

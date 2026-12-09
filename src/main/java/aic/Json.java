@@ -1,0 +1,303 @@
+package aic;
+
+import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+final class Json {
+    private static final int MAX_DEPTH = 128;
+
+    private Json() {}
+
+    static Object parse(byte[] bytes) {
+        try {
+            return new Reader(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()).read();
+        } catch (CharacterCodingException e) {
+            throw invalid("JSON is not UTF-8");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> object(Object value) {
+        if (value instanceof Map<?, ?>) {
+            return (Map<String, Object>) value;
+        }
+        throw invalid("expected an object");
+    }
+
+    @SuppressWarnings("unchecked")
+    static List<Object> array(Object value) {
+        if (value instanceof List<?>) {
+            return (List<Object>) value;
+        }
+        throw invalid("expected an array");
+    }
+
+    static String text(Object value) {
+        if (value instanceof String str) {
+            return str;
+        }
+        throw invalid("expected a string");
+    }
+
+    static Map<String, Object> obj(Object... pairs) {
+        if (pairs.length % 2 != 0) {
+            throw new IllegalArgumentException("unpaired member");
+        }
+        Map<String, Object> object = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            object.put((String) pairs[i], pairs[i + 1]);
+        }
+        return object;
+    }
+
+    static byte[] bytes(Object value) {
+        return stringify(value).getBytes(StandardCharsets.UTF_8);
+    }
+
+    static String stringify(Object value) {
+        StringBuilder buffer = new StringBuilder();
+        write(value, buffer);
+        return buffer.toString();
+    }
+
+    private static void write(Object value, StringBuilder out) {
+        if (value == null) {
+            out.append("null");
+        } else if (value instanceof String str) {
+            quote(str, out);
+        } else if (value instanceof Boolean || value instanceof Number) {
+            out.append(value);
+        } else if (value instanceof Map<?, ?> map) {
+            out.append('{');
+            boolean first = true;
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (!first) out.append(',');
+                quote((String) entry.getKey(), out);
+                out.append(':');
+                write(entry.getValue(), out);
+                first = false;
+            }
+            out.append('}');
+        } else if (value instanceof Iterable<?> items) {
+            out.append('[');
+            boolean first = true;
+            for (Object item : items) {
+                if (!first) out.append(',');
+                write(item, out);
+                first = false;
+            }
+            out.append(']');
+        } else {
+            throw new IllegalArgumentException("not a JSON value: " + value.getClass().getSimpleName());
+        }
+    }
+
+    private static void quote(String value, StringBuilder out) {
+        out.append('"');
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            switch (ch) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\b' -> out.append("\\b");
+                case '\f' -> out.append("\\f");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (ch < 0x20) {
+                        out.append("\\u00");
+                        out.append(Character.forDigit(ch >>> 4, 16));
+                        out.append(Character.forDigit(ch & 15, 16));
+                    } else {
+                        out.append(ch);
+                    }
+                }
+            }
+        }
+        out.append('"');
+    }
+
+    private static AicException invalid(String message) {
+        return new AicException("E_JSON", message);
+    }
+
+    private static final class Reader {
+        private final String input;
+        private int pos;
+
+        Reader(String input) {
+            this.input = input;
+        }
+
+        Object read() {
+            Object result = value(0);
+            space();
+            if (pos != input.length()) throw error("trailing data after JSON value");
+            return result;
+        }
+
+        private Object value(int depth) {
+            if (depth >= MAX_DEPTH) throw error("JSON nesting limit exceeded");
+            space();
+            if (pos >= input.length()) throw error("expected JSON value");
+            return switch (input.charAt(pos)) {
+                case '{' -> objectValue(depth + 1);
+                case '[' -> arrayValue(depth + 1);
+                case '"' -> string();
+                case 't' -> literal("true", Boolean.TRUE);
+                case 'f' -> literal("false", Boolean.FALSE);
+                case 'n' -> literal("null", null);
+                default -> number();
+            };
+        }
+
+        private Map<String, Object> objectValue(int depth) {
+            pos++;
+            Map<String, Object> result = new LinkedHashMap<>();
+            space();
+            if (use('}')) return result;
+            do {
+                space();
+                String key = string();
+                if (result.containsKey(key)) throw error("duplicate object key");
+                space();
+                require(':');
+                result.put(key, value(depth));
+                space();
+            } while (use(','));
+            require('}');
+            return result;
+        }
+
+        private List<Object> arrayValue(int depth) {
+            pos++;
+            List<Object> result = new ArrayList<>();
+            space();
+            if (use(']')) return result;
+            do {
+                result.add(value(depth));
+                space();
+            } while (use(','));
+            require(']');
+            return result;
+        }
+
+        private Object literal(String token, Object value) {
+            if (!input.startsWith(token, pos)) throw error("invalid JSON literal");
+            pos += token.length();
+            return value;
+        }
+
+        private String string() {
+            require('"');
+            StringBuilder result = new StringBuilder();
+            while (pos < input.length()) {
+                char ch = input.charAt(pos++);
+                if (ch == '"') return result.toString();
+                if (ch < 0x20) throw error("unescaped control character in string");
+                if (ch != '\\') {
+                    result.append(ch);
+                    continue;
+                }
+                if (pos == input.length()) throw error("incomplete escape sequence");
+                switch (input.charAt(pos++)) {
+                    case '"', '\\', '/' -> result.append(input.charAt(pos - 1));
+                    case 'b' -> result.append('\b');
+                    case 'f' -> result.append('\f');
+                    case 'n' -> result.append('\n');
+                    case 'r' -> result.append('\r');
+                    case 't' -> result.append('\t');
+                    case 'u' -> {
+                        char unit = hexUnit();
+                        if (Character.isHighSurrogate(unit)) {
+                            require('\\');
+                            require('u');
+                            char low = hexUnit();
+                            if (!Character.isLowSurrogate(low)) throw error("unpaired high surrogate");
+                            result.append(unit).append(low);
+                        } else if (Character.isLowSurrogate(unit)) {
+                            throw error("unpaired low surrogate");
+                        } else {
+                            result.append(unit);
+                        }
+                    }
+                    default -> throw error("invalid escape sequence");
+                }
+            }
+            throw error("unterminated JSON string");
+        }
+
+        private char hexUnit() {
+            int value = 0;
+            for (int i = 0; i < 4; i++) {
+                if (pos == input.length()) throw error("incomplete Unicode escape");
+                char ch = input.charAt(pos++);
+                int digit = ch <= 0x7f ? Character.digit(ch, 16) : -1;
+                if (digit < 0) throw error("invalid Unicode escape");
+                value = value * 16 + digit;
+            }
+            return (char) value;
+        }
+
+        private BigDecimal number() {
+            int start = pos;
+            use('-');
+            if (!use('0')) digits();
+            if (use('.')) digits();
+            if (use('e') || use('E')) {
+                if (!use('+')) use('-');
+                digits();
+            }
+            if (pos - start > 1024) throw error("JSON number is too long");
+            try {
+                return new BigDecimal(input.substring(start, pos));
+            } catch (NumberFormatException e) {
+                throw error("invalid JSON number");
+            }
+        }
+
+        private void digits() {
+            int start = pos;
+            while (pos < input.length() && input.charAt(pos) >= '0' && input.charAt(pos) <= '9') pos++;
+            if (start == pos) throw error("expected an ASCII digit");
+        }
+
+        private void space() {
+            while (pos < input.length()) {
+                char ch = input.charAt(pos);
+                if (ch != ' ' && ch != '\n' && ch != '\r' && ch != '\t') break;
+                pos++;
+            }
+        }
+
+        private boolean use(char token) {
+            if (pos == input.length() || input.charAt(pos) != token) return false;
+            pos++;
+            return true;
+        }
+
+        private void require(char token) {
+            if (!use(token)) throw error("expected '" + token + "'");
+        }
+
+        private AicException error(String message) {
+            int line = 1;
+            int start = 0;
+            for (int i = 0; i < pos; i++) {
+                if (input.charAt(i) == '\n') {
+                    line++;
+                    start = i + 1;
+                }
+            }
+            int column = input.substring(start, pos).getBytes(StandardCharsets.UTF_8).length + 1;
+            return new AicException("E_JSON", message, line, column);
+        }
+    }
+}

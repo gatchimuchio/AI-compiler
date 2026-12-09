@@ -39,7 +39,7 @@ This adoption establishes the initial implementation scope and target profile: A
 
 The specification, implementation, source-code presence, verified behavior, real-hardware behavior, and product release are separate states. The initial platform, input contract, and implementation technologies have been selected. Formal conformance evidence, QA thresholds, and release acceptance criteria remain open.
 
-## Current implementation and checks
+## Implementation and checks from November 2026
 
 The Rust compiler connects AIC/0.2 parsing, type/CFG/SSA/Phi validation, a reference interpreter, x86-64 assembly generation, and GNU as object creation. At runtime it checks that `as --version` identifies GNU assembler, then a C++20 harness links and executes the object. Tests compare every `u16` input and `u64` boundary cases for a branch fixture, inputs 0..255 for a loop/Phi-cycle fixture, a loop with three header Phis and two backedges that swaps a Phi pair on one latch, a generated 24-stage CFG with three-predecessor Phi merges, and a long stack frame against both the reference interpreter and independent expected-value models. They also inspect ELF headers, symbols, relocations, disassembly, ABI RSP/RBP, callee-saved GPRs, DF, x87 control word, and MXCSR controls, and byte-for-byte repeat output. The ABI probe uses non-default rounding modes and rejects RBP, DF, x87 control-word, and MXCSR-control violations while accepting caller-saved MXCSR status changes. The C++ consumer independently checks that the probe restores its caller's control state. Parser mutation/truncation cases are checked for panics. Objects are generated in a private temporary directory and checked for headers, section ranges and `sh_addr`/`sh_addralign` congruence, string/symbol references, and the defined `aic_main` function before installation. A misaligned section address is rejected as an ELF 4.2 violation. SHT_GROUP sections and SHF_GROUP member flags are rejected as unsupported because linker group selection can discard the entry function. SHT_PREINIT_ARRAY, SHT_INIT_ARRAY, and SHT_FINI_ARRAY are also rejected as unsupported initialization or termination hooks. Extended numbering and compressed interpreted tables are currently unsupported. The current backend also rejects REL/RELA sections, dynamic tables, non-null undefined symbols, and common symbols before installation because it does not emit them. A nonzero process entry address or program header offset/count is also rejected as outside the current producer's output profile. These output limits do not establish general ELF invalidity, machine-code purity, or absence of every relocation extension. These are local host QC results, not full ISA/gABI review or a formal semantic-preservation proof.
 
@@ -49,20 +49,13 @@ On 2026-11-13, both debug and release suites pass 70 Rust unit tests, 5 CLI test
 
 B48 (runtime clock snapshot: 2026-11-12 UTC) inspects GNU `NT_GNU_PROPERTY_TYPE_0` and rejects an object before installation when `GNU_PROPERTY_X86_ISA_1_NEEDED` raises the required x86 ISA level above the adopted AMD64 psABI baseline. A GNU Binutils 2.44 observation confirms that a v4 note is propagated into the linked image's `PT_GNU_PROPERTY`. Baseline notes, ISA-used notes, other property types, and no note remain accepted; the compiler does not require an ISA note. Three focused regressions and the debug/release suites (75 Rust unit, 5 CLI, and 10 E2E tests each), format/check/Clippy pass, with destination preservation and staging cleanup checked. This is a local output-profile boundary for one AIC compiler object, not a guarantee about all link inputs, the final image, or a CPU. See [research §3.28](docs/research/01_既存技術・規格調査.md).
 
-Local checks:
+## Building the Java compiler
+
+Use JDK 17 and GNU as on Linux x86-64, or WSL2 on Windows. Native execution via `run` and `verify` also uses a C++20 compiler.
 
 ~~~sh
-export PATH="${HOME}/.cargo/bin:${PATH}"
-cargo test
-cargo test --release
-cargo clippy --all-targets -- -D warnings
-cargo fmt --all --check
-~~~
-
-Assembler capture unit tests require `/bin/sh` and GNU coreutils `head`. End-to-end tests require GNU as/binutils and g++ 14 or later. CLI stream and end-to-end tests also require GNU coreutils `timeout`. The common native runner has a 30-second local test deadline; this does not guarantee AIC termination or product performance. The Rust toolchain is pinned in [`rust-toolchain.toml`](rust-toolchain.toml). To compile an object:
-
-~~~sh
-cargo run -- compile --target x86_64-linux-gnu examples/branch_phi.aic -o branch_phi.o
+bash build.sh
+./aic compile --target x86_64-linux-gnu examples/branch_phi.aic -o branch_phi.o
 ~~~
 
 Work products: [compiler and standards research (Japanese)](docs/research/01_既存技術・規格調査.md) · [open language and representation map (Japanese)](docs/research/02_既存言語・表現参照地図.md) · [first syntax and validation comparison (Japanese)](docs/research/03_入力表現・構文・検証境界比較.md) · [structured editing and schema evolution comparison (Japanese)](docs/research/04_構造化編集・版進化比較.md) · [control flow, effects, and state model comparison (Japanese)](docs/research/05_制御フロー・効果・状態モデル比較.md) · [integer types and numeric boundary semantics comparison (Japanese)](docs/research/06_整数型・数値境界意味比較.md) · [memory references, lifetime, and access boundaries comparison (Japanese)](docs/research/07_メモリ参照・寿命・アクセス境界比較.md) · [diagnostic obligations, locations, and recovery comparison (Japanese)](docs/research/08_診断・位置情報・エラー回復比較.md) · [adopted initial compilation contract and open questions (Japanese)](docs/proposals/01_初期変換契約案.md)

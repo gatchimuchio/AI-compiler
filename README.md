@@ -64,18 +64,13 @@ B48（実行環境時計 2026-11-12 UTC）では、GNU `NT_GNU_PROPERTY_TYPE_0`�
 
 検査手順：
 
-~~~sh
-export PATH="${HOME}/.cargo/bin:${PATH}"
-cargo test
-cargo test --release
-cargo clippy --all-targets -- -D warnings
-cargo fmt --all --check
-~~~
+## Java版のビルド
 
-Assembler capture unit testsには`/bin/sh`とGNU coreutilsの`head`、E2E testsにはGNU as/binutilsとg++ 14以降が必要です。CLIのstream試験とE2EにはGNU coreutilsの`timeout`が必要です。共通native runnerの30秒期限は局所試験用で、AICの停止性や製品性能の保証ではありません。Pinned toolchainは[`rust-toolchain.toml`](rust-toolchain.toml)を参照してください。objectを作成する例：
+Linux x86-64（WindowsではWSL2）で、JDK 17とGNU asを使います。ネイティブ実行の `run` と `verify` はC++20対応のg++も使います。
 
 ~~~sh
-cargo run -- compile --target x86_64-linux-gnu examples/branch_phi.aic -o branch_phi.o
+bash build.sh
+./aic compile --target x86_64-linux-gnu examples/branch_phi.aic -o branch_phi.o
 ~~~
 
 作業成果：[既存技術・規格調査](docs/research/01_既存技術・規格調査.md) · [既存言語・表現参照地図](docs/research/02_既存言語・表現参照地図.md) · [入力表現・構文・検証境界の初回比較](docs/research/03_入力表現・構文・検証境界比較.md) · [構造化編集・版進化の限定比較](docs/research/04_構造化編集・版進化比較.md) · [制御フロー・効果・状態モデルの限定比較](docs/research/05_制御フロー・効果・状態モデル比較.md) · [整数型・数値境界の限定比較](docs/research/06_整数型・数値境界意味比較.md) · [メモリ参照・寿命・アクセス境界の限定比較](docs/research/07_メモリ参照・寿命・アクセス境界比較.md) · [診断義務・位置情報・エラー回復の限定比較](docs/research/08_診断・位置情報・エラー回復比較.md) · [採用済み初期変換契約と未決事項](docs/proposals/01_初期変換契約案.md)

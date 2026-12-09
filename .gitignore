@@ -18,7 +18,8 @@ Thumbs.db
 *.swp
 *.swo
 
-# 言語・ツール固有の生成物（Rust compiler / C++20 test harness）
+# 言語・ツール固有の生成物
+*.class
 __pycache__/
 *.pyc
 .pytest_cache/

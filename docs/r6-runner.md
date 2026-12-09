@@ -1,16 +1,19 @@
 # R6 runnerの構築と使用条件
 
-対象はLinux x86-64上のAICompiler。Windows開発ではWSL2のUbuntuをhostとして使う。
+対象はLinux x86-64上のJava 17版AICompiler。Windows開発ではWSL2のUbuntuをhostとして使う。
 R6の入出力契約と適用する診断は[設計仕様](r6/02_AICompiler_R6_Design.jsonl)に従う。
 
 ## 構築と入口
 
 ~~~sh
-cargo build --locked --bin aic
-target/debug/aic run --request REQUEST_JSON --result-dir NEW_DIRECTORY
-target/debug/aic inspect --result NEW_DIRECTORY/result.json
-target/debug/aic verify --result NEW_DIRECTORY/result.json --execution-profile PROFILE_JSON
+bash build.sh
+./aic run --request REQUEST_JSON --result-dir NEW_DIRECTORY
+./aic inspect --result NEW_DIRECTORY/result.json
+./aic verify --result NEW_DIRECTORY/result.json --execution-profile PROFILE_JSON
 ~~~
+
+`build.sh` は `build/aic.jar` を作る。起動には `java -jar build/aic.jar` も使える。
+JavaのAPIからは `aic.AICompiler` の同名メソッドを呼ぶ。
 
 - `compile` は既存のAIC/0.2からELF64 ET_RELを作る入口。使用するGNU asの引数は従来どおり。
 - `run` は宣言された要求、profile、予算でモデルとローカルツールを呼ぶ。実行入力を宣言する場合は、生成した同じobjectをC++20 consumerとABI probeへリンクして使う。
@@ -24,7 +27,7 @@ target/debug/aic verify --result NEW_DIRECTORY/result.json --execution-profile P
 `PRESENT` の参照には `artifact_id`、`media_type`、`size_bytes`、`sha256`、`location` が必要。
 サイズと回数などの整数は先行ゼロのない十進文字列、SHA-256は小文字64桁。
 原文はUTF-8の実bytesを保持し、明示された主語・目的・節のspanはその原文を指す。
-型とフィールドの対応は[src/wire.rs](../src/wire.rs)にある。
+型とフィールドの対応は[Wire.java](../src/main/java/aic/Wire.java)にある。
 
 <table>
 <thead><tr><th>profile</th><th>この実装で使用する値</th></tr></thead>
@@ -32,7 +35,7 @@ target/debug/aic verify --result NEW_DIRECTORY/result.json --execution-profile P
 <tr><td>ExecutionProfile</td><td>version <code>1</code>、trust_scope <code>TRUSTED_LOCAL_TOOLS</code>、consumer_mode <code>NATIVE</code>、durability <code>PROCESS_ATOMIC</code>。allowed_modelはModelProfileのprofile_id、allowed_toolsは解決後の実行ファイル絶対パス。追加の資源強制が必須ならBLOCKED。</td></tr>
 <tr><td>ModelProfile</td><td>version <code>1</code>、adapter_id <code>openai-responses</code>、mode <code>REAL_REMOTE</code>、REMOTE connectionのprovider_id <code>openai</code>とendpoint <code>https://api.openai.com/v1</code>。対象モデルのID・context上限・許可する操作を明示。templateは選んだ形式のcard、template_parametersは空object、credential_refはKNOWNの<code>OPENAI_API_KEY</code>。</td></tr>
 <tr><td>TargetProfile</td><td>id <code>x86_64-linux-gnu</code>、version <code>1</code>、isa <code>x86-64</code>、floor <code>baseline</code>、endianness <code>little</code>、word_width <code>64</code>、abi <code>System V AMD64 LP64</code>、os_interface <code>Linux userspace</code>、object_format <code>ELF64 ET_REL</code>、symbol_contract <code>aic_main(u64)-&gt;u64</code>、status <code>BASELINE</code>、required_featuresは空配列。</td></tr>
-<tr><td>FormatProfile</td><td>AIC/0.2はformat_id <code>AIC</code>、version <code>0.2</code>、status <code>BASELINE</code>、extraction_rule <code>WHOLE_CONTENT</code>。schema_refはR6設計仕様JSONL、parser_refは<code>src/parser.rs</code>、canonicalizer_refは<code>src/edit.rs</code>、prompt_card_refは<code>src/aic-0.2-card.txt</code>の実bytes。TargetProfileと同じSemanticProfileを参照する。</td></tr>
+<tr><td>FormatProfile</td><td>AIC/0.2はformat_id <code>AIC</code>、version <code>0.2</code>、status <code>BASELINE</code>、extraction_rule <code>WHOLE_CONTENT</code>。schema_refはR6設計仕様JSONL、parser_refとcanonicalizer_refは<code>src/main/java/aic/CoreParse.java</code>、prompt_card_refは<code>src/main/resources/aic/aic-0.2-card.txt</code>の実bytes。TargetProfileと同じSemanticProfileを参照する。</td></tr>
 </tbody>
 </table>
 
@@ -46,7 +49,8 @@ ModelProfileの `STRUCTURED_RESPONSE` 能力を指定する。モデルの対応
 IDの実在、独立に用意した期待値と実行結果、編集保持条件を別々に確認する。
 
 隔離された候補は `format_id=AIC-J`、`version=0.2-candidate.1`、`status=CANDIDATE` を明示して選ぶ。
-schema・codec・cardには [`src/` の候補資材](../src/) の同じ版の実bytesを指定する。
+schemaとcardは[候補資材](../src/main/resources/aic/)の同じ版を使う。parser_refとcanonicalizer_refには [CoreCandidate.java](../src/main/java/aic/CoreCandidate.java) の実bytesを指定する。
+Rust版の実装ファイルを参照している要求bundleをJava版で使うときは、該当する参照のパス・サイズ・SHA-256を更新する。
 候補も既存の意味validatorとネイティブ経路を使い、`compile` が受け付ける形式はAIC/0.2のまま。
 
 モデルは、カレントディレクトリの `.env.local` またはプロセス環境からcredentialを取得する。
