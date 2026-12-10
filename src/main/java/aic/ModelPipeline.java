@@ -54,7 +54,7 @@ final class ModelPipeline {
         }
     }
 
-    static String execute(RunState state, RequestPlan plan, ModelAdapter adapter) {
+    static String execute(RunState state, RequestPlan plan, ModelAdapter adapter, Runner.BuildBackend backend) {
         String requestedOperation = Wire.str(state.request, "operation");
         String operation = requestedOperation;
         var policy = state.execution.repair();
@@ -74,7 +74,7 @@ final class ModelPipeline {
         while (true) {
             RunState.Failure failure;
             try {
-                return runAttempt(state, plan, operation, messages, scope, baseDiagnostic, adapter, budget);
+                return runAttempt(state, plan, operation, messages, scope, baseDiagnostic, adapter, budget, backend);
             } catch (RunState.Failure error) {
                 failure = error;
             }
@@ -166,7 +166,7 @@ final class ModelPipeline {
 
     private static String runAttempt(RunState state, RequestPlan plan, String operation,
             List<OpenAi.Message> messages, RepairScope scope, Map<String, Object> baseDiagnostic,
-            ModelAdapter adapter, ModelBudget budget) {
+            ModelAdapter adapter, ModelBudget budget, Runner.BuildBackend backend) {
         var modelRefs = new ArrayList<>(List.of(plan.modelRef, plan.originalRef));
         if (Wire.present(state.repairCandidate)) modelRefs.add(state.repairCandidate);
         if (Wire.present(state.originalEditBase)) modelRefs.add(state.originalEditBase);
@@ -182,7 +182,7 @@ final class ModelPipeline {
         }
         Validated validated = state.stage(VALIDATE, validationInputs,
                 () -> validate(state, plan, operation, scope, extracted, symbol));
-        return Runner.buildAndObserve(state, plan, validated.module(), validated.irRef());
+        return Runner.buildAndObserve(state, plan, validated.module(), validated.irRef(), backend);
     }
 
     private static OpenAi.Config config(RunState state, RequestPlan plan, String operation, ModelAdapter adapter) {

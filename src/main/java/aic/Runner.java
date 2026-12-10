@@ -23,6 +23,16 @@ final class Runner {
     private static final String ORACLE = "ORACLE";
     private static final String INTERPRETER_METHOD = "AIC interpreter";
     private static final String INTERPRETER_PROVENANCE = "reference evaluator shares parser, IR and validator";
+    private static final BuildBackend GNU_BACKEND = (module, targetProfile, assembler, workDirectory, limits) ->
+            Native.build(module, Wire.str(targetProfile, "id"), assembler, workDirectory, limits);
+
+    /** Accepts validated IR and returns an object checked against the selected producer profile. */
+    @FunctionalInterface
+    interface BuildBackend {
+        Native.Build build(Core.Module module, Map<String, Object> targetProfile, Path assembler,
+                           Path workDirectory, Native.Limits limits);
+    }
+
     record Outcome(Map<String, Object> response, int exitCode) {}
     record OraclePlan(Map<String, Object> record, List<Long> expected, Map<String, Object> planRef,
                       Map<String, Object> expectedRef, Map<String, StructureExpectation.Check> structure) {}
@@ -60,6 +70,10 @@ final class Runner {
     }
 
     static Outcome run(Path requestPath, Path resultDirectory, ModelAdapter adapter) {
+        return run(requestPath, resultDirectory, adapter, GNU_BACKEND);
+    }
+
+    static Outcome run(Path requestPath, Path resultDirectory, ModelAdapter adapter, BuildBackend backend) {
         long began = System.nanoTime();
         RequestPlan.confirmNativeHost();
         Path root = requestPath.toAbsolutePath().normalize().getParent();
@@ -81,7 +95,7 @@ final class Runner {
                 return new RunState.Step<>(proposed, List.of(proposed.originalRef, proposed.formatRef,
                         proposed.targetRef, proposed.referenceSnapshotsRef, proposed.modelRef, proposed.semanticRef));
             });
-            overall = ModelPipeline.execute(state, plan, adapter);
+            overall = ModelPipeline.execute(state, plan, adapter, backend);
         } catch (RunState.Failure failure) {
             error = failure;
             overall = failure.overall();
@@ -131,12 +145,13 @@ final class Runner {
         return new Outcome(response, 0);
     }
 
-    static String buildAndObserve(RunState state, RequestPlan plan, Core.Module module, Map<String, Object> irRef) {
+    static String buildAndObserve(RunState state, RequestPlan plan, Core.Module module, Map<String, Object> irRef,
+                                  BuildBackend backend) {
         String stage = "BUILD";
         Built built = state.stage(stage, List.of(irRef, plan.nativePlan.hostRef(), plan.targetRef, plan.referenceSnapshotsRef), () -> {
             final Native.Build generated;
             try {
-                generated = Native.build(module, RequestPlan.TARGET, plan.assembler, state.archive.dir(),
+                generated = backend.build(module, plan.targetProfile, plan.assembler, state.archive.dir(),
                         state.nativeLimits(stage));
             } catch (AicException e) {
                 throw nativeToolFailure(state, stage, "assembler", e, irRef);

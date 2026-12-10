@@ -11,6 +11,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,6 +22,7 @@ final class RequestPlan {
     private static final String STAGE = "REQUEST_CHECK";
     private static final List<String> VERIFICATION_STAGES = List.of("LINK", "EXECUTE", "ORACLE");
     final Map<String, Object> model;
+    final Map<String, Object> targetProfile;
     final Format format;
     final List<OpenAi.Message> messages;
     final Map<String, Object> originalRef;
@@ -36,13 +38,15 @@ final class RequestPlan {
     final Map<String, Object> editContract;
     final AicException editBaseDiagnostic;
 
-    private RequestPlan(Map<String, Object> model, Format format, List<OpenAi.Message> messages,
+    private RequestPlan(Map<String, Object> model, Map<String, Object> targetProfile,
+                        Format format, List<OpenAi.Message> messages,
                         Map<String, Object> originalRef, Map<String, Object> modelRef, Map<String, Object> formatRef,
                         Map<String, Object> targetRef, Map<String, Object> referenceSnapshotsRef,
                         Map<String, Object> semanticRef, Map<String, Object> templateRef,
                         Path assembler, Runner.NativePlan nativePlan, Core.Module editBase,
                         Map<String, Object> editContract, AicException editBaseDiagnostic) {
         this.model = model;
+        this.targetProfile = Collections.unmodifiableMap(targetProfile);
         this.format = format;
         this.messages = messages;
         this.originalRef = originalRef;
@@ -306,8 +310,8 @@ final class RequestPlan {
                         "clauses", clauses.stream().map(clause -> obj("clause_id", clause.get("clause_id"),
                                 "required", clause.get("required"), "kind", clause.get("kind"),
                                 "meaning", clause.get("meaning"))).toList(), "edit_constraints", constraints))));
-        return new RequestPlan(model, format, messages, originalRef, modelRef, formatRef, targetRef, referenceSnapshotsRef, semanticRef,
-                templateRef, assembler, nativePlan, base, edit, baseDiagnostic);
+        return new RequestPlan(model, target, format, messages, originalRef, modelRef, formatRef, targetRef,
+                referenceSnapshotsRef, semanticRef, templateRef, assembler, nativePlan, base, edit, baseDiagnostic);
     }
 
     private static boolean needsNative(Wire.Execution execution, Map<String, Object> verification) {
