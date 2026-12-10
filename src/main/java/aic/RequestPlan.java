@@ -4,8 +4,12 @@ import static aic.Json.obj;
 import static aic.RunState.absent;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -123,15 +127,30 @@ final class RequestPlan {
             throw Wire.invalid("invalid tool path");
         }
         if (!specified.isAbsolute()) throw new AicException("E_ACTION_NOT_ALLOWED", "tool must be an absolute path");
+        var allowed = Wire.strings(execution.profile(), "allowed_tools");
         final Path resolved;
         try {
-            resolved = Native.resolveTool(specified.toString());
-        } catch (AicException e) {
-            if (!"E_TOOL_PATH".equals(e.code)) throw e;
+            resolved = specified.toRealPath();
+        } catch (NoSuchFileException e) {
+            if (!allowed.contains(specified.toString())) {
+                throw new AicException("E_ACTION_NOT_ALLOWED", "unresolved tool path is not authorized");
+            }
             throw new AicException("E_TOOL_MISSING", "declared local tool is unavailable");
+        } catch (IOException e) {
+            throw new AicException("E_TOOL", "cannot resolve declared local tool: " + e.getMessage());
         }
-        if (!Wire.strings(execution.profile(), "allowed_tools").contains(resolved.toString())) {
+        if (!allowed.contains(resolved.toString())) {
             throw new AicException("E_ACTION_NOT_ALLOWED", "resolved executable is not authorized");
+        }
+        try {
+            var attributes = Files.readAttributes(resolved, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (!attributes.isRegularFile() || !Files.isExecutable(resolved)) {
+                throw new AicException("E_TOOL", "declared local tool must be a regular executable");
+            }
+        } catch (NoSuchFileException e) {
+            throw new AicException("E_TOOL_MISSING", "declared local tool is unavailable");
+        } catch (IOException e) {
+            throw new AicException("E_TOOL", "cannot read declared local tool: " + e.getMessage());
         }
         return resolved;
     }
