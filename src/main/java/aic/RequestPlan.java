@@ -105,12 +105,18 @@ final class RequestPlan {
         }
     }
 
+    static void confirmNativeHost() {
+        if (!"Linux".equals(System.getProperty("os.name"))
+                || !Set.of("amd64", "x86_64").contains(System.getProperty("os.arch"))) {
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "native execution requires a Linux x86-64 host");
+        }
+    }
+
     static void confirmHost(Wire.Execution execution) {
         var profile = execution.profile();
         if (!"1".equals(profile.get("version"))) throw unsupported("unsupported execution profile version");
-        if (!"Linux".equals(System.getProperty("os.name"))
-                || !Set.of("amd64", "x86_64").contains(System.getProperty("os.arch"))
-                || !"NATIVE".equals(profile.get("consumer_mode")) || !"PROCESS_ATOMIC".equals(profile.get("durability"))
+        confirmNativeHost();
+        if (!"NATIVE".equals(profile.get("consumer_mode")) || !"PROCESS_ATOMIC".equals(profile.get("durability"))
                 || !Wire.list(profile, "enforcement").isEmpty()) {
             throw new AicException("E_ENFORCEMENT_UNAVAILABLE",
                     "native execution requires Linux x86-64 and private process-atomic storage");

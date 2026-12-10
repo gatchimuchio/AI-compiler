@@ -30,6 +30,7 @@ final class Saved {
 
     static Runner.Outcome verify(Path result, Path executionProfile) {
         long started = System.nanoTime();
+        RequestPlan.confirmNativeHost();
         byte[] priorBytes = Archive.readResult(result, RECORD_BYTES);
         var prior = Wire.fields(Json.parse(priorBytes), "schema task_id request_revision run_id request_ref attempts "
                 + "selected_attempt_id stage_results selected_symbol_ref build_ref consumer_ref symbol_semantics "

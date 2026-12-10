@@ -61,6 +61,7 @@ final class Runner {
 
     static Outcome run(Path requestPath, Path resultDirectory, ModelAdapter adapter) {
         long began = System.nanoTime();
+        RequestPlan.confirmNativeHost();
         Path root = requestPath.toAbsolutePath().normalize().getParent();
         byte[] source = Archive.readFile(requestPath, Wire.RECORD_BYTES);
         var request = Wire.request(source);
