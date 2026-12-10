@@ -24,6 +24,9 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -35,12 +38,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** Private, immutable run artifacts and the process-atomic result marker. */
 final class Archive {
     static final String RESULT = "result.json";
     static final String MANIFEST = "manifest.json";
+    static final String ORIGIN = "run-origin.json";
     private static final String STAGING = ".manifest.install";
+    private static final String OBSERVATION = "commit-observation.json";
+    private static final String STAGED_OBSERVATION = ".commit-observation.install";
+    private static final String OBSERVATION_SCHEMA = "AIC.CommitObservation/1";
+    private static final int OBSERVATION_BYTES = 4_096;
     private static final String MANIFEST_SCHEMA = "AIC.ResultManifest/1";
     private static final String JSON = "application/json";
     private static final Set<PosixFilePermission> OWNER_DIR = PosixFilePermissions.fromString("rwx------");
@@ -58,6 +67,7 @@ final class Archive {
 
     record Finding(Map<String, Object> current, Map<String, Object> hashFinding) {}
 
+    private final Path allowedRoot;
     private final Path directory;
     private final Object directoryKey;
     private final boolean posix;
@@ -67,7 +77,8 @@ final class Archive {
     private long lastEvent = -1;
     private final List<Map<String, Object>> entries = new ArrayList<>();
 
-    private Archive(Path directory, Object directoryKey, boolean posix, long maxBytes) {
+    private Archive(Path allowedRoot, Path directory, Object directoryKey, boolean posix, long maxBytes) {
+        this.allowedRoot = allowedRoot;
         this.directory = directory;
         this.directoryKey = directoryKey;
         this.posix = posix;
@@ -96,7 +107,7 @@ final class Archive {
             if (metadata.fileKey() == null || !privateDirectory(directory, posix)) {
                 throw error("E_ENFORCEMENT_UNAVAILABLE", "filesystem did not establish a private run directory");
             }
-            return new Archive(directory, metadata.fileKey(), posix, maxTotalBytes);
+            return new Archive(root, directory, metadata.fileKey(), posix, maxTotalBytes);
         } catch (FileAlreadyExistsException e) {
             throw error("E_ARTIFACT_CONFLICT", "run directory already exists");
         } catch (IOException | UnsupportedOperationException e) {
@@ -112,9 +123,44 @@ final class Archive {
     String runId() { return runId; }
     List<Map<String, Object>> artifacts() { return List.copyOf(entries); }
 
+    Map<String, Object> origin(String command) {
+        ensureOpen();
+        return originOf(directory, allowedRoot, runId, command.toLowerCase(Locale.ROOT));
+    }
+
+    static Map<String, Object> originOf(Path directory, Path allowedRoot, String runId, String command) {
+        var root = absolute(allowedRoot);
+        var dir = absolute(directory);
+        if (dir.equals(root) || !dir.startsWith(root)) {
+            throw error("E_ACTION_NOT_ALLOWED", "run is outside its original authorized root");
+        }
+        directoryAttributes(dir);
+        try {
+            var attrs = Files.readAttributes(dir, "unix:dev,ino,uid,mode", NOFOLLOW);
+            var uid = Files.getAttribute(Path.of("/proc/self"), "unix:uid");
+            if (!uid.equals(attrs.get("uid")) || (((Number) attrs.get("mode")).intValue() & 0077) != 0) {
+                throw error("E_ACTION_NOT_ALLOWED", "run directory is not private to the current execution owner");
+            }
+            return Json.obj("schema", "AIC.RunOrigin/1", "run_id", runId, "command", command,
+                    "directory", dir.toString(), "allowed_root", root.toString(),
+                    "owner_uid", unixDecimal(attrs, "uid"), "device", unixDecimal(attrs, "dev"),
+                    "inode", unixDecimal(attrs, "ino"));
+        } catch (IOException | UnsupportedOperationException | IllegalArgumentException e) {
+            throw error("E_ENFORCEMENT_UNAVAILABLE", "could not establish the run directory's ownership and identity");
+        }
+    }
+
+    private static String unixDecimal(Map<String, Object> attributes, String name) {
+        Object value = attributes.get(name);
+        if (!(value instanceof Number number)) {
+            throw error("E_ENFORCEMENT_UNAVAILABLE", "filesystem did not supply the run directory's identity");
+        }
+        return Long.toUnsignedString(number.longValue());
+    }
+
     Map<String, Object> put(String name, String mediaType, byte[] bytes) {
         if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-                || Set.of(RESULT, MANIFEST).contains(name.toLowerCase(Locale.ROOT))
+                || Set.of(RESULT, MANIFEST, OBSERVATION).contains(name.toLowerCase(Locale.ROOT))
                 || name.toLowerCase(Locale.ROOT).startsWith("event-")
                 || mediaType == null || mediaType.isBlank()) {
             throw error("E_ACTION_NOT_ALLOWED", "invalid artifact slot or media type");
@@ -131,33 +177,87 @@ final class Archive {
         return ref;
     }
 
-    Map<String, Object> commit(byte[] bytes) {
+    Map<String, Object> commit(byte[] bytes, long stageBytes, Runnable beforePublish, BooleanSupplier deadlineReached) {
         ensureOpen();
         withinBudget(stored, bytes.length, maxBytes);
+        withinBudget(0, bytes.length, Wire.RECORD_BYTES);
         validateResult(bytes, runId, entries);
         for (var entry : entries) readRef(directory, entry, maxBytes);
         var result = slotRef(RESULT, JSON, bytes);
         byte[] manifest = Json.bytes(Json.obj(
                 "schema", MANIFEST_SCHEMA, "run_id", runId, "result", result, "artifacts", entries));
-        withinBudget(stored + bytes.length, manifest.length, maxBytes);
+        long publishedBytes = (long) bytes.length + manifest.length;
+        withinBudget(stored, publishedBytes, maxBytes);
+        withinBudget(0, publishedBytes, stageBytes);
+        withinBudget(0, manifest.length, Wire.RECORD_BYTES);
 
         writeVerified(RESULT, bytes, result);
         writeVerified(STAGING, manifest, slotRef(STAGING, JSON, manifest));
         ensureOpen();
         var staging = directory.resolve(STAGING);
+        var published = directory.resolve(MANIFEST);
         try {
             // Link installs the marker in a single operation without replacing
             // an existing result. A separate copy would lose that guarantee.
-            Files.createLink(directory.resolve(MANIFEST), staging);
+            beforePublish.run();
+            Files.createLink(published, staging);
         } catch (FileAlreadyExistsException e) {
             throw error("E_ARTIFACT_CONFLICT", "committed manifest already exists");
         } catch (IOException | UnsupportedOperationException e) {
             throw error("E_RESULT_COMMIT", "could not atomically install the committed manifest");
         }
+        var observedAt = Instant.now();
+        boolean exceeded = deadlineReached.getAsBoolean();
+        readRef(directory, result, maxBytes);
+        var observedManifest = readRef(directory, slotRef(MANIFEST, JSON, manifest), maxBytes);
         cleanup(staging);
+        recordObservation(observedManifest, observedAt, exceeded, publishedBytes, stageBytes);
         var absolute = new LinkedHashMap<>(result);
         absolute.put("location", directory.resolve(RESULT).toString());
         return Collections.unmodifiableMap(absolute);
+    }
+
+    private void recordObservation(byte[] manifest, Instant observedAt, boolean exceeded,
+            long publishedBytes, long stageBytes) {
+        try {
+            byte[] observation = Json.bytes(Json.obj("schema", OBSERVATION_SCHEMA, "run_id", runId,
+                    "manifest_sha256", sha256(manifest), "commit_observed_at", observedAt.toString(),
+                    "deadline_exceeded", exceeded));
+            withinBudget(stored + publishedBytes, observation.length, maxBytes);
+            withinBudget(publishedBytes, observation.length, stageBytes);
+            ensureOwnedDirectory();
+            writeVerified(STAGED_OBSERVATION, observation, slotRef(STAGED_OBSERVATION, JSON, observation));
+            try {
+                ensureOwnedDirectory();
+                Files.createLink(directory.resolve(OBSERVATION), directory.resolve(STAGED_OBSERVATION));
+            } finally {
+                cleanup(directory.resolve(STAGED_OBSERVATION));
+            }
+        } catch (AicException | IOException | UnsupportedOperationException e) {
+            System.err.println("warning: result committed, but its separate observation could not be recorded");
+        }
+    }
+
+    static Map<String, Object> commitObservation(Path result) {
+        var unavailable = unknown("no matching commit observation");
+        try {
+            var dir = absolute(result).getParent();
+            byte[] manifest = readFile(dir.resolve(MANIFEST), Wire.RECORD_BYTES);
+            var marker = Json.object(Json.parse(manifest));
+            var observation = Json.object(Json.parse(readFile(dir.resolve(OBSERVATION), OBSERVATION_BYTES)));
+            if (MANIFEST_SCHEMA.equals(marker.get("schema"))
+                    && OBSERVATION_SCHEMA.equals(observation.get("schema"))
+                    && marker.get("run_id") instanceof String id && id.equals(observation.get("run_id"))
+                    && sha256(manifest).equals(observation.get("manifest_sha256"))
+                    && observation.get("commit_observed_at") instanceof String at
+                    && observation.get("deadline_exceeded") instanceof Boolean exceeded) {
+                OffsetDateTime.parse(at);
+                return Json.obj("commit_observed_at", known(at), "deadline_exceeded", known(exceeded));
+            }
+        } catch (AicException | DateTimeParseException e) {
+            // The publication remains valid when its separate observation is unavailable.
+        }
+        return Json.obj("commit_observed_at", unavailable, "deadline_exceeded", unavailable);
     }
 
     private Map<String, Object> putSlot(String name, String mediaType, byte[] bytes) {
@@ -175,10 +275,7 @@ final class Archive {
     }
 
     private void ensureOpen() {
-        var metadata = directoryAttributes(directory);
-        if (!directoryKey.equals(metadata.fileKey()) || !privateDirectory(directory, posix)) {
-            throw error("E_ARTIFACT_CONFLICT", "owned run directory changed");
-        }
+        ensureOwnedDirectory();
         try {
             Files.readAttributes(directory.resolve(MANIFEST), BasicFileAttributes.class, NOFOLLOW);
             throw error("E_ARTIFACT_CONFLICT", "run already has a committed manifest");
@@ -186,6 +283,13 @@ final class Archive {
             // Only a missing marker permits publication.
         } catch (IOException e) {
             throw error("E_RESULT_COMMIT", "could not check the manifest slot");
+        }
+    }
+
+    private void ensureOwnedDirectory() {
+        var metadata = directoryAttributes(directory);
+        if (!directoryKey.equals(metadata.fileKey()) || !privateDirectory(directory, posix)) {
+            throw error("E_ARTIFACT_CONFLICT", "owned run directory changed");
         }
     }
 

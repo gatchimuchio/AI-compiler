@@ -34,7 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Bounded OpenAI Responses transport with a separate token-count preflight. */
-final class OpenAi {
+final class OpenAi implements ModelAdapter {
+    static final OpenAi INSTANCE = new OpenAi();
     private static final URI ENDPOINT = URI.create("https://api.openai.com/v1/responses");
     private static final URI TOKEN_COUNT = URI.create("https://api.openai.com/v1/responses/input_tokens");
     private static final String ENV = "OPENAI_API_KEY";
@@ -52,10 +53,10 @@ final class OpenAi {
     record Sampling(String name, Object value, boolean applicable) {}
     record Generation(String providerId, String modelId, String modelRevision, String requestId,
             String httpRequestId, String startedAt, String endedAt, String status, String candidateContent,
-            String usageInputTokens, String usageOutputTokens, long preflightInputTokens,
+            String usageInputTokens, String usageOutputTokens, Long preflightInputTokens,
             String finishReason, int httpStatus, byte[] rawResponse) {}
 
-    enum Kind { BLOCKED, REJECTED, UNSUPPORTED, LIMIT, FAILED, INTERRUPTED_UNKNOWN }
+    enum Kind { BLOCKED, REJECTED, UNSUPPORTED, LIMIT, TIMEOUT, FAILED, INTERRUPTED_UNKNOWN }
 
     static final class Failure extends RuntimeException {
         final Kind kind;
@@ -75,6 +76,13 @@ final class OpenAi {
     }
 
     private OpenAi() {}
+
+    @Override public Origin origin() { return Origin.REAL_REMOTE; }
+    @Override public String id() { return "openai-responses"; }
+
+    @Override public void validate(Config config, List<Message> messages) {
+        validateConfig(config, messages);
+    }
 
     static String timestampNow() { return Instant.now().toString(); }
 
@@ -103,9 +111,7 @@ final class OpenAi {
         validateSampling(config.sampling());
     }
 
-    static Generation generate(Config config, List<Message> messages, Path localEnvRoot) {
-        String startedAt = timestampNow();
-        long started = System.nanoTime();
+    @Override public Prepared prepare(Config config, List<Message> messages, Path localEnvRoot) {
         validateConfig(config, messages);
         String credential = credential(localEnvRoot);
         var body = requestBody(config, messages);
@@ -120,36 +126,40 @@ final class OpenAi {
         } catch (RuntimeException e) {
             throw fail(Kind.FAILED, "E_API_CLIENT", "could not construct the HTTPS client");
         }
+        return (budget, remainingMs) -> generate(config, body, credential, client, budget, remainingMs);
+    }
 
-        long count = countInput(client, credential, config, body, started);
+    private static Generation generate(Config config, Map<String, Object> body, String credential,
+            HttpClient client, ModelBudget.Attempt budget, long remainingMs) {
+        String startedAt = timestampNow();
+        long started = System.nanoTime();
+        long limit = Math.min(config.timeoutMs(), remainingMs);
+        long count = countInput(client, credential, config, body, started, limit, budget.tokenCount());
         var response = exchange(client, ENDPOINT, credential, Json.bytes(body),
-                remaining(config, started), (int) config.maxResponseBytes(), true);
+                remaining(limit, started), (int) config.maxResponseBytes(), budget.generation());
         byte[] raw = response.body();
         rejectSecret(raw, credential);
         int status = response.statusCode();
         if (status < 200 || status >= 300) {
-            Kind kind = switch (status) {
-                case 401, 403 -> Kind.BLOCKED;
-                case 408, 425, 429 -> Kind.LIMIT;
-                default -> status >= 400 && status < 500 ? Kind.REJECTED : Kind.FAILED;
-            };
-            throw fail(kind, "E_API_HTTP_" + status, "OpenAI Responses API returned HTTP " + status, raw);
+            throw httpFailure(status, raw);
         }
 
         Map<String, Object> result;
         try {
             result = Json.object(Json.parse(raw));
         } catch (AicException e) {
-            throw fail(Kind.FAILED, "E_API_RESPONSE_JSON", "provider response is not a JSON object", raw);
+            result = Map.of();
         }
         if (hasSecret(result, credential)) throw secretResponse();
         String providerStatus = string(result.get("status"));
-        if (providerStatus == null) providerStatus = "unknown";
+        if (providerStatus == null || !Set.of("completed", "queued", "in_progress", "unknown",
+                "incomplete", "failed", "cancelled").contains(providerStatus)) {
+            providerStatus = "invalid_envelope";
+        }
         var usage = objectOrEmpty(result.get("usage"));
         String reportedModel = string(result.get("model"));
         String reason = string(objectOrEmpty(result.get("incomplete_details")).get("reason"));
-        String requestId = response.headers().firstValue("x-request-id")
-                .filter(value -> value.matches("req_[A-Za-z0-9_]{1,124}")).orElse(null);
+        String requestId = budget.generation().requestId();
         String candidate = providerStatus.equals("completed") ? extractOutput(result) : null;
         if (candidate != null && candidate.contains(credential)) throw secretResponse();
         return new Generation("openai", reportedModel == null ? config.modelId() : reportedModel,
@@ -160,23 +170,18 @@ final class OpenAi {
     }
 
     private static long countInput(HttpClient client, String credential, Config config,
-            Map<String, Object> generation, long started) {
+            Map<String, Object> generation, long started, long limit, ModelBudget.Call observation) {
         var countRequest = Json.obj("model", generation.get("model"), "input", generation.get("input"));
         for (String option : List.of("text", "reasoning")) {
             if (generation.containsKey(option)) countRequest.put(option, generation.get(option));
         }
         var response = exchange(client, TOKEN_COUNT, credential, Json.bytes(countRequest),
-                remaining(config, started), (int) Math.min(config.maxResponseBytes(), 65_536), false);
+                remaining(limit, started), (int) Math.min(config.maxResponseBytes(), 65_536), observation);
         int status = response.statusCode();
-        if (status != 200) {
-            var kind = switch (status) {
-                case 401, 403, 404 -> Kind.BLOCKED;
-                case 429 -> Kind.LIMIT;
-                default -> Kind.FAILED;
-            };
-            throw fail(kind, "E_TOKEN_COUNT_HTTP", "token-count endpoint returned HTTP " + status);
-        }
         rejectSecret(response.body(), credential);
+        if (status != 200) {
+            throw httpFailure(status, response.body());
+        }
         Long count = null;
         try {
             var decoded = Json.object(Json.parse(response.body()));
@@ -187,20 +192,21 @@ final class OpenAi {
             // Token counting is a precondition, so malformed output prevents generation.
         }
         if (count == null) {
-            throw fail(Kind.FAILED, "E_TOKEN_COUNT_FORMAT", "provider did not report a valid input token count");
+            throw fail(Kind.FAILED, "E_TOKEN_COUNT_FORMAT", "provider did not report a valid input token count", response.body());
         }
+        observation.recordInputTokens(count);
         if (count > config.maxInputTokens()) {
-            throw fail(Kind.LIMIT, "E_RESOURCE_LIMIT", "input tokens exceed the declared MODEL budget");
+            throw fail(Kind.LIMIT, "E_RESOURCE_LIMIT", "input tokens exceed the declared MODEL budget", response.body());
         }
         return count;
     }
 
-    private static long remaining(Config config, long started) {
+    private static long remaining(long limit, long started) {
         long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-        if (elapsed >= config.timeoutMs()) {
-            throw fail(Kind.LIMIT, "E_DEADLINE", "the MODEL deadline expired before sending");
+        if (elapsed >= limit) {
+            throw fail(Kind.TIMEOUT, "E_DEADLINE", "the MODEL deadline expired before sending");
         }
-        return config.timeoutMs() - elapsed;
+        return limit - elapsed;
     }
 
     private static void checkEndpoint(String endpoint) {
@@ -284,51 +290,59 @@ final class OpenAi {
     }
 
     private static HttpResponse<byte[]> exchange(HttpClient client, URI url, String credential,
-            byte[] body, long timeout, int maxBytes, boolean generating) {
+            byte[] body, long timeout, int maxBytes, ModelBudget.Call observation) {
         var request = HttpRequest.newBuilder(url).timeout(Duration.ofMillis(timeout))
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + credential)
-                .POST(new SinglePost(body)).build();
+                .POST(new SinglePost(body, observation)).build();
         var receiver = new AtomicReference<BoundedBody>();
-        var pending = client.sendAsync(request, info -> {
-            var subscriber = new BoundedBody(maxBytes);
-            receiver.set(subscriber);
-            return subscriber;
-        });
+        CompletableFuture<HttpResponse<byte[]>> pending;
+        observation.dispatch();
+        try {
+            pending = client.sendAsync(request, info -> {
+                String id = info.headers().firstValue("x-request-id")
+                        .filter(value -> value.matches("req_[A-Za-z0-9_]{1,124}")).orElse(null);
+                var subscriber = new BoundedBody(maxBytes);
+                receiver.set(subscriber);
+                observation.response(info.statusCode(), id);
+                return subscriber;
+            });
+        } catch (RuntimeException e) {
+            throw transportFailure(observation, false, receiver.get(), credential);
+        }
         try {
             return pending.get(timeout, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             pending.cancel(true);
-            throw transportFailure(generating, true, receiver.get(), credential);
+            throw transportFailure(observation, true, receiver.get(), credential);
         } catch (InterruptedException e) {
             pending.cancel(true);
             Thread.currentThread().interrupt();
-            throw transportFailure(generating, false, receiver.get(), credential);
+            throw transportFailure(observation, false, receiver.get(), credential);
         } catch (ExecutionException e) {
-            Throwable failure = e.getCause();
-            if (!generating || receiver.get() == null) {
-                throw transportFailure(generating, failure instanceof java.net.http.HttpTimeoutException,
-                        receiver.get(), credential);
-            }
-            byte[] prefix = receiver.get().snapshot();
-            if (receiver.get().limitReached()) {
-                throw fail(Kind.LIMIT, "E_API_RESPONSE_LIMIT", "provider response exceeded max_output_bytes",
-                        safePrefix(prefix, credential));
-            }
-            throw fail(Kind.INTERRUPTED_UNKNOWN, "E_API_RESPONSE_READ",
-                    "provider response could not be read completely; automatic retry is disabled",
-                    safePrefix(prefix, credential));
+            throw transportFailure(observation, e.getCause() instanceof java.net.http.HttpTimeoutException,
+                    receiver.get(), credential);
         }
     }
 
-    private static Failure transportFailure(boolean generating, boolean deadline, BoundedBody receiver, String credential) {
-        if (!generating) {
-            return fail(Kind.FAILED, "E_MODEL_TRANSPORT", "read-only token count could not be obtained within bounds");
-        }
-        String code = deadline ? "E_API_TIMEOUT" : "E_API_TRANSPORT";
+    private static Failure transportFailure(ModelBudget.Call observation, boolean deadline,
+            BoundedBody receiver, String credential) {
         byte[] partial = receiver == null ? null : safePrefix(receiver.snapshot(), credential);
+        Integer status = observation.httpStatus();
+        if (status != null && (status < 200 || status >= 300)) return httpFailure(status, partial);
+        String code = deadline ? "E_API_TIMEOUT" : receiver == null ? "E_API_TRANSPORT"
+                : receiver.limitReached() ? "E_API_RESPONSE_LIMIT" : "E_API_RESPONSE_READ";
         return fail(Kind.INTERRUPTED_UNKNOWN, code,
                 "provider request outcome is unconfirmed; automatic retry is disabled", partial);
+    }
+
+    private static Failure httpFailure(int status, byte[] raw) {
+        Kind kind = switch (status) {
+            case 408 -> Kind.TIMEOUT;
+            case 425, 429 -> Kind.LIMIT;
+            default -> Kind.FAILED;
+        };
+        return fail(kind, "E_API_HTTP_" + status, "OpenAI returned HTTP " + status, raw);
     }
 
     /**
@@ -338,12 +352,16 @@ final class OpenAi {
     private static final class SinglePost implements HttpRequest.BodyPublisher {
         private final HttpRequest.BodyPublisher delegate;
         private final AtomicBoolean subscribed = new AtomicBoolean();
+        private final ModelBudget.Call observation;
 
-        SinglePost(byte[] body) { delegate = HttpRequest.BodyPublishers.ofByteArray(body); }
+        SinglePost(byte[] body, ModelBudget.Call observation) {
+            this.observation = observation;
+            delegate = HttpRequest.BodyPublishers.ofByteArray(body);
+        }
         @Override public long contentLength() { return delegate.contentLength(); }
 
         @Override public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
-            if (subscribed.compareAndSet(false, true)) {
+            if (subscribed.compareAndSet(false, true) && observation.beginBody()) {
                 delegate.subscribe(subscriber);
                 return;
             }

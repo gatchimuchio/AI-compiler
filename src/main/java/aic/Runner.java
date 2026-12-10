@@ -8,13 +8,15 @@ import static aic.Json.obj;
 import static aic.RunState.absent;
 import static aic.RunState.step;
 
-import java.net.URISyntaxException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 final class Runner {
     private static final String LINK = "LINK";
@@ -44,7 +46,7 @@ final class Runner {
             case "INTERRUPTED_UNKNOWN" -> 6;
             default -> throw new IllegalArgumentException(status);
         };
-        return new Outcome(obj("schema", "AIC.CommandResponse/1", "command", command, "result", result,
+        return new Outcome(obj("schema", "AIC.CommandResponse/1", "command", command.toLowerCase(Locale.ROOT), "result", result,
                 "overall_status", status, "diagnostics", diagnostics), exitCode);
     }
 
@@ -53,12 +55,17 @@ final class Runner {
     }
 
     static Outcome run(Path requestPath, Path resultDirectory) {
+        return run(requestPath, resultDirectory, OpenAi.INSTANCE);
+    }
+
+    static Outcome run(Path requestPath, Path resultDirectory, ModelAdapter adapter) {
         long began = System.nanoTime();
         Path root = requestPath.toAbsolutePath().normalize().getParent();
         byte[] source = Archive.readFile(requestPath, Wire.RECORD_BYTES);
         var request = Wire.request(source);
         byte[] policy = RequestPlan.profile(root, request, "execution_profile");
         var execution = Wire.execution(policy);
+        RunState.authorizeStorage(execution);
         var archive = Archive.create(Path.of(Wire.str(execution.profile(), "allowed_output_root")),
                 resultDirectory, execution.artifactBytes());
         var state = new RunState(request, execution, archive, began);
@@ -68,11 +75,11 @@ final class Runner {
             state.requestRef = state.put("REQUEST_CHECK", "request.json", "application/json", source);
             var plan = state.stage("REQUEST_CHECK", List.of(state.requestRef), () -> {
                 var proposed = RequestPlan.read(state, root, policy);
-                ModelPipeline.preflight(state, proposed);
+                ModelPipeline.preflight(state, proposed, adapter);
                 return new RunState.Step<>(proposed, List.of(proposed.originalRef, proposed.formatRef,
                         proposed.targetRef, proposed.modelRef, proposed.semanticRef));
             });
-            overall = ModelPipeline.execute(state, plan);
+            overall = ModelPipeline.execute(state, plan, adapter);
         } catch (RunState.Failure failure) {
             error = failure;
             overall = failure.overall();
@@ -98,38 +105,51 @@ final class Runner {
         long max = applied == null ? Wire.RECORD_BYTES : Wire.limit(Json.object(applied).get("total_artifact_bytes"));
         List<Map<String, Object>> availability = new ArrayList<>();
         List<Map<String, Object>> findings = new ArrayList<>();
+        List<Map<String, Object>> diagnostics = new ArrayList<>();
         for (Object item : Wire.list(result, "artifacts")) {
             var finding = Archive.inspectRef(resolved.getParent(), Wire.ref(item), max);
             availability.add(finding.current());
-            if (finding.hashFinding() != null) findings.add(finding.hashFinding());
+            if (finding.hashFinding() != null) {
+                var hash = finding.hashFinding();
+                findings.add(hash);
+                if ("MISSING".equals(hash.get("status"))) {
+                    var failure = new RunState.Failure("REQUEST_CHECK", "BLOCKED", "E_ARTIFACT_MISSING",
+                            "ENVIRONMENT", "recorded artifact no longer has retrievable bytes");
+                    failure.diagnostic.put("source_ref", finding.current());
+                    diagnostics.add(failure.diagnostic);
+                }
+            }
         }
         var ref = Archive.present(Wire.str(result, "run_id") + ":result.json", "application/json", bytes, resolved.toString());
         String status = Wire.choice(result.get("overall_status"), Wire.OVERALL);
-        var response = response("INSPECT", ref, status, List.of()).response();
+        var response = response("INSPECT", ref, status, diagnostics).response();
         response.put("inspection", obj("original_status", status, "current_artifact_availability", availability,
                 "hash_findings", findings));
+        response.put("extensions", obj("aic.commit_observation", Archive.commitObservation(resolved)));
         return new Outcome(response, 0);
     }
 
     static String buildAndObserve(RunState state, RequestPlan plan, Core.Module module, Map<String, Object> irRef) {
         String stage = "BUILD";
-        Built built = state.stage(stage, List.of(irRef), () -> {
-            var generated = Native.build(module, RequestPlan.TARGET, plan.assembler, state.archive.dir(),
-                    state.nativeLimits(stage));
+        Built built = state.stage(stage, List.of(irRef, plan.nativePlan.hostRef(), plan.targetRef), () -> {
+            final Native.Build generated;
+            try {
+                generated = Native.build(module, RequestPlan.TARGET, plan.assembler, state.archive.dir(),
+                        state.nativeLimits(stage));
+            } catch (AicException e) {
+                throw nativeToolFailure(state, stage, "assembler", e, irRef);
+            }
             var assembly = state.put(stage, "output.s", "text/x-asm", generated.assembly());
             var object = state.put(stage, "output.o", "application/x-elf", generated.object());
-            state.put(stage, "assembler.stdout", "application/octet-stream", generated.stdout());
-            state.put(stage, "assembler.stderr", "application/octet-stream", generated.stderr());
-            var jar = compilerJar();
-            var provenance = state.json(stage, "java-toolchain.json", obj(
-                    "java_runtime", System.getProperty("java.runtime.version"), "java_vendor", System.getProperty("java.vendor"),
-                    "java_class_release", "17", "compiler_jar_sha256", jar));
+            var stdout = state.put(stage, "assembler.stdout", "application/octet-stream", generated.stdout());
+            var stderr = state.put(stage, "assembler.stderr", "application/octet-stream", generated.stderr());
+            var provenance = BuildProvenance.capture(state, stage);
             Map<String, Object> environment = new LinkedHashMap<>();
             generated.environment().forEach((name, value) -> environment.put(name, known(value)));
             var tool = generated.assembler();
             var record = obj("schema", "AIC.BuildRecord/1",
-                    "compiler_source_commit", unknown("source commit was not embedded"), "dirty_diff_ref", absent(),
-                    "compiler_binary_sha256", jar, "build_toolchain", notApplicable("Java build provenance in java-toolchain.json"),
+                    "compiler_source_commit", provenance.sourceCommit(), "dirty_diff_ref", provenance.dirtyDiff(),
+                    "compiler_binary_sha256", provenance.binaryHash(), "build_toolchain", provenance.toolchain(),
                     "semantic_input_ref", irRef, "validated_profile_refs",
                     obj("format_profile_ref", plan.formatRef, "semantic_profile_ref", plan.semanticRef,
                             "target_profile_ref", plan.targetRef), "host_profile_ref", plan.nativePlan.hostRef(),
@@ -137,15 +157,20 @@ final class Runner {
                     "tool_sha256", known(tool.sha256()), "argv", generated.argv(), "relevant_environment", known(environment),
                     "assembly_ref", assembly, "object_ref", object, "status", "PASS", "diagnostics", List.of());
             state.buildRef = state.json(stage, "build.json", record);
-            return new RunState.Step<>(new Built(generated.object(), object), List.of(assembly, object, state.buildRef, provenance));
+            return new RunState.Step<>(new Built(generated.object(), object), List.of(assembly, object, state.buildRef, stdout, stderr));
         });
         return observe(state, module, built.object(), built.ref(), plan.nativePlan);
     }
 
     static String observe(RunState state, Core.Module module, byte[] object, Map<String, Object> objectRef, NativePlan plan) {
         if (plan.inputs() == null || plan.linker() == null) return "COMPILED_UNVERIFIED";
-        Linked linked = state.stage(LINK, List.of(objectRef, plan.linkerProfile()), () -> {
-            var link = Native.link(object, Wire.str(objectRef, "sha256"), plan.linker(), state.archive.dir(), state.nativeLimits(LINK));
+        Linked linked = state.stage(LINK, List.of(objectRef, plan.linkerProfile(), plan.hostRef()), () -> {
+            final Native.Link link;
+            try {
+                link = Native.link(object, Wire.str(objectRef, "sha256"), plan.linker(), state.archive.dir(), state.nativeLimits(LINK));
+            } catch (AicException e) {
+                throw nativeToolFailure(state, LINK, "link", e, objectRef);
+            }
             var binary = state.put(LINK, "consumer.elf", "application/x-elf", link.binary());
             var harness = state.put(LINK, "consumer.cpp", "text/x-c++", link.harness());
             var probe = state.put(LINK, "abi-probe.S", "text/x-asm", link.abiProbe());
@@ -159,20 +184,30 @@ final class Runner {
                     "consumer_binary_ref", binary, "object_ref", objectRef));
             return new RunState.Step<>(new Linked(link, binary, record, inputs), List.of(binary, harness, probe, record));
         });
-        Observed observed = state.stage(EXECUTE, List.of(linked.binary(), plan.bankRef()), () -> {
-            var run = Native.execute(linked.result().binary(), Wire.str(linked.binary(), "sha256"), plan.inputs(),
-                    state.archive.dir(), state.nativeLimits(EXECUTE));
-            var stdout = state.put(EXECUTE, "consumer.stdout", "application/octet-stream", run.stdout());
-            var stderr = state.put(EXECUTE, "consumer.stderr", "application/octet-stream", run.stderr());
-            var observedRef = state.json(EXECUTE, "observed-outputs.json", run.decoded().stream().map(Wire::u64).toList());
+        Observed observed = state.stage(EXECUTE, List.of(linked.binary(), plan.bankRef(), plan.consumerProfile()), () -> {
+            final Native.Execution run;
+            try {
+                run = Native.execute(linked.result().binary(), Wire.str(linked.binary(), "sha256"), plan.inputs(),
+                        state.archive.dir(), state.nativeLimits(EXECUTE));
+            } catch (AicException e) {
+                throw nativeFailure(EXECUTE, e, linked.binary());
+            }
+            boolean started = !run.exitKind().equals("NOT_STARTED");
+            var stdout = started ? state.put(EXECUTE, "consumer.stdout", "application/octet-stream", run.stdout())
+                    : notCreated("consumer was not started");
+            var stderr = started ? state.put(EXECUTE, "consumer.stderr", "application/octet-stream", run.stderr())
+                    : notCreated("consumer was not started");
+            var observedRef = started ? state.json(EXECUTE, "observed-outputs.json", run.decoded().stream().map(Wire::u64).toList())
+                    : notCreated("consumer was not started");
             state.json(EXECUTE, "consumer-exit.json", obj("observed_exit", run.exitKind(),
-                    "termination_confirmed", run.exitCode() != null));
+                    "termination_confirmed", run.terminationObserved()));
             var decoder = state.json(EXECUTE, "decoder.json", obj("schema", "AIC.DecoderProfile/1",
                     "id", "u64-canonical-lines", "version", "1"));
-            var diagnostic = run.diagnostic() == null ? null : RunState.from(EXECUTE, run.diagnostic());
+            var diagnostic = run.diagnostic() == null ? null : nativeFailure(EXECUTE, run.diagnostic(), linked.binary());
             String exit = switch (run.exitKind()) {
                 case "SUCCESS", "NON_ZERO" -> "CODE";
                 case "TIMEOUT" -> "TIMEOUT";
+                case "NOT_STARTED" -> "NOT_STARTED";
                 default -> "UNKNOWN";
             };
             String abi = switch (run.abiObservation()) {
@@ -181,14 +216,16 @@ final class Runner {
                 default -> "NOT_RUN";
             };
             List<Map<String, Object>> values = new ArrayList<>();
-            for (int i = 0; i < run.decoded().size(); i++) {
+            for (int i = 0; i < Math.min(run.decoded().size(), plan.inputs().size()); i++) {
                 values.add(obj("input", Wire.u64(plan.inputs().get(i)), "output", Wire.u64(run.decoded().get(i))));
             }
-            var record = obj("schema", "AIC.ConsumerRecord/1", "object_ref", objectRef, "linker_profile", linked.record(),
+            var record = obj("schema", "AIC.ConsumerRecord/1", "object_ref", objectRef, "linker_profile", plan.linkerProfile(),
                     "link_inputs", linked.inputs(), "link_argv", linked.result().argv(), "consumer_binary_ref", linked.binary(),
                     "execution_host", plan.hostRef(), "execution_mode", "NATIVE", "input_bank_ref", plan.bankRef(),
                     "budget", state.execution.stage(EXECUTE), "exit_kind", exit, "exit_code_or_signal",
-                    run.exitCode() == null ? unknown("exit code or signal not established") : known(Wire.u64(run.exitCode())),
+                    exit.equals("CODE") && run.exitCode() != null ? known(Wire.u64(run.exitCode()))
+                            : exit.equals("NOT_STARTED") ? notApplicable("consumer was not started")
+                            : unknown("exit code or signal was not established"),
                     "stdout", stdout, "stderr", stderr, "decoded_observations", values, "decoder_profile", decoder,
                     "abi_observations", List.of(assertion("sysv_abi_probe", abi, "C++20 consumer and SysV AMD64 probe")),
                     "status", diagnostic == null ? "PASS" : diagnostic.status);
@@ -196,7 +233,10 @@ final class Runner {
             if (diagnostic != null) throw diagnostic;
             return new RunState.Step<>(new Observed(run.decoded(), observedRef), List.of(state.consumerRef, observedRef));
         });
-        return state.stage(ORACLE, List.of(observed.ref()), () -> step(oracles(state, module, observed, plan)));
+        var oracleInputs = new ArrayList<>(List.of(state.symbolRef, plan.bankRef(), observed.ref()));
+        if (plan.symbol() != null) oracleInputs.addAll(List.of(plan.symbol().planRef(), plan.symbol().expectedRef()));
+        if (plan.request() != null) oracleInputs.addAll(List.of(plan.request().planRef(), plan.request().expectedRef()));
+        return state.stage(ORACLE, oracleInputs, () -> step(oracles(state, module, observed, plan)));
     }
 
     private static String oracles(RunState state, Core.Module module, Observed observed, NativePlan plan) {
@@ -208,10 +248,6 @@ final class Runner {
                 try {
                     state.remaining(ORACLE);
                     interpreted.add(Core.evaluate(module, input, perInput));
-                } catch (RunState.Failure failure) {
-                    if (!failure.code.equals("E_DEADLINE")) throw failure;
-                    limited = true;
-                    break;
                 } catch (AicException failure) {
                     if (!failure.code.equals("E_FUEL_EXHAUSTED")) throw failure;
                     limited = true;
@@ -222,40 +258,48 @@ final class Runner {
         String interpretation = limited ? "INCONCLUSIVE" : verdict(interpreted.equals(observed.outputs()));
         var expectedRef = limited ? notCreated("reference evaluation exhausted its finite allowance")
                 : state.json(ORACLE, "interpreter-expected.json", interpreted.stream().map(Wire::u64).toList());
+        var verification = Wire.map(state.request, "verification");
+        Object domain = Wire.value(verification, "input_domain");
         state.symbolOracle = oracle("symbol_semantics", state.symbolRef, plan.bankRef(), expectedRef, observed.ref(),
-                "AIC interpreter", "reference evaluator shares parser, IR and validator", interpretation,
+                "AIC interpreter", "reference evaluator shares parser, IR and validator",
+                "FAIL".equals(interpretation) ? "FAIL" : "INCONCLUSIVE",
                 List.of(assertion("ordered_u64_outputs", interpretation, "compare every declared input in order")));
         if (plan.symbol() != null) {
             var expectation = plan.symbol();
-            String comparison = verdict(expectation.expected().equals(observed.outputs()));
-            String combined = "FAIL".equals(interpretation) || "FAIL".equals(comparison) ? "FAIL" : interpretation;
+            boolean bound = independentExpectation(expectation.record(), domain);
+            String comparison = bound ? verdict(expectation.expected().equals(observed.outputs())) : "INCONCLUSIVE";
+            var assertions = new ArrayList<>(List.of(
+                    assertion("ordered_u64_outputs", comparison, "compare declared independent outputs in bank order"),
+                    assertion("interpreter_comparison", interpretation, "compare evaluated IR with native execution")));
+            appendUnverifiedAssertions(assertions, expectation.record());
             state.symbolOracle = oracle("symbol_semantics", expectation.planRef(), plan.bankRef(), expectation.expectedRef(),
                     observed.ref(), "AIC interpreter and declared symbol observations",
-                    "supplied expectations are recorded independently of the interpreter", combined,
-                    List.of(assertion("ordered_u64_outputs", comparison, "compare declared expected outputs in order"),
-                            assertion("interpreter_comparison", interpretation, "compare the evaluated IR with native execution")));
+                    "caller supplied comparison and shared reference evaluator have recorded provenance",
+                    assertionVerdict(assertions), assertions);
         }
+        var domainValue = domain == null ? unknown("the request did not declare an input domain") : known(domain);
+        state.symbolOracle.put("domain", domainValue);
 
         if (plan.request() != null) {
             var expectation = plan.request();
-            boolean agrees = expectation.expected().equals(observed.outputs());
-            var verification = Wire.map(state.request, "verification");
-            var structural = Wire.list(state.requestOracle, "assertions").stream().map(Json::object).toList();
-            boolean clauses = coversClauses(state, expectation.record(), structural);
-            String requestVerdict = !agrees ? "FAIL" : clauses && Wire.value(verification, "input_domain") != null
-                    && Wire.list(verification, "unverified_conditions").isEmpty() ? "PASS" : "INCONCLUSIVE";
-            List<Map<String, Object>> assertions = new ArrayList<>();
-            assertions.add(assertion("ordered_u64_outputs", verdict(agrees), "compare caller-supplied expectations"));
-            assertions.addAll(structural);
+            var assertions = requestAssertions(state, module, expectation, observed.outputs(), domain);
+            String requestVerdict = assertionVerdict(assertions);
+            if ("PASS".equals(requestVerdict) && !Wire.list(verification, "unverified_conditions").isEmpty()) {
+                requestVerdict = "INCONCLUSIVE";
+            }
             state.requestOracle = oracle("request_semantics", expectation.planRef(), plan.bankRef(), expectation.expectedRef(),
                     observed.ref(), "declared request expectations", "caller-supplied expectation separated from generated IR",
                     requestVerdict, assertions);
+            state.requestOracle.put("limits", Wire.list(verification, "unverified_conditions").isEmpty()
+                    ? List.of("No claim outside this finite input bank.")
+                    : Wire.list(verification, "unverified_conditions"));
         } else {
             state.requestOracle.put("verdict", "INCONCLUSIVE");
             state.requestOracle.put("input_bank_ref", plan.bankRef());
             state.requestOracle.put("observed_ref", observed.ref());
             state.requestOracle.put("limits", List.of("No independent request expectation was provided."));
         }
+        state.requestOracle.put("domain", domainValue);
         state.json(ORACLE, "symbol-oracle.json", state.symbolOracle);
         state.json(ORACLE, "request-oracle.json", state.requestOracle);
         Object symbol = state.symbolOracle.get("verdict");
@@ -264,32 +308,158 @@ final class Runner {
             throw new RunState.Failure(ORACLE, "FAIL", "E_ORACLE_MISMATCH", "EXECUTION",
                     "native outputs differ from a declared expectation");
         }
-        if ("PASS".equals(symbol) && "PASS".equals(request) && plan.symbol() != null) return "VERIFIED_WITHIN_SCOPE";
+        if ("PASS".equals(symbol) && "PASS".equals(request)) return "VERIFIED_WITHIN_SCOPE";
         throw new RunState.Failure(ORACLE, "INCONCLUSIVE", limited ? "E_RESOURCE_LIMIT" : "E_ORACLE_UNAVAILABLE",
                 limited ? "LIMIT" : "INCONCLUSIVE", "required oracle coverage was not established");
     }
 
-    private static boolean coversClauses(RunState state, Map<String, Object> plan, List<Map<String, Object>> structural) {
-        var assertions = Wire.list(plan, "assertions").stream().map(Json::object).toList();
+    private static List<Map<String, Object>> requestAssertions(RunState state, Core.Module module, OraclePlan expectation,
+                                                               List<Long> observed, Object domain) {
+        var plan = expectation.record();
+        var structural = Wire.list(state.requestOracle, "assertions").stream().map(Json::object).toList();
+        var requiredIds = new HashSet<String>();
+        for (Object item : Wire.list(plan, "assertions")) {
+            var declared = Json.object(item);
+            if (Wire.yes(declared.get("required"))) requiredIds.add(Wire.str(declared, "assertion_id"));
+        }
+        var representedIds = new HashSet<String>();
+        for (var relation : state.relations) {
+            if ("REPRESENTED".equals(relation.get("relation_status"))) representedIds.add(Wire.str(relation, "clause_id"));
+        }
+        boolean rawBound = Wire.ref(plan.get("source_ref")).equals(Wire.ref(state.request.get("original_request")));
+        boolean goalBound = rawBound && independentExpectation(plan, domain) && requiredIds.contains("goal");
+        String numeric = goalBound ? verdict(expectation.expected().equals(observed)) : "INCONCLUSIVE";
+        var results = new LinkedHashMap<String, Map<String, Object>>();
+        for (var declared : structural) results.put(Wire.str(declared, "assertion_id"), declared);
+        results.put("ordered_u64_outputs", assertion("ordered_u64_outputs", numeric,
+                "compare independently supplied outputs for the declared bank"));
+        results.put("goal", assertion("goal", numeric, goalBound ? "ground the finite output comparison in the original request goal"
+                : "the expectation does not establish evidence for the original request goal"));
+        Set<String> operations = operations(module);
+        Object editPreservation = results.containsKey("edit_preservation") ? results.get("edit_preservation").get("verdict") : null;
+        String goalMeaning = Wire.str(Wire.map(state.request, "goal"), "meaning");
         for (Object item : Wire.list(state.request, "clauses")) {
+            state.remaining(ORACLE);
             var clause = Json.object(item);
-            if (!Wire.yes(clause.get("required"))) continue;
-            var id = clause.get("clause_id");
-            if (state.relations.stream().noneMatch(relation -> id.equals(relation.get("clause_id"))
-                    && "REPRESENTED".equals(relation.get("relation_status")))
-                    || assertions.stream().noneMatch(a -> id.equals(a.get("assertion_id")) && Wire.yes(a.get("required")))) {
-                return false;
-            }
-            switch (Wire.str(clause, "kind")) {
-                case "GOAL", "CONSTRAINT" -> {}
-                case "PRESERVE" -> {
-                    if (structural.stream().noneMatch(a -> "edit_preservation".equals(a.get("assertion_id"))
-                            && "PASS".equals(a.get("verdict")))) return false;
+            String id = Wire.str(clause, "clause_id");
+            boolean required = Wire.yes(clause.get("required"));
+            String meaning = Wire.str(clause, "meaning");
+            String kind = Wire.str(clause, "kind");
+            String capability = Wire.capability(clause);
+            String proven = "INCONCLUSIVE";
+            String explanation = "no independent check establishes this clause";
+            if ("RESOLVED".equals(clause.get("resolution"))) {
+                if (capability != null) {
+                    proven = verdict(operations.contains(capability));
+                    explanation = "check the required operation in the validated symbol";
+                } else if ("PRESERVE".equals(kind) && "edit_preservation".equals(meaning)) {
+                    if (editPreservation instanceof String evidenceVerdict) proven = evidenceVerdict;
+                    explanation = "compare the validated symbol with the immutable edit contract";
+                } else if (("GOAL".equals(kind) || "CONSTRAINT".equals(kind)) && meaning.equals(goalMeaning)) {
+                    proven = numeric;
+                    explanation = "this clause has the same meaning as the bound finite goal";
                 }
-                default -> { return false; }
+            }
+            if ("PASS".equals(proven) && (!representedIds.contains(id) || required && !requiredIds.contains(id))) {
+                proven = "INCONCLUSIVE";
+            }
+            var existing = results.get(id);
+            if (existing == null) {
+                results.put(id, obj("assertion_id", id, "required", required, "verdict", proven, "explanation", explanation));
+            } else if (required) {
+                String other = Wire.str(existing, "verdict");
+                String both = "FAIL".equals(other) || "FAIL".equals(proven) ? "FAIL"
+                        : "PASS".equals(other) && "PASS".equals(proven) ? "PASS" : "INCONCLUSIVE";
+                results.put(id, assertion(id, both, Wire.str(existing, "explanation") + ". Also " + explanation));
             }
         }
-        return true;
+        var assertions = new ArrayList<>(results.values());
+        appendUnverifiedAssertions(assertions, plan);
+        return assertions;
+    }
+
+    private static boolean independentExpectation(Map<String, Object> plan, Object domain) {
+        return domain instanceof String inputDomain && !inputDomain.isBlank()
+                && domain.equals(Wire.value(plan, "domain"))
+                && Wire.value(plan, "method") instanceof String method && !method.isBlank()
+                && !method.equalsIgnoreCase("MODEL_ASSERTION")
+                && Wire.value(plan, "independence") instanceof String independence && !independence.isBlank();
+    }
+
+    private static void appendUnverifiedAssertions(List<Map<String, Object>> results, Map<String, Object> plan) {
+        var ids = new HashSet<Object>();
+        for (var result : results) ids.add(result.get("assertion_id"));
+        for (Object item : Wire.list(plan, "assertions")) {
+            var declared = Json.object(item);
+            String id = Wire.str(declared, "assertion_id");
+            if (ids.add(id)) {
+                results.add(obj("assertion_id", id, "required", declared.get("required"), "verdict", "INCONCLUSIVE",
+                        "explanation", "the declared assertion has no supported evidence check"));
+            }
+        }
+    }
+
+    private static String assertionVerdict(List<Map<String, Object>> assertions) {
+        if (assertions.stream().anyMatch(a -> Wire.yes(a.get("required")) && "FAIL".equals(a.get("verdict")))) return "FAIL";
+        if (assertions.stream().anyMatch(a -> Wire.yes(a.get("required")) && !"PASS".equals(a.get("verdict")))) {
+            return "INCONCLUSIVE";
+        }
+        return "PASS";
+    }
+
+    private static Set<String> operations(Core.Module module) {
+        var used = new HashSet<String>();
+        for (var block : module.blocks()) {
+            var terminator = block.terminator().kind();
+            if (terminator instanceof Core.Branch) used.add("br");
+            else if (terminator instanceof Core.BranchIf) used.add("br.if");
+            else if (terminator instanceof Core.Return) used.add("ret.u64");
+            for (var instruction : block.instructions()) {
+                var kind = instruction.kind();
+                if (kind instanceof Core.Constant) used.add("const.u64");
+                else if (kind instanceof Core.Binary binary) used.add(binary.operation().text);
+                else if (kind instanceof Core.Phi) used.add("phi.u64");
+            }
+        }
+        return used;
+    }
+
+    private static RunState.Failure nativeFailure(String stage, AicException error, Map<String, Object> source) {
+        RunState.Failure failure = switch (error.code) {
+            case "E_TIMEOUT", "E_DEADLINE" -> new RunState.Failure(stage, "TIMEOUT", "E_DEADLINE", "LIMIT", error.getMessage());
+            case "E_LIMIT", "E_RESOURCE_LIMIT" -> new RunState.Failure(stage, "LIMIT",
+                    stage.equals("BUILD") ? error.code : "E_RESOURCE_LIMIT", "LIMIT", error.getMessage());
+            case "E_ARTIFACT_HASH" -> new RunState.Failure(stage, "FAIL", error.code, "OUTPUT", error.getMessage());
+            case "E_ARTIFACT_CONFLICT" -> new RunState.Failure(stage, "FAIL", error.code, "CONFLICT", error.getMessage());
+            case "E_CONSUMER_PROTOCOL", "E_CONSUMER_DECODE" ->
+                    new RunState.Failure(stage, "FAIL", "E_CONSUMER_DECODE", "OUTPUT", error.getMessage());
+            case "E_TARGET" -> new RunState.Failure(stage, "UNSUPPORTED", "E_TARGET", "UNSUPPORTED", error.getMessage());
+            default -> {
+                String code = stage.equals(LINK) ? "E_LINK" : stage.equals(EXECUTE) ? "E_CONSUMER_EXECUTION" : error.code;
+                String kind = stage.equals("BUILD") && "E_OUTPUT".equals(code) ? "OUTPUT" : "EXECUTION";
+                yield new RunState.Failure(stage, "FAIL", code, kind, error.getMessage());
+            }
+        };
+        failure.diagnostic.put("native_code", known(error.code));
+        failure.diagnostic.put("source_ref", source);
+        if ("E_TARGET".equals(error.code)) failure.diagnostic.put("phase", known("TARGET"));
+        return failure;
+    }
+
+    private static RunState.Failure nativeToolFailure(RunState state, String stage, String slot,
+                                                      AicException error, Map<String, Object> source) {
+        var failure = nativeFailure(stage, error, source);
+        if (error.nativeStreams != null) {
+            try {
+                failure.evidence(state.put(stage, slot + ".stdout", "application/octet-stream",
+                        error.nativeStreams.stdout()));
+                failure.evidence(state.put(stage, slot + ".stderr", "application/octet-stream",
+                        error.nativeStreams.stderr()));
+            } catch (AicException | RunState.Failure saveFailure) {
+                failure.diagnostic.put("observed", unknown("not all captured tool output could be retained"));
+            }
+        }
+        return failure;
     }
 
     private static String verdict(boolean pass) {
@@ -309,12 +479,4 @@ final class Runner {
                 "assertions", assertions, "verdict", verdict, "limits", List.of("No claim outside this finite input bank."));
     }
 
-    private static Map<String, Object> compilerJar() {
-        try {
-            var location = Runner.class.getProtectionDomain().getCodeSource().getLocation().toURI();
-            return known(Archive.sha256(Archive.readFile(Path.of(location), 128L * 1024 * 1024)));
-        } catch (URISyntaxException | IllegalArgumentException | AicException e) {
-            return unknown("running JAR bytes were unavailable");
-        }
-    }
 }

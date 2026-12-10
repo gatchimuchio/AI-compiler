@@ -62,8 +62,6 @@ Rust compilerはAIC/0.2のparse、型/CFG/SSA/Phi検査、参照interpreter、x8
 
 B48（実行環境時計 2026-11-12 UTC）では、GNU `NT_GNU_PROPERTY_TYPE_0`の`GNU_PROPERTY_X86_ISA_1_NEEDED`を検査し、AMD64 psABI baselineを超えるISA要求を持つobjectをinstall前に拒否します。GNU Binutils 2.44でv4 noteがlink後の`PT_GNU_PROPERTY`へ伝わることを観測しました。baseline note、ISA-used note、別property、noteなしは許容し、ISA noteは必須にしません。focused 3 testsとdebug/release各75 Rust unit、5 CLI、10 E2E、format/check/ClippyがPASSし、既存出力保持・staging cleanupを確認しています。これはAIC compiler objectの局所profile境界で、全link inputや最終image・実CPUの保証ではありません。詳細は[規格調査§3.28](docs/research/01_既存技術・規格調査.md)。
 
-検査手順：
-
 ## Java版のビルド
 
 Linux x86-64（WindowsではWSL2）で、JDK 17とGNU asを使います。ネイティブ実行の `run` と `verify` はC++20対応のg++も使います。
@@ -73,13 +71,15 @@ bash build.sh
 ./aic compile --target x86_64-linux-gnu examples/branch_phi.aic -o branch_phi.o
 ~~~
 
+自然言語から始める場合は、利用者の原文と独立期待値から要求bundleを用意し、`run`、`inspect`、`verify` を使います。[利用手順とbundle作成例](docs/r6-runner.md)
+
 作業成果：[既存技術・規格調査](docs/research/01_既存技術・規格調査.md) · [既存言語・表現参照地図](docs/research/02_既存言語・表現参照地図.md) · [入力表現・構文・検証境界の初回比較](docs/research/03_入力表現・構文・検証境界比較.md) · [構造化編集・版進化の限定比較](docs/research/04_構造化編集・版進化比較.md) · [制御フロー・効果・状態モデルの限定比較](docs/research/05_制御フロー・効果・状態モデル比較.md) · [整数型・数値境界の限定比較](docs/research/06_整数型・数値境界意味比較.md) · [メモリ参照・寿命・アクセス境界の限定比較](docs/research/07_メモリ参照・寿命・アクセス境界比較.md) · [診断義務・位置情報・エラー回復の限定比較](docs/research/08_診断・位置情報・エラー回復比較.md) · [採用済み初期変換契約と未決事項](docs/proposals/01_初期変換契約案.md)
 
 ## リポジトリの正本
 
 現行のR7正本は、採用版7文書を[SHA-256一覧](docs/r7/SHA256SUMS)で固定しています。
 
-既存Java版の起動例は[runnerの使用条件](docs/r6-runner.md)にあります。[R6設計の実bytes](docs/r6/02_AICompiler_R6_Design.jsonl)は、AIC/0.2の実行時互換資材としてJARに同梱されます。
+[R6設計の実bytes](docs/r6/02_AICompiler_R6_Design.jsonl)は、AIC/0.2の実行時互換資材としてJARに同梱されます。
 
 - [要求仕様](docs/r7/01_AICompiler_R7_Requirements.jsonl) と [設計仕様](docs/r7/02_AICompiler_R7_Design.jsonl)
 - [設計工程](docs/r7/03_AICompiler_R7_Design_Plan.jsonl) と [実装指示・実装手順](docs/r7/05_AICompiler_R7_Implementation_Instructions.jsonl)

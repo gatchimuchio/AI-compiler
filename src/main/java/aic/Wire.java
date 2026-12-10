@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 final class Wire {
     static final long RECORD_BYTES = 4L * 1024 * 1024;
@@ -21,6 +22,9 @@ final class Wire {
     private static final Set<String> CLASSES = Set.of("INVALID", "UNSUPPORTED", "LIMIT", "ENVIRONMENT",
             "EXECUTION", "OUTPUT", "CONFLICT", "INCONCLUSIVE");
     private static final String STAGE_CAPS = "max_input_tokens max_output_tokens max_attempts max_steps max_total_artifact_bytes";
+    private static final Pattern CAPABILITY = Pattern.compile("capability:([a-z][a-z0-9]*(?:\\.[a-z][a-z0-9]*)*)");
+    static final Set<String> PRODUCT_CAPABILITIES = Set.of("const.u64", "add.wrap.u64", "sub.wrap.u64",
+            "eq.u64", "phi.u64", "br", "br.if", "ret.u64");
 
     private Wire() {}
 
@@ -175,6 +179,10 @@ final class Wire {
         return "PRESENT".equals(ref.get("availability"));
     }
 
+    static boolean notCreated(Map<String, Object> ref) {
+        return "NOT_CREATED".equals(ref.get("availability"));
+    }
+
     static boolean same(Map<String, Object> first, Map<String, Object> second) {
         return present(first) && present(second) && first.get("sha256").equals(second.get("sha256"))
                 && first.get("size_bytes").equals(second.get("size_bytes"));
@@ -233,6 +241,35 @@ final class Wire {
         refs(verification, "input_bank symbol_oracle request_oracle");
         strings(verification, "unverified_conditions");
         return request;
+    }
+
+    static String capability(Map<String, Object> clause) {
+        if (!yes(clause.get("required")) || !"CONSTRAINT".equals(clause.get("kind"))
+                || !"EXPLICIT".equals(clause.get("provenance"))) return null;
+        var match = CAPABILITY.matcher(str(clause, "meaning"));
+        return match.matches() ? match.group(1) : null;
+    }
+
+    static Map<String, Object> oraclePlan(byte[] bytes) {
+        var plan = fields(Json.parse(bytes), "schema oracle_id version source_ref method independence domain "
+                + "input_bank_ref expected_ref observed_ref assertions verdict limits", "");
+        schema(plan, "AIC.OracleReport/1");
+        id(plan.get("oracle_id"));
+        nonempty(plan.get("version"));
+        refs(plan, "source_ref input_bank_ref expected_ref observed_ref");
+        for (String field : List.of("method", "independence", "domain")) typedValue(plan, field, "text");
+        strings(plan, "limits");
+        var verdicts = Set.of("PASS", "FAIL", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE");
+        choice(plan.get("verdict"), verdicts);
+        Set<String> ids = new HashSet<>();
+        for (Object item : list(plan, "assertions")) {
+            var assertion = fields(item, "assertion_id required verdict explanation", "");
+            if (!ids.add(id(assertion.get("assertion_id")))) throw invalid("duplicate oracle assertion ID");
+            yes(assertion.get("required"));
+            choice(assertion.get("verdict"), verdicts);
+            nonempty(assertion.get("explanation"));
+        }
+        return plan;
     }
 
     private static Map<String, Object> interpretation(Object value, boolean clause) {
@@ -358,9 +395,17 @@ final class Wire {
             var limitsForStage = fields(item, "wall_ms max_output_bytes", STAGE_CAPS);
             limitsForStage.values().forEach(Wire::positive);
         }
-        if (allowed.contains("MODEL") && (calls == 0
-                || !map(stages, "MODEL").keySet().containsAll(List.of("max_input_tokens", "max_output_tokens", "max_attempts")))) {
-            throw invalid("MODEL requires attempt, call and token limits");
+        if (allowed.contains("MODEL")
+                && !map(stages, "MODEL").keySet().containsAll(List.of("max_input_tokens", "max_output_tokens", "max_attempts"))) {
+            throw invalid("MODEL requires logical attempt and token limits");
+        }
+        if (allowed.contains("ORACLE") && !map(stages, "ORACLE").containsKey("max_steps")) {
+            throw invalid("ORACLE requires a finite reference step budget");
+        }
+        for (String stage : allowed) {
+            if (!map(stages, stage).containsKey("max_total_artifact_bytes")) {
+                throw invalid("enabled stage requires a finite artifact limit: " + stage);
+            }
         }
         for (Object item : list(profile, "enforcement")) {
             var enforcement = fields(item, "resource scope limit mechanism capability", "");

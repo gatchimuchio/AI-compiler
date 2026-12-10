@@ -4,6 +4,7 @@ import static aic.Json.obj;
 import static aic.RunState.absent;
 
 import java.io.IOException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Set;
 final class RequestPlan {
     static final String TARGET = "x86_64-linux-gnu";
     private static final String STAGE = "REQUEST_CHECK";
+    private static final List<String> VERIFICATION_STAGES = List.of("LINK", "EXECUTE", "ORACLE");
     final Map<String, Object> model;
     final Format format;
     final List<OpenAi.Message> messages;
@@ -26,11 +28,13 @@ final class RequestPlan {
     final Runner.NativePlan nativePlan;
     final Core.Module editBase;
     final Map<String, Object> editContract;
+    final AicException editBaseDiagnostic;
 
     private RequestPlan(Map<String, Object> model, Format format, List<OpenAi.Message> messages,
                         Map<String, Object> originalRef, Map<String, Object> modelRef, Map<String, Object> formatRef,
                         Map<String, Object> targetRef, Map<String, Object> semanticRef, Map<String, Object> templateRef,
-                        Path assembler, Runner.NativePlan nativePlan, Core.Module editBase, Map<String, Object> editContract) {
+                        Path assembler, Runner.NativePlan nativePlan, Core.Module editBase,
+                        Map<String, Object> editContract, AicException editBaseDiagnostic) {
         this.model = model;
         this.format = format;
         this.messages = messages;
@@ -44,6 +48,7 @@ final class RequestPlan {
         this.nativePlan = nativePlan;
         this.editBase = editBase;
         this.editContract = editContract;
+        this.editBaseDiagnostic = editBaseDiagnostic;
     }
 
     record Format(String id, String version, boolean candidate, String extraction, String media,
@@ -85,7 +90,9 @@ final class RequestPlan {
     static byte[] resource(String name) {
         try (var stream = RequestPlan.class.getResourceAsStream("/aic/" + name)) {
             if (stream == null) throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "missing packaged component " + name);
-            return stream.readNBytes((int) Wire.RECORD_BYTES + 1);
+            byte[] bytes = stream.readNBytes((int) Wire.RECORD_BYTES + 1);
+            if (bytes.length > Wire.RECORD_BYTES) throw new AicException("E_RESOURCE_LIMIT", "packaged component exceeds its byte limit");
+            return bytes;
         } catch (IOException e) {
             throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "cannot read packaged component " + name);
         }
@@ -111,9 +118,20 @@ final class RequestPlan {
         Wire.schema(profile, schema);
         Wire.id(profile.get("id"));
         if (!"1".equals(profile.get("version"))) throw unsupported("unsupported tool profile version");
-        var specified = Path.of(Wire.nonempty(profile.get("executable_path")));
-        if (!specified.isAbsolute()) throw Wire.invalid("tool must be an absolute path");
-        var resolved = Native.resolveTool(specified.toString());
+        final Path specified;
+        try {
+            specified = Path.of(Wire.nonempty(profile.get("executable_path")));
+        } catch (InvalidPathException e) {
+            throw Wire.invalid("invalid tool path");
+        }
+        if (!specified.isAbsolute()) throw new AicException("E_ACTION_NOT_ALLOWED", "tool must be an absolute path");
+        final Path resolved;
+        try {
+            resolved = Native.resolveTool(specified.toString());
+        } catch (AicException e) {
+            if (!"E_TOOL_PATH".equals(e.code)) throw e;
+            throw new AicException("E_TOOL_MISSING", "declared local tool is unavailable");
+        }
         if (!Wire.strings(execution.profile(), "allowed_tools").contains(resolved.toString())) {
             throw new AicException("E_ACTION_NOT_ALLOWED", "resolved executable is not authorized");
         }
@@ -133,11 +151,6 @@ final class RequestPlan {
         }
         var verification = Wire.map(request, "verification");
         var bank = Wire.ref(verification.get("input_bank"));
-        boolean consumes = Wire.present(bank);
-        for (String stage : Wire.STAGES) {
-            if (consumes || !Set.of("LINK", "EXECUTE", "ORACLE").contains(stage)) execution.stage(stage);
-        }
-        if (execution.calls() < 2) throw new AicException("E_RESOURCE_LIMIT", "model count and generation need two calls");
         state.put(STAGE, "execution-profile.json", "application/json", executionBytes);
 
         var original = Wire.ref(request.get("original_request"));
@@ -146,7 +159,18 @@ final class RequestPlan {
         Wire.spanMatches(Wire.map(request, "subject"), original, requestText);
         Wire.spanMatches(Wire.map(request, "goal"), original, requestText);
         clauses.forEach(c -> Wire.spanMatches(c, original, requestText));
+        for (var clause : clauses) {
+            String capability = Wire.capability(clause);
+            if (capability != null && !Wire.PRODUCT_CAPABILITIES.contains(capability)) {
+                throw new RunState.Failure(STAGE, "UNSUPPORTED", "E_CAPABILITY_UNSUPPORTED", "UNSUPPORTED",
+                        "required product capability is unavailable: " + capability);
+            }
+        }
         var originalRef = state.put(STAGE, "original-request.txt", "text/plain; charset=utf-8", requestText);
+        boolean consumes = needsNative(execution, verification);
+        for (String stage : Wire.STAGES) {
+            if (consumes || !VERIFICATION_STAGES.contains(stage)) execution.stage(stage);
+        }
 
         byte[] formatBytes = profile(root, request, "format_profile");
         byte[] targetBytes = profile(root, request, "target_profile");
@@ -204,11 +228,9 @@ final class RequestPlan {
                 throw new AicException("E_RESOURCE_LIMIT", "input bank cannot fit the consumer output allowance");
             }
             bankRef = state.put(STAGE, "input-bank.json", "application/json", bankBytes);
-        } else if (!"NOT_CREATED".equals(bank.get("availability"))) {
-            throw new AicException("E_ARTIFACT_MISSING", "declared input bank is unavailable");
         }
-        var symbolOracle = expectation(state, root, verification, bank, inputs, "symbol");
-        var requestOracle = expectation(state, root, verification, bank, inputs, "request");
+        var symbolOracle = consumes ? expectation(state, root, verification, bank, inputs, "symbol") : null;
+        var requestOracle = consumes ? expectation(state, root, verification, bank, inputs, "request") : null;
         var host = state.json(STAGE, "host-profile.json", obj("schema", "AIC.HostProfile/1",
                 "id", "linux-x86_64-native", "version", "1", "os", "linux", "arch", "x86_64",
                 "process_api", "Java ProcessBuilder", "filesystem_semantics", "PROCESS_ATOMIC",
@@ -220,6 +242,7 @@ final class RequestPlan {
 
         Core.Module base = null;
         Map<String, Object> edit = null;
+        AicException baseDiagnostic = null;
         var baseSource = Archive.notApplicable("generation does not edit a base");
         var constraints = Archive.notApplicable("no edit constraints");
         Object editValue = Wire.value(request, "edit_contract");
@@ -229,6 +252,13 @@ final class RequestPlan {
             byte[] bytes = Archive.readRef(root, Wire.ref(edit.get("base_symbol")), Wire.SOURCE_BYTES);
             base = format.parse(bytes);
             Core.checkEdit(base, null, edit, Wire.str(request, "operation"));
+            if ("REPAIR".equals(request.get("operation"))) {
+                try {
+                    Core.validate(base);
+                } catch (AicException e) {
+                    baseDiagnostic = e;
+                }
+            }
             state.originalEditBase = state.put(STAGE, "edit-base.raw", format.media(), bytes);
             baseSource = Archive.known(Wire.utf8(bytes));
             constraints = Archive.known(obj("allowed_changes", edit.get("allowed_changes"),
@@ -243,7 +273,26 @@ final class RequestPlan {
                                 "required", clause.get("required"), "kind", clause.get("kind"),
                                 "meaning", clause.get("meaning"))).toList(), "edit_constraints", constraints))));
         return new RequestPlan(model, format, messages, originalRef, modelRef, formatRef, targetRef, semanticRef,
-                templateRef, assembler, nativePlan, base, edit);
+                templateRef, assembler, nativePlan, base, edit, baseDiagnostic);
+    }
+
+    private static boolean needsNative(Wire.Execution execution, Map<String, Object> verification) {
+        var bank = Wire.ref(verification.get("input_bank"));
+        var symbol = Wire.ref(verification.get("symbol_oracle"));
+        var request = Wire.ref(verification.get("request_oracle"));
+        boolean noneDeclared = Wire.notCreated(bank) && Wire.notCreated(symbol) && Wire.notCreated(request);
+        if (noneDeclared && VERIFICATION_STAGES.stream().noneMatch(execution.allowed()::contains)) return false;
+        if (!execution.allowed().containsAll(VERIFICATION_STAGES)) {
+            throw new AicException("E_ACTION_NOT_ALLOWED", "native verification and stage permissions conflict");
+        }
+        if (!Wire.present(bank)) {
+            throw new AicException("E_ARTIFACT_MISSING", "native verification requires a retrievable input bank");
+        }
+        if (Wire.notCreated(symbol) || Wire.notCreated(request)) {
+            throw new RunState.Failure(STAGE, "BLOCKED", "E_ORACLE_UNAVAILABLE", "INCONCLUSIVE",
+                    "native verification requires both oracle plans");
+        }
+        return true;
     }
 
     private static Map<String, Object> target(byte[] bytes) {
@@ -261,7 +310,12 @@ final class RequestPlan {
                 "endianness", "little", "object_format", "ELF64 ET_REL", "abi", "System V AMD64 LP64",
                 "os_interface", "Linux userspace", "symbol_contract", "aic_main(u64)->u64", "status", "BASELINE",
                 "required_features", List.of());
-        if (!target.entrySet().containsAll(expected.entrySet())) throw unsupported("unsupported Linux x86-64 target");
+        if (!TARGET.equals(target.get("id")) || !"1".equals(target.get("version"))) {
+            throw unsupported("unregistered target profile");
+        }
+        if (!target.entrySet().containsAll(expected.entrySet())) {
+            throw mismatch("known target profile differs from the registered Linux x86-64 baseline");
+        }
         return target;
     }
 
@@ -297,27 +351,23 @@ final class RequestPlan {
     private static Runner.OraclePlan expectation(RunState state, Path root, Map<String, Object> verification,
                                                 Map<String, Object> bank, List<Long> inputs, String role) {
         var declared = Wire.ref(verification.get(role + "_oracle"));
-        if ("NOT_CREATED".equals(declared.get("availability"))) return null;
         byte[] planBytes = Archive.readRef(root, declared, Wire.PROFILE_BYTES);
-        var plan = Wire.fields(Json.parse(planBytes), "schema oracle_id version source_ref method independence domain "
-                + "input_bank_ref expected_ref observed_ref assertions verdict limits", "");
-        Wire.schema(plan, "AIC.OracleReport/1");
-        Wire.refs(plan, "source_ref input_bank_ref expected_ref observed_ref");
-        for (String field : List.of("method", "independence", "domain")) Wire.typedValue(plan, field, "text");
-        Wire.strings(plan, "limits");
-        if (!"NOT_RUN".equals(plan.get("verdict")) || !Wire.same(bank, Wire.ref(plan.get("input_bank_ref")))) {
+        var plan = Wire.oraclePlan(planBytes);
+        if (!"NOT_RUN".equals(plan.get("verdict")) || !Wire.notCreated(Wire.ref(plan.get("observed_ref")))
+                || !Wire.same(bank, Wire.ref(plan.get("input_bank_ref")))) {
             throw mismatch("oracle must bind an unexecuted expectation to this input bank");
         }
         for (Object item : Wire.list(plan, "assertions")) {
-            var assertion = Wire.fields(item, "assertion_id required verdict explanation", "");
-            Wire.id(assertion.get("assertion_id"));
-            Wire.yes(assertion.get("required"));
-            Wire.nonempty(assertion.get("explanation"));
+            var assertion = Json.object(item);
             if (!"NOT_RUN".equals(assertion.get("verdict"))) throw mismatch("oracle assertion already has a verdict");
+        }
+        if (Wire.notCreated(Wire.ref(plan.get("expected_ref")))) {
+            throw new RunState.Failure(STAGE, "BLOCKED", "E_ORACLE_UNAVAILABLE", "INCONCLUSIVE",
+                    "oracle does not bind expected output bytes");
         }
         byte[] bytes = profile(root, plan, "expected_ref");
         List<Long> expected = bank(bytes);
-        if (inputs == null || expected.size() != inputs.size()) throw Wire.invalid("expected outputs do not match input count");
+        if (expected.size() != inputs.size()) throw Wire.invalid("expected outputs do not match input count");
         return new Runner.OraclePlan(plan, expected,
                 state.put(STAGE, role + "-oracle-plan.json", "application/json", planBytes),
                 state.put(STAGE, role + "-expected.json", "application/json", bytes));

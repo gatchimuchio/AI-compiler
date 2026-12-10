@@ -19,7 +19,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,9 +43,9 @@ final class Native {
                 Map<String,String> environment, byte[] stdout, byte[] stderr,
                 byte[] harness, byte[] abiProbe) {}
     record Execution(byte[] stdout, byte[] stderr, List<Long> decoded, Integer exitCode,
-                     String exitKind, String abiObservation, AicException diagnostic) {}
+                     String exitKind, boolean terminationObserved, String abiObservation, AicException diagnostic) {}
     private record ProcessObservation(byte[] stdout, byte[] stderr, Integer code,
-                                      AicException failure) {}
+                                      boolean started, AicException failure) {}
     private record OutputVersion(String kind, String hash) {}
     private record Decode(List<Long> values, AicException diagnostic) {}
 
@@ -64,8 +63,8 @@ final class Native {
         OutputVersion expected = observeOutput(destination);
 
         Path assembler = resolveTool("as");
-        Map<String,String> environment = new LinkedHashMap<>(System.getenv());
-        environment.put("LC_ALL", "C");
+        Map<String,String> environment = Map.of("LC_ALL", "C",
+                "PATH", System.getenv().getOrDefault("PATH", "/usr/bin:/bin"));
         ProcessObservation query = runProcess(
                 List.of(assembler.toString(), "--version"), parent, environment, null,
                 TimeUnit.MILLISECONDS.toNanos(AS_DEADLINE_MS), AS_STREAM_LIMIT, 2L * AS_STREAM_LIMIT);
@@ -109,7 +108,8 @@ final class Native {
         byte[] assembly = Core.lower(module).getBytes(StandardCharsets.UTF_8);
         stage.charge(assembly.length);
         Map<String,String> environment = Map.of("LC_ALL", "C");
-        ToolIdentity tool = stage.identify(assembler, "GNU assembler", environment);
+        long assemblerDeadline = TimeUnit.MILLISECONDS.toNanos(AS_DEADLINE_MS);
+        ToolIdentity tool = stage.identify(assembler, "GNU assembler", environment, assemblerDeadline);
         if (!tool.version().startsWith("GNU assembler"))
             throw new AicException("E_TOOL", "selected assembler does not identify itself as GNU assembler");
 
@@ -118,15 +118,20 @@ final class Native {
             Path object = staging.dir.resolve("output.o");
             writeNew(input, assembly);
             List<String> argv = asArguments(tool.path(), input, object);
-            ProcessObservation observed = stage.run(argv, staging.dir, environment, null, AS_STREAM_LIMIT);
-            completed(observed, "GNU assembler");
-            stage.checkTool(tool);
-            expectFile(input, assembly.length, sha256(assembly), "assembler input");
-            byte[] bytes = readRegular(object, Math.min(stage.bytesLeft(), MAX_OBJECT_BYTES), "assembler output");
-            verifyObject(bytes);
-            stage.charge(bytes.length);
-            stage.timeLeft();
-            return new Build(assembly, bytes, tool, argv, environment, observed.stdout(), observed.stderr());
+            ProcessObservation observed = stage.run(argv, staging.dir, environment, null,
+                    AS_STREAM_LIMIT, assemblerDeadline);
+            try {
+                completed(observed, "GNU assembler");
+                stage.checkTool(tool);
+                expectFile(input, assembly.length, sha256(assembly), "assembler input");
+                byte[] bytes = readRegular(object, Math.min(stage.bytesLeft(), MAX_OBJECT_BYTES), "assembler output");
+                verifyObject(bytes);
+                stage.charge(bytes.length);
+                stage.timeLeft();
+                return new Build(assembly, bytes, tool, argv, environment, observed.stdout(), observed.stderr());
+            } catch (AicException failure) {
+                throw withObservedStreams(failure, observed);
+            }
         }
     }
 
@@ -152,26 +157,31 @@ final class Native {
             String probeHash = sha256(abiProbe);
             Map<String,String> environment = Map.of("LC_ALL", "C", "PATH", "/usr/bin:/bin",
                     "TMPDIR", staging.dir.toString());
-            ToolIdentity tool = stage.identify(linker, "C++20 linker driver", environment);
+            ToolIdentity tool = stage.identify(linker, "C++20 linker driver", environment, Long.MAX_VALUE);
             expectFile(source, harness.length, sourceHash, "consumer source");
             expectFile(probe, abiProbe.length, probeHash, "ABI probe source");
             expectFile(input, object.length, expectedSha256, "link input object");
             List<String> argv = List.of(tool.path().toString(), "-std=c++20", "-O2", "-mno-red-zone",
                     "-Wall", "-Wextra", "-Werror", source.toString(), probe.toString(), input.toString(),
                     "-o", executable.toString());
-            ProcessObservation observed = stage.run(argv, staging.dir, environment, null, Long.MAX_VALUE);
-            completed(observed, "C++20 linker driver");
-            stage.checkTool(tool);
-            expectFile(source, harness.length, sourceHash, "consumer source");
-            expectFile(probe, abiProbe.length, probeHash, "ABI probe source");
-            expectFile(input, object.length, expectedSha256, "link input object");
+            ProcessObservation observed = stage.run(argv, staging.dir, environment, null,
+                    Long.MAX_VALUE, Long.MAX_VALUE);
+            try {
+                completed(observed, "C++20 linker driver");
+                stage.checkTool(tool);
+                expectFile(source, harness.length, sourceHash, "consumer source");
+                expectFile(probe, abiProbe.length, probeHash, "ABI probe source");
+                expectFile(input, object.length, expectedSha256, "link input object");
 
-            byte[] binary = readRegular(executable, stage.bytesLeft(), "linked consumer");
-            if (binary.length == 0) throw new AicException("E_OUTPUT", "linked consumer is empty");
-            stage.charge(binary.length);
-            stage.timeLeft();
-            return new Link(binary, sha256(binary), tool, argv, environment, observed.stdout(),
-                    observed.stderr(), harness, abiProbe);
+                byte[] binary = readRegular(executable, stage.bytesLeft(), "linked consumer");
+                if (binary.length == 0) throw new AicException("E_OUTPUT", "linked consumer is empty");
+                stage.charge(binary.length);
+                stage.timeLeft();
+                return new Link(binary, sha256(binary), tool, argv, environment, observed.stdout(),
+                        observed.stderr(), harness, abiProbe);
+            } catch (AicException failure) {
+                throw withObservedStreams(failure, observed);
+            }
         }
     }
 
@@ -206,12 +216,14 @@ final class Native {
             expectFile(executable, binary.length, expectedSha256, "staged consumer");
 
             ProcessObservation observed = stage.run(List.of(executable.toString()), staging.dir,
-                    Map.of("LC_ALL", "C"), input, Long.MAX_VALUE);
+                    Map.of("LC_ALL", "C"), input, Long.MAX_VALUE, Long.MAX_VALUE);
             Decode decoded = decodePrefix(observed.stdout(), inputs.size());
             Integer code = observed.code();
             AicException diagnostic = observed.failure();
             String exit;
-            if (diagnostic != null) {
+            if (!observed.started()) {
+                exit = "NOT_STARTED";
+            } else if (diagnostic != null) {
                 exit = switch (diagnostic.code) {
                     case "E_TIMEOUT" -> "TIMEOUT";
                     case "E_LIMIT" -> "OUTPUT_LIMIT";
@@ -234,7 +246,8 @@ final class Native {
             if (exit.equals("NON_ZERO") && code == 2) abi = "REGISTER_OR_STACK_FAILURE";
             if (exit.equals("NON_ZERO") && code == 3) abi = "CONTROL_STATE_FAILURE";
             return new Execution(observed.stdout(), observed.stderr(), decoded.values(),
-                    exit.equals("UNKNOWN") ? null : code, exit, abi, diagnostic);
+                    exit.equals("SUCCESS") || exit.equals("NON_ZERO") ? code : null, exit,
+                    observed.started() && code != null, abi, diagnostic);
         }
     }
 
@@ -472,6 +485,10 @@ final class Native {
         completed(result, operation);
     }
 
+    private static AicException withObservedStreams(AicException failure, ProcessObservation result) {
+        return result.started() ? failure.withNativeStreams(result.stdout(), result.stderr()) : failure;
+    }
+
     private static void completed(ProcessObservation result, String operation) {
         if (result.failure() != null) throw result.failure();
         if (result.code() == null) throw new AicException("E_TOOL", operation + " child status unavailable");
@@ -509,25 +526,36 @@ final class Native {
             return left;
         }
 
-        ProcessObservation run(List<String> argv, Path cwd, Map<String,String> env, Path stdin, long streamLimit) {
-            ProcessObservation observed = runProcess(argv, cwd, env, stdin, timeLeft(), streamLimit, bytesLeft());
+        ProcessObservation run(List<String> argv, Path cwd, Map<String,String> env, Path stdin,
+                               long streamLimit, long childDeadline) {
+            long remaining = timeLeft();
+            ProcessObservation observed = runProcess(argv, cwd, env, stdin,
+                    Math.min(remaining, childDeadline), streamLimit, bytesLeft());
             charge(observed.stdout().length);
             charge(observed.stderr().length);
+            if (childDeadline < remaining && observed.failure() != null && observed.failure().code.equals("E_TIMEOUT")) {
+                return new ProcessObservation(observed.stdout(), observed.stderr(), observed.code(), observed.started(),
+                        new AicException("E_TOOL", "GNU assembler exceeded its direct child deadline"));
+            }
             return observed;
         }
 
-        ToolIdentity identify(Path declared, String description, Map<String,String> env) {
+        ToolIdentity identify(Path declared, String description, Map<String,String> env, long childDeadline) {
             Path actual = toolPath(declared);
             String before = toolHash(actual);
             ProcessObservation version = run(List.of(actual.toString(), "--version"), actual.getParent(),
-                    env, null, AS_STREAM_LIMIT);
-            completed(version, description + " version query");
-            String versionLine = banner(version.stdout());
-            if (versionLine.isBlank())
-                throw new AicException("E_TOOL", description + " has no identifiable version banner");
-            ToolIdentity identity = new ToolIdentity(actual, versionLine, before);
-            checkTool(identity);
-            return identity;
+                    env, null, AS_STREAM_LIMIT, childDeadline);
+            try {
+                completed(version, description + " version query");
+                String versionLine = banner(version.stdout());
+                if (versionLine.isBlank())
+                    throw new AicException("E_TOOL", description + " has no identifiable version banner");
+                ToolIdentity identity = new ToolIdentity(actual, versionLine, before);
+                checkTool(identity);
+                return identity;
+            } catch (AicException failure) {
+                throw withObservedStreams(failure, version);
+            }
         }
 
         void checkTool(ToolIdentity identity) {
@@ -623,7 +651,7 @@ final class Native {
         }
 
         synchronized ProcessObservation snapshot(Integer code) {
-            return new ProcessObservation(stdout.toByteArray(), stderr.toByteArray(), code, failure);
+            return new ProcessObservation(stdout.toByteArray(), stderr.toByteArray(), code, true, failure);
         }
     }
 
@@ -639,7 +667,8 @@ final class Native {
         try {
             child = command.start();
         } catch (IOException failure) {
-            throw new AicException("E_TOOL", "could not start native tool: " + failure.getMessage());
+            return new ProcessObservation(new byte[0], new byte[0], null, false,
+                    new AicException("E_TOOL", "could not start native tool: " + failure.getMessage()));
         }
         var capture = new Capture(streamLimit, combinedLimit);
         capture.capture(child.getInputStream(), false);

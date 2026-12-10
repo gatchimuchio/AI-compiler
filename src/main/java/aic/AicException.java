@@ -4,6 +4,9 @@ public final class AicException extends RuntimeException {
     final String code;
     final int line;
     final int column;
+    NativeStreams nativeStreams;
+
+    record NativeStreams(byte[] stdout, byte[] stderr) {}
 
     AicException(String code, String message) {
         this(code, message, 0, 0);
@@ -19,6 +22,11 @@ public final class AicException extends RuntimeException {
     String diagnostic() {
         return "error[" + code + "]" + (line > 0 && column > 0 ? " at " + line + ":" + column : "")
                 + ": " + getMessage();
+    }
+
+    AicException withNativeStreams(byte[] stdout, byte[] stderr) {
+        nativeStreams = new NativeStreams(stdout, stderr);
+        return this;
     }
 
     public String code() { return code; }

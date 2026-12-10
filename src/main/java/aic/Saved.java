@@ -7,9 +7,7 @@ import static aic.Wire.RECORD_BYTES;
 import static aic.Wire.SOURCE_BYTES;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,9 +36,13 @@ final class Saved {
                 + "request_semantics unresolved_clauses artifacts limits_applied overall_status resume_condition", "extensions");
         Wire.schema(prior, "AIC.Result/1");
         Bundle bundle = new Bundle(real(result.toAbsolutePath().getParent()), prior);
+        var producerOrigin = directRunOrigin(bundle);
         byte[] requestBytes = bundle.read(ref(prior, "request_ref"), RECORD_BYTES);
         var request = Wire.request(requestBytes);
         sameFields(request, prior, "task_id", "request_revision");
+        byte[] originalExecution = bundle.copy("execution-profile.json", ref(request, "execution_profile"), PROFILE_BYTES);
+        var original = Wire.execution(originalExecution);
+        checkSourceRoot(bundle, producerOrigin, original);
 
         byte[] executionBytes = Archive.readFile(executionProfile, PROFILE_BYTES);
         var execution = Wire.execution(executionBytes);
@@ -59,7 +61,7 @@ final class Saved {
                 var relationRef = run.json(CHECK, "verification-source.json",
                         obj("source_run_id", prior.get("run_id"), "source_result_ref", priorRef,
                                 "verification_execution_profile_ref", executionRef));
-                var inputs = prepare(run, bundle, executionBytes);
+                var inputs = prepare(run, bundle, executionBytes, originalExecution, original);
                 return new RunState.Step<>(inputs,
                         List.of(priorRef, executionRef, relationRef, inputs.objectRef(), run.symbolRef));
             });
@@ -108,12 +110,17 @@ final class Saved {
         }
     }
 
+    private record EditCheck(Core.Module base, Map<String, Object> contract, String operation) {}
+
+    private record Producer(Map<String, Object> parse, Map<String, Object> attempt) {}
+
     private record Inputs(RequestPlan.Format format, byte[] source, Map<String, Object> sourceRef,
                           byte[] normalized, byte[] ir, byte[] object, Map<String, Object> objectRef,
                           Map<String, Object> formatRef, Map<String, Object> semanticRef,
-                          Map<String, Object> targetRef, Core.Module editBase, Runner.NativePlan nativePlan) {}
+                          Map<String, Object> targetRef, EditCheck edit, Runner.NativePlan nativePlan) {}
 
-    private static Inputs prepare(RunState run, Bundle bundle, byte[] executionBytes) {
+    private static Inputs prepare(RunState run, Bundle bundle, byte[] executionBytes,
+            byte[] originalExecution, Wire.Execution original) {
         var request = run.request;
         for (var value : Wire.list(request, "clauses")) {
             var clause = Json.object(value);
@@ -128,7 +135,7 @@ final class Saved {
         byte[] buildBytes = bundle.read(previousBuild, RECORD_BYTES);
         var build = Json.object(Json.parse(buildBytes));
         var symbol = symbol(bundle, previousSymbol);
-        producerChain(bundle, build, symbol);
+        var producer = producerChain(bundle, build, symbol);
         var formal = Wire.map(build, "validated_profile_refs");
 
         var sourcePrior = ref(symbol, "raw_source");
@@ -149,11 +156,10 @@ final class Saved {
         for (String component : COMPONENTS) {
             String slot = "format-" + component;
             var bytes = bundle.copy(slot, ref(formatProfile, component + "_ref"), PROFILE_BYTES);
+            var registered = component.equals("schema") ? format.schema() : format.codec();
+            require(Arrays.equals(bytes, registered), "saved format component differs from the registered build: " + component);
             run.put(CHECK, slot, "application/octet-stream", bytes);
         }
-        byte[] originalExecution = bundle.copy("execution-profile.json", ref(request, "execution_profile"), PROFILE_BYTES);
-        var original = Wire.execution(originalExecution);
-        checkSourceRoot(bundle.root(), original);
         require(Wire.strings(original.profile(), "allowed_tools").contains(Wire.str(build, "tool_executable_path")),
                 "saved assembler identity was outside the producer tool allowlist");
         if (sameIdentity(run.execution.profile(), original.profile()) && !Arrays.equals(executionBytes, originalExecution)) {
@@ -200,7 +206,7 @@ final class Saved {
         var bankRef = run.put(CHECK, "input-bank.json", JSON, bankBytes);
         var symbolOracle = expectation(run, bundle, verification, bankPrior, bank.size(), "symbol");
         var requestOracle = expectation(run, bundle, verification, bankPrior, bank.size(), "request");
-        Core.Module editBase = editBase(run, bundle, symbol, format);
+        var edit = editBase(run, bundle, symbol, format, producer, original);
         var sourceRef = run.put(CHECK, format.fileName(), format.media(), source);
         var objectRef = run.put(CHECK, "output.o", "application/x-elf", object);
         var buildRef = run.put(CHECK, "previous-build.json", JSON, buildBytes);
@@ -215,7 +221,7 @@ final class Saved {
         rebound.put("raw_source", sourceRef);
         rebound.put("semantic_profile", semanticRef);
         rebound.put("intent_relation_ref", relationRef);
-        if (editBase != null) rebound.put("edit_base", run.originalEditBase);
+        if (edit != null) rebound.put("edit_base", run.originalEditBase);
         byte[] normalized = normalization(run, bundle, symbol, rebound, format);
         run.symbolRef = run.json(CHECK, "symbol.json", rebound);
         run.json(CHECK, "verified-inputs.json", obj(
@@ -225,10 +231,10 @@ final class Saved {
         var nativePlan = new Runner.NativePlan(linker, bank, bankRef, linkerProfile, consumerRef, hostRef,
                 symbolOracle, requestOracle);
         return new Inputs(format, source, sourceRef, normalized, ir, object, objectRef, formatRef, semanticRef,
-                targetRef, editBase, nativePlan);
+                targetRef, edit, nativePlan);
     }
 
-    private static void producerChain(Bundle bundle, Map<String, Object> build, Map<String, Object> symbol) {
+    private static Producer producerChain(Bundle bundle, Map<String, Object> build, Map<String, Object> symbol) {
         var prior = bundle.result();
         var parse = producerStage(prior, PARSE);
         var assembly = producerStage(prior, "BUILD");
@@ -264,17 +270,21 @@ final class Saved {
         var assemblyOutputs = Wire.list(assembly, "output_refs");
         require("AIC.BuildRecord/1".equals(build.get("schema")) && "PASS".equals(build.get("status"))
                         && "AIC.ValidationReport/1".equals(validation.get("schema"))
-                        && Wire.list(validation, "diagnostics").isEmpty() && !phases.isEmpty()
+                         && Wire.list(validation, "diagnostics").isEmpty() && phases.size() == PHASES.size()
+                         && phases.stream().map(Json::object).map(p -> p.get("phase")).toList().containsAll(PHASES)
                         && phases.stream().map(Json::object).allMatch(p -> "PASS".equals(p.get("status")))
                         && (unnormalizedRef.equals(selectedSymbol) || parseOutputs.contains(selectedSymbol))
                         && parseInputs.contains(unnormalizedRef) && parseOutputs.contains(ir)
                         && Wire.list(assembly, "input_refs").contains(ir)
                         && assemblyOutputs.contains(ref(prior, "build_ref"))
+                         && assemblyOutputs.contains(ref(build, "assembly_ref"))
                         && assemblyOutputs.contains(ref(build, "object_ref"))
                         && ir.equals(ref(build, "semantic_input_ref"))
                         && ref(symbol, "semantic_profile").equals(ref(formal, "semantic_profile_ref")),
                 "saved symbol, validation, build and object do not form one producer chain");
         sameFields(validation, formal, "format_profile_ref", "semantic_profile_ref", "target_profile_ref");
+        bundle.read(ref(build, "assembly_ref"), RECORD_BYTES);
+        return new Producer(parse, attempt);
     }
 
     private static Map<String, Object> producerStage(Map<String, Object> result, String name) {
@@ -353,22 +363,82 @@ final class Saved {
         return new Runner.OraclePlan(plan, expected, planRef, expectedRef);
     }
 
-    private static Core.Module editBase(RunState run, Bundle bundle, Map<String, Object> symbol,
-                                        RequestPlan.Format format) {
+    private static EditCheck editBase(RunState run, Bundle bundle, Map<String, Object> symbol,
+            RequestPlan.Format format, Producer producer, Wire.Execution original) {
+        String operation = Wire.str(run.request, "operation");
         Object contract = Wire.value(run.request, "edit_contract");
-        if ("GENERATE".equals(run.request.get("operation")) && contract == null && !symbol.containsKey("edit_base")) {
-            return null;
+        if ("GENERATE".equals(operation)) {
+            require(contract == null, "a generated attempt has an unexpected explicit edit contract");
+            if ("INITIAL".equals(producer.attempt().get("kind"))) {
+                require(!symbol.containsKey("edit_base"), "an initial generation has an unexpected repair base");
+                return null;
+            }
+            contract = generatedRepairScope(run, bundle, producer, original);
+            operation = "REPAIR";
         }
         if (contract == null || !symbol.containsKey("edit_base")) throw missing("saved symbol has no original edit base");
         var edit = Json.object(contract);
         var base = ref(symbol, "edit_base");
         require(format.version().equals(edit.get("base_version")) && Wire.same(base, ref(edit, "base_symbol")),
                 "saved edit base differs from the original edit contract");
+        if (!"GENERATE".equals(run.request.get("operation"))
+                && "REPAIR_AFTER_FAILURE".equals(producer.attempt().get("kind"))) {
+            var policy = original.repair();
+            require(Wire.same(ref(edit, "base_symbol"), ref(policy, "base_symbol_ref"))
+                            && edit.get("allowed_changes").equals(policy.get("allowed_edit_scope")),
+                    "saved edit repair differs from the original authorized policy");
+        }
         byte[] bytes = bundle.read(base, SOURCE_BYTES);
         var module = format.parse(bytes);
-        Core.checkEdit(module, null, edit, Wire.str(run.request, "operation"));
+        Core.checkEdit(module, null, edit, operation);
         run.originalEditBase = run.put(CHECK, "edit-base.raw", format.media(), bytes);
-        return module;
+        return new EditCheck(module, edit, operation);
+    }
+
+    private static Map<String, Object> generatedRepairScope(RunState run, Bundle bundle,
+            Producer producer, Wire.Execution original) {
+        var attempt = producer.attempt();
+        require("REPAIR_AFTER_FAILURE".equals(attempt.get("kind")),
+                "the selected generated attempt is not an authorized repair");
+        long index = Wire.limit(attempt.get("index"));
+        var attempts = Wire.list(bundle.result(), "attempts");
+        require(index > 0 && index < attempts.size() && attempt.equals(attempts.get((int) index)),
+                "the selected repair attempt has an inconsistent index");
+        for (int i = 1; i <= (int) index; i++) {
+            var prior = Json.object(attempts.get(i - 1));
+            var repair = Json.object(attempts.get(i));
+            require("GENERATE".equals(repair.get("requested_operation"))
+                            && "REPAIR_AFTER_FAILURE".equals(repair.get("kind"))
+                            && prior.get("attempt_id").equals(Wire.value(repair, "parent_attempt_id")),
+                    "generated repair attempts do not link to the original attempt");
+        }
+        String slot = "attempt-" + Long.toHexString(index) + "-repair-scope.json";
+        var scopes = Wire.list(producer.parse(), "input_refs").stream().map(Wire::ref)
+                .filter(ref -> slot.equals(ref.get("location"))).toList();
+        if (scopes.isEmpty()) throw missing("the selected generated repair lacks its original scope record");
+        require(scopes.size() == 1, "the selected generated repair has ambiguous scope evidence");
+        var scope = Wire.fields(bundle.record(scopes.get(0)), "schema base_symbol base_version allowed_changes "
+                + "preserved_conditions rename", "");
+        Wire.schema(scope, "AIC.RepairScope/1");
+
+        var initial = Json.object(attempts.get(0));
+        var firstRepair = Json.object(attempts.get(1));
+        var base = ref(scope, "base_symbol");
+        var policy = original.repair();
+        require("INITIAL".equals(initial.get("kind"))
+                        && "GENERATE".equals(initial.get("requested_operation"))
+                        && base.equals(ref(firstRepair, "repair_candidate_ref"))
+                        && Wire.list(initial, "stage_results").stream().map(Json::object).anyMatch(stage ->
+                            "EXTRACT".equals(stage.get("stage")) && "PASS".equals(stage.get("status"))
+                                    && Wire.list(stage, "output_refs").contains(base))
+                        && "NOT_CREATED".equals(ref(policy, "base_symbol_ref").get("availability"))
+                        && index <= Wire.limit(policy.get("max_repair_attempts"))
+                        && scope.get("allowed_changes").equals(policy.get("allowed_edit_scope"))
+                        && !Json.array(scope.get("allowed_changes")).isEmpty()
+                        && List.of().equals(scope.get("preserved_conditions")) && Map.of().equals(scope.get("rename"))
+                        && Wire.same(ref(policy, "model_profile"), ref(run.request, "model_profile")),
+                "saved repair scope does not match the original generated base and authorized policy");
+        return scope;
     }
 
     private static byte[] normalization(RunState run, Bundle bundle, Map<String, Object> symbol,
@@ -399,14 +469,17 @@ final class Saved {
                 throw hash(PARSE, "saved normalized symbol differs from the raw source and normalization profile");
             }
             checkRelations(run, module, saved);
-            if (saved.editBase() != null) {
-                var contract = Json.object(Wire.value(run.request, "edit_contract"));
+            if (saved.edit() != null) {
+                var edit = saved.edit();
                 try {
-                    Core.checkEdit(saved.editBase(), module, contract, Wire.str(run.request, "operation"));
+                    Core.checkEdit(edit.base(), module, edit.contract(), edit.operation());
                     editAssertion(run, "PASS");
                 } catch (AicException e) {
                     editAssertion(run, "FAIL");
-                    throw new RunState.Failure(PARSE, "FAIL", e.code, "CONFLICT", e.getMessage());
+                    var failure = new RunState.Failure(PARSE, "FAIL", "E_PRESERVATION_MISMATCH",
+                            "CONFLICT", e.getMessage());
+                    failure.diagnostic.put("native_code", known(e.code));
+                    throw failure;
                 }
             }
             var irRef = run.put(PARSE, "validated-ir.json", JSON, saved.ir());
@@ -489,30 +562,43 @@ final class Saved {
             throw new RunState.Failure(CHECK, "UNSUPPORTED", "E_PROFILE_UNKNOWN", "UNSUPPORTED",
                     "unsupported verification execution profile or trust scope");
         }
-        RequestPlan.confirmHost(execution);
+        RunState.authorizeStorage(execution);
         if (!execution.allowed().containsAll(VERIFY_STAGES)) {
-            throw new RunState.Failure(CHECK, "REJECTED", "E_ACTION_NOT_ALLOWED", "INVALID",
+            throw new RunState.Failure(CHECK, "REJECTED", "E_ACTION_NOT_ALLOWED", "UNSUPPORTED",
                     "a verification stage lacks permission or a finite limit");
         }
         if (!execution.stage("ORACLE").containsKey("max_steps")) throw Wire.invalid("verification oracle has no step budget");
     }
 
-    private static void checkSourceRoot(Path root, Wire.Execution original) {
+    private static Map<String, Object> directRunOrigin(Bundle bundle) {
+        var origins = Wire.list(bundle.result(), "artifacts").stream().map(Wire::ref)
+                .filter(ref -> Archive.ORIGIN.equals(ref.get("location"))).toList();
+        if (origins.isEmpty()) throw missing("the archive has no recorded original producer location");
+        var commit = Wire.list(bundle.result(), "stage_results").stream().map(Json::object)
+                .filter(stage -> "RESULT_COMMIT".equals(stage.get("stage"))).toList();
+        String runId = Wire.str(bundle.result(), "run_id");
+        if (origins.size() != 1 || commit.size() != 1 || !runId.equals(commit.get(0).get("run_id"))
+                || !Wire.list(commit.get(0), "output_refs").contains(origins.get(0))) {
+            throw denied("the archive has ambiguous or unbound producer origin");
+        }
+        var origin = bundle.record(origins.get(0));
+        if (!"AIC.RunOrigin/1".equals(origin.get("schema")) || !runId.equals(origin.get("run_id"))
+                || !"run".equals(origin.get("command"))) {
+            throw denied("only confirmed direct run results are eligible for verify");
+        }
+        return origin;
+    }
+
+    private static void checkSourceRoot(Bundle bundle, Map<String, Object> origin, Wire.Execution original) {
         var profile = original.profile();
-        Path allowed = real(path(Wire.str(profile, "allowed_output_root")));
-        require(!root.equals(allowed) && root.startsWith(allowed)
-                        && "1".equals(profile.get("version"))
+        require("1".equals(profile.get("version"))
                         && "TRUSTED_LOCAL_TOOLS".equals(profile.get("trust_scope"))
                         && "PROCESS_ATOMIC".equals(profile.get("durability")),
-                "saved result is outside its authorized local producer root");
-        try {
-            var ownerAndMode = Files.readAttributes(root, "unix:uid,mode", LinkOption.NOFOLLOW_LINKS);
-            Object currentUid = Files.getAttribute(Path.of("/proc/self"), "unix:uid");
-            int mode = ((Number) ownerAndMode.get("mode")).intValue();
-            require(currentUid.equals(ownerAndMode.get("uid")) && (mode & 0077) == 0,
-                    "saved run directory is not private to the current owner");
-        } catch (IOException | UnsupportedOperationException e) {
-            throw missing("cannot establish saved directory ownership and permissions");
+                "saved result has an unsupported producer profile");
+        var directory = bundle.root();
+        var allowed = path(Wire.str(profile, "allowed_output_root"));
+        if (!origin.equals(Archive.originOf(directory, allowed, Wire.str(bundle.result(), "run_id"), "run"))) {
+            throw denied("the archive is not in the verified original location of its run");
         }
     }
 
@@ -556,6 +642,10 @@ final class Saved {
 
     private static RunState.Failure missing(String message) {
         return new RunState.Failure(CHECK, "BLOCKED", "E_ARTIFACT_MISSING", "ENVIRONMENT", message);
+    }
+
+    private static RunState.Failure denied(String message) {
+        return new RunState.Failure(CHECK, "REJECTED", "E_ACTION_NOT_ALLOWED", "UNSUPPORTED", message);
     }
 
     private static RunState.Failure hash(String stage, String message) {

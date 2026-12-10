@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.Supplier;
 
-/** Java entry points for the AIC compiler and R6 result protocol. */
+/** Public Java entry points for the AIC compiler and its result protocol. */
 public final class AICompiler {
     private AICompiler() {}
 
@@ -42,7 +42,9 @@ public final class AICompiler {
         } catch (RunState.Failure failure) {
             return from(Runner.failure(command, failure));
         } catch (AicException e) {
-            var failure = RunState.from(command.equals("INSPECT") ? "RESULT_COMMIT" : "REQUEST_CHECK", e);
+            var failure = command.equals("INSPECT") && !e.code.equals("E_ARTIFACT_MISSING")
+                    ? new RunState.Failure("RESULT_COMMIT", "FAIL", e.code, "OUTPUT", e.getMessage())
+                    : RunState.from(command.equals("INSPECT") ? "RESULT_COMMIT" : "REQUEST_CHECK", e);
             return from(Runner.failure(command, failure));
         } catch (InvalidPathException e) {
             return usage(command, "invalid path");

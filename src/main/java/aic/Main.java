@@ -47,22 +47,26 @@ public final class Main {
             case "INSPECT" -> Set.of("--result");
             default -> Set.of("--result", "--execution-profile");
         };
-        AICompiler.Invocation invocation;
+        Map<String, Path> paths;
         try {
-            Map<String, Path> paths = paths(args, required);
-            invocation = switch (command) {
-                case "RUN" -> AICompiler.run(paths.get("--request"), paths.get("--result-dir"));
-                case "INSPECT" -> AICompiler.inspect(paths.get("--result"));
-                default -> AICompiler.verify(paths.get("--result"), paths.get("--execution-profile"));
-            };
+            paths = paths(args, required);
         } catch (IllegalArgumentException e) {
             String expectation = switch (command) {
                 case "RUN" -> "expected --request and --result-dir";
                 case "INSPECT" -> "expected --result";
                 default -> "expected --result and --execution-profile";
             };
-            invocation = AICompiler.usage(command, expectation);
+            return printInvocation(AICompiler.usage(command, expectation));
         }
+        AICompiler.Invocation invocation = switch (command) {
+            case "RUN" -> AICompiler.run(paths.get("--request"), paths.get("--result-dir"));
+            case "INSPECT" -> AICompiler.inspect(paths.get("--result"));
+            default -> AICompiler.verify(paths.get("--result"), paths.get("--execution-profile"));
+        };
+        return printInvocation(invocation);
+    }
+
+    private static int printInvocation(AICompiler.Invocation invocation) {
         for (Object item : Wire.list(invocation.response(), "diagnostics")) {
             var diagnostic = Json.object(item);
             print(new AicException(Wire.str(diagnostic, "code"), Wire.str(diagnostic, "message")));
