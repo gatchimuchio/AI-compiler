@@ -23,6 +23,8 @@ Javaの公開APIは `aic.AICompiler` の `compile`、`run`、`inspect`、`verify
 - `verify` は、通常runが元の許可root内の保存位置で直接確定した、現実行者と同じ所有者が管理する記号とobjectを再評価する。モデル送信回数は0。移設済み結果は `inspect` で参照とハッシュを照合できる。manifestのハッシュは内容の照合に使い、実行許可は保存位置・所有者・元runを別に確認する。
 - 3コマンドは標準出力に `AIC.CommandResponse/1` を1件返す。結果として参照できるのはmanifest確定後の `result.json`。
 
+通常runの `BuildRecord.validated_profile_refs.reference_snapshots_ref` は、採用済みのAMD64 psABI 1.0とELF Object File Format 4.2の参照資料を固定する。資料のURL・版・取得日時・SHA-256を保存し、GNU asとリンカーの実測情報もそれぞれの変換記録に残す。bundle作成時はJARの参照資料をtarget profileに写す。古いbundleも利用でき、`verify` は元の変換が保存した参照を使う。
+
 ## 要求bundle
 
 [prepare_request.py](../examples/prepare_request.py) は、利用者自身が用意した原文と意味条件から、現行JARの資材を参照する新規GENERATE bundleを作る。Python 3の標準ライブラリを使用し、モデル名や予算は利用者が指定する。

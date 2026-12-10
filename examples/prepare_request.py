@@ -84,6 +84,40 @@ def u64_vector(value, field):
     return value
 
 
+def target_reference_snapshots(jar):
+    name = "aic/target-reference-snapshots.json"
+    entries = [entry for entry in jar.infolist() if entry.filename == name]
+    if not entries:
+        return []
+    if len(entries) != 1:
+        raise ValueError(f"duplicate packaged resource {name}")
+    with jar.open(entries[0]) as source:
+        content = source.read(MAX_PROFILE_BYTES + 1)
+    if not content or len(content) > MAX_PROFILE_BYTES:
+        raise ValueError(f"invalid packaged resource {name}")
+
+    snapshots = json.loads(content.decode("utf-8"), object_pairs_hook=unique_members)
+    if not isinstance(snapshots, list) or not snapshots:
+        raise ValueError(f"{name} must contain a nonempty array")
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict) or set(snapshot) != {"url", "version", "retrieved_at", "sha256"}:
+            raise ValueError(f"invalid snapshot fields in {name}")
+        for field, item in snapshot.items():
+            label = f"{name}.{field}"
+            if not isinstance(item, dict):
+                raise ValueError(f"invalid Value in {label}")
+            state = item.get("state")
+            if state == "KNOWN" and set(item) == {"state", "value"}:
+                value = text(item["value"], label)
+                if field == "sha256" and not re.fullmatch(r"[0-9a-f]{64}", value):
+                    raise ValueError(f"{label} must be a lowercase SHA-256")
+            elif state in ("UNKNOWN", "NOT_APPLICABLE") and set(item) == {"state", "reason"}:
+                text(item["reason"], label)
+            else:
+                raise ValueError(f"invalid Value in {label}")
+    return snapshots
+
+
 def executable(path):
     actual = path.resolve(strict=True)
     if not actual.is_file() or not os.access(actual, os.X_OK):
@@ -244,6 +278,7 @@ def make_bundle(args):
         schema = bundle.packaged(jar, "baseline-schema.jsonl", "application/octet-stream")
         codec = bundle.packaged(jar, "CoreParse.java", "text/x-java; charset=utf-8")
         card = bundle.packaged(jar, "aic-0.2-card.txt", "text/plain; charset=utf-8")
+        snapshots = target_reference_snapshots(jar)
     semantic = bundle.record("semantic-profile.json", {"schema": "AIC.SemanticProfile/1", "id": "AIC", "version": "0.2"})
     capabilities = ["GENERATE"]
     if args.structured:
@@ -352,7 +387,7 @@ def make_bundle(args):
         "endianness": "little", "word_width": "64", "abi": "System V AMD64 LP64",
         "os_interface": "Linux userspace", "object_format": "ELF64 ET_REL",
         "symbol_contract": "aic_main(u64)->u64", "assembler_profile": assembler,
-        "linker_profile": linker, "consumer_profile": consumer, "reference_snapshots": [],
+        "linker_profile": linker, "consumer_profile": consumer, "reference_snapshots": snapshots,
         "required_features": [], "status": "BASELINE",
     })
     repair = {

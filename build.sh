@@ -87,7 +87,7 @@ mkdir -- "$classes"
 "$javac_command" --release 17 -encoding UTF-8 -d "$classes" "$java_sources"/aic/*.java
 resources="$root/src/main/resources/aic"
 cp -- "$resources/aic-0.2-card.txt" "$resources/aic-j-0.2-candidate.1-card.txt" \
-    "$resources/aic-j-0.2-candidate.1.schema.json" "$classes/aic/"
+    "$resources/aic-j-0.2-candidate.1.schema.json" "$resources/target-reference-snapshots.json" "$classes/aic/"
 cp -- "$root/tests/harness.cpp" "$root/tests/abi_probe.S" "$classes/aic/"
 cp -- "$root/docs/r6/02_AICompiler_R6_Design.jsonl" "$classes/aic/baseline-schema.jsonl"
 r6_schema=$(sha256sum "$classes/aic/baseline-schema.jsonl")

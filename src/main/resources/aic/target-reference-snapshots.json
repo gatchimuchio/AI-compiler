@@ -1,0 +1,44 @@
+[
+  {
+    "url": {"state": "KNOWN","value": "https://gitlab.com/x86-psABIs/x86-64-ABI/-/raw/e1ce098331da5dbd66e1ffc74162380bcc213236/x86-64-ABI/low-level-sys-info.tex"},
+    "version": {"state": "KNOWN","value": "AMD64 psABI 1.0 (e1ce098331da5dbd66e1ffc74162380bcc213236)"},
+    "retrieved_at": {"state": "KNOWN","value": "2026-12-10T03:52:29Z"},
+    "sha256": {"state": "KNOWN","value": "2d42f2ab76b99a3b8456e6bc07e18314e85991119f72db90ca1175328e27b705"}
+  },
+  {
+    "url": {"state": "KNOWN","value": "https://gitlab.com/x86-psABIs/x86-64-ABI/-/raw/e1ce098331da5dbd66e1ffc74162380bcc213236/x86-64-ABI/object-files.tex"},
+    "version": {"state": "KNOWN","value": "AMD64 psABI 1.0 (e1ce098331da5dbd66e1ffc74162380bcc213236)"},
+    "retrieved_at": {"state": "KNOWN","value": "2026-12-10T03:52:28Z"},
+    "sha256": {"state": "KNOWN","value": "8fb53776818ea60e1f242e18ee9f360499223c63ae33808e92cd9d8b60363c1a"}
+  },
+  {
+    "url": {"state": "KNOWN","value": "https://gabi.xinuos.com/v42/elf/02-eheader.html"},
+    "version": {"state": "KNOWN","value": "ELF Object File Format 4.2"},
+    "retrieved_at": {"state": "KNOWN","value": "2026-12-10T03:52:28Z"},
+    "sha256": {"state": "KNOWN","value": "154d7cd075376874e2502d71be3606864345861bcb4784fd5b54a7649f51f444"}
+  },
+  {
+    "url": {"state": "KNOWN","value": "https://gabi.xinuos.com/v42/elf/03-sheader.html"},
+    "version": {"state": "KNOWN","value": "ELF Object File Format 4.2"},
+    "retrieved_at": {"state": "KNOWN","value": "2026-12-10T03:52:28Z"},
+    "sha256": {"state": "KNOWN","value": "69eaf7ae6b281ed6b43e0d80c23f65df41988297dbab63c284eb9d9c53278a87"}
+  },
+  {
+    "url": {"state": "KNOWN","value": "https://gabi.xinuos.com/v42/elf/04-strtab.html"},
+    "version": {"state": "KNOWN","value": "ELF Object File Format 4.2"},
+    "retrieved_at": {"state": "KNOWN","value": "2026-12-10T03:52:28Z"},
+    "sha256": {"state": "KNOWN","value": "b567efe53b58f9fd35c03065297dae72989b913d10c2eb2d0fc22515e42b7969"}
+  },
+  {
+    "url": {"state": "KNOWN","value": "https://gabi.xinuos.com/v42/elf/05-symtab.html"},
+    "version": {"state": "KNOWN","value": "ELF Object File Format 4.2"},
+    "retrieved_at": {"state": "KNOWN","value": "2026-12-10T03:52:28Z"},
+    "sha256": {"state": "KNOWN","value": "7fb9fe5c99bcc6a0ec49dc12f262d15811d2687c1d3930533ded541727b00241"}
+  },
+  {
+    "url": {"state": "KNOWN","value": "https://gabi.xinuos.com/v42/elf/06-reloc.html"},
+    "version": {"state": "KNOWN","value": "ELF Object File Format 4.2"},
+    "retrieved_at": {"state": "KNOWN","value": "2026-12-10T03:52:28Z"},
+    "sha256": {"state": "KNOWN","value": "8e03d44bc9725aca6b3c971c482947e23f3ad98bb51e91e923c6af8b36c7456c"}
+  }
+]

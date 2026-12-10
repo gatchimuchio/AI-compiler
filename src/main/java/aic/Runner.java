@@ -78,7 +78,7 @@ final class Runner {
                 var proposed = RequestPlan.read(state, root, policy);
                 ModelPipeline.preflight(state, proposed, adapter);
                 return new RunState.Step<>(proposed, List.of(proposed.originalRef, proposed.formatRef,
-                        proposed.targetRef, proposed.modelRef, proposed.semanticRef));
+                        proposed.targetRef, proposed.referenceSnapshotsRef, proposed.modelRef, proposed.semanticRef));
             });
             overall = ModelPipeline.execute(state, plan, adapter);
         } catch (RunState.Failure failure) {
@@ -132,7 +132,7 @@ final class Runner {
 
     static String buildAndObserve(RunState state, RequestPlan plan, Core.Module module, Map<String, Object> irRef) {
         String stage = "BUILD";
-        Built built = state.stage(stage, List.of(irRef, plan.nativePlan.hostRef(), plan.targetRef), () -> {
+        Built built = state.stage(stage, List.of(irRef, plan.nativePlan.hostRef(), plan.targetRef, plan.referenceSnapshotsRef), () -> {
             final Native.Build generated;
             try {
                 generated = Native.build(module, RequestPlan.TARGET, plan.assembler, state.archive.dir(),
@@ -153,7 +153,8 @@ final class Runner {
                     "compiler_binary_sha256", provenance.binaryHash(), "build_toolchain", provenance.toolchain(),
                     "semantic_input_ref", irRef, "validated_profile_refs",
                     obj("format_profile_ref", plan.formatRef, "semantic_profile_ref", plan.semanticRef,
-                            "target_profile_ref", plan.targetRef), "host_profile_ref", plan.nativePlan.hostRef(),
+                            "target_profile_ref", plan.targetRef, "reference_snapshots_ref", plan.referenceSnapshotsRef),
+                    "host_profile_ref", plan.nativePlan.hostRef(),
                     "tool_executable_path", tool.path().toString(), "tool_version", known(tool.version()),
                     "tool_sha256", known(tool.sha256()), "argv", generated.argv(), "relevant_environment", known(environment),
                     "assembly_ref", assembly, "object_ref", object, "status", "PASS", "diagnostics", List.of());

@@ -17,6 +17,7 @@ import java.util.Set;
 
 final class RequestPlan {
     static final String TARGET = "x86_64-linux-gnu";
+    static final String REFERENCE_SNAPSHOTS_FILE = "target-reference-snapshots.json";
     private static final String STAGE = "REQUEST_CHECK";
     private static final List<String> VERIFICATION_STAGES = List.of("LINK", "EXECUTE", "ORACLE");
     final Map<String, Object> model;
@@ -26,6 +27,7 @@ final class RequestPlan {
     final Map<String, Object> modelRef;
     final Map<String, Object> formatRef;
     final Map<String, Object> targetRef;
+    final Map<String, Object> referenceSnapshotsRef;
     final Map<String, Object> semanticRef;
     final Map<String, Object> templateRef;
     final Path assembler;
@@ -36,7 +38,8 @@ final class RequestPlan {
 
     private RequestPlan(Map<String, Object> model, Format format, List<OpenAi.Message> messages,
                         Map<String, Object> originalRef, Map<String, Object> modelRef, Map<String, Object> formatRef,
-                        Map<String, Object> targetRef, Map<String, Object> semanticRef, Map<String, Object> templateRef,
+                        Map<String, Object> targetRef, Map<String, Object> referenceSnapshotsRef,
+                        Map<String, Object> semanticRef, Map<String, Object> templateRef,
                         Path assembler, Runner.NativePlan nativePlan, Core.Module editBase,
                         Map<String, Object> editContract, AicException editBaseDiagnostic) {
         this.model = model;
@@ -46,6 +49,7 @@ final class RequestPlan {
         this.modelRef = modelRef;
         this.formatRef = formatRef;
         this.targetRef = targetRef;
+        this.referenceSnapshotsRef = referenceSnapshotsRef;
         this.semanticRef = semanticRef;
         this.templateRef = templateRef;
         this.assembler = assembler;
@@ -200,6 +204,11 @@ final class RequestPlan {
         var model = model(modelBytes);
         var formatRef = state.put(STAGE, "format-profile.json", "application/json", formatBytes);
         var targetRef = state.put(STAGE, "target-profile.json", "application/json", targetBytes);
+        byte[] registeredSnapshots = resource(REFERENCE_SNAPSHOTS_FILE);
+        if (referenceSnapshots(Json.parse(registeredSnapshots)).isEmpty()) {
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "missing registered target reference snapshots");
+        }
+        var referenceSnapshotsRef = state.put(STAGE, REFERENCE_SNAPSHOTS_FILE, "application/json", registeredSnapshots);
         var modelRef = state.put(STAGE, "model-profile.json", "application/json", modelBytes);
         var semanticReference = Wire.ref(formatDocument.get("semantic_profile"));
         if (!Wire.same(semanticReference, Wire.ref(target.get("semantic_profile")))) {
@@ -291,7 +300,7 @@ final class RequestPlan {
                         "clauses", clauses.stream().map(clause -> obj("clause_id", clause.get("clause_id"),
                                 "required", clause.get("required"), "kind", clause.get("kind"),
                                 "meaning", clause.get("meaning"))).toList(), "edit_constraints", constraints))));
-        return new RequestPlan(model, format, messages, originalRef, modelRef, formatRef, targetRef, semanticRef,
+        return new RequestPlan(model, format, messages, originalRef, modelRef, formatRef, targetRef, referenceSnapshotsRef, semanticRef,
                 templateRef, assembler, nativePlan, base, edit, baseDiagnostic);
     }
 
@@ -319,11 +328,7 @@ final class RequestPlan {
                 + "word_width abi os_interface object_format symbol_contract assembler_profile linker_profile "
                 + "consumer_profile reference_snapshots required_features status", "extensions");
         Wire.refs(target, "semantic_profile assembler_profile linker_profile consumer_profile");
-        for (Object item : Wire.list(target, "reference_snapshots")) {
-            var snapshot = Wire.fields(item, "url version retrieved_at sha256", "");
-            for (String name : List.of("url", "version", "retrieved_at")) Wire.typedValue(snapshot, name, "text");
-            Wire.typedValue(snapshot, "sha256", "sha");
-        }
+        referenceSnapshots(target.get("reference_snapshots"));
         var expected = obj("id", TARGET, "version", "1", "isa", "x86-64", "floor", "baseline", "word_width", "64",
                 "endianness", "little", "object_format", "ELF64 ET_REL", "abi", "System V AMD64 LP64",
                 "os_interface", "Linux userspace", "symbol_contract", "aic_main(u64)->u64", "status", "BASELINE",
@@ -335,6 +340,16 @@ final class RequestPlan {
             throw mismatch("known target profile differs from the registered Linux x86-64 baseline");
         }
         return target;
+    }
+
+    static List<Object> referenceSnapshots(Object value) {
+        var entries = Json.array(value);
+        for (Object item : entries) {
+            var snapshot = Wire.fields(item, "url version retrieved_at sha256", "");
+            for (String name : List.of("url", "version", "retrieved_at")) Wire.typedValue(snapshot, name, "text");
+            Wire.typedValue(snapshot, "sha256", "sha");
+        }
+        return entries;
     }
 
     private static Map<String, Object> model(byte[] bytes) {

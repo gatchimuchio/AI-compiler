@@ -227,10 +227,18 @@ final class Saved {
         if (edit != null) rebound.put("edit_base", run.originalEditBase);
         byte[] normalized = normalization(run, bundle, symbol, rebound, format);
         run.symbolRef = run.json(CHECK, "symbol.json", rebound);
-        run.json(CHECK, "verified-inputs.json", obj(
+        var verifiedInputs = obj(
                 "source_run_id", previous.get("run_id"), "source_symbol_ref", previousSymbol,
                 "source_object_ref", objectPrior, "preserved_build_record_ref", buildRef,
-                "symbol_ref", run.symbolRef, "object_ref", objectRef));
+                "symbol_ref", run.symbolRef, "object_ref", objectRef);
+        if (formal.containsKey("reference_snapshots_ref")) {
+            byte[] snapshots = bundle.read(ref(formal, "reference_snapshots_ref"), PROFILE_BYTES);
+            require(!RequestPlan.referenceSnapshots(Json.parse(snapshots)).isEmpty(),
+                    "saved reference snapshot list is empty");
+            verifiedInputs.put("reference_snapshots_ref",
+                    run.put(CHECK, RequestPlan.REFERENCE_SNAPSHOTS_FILE, JSON, snapshots));
+        }
+        run.json(CHECK, "verified-inputs.json", verifiedInputs);
         var nativePlan = new Runner.NativePlan(linker, bank, bankRef, linkerProfile, consumerRef, hostRef,
                 symbolOracle, requestOracle);
         return new Inputs(format, source, sourceRef, normalized, ir, object, objectRef, formatRef, semanticRef,
@@ -270,6 +278,7 @@ final class Saved {
         var formal = Wire.map(build, "validated_profile_refs");
         var ir = ref(validation, "validated_ir_ref");
         var phases = Wire.list(validation, "phase_results");
+        var assemblyInputs = Wire.list(assembly, "input_refs");
         var assemblyOutputs = Wire.list(assembly, "output_refs");
         require("AIC.BuildRecord/1".equals(build.get("schema")) && "PASS".equals(build.get("status"))
                         && "AIC.ValidationReport/1".equals(validation.get("schema"))
@@ -278,7 +287,7 @@ final class Saved {
                         && phases.stream().map(Json::object).allMatch(p -> "PASS".equals(p.get("status")))
                         && (unnormalizedRef.equals(selectedSymbol) || parseOutputs.contains(selectedSymbol))
                         && parseInputs.contains(unnormalizedRef) && parseOutputs.contains(ir)
-                        && Wire.list(assembly, "input_refs").contains(ir)
+                        && assemblyInputs.contains(ir)
                         && assemblyOutputs.contains(ref(prior, "build_ref"))
                          && assemblyOutputs.contains(ref(build, "assembly_ref"))
                         && assemblyOutputs.contains(ref(build, "object_ref"))
@@ -286,6 +295,10 @@ final class Saved {
                         && ref(symbol, "semantic_profile").equals(ref(formal, "semantic_profile_ref")),
                 "saved symbol, validation, build and object do not form one producer chain");
         sameFields(validation, formal, "format_profile_ref", "semantic_profile_ref", "target_profile_ref");
+        if (formal.containsKey("reference_snapshots_ref")) {
+            require(assemblyInputs.contains(ref(formal, "reference_snapshots_ref")),
+                    "saved reference snapshots are not bound to the producer build stage");
+        }
         bundle.read(ref(build, "assembly_ref"), RECORD_BYTES);
         return new Producer(parse, attempt);
     }
