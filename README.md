@@ -2,7 +2,7 @@
 
 **AICompiler：既存言語・compilerの機械語変換基準と現実の実績を照合し、AIが自然言語から既存機械語へ最も効率よくアクセス・操作・変換するための操作記号フォーマットと変換基盤を設計・実証するプロジェクト。**
 
-> **現行基準 R7**。正本は[添付原本に一致する7文書](docs/r7/)です。第1世代はJava 17で、採用済みの変換基盤はAIC/0.2、Linux x86-64 baseline／System V ABI／ELF64 ET_RELです。R7では設計、実装、実装引渡し後の品質を別工程として扱います。
+> **現行基準 R7**。正本は[Owner決定を反映した7文書](docs/r7/)です。第1世代はJava 17で、採用済みの変換基盤はAIC/0.2、Linux x86-64 baseline／System V ABI／ELF64 ET_RELです。R7では設計、実装、実装引渡し後の品質を別工程として扱います。
 
 [English](README.en.md) · [R7正本](docs/r7/) · [R6履歴](docs/r6/) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
 
@@ -77,7 +77,7 @@ bash build.sh
 
 ## リポジトリの正本
 
-現行のR7正本は、原文7文書を[SHA-256一覧](docs/r7/SHA256SUMS)で固定しています。
+現行のR7正本は、採用版7文書を[SHA-256一覧](docs/r7/SHA256SUMS)で固定しています。
 
 既存Java版の起動例は[runnerの使用条件](docs/r6-runner.md)にあります。[R6設計の実bytes](docs/r6/02_AICompiler_R6_Design.jsonl)は、AIC/0.2の実行時互換資材としてJARに同梱されます。
 

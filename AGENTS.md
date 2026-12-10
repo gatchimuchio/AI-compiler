@@ -14,7 +14,7 @@
 ## 1. 着手前の現物確認
 
 - `PREFLIGHT`：独立タスクの着手、作業者交代、工程切替ごとに、①Ownerの今回の原文/許可、②本書、③対象リポジトリと現行remote/main・ローカルHEAD・dirty差分・並行writer、④今回参照すべき採用済み仕様/工程/施工指示と各版・採用状態、⑤対象コード・テスト・toolchain・実producer→consumer、⑥既知の失敗/保留/採否を照合。目的・操作対象・入力・出力・副作用・保持条件・完了条件・停止条件を今回の単位として同定する。
-- `REFERENCE_SELECTION`：Owner指定のR7七文書を現行正本とし、`docs/r7/SHA256SUMS`で原本を同定する。`docs/r7/` の01は要求、02は設計仕様、03は設計工程、04は実装引渡し後の品質工程、05は実装指示とI00〜I60の実装手順、06は品質指示、07は共通作業要領を所管する。R6・R4文書は来歴とし、`docs/r6/02_AICompiler_R6_Design.jsonl`の実bytesはAIC/0.2の実行時互換資材として保持する。正本の採用、個別実装、品質、外部作用はそれぞれOwnerの有効な指示に従う。
+- `REFERENCE_SELECTION`：Owner指定のR7七文書を現行正本とし、`docs/r7/SHA256SUMS`で採用版を同定する。`docs/r7/` の01は要求、02は設計仕様、03は設計工程、04は実装引渡し後の品質工程、05は実装指示とI00〜I60の実装手順、06は品質指示、07は共通作業要領を所管する。R6・R4文書は来歴とし、`docs/r6/02_AICompiler_R6_Design.jsonl`の実bytesはAIC/0.2の実行時互換資材として保持する。正本の採用、個別実装、品質、外部作用はそれぞれOwnerの有効な指示に従う。
 - `WORKTREE_PROTECTION`：書込前に対象path、元blob、所有者の未コミット差分、他writer、remote HEADを同定。既存の変更・資料・試験証拠を上書きしない。無断の`reset --hard`、`clean -fd`、force push、履歴改変、競合の握り潰し、広域削除は禁止。作業途中にHEADが変われば再読込・再比較し、対象差分だけ安全に再適用する。
 - `EVIDENCE_CLASSES`：`OWNER_DIRECTION / ADOPTED / PROPOSAL / HISTORICAL / OBSERVED / TESTED / INFERENCE / HYPOTHESIS / UNVERIFIED / DEFERRED / REJECTED / OUT_OF_SCOPE`を区別。主張ごとに対象、版、時点、入力、環境、観測法、証拠の出典・適用範囲を保持。原文、分析、推論、採用判断は混ぜない。
 
