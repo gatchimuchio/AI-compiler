@@ -123,12 +123,8 @@ final class ModelPipeline {
         if (sourceError == null) return null;
         var source = state.originalEditBase;
         byte[] bytes = Archive.readRef(state.archive.dir(), source, Wire.SOURCE_BYTES);
-        var diagnosis = failure(REQUEST, "REJECTED", sourceError.code, "INVALID", sourceError.getMessage()).diagnostic;
-        diagnosis.put("native_code", known(sourceError.code));
-        diagnosis.put("source_ref", source);
-        diagnosis.put("phase", known(validationPhase(sourceError.code)));
-        var span = diagnosticSpan(sourceError, bytes, source);
-        if (span != null) diagnosis.put("span", known(span));
+        var diagnosis = withValidationSource(failure(REQUEST, "REJECTED", sourceError.code, "INVALID",
+                sourceError.getMessage()), sourceError, bytes, source).diagnostic;
         return obj("schema", "AIC.RepairBaseDiagnostic/1", "base_symbol", source,
                 "base_version", plan.format.version(), "allowed_changes", plan.editContract.get("allowed_changes"),
                 "preserved_conditions", plan.editContract.get("preserved_conditions"), "diagnostic", diagnosis);
@@ -498,11 +494,8 @@ final class ModelPipeline {
             module = plan.format.parse(source);
             Core.validate(module);
         } catch (AicException failure) {
-            error = validationFailure(failure, extracted.ref());
+            error = validationFailure(failure, source, extracted.ref());
             failedPhase = validationPhase(failure.code);
-            error.diagnostic.put("phase", known(failedPhase));
-            var span = diagnosticSpan(failure, source, extracted.ref());
-            if (span != null) error.diagnostic.put("span", known(span));
         }
         var ir = error == null ? state.json(VALIDATE, "validated-ir.json", Core.snapshot(module)) : absent();
         var phases = new ArrayList<Map<String, Object>>();
@@ -523,7 +516,7 @@ final class ModelPipeline {
             } catch (RunState.Failure failure) {
                 error = failure;
             } catch (AicException failure) {
-                error = validationFailure(failure, extracted.ref());
+                error = validationFailure(failure, source, extracted.ref());
             }
         }
         reportValue.put("diagnostics", error == null ? List.of() : List.of(error.diagnostic));
@@ -584,7 +577,7 @@ final class ModelPipeline {
         assertion(state, "PASS", "candidate complies with the declared structural edit contract");
     }
 
-    private static RunState.Failure validationFailure(AicException error, Map<String, Object> source) {
+    static RunState.Failure validationFailure(AicException error, byte[] bytes, Map<String, Object> source) {
         var result = switch (error.code) {
             case "E_DEADLINE", "E_TIMEOUT" -> failure(VALIDATE, "TIMEOUT", "E_DEADLINE", "LIMIT", error.getMessage());
             case "E_LIMIT" -> failure(VALIDATE, "LIMIT", error.code, "LIMIT", error.getMessage());
@@ -592,8 +585,18 @@ final class ModelPipeline {
                     failure(VALIDATE, "UNSUPPORTED", error.code, "UNSUPPORTED", error.getMessage());
             default -> rejected(VALIDATE, error.code, error.getMessage());
         };
+        return withValidationSource(result, error, bytes, source);
+    }
+
+    static RunState.Failure withValidationSource(RunState.Failure result, AicException error,
+            byte[] bytes, Map<String, Object> source) {
         result.diagnostic.put("native_code", known(error.code));
         result.diagnostic.put("source_ref", source);
+        if (!Set.of("E_CAPABILITY_UNSUPPORTED", "E_REQUEST_CONFLICT", "E_PRESERVATION_MISMATCH").contains(error.code)) {
+            result.diagnostic.put("phase", known(validationPhase(error.code)));
+        }
+        var span = diagnosticSpan(error, bytes, source);
+        if (span != null) result.diagnostic.put("span", known(span));
         return result;
     }
 
@@ -614,13 +617,18 @@ final class ModelPipeline {
     private static Map<String, Object> diagnosticSpan(AicException error, byte[] source, Map<String, Object> ref) {
         if (error.line < 1 || error.column < 1) return null;
         int prefix = 0;
-        for (int line = 1; line < error.line && prefix < source.length; line++) {
-            while (prefix < source.length && source[prefix++] != '\n') {
-                // Keep byte offsets in the original source, including CRLF and UTF-8.
-            }
+        for (int line = 1; line < error.line; line++) {
+            while (prefix < source.length && source[prefix] != '\n') prefix++;
+            if (prefix == source.length) return null;
+            prefix++;
         }
         long start = prefix + (long) error.column - 1;
         if (start > source.length) return null;
+        for (int offset = prefix; offset < start; offset++) {
+            if (source[offset] == '\n') return null;
+        }
+        // Malformed input can itself contain a stray continuation byte at the encoding error.
+        if (!"E_ENCODING".equals(error.code) && start < source.length && (source[(int) start] & 0xc0) == 0x80) return null;
         return obj("source_ref", ref, "start_byte", Wire.u64(start), "end_byte", Wire.u64(start),
                 "line", Wire.u64(error.line), "column", Wire.u64(error.column), "column_unit", "UTF8_BYTE");
     }

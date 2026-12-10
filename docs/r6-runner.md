@@ -106,6 +106,7 @@ Rust版の実装ファイルを参照している要求bundleをJava版で使う
 consumerに渡すinput_bankには正規u64十進文字列のJSON配列を使う。
 期待値を照合する場合は、同じinput_bankの参照と同じ件数のexpected_refを持つ未実行の
 OracleReportを指定する。記号の照合に使う参照interpreterはparser、IR、validatorを共有する。
+独立期待値を使う場合は、その算出方法と独立性の根拠を利用者が宣言する。`MODEL_ASSERTION` や製品内の参照interpreterだけを根拠とする宣言では、独立性の条件が成立しない。
 要求側Oracleの `source_ref` を元の要求原文に結び付け、`domain`、期待値、独立な根拠、必須の `goal` assertionを指定する。独立期待値との一致は、その入力集合での観測を表す。必須節の対応や編集の構造保持は別途評価し、反例があれば `FAIL`、必要な根拠を確認できなければ `INCONCLUSIVE` を返す。
 
 ## 編集・修復と保存

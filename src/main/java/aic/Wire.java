@@ -23,6 +23,7 @@ final class Wire {
             "EXECUTION", "OUTPUT", "CONFLICT", "INCONCLUSIVE");
     private static final String STAGE_CAPS = "max_input_tokens max_output_tokens max_attempts max_steps max_total_artifact_bytes";
     private static final Pattern CAPABILITY = Pattern.compile("capability:([a-z][a-z0-9]*(?:\\.[a-z][a-z0-9]*)*)");
+    private static final Pattern SCHEMA_MAJOR = Pattern.compile("0|[1-9][0-9]*");
     static final Set<String> PRODUCT_CAPABILITIES = Set.of("const.u64", "add.wrap.u64", "sub.wrap.u64",
             "eq.u64", "phi.u64", "br", "br.if", "ret.u64");
 
@@ -189,7 +190,17 @@ final class Wire {
     }
 
     static void schema(Map<String, Object> record, String expected) {
-        if (!expected.equals(record.get("schema"))) throw invalid("expected schema " + expected);
+        Object received = record.get("schema");
+        if (!expected.equals(received)) {
+            int start = expected.lastIndexOf('/') + 1;
+            if (start > 0 && received instanceof String name
+                    && name.startsWith(expected.substring(0, start))
+                    && SCHEMA_MAJOR.matcher(name).region(start, name.length()).matches()) {
+                throw new RunState.Failure("REQUEST_CHECK", "UNSUPPORTED", "E_REQUEST_SCHEMA", "UNSUPPORTED",
+                        "unsupported schema major for " + expected.substring(0, start - 1));
+            }
+            throw invalid("expected schema " + expected);
+        }
         if (record.containsKey("extensions")) {
             for (String key : map(record, "extensions").keySet()) {
                 if (!key.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_.-]+")) {
@@ -199,10 +210,15 @@ final class Wire {
         }
     }
 
+    static Map<String, Object> record(Object object, String expected, String required, String optional) {
+        var record = Json.object(object);
+        schema(record, expected);
+        return fields(record, required, optional);
+    }
+
     static Map<String, Object> request(byte[] bytes) {
-        var request = fields(Json.parse(bytes), "schema task_id request_revision original_request origin subject goal "
+        var request = record(Json.parse(bytes), "AIC.Request/1", "schema task_id request_revision original_request origin subject goal "
                 + "clauses operation edit_contract target_profile format_profile model_profile execution_profile verification", "extensions");
-        schema(request, "AIC.Request/1");
         id(request.get("task_id"));
         if (decimal(request.get("request_revision")) == 0) throw invalid("request_revision must be positive");
         refs(request, "original_request target_profile format_profile model_profile execution_profile");
@@ -251,9 +267,8 @@ final class Wire {
     }
 
     static Map<String, Object> oraclePlan(byte[] bytes) {
-        var plan = fields(Json.parse(bytes), "schema oracle_id version source_ref method independence domain "
+        var plan = record(Json.parse(bytes), "AIC.OracleReport/1", "schema oracle_id version source_ref method independence domain "
                 + "input_bank_ref expected_ref observed_ref assertions verdict limits", "");
-        schema(plan, "AIC.OracleReport/1");
         id(plan.get("oracle_id"));
         nonempty(plan.get("version"));
         refs(plan, "source_ref input_bank_ref expected_ref observed_ref");
@@ -370,9 +385,8 @@ final class Wire {
     }
 
     static Execution execution(byte[] bytes) {
-        var profile = fields(Json.parse(bytes), "schema profile_id version allowed_stages allowed_model allowed_tools "
+        var profile = record(Json.parse(bytes), "AIC.ExecutionProfile/1", "schema profile_id version allowed_stages allowed_model allowed_tools "
                 + "allowed_output_root trust_scope limits enforcement consumer_mode durability repair_policy", "extensions");
-        schema(profile, "AIC.ExecutionProfile/1");
         id(profile.get("profile_id"));
         for (String key : List.of("version", "allowed_output_root", "trust_scope")) nonempty(profile.get(key));
         typedValue(profile, "allowed_model", "text");

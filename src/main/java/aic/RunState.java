@@ -38,6 +38,7 @@ final class RunState {
     Map<String, Object> requestOracle = oracle("request_semantics", "no native observation");
     List<Map<String, Object>> relations = List.of();
     boolean modelStarted;
+    private Map<String, Object> originalRequestRef = absent();
     private long sequence;
     private Failure externalOutcomeUnknown;
     private AttemptSelection previousSelection;
@@ -215,6 +216,10 @@ final class RunState {
         var outputs = new ArrayList<Map<String, Object>>();
         if (step != null) outputs.addAll(step.refs());
         if (failure != null) outputs.addAll(failure.evidence);
+        if (failure != null && CHECK.equals(name) && Wire.present(originalRequestRef)
+                && !outputs.contains(originalRequestRef)) {
+            outputs.add(originalRequestRef);
+        }
         stages.put(name, obj("run_id", archive.runId(), "attempt_id", stageAttempt(name), "stage", name,
                 "input_refs", refs, "output_refs", outputs,
                 "event_seq_start", known(Wire.u64(first)), "event_seq_end", endEvent,
@@ -228,6 +233,11 @@ final class RunState {
         if (failure != null && failure.status.equals("UNKNOWN") && externalOutcomeUnknown == null) {
             externalOutcomeUnknown = failure;
         }
+    }
+
+    Map<String, Object> keepOriginalRequest(byte[] bytes) {
+        originalRequestRef = put(CHECK, "original-request.txt", "text/plain; charset=utf-8", bytes);
+        return originalRequestRef;
     }
 
     private void event(String stage, long id, Map<String, Object> event) {

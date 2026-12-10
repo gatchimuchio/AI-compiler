@@ -389,10 +389,14 @@ final class Saved {
                     "saved edit repair differs from the original authorized policy");
         }
         byte[] bytes = bundle.read(base, SOURCE_BYTES);
-        var module = format.parse(bytes);
-        Core.checkEdit(module, null, edit, operation);
         run.originalEditBase = run.put(CHECK, "edit-base.raw", format.media(), bytes);
-        return new EditCheck(module, edit, operation);
+        try {
+            var module = format.parse(bytes);
+            Core.checkEdit(module, null, edit, operation);
+            return new EditCheck(module, edit, operation);
+        } catch (AicException error) {
+            throw ModelPipeline.withValidationSource(RunState.from(CHECK, error), error, bytes, run.originalEditBase);
+        }
     }
 
     private static Map<String, Object> generatedRepairScope(RunState run, Bundle bundle,
@@ -459,14 +463,27 @@ final class Saved {
 
     private static Core.Module revalidate(RunState run, Inputs saved) {
         return run.stage(PARSE, List.of(run.symbolRef, saved.sourceRef()), () -> {
-            var module = saved.format().parse(saved.source());
-            Core.validate(module);
+            Core.Module module;
+            try {
+                module = saved.format().parse(saved.source());
+                Core.validate(module);
+            } catch (AicException error) {
+                throw ModelPipeline.validationFailure(error, saved.source(), saved.sourceRef());
+            }
             var snapshot = Core.snapshot(module);
             if (!snapshot.equals(Json.parse(saved.ir()))) {
                 throw hash(PARSE, "saved symbol does not produce the IR bound to the stored object");
             }
-            if (saved.normalized() != null && !Arrays.equals(saved.normalized(), saved.format().canonical(module))) {
-                throw hash(PARSE, "saved normalized symbol differs from the raw source and normalization profile");
+            if (saved.normalized() != null) {
+                byte[] canonical;
+                try {
+                    canonical = saved.format().canonical(module);
+                } catch (AicException error) {
+                    throw ModelPipeline.validationFailure(error, saved.source(), saved.sourceRef());
+                }
+                if (!Arrays.equals(saved.normalized(), canonical)) {
+                    throw hash(PARSE, "saved normalized symbol differs from the raw source and normalization profile");
+                }
             }
             checkRelations(run, module, saved);
             if (saved.edit() != null) {
@@ -478,8 +495,7 @@ final class Saved {
                     editAssertion(run, "FAIL");
                     var failure = new RunState.Failure(PARSE, "FAIL", "E_PRESERVATION_MISMATCH",
                             "CONFLICT", e.getMessage());
-                    failure.diagnostic.put("native_code", known(e.code));
-                    throw failure;
+                    throw ModelPipeline.withValidationSource(failure, e, saved.source(), saved.sourceRef());
                 }
             }
             var irRef = run.put(PARSE, "validated-ir.json", JSON, saved.ir());

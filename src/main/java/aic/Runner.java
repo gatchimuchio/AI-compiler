@@ -6,7 +6,6 @@ import static aic.Archive.notCreated;
 import static aic.Archive.unknown;
 import static aic.Json.obj;
 import static aic.RunState.absent;
-import static aic.RunState.step;
 
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -22,6 +21,8 @@ final class Runner {
     private static final String LINK = "LINK";
     private static final String EXECUTE = "EXECUTE";
     private static final String ORACLE = "ORACLE";
+    private static final String INTERPRETER_METHOD = "AIC interpreter";
+    private static final String INTERPRETER_PROVENANCE = "reference evaluator shares parser, IR and validator";
     record Outcome(Map<String, Object> response, int exitCode) {}
     record OraclePlan(Map<String, Object> record, List<Long> expected, Map<String, Object> planRef,
                       Map<String, Object> expectedRef) {}
@@ -236,10 +237,10 @@ final class Runner {
         var oracleInputs = new ArrayList<>(List.of(state.symbolRef, plan.bankRef(), observed.ref()));
         if (plan.symbol() != null) oracleInputs.addAll(List.of(plan.symbol().planRef(), plan.symbol().expectedRef()));
         if (plan.request() != null) oracleInputs.addAll(List.of(plan.request().planRef(), plan.request().expectedRef()));
-        return state.stage(ORACLE, oracleInputs, () -> step(oracles(state, module, observed, plan)));
+        return state.stage(ORACLE, oracleInputs, () -> oracles(state, module, observed, plan));
     }
 
-    private static String oracles(RunState state, Core.Module module, Observed observed, NativePlan plan) {
+    private static RunState.Step<String> oracles(RunState state, Core.Module module, Observed observed, NativePlan plan) {
         long perInput = Wire.limit(state.execution.stage(ORACLE).get("max_steps")) / plan.inputs().size();
         List<Long> interpreted = new ArrayList<>();
         boolean limited = perInput == 0;
@@ -261,7 +262,7 @@ final class Runner {
         var verification = Wire.map(state.request, "verification");
         Object domain = Wire.value(verification, "input_domain");
         state.symbolOracle = oracle("symbol_semantics", state.symbolRef, plan.bankRef(), expectedRef, observed.ref(),
-                "AIC interpreter", "reference evaluator shares parser, IR and validator",
+                INTERPRETER_METHOD, INTERPRETER_PROVENANCE,
                 "FAIL".equals(interpretation) ? "FAIL" : "INCONCLUSIVE",
                 List.of(assertion("ordered_u64_outputs", interpretation, "compare every declared input in order")));
         if (plan.symbol() != null) {
@@ -274,7 +275,8 @@ final class Runner {
             appendUnverifiedAssertions(assertions, expectation.record());
             state.symbolOracle = oracle("symbol_semantics", expectation.planRef(), plan.bankRef(), expectation.expectedRef(),
                     observed.ref(), "AIC interpreter and declared symbol observations",
-                    "caller supplied comparison and shared reference evaluator have recorded provenance",
+                    bound ? "caller declared independent expectations; the reference evaluator shares the compiler IR"
+                            : "the supplied plan does not establish independent expectations for this input domain",
                     assertionVerdict(assertions), assertions);
         }
         var domainValue = domain == null ? unknown("the request did not declare an input domain") : known(domain);
@@ -282,13 +284,17 @@ final class Runner {
 
         if (plan.request() != null) {
             var expectation = plan.request();
-            var assertions = requestAssertions(state, module, expectation, observed.outputs(), domain);
+            boolean independent = independentExpectation(expectation.record(), domain);
+            var assertions = requestAssertions(state, module, expectation, observed.outputs(), independent);
             String requestVerdict = assertionVerdict(assertions);
             if ("PASS".equals(requestVerdict) && !Wire.list(verification, "unverified_conditions").isEmpty()) {
                 requestVerdict = "INCONCLUSIVE";
             }
             state.requestOracle = oracle("request_semantics", expectation.planRef(), plan.bankRef(), expectation.expectedRef(),
-                    observed.ref(), "declared request expectations", "caller-supplied expectation separated from generated IR",
+                    observed.ref(), "declared request expectations",
+                    independent
+                            ? "caller declared expectations independent of generated IR and execution"
+                            : "the supplied plan does not establish independent expectations for this input domain",
                     requestVerdict, assertions);
             state.requestOracle.put("limits", Wire.list(verification, "unverified_conditions").isEmpty()
                     ? List.of("No claim outside this finite input bank.")
@@ -300,21 +306,25 @@ final class Runner {
             state.requestOracle.put("limits", List.of("No independent request expectation was provided."));
         }
         state.requestOracle.put("domain", domainValue);
-        state.json(ORACLE, "symbol-oracle.json", state.symbolOracle);
-        state.json(ORACLE, "request-oracle.json", state.requestOracle);
+        var symbolReport = state.json(ORACLE, "symbol-oracle.json", state.symbolOracle);
+        var requestReport = state.json(ORACLE, "request-oracle.json", state.requestOracle);
         Object symbol = state.symbolOracle.get("verdict");
         Object request = state.requestOracle.get("verdict");
         if ("FAIL".equals(symbol) || "FAIL".equals(request)) {
             throw new RunState.Failure(ORACLE, "FAIL", "E_ORACLE_MISMATCH", "EXECUTION",
-                    "native outputs differ from a declared expectation");
+                    "native execution or the validated symbol contradicts a required oracle assertion")
+                    .evidence(symbolReport).evidence(requestReport);
         }
-        if ("PASS".equals(symbol) && "PASS".equals(request)) return "VERIFIED_WITHIN_SCOPE";
+        if ("PASS".equals(symbol) && "PASS".equals(request)) {
+            return new RunState.Step<>("VERIFIED_WITHIN_SCOPE", List.of(symbolReport, requestReport));
+        }
         throw new RunState.Failure(ORACLE, "INCONCLUSIVE", limited ? "E_RESOURCE_LIMIT" : "E_ORACLE_UNAVAILABLE",
-                limited ? "LIMIT" : "INCONCLUSIVE", "required oracle coverage was not established");
+                limited ? "LIMIT" : "INCONCLUSIVE", "required oracle coverage was not established")
+                .evidence(symbolReport).evidence(requestReport);
     }
 
     private static List<Map<String, Object>> requestAssertions(RunState state, Core.Module module, OraclePlan expectation,
-                                                               List<Long> observed, Object domain) {
+                                                               List<Long> observed, boolean independent) {
         var plan = expectation.record();
         var structural = Wire.list(state.requestOracle, "assertions").stream().map(Json::object).toList();
         var requiredIds = new HashSet<String>();
@@ -327,7 +337,7 @@ final class Runner {
             if ("REPRESENTED".equals(relation.get("relation_status"))) representedIds.add(Wire.str(relation, "clause_id"));
         }
         boolean rawBound = Wire.ref(plan.get("source_ref")).equals(Wire.ref(state.request.get("original_request")));
-        boolean goalBound = rawBound && independentExpectation(plan, domain) && requiredIds.contains("goal");
+        boolean goalBound = rawBound && independent && requiredIds.contains("goal");
         String numeric = goalBound ? verdict(expectation.expected().equals(observed)) : "INCONCLUSIVE";
         var results = new LinkedHashMap<String, Map<String, Object>>();
         for (var declared : structural) results.put(Wire.str(declared, "assertion_id"), declared);
@@ -382,8 +392,15 @@ final class Runner {
         return domain instanceof String inputDomain && !inputDomain.isBlank()
                 && domain.equals(Wire.value(plan, "domain"))
                 && Wire.value(plan, "method") instanceof String method && !method.isBlank()
-                && !method.equalsIgnoreCase("MODEL_ASSERTION")
-                && Wire.value(plan, "independence") instanceof String independence && !independence.isBlank();
+                && !declaresSharedProvenance(method)
+                && Wire.value(plan, "independence") instanceof String independence && !independence.isBlank()
+                && !declaresSharedProvenance(independence);
+    }
+
+    private static boolean declaresSharedProvenance(String provenance) {
+        String declared = provenance.strip();
+        return declared.equalsIgnoreCase("MODEL_ASSERTION") || declared.equalsIgnoreCase(INTERPRETER_METHOD)
+                || declared.equalsIgnoreCase(INTERPRETER_PROVENANCE);
     }
 
     private static void appendUnverifiedAssertions(List<Map<String, Object>> results, Map<String, Object> plan) {

@@ -63,9 +63,8 @@ final class RequestPlan {
     }
 
     static Format format(Map<String, Object> profile) {
-        Wire.fields(profile, "schema format_id version semantic_profile schema_ref parser_ref canonicalizer_ref "
+        Wire.record(profile, "AIC.FormatProfile/1", "schema format_id version semantic_profile schema_ref parser_ref canonicalizer_ref "
                 + "capabilities extraction_rule prompt_card_ref compatibility status", "extensions");
-        Wire.schema(profile, "AIC.FormatProfile/1");
         Wire.refs(profile, "semantic_profile schema_ref parser_ref canonicalizer_ref prompt_card_ref");
         Wire.strings(profile, "capabilities");
         Wire.nonempty(profile.get("compatibility"));
@@ -114,8 +113,7 @@ final class RequestPlan {
     }
 
     static Path tool(byte[] bytes, String schema, Wire.Execution execution) {
-        var profile = Wire.fields(Json.parse(bytes), "schema id version executable_path", "");
-        Wire.schema(profile, schema);
+        var profile = Wire.record(Json.parse(bytes), schema, "schema id version executable_path", "");
         Wire.id(profile.get("id"));
         if (!"1".equals(profile.get("version"))) throw unsupported("unsupported tool profile version");
         final Path specified;
@@ -155,6 +153,7 @@ final class RequestPlan {
 
         var original = Wire.ref(request.get("original_request"));
         byte[] requestText = Archive.readRef(root, original, Wire.RECORD_BYTES);
+        var originalRef = state.keepOriginalRequest(requestText);
         String wording = Wire.utf8(requestText);
         Wire.spanMatches(Wire.map(request, "subject"), original, requestText);
         Wire.spanMatches(Wire.map(request, "goal"), original, requestText);
@@ -162,11 +161,12 @@ final class RequestPlan {
         for (var clause : clauses) {
             String capability = Wire.capability(clause);
             if (capability != null && !Wire.PRODUCT_CAPABILITIES.contains(capability)) {
-                throw new RunState.Failure(STAGE, "UNSUPPORTED", "E_CAPABILITY_UNSUPPORTED", "UNSUPPORTED",
+                var failure = new RunState.Failure(STAGE, "UNSUPPORTED", "E_CAPABILITY_UNSUPPORTED", "UNSUPPORTED",
                         "required product capability is unavailable: " + capability);
+                failure.diagnostic.put("source_ref", originalRef);
+                throw failure;
             }
         }
-        var originalRef = state.put(STAGE, "original-request.txt", "text/plain; charset=utf-8", requestText);
         boolean consumes = needsNative(execution, verification);
         for (String stage : Wire.STAGES) {
             if (consumes || !VERIFICATION_STAGES.contains(stage)) execution.stage(stage);
@@ -188,8 +188,8 @@ final class RequestPlan {
         }
         byte[] semanticBytes = Archive.readRef(root, semanticReference, Wire.PROFILE_BYTES);
         var semantic = Json.object(Json.parse(semanticBytes));
-        if (!"AIC.SemanticProfile/1".equals(semantic.get("schema")) || !"AIC".equals(semantic.get("id"))
-                || !"0.2".equals(semantic.get("version"))) {
+        Wire.schema(semantic, "AIC.SemanticProfile/1");
+        if (!"AIC".equals(semantic.get("id")) || !"0.2".equals(semantic.get("version"))) {
             throw unsupported("semantic profile must identify AIC/0.2");
         }
         var semanticRef = state.put(STAGE, "semantic-profile.json", "application/json", semanticBytes);
@@ -217,8 +217,8 @@ final class RequestPlan {
             linkerProfile = state.put(STAGE, "linker-profile.json", "application/json", linkerBytes);
             byte[] consumerBytes = profile(root, target, "consumer_profile");
             var consumer = Json.object(Json.parse(consumerBytes));
-            if (!"AIC.ConsumerProfile/1".equals(consumer.get("schema"))
-                    || !"AIC_CPP20_ABI_PROBE".equals(consumer.get("id"))
+            Wire.schema(consumer, "AIC.ConsumerProfile/1");
+            if (!"AIC_CPP20_ABI_PROBE".equals(consumer.get("id"))
                     || !"1".equals(consumer.get("version"))) throw unsupported("unsupported consumer profile");
             consumerProfile = state.put(STAGE, "consumer-profile.json", "application/json", consumerBytes);
             byte[] bankBytes = Archive.readRef(root, bank, Wire.PROFILE_BYTES);
@@ -296,10 +296,9 @@ final class RequestPlan {
     }
 
     private static Map<String, Object> target(byte[] bytes) {
-        var target = Wire.fields(Json.parse(bytes), "schema id version semantic_profile isa floor endianness "
+        var target = Wire.record(Json.parse(bytes), "AIC.TargetProfile/1", "schema id version semantic_profile isa floor endianness "
                 + "word_width abi os_interface object_format symbol_contract assembler_profile linker_profile "
                 + "consumer_profile reference_snapshots required_features status", "extensions");
-        Wire.schema(target, "AIC.TargetProfile/1");
         Wire.refs(target, "semantic_profile assembler_profile linker_profile consumer_profile");
         for (Object item : Wire.list(target, "reference_snapshots")) {
             var snapshot = Wire.fields(item, "url version retrieved_at sha256", "");
@@ -320,10 +319,9 @@ final class RequestPlan {
     }
 
     private static Map<String, Object> model(byte[] bytes) {
-        var model = Wire.fields(Json.parse(bytes), "schema profile_id version adapter_id mode connection model_id "
+        var model = Wire.record(Json.parse(bytes), "AIC.ModelProfile/1", "schema profile_id version adapter_id mode connection model_id "
                 + "revision weights_hash template_ref template_parameters sampling tokenizer context_limit capabilities "
                 + "credential_ref", "extensions");
-        Wire.schema(model, "AIC.ModelProfile/1");
         Wire.id(model.get("profile_id"));
         Wire.nonempty(model.get("version"));
         Wire.id(model.get("adapter_id"));
