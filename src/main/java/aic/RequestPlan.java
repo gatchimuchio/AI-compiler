@@ -178,8 +178,14 @@ final class RequestPlan {
 
         var original = Wire.ref(request.get("original_request"));
         byte[] requestText = Archive.readRef(root, original, Wire.RECORD_BYTES);
-        var originalRef = state.keepOriginalRequest(requestText);
-        String wording = Wire.utf8(requestText);
+        String wording;
+        try {
+            wording = Wire.utf8(requestText);
+        } catch (AicException invalidText) {
+            state.keepOriginalRequest(requestText, "application/octet-stream");
+            throw invalidText;
+        }
+        var originalRef = state.keepOriginalRequest(requestText, "text/plain; charset=utf-8");
         Wire.spanMatches(Wire.map(request, "subject"), original, requestText);
         Wire.spanMatches(Wire.map(request, "goal"), original, requestText);
         clauses.forEach(c -> Wire.spanMatches(c, original, requestText));

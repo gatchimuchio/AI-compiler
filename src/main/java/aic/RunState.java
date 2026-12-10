@@ -235,8 +235,8 @@ final class RunState {
         }
     }
 
-    Map<String, Object> keepOriginalRequest(byte[] bytes) {
-        originalRequestRef = put(CHECK, "original-request.txt", "text/plain; charset=utf-8", bytes);
+    Map<String, Object> keepOriginalRequest(byte[] bytes, String mediaType) {
+        originalRequestRef = put(CHECK, "original-request.txt", mediaType, bytes);
         return originalRequestRef;
     }
 
