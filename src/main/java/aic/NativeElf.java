@@ -11,7 +11,8 @@ import java.util.List;
 final class NativeElf {
     private static final int PROGBITS = 1, SYMTAB = 2, STRTAB = 3, RELA = 4, DYNAMIC = 6,
             NOTE = 7, NOBITS = 8, REL = 9, DYNSYM = 11, INIT_ARRAY = 14,
-            FINI_ARRAY = 15, PREINIT_ARRAY = 16, GROUP = 17;
+            FINI_ARRAY = 15, PREINIT_ARRAY = 16, GROUP = 17, SYMTAB_SHNDX = 18;
+    private static final int RESERVED_SECTION_INDEX = 0xff00, EXTENDED_SECTION_INDEX = 0xffff;
     private static final long WRITE = 1, ALLOC = 2, EXEC = 4, MERGE = 0x10,
             LINK_ORDER = 0x80, GROUP_FLAG = 0x200, TLS = 0x400,
             COMPRESSED = 0x800, EXCLUDE = 0x80000000L;
@@ -36,11 +37,27 @@ final class NativeElf {
 
         long sectionOffset = b.getLong(40);
         int count = u16(b, 60), namesIndex = u16(b, 62);
-        if (sectionOffset < 64 || u16(b, 58) != 64 || count == 0 || count >= 0xff00)
-            throw invalid("missing, unsupported, or invalid section header table");
-        if (namesIndex == 0xffff) throw invalid("extended section names index is unsupported");
+        if (sectionOffset < 64 || u16(b, 58) != 64 || count >= RESERVED_SECTION_INDEX)
+            throw invalid("missing or invalid section header table");
 
-        int table = range(b, sectionOffset, count * 64L);
+        int table = range(b, sectionOffset, Math.max(1, count) * 64L);
+        if (count == 0) {
+            // Extended numbering carries the section count in the first header.
+            long extendedCount = b.getLong(table + 32);
+            if (b.getInt(table + 4) != 0 || extendedCount < RESERVED_SECTION_INDEX
+                    || extendedCount > (b.limit() - table) / 64)
+                throw invalid("invalid extended section header table");
+            if (namesIndex == EXTENDED_SECTION_INDEX) {
+                long extendedNamesIndex = u32(b, table + 40);
+                if (extendedNamesIndex < RESERVED_SECTION_INDEX || extendedNamesIndex >= extendedCount)
+                    throw invalid("extended section names index is out of range");
+            } else if (namesIndex >= RESERVED_SECTION_INDEX) {
+                throw invalid("reserved section names index");
+            }
+            throw unsupported("extended section numbering is unsupported");
+        }
+        if (namesIndex >= RESERVED_SECTION_INDEX)
+            throw invalid("reserved section names index for ordinary numbering");
         for (int i = table; i < table + 64; i++)
             if (b.get(i) != 0) throw invalid("section zero must be empty for ordinary numbering");
 
@@ -74,11 +91,11 @@ final class NativeElf {
         boolean tableSeen = false, entryFound = false;
         for (Section section : sections) {
             if (section.kind() != SYMTAB) continue;
-            if (tableSeen || section.entrySize() != 24 || section.size() % 24 != 0)
-                throw invalid("unsupported or invalid symbol table layout");
-            tableSeen = true;
             if ((section.flags() & COMPRESSED) != 0)
-                throw invalid("compressed symbol tables are unsupported");
+                throw unsupported("compressed symbol tables are unsupported");
+            if (tableSeen || section.entrySize() != 24 || section.size() % 24 != 0)
+                throw invalid("invalid symbol table layout");
+            tableSeen = true;
             int begin = range(b, section.offset(), section.size());
             if (section.size() < 24) throw invalid("missing or invalid null symbol");
             for (int at = begin; at < begin + 24; at++)
@@ -101,13 +118,14 @@ final class NativeElf {
                 if (index != 0 && target == 0) throw unsupported("undefined symbols are unsupported");
                 if (target == 0xfff2 || (info & 15) == 5)
                     throw unsupported("common symbols are unsupported");
-                if (target == 0xffff) throw invalid("extended symbol section indexes are unsupported");
-                if (target < 0xff00 && target >= sections.size())
+                if (target == EXTENDED_SECTION_INDEX)
+                    throw invalid("extended symbol section index has no index table");
+                if (target < RESERVED_SECTION_INDEX && target >= sections.size())
                     throw invalid("symbol section index is out of range");
                 if (!nameAt(b, strings, name, "aic_main")) continue;
                 if (entryFound || binding != 1 || (info & 15) != 2 || (b.get(at + 5) & 3) != 0)
                     throw invalid("aic_main must be one global default-visible function");
-                if (target == 0 || target >= 0xff00)
+                if (target == 0 || target >= RESERVED_SECTION_INDEX)
                     throw invalid("aic_main is not defined in an ordinary section");
                 Section code = sections.get(target);
                 long value = b.getLong(at + 8), size = b.getLong(at + 16);
@@ -146,6 +164,7 @@ final class NativeElf {
 
         if (kind != NOBITS) {
             int start = range(b, section.offset(), section.size());
+            if (kind == SYMTAB_SHNDX) throw unsupported("extended symbol index tables are unsupported");
             if (kind == NOTE) {
                 if ((flags & COMPRESSED) != 0) throw unsupported("compressed note sections are unsupported");
                 checkNotes(b, start, (int) section.size());
@@ -201,8 +220,9 @@ final class NativeElf {
     }
 
     private static void checkStrings(ByteBuffer b, Section section) {
-        if (section.kind() != STRTAB || (section.flags() & COMPRESSED) != 0)
-            throw invalid("expected an uncompressed string table");
+        if (section.kind() != STRTAB) throw invalid("expected a string table");
+        if ((section.flags() & COMPRESSED) != 0)
+            throw unsupported("compressed string tables are unsupported");
         int at = range(b, section.offset(), section.size());
         if (section.size() != 0 && (b.get(at) != 0 || b.get(at + (int) section.size() - 1) != 0))
             throw invalid("string table must start and end with NUL");
