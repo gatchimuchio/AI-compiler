@@ -174,14 +174,6 @@ final class RequestPlan {
         var execution = state.execution;
         confirmHost(execution);
         var clauses = Wire.list(request, "clauses").stream().map(Json::object).toList();
-        if (clauses.stream().anyMatch(c -> Wire.yes(c.get("required")) && "CONFLICTING".equals(c.get("resolution")))) {
-            throw new AicException("E_REQUEST_CONFLICT", "required clauses contain explicitly contradictory conditions");
-        }
-        if (clauses.stream().anyMatch(c -> Wire.yes(c.get("required")) && "UNRESOLVED".equals(c.get("resolution")))) {
-            throw new AicException("E_REQUIRED_UNRESOLVED", "a required clause has unresolved meaning");
-        }
-        var verification = Wire.map(request, "verification");
-        var bank = Wire.ref(verification.get("input_bank"));
         state.put(STAGE, "execution-profile.json", "application/json", executionBytes);
 
         var original = Wire.ref(request.get("original_request"));
@@ -191,6 +183,14 @@ final class RequestPlan {
         Wire.spanMatches(Wire.map(request, "subject"), original, requestText);
         Wire.spanMatches(Wire.map(request, "goal"), original, requestText);
         clauses.forEach(c -> Wire.spanMatches(c, original, requestText));
+        if (clauses.stream().anyMatch(c -> Wire.yes(c.get("required")) && "CONFLICTING".equals(c.get("resolution")))) {
+            throw new AicException("E_REQUEST_CONFLICT", "required clauses contain explicitly contradictory conditions");
+        }
+        if (clauses.stream().anyMatch(c -> Wire.yes(c.get("required")) && "UNRESOLVED".equals(c.get("resolution")))) {
+            throw new AicException("E_REQUIRED_UNRESOLVED", "a required clause has unresolved meaning");
+        }
+        var verification = Wire.map(request, "verification");
+        var bank = Wire.ref(verification.get("input_bank"));
         for (var clause : clauses) {
             String capability = Wire.capability(clause);
             if (capability != null && !Wire.PRODUCT_CAPABILITIES.contains(capability)) {
