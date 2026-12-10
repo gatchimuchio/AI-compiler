@@ -268,7 +268,7 @@ final class Wire {
 
     static Map<String, Object> oraclePlan(byte[] bytes) {
         var plan = record(Json.parse(bytes), "AIC.OracleReport/1", "schema oracle_id version source_ref method independence domain "
-                + "input_bank_ref expected_ref observed_ref assertions verdict limits", "");
+                + "input_bank_ref expected_ref observed_ref assertions verdict limits", "structure");
         id(plan.get("oracle_id"));
         nonempty(plan.get("version"));
         refs(plan, "source_ref input_bank_ref expected_ref observed_ref");

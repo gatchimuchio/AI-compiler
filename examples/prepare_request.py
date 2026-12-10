@@ -154,9 +154,9 @@ def interpretation(raw, original, entry, field):
     }
 
 
-def oracle(bundle, role, values, bank, original, domain, method, assertions):
+def oracle(bundle, role, values, bank, original, domain, method, assertions, structure=None):
     expected = bundle.record(role + "-expected.json", values)
-    return bundle.record(role + "-oracle.json", {
+    plan = {
         "schema": "AIC.OracleReport/1", "oracle_id": role, "version": "1",
         "source_ref": original, "method": known(method),
         "independence": known("expected values supplied independently of generated source and execution"),
@@ -167,7 +167,10 @@ def oracle(bundle, role, values, bank, original, domain, method, assertions):
             for name, why in assertions
         ],
         "verdict": "NOT_RUN", "limits": ["Only the supplied finite input bank is evaluated."],
-    })
+    }
+    if structure is not None:
+        plan["structure"] = structure
+    return bundle.record(role + "-oracle.json", plan)
 
 
 def execution_limits(args, stages, calls):
@@ -215,6 +218,8 @@ def make_bundle(args):
         raise ValueError("--output-root must be an existing directory")
     if args.compile_only and (args.linker is not None or args.max_steps is not None):
         raise ValueError("--compile-only does not take --linker or --max-steps")
+    if args.compile_only and "structure_checks" in spec.get("verification", {}):
+        raise ValueError("structure_checks requires --native")
 
     bundle = Bundle()
     original = bundle.add("original-request.txt", raw, "text/plain; charset=utf-8")
@@ -298,13 +303,48 @@ def make_bundle(args):
         request_assertions.extend(
             (clause["clause_id"], clause["meaning"]) for clause in clauses if clause["required"]
         )
+        structure = None
+        if "structure_checks" in checks:
+            required_clauses = {clause["clause_id"]: clause for clause in clauses if clause["required"]}
+            declared = checks["structure_checks"]
+            if not isinstance(declared, list) or not declared:
+                raise ValueError("structure_checks must be a nonempty array")
+            kinds = {
+                "DIRECT_CONDITIONAL_RETURN": ("argument_equals", "equal_result", "other_addend"),
+                "COUNTER_ACCUMULATOR_LOOP": ("initial_count", "increment"),
+            }
+            bound = []
+            seen_checks = set()
+            for entry in declared:
+                if not isinstance(entry, dict):
+                    raise ValueError("each structure check must be an object")
+                clause_id = identifier(entry.get("clause_id"), "structure check clause_id")
+                clause = required_clauses.get(clause_id)
+                if clause is None or clause_id in seen_checks:
+                    raise ValueError("structure checks must bind distinct required clauses")
+                if (clause_id in {"goal", "edit_preservation", "ordered_u64_outputs",
+                                  "interpreter_comparison", "sysv_abi_probe"}
+                        or clause["kind"] not in {"CONSTRAINT", "PRESERVE", "GOAL"}
+                        or (clause["kind"] == "CONSTRAINT"
+                            and re.fullmatch(r"capability:[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)*", clause["meaning"]))):
+                    raise ValueError("structure check must bind an explicit structural clause")
+                kind = text(entry.get("kind"), "structure check kind")
+                fields = kinds.get(kind)
+                if fields is None or entry.keys() != {"clause_id", "kind", *fields}:
+                    raise ValueError("invalid structural check for generation")
+                numbers = u64_vector([entry[field] for field in fields], "structure check")
+                bound.append({"clause_id": clause_id, "kind": kind, "meaning": clause["meaning"],
+                              **dict(zip(fields, numbers))})
+                seen_checks.add(clause_id)
+            structure = {"schema": "AIC.StructureExpectation/1", "task_id": task,
+                         "request_revision": revision, "checks": bound}
         verification.update(
             input_bank=bank, input_domain=known(domain),
             symbol_oracle=oracle(bundle, "symbol", symbols, bank, original, domain,
                                  text(checks["symbol_method"], "symbol_method"),
                                  [("ordered_u64_outputs", "symbol expectations in input bank order")]),
             request_oracle=oracle(bundle, "request", requests, bank, original, domain,
-                                  text(checks["request_method"], "request_method"), request_assertions),
+                                  text(checks["request_method"], "request_method"), request_assertions, structure),
         )
     target = bundle.record("target-profile.json", {
         "schema": "AIC.TargetProfile/1", "id": "x86_64-linux-gnu", "version": "1",

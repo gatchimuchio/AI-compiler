@@ -25,7 +25,7 @@ final class Runner {
     private static final String INTERPRETER_PROVENANCE = "reference evaluator shares parser, IR and validator";
     record Outcome(Map<String, Object> response, int exitCode) {}
     record OraclePlan(Map<String, Object> record, List<Long> expected, Map<String, Object> planRef,
-                      Map<String, Object> expectedRef) {}
+                      Map<String, Object> expectedRef, Map<String, StructureExpectation.Check> structure) {}
     record NativePlan(Path linker, List<Long> inputs, Map<String, Object> bankRef, Map<String, Object> linkerProfile,
                       Map<String, Object> consumerProfile, Map<String, Object> hostRef,
                       OraclePlan symbol, OraclePlan request) {}
@@ -160,10 +160,11 @@ final class Runner {
             state.buildRef = state.json(stage, "build.json", record);
             return new RunState.Step<>(new Built(generated.object(), object), List.of(assembly, object, state.buildRef, stdout, stderr));
         });
-        return observe(state, module, built.object(), built.ref(), plan.nativePlan);
+        return observe(state, module, built.object(), built.ref(), plan.nativePlan, plan.editBase, state.originalEditBase);
     }
 
-    static String observe(RunState state, Core.Module module, byte[] object, Map<String, Object> objectRef, NativePlan plan) {
+    static String observe(RunState state, Core.Module module, byte[] object, Map<String, Object> objectRef, NativePlan plan,
+                          Core.Module originalEditBase, Map<String, Object> originalEditBaseRef) {
         if (plan.inputs() == null || plan.linker() == null) return "COMPILED_UNVERIFIED";
         Linked linked = state.stage(LINK, List.of(objectRef, plan.linkerProfile(), plan.hostRef()), () -> {
             final Native.Link link;
@@ -197,8 +198,12 @@ final class Runner {
         });
         var oracleInputs = new ArrayList<>(List.of(state.symbolRef, plan.bankRef(), observed.ref()));
         if (plan.symbol() != null) oracleInputs.addAll(List.of(plan.symbol().planRef(), plan.symbol().expectedRef()));
-        if (plan.request() != null) oracleInputs.addAll(List.of(plan.request().planRef(), plan.request().expectedRef()));
-        return state.stage(ORACLE, oracleInputs, () -> oracles(state, module, observed, plan));
+        if (plan.request() != null) {
+            oracleInputs.addAll(List.of(plan.request().planRef(), plan.request().expectedRef()));
+            if (Wire.present(originalEditBaseRef) && plan.request().structure().values().stream()
+                    .anyMatch(StructureExpectation.EditResult.class::isInstance)) oracleInputs.add(originalEditBaseRef);
+        }
+        return state.stage(ORACLE, oracleInputs, () -> oracles(state, module, observed, plan, originalEditBase));
     }
 
     private static RunState.Step<Observed> recordConsumer(RunState state, Map<String, Object> objectRef,
@@ -267,7 +272,8 @@ final class Runner {
                 "abi_observations", List.of(assertion("sysv_abi_probe", abi, "C++20 consumer and SysV AMD64 probe")));
     }
 
-    private static RunState.Step<String> oracles(RunState state, Core.Module module, Observed observed, NativePlan plan) {
+    private static RunState.Step<String> oracles(RunState state, Core.Module module, Observed observed, NativePlan plan,
+                                               Core.Module originalEditBase) {
         long perInput = Wire.limit(state.execution.stage(ORACLE).get("max_steps")) / plan.inputs().size();
         List<Long> interpreted = new ArrayList<>();
         boolean limited = perInput == 0;
@@ -312,20 +318,25 @@ final class Runner {
         if (plan.request() != null) {
             var expectation = plan.request();
             boolean independent = independentExpectation(expectation.record(), domain);
-            var assertions = requestAssertions(state, module, expectation, observed.outputs(), independent);
+            var assertions = requestAssertions(state, module, expectation, observed.outputs(), independent, originalEditBase);
             String requestVerdict = assertionVerdict(assertions);
             if ("PASS".equals(requestVerdict) && !Wire.list(verification, "unverified_conditions").isEmpty()) {
                 requestVerdict = "INCONCLUSIVE";
             }
             state.requestOracle = oracle("request_semantics", expectation.planRef(), plan.bankRef(), expectation.expectedRef(),
-                    observed.ref(), "declared request expectations",
+                    observed.ref(), expectation.structure().isEmpty() ? "declared request expectations"
+                            : "declared request expectations and typed IR structure checks",
                     independent
                             ? "caller declared expectations independent of generated IR and execution"
                             : "the supplied plan does not establish independent expectations for this input domain",
                     requestVerdict, assertions);
-            state.requestOracle.put("limits", Wire.list(verification, "unverified_conditions").isEmpty()
-                    ? List.of("No claim outside this finite input bank.")
-                    : Wire.list(verification, "unverified_conditions"));
+            var limits = new ArrayList<>(Wire.list(verification, "unverified_conditions"));
+            if (limits.isEmpty()) limits.add(expectation.structure().isEmpty() ? "No claim outside this finite input bank."
+                    : "Numeric observations cover only this finite input bank.");
+            if (!expectation.structure().isEmpty()) {
+                limits.add("Structural evidence covers the declared conditions on the validated IR shared with the compiler.");
+            }
+            state.requestOracle.put("limits", limits);
         } else {
             state.requestOracle.put("verdict", "INCONCLUSIVE");
             state.requestOracle.put("input_bank_ref", plan.bankRef());
@@ -351,7 +362,8 @@ final class Runner {
     }
 
     private static List<Map<String, Object>> requestAssertions(RunState state, Core.Module module, OraclePlan expectation,
-                                                               List<Long> observed, boolean independent) {
+                                                               List<Long> observed, boolean independent,
+                                                               Core.Module originalEditBase) {
         var plan = expectation.record();
         var structural = Wire.list(state.requestOracle, "assertions").stream().map(Json::object).toList();
         var requiredIds = new HashSet<String>();
@@ -365,6 +377,8 @@ final class Runner {
         }
         boolean rawBound = Wire.ref(plan.get("source_ref")).equals(Wire.ref(state.request.get("original_request")));
         boolean goalBound = rawBound && independent && requiredIds.contains("goal");
+        var structure = rawBound && independent && !expectation.structure().isEmpty()
+                ? new StructureChecks(module, originalEditBase) : null;
         String numeric = goalBound ? verdict(expectation.expected().equals(observed)) : "INCONCLUSIVE";
         var results = new LinkedHashMap<String, Map<String, Object>>();
         for (var declared : structural) results.put(Wire.str(declared, "assertion_id"), declared);
@@ -383,10 +397,19 @@ final class Runner {
             String meaning = Wire.str(clause, "meaning");
             String kind = Wire.str(clause, "kind");
             String capability = Wire.capability(clause);
+            var check = expectation.structure().get(id);
             String proven = "INCONCLUSIVE";
             String explanation = "no independent check establishes this clause";
             if ("RESOLVED".equals(clause.get("resolution"))) {
-                if (capability != null) {
+                if (check != null) {
+                    explanation = "evaluate the bound caller-supplied structural condition on the validated IR";
+                    if (structure != null && (!(check instanceof StructureExpectation.EditResult)
+                            || originalEditBase != null)) {
+                        proven = verdict(structure.matches(check));
+                    } else {
+                        explanation = "insufficient independent evidence or original edit base for the structural condition";
+                    }
+                } else if (capability != null) {
                     proven = verdict(operations.contains(capability));
                     explanation = "check the required operation in the validated symbol";
                 } else if ("PRESERVE".equals(kind) && "edit_preservation".equals(meaning)) {
@@ -397,7 +420,8 @@ final class Runner {
                     explanation = "this clause has the same meaning as the bound finite goal";
                 }
             }
-            if ("PASS".equals(proven) && (!representedIds.contains(id) || required && !requiredIds.contains(id))) {
+            if (check == null && "PASS".equals(proven)
+                    && (!representedIds.contains(id) || required && !requiredIds.contains(id))) {
                 proven = "INCONCLUSIVE";
             }
             var existing = results.get(id);

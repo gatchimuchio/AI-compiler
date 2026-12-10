@@ -109,6 +109,28 @@ OracleReportを指定する。記号の照合に使う参照interpreterはparser
 独立期待値を使う場合は、その算出方法と独立性の根拠を利用者が宣言する。`MODEL_ASSERTION` や製品内の参照interpreterだけを根拠とする宣言では、独立性の条件が成立しない。
 要求側Oracleの `source_ref` を元の要求原文に結び付け、`domain`、期待値、独立な根拠、必須の `goal` assertionを指定する。独立期待値との一致は、その入力集合での観測を表す。必須節の対応や編集の構造保持は別途評価し、反例があれば `FAIL`、必要な根拠を確認できなければ `INCONCLUSIVE` を返す。
 
+構造を求める生成では、原文の該当箇所に結び付く必須節を `clauses` に追加し、`--native` 用の `verification.structure_checks` に条件を書く。次の例は、引数が17のとき7を返し、それ以外では引数に1を加えて折り返す処理を、分岐先それぞれから直接返すよう求める。原文の構造条件に `branch-shape` を割り当て、数値の期待ベクトルも用意する。
+
+```json
+{
+  "structure_checks": [
+    {
+      "clause_id": "branch-shape",
+      "kind": "DIRECT_CONDITIONAL_RETURN",
+      "argument_equals": "17",
+      "equal_result": "7",
+      "other_addend": "1"
+    }
+  ]
+}
+```
+
+ループ条件 `COUNTER_ACCUMULATOR_LOOP` では、開始回数 `initial_count` と加算量 `increment` を正規10進のu64文字列で指定する。引数を起点に加算する累積値と、1ずつ減算してゼロで抜けるカウンターのPhi辺を照合する。分岐・ループの値や非entryブロックは役割で特定する。
+
+手動で作るbundleでは、要求側の未実行oracle planに `structure` オブジェクトを追加する。フィールドは `schema: "AIC.StructureExpectation/1"`、元要求と同じ `task_id` と `request_revision`、条件を並べた `checks`。各条件に必須節の `clause_id` と同じ `meaning` を含め、同じIDを必須の `NOT_RUN` assertionに登録する。編集・修復では `EDIT_RESULT` 一件に `changes` をまとめる。各変更の必須フィールドはR7設計の「設計/3.7.1」を参照。
+
+`verify` は保存した同じ条件を再評価する。編集と修復の比較元は初回の編集対象。数値が一致していても、指定された構造に反すれば要求側は `FAIL` となる。許可外の編集差分は引き続き `BUILD` の前に拒否する。
+
 ## 編集・修復と保存
 
 編集で命令を追加する場合は `field=insert` として新規IDを指定し、`insertion` で挿入先ブロックと

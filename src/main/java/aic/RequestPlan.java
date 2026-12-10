@@ -378,6 +378,7 @@ final class RequestPlan {
             var assertion = Json.object(item);
             if (!"NOT_RUN".equals(assertion.get("verdict"))) throw mismatch("oracle assertion already has a verdict");
         }
+        var structure = StructureExpectation.read(plan, state.request, role);
         if (Wire.notCreated(Wire.ref(plan.get("expected_ref")))) {
             throw new RunState.Failure(STAGE, "BLOCKED", "E_ORACLE_UNAVAILABLE", "INCONCLUSIVE",
                     "oracle does not bind expected output bytes");
@@ -387,7 +388,7 @@ final class RequestPlan {
         if (expected.size() != inputs.size()) throw Wire.invalid("expected outputs do not match input count");
         return new Runner.OraclePlan(plan, expected,
                 state.put(STAGE, role + "-oracle-plan.json", "application/json", planBytes),
-                state.put(STAGE, role + "-expected.json", "application/json", bytes));
+                state.put(STAGE, role + "-expected.json", "application/json", bytes), structure);
     }
 
     static List<Long> bank(byte[] bytes) {

@@ -68,7 +68,10 @@ final class Saved {
             phase = PARSE;
             var module = revalidate(run, saved);
             phase = "LINK";
-            overall = Runner.observe(run, module, saved.object(), saved.objectRef(), saved.nativePlan());
+            var originalEdit = "GENERATE".equals(request.get("operation")) ? null : saved.edit();
+            overall = Runner.observe(run, module, saved.object(), saved.objectRef(), saved.nativePlan(),
+                    originalEdit == null ? null : originalEdit.base(),
+                    originalEdit == null ? RunState.absent() : run.originalEditBase);
         } catch (RunState.Failure e) {
             failure = e;
             overall = failure.overall();
@@ -357,18 +360,19 @@ final class Saved {
         String planSlot = role + "-oracle-plan.json";
         String expectedSlot = role + "-expected.json";
         byte[] planBytes = bundle.copy(planSlot, declared, PROFILE_BYTES);
-        var plan = Json.object(Json.parse(planBytes));
-        require("AIC.OracleReport/1".equals(plan.get("schema")) && "NOT_RUN".equals(plan.get("verdict"))
+        var plan = Wire.oraclePlan(planBytes);
+        require("NOT_RUN".equals(plan.get("verdict")) && Wire.notCreated(ref(plan, "observed_ref"))
                         && Wire.same(bank, ref(plan, "input_bank_ref"))
                         && Wire.list(plan, "assertions").stream().map(Json::object)
                             .allMatch(a -> "NOT_RUN".equals(a.get("verdict"))),
                 "saved expectation is not an unexecuted oracle for the specified input bank");
+        var structure = StructureExpectation.read(plan, run.request, role);
         byte[] expectedBytes = bundle.copy(expectedSlot, ref(plan, "expected_ref"), PROFILE_BYTES);
         List<Long> expected = decodeBank(expectedBytes);
         require(expected.size() == size, "saved expectation count differs from the input bank");
         var expectedRef = run.put(CHECK, expectedSlot, JSON, expectedBytes);
         var planRef = run.put(CHECK, planSlot, JSON, planBytes);
-        return new Runner.OraclePlan(plan, expected, planRef, expectedRef);
+        return new Runner.OraclePlan(plan, expected, planRef, expectedRef, structure);
     }
 
     private static EditCheck editBase(RunState run, Bundle bundle, Map<String, Object> symbol,
