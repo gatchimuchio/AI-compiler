@@ -250,6 +250,11 @@ final class CoreEdit {
             if (instruction != null && supportedOperand(base, instruction.kind(), name, allow)) {
                 return new Field("%" + id, name);
             }
+            if (allow && name.equals("delete")
+                    && (base.parameter.equals(id) || base.blocks.containsKey(dropPrefix(subject, '^')))) {
+                throw editError("E_ACTION_NOT_ALLOWED", subject, name,
+                        "instruction deletion cannot remove a parameter or terminator");
+            }
         }
         throw unsupported(subject, name, "edit field or structural location is not supported for this base");
     }
