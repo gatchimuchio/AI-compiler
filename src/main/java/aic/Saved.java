@@ -335,9 +335,17 @@ final class Saved {
         Wire.schema(model, "AIC.ModelProfile/1");
         var template = ref(model, "template_ref");
         byte[] card = bundle.copy("prompt-card.txt", template, PROFILE_BYTES);
-        require("OPENAI_API_KEY".equals(Wire.value(model, "credential_ref")) && Arrays.equals(format.card(), card)
-                        && Wire.same(template, ref(formatProfile, "prompt_card_ref")),
-                "saved model provenance differs from the registered credential reference or prompt card");
+        var connection = Wire.map(model, "connection");
+        boolean producerProfile = switch (Wire.str(model, "mode")) {
+            case "REAL_REMOTE" -> "openai-responses".equals(model.get("adapter_id"))
+                    && "REMOTE".equals(connection.get("kind")) && "openai".equals(connection.get("provider_id"))
+                    && "OPENAI_API_KEY".equals(Wire.value(model, "credential_ref"));
+            case "FIXTURE" -> "FIXTURE".equals(connection.get("kind"));
+            default -> false;
+        };
+        require(producerProfile, "saved model profile does not match the producing adapter kind");
+        require(Arrays.equals(format.card(), card) && Wire.same(template, ref(formatProfile, "prompt_card_ref")),
+                "saved prompt card differs from the registered format profile");
         run.put(CHECK, "model-profile.json", JSON, modelBytes);
         run.put(CHECK, "prompt-card.txt", "text/plain; charset=utf-8", card);
     }

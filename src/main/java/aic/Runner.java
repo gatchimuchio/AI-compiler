@@ -466,15 +466,23 @@ final class Runner {
     private static RunState.Failure nativeToolFailure(RunState state, String stage, String slot,
                                                       AicException error, Map<String, Object> source) {
         var failure = nativeFailure(stage, error, source);
-        if (error.nativeStreams != null) {
-            try {
-                failure.evidence(state.put(stage, slot + ".stdout", "application/octet-stream",
-                        error.nativeStreams.stdout()));
-                failure.evidence(state.put(stage, slot + ".stderr", "application/octet-stream",
-                        error.nativeStreams.stderr()));
-            } catch (AicException | RunState.Failure saveFailure) {
-                failure.diagnostic.put("observed", unknown("not all captured tool output could be retained"));
-            }
+        var invocation = error.nativeInvocation;
+        if (invocation == null) return failure;
+        var process = obj("argv", invocation.argv(), "started", invocation.started(), "exit_value",
+                !invocation.started() ? notApplicable("child did not start")
+                        : invocation.exitValue() == null ? unknown("child exit value was not observed")
+                        : known(Integer.toString(invocation.exitValue())));
+        failure.diagnostic.put("observed", known(process));
+        if (!invocation.started()) return failure;
+        try {
+            var stdout = state.put(stage, slot + ".stdout", "application/octet-stream", invocation.stdout());
+            failure.evidence(stdout);
+            process.put("stdout", stdout);
+            var stderr = state.put(stage, slot + ".stderr", "application/octet-stream", invocation.stderr());
+            failure.evidence(stderr);
+            process.put("stderr", stderr);
+        } catch (AicException | RunState.Failure saveFailure) {
+            process.put("capture_status", unknown("not all captured tool output could be retained"));
         }
         return failure;
     }

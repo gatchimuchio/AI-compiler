@@ -130,7 +130,7 @@ final class Native {
                 stage.timeLeft();
                 return new Build(assembly, bytes, tool, argv, environment, observed.stdout(), observed.stderr());
             } catch (AicException failure) {
-                throw withObservedStreams(failure, observed);
+                throw withInvocation(failure, argv, observed);
             }
         }
     }
@@ -180,7 +180,7 @@ final class Native {
                 return new Link(binary, sha256(binary), tool, argv, environment, observed.stdout(),
                         observed.stderr(), harness, abiProbe);
             } catch (AicException failure) {
-                throw withObservedStreams(failure, observed);
+                throw withInvocation(failure, argv, observed);
             }
         }
     }
@@ -485,8 +485,8 @@ final class Native {
         completed(result, operation);
     }
 
-    private static AicException withObservedStreams(AicException failure, ProcessObservation result) {
-        return result.started() ? failure.withNativeStreams(result.stdout(), result.stderr()) : failure;
+    private static AicException withInvocation(AicException failure, List<String> argv, ProcessObservation result) {
+        return failure.withNativeInvocation(argv, result.started(), result.code(), result.stdout(), result.stderr());
     }
 
     private static void completed(ProcessObservation result, String operation) {
@@ -541,20 +541,29 @@ final class Native {
         }
 
         ToolIdentity identify(Path declared, String description, Map<String,String> env, long childDeadline) {
-            Path actual = toolPath(declared);
-            String before = toolHash(actual);
-            ProcessObservation version = run(List.of(actual.toString(), "--version"), actual.getParent(),
-                    env, null, AS_STREAM_LIMIT, childDeadline);
+            List<String> argv = List.of(declared.toString(), "--version");
+            final String before;
+            try {
+                Path actual = toolPath(declared);
+                if (!actual.equals(declared)) {
+                    throw new AicException("E_TOOL_CHANGED", description + " path changed after it was authorized");
+                }
+                before = toolHash(actual);
+            } catch (AicException error) {
+                var failure = error.code.equals("E_TOOL_PATH") ? new AicException("E_TOOL", error.getMessage()) : error;
+                throw failure.withNativeInvocation(argv, false, null, new byte[0], new byte[0]);
+            }
+            ProcessObservation version = run(argv, declared.getParent(), env, null, AS_STREAM_LIMIT, childDeadline);
             try {
                 completed(version, description + " version query");
                 String versionLine = banner(version.stdout());
                 if (versionLine.isBlank())
                     throw new AicException("E_TOOL", description + " has no identifiable version banner");
-                ToolIdentity identity = new ToolIdentity(actual, versionLine, before);
+                ToolIdentity identity = new ToolIdentity(declared, versionLine, before);
                 checkTool(identity);
                 return identity;
             } catch (AicException failure) {
-                throw withObservedStreams(failure, version);
+                throw withInvocation(failure, argv, version);
             }
         }
 

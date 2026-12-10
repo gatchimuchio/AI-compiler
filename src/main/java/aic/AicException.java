@@ -1,12 +1,14 @@
 package aic;
 
+import java.util.List;
+
 public final class AicException extends RuntimeException {
     final String code;
     final int line;
     final int column;
-    NativeStreams nativeStreams;
+    NativeInvocation nativeInvocation;
 
-    record NativeStreams(byte[] stdout, byte[] stderr) {}
+    record NativeInvocation(List<String> argv, boolean started, Integer exitValue, byte[] stdout, byte[] stderr) {}
 
     AicException(String code, String message) {
         this(code, message, 0, 0);
@@ -24,8 +26,8 @@ public final class AicException extends RuntimeException {
                 + ": " + getMessage();
     }
 
-    AicException withNativeStreams(byte[] stdout, byte[] stderr) {
-        nativeStreams = new NativeStreams(stdout, stderr);
+    AicException withNativeInvocation(List<String> argv, boolean started, Integer exitValue, byte[] stdout, byte[] stderr) {
+        nativeInvocation = new NativeInvocation(List.copyOf(argv), started, exitValue, stdout, stderr);
         return this;
     }
 

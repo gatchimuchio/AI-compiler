@@ -301,7 +301,8 @@ def make_bundle(args):
         verification.update(
             input_bank=bank, input_domain=known(domain),
             symbol_oracle=oracle(bundle, "symbol", symbols, bank, original, domain,
-                                 text(checks["symbol_method"], "symbol_method"), [("outputs", "symbol expectations")]),
+                                 text(checks["symbol_method"], "symbol_method"),
+                                 [("ordered_u64_outputs", "symbol expectations in input bank order")]),
             request_oracle=oracle(bundle, "request", requests, bank, original, domain,
                                   text(checks["request_method"], "request_method"), request_assertions),
         )
