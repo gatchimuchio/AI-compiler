@@ -271,10 +271,13 @@ final class RunState {
 
     private long remainingAllowance(String stage) {
         long now = System.nanoTime();
-        long global = execution.wallMs() - (now - startedNanos) / 1_000_000;
         long local = Wire.limit(execution.stage(stage).get("wall_ms"))
                 - (now - stageStart.getOrDefault(stage, now)) / 1_000_000;
-        return Math.min(global, local);
+        return Math.min(remainingRunAllowance(now), local);
+    }
+
+    private long remainingRunAllowance(long now) {
+        return execution.wallMs() - (now - startedNanos) / 1_000_000;
     }
 
     long outputBytes(String stage) {
@@ -287,6 +290,22 @@ final class RunState {
 
     Map<String, Object> put(String stage, String name, String media, byte[] bytes) {
         remaining(stage);
+        return putArtifact(stage, name, media, bytes);
+    }
+
+    // Closing an already observed process does not authorize further stage work.
+    Map<String, Object> putObservation(String stage, String name, String media, byte[] bytes) {
+        if (remainingRunAllowance(System.nanoTime()) <= 0) {
+            throw new Failure(stage, "TIMEOUT", "E_DEADLINE", "LIMIT", "run deadline expired while recording the observation");
+        }
+        return putArtifact(stage, name, media, bytes);
+    }
+
+    Map<String, Object> jsonObservation(String stage, String name, Object value) {
+        return putObservation(stage, name, "application/json", Json.bytes(value));
+    }
+
+    private Map<String, Object> putArtifact(String stage, String name, String media, byte[] bytes) {
         if (bytes.length > artifactBytesRemaining(stage)) {
             throw new Failure(stage, "LIMIT", "E_RESOURCE_LIMIT", "LIMIT", "stage artifact allowance exhausted");
         }

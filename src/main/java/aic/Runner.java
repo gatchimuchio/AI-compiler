@@ -193,51 +193,78 @@ final class Runner {
             } catch (AicException e) {
                 throw nativeFailure(EXECUTE, e, linked.binary());
             }
-            boolean started = !run.exitKind().equals("NOT_STARTED");
-            var stdout = started ? state.put(EXECUTE, "consumer.stdout", "application/octet-stream", run.stdout())
-                    : notCreated("consumer was not started");
-            var stderr = started ? state.put(EXECUTE, "consumer.stderr", "application/octet-stream", run.stderr())
-                    : notCreated("consumer was not started");
-            var observedRef = started ? state.json(EXECUTE, "observed-outputs.json", run.decoded().stream().map(Wire::u64).toList())
-                    : notCreated("consumer was not started");
-            state.json(EXECUTE, "consumer-exit.json", obj("observed_exit", run.exitKind(),
-                    "termination_confirmed", run.terminationObserved()));
-            var decoder = state.json(EXECUTE, "decoder.json", obj("schema", "AIC.DecoderProfile/1",
-                    "id", "u64-canonical-lines", "version", "1"));
-            var diagnostic = run.diagnostic() == null ? null : nativeFailure(EXECUTE, run.diagnostic(), linked.binary());
-            String exit = switch (run.exitKind()) {
-                case "SUCCESS", "NON_ZERO" -> "CODE";
-                case "TIMEOUT" -> "TIMEOUT";
-                case "NOT_STARTED" -> "NOT_STARTED";
-                default -> "UNKNOWN";
-            };
-            String abi = switch (run.abiObservation()) {
-                case "PASSED" -> "PASS";
-                case "REGISTER_OR_STACK_FAILURE", "CONTROL_STATE_FAILURE" -> "FAIL";
-                default -> "NOT_RUN";
-            };
-            List<Map<String, Object>> values = new ArrayList<>();
-            for (int i = 0; i < Math.min(run.decoded().size(), plan.inputs().size()); i++) {
-                values.add(obj("input", Wire.u64(plan.inputs().get(i)), "output", Wire.u64(run.decoded().get(i))));
-            }
-            var record = obj("schema", "AIC.ConsumerRecord/1", "object_ref", objectRef, "linker_profile", plan.linkerProfile(),
-                    "link_inputs", linked.inputs(), "link_argv", linked.result().argv(), "consumer_binary_ref", linked.binary(),
-                    "execution_host", plan.hostRef(), "execution_mode", "NATIVE", "input_bank_ref", plan.bankRef(),
-                    "budget", state.execution.stage(EXECUTE), "exit_kind", exit, "exit_code_or_signal",
-                    exit.equals("CODE") && run.exitCode() != null ? known(Wire.u64(run.exitCode()))
-                            : exit.equals("NOT_STARTED") ? notApplicable("consumer was not started")
-                            : unknown("exit code or signal was not established"),
-                    "stdout", stdout, "stderr", stderr, "decoded_observations", values, "decoder_profile", decoder,
-                    "abi_observations", List.of(assertion("sysv_abi_probe", abi, "C++20 consumer and SysV AMD64 probe")),
-                    "status", diagnostic == null ? "PASS" : diagnostic.status);
-            state.consumerRef = state.json(EXECUTE, "consumer.json", record);
-            if (diagnostic != null) throw diagnostic;
-            return new RunState.Step<>(new Observed(run.decoded(), observedRef), List.of(state.consumerRef, observedRef));
+            return recordConsumer(state, objectRef, plan, linked, run);
         });
         var oracleInputs = new ArrayList<>(List.of(state.symbolRef, plan.bankRef(), observed.ref()));
         if (plan.symbol() != null) oracleInputs.addAll(List.of(plan.symbol().planRef(), plan.symbol().expectedRef()));
         if (plan.request() != null) oracleInputs.addAll(List.of(plan.request().planRef(), plan.request().expectedRef()));
         return state.stage(ORACLE, oracleInputs, () -> oracles(state, module, observed, plan));
+    }
+
+    private static RunState.Step<Observed> recordConsumer(RunState state, Map<String, Object> objectRef,
+            NativePlan plan, Linked linked, Native.Execution run) {
+        var diagnostic = run.diagnostic() == null ? null : nativeFailure(EXECUTE, run.diagnostic(), linked.binary());
+        var exitObservation = obj("observed_exit", run.exitKind(), "termination_confirmed", run.terminationObserved());
+        var refs = new ArrayList<Map<String, Object>>();
+        Map<String, Object> observedRef = notCreated("consumer was not started");
+        try {
+            refs.add(state.jsonObservation(EXECUTE, "consumer-exit.json", exitObservation));
+            boolean started = !run.exitKind().equals("NOT_STARTED");
+            var stdout = started ? state.putObservation(EXECUTE, "consumer.stdout", "application/octet-stream", run.stdout())
+                    : notCreated("consumer was not started");
+            var stderr = started ? state.putObservation(EXECUTE, "consumer.stderr", "application/octet-stream", run.stderr())
+                    : notCreated("consumer was not started");
+            if (started) {
+                observedRef = state.jsonObservation(EXECUTE, "observed-outputs.json", run.decoded().stream().map(Wire::u64).toList());
+                refs.add(observedRef);
+            }
+            var decoder = state.jsonObservation(EXECUTE, "decoder.json", obj("schema", "AIC.DecoderProfile/1",
+                    "id", "u64-canonical-lines", "version", "1"));
+            var record = consumerRecord(state, objectRef, plan, linked, run);
+            record.put("stdout", stdout);
+            record.put("stderr", stderr);
+            record.put("decoder_profile", decoder);
+            record.put("status", diagnostic == null ? "PASS" : diagnostic.status);
+            state.consumerRef = state.jsonObservation(EXECUTE, "consumer.json", record);
+            refs.add(state.consumerRef);
+        } catch (RunState.Failure recording) {
+            if (diagnostic == null) throw recording;
+            exitObservation.put("recording_diagnostic", recording.diagnostic);
+        }
+        if (diagnostic != null) {
+            diagnostic.diagnostic.put("observed", known(exitObservation));
+            refs.forEach(diagnostic::evidence);
+            throw diagnostic;
+        }
+        return new RunState.Step<>(new Observed(run.decoded(), observedRef), refs);
+    }
+
+    private static Map<String, Object> consumerRecord(RunState state, Map<String, Object> objectRef,
+            NativePlan plan, Linked linked, Native.Execution run) {
+        String exit = switch (run.exitKind()) {
+            case "SUCCESS", "NON_ZERO" -> "CODE";
+            case "TIMEOUT" -> "TIMEOUT";
+            case "NOT_STARTED" -> "NOT_STARTED";
+            default -> "UNKNOWN";
+        };
+        String abi = switch (run.abiObservation()) {
+            case "PASSED" -> "PASS";
+            case "REGISTER_OR_STACK_FAILURE", "CONTROL_STATE_FAILURE" -> "FAIL";
+            default -> "NOT_RUN";
+        };
+        List<Map<String, Object>> values = new ArrayList<>();
+        for (int i = 0; i < Math.min(run.decoded().size(), plan.inputs().size()); i++) {
+            values.add(obj("input", Wire.u64(plan.inputs().get(i)), "output", Wire.u64(run.decoded().get(i))));
+        }
+        return obj("schema", "AIC.ConsumerRecord/1", "object_ref", objectRef, "linker_profile", plan.linkerProfile(),
+                "link_inputs", linked.inputs(), "link_argv", linked.result().argv(), "consumer_binary_ref", linked.binary(),
+                "execution_host", plan.hostRef(), "execution_mode", "NATIVE", "input_bank_ref", plan.bankRef(),
+                "budget", state.execution.stage(EXECUTE), "exit_kind", exit, "exit_code_or_signal",
+                exit.equals("CODE") && run.exitCode() != null ? known(Wire.u64(run.exitCode()))
+                        : exit.equals("NOT_STARTED") ? notApplicable("consumer was not started")
+                        : unknown("exit code or signal was not established"),
+                "decoded_observations", values,
+                "abi_observations", List.of(assertion("sysv_abi_probe", abi, "C++20 consumer and SysV AMD64 probe")));
     }
 
     private static RunState.Step<String> oracles(RunState state, Core.Module module, Observed observed, NativePlan plan) {
