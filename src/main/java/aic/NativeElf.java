@@ -124,19 +124,20 @@ final class NativeElf {
                     throw invalid("symbol section index is out of range");
                 if (!nameAt(b, strings, name, "aic_main")) continue;
                 if (entryFound || binding != 1 || (info & 15) != 2 || (b.get(at + 5) & 3) != 0)
-                    throw invalid("aic_main must be one global default-visible function");
+                    throw unsupported("aic_main must be one global default-visible function");
                 if (target == 0 || target >= RESERVED_SECTION_INDEX)
-                    throw invalid("aic_main is not defined in an ordinary section");
+                    throw unsupported("aic_main must be defined in an ordinary section");
                 Section code = sections.get(target);
                 long value = b.getLong(at + 8), size = b.getLong(at + 16);
                 if (code.kind() != PROGBITS || (code.flags() & (ALLOC | EXEC)) != (ALLOC | EXEC)
-                        || (code.flags() & COMPRESSED) != 0
-                        || size <= 0 || size > code.size() || value < 0 || value > code.size() - size)
+                        || (code.flags() & COMPRESSED) != 0 || size == 0)
+                    throw unsupported("aic_main must occupy nonempty allocated executable code");
+                if (size < 0 || size > code.size() || value < 0 || value > code.size() - size)
                     throw invalid("aic_main is outside allocated executable code");
                 entryFound = true;
             }
         }
-        if (!entryFound) throw invalid("missing defined aic_main function");
+        if (!entryFound) throw unsupported("missing defined aic_main function");
     }
 
     private static void checkSection(ByteBuffer b, Section section, List<Range> payloads) {
