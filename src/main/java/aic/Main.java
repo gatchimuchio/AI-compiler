@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -125,11 +126,17 @@ public final class Main {
                     || Files.exists(output) && Files.isSameFile(input, output)) {
                 throw new AicException("E_OUTPUT", "input and output paths must differ");
             }
-            byte[] source;
+            byte[] source = new byte[Native.MAX_SOURCE_BYTES + 1];
+            int length = 0;
             try (var stream = Files.newInputStream(input)) {
-                source = stream.readNBytes(Native.MAX_SOURCE_BYTES + 1);
+                // Inputs may be pipes. Read a bounded prefix without seeking or waiting for EOF on overflow.
+                while (length < source.length) {
+                    int count = stream.read(source, length, source.length - length);
+                    if (count == -1) break;
+                    length += count;
+                }
             }
-            AICompiler.compile(source, target, output);
+            AICompiler.compile(length == source.length ? source : Arrays.copyOf(source, length), target, output);
             System.out.println("wrote ELF64 ET_REL object for " + target);
             return 0;
         } catch (AicException e) {
