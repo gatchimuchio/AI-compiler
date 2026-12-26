@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -181,8 +182,9 @@ final class Archive {
         ensureOpen();
         withinBudget(stored, bytes.length, maxBytes);
         withinBudget(0, bytes.length, Wire.RECORD_BYTES);
-        validateResult(bytes, runId, entries);
+        var resultRecord = validateResult(bytes, runId, entries);
         for (var entry : entries) readRef(directory, entry, maxBytes);
+        validateGenerationParents(directory, resultRecord, entries, maxBytes, false);
         var result = slotRef(RESULT, JSON, bytes);
         byte[] manifest = Json.bytes(Json.obj(
                 "schema", MANIFEST_SCHEMA, "run_id", runId, "result", result, "artifacts", entries));
@@ -374,11 +376,13 @@ final class Archive {
         byte[] result = readRef(root, ref, maxBytes);
         String id = Json.text(manifest.get("run_id"));
         var artifacts = Json.array(manifest.get("artifacts")).stream().map(Json::object).toList();
+        Map<String, Object> resultRecord;
         try {
-            validateResult(result, id, artifacts);
+            resultRecord = validateResult(result, id, artifacts);
         } catch (AicException e) {
             throw error("E_ARTIFACT_HASH", "result does not agree with its committed manifest");
         }
+        validateGenerationParents(root, resultRecord, artifacts, maxBytes, true);
         return result;
     }
 
@@ -657,7 +661,7 @@ final class Archive {
         }
     }
 
-    private static void validateResult(byte[] bytes, String id, List<Map<String, Object>> entries) {
+    private static Map<String, Object> validateResult(byte[] bytes, String id, List<Map<String, Object>> entries) {
         var result = Json.object(Json.parse(bytes));
         if (!"AIC.Result/1".equals(result.get("schema")) || id.isEmpty() || !id.equals(result.get("run_id"))
                 || !entries.equals(result.get("artifacts"))
@@ -703,6 +707,56 @@ final class Archive {
         if ("KNOWN".equals(resume.get("state"))) {
             var condition = Json.object(resume.get("value"));
             for (var required : Json.array(condition.get("required_inputs"))) checkSlot(required, byId);
+        }
+        return result;
+    }
+
+    /** A generation record belongs to one attempt and may refer only to that attempt's model outputs. */
+    private static void validateGenerationParents(Path root, Map<String, Object> result,
+            List<Map<String, Object>> entries, long maxBytes, boolean allowUnavailable) {
+        var byId = new HashMap<String, Map<String, Object>>();
+        for (var entry : entries) byId.put(Json.text(entry.get("artifact_id")), entry);
+        var ownedOutputs = new HashSet<String>();
+        String runId = Json.text(result.get("run_id"));
+        for (var row : Json.array(result.get("attempts"))) {
+            var attempt = Json.object(row);
+            var generationRef = Wire.ref(attempt.get("generation_ref"));
+            if (!Wire.present(generationRef)) continue;
+            byte[] bytes;
+            try {
+                bytes = readRef(root, generationRef, Math.min(maxBytes, Wire.RECORD_BYTES));
+            } catch (AicException e) {
+                // Inspect reports unavailable or changed artifacts separately. Do not interpret their bytes.
+                if (allowUnavailable) continue;
+                throw e;
+            }
+            String attemptId = Json.text(attempt.get("attempt_id"));
+            var generation = Json.object(Json.parse(bytes));
+            if (!"AIC.GenerationRecord/1".equals(generation.get("schema"))
+                    || !runId.equals(generation.get("run_id"))
+                    || !attemptId.equals(generation.get("attempt_id"))) {
+                throw error("E_ARTIFACT_CONFLICT", "generation record belongs to a different run or attempt");
+            }
+            var modelStages = Json.array(attempt.get("stage_results")).stream().map(Json::object)
+                    .filter(stage -> "MODEL".equals(stage.get("stage"))).toList();
+            if (modelStages.size() != 1 || !runId.equals(modelStages.get(0).get("run_id"))
+                    || !known(attemptId).equals(modelStages.get(0).get("attempt_id"))) {
+                throw error("E_ARTIFACT_CONFLICT", "generation record has no matching model stage");
+            }
+            var outputs = Json.array(modelStages.get(0).get("output_refs"));
+            checkSlot(Wire.ref(generation.get("template_ref")), byId);
+            var generationOutputs = new ArrayList<Map<String, Object>>();
+            generationOutputs.add(generationRef);
+            for (String key : List.of("prompt_messages_ref", "formatted_input_ref", "raw_response_ref", "candidate_content_ref")) {
+                generationOutputs.add(Wire.ref(generation.get(key)));
+            }
+            for (var reference : generationOutputs) {
+                checkSlot(reference, byId);
+                if (Wire.present(reference) && (!outputs.contains(reference)
+                        || !ownedOutputs.add(Json.text(reference.get("artifact_id"))))) {
+                    throw error("E_ARTIFACT_CONFLICT", "generation record refers outside its own model output slots");
+                }
+            }
         }
     }
 
