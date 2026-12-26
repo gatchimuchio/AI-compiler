@@ -2,15 +2,15 @@
 
 **AICompiler：既存言語・compilerの機械語変換基準と現実の実績を照合し、AIが自然言語から既存機械語へ最も効率よくアクセス・操作・変換するための操作記号フォーマットと変換基盤を設計・実証するプロジェクト。**
 
-> **現行基準 R7**。正本は[Owner決定を反映した7文書](docs/r7/)です。第1世代はJava 17で、採用済みの変換基盤はAIC/0.2、Linux x86-64 baseline／System V ABI／ELF64 ET_RELです。R7では設計、実装、実装引渡し後の品質を別工程として扱います。
+> **現行開発基準 R8**。[8文書と採用記録](docs/r8/)を正本として設計工程を開始しました。現行の製品実物はR7のJava 17／AIC/0.2／Linux x86-64 baseline・System V ABI・ELF64 ET_RELです。R8は7 target・3 host・4成果物を対象とする拡張設計で、全設計確定、施工引渡し、品質、Owner完成認定を別状態とします。
 
-[English](README.en.md) · [R7正本](docs/r7/) · [R7品質引渡し記録](docs/evidence/R7_Quality_Handoff.md) · [R6履歴](docs/r6/) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
+[English](README.en.md) · [R8正本](docs/r8/) · [R8設計工程記録](docs/r8-design/DesignLedger.jsonl) · [R7旧正本](docs/r7/) · [R7品質引渡し記録](docs/evidence/R7_Quality_Handoff.md) · [R6履歴](docs/r6/) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
 
 ## 主語と目的
 
 本プロジェクトの主語は**AICompiler**です。目的は、現在の機械語・ISA・ABI・OS・object形式と知見を前提として、**既存機械語への最適なアクセス・アプローチ基盤**を確立することです。先に、既存言語・compilerの画一化された機械語変換の規則・基準を、実際の生成物・実行成果・制約・反例と照合します。そのうえで、AIが自然言語の目的・条件・制約を記号化し、生成・編集・検証して既存機械語へ変換できる、効率的な操作記号フォーマットを比較・設計・実証します。機械語自体の最適化・再設計は対象外です。
 
-AIC/0.2は採用済みの変換基盤です。最終的なAI用記号形式や候補の採否は未確定です。[R7要求仕様](docs/r7/01_AICompiler_R7_Requirements.jsonl)と[R7設計仕様](docs/r7/02_AICompiler_R7_Design.jsonl)に製品契約を定めています。
+AIC/0.2は現行の互換変換基盤です。R8では[要求仕様](docs/r8/01_AICompiler_R8_要求仕様.jsonl)と[設計仕様](docs/r8/02_AICompiler_R8_設計仕様.jsonl)に沿って汎用の機械語変換基盤を設計します。AIC/1.0はR8の作業名称であり、全能力同等候補の採否は未確定です。[R7要求仕様](docs/r7/01_AICompiler_R7_Requirements.jsonl)と[R7設計仕様](docs/r7/02_AICompiler_R7_Design.jsonl)は現行実物の契約履歴です。
 
 - **入力：** AIの生成・変更・検証に適した専用の文字列表現。人間の可読性は必須要件ではありません。
 - **変換：** 操作の意味を保持し、規格・制約を処理する新規コンパイラ。
@@ -79,7 +79,7 @@ bash build.sh
 
 ## リポジトリの正本
 
-現行のR7正本は、採用版7文書を[SHA-256一覧](docs/r7/SHA256SUMS)で固定しています。
+現行開発正本R8は、採用した8文書を[SHA-256一覧](docs/r8/SHA256SUMS)と[採用記録](docs/r8/ADOPTION.jsonl)で固定しています。[設計工程台帳](docs/r8-design/DesignLedger.jsonl)に成立状態を記録します。R7旧正本の7文書も[SHA-256一覧](docs/r7/SHA256SUMS)で保持し、現行実物と互換資材の基準として参照します。
 
 [R6設計の実bytes](docs/r6/02_AICompiler_R6_Design.jsonl)は、AIC/0.2の実行時互換資材としてJARに同梱されます。
 

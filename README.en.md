@@ -2,15 +2,15 @@
 
 **AICompiler: a project for auditing existing languages' and compilers' machine-code transformation rules against actual compiled artifacts and real-world results, then designing and validating the most efficient AI-operable symbolic format and access/translation infrastructure for existing machine code.**
 
-> **Current reference set, R7.** The [seven R7 documents](docs/r7/) cover design, implementation, and quality after implementation handoff. The first generation uses Java 17. Its compilation baseline is AIC/0.2 for Linux x86-64 System V ABI and ELF64 ET_REL.
+> **Current development reference set, R8.** The [eight R8 documents and adoption record](docs/r8/) define the expanded design. The current implementation is the Java 17 R7 baseline, AIC/0.2 for Linux x86-64 System V ABI and ELF64 ET_REL. R8 extends the adopted scope to seven targets, three hosts and four artifact kinds, with separate design, implementation, quality and owner acceptance states.
 
-[日本語正本](README.md) · [R7 documents](docs/r7/) · [R7 checksums](docs/r7/SHA256SUMS) · [R7 quality handoff](docs/evidence/R7_Quality_Handoff.md) · [R6 history](docs/r6/) · [Agent rules](AGENTS.md)
+[日本語正本](README.md) · [R8 documents](docs/r8/) · [R8 design ledger](docs/r8-design/DesignLedger.jsonl) · [R7 historical documents](docs/r7/) · [R7 quality handoff](docs/evidence/R7_Quality_Handoff.md) · [R6 history](docs/r6/) · [Agent rules](AGENTS.md)
 
 ## Goal
 
 **Subject: AICompiler.** Its purpose is to establish an optimal approach and access/translation infrastructure for **existing** machine code using current knowledge, tooling, ISA, ABI, OS interfaces, and object formats. First compare existing compilers' transformation rules and conventions with their actual artifacts, execution results, constraints, and counterexamples. Then evaluate and design an efficient symbolic format that AI can generate, modify, and verify from natural-language requirements and translate into machine instructions and executable artifacts without losing declared semantics. **Optimizing or redesigning machine language itself is outside the project.**
 
-AIC/0.2 is the adopted translation baseline. The final AI-operable symbolic format and candidate adoption remain open. The R7 requirements and design define the product scope and contracts. [R7 requirements](docs/r7/01_AICompiler_R7_Requirements.jsonl) · [R7 design](docs/r7/02_AICompiler_R7_Design.jsonl)
+AIC/0.2 is the current compatibility baseline. R8 defines the expanded scope and design contracts; AIC/1.0 remains a working name and candidate selection is open. [R8 requirements](docs/r8/01_AICompiler_R8_要求仕様.jsonl) · [R8 design](docs/r8/02_AICompiler_R8_設計仕様.jsonl). The [R7 requirements](docs/r7/01_AICompiler_R7_Requirements.jsonl) and [R7 design](docs/r7/02_AICompiler_R7_Design.jsonl) remain historical implementation contracts.
 
 **Human readability is not a mandatory property of the AI-native input representation.** The semantics must nevertheless remain unambiguous and mechanically checkable.
 
