@@ -183,6 +183,7 @@ final class Archive {
         withinBudget(stored, bytes.length, maxBytes);
         withinBudget(0, bytes.length, Wire.RECORD_BYTES);
         var resultRecord = validateResult(bytes, runId, entries);
+        validateResultReferences(resultRecord, entries);
         for (var entry : entries) readRef(directory, entry, maxBytes);
         validateGenerationParents(directory, resultRecord, entries, maxBytes, false);
         var result = slotRef(RESULT, JSON, bytes);
@@ -381,6 +382,13 @@ final class Archive {
             resultRecord = validateResult(result, id, artifacts);
         } catch (AicException e) {
             throw error("E_ARTIFACT_HASH", "result does not agree with its committed manifest");
+        }
+        try {
+            validateResultReferences(resultRecord, artifacts);
+        } catch (AicException e) {
+            // An internally inconsistent parent reference is a provenance conflict, not a byte mismatch.
+            if ("E_ARTIFACT_CONFLICT".equals(e.code)) throw e;
+            throw error("E_ARTIFACT_HASH", "result contains invalid artifact references");
         }
         validateGenerationParents(root, resultRecord, artifacts, maxBytes, true);
         return result;
@@ -686,6 +694,12 @@ final class Archive {
                 throw error("E_ARTIFACT_CONFLICT", "manifest has an absent or duplicate artifact ID");
             }
         }
+        return result;
+    }
+
+    private static void validateResultReferences(Map<String, Object> result, List<Map<String, Object>> entries) {
+        var byId = new HashMap<String, Map<String, Object>>();
+        for (var entry : entries) byId.put(Json.text(entry.get("artifact_id")), entry);
         for (String key : List.of("request_ref", "selected_symbol_ref", "build_ref", "consumer_ref")) {
             checkSlot(result.get(key), byId);
         }
@@ -708,7 +722,6 @@ final class Archive {
             var condition = Json.object(resume.get("value"));
             for (var required : Json.array(condition.get("required_inputs"))) checkSlot(required, byId);
         }
-        return result;
     }
 
     /** A generation record belongs to one attempt and may refer only to that attempt's model outputs. */
