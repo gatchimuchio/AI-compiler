@@ -1,0 +1,1373 @@
+{
+  "schema": "AICompiler.R7.PublicQualityRecord/1",
+  "recorded_utc": "2026-12-26T14:35:22.967931+00:00",
+  "product": "AICompiler",
+  "product_source_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+  "java_jar_sha256": "788aaa8503d65c7d1eed746e9ab1a3ae2eea0e29d7a209c34eaab33962b43097",
+  "r7_manifest_sha256": "5d7994a82257751c3f9920eb660ea90123e427a5dbd10b256db2902dea8dfe12",
+  "scope": "AIC/0.2, Java 17, Linux x86-64 System V ABI, ELF64 ET_REL. JDK 21 supplementary regression and pipe compatibility checks on same product JAR.",
+  "source_delta": {
+    "prior_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+    "changed_source": [
+      "src/main/java/aic/Main.java"
+    ],
+    "changed_method": "compile(String[]) bounded source read",
+    "jar_entries_total": 137,
+    "jar_entries_identical": 135,
+    "changed_entries": {
+      "aic/Main.class": {
+        "before": "d025a609c8442aaa242b2513d58b34af4a7b8aa45c260b89ba9d08c5dcf70665",
+        "after": "ff1b30e1efb3e4c24a268b902a90b1907b869f37069ad16d2174a354225318f0"
+      },
+      "aic/java-build.json": {
+        "before": "9621cf6930c799796d2c10cc7f02aba1bb9a05bfab36f14ef4fa7bc7c7c6b633",
+        "after": "19ded5ffb252a2f625e7e599a3d9338cfcd1ba957f7bbdbe95a8672307936bfd"
+      }
+    },
+    "contract": "read at most 1048577 bytes without seeking or waiting for EOF after exceeding 1048576 bytes"
+  },
+  "stdin_reproduction": {
+    "prior_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+    "input_bytes": 1048577,
+    "producer_eof_sent": false,
+    "JDK17": "exit 2 E_LIMIT",
+    "JDK21": "exit 2 E_INPUT Illegal seek",
+    "cause": "ChannelInputStream.readNBytes(int) calls SeekableByteChannel.size()/position(); pipes cannot seek. Explicit bounded sequential reads preserve the contract.",
+    "corrected_cases": [
+      {
+        "jdk": "jdk17",
+        "case": "short",
+        "bytes": 59,
+        "sent_eof": true,
+        "status": "PASS",
+        "exit": 0,
+        "stdout": "wrote ELF64 ET_REL object for x86_64-linux-gnu\n",
+        "stderr": "",
+        "elapsed_seconds": 0.4489658080000254,
+        "elf_rel_x86_64": true,
+        "old_output_preserved": false,
+        "output_sha256": "935a4bba1e2adebe7ea2f748a0d8e441bc39c8c664364d935b0ceee3339a93b4",
+        "case_dir_file_count": 1
+      },
+      {
+        "jdk": "jdk17",
+        "case": "exact",
+        "bytes": 1048576,
+        "sent_eof": true,
+        "status": "PASS",
+        "exit": 0,
+        "stdout": "wrote ELF64 ET_REL object for x86_64-linux-gnu\n",
+        "stderr": "",
+        "elapsed_seconds": 0.5072155899999871,
+        "elf_rel_x86_64": true,
+        "old_output_preserved": false,
+        "output_sha256": "935a4bba1e2adebe7ea2f748a0d8e441bc39c8c664364d935b0ceee3339a93b4",
+        "case_dir_file_count": 1
+      },
+      {
+        "jdk": "jdk17",
+        "case": "over",
+        "bytes": 1048577,
+        "sent_eof": false,
+        "status": "PASS",
+        "exit": 2,
+        "stdout": "",
+        "stderr": "error[E_LIMIT]: implementation limit exceeded: source bytes (maximum 1048576)\n",
+        "elapsed_seconds": 0.2458945500000027,
+        "elf_rel_x86_64": false,
+        "old_output_preserved": true,
+        "output_sha256": "26239061ed00d2a3451dde22793b1b71ada2ce778d72bf7051d950c93bea9dc7",
+        "case_dir_file_count": 1
+      },
+      {
+        "jdk": "jdk21",
+        "case": "short",
+        "bytes": 59,
+        "sent_eof": true,
+        "status": "PASS",
+        "exit": 0,
+        "stdout": "wrote ELF64 ET_REL object for x86_64-linux-gnu\n",
+        "stderr": "",
+        "elapsed_seconds": 0.39770290399997066,
+        "elf_rel_x86_64": true,
+        "old_output_preserved": false,
+        "output_sha256": "935a4bba1e2adebe7ea2f748a0d8e441bc39c8c664364d935b0ceee3339a93b4",
+        "case_dir_file_count": 1
+      },
+      {
+        "jdk": "jdk21",
+        "case": "exact",
+        "bytes": 1048576,
+        "sent_eof": true,
+        "status": "PASS",
+        "exit": 0,
+        "stdout": "wrote ELF64 ET_REL object for x86_64-linux-gnu\n",
+        "stderr": "",
+        "elapsed_seconds": 0.4198917180000308,
+        "elf_rel_x86_64": true,
+        "old_output_preserved": false,
+        "output_sha256": "935a4bba1e2adebe7ea2f748a0d8e441bc39c8c664364d935b0ceee3339a93b4",
+        "case_dir_file_count": 1
+      },
+      {
+        "jdk": "jdk21",
+        "case": "over",
+        "bytes": 1048577,
+        "sent_eof": false,
+        "status": "PASS",
+        "exit": 2,
+        "stdout": "",
+        "stderr": "error[E_LIMIT]: implementation limit exceeded: source bytes (maximum 1048576)\n",
+        "elapsed_seconds": 0.22850255299999844,
+        "elf_rel_x86_64": false,
+        "old_output_preserved": true,
+        "output_sha256": "26239061ed00d2a3451dde22793b1b71ada2ce778d72bf7051d950c93bea9dc7",
+        "case_dir_file_count": 1
+      }
+    ],
+    "status": "PASS 6/6"
+  },
+  "regression": {
+    "source_sha256": "81f330326db67804111493d9fd6209a3455a08d9a9d66cf63b7e9a61dabf0633",
+    "scope": "unchanged 19 stock Regression groups",
+    "JDK_17_0_21_1": {
+      "groups": 19,
+      "pass": 19,
+      "exit": 0,
+      "wall_seconds": 87.94002602299997
+    },
+    "JDK_21_0_13_1": {
+      "groups": 19,
+      "pass": 19,
+      "exit": 0,
+      "wall_seconds": 117.12887796500002
+    }
+  },
+  "Q00": {
+    "status": "PASS_H0_SCOPED",
+    "canonical_doc_hash_matches": 7,
+    "canonical_doc_count": 7,
+    "toolchain": "JDK 17.0.21.1; GNU as 2.42; g++ 13.3.0; Linux x86-64 WSL2"
+  },
+  "Q10": {
+    "status": "PASS_SCOPED",
+    "basis": "V04 and historical K01/K02/K03/K08/K09/K12 with current regression and stdin controls"
+  },
+  "Q20": {
+    "status": "PASS_H1_CURRENT",
+    "origin": "REAL_REMOTE",
+    "provider": "OpenAI",
+    "model": "gpt-6-luna",
+    "logical_attempts": 2,
+    "http_200": 4,
+    "http_unknown": 0,
+    "native_values": 26,
+    "abi_pass": 2,
+    "artifact_refs": 151,
+    "cases": [
+      {
+        "case": "A02-k1",
+        "task_id": "R7-Q20-7eb33eb-A02-k1-dfxkgibt",
+        "run_id": "run-d96dc066-cafb-4e41-a1e9-4a10b8c5e6da",
+        "attempt_id": "run-d96dc066-cafb-4e41-a1e9-4a10b8c5e6da-0",
+        "status": "PASS",
+        "artifact_refs": 75,
+        "manifest_sha256": "53614b6137487b74782d7fe153c77828c8019f29e268234fee2f5f04497dda5c",
+        "result_sha256": "95bb687dbafc20f0aa2ed5a2dbc58955f041181aecd7fa8a1b1ff99e8ce1f259",
+        "request_sha256": "7dea66077066576a1cc99d3c07db6bee836db0d721f24a09848b420e8311d538",
+        "model_messages_sha256": "6c9fcd9495d597b5618732fa4c55e106a055fe09ca3c3c1d98410847671616e9",
+        "provider_response_sha256": "2c27702112d2ea8e6fd95bc2d4be9996683e8defe6f507515df6254157ae649f",
+        "canonical_source_sha256": "c5b36b67abebfa6ced4174b493c12f53cb65aac3f56f166bba91dd14fc3c1926",
+        "object_sha256": "fd6a266fb5b88242e2f49e21bc3725d063f889b5e62521a74cb0b0addbeeee0a",
+        "native_binary_sha256": "c7e59b752e4a32da87ca55d0e17534881e228f98ca2bbf3e19579a9b1c905cb9",
+        "native_input_bank": [
+          "0",
+          "1",
+          "2",
+          "7",
+          "16",
+          "17",
+          "18",
+          "4294967295",
+          "4294967296",
+          "9223372036854775807",
+          "9223372036854775808",
+          "18446744073709551614",
+          "18446744073709551615"
+        ],
+        "independent_expected": [
+          "1",
+          "2",
+          "3",
+          "8",
+          "17",
+          "18",
+          "19",
+          "4294967296",
+          "4294967297",
+          "9223372036854775808",
+          "9223372036854775809",
+          "18446744073709551615",
+          "0"
+        ],
+        "native_observed": [
+          "1",
+          "2",
+          "3",
+          "8",
+          "17",
+          "18",
+          "19",
+          "4294967296",
+          "4294967297",
+          "9223372036854775808",
+          "9223372036854775809",
+          "18446744073709551615",
+          "0"
+        ],
+        "abi": "PASS",
+        "initial_attempts": 1,
+        "repairs": 0,
+        "observed_http": 2,
+        "unknown_http": 0,
+        "stages": {
+          "REQUEST_CHECK": "PASS",
+          "MODEL": "PASS",
+          "EXTRACT": "PASS",
+          "INTENT_RELATION": "PASS",
+          "PARSE_VALIDATE": "PASS",
+          "BUILD": "PASS",
+          "LINK": "PASS",
+          "EXECUTE": "PASS",
+          "ORACLE": "PASS",
+          "RESULT_COMMIT": "UNKNOWN"
+        },
+        "commit_observation": {
+          "schema": "AIC.CommitObservation/1",
+          "run_id": "run-d96dc066-cafb-4e41-a1e9-4a10b8c5e6da",
+          "manifest_sha256": "53614b6137487b74782d7fe153c77828c8019f29e268234fee2f5f04497dda5c",
+          "commit_observed_at": "2026-12-26T14:30:12.961501351Z",
+          "deadline_exceeded": false
+        },
+        "source_check": "single add1 with bound argument and return"
+      },
+      {
+        "case": "A03",
+        "task_id": "R7-Q20-7eb33eb-A03-dfxkgibt",
+        "run_id": "run-816616a8-88f1-42af-9c83-b2cd7e37111d",
+        "attempt_id": "run-816616a8-88f1-42af-9c83-b2cd7e37111d-0",
+        "status": "PASS",
+        "artifact_refs": 76,
+        "manifest_sha256": "008ec1718b1b2cfe079ff97f3158d4b030fa2ebdb4c530c29a9c41db992b7eea",
+        "result_sha256": "2a315cad957bfb88b576bb7709db3e578c8f8153bc257dee7825dcdd67bffdd8",
+        "request_sha256": "0e8b1f1f03a3c0e212c89ff7463ee1fea5aa754781342e7befafa6b3b8dd8dbb",
+        "model_messages_sha256": "704f85c215f79a995578c1ab38a16c36fa731f32c125161076389869936c7b67",
+        "provider_response_sha256": "7f7e0d7f61c950efada89a8c5d2363329d0887aa3db48688526e3939ce636e29",
+        "canonical_source_sha256": "76976320d7529832f254433283e39cab335260be71bd88ea09cd3fc493ae215a",
+        "object_sha256": "f0e84af5e0053e3c4800cce2b2013525475df78cd439390cb169efc45e2f84e3",
+        "native_binary_sha256": "3e54ad77ce1739c248a49363d94f82132387e17464fda694a9947d439fa197f6",
+        "native_input_bank": [
+          "0",
+          "1",
+          "2",
+          "7",
+          "16",
+          "17",
+          "18",
+          "4294967295",
+          "4294967296",
+          "9223372036854775807",
+          "9223372036854775808",
+          "18446744073709551614",
+          "18446744073709551615"
+        ],
+        "independent_expected": [
+          "18446744073709551615",
+          "0",
+          "1",
+          "6",
+          "15",
+          "16",
+          "17",
+          "4294967294",
+          "4294967295",
+          "9223372036854775806",
+          "9223372036854775807",
+          "18446744073709551613",
+          "18446744073709551614"
+        ],
+        "native_observed": [
+          "18446744073709551615",
+          "0",
+          "1",
+          "6",
+          "15",
+          "16",
+          "17",
+          "4294967294",
+          "4294967295",
+          "9223372036854775806",
+          "9223372036854775807",
+          "18446744073709551613",
+          "18446744073709551614"
+        ],
+        "abi": "PASS",
+        "initial_attempts": 1,
+        "repairs": 0,
+        "observed_http": 2,
+        "unknown_http": 0,
+        "stages": {
+          "REQUEST_CHECK": "PASS",
+          "MODEL": "PASS",
+          "EXTRACT": "PASS",
+          "INTENT_RELATION": "PASS",
+          "PARSE_VALIDATE": "PASS",
+          "BUILD": "PASS",
+          "LINK": "PASS",
+          "EXECUTE": "PASS",
+          "ORACLE": "PASS",
+          "RESULT_COMMIT": "UNKNOWN"
+        },
+        "commit_observation": {
+          "schema": "AIC.CommitObservation/1",
+          "run_id": "run-816616a8-88f1-42af-9c83-b2cd7e37111d",
+          "manifest_sha256": "008ec1718b1b2cfe079ff97f3158d4b030fa2ebdb4c530c29a9c41db992b7eea",
+          "commit_observed_at": "2026-12-26T14:30:18.864880283Z",
+          "deadline_exceeded": false
+        },
+        "source_check": "original F-ADD1 sole opcode replacement"
+      }
+    ],
+    "inspect_verify": {
+      "status": "PASS",
+      "source_archive_files_unchanged": 157,
+      "new_model_calls": 0,
+      "rows": [
+        {
+          "case": "A02-k1",
+          "original_run_id": "run-d96dc066-cafb-4e41-a1e9-4a10b8c5e6da",
+          "inspect_hash_matches": 75,
+          "verify_run_id": "run-cc0f55a4-2af2-419c-a84c-6b8806d80a9a",
+          "verify_manifest_refs": 60,
+          "native_outputs": 13,
+          "symbol": "PASS",
+          "request": "PASS",
+          "same_object_sha256": "fd6a266fb5b88242e2f49e21bc3725d063f889b5e62521a74cb0b0addbeeee0a",
+          "verify_status": "VERIFIED_WITHIN_SCOPE",
+          "verify_model_and_build": "NOT_RUN",
+          "inet_connects": 0
+        },
+        {
+          "case": "A03",
+          "original_run_id": "run-816616a8-88f1-42af-9c83-b2cd7e37111d",
+          "inspect_hash_matches": 76,
+          "verify_run_id": "run-2335b4a8-7845-4ffd-8b42-8ca02f114304",
+          "verify_manifest_refs": 61,
+          "native_outputs": 13,
+          "symbol": "PASS",
+          "request": "PASS",
+          "same_object_sha256": "f0e84af5e0053e3c4800cce2b2013525475df78cd439390cb169efc45e2f84e3",
+          "verify_status": "VERIFIED_WITHIN_SCOPE",
+          "verify_model_and_build": "NOT_RUN",
+          "inet_connects": 0
+        }
+      ]
+    }
+  },
+  "Q30": {
+    "status": "COMPLETE_FOR_DEFINED_SCOPE",
+    "commit": "e6e94714e64ea8ebb52f2d5ae98667722ec08522",
+    "V01": {
+      "planned_rows": 42,
+      "passed_rows": 42,
+      "observed_outputs": 546,
+      "abi_probe_pass_rows": 42,
+      "independent_recheck": "PASS"
+    },
+    "V02": {
+      "incidents_in_scope": 3,
+      "observation": "reference/incident evidence audit; LLVM release source and fix-test inspection",
+      "local_reproduction_of_llvm_release_case": "NOT_RUN"
+    }
+  },
+  "Q40": {
+    "status": "H2_COMPLETE_FOR_FIXED_COMPARISON_SCOPE",
+    "historical_actual": {
+      "commit": "3bdaecdf90c60e44a9062b840988b52097504a85",
+      "origin": "REAL_REMOTE",
+      "current_use": "REUSED",
+      "selection": "BASELINE_RETAINED",
+      "initial": 44,
+      "logical_attempts": 54,
+      "http": 108,
+      "http_unknown": 0,
+      "AIC": [
+        22,
+        22,
+        22
+      ],
+      "AIC-J": [
+        8,
+        11,
+        22
+      ],
+      "tuple_order": [
+        "initial_success",
+        "final_success",
+        "denominator"
+      ]
+    },
+    "prior_impact_requalification": {
+      "status": "PASS_IMPACT_REQUALIFICATION",
+      "canonical_fixture_pass": 44,
+      "native_values": 572,
+      "abi_pass": 44,
+      "typed_structure_pass": 30,
+      "same_object_pairs": 22,
+      "isolation_pass": 2,
+      "boundary_pass": 4,
+      "replay_rows_pass": 44,
+      "replayed_attempts": 54,
+      "replay_native_outputs": 429,
+      "physical_http": 0,
+      "fresh_real_model_observations": 0,
+      "fresh_live_status": "NOT_RUN"
+    },
+    "fresh_product_7eb_full_comparison": "NOT_RUN",
+    "reason": "Legacy compile input read changed. Candidate grammar, model, semantic transformer and comparison bank unaffected; prior actual comparison remains historical and finite."
+  },
+  "Q50": {
+    "status": "QA_SCOPED",
+    "requirements": 48,
+    "pass": 48,
+    "fail": 0,
+    "inconclusive": 0,
+    "known_unresolved_product_contract_defects_in_scope": 0,
+    "baseline_V04": {
+      "path": "docs/evidence/R7_V04.jsonl",
+      "sha256": "72e7addbbc9ecb88391473febda4b17a223f53417419cf07d9745e233e517c3c",
+      "commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+      "rows": 48
+    },
+    "current_impact_projection": [
+      {
+        "req_id": "REQ-01",
+        "baseline_public_row_sha256": "27280c42f1305e6e6169661410b890b65315ffbeb98c0a7641baa53956bc2c4e",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-02",
+        "baseline_public_row_sha256": "9343a4127838046bb1812ddd0177f78bd2fd43cdd6e52b6c55997735240ddfdf",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-03",
+        "baseline_public_row_sha256": "f7f86bae1f15b79578fe3611d544fadebae8bb4a80e88f8dcf577eeaf9f6eb1f",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-04",
+        "baseline_public_row_sha256": "5ddbed8cec5b9e75bfd338c55aefa8b12f1233390d772686325da0fb1bef92bc",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-05",
+        "baseline_public_row_sha256": "5748b0bb018e4aae11fd01dcfe5d01a795c8eb6e043ed0579fe493864b6eec77",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-06",
+        "baseline_public_row_sha256": "a90580cd58f8e71d6c19dee97f8eede502de8987398f93aac64f84520979a7ea",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 4,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-07",
+        "baseline_public_row_sha256": "53d0cb91753007dfdcf11e63f60d392cc4da96d490c7eb3ddf514f0e288fda85",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-08",
+        "baseline_public_row_sha256": "29b0dfa9ee68863cab66708756db55184c000946d6c99ed8ab3248596a7ac929",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-09",
+        "baseline_public_row_sha256": "ea2ec38a718c10a5bd9f932c3ccd22316c851d7aa504cd4cf7b292d7ab491034",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-10",
+        "baseline_public_row_sha256": "09857d9f9148b1facd2aa659578ce9def572bc1082fc1c86191bafa9e8d5511a",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [
+          "aic/Main.class"
+        ],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK",
+          "K11_CORRECTION"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-11",
+        "baseline_public_row_sha256": "6051a89e7316340baa565669daaf837910316cb593022f01395eed06caa871d0",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-12",
+        "baseline_public_row_sha256": "897985e10c885d81341383f2d8c74d87f2d3a91ed05b74d3bbcac82b2e943c42",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-13",
+        "baseline_public_row_sha256": "3cb65577c39935716d600bcbda65636e31feac884f119d059acc291d039128f9",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-14",
+        "baseline_public_row_sha256": "991b2389110c37d647786494d0816858db0667419cc3a25e05fc55432f6e7d81",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-15",
+        "baseline_public_row_sha256": "fdd9a04fc90ea15acb0748c0f9c881fbea20fcf652053382f444616781c23a10",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-16",
+        "baseline_public_row_sha256": "2a0c0688d3c68174d286871389182935655a2ec58d093a1c986b29ad4c239c72",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-17",
+        "baseline_public_row_sha256": "a05b134aadb946612f5591c1746390e21514abda7468fe5d7af5affeaa6eb263",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [
+          "aic/Main.class"
+        ],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK",
+          "K11_CORRECTION"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-18",
+        "baseline_public_row_sha256": "aae6139929c0c5196f8967515f92ceb06c8ff0910f71ec7c7c65db07cb147a34",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK",
+          "K11_CORRECTION"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-19",
+        "baseline_public_row_sha256": "a438461b44b38f812f286aa265b8f2a87e81a1e0c504040c1a644765d545bf8b",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "K11_CORRECTION"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-20",
+        "baseline_public_row_sha256": "9bebc06e98b7086c82f2283ef2a1279d01e1f58dc1e842274a6abde1974d8576",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [
+          "aic/Main.class"
+        ],
+        "unchanged_linked_entries": 1,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK",
+          "K11_CORRECTION"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-21",
+        "baseline_public_row_sha256": "1ce5091e4e47650b9839cb18b6e7150d9edf00ff3eb1da07dd9461ea34593c08",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-22",
+        "baseline_public_row_sha256": "f29886115ab08ddc8ef559f48bf89c8f2eb4e7ad2f727271be3a70d65df0d310",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK",
+          "K11_CORRECTION"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-23",
+        "baseline_public_row_sha256": "8f4fb1041df9ff000cf18b7ee7a784d651fd63abb4d019708b24b7c474a37398",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK",
+          "K11_CORRECTION"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-24",
+        "baseline_public_row_sha256": "4a5f39f0c73b877dc3e752669506b8837bb42dc5d89bcc8997f0632369cb8373",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-25",
+        "baseline_public_row_sha256": "5d5d11a3731bc3023cc2f007d1df99df32b6ae33895ffe2894b1d34b420c53a1",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 4,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-26",
+        "baseline_public_row_sha256": "db9f956595504678c03365cff43b87f6538b1d333a5de7fd0aa4cfe76a732d57",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-27",
+        "baseline_public_row_sha256": "63379e4aab24133fe34a6a042bf73b1da3239aec1fd488057e2fb219e2bdca65",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-28",
+        "baseline_public_row_sha256": "81f195000cae1801cb33f0ec2b4355abd6b25c02290598beba430b953e6600d0",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-29",
+        "baseline_public_row_sha256": "d41a7c5e1391efba1c75dc205f7e33b0412eec3dd46c30d2c68486bf414cdb46",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 4,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-30",
+        "baseline_public_row_sha256": "b208d4cc70cb25c07df9546314981197c2f752f5818dfe3a60bf0f1b86db5827",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-31",
+        "baseline_public_row_sha256": "8f12d8bdaf7e0ca5e0108e2f29cf056ab90cdafd8f7de9e02e580115c4f92ddb",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-32",
+        "baseline_public_row_sha256": "67fdb7a2cef7f1c928444ae5ef716ff8d1c834a945a4d68d77a75559d13c34e0",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-33",
+        "baseline_public_row_sha256": "648d89ad15561df25791d8d5811e675267a39e1f529503e88f9074718efb1f42",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-34",
+        "baseline_public_row_sha256": "39e8d8a5434a7b5e921e1f945f703a2e4669d35b57e89595fdfb929eb966db54",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-35",
+        "baseline_public_row_sha256": "cf0724a615a8436e71305a445a1fadf91626df01d55c634a3bb8b2c3482f4b07",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 3,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-36",
+        "baseline_public_row_sha256": "438545cbce08c84f9c7bef633146a45ae4b408d963c2734549406e0aa37cd8a3",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-37",
+        "baseline_public_row_sha256": "153f7f18ba7c0115a4488ff71b6c6ee915bf6edc4c74d6f8e29be3308cc29bc4",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-38",
+        "baseline_public_row_sha256": "533092aa7cc8840900d2f3a014f7b45981c9ecaae50a94cd66abda0712fb5995",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-39",
+        "baseline_public_row_sha256": "eb2bb52776e0c188d6290299f10012be7b4abb00138ab43a23e61400de45940b",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-40",
+        "baseline_public_row_sha256": "e5e838ad8ca551395fde793597378a0c882b1e756e78e884c1f9fa06685fedbe",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 4,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "STDIN_CORRECTED",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-41",
+        "baseline_public_row_sha256": "45682715e66e92866c45d5b40e8b401a44055b7bec947ddbc591e636fa9ff17e",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 1,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-42",
+        "baseline_public_row_sha256": "af2761470a02712ddcc94926fc46993c8fc5041c5228a6efb2fc0db42b429081",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-43",
+        "baseline_public_row_sha256": "ee7bd197219eabed6095304cbce8c4f0174027b6324868d370c6e7b7ede7b484",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK",
+          "K11_CORRECTION"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-44",
+        "baseline_public_row_sha256": "b7bfdbd794e8eaf07fb9fed8f580294228f5287f2729d8f38607d0d25d1ecffc",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-45",
+        "baseline_public_row_sha256": "b0020078b983c52621280f4be2af60e6a7e431d2eb0a8c028865d965c93ad264",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "K11_CORRECTION"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-46",
+        "baseline_public_row_sha256": "d22df3076b43d37e82d60a2dd553e1d5c3fec7b93d4afe81cc586d87dc192053",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21",
+          "H1_AUDIT",
+          "H1_READBACK"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-47",
+        "baseline_public_row_sha256": "9976788aeaa83c44c87cb250eeb5e97e80e3ed3a305c0f3a771be6c05bf92eeb",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 0,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      },
+      {
+        "req_id": "REQ-48",
+        "baseline_public_row_sha256": "f22c689e8e315caaead759f515f7c8bcd42389734f696f26cf5e5d29f843afb9",
+        "baseline_commit": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+        "current_commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+        "scoped_qualification": "PASS",
+        "changed_linked_entries": [],
+        "unchanged_linked_entries": 2,
+        "current_impact_evidence": [
+          "REGRESSION_17",
+          "REGRESSION_21"
+        ],
+        "basis": "Versioned baseline finite evidence plus current observed impact and representative checks; no fresh full-population claim."
+      }
+    ],
+    "K11": {
+      "status": "PASS_CORRECTION_REPRODUCTION",
+      "commit": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+      "fresh_jar_sha256": "e7fbaf85dcf862009643fc77fcbc8f0234201b26e6279934e421a1f25ae1c4b3",
+      "entry_payloads_identical": 137,
+      "clean_acquisition_build": true,
+      "jdk21_oversize_pipe": "PASS",
+      "prior_full_K11_cases": 10,
+      "different_physical_host_or_OS": "NOT_RUN",
+      "jar_container_byte_equality": "NOT_CLAIMED"
+    }
+  },
+  "Q60": {
+    "status": "TECHNICAL_HANDOFF_SCOPED",
+    "H1_current": "PASS",
+    "H2_fixed_comparison": "COMPLETE",
+    "H3_declared_scope": "QA_SCOPED",
+    "owner_acceptance": "NOT_DECIDED",
+    "release": "NOT_DECIDED"
+  },
+  "prior_handoff_record_sha256": "32151e16c1dda7ea45658bf15defafb90d7279d20b551ec20d83cac453e6b6e9",
+  "prior_current_real_append_sha256": "591808b8cf62f0565a8896e43acb1f213f0ae58ee46c5dc1f3770e249cfd632d",
+  "prior_evidence_digests": {
+    "V04_base": {
+      "record": "V04-current-48.jsonl",
+      "sha256": "e3abcc5338755e59e2ea17cc64190b0569eb3ea4e44119683700456eae99e2a0"
+    },
+    "V04_d3_correction": {
+      "record": "V04-correction-overlay.json",
+      "sha256": "a6f1b0efc0f72fa085875d171ba54d2f1ff2be4f796f24c756b61d751d2ad96d"
+    },
+    "V04_H1": {
+      "record": "V04-H1-corrective-append.json",
+      "sha256": "44c090c05260795cd75a858f3886937f89840e58552d1fbaffa5c8ee4cc5b210"
+    },
+    "V04_current": {
+      "record": "V04-7f44fe5-corrective-append.json",
+      "sha256": "4d011375214811c27c51da9a4710b50b10926f4f7939fa8f92789fd40d6673a2"
+    },
+    "V04_final": {
+      "record": "V04-7f44fe5-final-finite-append.json",
+      "sha256": "545a1e0f751fc0dbf218c494bdb6fcd20155e7c3c805a1f541a7fb400e8c2970"
+    },
+    "H1_actual_plan": {
+      "record": "Q20-plan.json",
+      "sha256": "e816f64013c1ee0795d3a2f894d6ee46e27e07c75a01b0c47d7f174bfee256b0"
+    },
+    "H1_actual_runs": {
+      "record": "Q20-execution-summary.json",
+      "sha256": "be0af5b6e9cfff08e934257ca7422e82fcbb94f01d5e1dcda99614cf684faeae"
+    },
+    "H1_actual_audit": {
+      "record": "Q20-H1-independent-audit.json",
+      "sha256": "7c0538de3597f501743faec0f7be090966c4032f78d056c2c7913bef323a8548"
+    },
+    "current_H1_impact": {
+      "record": "Q20-replay-impact.json",
+      "sha256": "e04d4f8cb5f95a2cdbb6e016126b63f2dfc92aaa17d41d4d74ade9de20127300"
+    },
+    "current_Regression": {
+      "record": "Regression-untraced.json",
+      "sha256": "603b482c8d581cff9204a24836d3b3e00aed8069dcbd0ccc5066a62f15a4c0eb"
+    },
+    "Q30": {
+      "record": "q30-closeout.json",
+      "sha256": "ba7c525df3e52f3254888d7fe74952eef216a1f5d0efce6a616f16b83f86b545"
+    },
+    "Q40_impact": {
+      "record": "Q40-impact-closeout.json",
+      "sha256": "99ee0db88cccba9fde7277e8f7bf1aad6a0356e4e48b1afd09b775f926ada839"
+    },
+    "V03_replay_d00": {
+      "record": "independent-replay-audit-d00.json",
+      "sha256": "ac17a6d12c3408a96ba53ae9e5063fccb249e343421bc05bcee2a9eee96f917a"
+    },
+    "K03": {
+      "record": "K03-integrated-closeout.json",
+      "sha256": "7d0d71b8c8475bf9f8b99d090602fbb65671ad992d5ebdac2dde23f8920341ac"
+    },
+    "K04_K06": {
+      "record": "scoped-summary.json",
+      "sha256": "4e4d5d87639791390959879b06e5aa3037d687c1ac5373890b6b9e524597a6a7"
+    },
+    "K05": {
+      "record": "K05-output-protection.json",
+      "sha256": "a8ba655a0b57698736ae69aa43ebd6de4027e008bcca755479a2fa9c681d4cc4"
+    },
+    "K07_K08": {
+      "record": "K07-K08-closeout.json",
+      "sha256": "a1eed772066bd1285fd44be56861634a4a6428757fd4a5d7221f136b1dee41ad"
+    },
+    "K09": {
+      "record": "K09-backend-summary.json",
+      "sha256": "ec94befca291320726508d86c6e758c266d92178d8789872910508ddf52b61b6"
+    },
+    "K10_conflict": {
+      "record": "K10-diagnostic-correction-recheck.json",
+      "sha256": "f435db2298a314b2fbbb6c61b8ffcb4f10ea7224134684c77bc22bc88a87c21a"
+    },
+    "K10_owner": {
+      "record": "K10-owner-actual-uid.json",
+      "sha256": "d95d2567894c44cde8e79c69f6b4005d7d03d29d1e5d38de4b11335d3cf9e601"
+    },
+    "K10_availability": {
+      "record": "K10-hash-only-reader-correction.json",
+      "sha256": "98ddee4a3d542b5b4a9b99859f8676e180901a36f037ca713d10648034fcaa7f"
+    },
+    "K11": {
+      "record": "K11-summary.json",
+      "sha256": "6ad7d4bd9b4ac25f9a606800ab252ba112ac6baeab011b3e5cae7a91a7b9b1ab"
+    },
+    "K11_independent": {
+      "record": "K11-independent-closeout.json",
+      "sha256": "54d2cd927d6a7887d35b072d96b1ab8b43495b8a5809c0f784408af65c5c9bbc"
+    },
+    "K11_manifest": {
+      "record": "files.sha256",
+      "sha256": "7c2b12a18fd4c31beebe5ae0bb983ad9ce3b2d3ae89647f0a20e7970bee21b0c"
+    },
+    "K12": {
+      "record": "K12-missing-readback.json",
+      "sha256": "5f76e20c217b09fcec84e17f31b2d7cb2a26a0cc2e63007754ec6120acec0bb2"
+    }
+  },
+  "current_evidence_digests": {
+    "STDIN_REPRO": {
+      "record": "stdin-reproduction-summary.json",
+      "sha256": "004961059e3d5dfe656d36b73b09452fa04836c71697b7ce7403dea9a056aebe"
+    },
+    "STDIN_CORRECTED": {
+      "record": "bounded-pipe-summary.json",
+      "sha256": "79f47e7dddfc21195ef2811f3d5e77363ca497968a9f68a8b60f35c326a280ea"
+    },
+    "REGRESSION_17": {
+      "record": "regression-result.json",
+      "sha256": "bd81294e2d0919d10999b312bce8fa38f842b9afbdd421caf75f1e687c3b8c5c"
+    },
+    "REGRESSION_21": {
+      "record": "regression21-summary.json",
+      "sha256": "f72a2e3d2f4ffcd56d1cbd3120e32f08f46f604c39dc60240d8dcea950e5de0a"
+    },
+    "H1_PLAN": {
+      "record": "Q20-plan.json",
+      "sha256": "8d29c13cf89542db012e0e1f3f7c7a2ab8876407e68eca1ba64e58c5365b8a75"
+    },
+    "H1_RUN": {
+      "record": "Q20-execution-summary.json",
+      "sha256": "06ff6c3f4b1e6638ef3afbe203f6e2388c45c3d7d6e65f6088a70099a505de33"
+    },
+    "H1_AUDIT": {
+      "record": "Q20-H1-independent-audit.json",
+      "sha256": "1e49a7851e8a379fa8b997abe0cfa869821b0eb381c7625d7c852b6dad84bbf6"
+    },
+    "H1_READBACK": {
+      "record": "Q20-live-inspect-verify.json",
+      "sha256": "750a96826f63485fdc60fcb90512ab39fb8704ea52589c9c85b628d6db4459b0"
+    },
+    "K11_CORRECTION": {
+      "record": "K11-correction-reproduction.json",
+      "sha256": "da93999da08237c97e4cae9d5616a2a49b4637ac5c556bf0d882bdd1d93fc748"
+    }
+  },
+  "evidence_scope": "Published record contains redacted observed results and SHA-256 identities of retained original quality artifacts. Original private evidence is retained separately; digest does not establish public retrieval availability."
+}

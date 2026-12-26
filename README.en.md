@@ -4,7 +4,7 @@
 
 > **Current reference set, R7.** The [seven R7 documents](docs/r7/) cover design, implementation, and quality after implementation handoff. The first generation uses Java 17. Its compilation baseline is AIC/0.2 for Linux x86-64 System V ABI and ELF64 ET_REL.
 
-[日本語正本](README.md) · [R7 documents](docs/r7/) · [R7 checksums](docs/r7/SHA256SUMS) · [R6 history](docs/r6/) · [Agent rules](AGENTS.md)
+[日本語正本](README.md) · [R7 documents](docs/r7/) · [R7 checksums](docs/r7/SHA256SUMS) · [R7 quality handoff](docs/evidence/R7_Quality_Handoff.md) · [R6 history](docs/r6/) · [Agent rules](AGENTS.md)
 
 ## Goal
 
@@ -37,7 +37,7 @@ This adoption establishes the initial implementation scope and target profile: A
 
 ## Evidence and release status
 
-The specification, implementation, source-code presence, verified behavior, real-hardware behavior, and product release are separate states. The initial platform, input contract, and implementation technologies have been selected. Formal conformance evidence, QA thresholds, and release acceptance criteria remain open.
+The current Java implementation has reached the scoped R7 technical quality handoff for the adopted AIC/0.2 baseline. The [quality handoff record](docs/evidence/R7_Quality_Handoff.md) includes current real-model generation and editing (H1), the finite format comparison (H2), all 48 requirements with versioned evidence and correction impact (H3), and independent acquisition, reproduction, and handoff (H4). Formal acceptance and release remain owner decisions.
 
 ## November 2026 Rust implementation and checks (historical)
 

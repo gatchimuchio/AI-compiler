@@ -4,7 +4,7 @@
 
 > **現行基準 R7**。正本は[Owner決定を反映した7文書](docs/r7/)です。第1世代はJava 17で、採用済みの変換基盤はAIC/0.2、Linux x86-64 baseline／System V ABI／ELF64 ET_RELです。R7では設計、実装、実装引渡し後の品質を別工程として扱います。
 
-[English](README.en.md) · [R7正本](docs/r7/) · [R6履歴](docs/r6/) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
+[English](README.en.md) · [R7正本](docs/r7/) · [R7品質引渡し記録](docs/evidence/R7_Quality_Handoff.md) · [R6履歴](docs/r6/) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
 
 ## 主語と目的
 
@@ -51,6 +51,8 @@ AIC/0.2は採用済みの変換基盤です。最終的なAI用記号形式や�
 技術的な成立判定は、**対象・条件を明示した範囲**について行います。コンパイラ側は入力意味の定義、変換の正当性、出力の規格適合性を担い、外部環境側は自らの仕様に従った実行を担います。テストや解析は適合性の証拠であり、局所的な結果を全環境へ一般化しません。
 
 初期範囲と未決定項目は[R7要求仕様](docs/r7/01_AICompiler_R7_Requirements.jsonl)と[R7設計仕様](docs/r7/02_AICompiler_R7_Design.jsonl)で管理します。品質判定は実装引渡し後に行います。[R7品質工程](docs/r7/04_AICompiler_R7_Quality_Plan.jsonl) · [R7品質指示](docs/r7/06_AICompiler_R7_Quality_Instructions.jsonl)
+
+現行のJava製品版は、採用AIC/0.2のR7宣言範囲で技術品質引渡しに到達しました。現行版の実モデル生成・編集（H1）、固定母集団の形式比較（H2）、48要求の限定品質（H3）、第三者取得・再現と引渡し（H4）を[品質引渡し記録](docs/evidence/R7_Quality_Handoff.md)に記録しています。正式受入・リリースはOwnerの判断事項です。
 
 ## 2026-11-13時点のRust版実装と検査記録（履歴）
 
