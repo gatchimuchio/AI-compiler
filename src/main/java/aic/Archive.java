@@ -182,7 +182,7 @@ final class Archive {
         ensureOpen();
         withinBudget(stored, bytes.length, maxBytes);
         withinBudget(0, bytes.length, Wire.RECORD_BYTES);
-        var resultRecord = validateResult(bytes, runId, entries);
+        var resultRecord = validateResult(bytes, runId, entries, false);
         validateResultReferences(resultRecord, entries);
         for (var entry : entries) readRef(directory, entry, maxBytes);
         validateGenerationParents(directory, resultRecord, entries, maxBytes, false);
@@ -379,7 +379,7 @@ final class Archive {
         var artifacts = Json.array(manifest.get("artifacts")).stream().map(Json::object).toList();
         Map<String, Object> resultRecord;
         try {
-            resultRecord = validateResult(result, id, artifacts);
+            resultRecord = validateResult(result, id, artifacts, true);
         } catch (AicException e) {
             throw error("E_ARTIFACT_HASH", "result does not agree with its committed manifest");
         }
@@ -669,7 +669,8 @@ final class Archive {
         }
     }
 
-    private static Map<String, Object> validateResult(byte[] bytes, String id, List<Map<String, Object>> entries) {
+    private static Map<String, Object> validateResult(byte[] bytes, String id, List<Map<String, Object>> entries,
+            boolean allowUnavailableArtifacts) {
         var result = Json.object(Json.parse(bytes));
         if (!"AIC.Result/1".equals(result.get("schema")) || id.isEmpty() || !id.equals(result.get("run_id"))
                 || !entries.equals(result.get("artifacts"))
@@ -688,9 +689,13 @@ final class Archive {
         }
         var byId = new HashMap<String, Map<String, Object>>();
         for (var entry : entries) {
-            checkPresent(entry);
-            if (!"PRESENT".equals(entry.get("availability"))
-                    || byId.put(Json.text(entry.get("artifact_id")), entry) != null) {
+            var reference = Wire.ref(entry);
+            if (Wire.present(reference)) {
+                checkPresent(reference);
+            } else if (!allowUnavailableArtifacts || Wire.notCreated(reference)) {
+                throw error("E_ARTIFACT_CONFLICT", "manifest has an artifact without an admissible recorded identity");
+            }
+            if (byId.put(Json.text(reference.get("artifact_id")), reference) != null) {
                 throw error("E_ARTIFACT_CONFLICT", "manifest has an absent or duplicate artifact ID");
             }
         }
@@ -791,15 +796,17 @@ final class Archive {
     }
 
     private static void checkSlot(Object candidate, Map<String, Map<String, Object>> byId) {
-        var ref = Json.object(candidate);
-        Object status = ref.get("availability");
-        if ("PRESENT".equals(status)) {
+        var ref = Wire.ref(candidate);
+        if (Wire.present(ref)) {
             checkPresent(ref);
             if (!ref.equals(byId.get(ref.get("artifact_id")))) {
                 throw error("E_ARTIFACT_CONFLICT", "result refers to an artifact outside the manifest");
             }
-        } else if (!"NOT_CREATED".equals(status) && !"HASH_ONLY".equals(status) && !"MISSING".equals(status)) {
-            throw error("E_REQUEST_SCHEMA", "result slot is not a ContentRef");
+        } else if (!Wire.notCreated(ref)) {
+            var recorded = byId.get(ref.get("artifact_id"));
+            if (recorded != null && !ref.equals(recorded)) {
+                throw error("E_ARTIFACT_CONFLICT", "result slot differs from the recorded artifact availability");
+            }
         }
     }
 
