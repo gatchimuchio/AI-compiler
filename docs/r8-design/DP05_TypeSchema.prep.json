@@ -1,0 +1,251 @@
+{
+  "state": "DESIGN_PREPARATION_NOT_FROZEN",
+  "domains": {
+    "Int": [
+      "i8",
+      "u8",
+      "i16",
+      "u16",
+      "i32",
+      "u32",
+      "i64",
+      "u64",
+      "i128",
+      "u128"
+    ],
+    "SignedInt": [
+      "i8",
+      "i16",
+      "i32",
+      "i64",
+      "i128"
+    ],
+    "UnsignedInt": [
+      "u8",
+      "u16",
+      "u32",
+      "u64",
+      "u128"
+    ],
+    "FP": [
+      "f32",
+      "f64"
+    ],
+    "Scalar": [
+      "bool",
+      "i8",
+      "u8",
+      "i16",
+      "u16",
+      "i32",
+      "u32",
+      "i64",
+      "u64",
+      "i128",
+      "u128",
+      "f32",
+      "f64"
+    ],
+    "Index": "runtime u64 checked element/byte count; D20 bounds pending",
+    "mandatory_vector_lanes": [
+      2,
+      4,
+      8,
+      16
+    ],
+    "additional_lanes": "positive finite scope to be approved, not implicitly accepted",
+    "V(T,L)": "fixed vector of declared scalar T with L lanes"
+  },
+  "type_decls": [
+    {
+      "kind": "void",
+      "definition": {},
+      "constraints": [
+        "return only; no stored value, operand, field or element"
+      ]
+    },
+    {
+      "kind": "bool",
+      "definition": {},
+      "constraints": [
+        "JSON boolean; no implicit integer promotion; ABI/byte representation profile-pending"
+      ]
+    },
+    {
+      "kind": "int",
+      "definition": {
+        "width": [
+          8,
+          16,
+          32,
+          64,
+          128
+        ],
+        "signed": [
+          true,
+          false
+        ]
+      },
+      "constraints": [
+        "closed builtin IDs; N-bit pattern and i/u interpretation"
+      ]
+    },
+    {
+      "kind": "float",
+      "definition": {
+        "bits": [
+          32,
+          64
+        ]
+      },
+      "constraints": [
+        "IEEE binary floating point; exact standard snapshot and exception rules DP06"
+      ]
+    },
+    {
+      "kind": "vector",
+      "definition": {
+        "lane_type": "Scalar",
+        "lane_count": "canonical positive decimal string"
+      },
+      "constraints": [
+        "2/4/8/16 mandatory draft; lane0 first; no ISA register-width restriction"
+      ]
+    },
+    {
+      "kind": "array",
+      "definition": {
+        "element_type": "nonvoid TypeRef",
+        "length": "canonical nonnegative decimal string"
+      },
+      "constraints": [
+        "checked stride/size; no infinite directly recursive layout"
+      ]
+    },
+    {
+      "kind": "record",
+      "definition": {
+        "fields": "ordered {id,type} list",
+        "layout": "LayoutPolicy"
+      },
+      "constraints": [
+        "field IDs unique; declared order; explicit profile-supported pack/align overrides only"
+      ]
+    },
+    {
+      "kind": "tuple",
+      "definition": {
+        "elements": "ordered {position_id,type} list",
+        "layout": "LayoutPolicy"
+      },
+      "constraints": [
+        "stable unique positions; same record layout"
+      ]
+    },
+    {
+      "kind": "union",
+      "definition": {
+        "members": "ordered {id,type} list",
+        "layout": "LayoutPolicy"
+      },
+      "constraints": [
+        "active member tracked; inactive typed read traps; raw bytes explicit"
+      ]
+    },
+    {
+      "kind": "variant",
+      "definition": {
+        "tag_type": "Int",
+        "alternatives": "ordered {id,tag_value,payload_type} list",
+        "layout": "LayoutPolicy"
+      },
+      "constraints": [
+        "unique tags/IDs; explicit no-payload alternative is not a stored void; checked tag/payload layout"
+      ]
+    },
+    {
+      "kind": "bytes",
+      "definition": {
+        "length": "u64 byte count"
+      },
+      "constraints": [
+        "unsigned octets; embedded NUL valid; no implicit terminator; storage D08"
+      ]
+    },
+    {
+      "kind": "string",
+      "definition": {
+        "encoding": "UTF-8",
+        "length": "u64 byte count"
+      },
+      "constraints": [
+        "strict Unicode scalar sequence; no normalization; NUL allowed; byte/code-point index separate; D08 storage"
+      ]
+    },
+    {
+      "kind": "dynamic_array",
+      "definition": {
+        "element_type": "nonvoid TypeRef",
+        "descriptor": [
+          "typed buffer ref<T>",
+          "length:u64",
+          "capacity:u64"
+        ]
+      },
+      "constraints": [
+        "0<=length<=capacity; element counts; checked capacity*stride; ownership/generation/cleanup D08/D09; no implicit foreign ABI"
+      ]
+    },
+    {
+      "kind": "reference",
+      "definition": "D08 allocation/generation/offset/referent/bounds/rights"
+    },
+    {
+      "kind": "raw_ptr",
+      "definition": "D08 explicit unsafe, target width/region rights"
+    },
+    {
+      "kind": "function_ref",
+      "definition": "D09 identity/signature/ABI"
+    },
+    {
+      "kind": "task",
+      "definition": "D11 typed result/owner/live handle"
+    },
+    {
+      "kind": "thread",
+      "definition": "D11 typed result/owner/live handle"
+    },
+    {
+      "kind": "capability_handle",
+      "definition": "D10/D20 service kind/scope/permissions/lifetime"
+    },
+    {
+      "kind": "effect_token",
+      "definition": "D05/D10/D11/D20 sequencing identity; exact representation pending"
+    }
+  ],
+  "helper_types": {
+    "LayoutPolicy": "logical|extern_abi, explicit Value union pack and alignment override, power-of-two and profile capability; canonical slots pending",
+    "FPFlags": "ordered five bool fields invalid,divide_by_zero,overflow,underflow,inexact",
+    "FPFlagResult<T>": "tuple<T,FPFlags> with stable fields",
+    "VectorFPFlags<L>": "record of each flag as vector<bool,L>",
+    "DynamicPopResult<T>": "tuple<dynamic_array<T>,T> ownership transfer"
+  },
+  "literal_codec": {
+    "int": "canonical decimal mathematical value within declared range; no leading zeros/+/-0",
+    "fp": "fixed width lowercase hex 8 chars f32,16 f64, raw bits preserved",
+    "bool": "JSON true/false",
+    "bytes": "canonical base64 and exact byte_length",
+    "string_draft": "{utf8_base64,byte_length}; strict UTF8 no normalization and embedded NUL",
+    "aggregate": "ordered components and active member/tag only; internal constructor padding zero"
+  },
+  "open": [
+    "DP01 primitive/ABI layout and target profiles",
+    "D20 limits on depths/counts/bytes",
+    "D08/D09 ownership/copyability and cleanup",
+    "D04 schema names/attrs/positional slots",
+    "D05 entry Phi/unreachable policy",
+    "D06 IEEE details"
+  ]
+}

@@ -4,7 +4,7 @@
 
 > **現行開発基準 R8**。[8文書と採用記録](docs/r8/)を正本として設計工程を開始しました。現行の製品実物はR7のJava 17／AIC/0.2／Linux x86-64 baseline・System V ABI・ELF64 ET_RELです。R8は7 target・3 host・4成果物を対象とする拡張設計で、全設計確定、施工引渡し、品質、Owner完成認定を別状態とします。
 
-[English](README.en.md) · [R8正本](docs/r8/) · [R8設計工程記録](docs/r8-design/DesignLedger.jsonl) · [R7旧正本](docs/r7/) · [R7品質引渡し記録](docs/evidence/R7_Quality_Handoff.md) · [R6履歴](docs/r6/) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
+[English](README.en.md) · [R8正本](docs/r8/) · [R8設計作業](docs/r8-design/) · [R7旧正本](docs/r7/) · [R7品質引渡し記録](docs/evidence/R7_Quality_Handoff.md) · [R6履歴](docs/r6/) · [R4仕様書](docs/01_統合仕様書.md) · [R4工程表](docs/02_工程表.md) · [R4施工指示](docs/03_Codex施工指示書.md) · [参照と継承](docs/REFERENCES.md) · [開発規則](AGENTS.md)
 
 ## 主語と目的
 

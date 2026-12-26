@@ -4,7 +4,7 @@
 
 > **Current development reference set, R8.** The [eight R8 documents and adoption record](docs/r8/) define the expanded design. The current implementation is the Java 17 R7 baseline, AIC/0.2 for Linux x86-64 System V ABI and ELF64 ET_REL. R8 extends the adopted scope to seven targets, three hosts and four artifact kinds, with separate design, implementation, quality and owner acceptance states.
 
-[日本語正本](README.md) · [R8 documents](docs/r8/) · [R8 design ledger](docs/r8-design/DesignLedger.jsonl) · [R7 historical documents](docs/r7/) · [R7 quality handoff](docs/evidence/R7_Quality_Handoff.md) · [R6 history](docs/r6/) · [Agent rules](AGENTS.md)
+[日本語正本](README.md) · [R8 documents](docs/r8/) · [R8 design work](docs/r8-design/) · [R7 historical documents](docs/r7/) · [R7 quality handoff](docs/evidence/R7_Quality_Handoff.md) · [R6 history](docs/r6/) · [Agent rules](AGENTS.md)
 
 ## Goal
 

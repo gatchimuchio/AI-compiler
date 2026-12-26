@@ -1,0 +1,115 @@
+{
+  "schema": "AICompiler.R8.DP04_DP05.OpcodeDraft/1",
+  "basis_main": "77d8c7873c59fe1b95d5d73b40f92f6484078904",
+  "r8_manifest_sha256": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+  "status": "INDEPENDENT_DESIGN_PREPARATION_NOT_FORMAL_DP04_DP05_START_OR_FREEZE",
+  "source_contracts": [
+    "D04",
+    "D04.candidate",
+    "D05",
+    "D05.opcode",
+    "D06",
+    "D06.vector",
+    "D07"
+  ],
+  "quality_reference_only": [
+    "QI05.1",
+    "QI06.1",
+    "QI06.2",
+    "QI06.3",
+    "QI07"
+  ],
+  "target_ids": [
+    "T-LX",
+    "T-LA",
+    "T-LR",
+    "T-WX",
+    "T-WA",
+    "T-MX",
+    "T-MA"
+  ],
+  "format_mapping": "Every row attr_order_for_compact_candidate lists explicit required canonical attrs. D04 candidate Instruction [id,op,result_type,operands,attrs]. Exact unresolved dependent slot choices do not become accepted. No parser schema implementation.",
+  "optional_rows_rule": "masked load/store are D06.vector conditional adoption; draft_mandatory=false. Other extra design names require review, do not automatically enlarge required abilities.",
+  "external_interfaces_pending": [
+    {
+      "design": "D08/D08.runtime",
+      "families": [
+        "alloc/free",
+        "ref.offset/index/field/subobject",
+        "ref difference/order",
+        "raw convert",
+        "checked load/store",
+        "memcopy/memmove/memset",
+        "volatile load/store",
+        "ownership transfer/borrow/release",
+        "extern/raw regions"
+      ],
+      "dependency": "type layout, checked memory, initialization/ownership/generations, native helper; vector/dynamic/aggregate consumers"
+    },
+    {
+      "design": "D09/D09.abi",
+      "families": [
+        "direct/indirect call",
+        "function_ref",
+        "typed error/raise/resume",
+        "invoke/cleanup/landing pad",
+        "variadic/FFI",
+        "frame/ABI"
+      ],
+      "dependency": "parameter/return ABI, function address, ownership cleanup, vector/aggregate result classification, control interface exact slots"
+    },
+    {
+      "design": "D10/D10.effects",
+      "families": [
+        "module/import/export",
+        "extern FFI",
+        "global init/fini",
+        "I/O effect services",
+        "network/process/time/random"
+      ],
+      "dependency": "constant symbol address resolution, visibility/global/module order, C-string API, permissions and external effect return"
+    },
+    {
+      "design": "D11",
+      "families": [
+        "thread/task spawn/join/cancel",
+        "sync primitives",
+        "TLS",
+        "atomics/fence",
+        "ordinary race checking"
+      ],
+      "dependency": "global TLS, vector/dynamic memory, ref ownership and read/write ordering"
+    },
+    {
+      "design": "D12/D13/D14/D15",
+      "families": [
+        "MIR/encoder/relocation/writer/runtime"
+      ],
+      "dependency": "legalization targets and runtime helpers are proposed only, no ISA tables or implementation proof"
+    }
+  ],
+  "open_crosscutting": [
+    "DP01/DP20 target/profile, resource caps and Owner approvals remain gated",
+    "DP04 canonical opcode names, TypeSchema literal/record shape and positional slot closure require formal dependencies",
+    "IEEE 754 official exact source/version/clauses, exceptional FP/flags/tininess/rounding and sNaN policy; candidate transitions are not the complete normative special-case table",
+    "D05 entry Phi and unreachable CFG policy; D09 invoke/resume exact signature slots",
+    "D06 min/-1 remainder and sign/shift explicit semantics ambiguities",
+    "D07 union active selector enum, layout/packing, typed value equality FP/ref/handle rules, D08 lifetime/copyability and D09 cleanup policy",
+    "D11 precise memory ordering/race under vec/dynamic access; masked operations conditional, not adopted by preparation",
+    "No actual accepted backend, ABI table, runtime helper, encoder, writer or quality observation; no completion claim"
+  ],
+  "coverage_boundary": "Concrete rows for scalar, all required type domains, FP, vector, aggregate/data/structure plus core CFG/interface. D08–11 full operation tables are explicitly outside this independent preparation; D05.opcode full schema still open.",
+  "current_status_semantics": "UNSUPPORTED for all R8 target implementation rows; legacy R7 mapping indicates preserved compatibility only, not R8 implementation.",
+  "draft_metrics": {
+    "rows": 252,
+    "draft_mandatory": 250,
+    "conditional": 2,
+    "by_family": {
+      "core": 4,
+      "control": 7,
+      "scalar": 67,
+      "vector": 102,
+      "aggregate": 72
+    }
+  }
+}
