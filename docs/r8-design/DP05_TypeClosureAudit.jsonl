@@ -1,0 +1,27 @@
+{"kind":"void","definition":{},"shape":"dict","closure_required":"return-only, explicit absence, no stored value","state":"UNFROZEN"}
+{"kind":"bool","definition":{},"shape":"dict","closure_required":"literal and logical/native ABI representation","state":"UNFROZEN"}
+{"kind":"int","definition":{"width":[8,16,32,64,128],"signed":[true,false]},"shape":"dict","closure_required":"fixed canonical ID, width/signed pair, exact decimal","state":"UNFROZEN"}
+{"kind":"float","definition":{"bits":[32,64]},"shape":"dict","closure_required":"f32/f64 bit codec; IEEE normative rule unresolved","state":"UNFROZEN"}
+{"kind":"vector","definition":{"lane_type":"Scalar","lane_count":"canonical positive decimal string"},"shape":"dict","closure_required":"scalar ref, positive lane count 2/4/8/16 min, ordering/layout","state":"UNFROZEN"}
+{"kind":"array","definition":{"element_type":"nonvoid TypeRef","length":"canonical nonnegative decimal string"},"shape":"dict","closure_required":"element TypeRef, count codec, finite layout","state":"UNFROZEN"}
+{"kind":"record","definition":{"fields":"ordered {id,type} list","layout":"LayoutPolicy"},"shape":"dict","closure_required":"ordered fields and checked LayoutPolicy","state":"UNFROZEN"}
+{"kind":"tuple","definition":{"elements":"ordered {position_id,type} list","layout":"LayoutPolicy"},"shape":"dict","closure_required":"unique position/type and record layout","state":"UNFROZEN"}
+{"kind":"union","definition":{"members":"ordered {id,type} list","layout":"LayoutPolicy"},"shape":"dict","closure_required":"active member and typed read rules","state":"UNFROZEN"}
+{"kind":"variant","definition":{"tag_type":"Int","alternatives":"ordered {id,tag_value,payload_type} list","layout":"LayoutPolicy"},"shape":"dict","closure_required":"tag, payload Value union, no payload, tag/offset guards","state":"UNFROZEN"}
+{"kind":"bytes","definition":{"length":"u64 byte count"},"shape":"dict","closure_required":"fixed/runtime length and canonical base64+length","state":"UNFROZEN"}
+{"kind":"string","definition":{"encoding":"UTF-8","length":"u64 byte count"},"shape":"dict","closure_required":"strict UTF8, validity lifetime, byte/codepoint and scalar ordering","state":"UNFROZEN"}
+{"kind":"dynamic_array","definition":{"element_type":"nonvoid TypeRef","descriptor":["typed buffer ref<T>","length:u64","capacity:u64"]},"shape":"dict","closure_required":"typed ref, length/capacity, ownership and descriptor vs value","state":"UNFROZEN"}
+{"kind":"reference","definition":"D08 allocation/generation/offset/referent/bounds/rights","shape":"str","closure_required":"referent TypeRef, qualifiers/rights/lifetime; generation/bounds are runtime state","state":"UNFROZEN"}
+{"kind":"raw_ptr","definition":"D08 explicit unsafe, target width/region rights","shape":"str","closure_required":"referent TypeRef,target width,unsafe scope and region proof","state":"UNFROZEN"}
+{"kind":"function_ref","definition":"D09 identity/signature/ABI","shape":"str","closure_required":"exact SignatureId and ABIProfileId, internal/import identity","state":"UNFROZEN"}
+{"kind":"task","definition":"D11 typed result/owner/live handle","shape":"str","closure_required":"typed result, handle ownership/lifetime, cancellation","state":"UNFROZEN"}
+{"kind":"thread","definition":"D11 typed result/owner/live handle","shape":"str","closure_required":"typed result, handle ownership, join/detach","state":"UNFROZEN"}
+{"kind":"capability_handle","definition":"D10/D20 service kind/scope/permissions/lifetime","shape":"str","closure_required":"closed service/stream/sync kind and scope, owner/lifetime","state":"UNFROZEN"}
+{"kind":"effect_token","definition":"D05/D10/D11/D20 sequencing identity; exact representation pending","shape":"str","closure_required":"linear issuance/use/def/merge/order and trace","state":"UNFROZEN"}
+{"candidate_references":"borrow<T,read/write>","state":"TYPE_IDENTITY_AND_REPRESENTATION_UNFROZEN","proposal":"existing declared type composition or justified explicit kind; determine once before schema generation"}
+{"candidate_references":"atomic_ref<T>","state":"TYPE_IDENTITY_AND_REPRESENTATION_UNFROZEN","proposal":"existing declared type composition or justified explicit kind; determine once before schema generation"}
+{"candidate_references":"MutexHandle/ConditionHandle/SemaphoreHandle/Once","state":"TYPE_IDENTITY_AND_REPRESENTATION_UNFROZEN","proposal":"existing declared type composition or justified explicit kind; determine once before schema generation"}
+{"candidate_references":"StreamHandle and file/process/network handles","state":"TYPE_IDENTITY_AND_REPRESENTATION_UNFROZEN","proposal":"existing declared type composition or justified explicit kind; determine once before schema generation"}
+{"candidate_references":"Signature/FFI/ABI and error outcome variant","state":"TYPE_IDENTITY_AND_REPRESENTATION_UNFROZEN","proposal":"existing declared type composition or justified explicit kind; determine once before schema generation"}
+{"candidate_references":"FPFlags/FPFlagResult/VectorFPFlags/DynamicPopResult","state":"TYPE_IDENTITY_AND_REPRESENTATION_UNFROZEN","proposal":"existing declared type composition or justified explicit kind; determine once before schema generation"}
+{"candidate_references":"ScopeToken/Proof/Capability/EffectToken","state":"TYPE_IDENTITY_AND_REPRESENTATION_UNFROZEN","proposal":"existing declared type composition or justified explicit kind; determine once before schema generation"}

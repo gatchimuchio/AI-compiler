@@ -1,0 +1,24 @@
+{
+  "subject": "AICompiler",
+  "state": "DESIGN_PREPARATION_NOT_FROZEN",
+  "main": "660b37c5291c4fd0572255f83d1a04edc5f2d3b3",
+  "R8_SHA256SUMS": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+  "inputs": [
+    {
+      "path": "docs/r8-design/DP20_GuardResearch.json",
+      "sha256": "75fff5053107b02f1dcf430eb3646246a5424ba3cfef2edacd0449a3377b353f"
+    },
+    {
+      "path": "docs/r8-design/DP20_ReferenceResourceContract.jsonl",
+      "sha256": "11752b00c782d9dbd918855ddfe8c9ff8763e6f8dcb840a664830e4d6bbbabee"
+    },
+    {
+      "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
+      "sha256": "98db11445b630722c665569f1a1100d0d47952d1e0cf210553e6938da7d080d1"
+    }
+  ],
+  "resource_field_count": 52,
+  "control_records": 24,
+  "current_runtime_capabilities": "UNKNOWN_NOT_RETESTED; prior read-only Linux guard research observed no writable cgroup control, Windows/macOS applicability unknown",
+  "decision": "Compiler-managed logical controls can be designed under existing contract; Windows/Linux/macOS hard CPU/RSS tree guarantees are not established. Native heap/stack/step instrumentation requires exact charged unit and every path; external/FFI bypass must be denied or mediated. No platform can be represented as guard-ready from the cited source records alone. Required unverified enforcement means BLOCKED before effect. DP20 is not DESIGN_FROZEN."
+}

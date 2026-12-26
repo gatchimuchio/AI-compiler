@@ -1,0 +1,11 @@
+{"gap":"C01","state":"UNKNOWN","reason":"353 row-wide schema normalization and closed slots, codecs and predicates are not established."}
+{"gap":"C03","state":"UNKNOWN","reason":"Declaration/constant/lifecycle record surface and final operation population undecided."}
+{"gap":"C04","state":"UNKNOWN","reason":"invoke typed payload and scope, edge/phi storage shape requires D04/D05/D09 design reconciliation."}
+{"gap":"C05","state":"UNKNOWN","reason":"TypeDecl closure incl qualifiers, handles, tokens and signature identities pending."}
+{"gap":"C07","state":"UNKNOWN","reason":"IEEE normative text not acquired; no exact FP flags adjudication."}
+{"gap":"C11","state":"UNKNOWN","reason":"Abi/layout explicit adapter operation versus plan not decided."}
+{"gap":"C12","state":"UNKNOWN","reason":"Ownership/borrow/shared-reference proofs, state and effect enums pending."}
+{"gap":"C13","state":"UNKNOWN","reason":"Call/exception/cleanup semantic closure and ABI deferred."}
+{"gap":"C14","state":"UNKNOWN","reason":"ServiceTable/permissions and token contracts pending."}
+{"gap":"C16","state":"UNKNOWN","reason":"Seven profile lowering, validator/reference bindings and support evidence remain unestablished."}
+{"gap":"C17","state":"UNKNOWN","reason":"Full clause/operation/design asset/DI/QI coverage linkage incomplete."}

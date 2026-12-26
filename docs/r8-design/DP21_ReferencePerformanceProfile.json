@@ -1,0 +1,68 @@
+{
+  "subject": "AICompiler",
+  "id": "R8-REFERENCE-PERFORMANCE-1",
+  "version": "1-design",
+  "state": "ADOPTED_MEASUREMENT_CONDITIONS_Q21_BINDINGS_OPEN",
+  "basis": {
+    "main": "660b37c5291c4fd0572255f83d1a04edc5f2d3b3",
+    "R8_SHA256SUMS": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+    "DecisionProposals_sha256": "9ffdfcb8074a4a8e63b44a84bc89ff752f12dedc6a284d64693db98f4f604bb1",
+    "proposal_record_sha256_no_lf": "9b4def6a4c1f45ce50b6775a262258885996bed969815fba0a38576d0d4bc04a",
+    "schema_sha256": "c5632bf724b06baa8bd77f64812730dd190eac0c2cc103dd7cd8fbd5c79a38e4",
+    "guard_research_sha256": "75fff5053107b02f1dcf430eb3646246a5424ba3cfef2edacd0449a3377b353f",
+    "preparation_sha256": "3bcad7e4c94bb78c216a6127bea65f5eef6f9edccf4e76cc1879cbd8e620b542"
+  },
+  "design_approval_ref": {
+    "path": "docs/r8-design/DecisionRecords.jsonl",
+    "sha256": "1a613da6b5d838e114e23738932da6012aa669da3219bada666d47ee550a75b0",
+    "record_id": "R8-DECISION-OWNER-CONTINUE-20261226-01"
+  },
+  "required_bindings": {
+    "target_host_build": "Exact frozen DP01 host/target IDs, hardware/OS, commit/JAR/JVM/runner/tool digests and versions",
+    "input_corpus_partition": "Immutable approved finite case/source/bank/oracle/requirement digests; same partition, machine capability, semantic/requirement/target/safety/edit contract",
+    "toolchain_flags_optimization": "Exact pinned tool/JVM optimization, environment, seed, model/profile/prompt/card if measured; alternate order; same comparable baseline"
+  },
+  "measurement_units": {
+    "compile_wall": "ms",
+    "cpu": "ms accumulated user+system",
+    "peak_memory": "bytes",
+    "artifact": "bytes",
+    "native_latency": "ms",
+    "throughput": "operations/s",
+    "instructions": "count",
+    "model_source_card_prompt_bytes": "bytes",
+    "input_output_tokens": "count",
+    "logical_physical_HTTP": "count separately",
+    "cost": "USD decimal",
+    "success_failure": "counts and ratio with denominator"
+  },
+  "repetitions": {
+    "warmup": "3",
+    "measured": "10",
+    "order": "alternate candidate order; same host/JVM/target/seed/tools/bank",
+    "raw_and_aggregation": "all ten raw values/median/min/max; preserve cold separate; no exclusion of inconvenient failures or timeout",
+    "timeout": "corresponding DP20 per-stage and aggregate caps"
+  },
+  "absolute_ceiling_ref": {
+    "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
+    "sha256": "98db11445b630722c665569f1a1100d0d47952d1e0cf210553e6938da7d080d1"
+  },
+  "regression": {
+    "prior_baseline_time_max_percent": "10",
+    "prior_baseline_peak_memory_max_percent": "10",
+    "rule": "same-condition median comparison, absolute ceiling and mandatory correctness pass first; deterministic counts/bytes no invented tolerance; uncertain noisy metric without predeclared justified criterion -> BLOCKED or NO_SELECTION"
+  },
+  "selection": "Same semantics and mandatory assertions (all applicable PASS), same machine capability/safety/edit preservation, non-worsening outside predeclared tolerance and at least one established measured improvement, otherwise NO_SELECTION. No invented weights. Preserve failures/unknown and full case denominator.",
+  "quality_cohort_budget": {
+    "external_USD_ceiling": "30.00",
+    "initial_required": "113",
+    "raw_intake_max": "69",
+    "initial_plus_repair_max": "226",
+    "logical_max_all": "295",
+    "physical_HTTP_max_if_two_each": "590",
+    "derivation": "21+48+44 initial, up to 69 one-time raw intake; <=1 eligible repair per initial, 113+113=226 initial/repair; +69=295 logical; *2=590 max actual HTTP if two per call. No automatic resend on UNKNOWN.",
+    "policy": "Check actual provider ledger and approved snapshot before every authorization; each run USD <=0.50, cohort <=30.00, both enforced. If insufficient, remaining rows BLOCKED; never reduce mandatory population. Actual API/spend requires separate approval."
+  },
+  "quality_state": "NOT_RUN",
+  "freeze_condition": "DP01 exact identities, D21/Q21 fixed corpus and comparison evidence contract prior to any observations, parent adopted design approval ref; no actual execution authorization."
+}

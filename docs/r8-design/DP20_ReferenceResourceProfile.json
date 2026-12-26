@@ -1,0 +1,416 @@
+{
+  "subject": "AICompiler",
+  "state": "REFERENCE_LIMITS_FIXED_GUARD_DESIGN_OPEN",
+  "kind": "REFERENCE_PROFILE_TEMPLATE_NOT_RUNTIME_GRANT",
+  "basis": {
+    "main": "660b37c5291c4fd0572255f83d1a04edc5f2d3b3",
+    "R8_SHA256SUMS": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+    "DecisionProposals_sha256": "9ffdfcb8074a4a8e63b44a84bc89ff752f12dedc6a284d64693db98f4f604bb1",
+    "proposal_record_sha256_no_lf": "9b4def6a4c1f45ce50b6775a262258885996bed969815fba0a38576d0d4bc04a",
+    "schema_sha256": "c5632bf724b06baa8bd77f64812730dd190eac0c2cc103dd7cd8fbd5c79a38e4",
+    "guard_research_sha256": "75fff5053107b02f1dcf430eb3646246a5424ba3cfef2edacd0449a3377b353f",
+    "preparation_sha256": "3bcad7e4c94bb78c216a6127bea65f5eef6f9edccf4e76cc1879cbd8e620b542"
+  },
+  "all_required_field_count": 52,
+  "static_values": {
+    "per_file_bytes": "16777216",
+    "aggregate_input_bytes": "67108864",
+    "record_count": "262144",
+    "parse_depth": "128",
+    "max_identifiers": "262144",
+    "max_modules": "128",
+    "max_functions": "4096",
+    "max_blocks": "65536",
+    "max_nodes": "1048576",
+    "max_constants": "262144",
+    "max_types": "65536",
+    "compile_wall_time": "300000",
+    "compile_cpu_time": "180000",
+    "compile_peak_memory": "2147483648",
+    "artifact_bytes": "134217728",
+    "total_artifact_bytes": "536870912",
+    "native_wall_time": "60000",
+    "native_cpu_time": "30000",
+    "native_memory": "1073741824",
+    "native_heap": "268435456",
+    "native_threads": "16",
+    "native_stack_depth": "1024",
+    "native_steps": "100000000",
+    "child_count": "16",
+    "process_tree_limit": "32",
+    "stdout_bytes": "8388608",
+    "stderr_bytes": "8388608",
+    "io_bytes": "67108864",
+    "filesystem_write_bytes": "536870912",
+    "model_logical_attempts": "3",
+    "model_physical_requests": "6",
+    "model_input_tokens": "16384",
+    "model_output_tokens": "8192",
+    "model_wall_time": "180000",
+    "commit_start_deadline": "600000",
+    "per_path_file_count": "1024",
+    "total_file_count": "4096",
+    "network_in_bytes": "16777216",
+    "network_out_bytes": "16777216",
+    "network_request_count": "6",
+    "id": "R8-REFERENCE-1",
+    "version": "1-design",
+    "per_stage_wall": {
+      "REQUEST_CHECK": "300000",
+      "AUTHORIZATION": "300000",
+      "MODEL_PREPARE": "180000",
+      "MODEL_INVOKE": "180000",
+      "EXTRACT": "180000",
+      "PARSE_VALIDATE": "300000",
+      "EDIT_CHECK": "300000",
+      "LOWER": "300000",
+      "ENCODE": "300000",
+      "OBJECT_WRITE": "300000",
+      "LINK": "300000",
+      "EXECUTE": "60000",
+      "VERIFY": "300000",
+      "RESULT_COMMIT": "300000"
+    },
+    "per_stage_cpu": {
+      "REQUEST_CHECK": "180000",
+      "AUTHORIZATION": "180000",
+      "MODEL_PREPARE": "180000",
+      "MODEL_INVOKE": "180000",
+      "EXTRACT": "180000",
+      "PARSE_VALIDATE": "180000",
+      "EDIT_CHECK": "180000",
+      "LOWER": "180000",
+      "ENCODE": "180000",
+      "OBJECT_WRITE": "180000",
+      "LINK": "180000",
+      "EXECUTE": "30000",
+      "VERIFY": "180000",
+      "RESULT_COMMIT": "180000"
+    },
+    "per_stage_memory": {
+      "REQUEST_CHECK": "2147483648",
+      "AUTHORIZATION": "2147483648",
+      "MODEL_PREPARE": "2147483648",
+      "MODEL_INVOKE": "2147483648",
+      "EXTRACT": "2147483648",
+      "PARSE_VALIDATE": "2147483648",
+      "EDIT_CHECK": "2147483648",
+      "LOWER": "2147483648",
+      "ENCODE": "2147483648",
+      "OBJECT_WRITE": "2147483648",
+      "LINK": "2147483648",
+      "EXECUTE": "1073741824",
+      "VERIFY": "2147483648",
+      "RESULT_COMMIT": "2147483648"
+    },
+    "aggregate_stage_budgets": {
+      "wall_ms": "600000",
+      "cpu_ms": "210000",
+      "memory_bytes": "3221225472",
+      "artifact_bytes": "536870912"
+    },
+    "stream_seekability_and_byte_cap": {
+      "byte_cap": "16777216",
+      "seekability": "EITHER",
+      "read_rule": "BOUNDED_CAP_PLUS_ONE",
+      "overflow_diagnostic": "E_LIMIT",
+      "io_failure_diagnostic": "E_INPUT"
+    }
+  },
+  "runtime_bindings": {
+    "approval_ref": {
+      "state": "RESOLVED_DESIGN_APPROVAL_REF",
+      "shape": {
+        "record_id": "R8-DECISION-OWNER-CONTINUE-20261226-01",
+        "sha256": "1a613da6b5d838e114e23738932da6012aa669da3219bada666d47ee550a75b0",
+        "authority": "Owner",
+        "purpose": "REFERENCE_LIMITS_AND_MEASUREMENT_RULES"
+      },
+      "rule": "Resolve exact trusted immutable approval record. Runtime authorization approval_ref is a distinct scope and record; a reference-limit decision cannot grant actions."
+    },
+    "filesystem_roots": {
+      "state": "BIND_PER_RUN",
+      "rule": "Exact canonical root and stable identity, independently approved READ_ONLY input, CREATE_PRIVATE staging, COMMIT_DESTINATION output as needed; root approval_ref required; read-only inspect. No wildcard, unsafe alias or path string as proof."
+    },
+    "allowed_ops": {
+      "state": "BIND_PER_REQUEST",
+      "rule": "Requested operations must be subset of necessary operation set and profile approval, runtime grant and target/host enforcement. No implicit external operation. Exclude surplus/unneeded effects.",
+      "compile_baseline": [
+        "READ_INPUT",
+        "WRITE_STAGING",
+        "COMMIT_ARTIFACT"
+      ]
+    },
+    "model_cost": {
+      "state": "BIND_BEFORE_MODEL_OPERATION",
+      "shape": {
+        "currency": "USD",
+        "ceiling": "0.50",
+        "price_snapshot_ref": "REQUIRED_CURRENT_APPROVED_PROVIDER_PRICE_SNAPSHOT"
+      },
+      "non_model": {
+        "state": "NOT_APPLICABLE",
+        "reason": "no external model operation planned",
+        "scope": "non-model operation"
+      },
+      "rule": "Missing price snapshot or conservative charge upper bound means BLOCKED before sending."
+    },
+    "authorization_expiry": {
+      "state": "BIND_AT_ISSUE",
+      "duration_ms": "600000",
+      "rule": "Absolute RFC3339 timezone expires_at = issued_at + 600000ms or earlier explicit grant expiry. Same profile and authorization expiry; no automatic renewal."
+    }
+  },
+  "operation_sets": {
+    "compile": {
+      "baseline": [
+        "READ_INPUT",
+        "WRITE_STAGING",
+        "COMMIT_ARTIFACT"
+      ],
+      "conditional": [
+        "LINK",
+        "SIGN"
+      ],
+      "note": "Pure object compile no model, network, native execute or external tool. Linked output explicitly selected and separately authorized LINK with approved pinned tool; SIGN needs distinct approval, no release/publication implied.",
+      "excluded": [
+        "MODEL_INTAKE",
+        "MODEL_GENERATE",
+        "MODEL_EDIT",
+        "MODEL_REPAIR",
+        "EXECUTE",
+        "OBSERVE_EFFECT",
+        "INSPECT",
+        "VERIFY"
+      ]
+    },
+    "run": {
+      "baseline": [
+        "READ_INPUT",
+        "WRITE_STAGING",
+        "COMMIT_ARTIFACT"
+      ],
+      "conditional": [
+        "MODEL_INTAKE",
+        "MODEL_GENERATE",
+        "MODEL_EDIT",
+        "MODEL_REPAIR",
+        "LINK",
+        "SIGN",
+        "EXECUTE",
+        "OBSERVE_EFFECT",
+        "VERIFY"
+      ],
+      "note": "Conditional effect individually selected by request plan and separately authorized. No auto execution or side effect; independent oracle cannot duplicate irreversible effects.",
+      "excluded": [
+        "INSPECT"
+      ]
+    },
+    "inspect": {
+      "baseline": [
+        "READ_INPUT",
+        "INSPECT"
+      ],
+      "conditional": [],
+      "note": "Read-only refs/hash/structure, no writes or native execution.",
+      "excluded": [
+        "WRITE_STAGING",
+        "COMMIT_ARTIFACT",
+        "MODEL_INTAKE",
+        "MODEL_GENERATE",
+        "MODEL_EDIT",
+        "MODEL_REPAIR",
+        "LINK",
+        "SIGN",
+        "EXECUTE",
+        "OBSERVE_EFFECT",
+        "VERIFY"
+      ]
+    },
+    "verify": {
+      "baseline": [
+        "READ_INPUT",
+        "VERIFY"
+      ],
+      "conditional": [
+        "EXECUTE",
+        "OBSERVE_EFFECT",
+        "WRITE_STAGING",
+        "COMMIT_ARTIFACT"
+      ],
+      "note": "Eligible committed result only; separately authorized target/root for rerun or evidence recording, never overwrite original evidence. No new external effect merely to recreate evidence. No model, tool, link, sign.",
+      "excluded": [
+        "MODEL_INTAKE",
+        "MODEL_GENERATE",
+        "MODEL_EDIT",
+        "MODEL_REPAIR",
+        "LINK",
+        "SIGN",
+        "INSPECT"
+      ]
+    }
+  },
+  "stage_contract": {
+    "REQUEST_CHECK": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "AUTHORIZATION": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "MODEL_PREPARE": {
+      "wall_ms": "180000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "MODEL",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "MODEL_INVOKE": {
+      "wall_ms": "180000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "MODEL",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "EXTRACT": {
+      "wall_ms": "180000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "MODEL",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "PARSE_VALIDATE": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "EDIT_CHECK": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "LOWER": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "ENCODE": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "OBJECT_WRITE": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "LINK": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "EXECUTE": {
+      "wall_ms": "60000",
+      "cpu_ms": "30000",
+      "memory_bytes": "1073741824",
+      "wall_group": "NATIVE",
+      "local_cpu_memory_group": "NATIVE"
+    },
+    "VERIFY": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    },
+    "RESULT_COMMIT": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "wall_group": "COMPILER",
+      "local_cpu_memory_group": "COMPILER"
+    }
+  },
+  "aggregate_groups": {
+    "COMPILER": {
+      "wall_ms": "300000",
+      "cpu_ms": "180000",
+      "memory_bytes": "2147483648",
+      "stages": [
+        "REQUEST_CHECK",
+        "AUTHORIZATION",
+        "PARSE_VALIDATE",
+        "EDIT_CHECK",
+        "LOWER",
+        "ENCODE",
+        "OBJECT_WRITE",
+        "LINK",
+        "VERIFY",
+        "RESULT_COMMIT"
+      ],
+      "local_adapter_cpu_and_resident_included": true
+    },
+    "MODEL": {
+      "wall_ms": "180000",
+      "stages": [
+        "MODEL_PREPARE",
+        "MODEL_INVOKE",
+        "EXTRACT"
+      ],
+      "provider_cpu_memory": {
+        "state": "NOT_APPLICABLE",
+        "reason": "provider-side compute is outside local resource domain; only approved observable/requested provider limits and billable resources are bounded",
+        "scope": "remote inference"
+      }
+    },
+    "NATIVE": {
+      "wall_ms": "60000",
+      "cpu_ms": "30000",
+      "memory_bytes": "1073741824",
+      "stages": [
+        "EXECUTE"
+      ]
+    },
+    "WHOLE_RUN": {
+      "wall_ms": "600000",
+      "cpu_ms": "210000",
+      "memory_bytes": "3221225472",
+      "artifact_bytes": "536870912"
+    }
+  },
+  "derived_fields": {
+    "network_request_count": "6 total per authorized run = model physical + native requests; separate component ledgers but shared cap",
+    "aggregate_cpu_ms": "180000 compiler-local + 30000 native = 210000; original caps unchanged",
+    "aggregate_memory_bytes": "2147483648 compiler local + 1073741824 native = 3221225472, concurrent residency allowed but both original caps independently enforced",
+    "aggregate_artifact_bytes": "536870912, prior total_artifact_bytes",
+    "per_stage_limits": "inherit group ceilings and group cumulative totals; model wall 180000 shared; model local CPU/RSS included in compiler local cap; remote CPU/RSS outside local domain",
+    "stream_byte_cap": "R8 per-file 16777216; smaller remaining applicable limits also enforced and exact legacy 1048576 retained"
+  },
+  "rules": [
+    "Finite upper bounds are inclusive, zero disallows corresponding use. NOT_APPLICABLE with explicit scope/reason is permitted only for genuinely nonapplicable fields; no unspecified/infinite default. Use canonical decimal strings. Runtime template is invalid for granting effects until concrete binding, validation and trusted authority completed."
+  ],
+  "design_approval_ref": {
+    "path": "docs/r8-design/DecisionRecords.jsonl",
+    "sha256": "1a613da6b5d838e114e23738932da6012aa669da3219bada666d47ee550a75b0",
+    "record_id": "R8-DECISION-OWNER-CONTINUE-20261226-01"
+  }
+}

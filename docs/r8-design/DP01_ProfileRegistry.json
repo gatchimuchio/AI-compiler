@@ -1,0 +1,3532 @@
+{
+  "schema": "AICompiler R8 DP01 profile boundary contract/1",
+  "basis_main": "660b37c5291c4fd0572255f83d1a04edc5f2d3b3",
+  "source_manifest_sha256": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+  "created_at_utc": "2026-12-26T17:00:20.258390+00:00",
+  "scope": "AICompiler product design DP01 only; preserve 7 targets, 3 hosts, 4 native outputs; no product build, quality, external execution, model/API or repository writes.",
+  "adoption_assumption": "Owner's continuation adopted the previously presented target floors; DP01 design fixes the resulting profile boundary and references, not downstream tables or runtime evidence.",
+  "input_assets": {
+    "DP01_ProfileResearch.jsonl": "99df1eda5b753a82e63f9d66916c011090d6de6d40d7113862de299c58cb0d72",
+    "DP01_SourceResolution.jsonl": "ddf4f4e5847657d48a5cc3ea1aa6e77b74ae2323b3ff784fc3def239d587b61d",
+    "DP01_ProductBoundary.jsonl": "87e0752e7ea33156bda9f06ad4b6c1f51338a77445b35cdda76adb50ed98c004",
+    "DP01_TargetMatrix.jsonl": "43740fcb5c645ea4eb58ba5dc97c49343552748da2f3b13824fb154182f6db84",
+    "DecisionProposals.jsonl": "9ffdfcb8074a4a8e63b44a84bc89ff752f12dedc6a284d64693db98f4f604bb1"
+  },
+  "design_contracts": [
+    "D01",
+    "D01.profile",
+    "D01.components"
+  ],
+  "target_profiles": [
+    {
+      "id": "T-LX",
+      "isa": "AMD64/Intel64 long mode",
+      "abi": "System V AMD64",
+      "endianness": "little",
+      "pointer_bits": 64,
+      "data_model": {
+        "name": "LP64",
+        "int_bits": 32,
+        "long_bits": 64,
+        "long_long_bits": 64,
+        "pointer_bits": 64
+      },
+      "os": "Linux",
+      "object_format": {
+        "family": "ELF64",
+        "kind": "ET_REL",
+        "machine_field": "e_machine",
+        "machine_value": "62",
+        "machine_subtype": {
+          "state": "NOT_APPLICABLE",
+          "reason": "format has no Mach-O CPU subtype field"
+        },
+        "byte_order": "little",
+        "state": "SELECTED_PROFILE_FORMAT",
+        "details": {
+          "format": "ELF64 ET_REL little-endian",
+          "e_machine": "EM_X86_64 (62)",
+          "state": "SELECTED_PROFILE_FORMAT"
+        }
+      },
+      "architecture": "x86_64",
+      "version": "R8-DP01-profile-contract/1",
+      "version_scope": "Profile design revision proposal only; runtime/public format version binding remains DP04/DP05/D22.",
+      "semantic_version": {
+        "contract_ref": "SemanticFormatRegistry",
+        "owner_design_steps": [
+          "DP04",
+          "DP05"
+        ],
+        "row_key": [
+          "semantic_version",
+          "format_version"
+        ],
+        "consumer": "TargetRegistry/FormatCodec/SemanticCore",
+        "state": "DESIGN_DEPENDENCY",
+        "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+      },
+      "isa_baseline": "Common Intel64/AMD64 x86-64 baseline user-mode code generation; x86-64-v1 instruction baseline. OS/hardware eligibility checked separately.",
+      "features_required": [
+        "x86_64",
+        "CMOV",
+        "CX8",
+        "FPU",
+        "FXSR",
+        "MMX",
+        "OSFXSR",
+        "SCE",
+        "SSE",
+        "SSE2"
+      ],
+      "features_optional": {
+        "default": "DISABLED_UNLESS_VERIFIED_AND_ALLOWED",
+        "binding": {
+          "contract_ref": "ISAFeatureTable",
+          "owner_design_steps": [
+            "DP13"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "feature_id",
+            "minimum_version",
+            "cpu_os_gate"
+          ],
+          "consumer": "TargetBackend/TargetRegistry/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "fallback": "Same semantics only with explicit versioned capability/lowering row. If no legal lowering, explicit refusal. Mandatory R8 semantics remain design requirement."
+      },
+      "os_min_version": {
+        "os": "Linux",
+        "distribution": "Ubuntu 24.04 LTS",
+        "kernel_floor": "6.8",
+        "libc": "glibc",
+        "libc_floor": "2.39",
+        "design_status": "ADOPTED_DESIGN_CONDITIONS",
+        "runtime_admission": "Actual OS, CPU, ABI and API/dependency availability checked independently. Floor is not universal later-version witness."
+      },
+      "calling_convention": {
+        "profile_contract": {
+          "contract": "SysV AMD64 psABI parameter classes, RDI..R9 integer, XMM register class, stack and callee-saved contracts; exact classification DP09",
+          "state": "DESIGN_DRAFT",
+          "note": "DP09 exact aggregate/variadic/return/register tables pending"
+        },
+        "binding": {
+          "contract_ref": "CallAbiTable",
+          "owner_design_steps": [
+            "DP09"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "type_class",
+            "call_kind",
+            "abi_version"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry/NativeConsumer",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "archive_format": {
+        "profile_contract": {
+          "format": "GNU/System V ar public archive",
+          "state": "PROPOSED",
+          "note": "member order, symbol index and long names at DP14; no thin archive as default"
+        },
+        "binding": {
+          "contract_ref": "ArchiveFormatProfile",
+          "owner_design_steps": [
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "SYSTEM_V_AR"
+      },
+      "image_format": {
+        "profile_contract": {
+          "executable": "ELF64 ET_EXEC or ET_DYN PIE by approved image kind",
+          "shared_library": "ELF64 ET_DYN",
+          "state": "PROPOSED"
+        },
+        "binding": {
+          "contract_ref": "ImageFormatProfile",
+          "owner_design_steps": [
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "ELF64"
+      },
+      "relocation_table": {
+        "profile_contract": {
+          "state": "UNRESOLVED_REQUIRED",
+          "note": "per-ISA ABI relocation maps, bitfields, addend, pair rules and ranges require DP13/DP14 completion"
+        },
+        "binding": {
+          "contract_ref": "RelocationTable",
+          "owner_design_steps": [
+            "DP13",
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "relocation_kind",
+            "form_id",
+            "object_format"
+          ],
+          "consumer": "TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "loader_model": {
+        "profile_contract": {
+          "state": "PROPOSED",
+          "dynamic_interpreter": "/lib64/ld-linux-x86-64.so.2 (observed on WSL /bin/true; real Linux witness pending)",
+          "contract": "independent OS loader and libc symbol binding; verify actual PT_INTERP, SONAME, ABI and dependency hashes on target"
+        },
+        "binding": {
+          "contract_ref": "LinkLoaderProfile",
+          "owner_design_steps": [
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "runtime_version",
+            "trust_policy"
+          ],
+          "consumer": "HostTargetRunner/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "system_service_table": {
+        "profile_contract": {
+          "state": "UNRESOLVED_REQUIRED",
+          "design_direction": "explicit libc/POSIX user-mode APIs through typed effect contracts; direct syscall not mandatory and requires separate adopted table"
+        },
+        "binding": {
+          "contract_ref": "SystemServiceTable",
+          "owner_design_steps": [
+            "DP10",
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "service_id",
+            "abi_signature",
+            "minimum_os_version",
+            "effect_kind"
+          ],
+          "consumer": "SemanticCore/Lowerer/RuntimeRegistry/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "Typed explicit approved symbols/ABI/API availability and effect; no implicit raw-syscall or OS protection bypass."
+      },
+      "runtime_abi": {
+        "profile_contract": {
+          "state": "UNRESOLVED_REQUIRED",
+          "design_direction": "machine-byte runtime helpers or explicitly approved target libc/platform functions; no mandatory external assembler/compiler"
+        },
+        "binding": {
+          "contract_ref": "RuntimeProfile",
+          "owner_design_steps": [
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "semantic_version",
+            "helper_id",
+            "abi_signature"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "No mandatory source compiler, external ISA assembler, emulation or product quality fixture in direct normal generation."
+      },
+      "capabilities": {
+        "profile_contract": {
+          "state": "NOT_ENUMERATED",
+          "required": "all R05-R15 and D05.opcode mandatory semantics; DP04-16 complete capability/encoding/runtime mapping required; no capability removed"
+        },
+        "binding": {
+          "contract_ref": "TargetCapabilityMap",
+          "owner_design_steps": [
+            "DP05",
+            "DP06",
+            "DP07",
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP13",
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "semantic_version",
+            "op_id",
+            "target_profile_id",
+            "profile_version",
+            "emit_kind"
+          ],
+          "consumer": "TargetRegistry/SemanticCore/Lowerer/TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "required_domain": "All adopted R8 required semantics and all four product outputs for this target. No target or mandatory capability removed.",
+        "observed_supported": "UNKNOWN"
+      },
+      "external_tool_policy": {
+        "link_archive": "GNU binutils ld/ar family; native target assembly connection permitted with explicit policy",
+        "sdk": "authorized target libc headers/libraries, versioned ABI dependencies",
+        "direct_object": "Java17 internal encoder+writer, no external assembler/compiler mandatory",
+        "actual_tool_identity": "UNKNOWN until required installed target tool evidence/permission; missing identity, license or guard -> BLOCKED for corresponding effect. Direct cross-object stays independently designed."
+      },
+      "standard_refs": [
+        {
+          "ref": "LINUX:intel-sdm-vol1",
+          "sha256": "f6ffc430dfa2dada4f791b1ecb462810e59827befe9a9c23f9160941eea642f9",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:intel-sdm-vol2",
+          "sha256": "d137a7887787bbb06c1a8b8bafd51958d8d2e16b4dff987a03226c845cca1516",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:amd64-psabi-low",
+          "sha256": "2d42f2ab76b99a3b8456e6bc07e18314e85991119f72db90ca1175328e27b705",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:amd64-psabi-object",
+          "sha256": "8fb53776818ea60e1f242e18ee9f360499223c63ae33808e92cd9d8b60363c1a",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:amd64-psabi-dl",
+          "sha256": "450f5d1669c19cb9e9e132e7b39f9c15b618468a06d60e4f0e24eeb65e124bf1",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:amd64-psabi-kernel",
+          "sha256": "f4756c5f1103de96e0f91fc663d7f089b06789d9a8d796ec0b3e5097f368f1c7",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:amd64-psabi-linker",
+          "sha256": "303c0fc3cdd381b7735527ccd9c7057a64d89a9a42a1aa6750ea79531fcc99b5",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-02-eheader",
+          "sha256": "154d7cd075376874e2502d71be3606864345861bcb4784fd5b54a7649f51f444",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-03-sheader",
+          "sha256": "69eaf7ae6b281ed6b43e0d80c23f65df41988297dbab63c284eb9d9c53278a87",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-04-strtab",
+          "sha256": "b567efe53b58f9fd35c03065297dae72989b913d10c2eb2d0fc22515e42b7969",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-05-symtab",
+          "sha256": "7fb9fe5c99bcc6a0ec49dc12f262d15811d2687c1d3930533ded541727b00241",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-06-reloc",
+          "sha256": "8e03d44bc9725aca6b3c971c482947e23f3ad98bb51e91e923c6af8b36c7456c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-07-pheader",
+          "sha256": "ffc987c5f6425b119691e26c53e41964c0324ccbc095372f91daff9f1804372e",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-08-dynamic",
+          "sha256": "bb2f2d0319083489a1dde78c982d9c9dcf1fbfb28311fba80d26bf66badf7778",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:linux-6.8-elf",
+          "sha256": "bee31536ce2f04fe1fbbdf30896e4de63873bcb2ca56adc956139169e2b74691",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:linux-6.8-bin-elf",
+          "sha256": "2ba2e4e6b60cb3366010d37e26238774b79cad9f303c5ad4699628f14117ff5e",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:glibc-239",
+          "sha256": "89cd0c3ccacfb71de582bab2c58a1a2fabfe52bcaed65868213d459c81c598e8",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:binutils-242-ld",
+          "sha256": "bba0860b414b1d7af89f6faf87511c6a93f6763f30775f8a80f39ccf210f9b29",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:binutils-242-ar",
+          "sha256": "489c4baa69c2b19035663fef7e08800a44d842bc745c75cf1cd20e271d709088",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:ubuntu-2404",
+          "sha256": "debeabdc672663f351740b0aecb5c4e67ca89d53f25b82c2112f85f8b694726d",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:ubuntu-arch",
+          "sha256": "9906e3cc9597ef05259c4e66f5a04837830c1590a2f67d0388b937ffb4680694",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:ubuntu-amd64-libc6-files",
+          "sha256": "740dceecbcd2dbd58fd5042a4012fb718390b7b0dbcadff2b6d090e765b0f3e4",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V1",
+          "sha256": "f6ffc430dfa2dada4f791b1ecb462810e59827befe9a9c23f9160941eea642f9",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2A",
+          "sha256": "87c5acb6f27e24d9d364841a0d2346c91a8482e36f403409954e2d2a8c817bac",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2B",
+          "sha256": "a261998ace8e07f624bf3e2486bb6cfe950fb8be8d0dc9631bcecb4c5ec953e4",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2C",
+          "sha256": "86651d693340a6fedb9851e459945eafbab83a877d4bbe2e4575fcfdb531bb68",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2D",
+          "sha256": "17b632da847e4757448e8afc950487b5d489da6c238de4551dc8cf6f799d3dcd",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V3A",
+          "sha256": "310c6a64513e8095abfc32b6a158539560f499d53444050343022f7dda240211",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        }
+      ],
+      "supplemental_source_refs": [
+        {
+          "ref": "SHARED_AMD_APM:AMD-APM-1",
+          "sha256": {
+            "state": "UNKNOWN",
+            "reason": "direct retrieval 404; official indexed PDF content observed via web open"
+          },
+          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+        },
+        {
+          "ref": "SHARED_AMD_APM:AMD-APM-3",
+          "sha256": {
+            "state": "UNKNOWN",
+            "reason": "direct retrieval 404; official indexed PDF content observed via web open"
+          },
+          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+        },
+        {
+          "ref": "SHARED_AMD_APM:AMD-APM-ALL",
+          "sha256": {
+            "state": "UNKNOWN",
+            "reason": "direct retrieval 404; official indexed PDF content observed via web open"
+          },
+          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+        }
+      ],
+      "native_witness": {
+        "state": "UNKNOWN",
+        "quality": "NOT_RUN",
+        "evidence_boundary": "WSL2 x86_64 host identity observed; no qualifying physical Linux native witness or R8 artifact run.",
+        "required_emit": [
+          "object",
+          "executable",
+          "static_library",
+          "shared_library"
+        ]
+      },
+      "status": {
+        "dp01_boundary": "FROZEN_PROFILE_BOUNDARY",
+        "complete_design": "NOT_COMPLETE_DP24",
+        "implementation": "NOT_STARTED",
+        "artifact_support": "UNKNOWN",
+        "quality": "NOT_RUN"
+      }
+    },
+    {
+      "id": "T-LA",
+      "isa": "Arm A64",
+      "abi": "AAPCS64/Linux System V",
+      "endianness": "little",
+      "pointer_bits": 64,
+      "data_model": {
+        "name": "LP64",
+        "int_bits": 32,
+        "long_bits": 64,
+        "long_long_bits": 64,
+        "pointer_bits": 64
+      },
+      "os": "Linux",
+      "object_format": {
+        "family": "ELF64",
+        "kind": "ET_REL",
+        "machine_field": "e_machine",
+        "machine_value": "183",
+        "machine_subtype": {
+          "state": "NOT_APPLICABLE",
+          "reason": "format has no Mach-O CPU subtype field"
+        },
+        "byte_order": "little",
+        "state": "SELECTED_PROFILE_FORMAT",
+        "details": {
+          "format": "ELF64 ET_REL little-endian",
+          "e_machine": "EM_AARCH64 (183)",
+          "state": "SELECTED_PROFILE_FORMAT"
+        }
+      },
+      "architecture": "aarch64",
+      "version": "R8-DP01-profile-contract/1",
+      "version_scope": "Profile design revision proposal only; runtime/public format version binding remains DP04/DP05/D22.",
+      "semantic_version": {
+        "contract_ref": "SemanticFormatRegistry",
+        "owner_design_steps": [
+          "DP04",
+          "DP05"
+        ],
+        "row_key": [
+          "semantic_version",
+          "format_version"
+        ],
+        "consumer": "TargetRegistry/FormatCodec/SemanticCore",
+        "state": "DESIGN_DEPENDENCY",
+        "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+      },
+      "isa_baseline": "Armv8-A A64 user-mode baseline including FP/AdvSIMD, without arm64e or mandatory post-v8.0 optional feature.",
+      "features_required": [
+        "A64",
+        "FP",
+        "AdvSIMD"
+      ],
+      "features_optional": {
+        "default": "DISABLED_UNLESS_VERIFIED_AND_ALLOWED",
+        "binding": {
+          "contract_ref": "ISAFeatureTable",
+          "owner_design_steps": [
+            "DP13"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "feature_id",
+            "minimum_version",
+            "cpu_os_gate"
+          ],
+          "consumer": "TargetBackend/TargetRegistry/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "fallback": "Same semantics only with explicit versioned capability/lowering row. If no legal lowering, explicit refusal. Mandatory R8 semantics remain design requirement."
+      },
+      "os_min_version": {
+        "os": "Linux",
+        "distribution": "Ubuntu 24.04 LTS",
+        "kernel_floor": "6.8",
+        "libc": "glibc",
+        "libc_floor": "2.39",
+        "design_status": "ADOPTED_DESIGN_CONDITIONS",
+        "runtime_admission": "Actual OS, CPU, ABI and API/dependency availability checked independently. Floor is not universal later-version witness."
+      },
+      "calling_convention": {
+        "profile_contract": {
+          "contract": "AAPCS64 general x0..x7 and v0..v7 parameter classes, SP alignment and nonvolatile registers; exact classification DP09",
+          "state": "DESIGN_DRAFT",
+          "note": "DP09 exact aggregate/variadic/return/register tables pending"
+        },
+        "binding": {
+          "contract_ref": "CallAbiTable",
+          "owner_design_steps": [
+            "DP09"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "type_class",
+            "call_kind",
+            "abi_version"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry/NativeConsumer",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "archive_format": {
+        "profile_contract": {
+          "format": "GNU/System V ar public archive",
+          "state": "PROPOSED",
+          "note": "member order, symbol index and long names at DP14; no thin archive as default"
+        },
+        "binding": {
+          "contract_ref": "ArchiveFormatProfile",
+          "owner_design_steps": [
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "SYSTEM_V_AR"
+      },
+      "image_format": {
+        "profile_contract": {
+          "executable": "ELF64 ET_EXEC or ET_DYN PIE by approved image kind",
+          "shared_library": "ELF64 ET_DYN",
+          "state": "PROPOSED"
+        },
+        "binding": {
+          "contract_ref": "ImageFormatProfile",
+          "owner_design_steps": [
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "ELF64"
+      },
+      "relocation_table": {
+        "profile_contract": {
+          "state": "UNRESOLVED_REQUIRED",
+          "note": "per-ISA ABI relocation maps, bitfields, addend, pair rules and ranges require DP13/DP14 completion"
+        },
+        "binding": {
+          "contract_ref": "RelocationTable",
+          "owner_design_steps": [
+            "DP13",
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "relocation_kind",
+            "form_id",
+            "object_format"
+          ],
+          "consumer": "TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "loader_model": {
+        "profile_contract": {
+          "state": "PROPOSED",
+          "dynamic_interpreter": "/lib/ld-linux-aarch64.so.1 (candidate convention; package contains /usr/lib/ld-linux-aarch64.so.1, actual target PT_INTERP and usrmerge to verify)",
+          "contract": "independent OS loader and libc symbol binding; verify actual PT_INTERP, SONAME, ABI and dependency hashes on target"
+        },
+        "binding": {
+          "contract_ref": "LinkLoaderProfile",
+          "owner_design_steps": [
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "runtime_version",
+            "trust_policy"
+          ],
+          "consumer": "HostTargetRunner/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "system_service_table": {
+        "profile_contract": {
+          "state": "UNRESOLVED_REQUIRED",
+          "design_direction": "explicit libc/POSIX user-mode APIs through typed effect contracts; direct syscall not mandatory and requires separate adopted table"
+        },
+        "binding": {
+          "contract_ref": "SystemServiceTable",
+          "owner_design_steps": [
+            "DP10",
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "service_id",
+            "abi_signature",
+            "minimum_os_version",
+            "effect_kind"
+          ],
+          "consumer": "SemanticCore/Lowerer/RuntimeRegistry/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "Typed explicit approved symbols/ABI/API availability and effect; no implicit raw-syscall or OS protection bypass."
+      },
+      "runtime_abi": {
+        "profile_contract": {
+          "state": "UNRESOLVED_REQUIRED",
+          "design_direction": "machine-byte runtime helpers or explicitly approved target libc/platform functions; no mandatory external assembler/compiler"
+        },
+        "binding": {
+          "contract_ref": "RuntimeProfile",
+          "owner_design_steps": [
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "semantic_version",
+            "helper_id",
+            "abi_signature"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "No mandatory source compiler, external ISA assembler, emulation or product quality fixture in direct normal generation."
+      },
+      "capabilities": {
+        "profile_contract": {
+          "state": "NOT_ENUMERATED",
+          "required": "all R05-R15 and D05.opcode mandatory semantics; DP04-16 complete capability/encoding/runtime mapping required; no capability removed"
+        },
+        "binding": {
+          "contract_ref": "TargetCapabilityMap",
+          "owner_design_steps": [
+            "DP05",
+            "DP06",
+            "DP07",
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP13",
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "semantic_version",
+            "op_id",
+            "target_profile_id",
+            "profile_version",
+            "emit_kind"
+          ],
+          "consumer": "TargetRegistry/SemanticCore/Lowerer/TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "required_domain": "All adopted R8 required semantics and all four product outputs for this target. No target or mandatory capability removed.",
+        "observed_supported": "UNKNOWN"
+      },
+      "external_tool_policy": {
+        "link_archive": "GNU binutils ld/ar family; native target assembly connection permitted with explicit policy",
+        "sdk": "authorized target libc headers/libraries, versioned ABI dependencies",
+        "direct_object": "Java17 internal encoder+writer, no external assembler/compiler mandatory",
+        "actual_tool_identity": "UNKNOWN until required installed target tool evidence/permission; missing identity, license or guard -> BLOCKED for corresponding effect. Direct cross-object stays independently designed."
+      },
+      "standard_refs": [
+        {
+          "ref": "LINUX:arm-a64-xml-202612",
+          "sha256": "930466f26b7558be8a6d64798f0892c076c22f0a8a381ca1a059431b0ba28946",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:arm-aapcs64",
+          "sha256": "5862a326f202ed68e21e27b35716481ff610825484d2a088191759b76fddcc03",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:arm-aaelf64",
+          "sha256": "6ffa88bcaf204f7443dceb2c1d0aace377f2c33e91c248473b0d6640e788657b",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:arm-sysvabi64",
+          "sha256": "4a65a5e4a41a595d3f9d0f3189299c933220bb3c695f8f00aee507a6b4d0c00b",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:arm-aadwarf64",
+          "sha256": "25fde4f828f3db23909072f343e2d9a6ca4f7f0f742420848f5890407078fbe5",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-02-eheader",
+          "sha256": "154d7cd075376874e2502d71be3606864345861bcb4784fd5b54a7649f51f444",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-03-sheader",
+          "sha256": "69eaf7ae6b281ed6b43e0d80c23f65df41988297dbab63c284eb9d9c53278a87",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-04-strtab",
+          "sha256": "b567efe53b58f9fd35c03065297dae72989b913d10c2eb2d0fc22515e42b7969",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-05-symtab",
+          "sha256": "7fb9fe5c99bcc6a0ec49dc12f262d15811d2687c1d3930533ded541727b00241",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-06-reloc",
+          "sha256": "8e03d44bc9725aca6b3c971c482947e23f3ad98bb51e91e923c6af8b36c7456c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-07-pheader",
+          "sha256": "ffc987c5f6425b119691e26c53e41964c0324ccbc095372f91daff9f1804372e",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-08-dynamic",
+          "sha256": "bb2f2d0319083489a1dde78c982d9c9dcf1fbfb28311fba80d26bf66badf7778",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:linux-6.8-elf",
+          "sha256": "bee31536ce2f04fe1fbbdf30896e4de63873bcb2ca56adc956139169e2b74691",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:linux-6.8-bin-elf",
+          "sha256": "2ba2e4e6b60cb3366010d37e26238774b79cad9f303c5ad4699628f14117ff5e",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:glibc-239",
+          "sha256": "89cd0c3ccacfb71de582bab2c58a1a2fabfe52bcaed65868213d459c81c598e8",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:binutils-242-ld",
+          "sha256": "bba0860b414b1d7af89f6faf87511c6a93f6763f30775f8a80f39ccf210f9b29",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:binutils-242-ar",
+          "sha256": "489c4baa69c2b19035663fef7e08800a44d842bc745c75cf1cd20e271d709088",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:ubuntu-2404",
+          "sha256": "debeabdc672663f351740b0aecb5c4e67ca89d53f25b82c2112f85f8b694726d",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:ubuntu-arch",
+          "sha256": "9906e3cc9597ef05259c4e66f5a04837830c1590a2f67d0388b937ffb4680694",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:ubuntu-arm64-libc6-files",
+          "sha256": "6d367b008bc4de9c4bccde3523eb1dc353183133013182e5e94871a8181d34ca",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "SHARED_A64:ARM_ARM",
+          "sha256": "b5f9daa7ec0446777c8f848aa6431c99e5ab6554e5aa171b28b9016771494f8c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        }
+      ],
+      "supplemental_source_refs": [
+        {
+          "ref": "LINUX:arm-a-profile-manual",
+          "sha256": null,
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        }
+      ],
+      "native_witness": {
+        "state": "UNKNOWN",
+        "quality": "NOT_RUN",
+        "evidence_boundary": "Physical target CPU/OS/ABI environment unlocated; no R8 native artifact run.",
+        "required_emit": [
+          "object",
+          "executable",
+          "static_library",
+          "shared_library"
+        ]
+      },
+      "status": {
+        "dp01_boundary": "FROZEN_PROFILE_BOUNDARY",
+        "complete_design": "NOT_COMPLETE_DP24",
+        "implementation": "NOT_STARTED",
+        "artifact_support": "UNKNOWN",
+        "quality": "NOT_RUN"
+      }
+    },
+    {
+      "id": "T-LR",
+      "isa": "RISC-V",
+      "abi": "RISC-V LP64D",
+      "endianness": "little",
+      "pointer_bits": 64,
+      "data_model": {
+        "name": "LP64",
+        "int_bits": 32,
+        "long_bits": 64,
+        "long_long_bits": 64,
+        "pointer_bits": 64
+      },
+      "os": "Linux",
+      "object_format": {
+        "family": "ELF64",
+        "kind": "ET_REL",
+        "machine_field": "e_machine",
+        "machine_value": "243",
+        "machine_subtype": {
+          "state": "NOT_APPLICABLE",
+          "reason": "format has no Mach-O CPU subtype field"
+        },
+        "byte_order": "little",
+        "state": "SELECTED_PROFILE_FORMAT",
+        "details": {
+          "format": "ELF64 ET_REL little-endian",
+          "e_machine": "EM_RISCV (243)",
+          "state": "SELECTED_PROFILE_FORMAT"
+        }
+      },
+      "architecture": "riscv64",
+      "version": "R8-DP01-profile-contract/1",
+      "version_scope": "Profile design revision proposal only; runtime/public format version binding remains DP04/DP05/D22.",
+      "semantic_version": {
+        "contract_ref": "SemanticFormatRegistry",
+        "owner_design_steps": [
+          "DP04",
+          "DP05"
+        ],
+        "row_key": [
+          "semantic_version",
+          "format_version"
+        ],
+        "consumer": "TargetRegistry/FormatCodec/SemanticCore",
+        "state": "DESIGN_DEPENDENCY",
+        "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+      },
+      "isa_baseline": "RV64GC, LP64D, RISC-V ISA 20240411.",
+      "features_required": [
+        "RV64I",
+        "M",
+        "A",
+        "F",
+        "D",
+        "C",
+        "Zicsr",
+        "Zifencei"
+      ],
+      "features_optional": {
+        "default": "DISABLED_UNLESS_VERIFIED_AND_ALLOWED",
+        "binding": {
+          "contract_ref": "ISAFeatureTable",
+          "owner_design_steps": [
+            "DP13"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "feature_id",
+            "minimum_version",
+            "cpu_os_gate"
+          ],
+          "consumer": "TargetBackend/TargetRegistry/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "fallback": "Same semantics only with explicit versioned capability/lowering row. If no legal lowering, explicit refusal. Mandatory R8 semantics remain design requirement."
+      },
+      "os_min_version": {
+        "os": "Linux",
+        "distribution": "Debian 13 trixie",
+        "kernel_floor": "6.12",
+        "libc": "glibc",
+        "libc_floor": "2.41",
+        "design_status": "ADOPTED_DESIGN_CONDITIONS",
+        "runtime_admission": "Actual OS, CPU, ABI and API/dependency availability checked independently. Floor is not universal later-version witness."
+      },
+      "calling_convention": {
+        "profile_contract": {
+          "contract": "RISC-V psABI LP64D a0..a7/fa0..fa7, SP alignment, callee-saved registers; exact split aggregate and return tables DP09",
+          "state": "DESIGN_DRAFT",
+          "note": "DP09 exact aggregate/variadic/return/register tables pending"
+        },
+        "binding": {
+          "contract_ref": "CallAbiTable",
+          "owner_design_steps": [
+            "DP09"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "type_class",
+            "call_kind",
+            "abi_version"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry/NativeConsumer",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "archive_format": {
+        "profile_contract": {
+          "format": "GNU/System V ar public archive",
+          "state": "PROPOSED",
+          "note": "member order, symbol index and long names at DP14; no thin archive as default"
+        },
+        "binding": {
+          "contract_ref": "ArchiveFormatProfile",
+          "owner_design_steps": [
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "SYSTEM_V_AR"
+      },
+      "image_format": {
+        "profile_contract": {
+          "executable": "ELF64 ET_EXEC or ET_DYN PIE by approved image kind",
+          "shared_library": "ELF64 ET_DYN",
+          "state": "PROPOSED"
+        },
+        "binding": {
+          "contract_ref": "ImageFormatProfile",
+          "owner_design_steps": [
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "ELF64"
+      },
+      "relocation_table": {
+        "profile_contract": {
+          "state": "UNRESOLVED_REQUIRED",
+          "note": "per-ISA ABI relocation maps, bitfields, addend, pair rules and ranges require DP13/DP14 completion"
+        },
+        "binding": {
+          "contract_ref": "RelocationTable",
+          "owner_design_steps": [
+            "DP13",
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "relocation_kind",
+            "form_id",
+            "object_format"
+          ],
+          "consumer": "TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "loader_model": {
+        "profile_contract": {
+          "state": "PROPOSED",
+          "dynamic_interpreter": "/lib/ld-linux-riscv64-lp64d.so.1 (candidate conventional path; package contains corresponding /usr/lib entries; target actual PT_INTERP verification required)",
+          "contract": "independent OS loader and libc symbol binding; verify actual PT_INTERP, SONAME, ABI and dependency hashes on target"
+        },
+        "binding": {
+          "contract_ref": "LinkLoaderProfile",
+          "owner_design_steps": [
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "runtime_version",
+            "trust_policy"
+          ],
+          "consumer": "HostTargetRunner/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "system_service_table": {
+        "profile_contract": {
+          "state": "UNRESOLVED_REQUIRED",
+          "design_direction": "explicit libc/POSIX user-mode APIs through typed effect contracts; direct syscall not mandatory and requires separate adopted table"
+        },
+        "binding": {
+          "contract_ref": "SystemServiceTable",
+          "owner_design_steps": [
+            "DP10",
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "service_id",
+            "abi_signature",
+            "minimum_os_version",
+            "effect_kind"
+          ],
+          "consumer": "SemanticCore/Lowerer/RuntimeRegistry/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "Typed explicit approved symbols/ABI/API availability and effect; no implicit raw-syscall or OS protection bypass."
+      },
+      "runtime_abi": {
+        "profile_contract": {
+          "state": "UNRESOLVED_REQUIRED",
+          "design_direction": "machine-byte runtime helpers or explicitly approved target libc/platform functions; no mandatory external assembler/compiler"
+        },
+        "binding": {
+          "contract_ref": "RuntimeProfile",
+          "owner_design_steps": [
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "semantic_version",
+            "helper_id",
+            "abi_signature"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "No mandatory source compiler, external ISA assembler, emulation or product quality fixture in direct normal generation."
+      },
+      "capabilities": {
+        "profile_contract": {
+          "state": "NOT_ENUMERATED",
+          "required": "all R05-R15 and D05.opcode mandatory semantics; DP04-16 complete capability/encoding/runtime mapping required; no capability removed"
+        },
+        "binding": {
+          "contract_ref": "TargetCapabilityMap",
+          "owner_design_steps": [
+            "DP05",
+            "DP06",
+            "DP07",
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP13",
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "semantic_version",
+            "op_id",
+            "target_profile_id",
+            "profile_version",
+            "emit_kind"
+          ],
+          "consumer": "TargetRegistry/SemanticCore/Lowerer/TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "required_domain": "All adopted R8 required semantics and all four product outputs for this target. No target or mandatory capability removed.",
+        "observed_supported": "UNKNOWN"
+      },
+      "external_tool_policy": {
+        "link_archive": "GNU binutils ld/ar family; native target assembly connection permitted with explicit policy",
+        "sdk": "authorized target libc headers/libraries, versioned ABI dependencies",
+        "direct_object": "Java17 internal encoder+writer, no external assembler/compiler mandatory",
+        "actual_tool_identity": "UNKNOWN until required installed target tool evidence/permission; missing identity, license or guard -> BLOCKED for corresponding effect. Direct cross-object stays independently designed."
+      },
+      "standard_refs": [
+        {
+          "ref": "LINUX:riscv-isa",
+          "sha256": "82f88088f1a159062f0dee6b8fc1f43afb9c889d6eea69083c21f1e79f55d83d",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:riscv-isa-g-listing",
+          "sha256": "4b85742aacab5825d9bad969c886c963187a1f4178368f9ebb92391613880b13",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:riscv-psabi",
+          "sha256": "a8d06bdcaa82a6a4567a1904dc27ef1ca1043ebaa1f523558c927a9d72bc23d9",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:riscv-rva20",
+          "sha256": "8d6f42cd5d0bdef7cf86430e4d21768a63ae05cf998aef246b57c2050576ff1f",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-02-eheader",
+          "sha256": "154d7cd075376874e2502d71be3606864345861bcb4784fd5b54a7649f51f444",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-03-sheader",
+          "sha256": "69eaf7ae6b281ed6b43e0d80c23f65df41988297dbab63c284eb9d9c53278a87",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-04-strtab",
+          "sha256": "b567efe53b58f9fd35c03065297dae72989b913d10c2eb2d0fc22515e42b7969",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-05-symtab",
+          "sha256": "7fb9fe5c99bcc6a0ec49dc12f262d15811d2687c1d3930533ded541727b00241",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-06-reloc",
+          "sha256": "8e03d44bc9725aca6b3c971c482947e23f3ad98bb51e91e923c6af8b36c7456c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-07-pheader",
+          "sha256": "ffc987c5f6425b119691e26c53e41964c0324ccbc095372f91daff9f1804372e",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:elf42-08-dynamic",
+          "sha256": "bb2f2d0319083489a1dde78c982d9c9dcf1fbfb28311fba80d26bf66badf7778",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:linux-6.12-elf",
+          "sha256": "6d4ca546eda65b11e5dd23a0d33ed56726eec711ec3ae38566035df7fece6558",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:linux-6.12-bin-elf",
+          "sha256": "b2607af6ac1522fd28a34902ba8c8bd101a1ce59a2beb4c4aad3ee97753d5bad",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:glibc-241",
+          "sha256": "754fd30ebd37d7047c79e65ad624c7df207cc535c16985bf54314b5b4f7fec1e",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:binutils-244-ld",
+          "sha256": "4e737fc5df4eea7f94b02749974ff3f672ab0782b24b57516d9938262f543e74",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:binutils-244-ar",
+          "sha256": "b9406c70a96e3817320bc5c97830592ee8a008c5f4de269a4dc2ab0416d7a0b0",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:debian13",
+          "sha256": "bc588ff3df78914888eb7cb06b027c776d1167ea8de6a4394f738332d8ba74be",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:debian-trixie-riscv-hardware",
+          "sha256": "bb468c1524170f1f674a61936f109b1542271c97e55ab9ac74b0657b5d8d1926",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:debian-riscv64-libc6-files",
+          "sha256": "07205e6473cf965f785ad1cf6fb4d0b2f9a0f37f91352f18ee1ebfa39cb34299",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        }
+      ],
+      "supplemental_source_refs": [
+        {
+          "ref": "LINUX:deb-port-web",
+          "sha256": null,
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        },
+        {
+          "ref": "LINUX:deb-forky-web",
+          "sha256": null,
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        }
+      ],
+      "native_witness": {
+        "state": "UNKNOWN",
+        "quality": "NOT_RUN",
+        "evidence_boundary": "Physical RV64GC Debian13 target unlocated; no R8 native artifact run.",
+        "required_emit": [
+          "object",
+          "executable",
+          "static_library",
+          "shared_library"
+        ]
+      },
+      "status": {
+        "dp01_boundary": "FROZEN_PROFILE_BOUNDARY",
+        "complete_design": "NOT_COMPLETE_DP24",
+        "implementation": "NOT_STARTED",
+        "artifact_support": "UNKNOWN",
+        "quality": "NOT_RUN"
+      }
+    },
+    {
+      "id": "T-WX",
+      "isa": "x86-64",
+      "abi": "Microsoft x64 ABI",
+      "endianness": "little",
+      "pointer_bits": 64,
+      "data_model": {
+        "name": "LLP64",
+        "int_bits": 32,
+        "long_bits": 32,
+        "long_long_bits": 64,
+        "pointer_bits": 64
+      },
+      "os": "Windows",
+      "object_format": {
+        "family": "COFF",
+        "kind": "RELOCATABLE",
+        "machine_field": "Machine",
+        "machine_value": "34404",
+        "machine_subtype": {
+          "state": "NOT_APPLICABLE",
+          "reason": "format has no Mach-O CPU subtype field"
+        },
+        "byte_order": "little",
+        "state": "SELECTED_PROFILE_FORMAT",
+        "details": {
+          "format": "COFF relocatable object",
+          "extension": ".obj",
+          "object_has_PE_optional_header": false,
+          "machine": "0x8664",
+          "state": "SELECTED_PROFILE_FORMAT"
+        }
+      },
+      "architecture": "x86_64",
+      "version": "R8-DP01-profile-contract/1",
+      "version_scope": "Profile design revision proposal only; runtime/public format version binding remains DP04/DP05/D22.",
+      "semantic_version": {
+        "contract_ref": "SemanticFormatRegistry",
+        "owner_design_steps": [
+          "DP04",
+          "DP05"
+        ],
+        "row_key": [
+          "semantic_version",
+          "format_version"
+        ],
+        "consumer": "TargetRegistry/FormatCodec/SemanticCore",
+        "state": "DESIGN_DEPENDENCY",
+        "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+      },
+      "isa_baseline": "Common Intel64/AMD64 x86-64 baseline user-mode code generation; x86-64-v1 instruction baseline. OS/hardware eligibility checked separately.",
+      "features_required": [
+        "x86_64",
+        "CMOV",
+        "CX8",
+        "FPU",
+        "FXSR",
+        "MMX",
+        "OSFXSR",
+        "SCE",
+        "SSE",
+        "SSE2"
+      ],
+      "features_optional": {
+        "default": "DISABLED_UNLESS_VERIFIED_AND_ALLOWED",
+        "binding": {
+          "contract_ref": "ISAFeatureTable",
+          "owner_design_steps": [
+            "DP13"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "feature_id",
+            "minimum_version",
+            "cpu_os_gate"
+          ],
+          "consumer": "TargetBackend/TargetRegistry/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "fallback": "Same semantics only with explicit versioned capability/lowering row. If no legal lowering, explicit refusal. Mandatory R8 semantics remain design requirement."
+      },
+      "os_min_version": {
+        "os": "Windows 11",
+        "release": "25H2",
+        "build_floor": "10.0.26200",
+        "sdk_family": "10.0.26100.0",
+        "toolset": "MSVC v143",
+        "design_status": "ADOPTED_DESIGN_CONDITIONS",
+        "runtime_admission": "Actual OS, CPU, ABI and API/dependency availability checked independently. Floor is not universal later-version witness."
+      },
+      "calling_convention": {
+        "profile_contract": {
+          "default": "four register slots: RCX/RDX/R8/R9 or XMM0-3; caller reserves 32 byte shadow space; 16-byte stack alignment at non-prologue/epilogue points; spill/callee saved and varargs according to source; stack probing/unwind required as applicable",
+          "status": "PROPOSED exact full matrix DP09"
+        },
+        "binding": {
+          "contract_ref": "CallAbiTable",
+          "owner_design_steps": [
+            "DP09"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "type_class",
+            "call_kind",
+            "abi_version"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry/NativeConsumer",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "archive_format": {
+        "profile_contract": {
+          "format": "COFF static library archive",
+          "extension": ".lib",
+          "contract": "static archive distinguish import library; exact member/index table to DP14"
+        },
+        "binding": {
+          "contract_ref": "ArchiveFormatProfile",
+          "owner_design_steps": [
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "COFF_ARCHIVE"
+      },
+      "image_format": {
+        "profile_contract": {
+          "format": "PE32+",
+          "magic": "0x20b",
+          "products": [
+            "exe",
+            "dll"
+          ],
+          "machine": "0x8664"
+        },
+        "binding": {
+          "contract_ref": "ImageFormatProfile",
+          "owner_design_steps": [
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "PE32_PLUS"
+      },
+      "relocation_table": {
+        "profile_contract": {
+          "machine": "0x8664",
+          "status": "UNRESOLVED_DP13_DP14",
+          "candidate_types": [
+            "IMAGE_REL_AMD64_ADDR64",
+            "IMAGE_REL_AMD64_ADDR32NB",
+            "IMAGE_REL_AMD64_REL32",
+            "IMAGE_REL_AMD64_REL32_1..5",
+            "IMAGE_REL_AMD64_SECREL"
+          ],
+          "constraint": "No form accepted simply from list; width/addend/range/symbol ownership resolved per encoding and section"
+        },
+        "binding": {
+          "contract_ref": "RelocationTable",
+          "owner_design_steps": [
+            "DP13",
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "relocation_kind",
+            "form_id",
+            "object_format"
+          ],
+          "consumer": "TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "loader_model": {
+        "profile_contract": {
+          "contract": "distinct link-time/import-library and runtime explicit DLL load via authorized path and symbol; safe search policy, dependency/hash/target/ABI checks; use native target consumer with per-effect authorization",
+          "status": "PROPOSED",
+          "abi_compatibility": "No cross-architecture DLL or ARM64EC substitution"
+        },
+        "binding": {
+          "contract_ref": "LinkLoaderProfile",
+          "owner_design_steps": [
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "runtime_version",
+            "trust_policy"
+          ],
+          "consumer": "HostTargetRunner/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "system_service_table": {
+        "profile_contract": {
+          "status": "UNRESOLVED_DP10_DP20",
+          "constraint": "typed and authorized Win32/UCRT service catalog, no undocumented syscall number contract; actual capability/runtime/ABI and loader inputs must be resolved"
+        },
+        "binding": {
+          "contract_ref": "SystemServiceTable",
+          "owner_design_steps": [
+            "DP10",
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "service_id",
+            "abi_signature",
+            "minimum_os_version",
+            "effect_kind"
+          ],
+          "consumer": "SemanticCore/Lowerer/RuntimeRegistry/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "Typed explicit approved symbols/ABI/API availability and effect; no implicit raw-syscall or OS protection bypass."
+      },
+      "runtime_abi": {
+        "profile_contract": {
+          "status": "UNRESOLVED_DP08_DP09_DP10_DP11_DP15",
+          "constraint": "native Windows ABI, stack probing, unwind metadata, startup and allocator/safety semantics, TLS/thread/atomic and external import contracts fixed by downstream DP. No OS policy bypass; signed output only with needed explicit permission and validated signer."
+        },
+        "binding": {
+          "contract_ref": "RuntimeProfile",
+          "owner_design_steps": [
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "semantic_version",
+            "helper_id",
+            "abi_signature"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "No mandatory source compiler, external ISA assembler, emulation or product quality fixture in direct normal generation."
+      },
+      "capabilities": {
+        "profile_contract": {
+          "required": "R01..R24 full domain; all seven targets and four outputs remain mandatory",
+          "status": "UNRESOLVED_DP04_DP05_DP06_DP07_DP08_DP09_DP10_DP11_DP12_DP13_DP14_DP15",
+          "constraint": "not a support claim; capability matrix and fallback/negative paths require complete design."
+        },
+        "binding": {
+          "contract_ref": "TargetCapabilityMap",
+          "owner_design_steps": [
+            "DP05",
+            "DP06",
+            "DP07",
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP13",
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "semantic_version",
+            "op_id",
+            "target_profile_id",
+            "profile_version",
+            "emit_kind"
+          ],
+          "consumer": "TargetRegistry/SemanticCore/Lowerer/TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "required_domain": "All adopted R8 required semantics and all four product outputs for this target. No target or mandatory capability removed.",
+        "observed_supported": "UNKNOWN"
+      },
+      "external_tool_policy": {
+        "link_archive": "MSVC v143 link.exe/lib.exe and matching authorized target SDK + UCRT/import libraries",
+        "sdk": "Windows SDK 10.0.26100.0 family, exact installed tool/servicing versions/hash/license required",
+        "sign": "Only when required by platform and explicitly permitted; no security policy bypass. Signer/hash and separate effect record.",
+        "direct_object": "Java17 internal encoder+COFF writer; cl.exe/ml.exe/marmasm.exe not build dependencies of direct conversion",
+        "actual_tool_identity": "UNKNOWN until required installed target tool evidence/permission; missing identity, license or guard -> BLOCKED for corresponding effect. Direct cross-object stays independently designed."
+      },
+      "standard_refs": [
+        {
+          "ref": "WINDOWS:WIN-PE-COFF",
+          "sha256": "b17271a341f9b6e3204cf3f04ed905c25c03fd4cadb7a57bd4aaf38cf56a2fe0",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-LLP64",
+          "sha256": "2801772d7a40bfc694323dc7ef245852861690c785c2b373c206a46d8875e5e5",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-LOADTIME-DLL",
+          "sha256": "765f9274d5b8bfeeac149260851d1c20bed35952b98915baf282b36865d1ecc4",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-RUNTIME-DLL",
+          "sha256": "da119a27fc49045579a9dcbea4f4af863b7764e1b3f42b83bb818243292431e0",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-DLL-SEARCH",
+          "sha256": "584b19fee748f2758e339fb9b5a457c9e5acc1d6bf42f616f41af0b4ca35b03c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-LINK-MACHINE",
+          "sha256": "5ca937b56ca48dfd554117754649805a5cee82553f3b0f27f068c38ac020b9f3",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-LIB",
+          "sha256": "1cbc278e3a4a3c9caea00060d6474718b82ebffedd5b72246c58154b99c7025a",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-SDK",
+          "sha256": "b0c9fe7dd0c4368e81d3a8aba2731e360a2f817d5a8404e8bcb62f7fdf231699",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-SDK-VERSION",
+          "sha256": "e47a5680a4c6d6708556ce48618357d2bc7ebb30efbba812b9c07e4191146651",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-OS-SUPPORT",
+          "sha256": "18e6fb709271a687f5f7da8b441563e09be11c5291f836e798d98729cfa90ea8",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-X64-ABI",
+          "sha256": "42d3741b94517479c67148457d56610edfd4f61c7e9df047e6b5a06032930824",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-X64-CALL",
+          "sha256": "bd4dee5676cca8986ec68ad1e82b4a76262fa330d6a545981c1af5c40bc6a7f6",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-X64-UNWIND",
+          "sha256": "dd9e6cea91cd3c110af13064e8ace4de4284ab2ae56fdd8af537a0d5acd66669",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V1",
+          "sha256": "f6ffc430dfa2dada4f791b1ecb462810e59827befe9a9c23f9160941eea642f9",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2A",
+          "sha256": "87c5acb6f27e24d9d364841a0d2346c91a8482e36f403409954e2d2a8c817bac",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2B",
+          "sha256": "a261998ace8e07f624bf3e2486bb6cfe950fb8be8d0dc9631bcecb4c5ec953e4",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2C",
+          "sha256": "86651d693340a6fedb9851e459945eafbab83a877d4bbe2e4575fcfdb531bb68",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2D",
+          "sha256": "17b632da847e4757448e8afc950487b5d489da6c238de4551dc8cf6f799d3dcd",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V3A",
+          "sha256": "310c6a64513e8095abfc32b6a158539560f499d53444050343022f7dda240211",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        }
+      ],
+      "supplemental_source_refs": [
+        {
+          "ref": "WINDOWS:AMD-APM-3",
+          "sha256": null,
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        },
+        {
+          "ref": "WINDOWS:AMD-APM-4",
+          "sha256": null,
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        },
+        {
+          "ref": "SHARED_AMD_APM:AMD-APM-1",
+          "sha256": {
+            "state": "UNKNOWN",
+            "reason": "direct retrieval 404; official indexed PDF content observed via web open"
+          },
+          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+        },
+        {
+          "ref": "SHARED_AMD_APM:AMD-APM-3",
+          "sha256": {
+            "state": "UNKNOWN",
+            "reason": "direct retrieval 404; official indexed PDF content observed via web open"
+          },
+          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+        },
+        {
+          "ref": "SHARED_AMD_APM:AMD-APM-ALL",
+          "sha256": {
+            "state": "UNKNOWN",
+            "reason": "direct retrieval 404; official indexed PDF content observed via web open"
+          },
+          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+        }
+      ],
+      "native_witness": {
+        "state": "UNKNOWN",
+        "quality": "NOT_RUN",
+        "evidence_boundary": "Physical x64 Windows build 26300 candidate host identity observed; no R8 native artifact run and exact min-floor build 26200 witness unobserved.",
+        "required_emit": [
+          "object",
+          "executable",
+          "static_library",
+          "shared_library"
+        ]
+      },
+      "status": {
+        "dp01_boundary": "FROZEN_PROFILE_BOUNDARY",
+        "complete_design": "NOT_COMPLETE_DP24",
+        "implementation": "NOT_STARTED",
+        "artifact_support": "UNKNOWN",
+        "quality": "NOT_RUN"
+      }
+    },
+    {
+      "id": "T-WA",
+      "isa": "AArch64 (A64)",
+      "abi": "Microsoft Windows ARM64 native ABI (not ARM64EC)",
+      "endianness": "little",
+      "pointer_bits": 64,
+      "data_model": {
+        "name": "LLP64",
+        "int_bits": 32,
+        "long_bits": 32,
+        "long_long_bits": 64,
+        "pointer_bits": 64
+      },
+      "os": "Windows",
+      "object_format": {
+        "family": "COFF",
+        "kind": "RELOCATABLE",
+        "machine_field": "Machine",
+        "machine_value": "43620",
+        "machine_subtype": {
+          "state": "NOT_APPLICABLE",
+          "reason": "format has no Mach-O CPU subtype field"
+        },
+        "byte_order": "little",
+        "state": "SELECTED_PROFILE_FORMAT",
+        "details": {
+          "format": "COFF relocatable object",
+          "extension": ".obj",
+          "object_has_PE_optional_header": false,
+          "machine": "0xaa64",
+          "state": "SELECTED_PROFILE_FORMAT"
+        }
+      },
+      "architecture": "aarch64",
+      "version": "R8-DP01-profile-contract/1",
+      "version_scope": "Profile design revision proposal only; runtime/public format version binding remains DP04/DP05/D22.",
+      "semantic_version": {
+        "contract_ref": "SemanticFormatRegistry",
+        "owner_design_steps": [
+          "DP04",
+          "DP05"
+        ],
+        "row_key": [
+          "semantic_version",
+          "format_version"
+        ],
+        "consumer": "TargetRegistry/FormatCodec/SemanticCore",
+        "state": "DESIGN_DEPENDENCY",
+        "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+      },
+      "isa_baseline": "Armv8-A A64 user-mode baseline including FP/AdvSIMD, without arm64e or mandatory post-v8.0 optional feature.",
+      "features_required": [
+        "A64",
+        "FP",
+        "AdvSIMD"
+      ],
+      "features_optional": {
+        "default": "DISABLED_UNLESS_VERIFIED_AND_ALLOWED",
+        "binding": {
+          "contract_ref": "ISAFeatureTable",
+          "owner_design_steps": [
+            "DP13"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "feature_id",
+            "minimum_version",
+            "cpu_os_gate"
+          ],
+          "consumer": "TargetBackend/TargetRegistry/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "fallback": "Same semantics only with explicit versioned capability/lowering row. If no legal lowering, explicit refusal. Mandatory R8 semantics remain design requirement."
+      },
+      "os_min_version": {
+        "os": "Windows 11",
+        "release": "25H2",
+        "build_floor": "10.0.26200",
+        "sdk_family": "10.0.26100.0",
+        "toolset": "MSVC v143",
+        "design_status": "ADOPTED_DESIGN_CONDITIONS",
+        "runtime_admission": "Actual OS, CPU, ABI and API/dependency availability checked independently. Floor is not universal later-version witness."
+      },
+      "calling_convention": {
+        "profile_contract": {
+          "default": "Windows adaptations of AAPCS64: x0-x7 arg, x8 aggregate-result address, x18 reserved (TEB user mode), x19..x29 nonvolatile, SP 16-byte aligned; FP/vector and aggregates follow Windows ABI, prologue/stack probe/unwind as specified",
+          "status": "PROPOSED exact full matrix DP09"
+        },
+        "binding": {
+          "contract_ref": "CallAbiTable",
+          "owner_design_steps": [
+            "DP09"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "type_class",
+            "call_kind",
+            "abi_version"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry/NativeConsumer",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "archive_format": {
+        "profile_contract": {
+          "format": "COFF static library archive",
+          "extension": ".lib",
+          "contract": "static archive distinguish import library; exact member/index table to DP14"
+        },
+        "binding": {
+          "contract_ref": "ArchiveFormatProfile",
+          "owner_design_steps": [
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "COFF_ARCHIVE"
+      },
+      "image_format": {
+        "profile_contract": {
+          "format": "PE32+",
+          "magic": "0x20b",
+          "products": [
+            "exe",
+            "dll"
+          ],
+          "machine": "0xaa64"
+        },
+        "binding": {
+          "contract_ref": "ImageFormatProfile",
+          "owner_design_steps": [
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "PE32_PLUS"
+      },
+      "relocation_table": {
+        "profile_contract": {
+          "machine": "0xaa64",
+          "status": "UNRESOLVED_DP13_DP14",
+          "candidate_types": [
+            "IMAGE_REL_ARM64_ADDR64",
+            "IMAGE_REL_ARM64_ADDR32NB",
+            "IMAGE_REL_ARM64_BRANCH26",
+            "IMAGE_REL_ARM64_PAGEBASE_REL21",
+            "IMAGE_REL_ARM64_PAGEOFFSET_12A",
+            "IMAGE_REL_ARM64_PAGEOFFSET_12L",
+            "IMAGE_REL_ARM64_SECREL"
+          ],
+          "constraint": "Encode width/addend/sign/range and paired relocations per pinned spec; exact required relocation rows not closed"
+        },
+        "binding": {
+          "contract_ref": "RelocationTable",
+          "owner_design_steps": [
+            "DP13",
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "relocation_kind",
+            "form_id",
+            "object_format"
+          ],
+          "consumer": "TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "loader_model": {
+        "profile_contract": {
+          "contract": "distinct link-time/import-library and runtime explicit DLL load via authorized path and symbol; safe search policy, dependency/hash/target/ABI checks; use native target consumer with per-effect authorization",
+          "status": "PROPOSED",
+          "abi_compatibility": "No cross-architecture DLL or ARM64EC substitution"
+        },
+        "binding": {
+          "contract_ref": "LinkLoaderProfile",
+          "owner_design_steps": [
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "runtime_version",
+            "trust_policy"
+          ],
+          "consumer": "HostTargetRunner/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "system_service_table": {
+        "profile_contract": {
+          "status": "UNRESOLVED_DP10_DP20",
+          "constraint": "typed and authorized Win32/UCRT service catalog, no undocumented syscall number contract; actual capability/runtime/ABI and loader inputs must be resolved"
+        },
+        "binding": {
+          "contract_ref": "SystemServiceTable",
+          "owner_design_steps": [
+            "DP10",
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "service_id",
+            "abi_signature",
+            "minimum_os_version",
+            "effect_kind"
+          ],
+          "consumer": "SemanticCore/Lowerer/RuntimeRegistry/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "Typed explicit approved symbols/ABI/API availability and effect; no implicit raw-syscall or OS protection bypass."
+      },
+      "runtime_abi": {
+        "profile_contract": {
+          "status": "UNRESOLVED_DP08_DP09_DP10_DP11_DP15",
+          "constraint": "native Windows ABI, stack probing, unwind metadata, startup and allocator/safety semantics, TLS/thread/atomic and external import contracts fixed by downstream DP. No OS policy bypass; signed output only with needed explicit permission and validated signer."
+        },
+        "binding": {
+          "contract_ref": "RuntimeProfile",
+          "owner_design_steps": [
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "semantic_version",
+            "helper_id",
+            "abi_signature"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "No mandatory source compiler, external ISA assembler, emulation or product quality fixture in direct normal generation."
+      },
+      "capabilities": {
+        "profile_contract": {
+          "required": "R01..R24 full domain; all seven targets and four outputs remain mandatory",
+          "status": "UNRESOLVED_DP04_DP05_DP06_DP07_DP08_DP09_DP10_DP11_DP12_DP13_DP14_DP15",
+          "constraint": "not a support claim; capability matrix and fallback/negative paths require complete design."
+        },
+        "binding": {
+          "contract_ref": "TargetCapabilityMap",
+          "owner_design_steps": [
+            "DP05",
+            "DP06",
+            "DP07",
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP13",
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "semantic_version",
+            "op_id",
+            "target_profile_id",
+            "profile_version",
+            "emit_kind"
+          ],
+          "consumer": "TargetRegistry/SemanticCore/Lowerer/TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "required_domain": "All adopted R8 required semantics and all four product outputs for this target. No target or mandatory capability removed.",
+        "observed_supported": "UNKNOWN"
+      },
+      "external_tool_policy": {
+        "link_archive": "MSVC v143 link.exe/lib.exe and matching authorized target SDK + UCRT/import libraries",
+        "sdk": "Windows SDK 10.0.26100.0 family, exact installed tool/servicing versions/hash/license required",
+        "sign": "Only when required by platform and explicitly permitted; no security policy bypass. Signer/hash and separate effect record.",
+        "direct_object": "Java17 internal encoder+COFF writer; cl.exe/ml.exe/marmasm.exe not build dependencies of direct conversion",
+        "actual_tool_identity": "UNKNOWN until required installed target tool evidence/permission; missing identity, license or guard -> BLOCKED for corresponding effect. Direct cross-object stays independently designed."
+      },
+      "standard_refs": [
+        {
+          "ref": "WINDOWS:WIN-PE-COFF",
+          "sha256": "b17271a341f9b6e3204cf3f04ed905c25c03fd4cadb7a57bd4aaf38cf56a2fe0",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-LLP64",
+          "sha256": "2801772d7a40bfc694323dc7ef245852861690c785c2b373c206a46d8875e5e5",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-LOADTIME-DLL",
+          "sha256": "765f9274d5b8bfeeac149260851d1c20bed35952b98915baf282b36865d1ecc4",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-RUNTIME-DLL",
+          "sha256": "da119a27fc49045579a9dcbea4f4af863b7764e1b3f42b83bb818243292431e0",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-DLL-SEARCH",
+          "sha256": "584b19fee748f2758e339fb9b5a457c9e5acc1d6bf42f616f41af0b4ca35b03c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-LINK-MACHINE",
+          "sha256": "5ca937b56ca48dfd554117754649805a5cee82553f3b0f27f068c38ac020b9f3",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-LIB",
+          "sha256": "1cbc278e3a4a3c9caea00060d6474718b82ebffedd5b72246c58154b99c7025a",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-SDK",
+          "sha256": "b0c9fe7dd0c4368e81d3a8aba2731e360a2f817d5a8404e8bcb62f7fdf231699",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-SDK-VERSION",
+          "sha256": "e47a5680a4c6d6708556ce48618357d2bc7ebb30efbba812b9c07e4191146651",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-OS-SUPPORT",
+          "sha256": "18e6fb709271a687f5f7da8b441563e09be11c5291f836e798d98729cfa90ea8",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-ARM64-ABI",
+          "sha256": "0b5affe446418172477601a1725bcf4422bee768aa996979b70a44f4b24b70eb",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:WIN-ARM64-UNWIND",
+          "sha256": "8c6a1043c6aec6c98d22871b2f941721e52de3cb8ab016423fe2a075ddb80b66",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:ARM-AAPCS64",
+          "sha256": "92460d0e8a1e081e0b1ed8f23dd6f9a0716ca566158a3e099a48de62cb2125a6",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "SHARED_A64:ARM_ARM",
+          "sha256": "b5f9daa7ec0446777c8f848aa6431c99e5ab6554e5aa171b28b9016771494f8c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:arm-a64-xml-202612",
+          "sha256": "930466f26b7558be8a6d64798f0892c076c22f0a8a381ca1a059431b0ba28946",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        }
+      ],
+      "supplemental_source_refs": [
+        {
+          "ref": "WINDOWS:ARM-A64-XML-PIN",
+          "sha256": "63a01a1696483bbe2edfef9e0f0cd053d6c1c619ec0587876cb7a60bb344f354",
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        },
+        {
+          "ref": "WINDOWS:ARM-A64-XML-ALT",
+          "sha256": "40954b8af39dbd35863c13fee1ee3e1b95bf9d77c7d460f7cbcbff1169abc8e8",
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        },
+        {
+          "ref": "WINDOWS:ARM-ARM",
+          "sha256": null,
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        },
+        {
+          "ref": "WINDOWS:ARM-DDI0602",
+          "sha256": null,
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        }
+      ],
+      "native_witness": {
+        "state": "UNKNOWN",
+        "quality": "NOT_RUN",
+        "evidence_boundary": "Physical Windows ARM64 target unlocated; no R8 native artifact run.",
+        "required_emit": [
+          "object",
+          "executable",
+          "static_library",
+          "shared_library"
+        ]
+      },
+      "status": {
+        "dp01_boundary": "FROZEN_PROFILE_BOUNDARY",
+        "complete_design": "NOT_COMPLETE_DP24",
+        "implementation": "NOT_STARTED",
+        "artifact_support": "UNKNOWN",
+        "quality": "NOT_RUN"
+      }
+    },
+    {
+      "id": "T-MX",
+      "isa": "x86-64",
+      "abi": "Darwin x86-64 LP64 C ABI plus documented Apple divergences from AMD64 psABI",
+      "endianness": "little",
+      "pointer_bits": 64,
+      "data_model": {
+        "name": "LP64",
+        "int_bits": 32,
+        "long_bits": 64,
+        "long_long_bits": 64,
+        "pointer_bits": 64
+      },
+      "os": "macOS",
+      "object_format": {
+        "family": "MACH_O64",
+        "kind": "MH_OBJECT",
+        "machine_field": "cputype",
+        "machine_value": "16777223",
+        "machine_subtype": {
+          "state": "KNOWN",
+          "value": "3"
+        },
+        "byte_order": "little",
+        "state": "SELECTED_PROFILE_FORMAT",
+        "details": "Mach-O64 little endian MH_OBJECT; mach_header_64 and target CPU subtype ALL; explicit segment/section/nlist_64/relocation records"
+      },
+      "architecture": "x86_64",
+      "version": "R8-DP01-profile-contract/1",
+      "version_scope": "Profile design revision proposal only; runtime/public format version binding remains DP04/DP05/D22.",
+      "semantic_version": {
+        "contract_ref": "SemanticFormatRegistry",
+        "owner_design_steps": [
+          "DP04",
+          "DP05"
+        ],
+        "row_key": [
+          "semantic_version",
+          "format_version"
+        ],
+        "consumer": "TargetRegistry/FormatCodec/SemanticCore",
+        "state": "DESIGN_DEPENDENCY",
+        "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+      },
+      "isa_baseline": "Common Intel64/AMD64 x86-64 baseline user-mode code generation; x86-64-v1 instruction baseline. OS/hardware eligibility checked separately.",
+      "features_required": [
+        "x86_64",
+        "CMOV",
+        "CX8",
+        "FPU",
+        "FXSR",
+        "MMX",
+        "OSFXSR",
+        "SCE",
+        "SSE",
+        "SSE2"
+      ],
+      "features_optional": {
+        "default": "DISABLED_UNLESS_VERIFIED_AND_ALLOWED",
+        "binding": {
+          "contract_ref": "ISAFeatureTable",
+          "owner_design_steps": [
+            "DP13"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "feature_id",
+            "minimum_version",
+            "cpu_os_gate"
+          ],
+          "consumer": "TargetBackend/TargetRegistry/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "fallback": "Same semantics only with explicit versioned capability/lowering row. If no legal lowering, explicit refusal. Mandatory R8 semantics remain design requirement."
+      },
+      "os_min_version": {
+        "os": "macOS Sequoia",
+        "release_floor": "15.5",
+        "toolchain": "Xcode 16.4",
+        "sdk_version": "macOS 15.5 SDK",
+        "design_status": "ADOPTED_DESIGN_CONDITIONS",
+        "runtime_admission": "Actual OS, CPU, ABI and API/dependency availability checked independently. Floor is not universal later-version witness."
+      },
+      "calling_convention": {
+        "profile_contract": {
+          "ordinary": "SysV AMD64 register/stack discipline with Darwin deviations",
+          "proposed_implementation": "Caller extends narrow integers and returns; Darwin-specific vector/aggregate classes and TLS preservation; no unverified vector-register class equivalence across feature profiles; no Swift/Objective-C-specific call adoption unless explicit contract",
+          "ref": [
+            "AMD64_PSABI",
+            "MAC_ABI_X64"
+          ],
+          "full_call_lowerer": "DP09/DP13 pending"
+        },
+        "binding": {
+          "contract_ref": "CallAbiTable",
+          "owner_design_steps": [
+            "DP09"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "type_class",
+            "call_kind",
+            "abi_version"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry/NativeConsumer",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "archive_format": {
+        "profile_contract": "Darwin BSD ar static library (.a), symbol index ranlib; exact member layout/order at DP14",
+        "binding": {
+          "contract_ref": "ArchiveFormatProfile",
+          "owner_design_steps": [
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "DARWIN_BSD_AR"
+      },
+      "image_format": {
+        "profile_contract": [
+          "Mach-O64 MH_EXECUTE",
+          "Mach-O64 MH_DYLIB"
+        ],
+        "binding": {
+          "contract_ref": "ImageFormatProfile",
+          "owner_design_steps": [
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "MACH_O64"
+      },
+      "relocation_table": {
+        "profile_contract": {
+          "reference": "MACH_X64_RELOC",
+          "candidate_families": [
+            "X86_64_RELOC_UNSIGNED",
+            "X86_64_RELOC_SIGNED",
+            "X86_64_RELOC_BRANCH",
+            "X86_64_RELOC_GOT_LOAD",
+            "X86_64_RELOC_GOT",
+            "X86_64_RELOC_SUBTRACTOR + UNSIGNED",
+            "X86_64_RELOC_SIGNED_1/2/4",
+            "X86_64_RELOC_TLV"
+          ],
+          "status": "UNFROZEN; exact operand/addend/width/alignment/range/pairing rows DP13"
+        },
+        "binding": {
+          "contract_ref": "RelocationTable",
+          "owner_design_steps": [
+            "DP13",
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "relocation_kind",
+            "form_id",
+            "object_format"
+          ],
+          "consumer": "TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "loader_model": {
+        "profile_contract": "Darwin XNU + dyld4; native executable via LC_MAIN and allowed dependencies, library LC_ID_DYLIB/+LC_LOAD_DYLIB and explicit runpath, dylib load/call via approved native ABI consumer; chained fixups/metadata required per emitted image, actual Xcode linker output to be validated in quality",
+        "binding": {
+          "contract_ref": "LinkLoaderProfile",
+          "owner_design_steps": [
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "runtime_version",
+            "trust_policy"
+          ],
+          "consumer": "HostTargetRunner/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "system_service_table": {
+        "profile_contract": {
+          "state": "UNFROZEN",
+          "proposal": "libSystem typed C ABI imports (file/console I/O, allocation/runtime services where authorized, clock/error, POSIX thread and synchronization when declared); no implicit Darwin syscall-number substitution and no raw syscall for portability",
+          "dependency": "DP10 / DP20 explicit effect and service table/version/allowed symbols"
+        },
+        "binding": {
+          "contract_ref": "SystemServiceTable",
+          "owner_design_steps": [
+            "DP10",
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "service_id",
+            "abi_signature",
+            "minimum_os_version",
+            "effect_kind"
+          ],
+          "consumer": "SemanticCore/Lowerer/RuntimeRegistry/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "Typed explicit approved symbols/ABI/API availability and effect; no implicit raw-syscall or OS protection bypass."
+      },
+      "runtime_abi": {
+        "profile_contract": {
+          "state": "UNFROZEN",
+          "proposal": "Darwin C ABI bridge to allowed OS services; same R8 internal checked semantics/runtime helpers implemented through same AIC direct machine code path; no foreign source compiler used for R8 conversion; Darwin TLV and unwind boundaries explicit",
+          "dependencies": [
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP13",
+            "DP14",
+            "DP15"
+          ]
+        },
+        "binding": {
+          "contract_ref": "RuntimeProfile",
+          "owner_design_steps": [
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "semantic_version",
+            "helper_id",
+            "abi_signature"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "No mandatory source compiler, external ISA assembler, emulation or product quality fixture in direct normal generation."
+      },
+      "capabilities": {
+        "profile_contract": {
+          "required": "all adopted R8 applicable capability rows and object/executable/static/shared output; no profile removed",
+          "acceptance": "UNFROZEN_DESIGN",
+          "observed_supported": "UNKNOWN",
+          "reason": "Complete OpcodeSchema, lowering/fallback, writer, link/runtime and native witness absent in R8; preserve old legacy R7 separately"
+        },
+        "binding": {
+          "contract_ref": "TargetCapabilityMap",
+          "owner_design_steps": [
+            "DP05",
+            "DP06",
+            "DP07",
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP13",
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "semantic_version",
+            "op_id",
+            "target_profile_id",
+            "profile_version",
+            "emit_kind"
+          ],
+          "consumer": "TargetRegistry/SemanticCore/Lowerer/TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "required_domain": "All adopted R8 required semantics and all four product outputs for this target. No target or mandatory capability removed.",
+        "observed_supported": "UNKNOWN"
+      },
+      "external_tool_policy": {
+        "link_archive": "Xcode 16.4 SDK15.5 target ld/libtool/ranlib family with target architecture and deployment target pinned",
+        "sdk": "SDK family specific to installed authorized Xcode, exact path/version/hash/license checked; no unauthorized SDK transfer",
+        "sign": "Native target code-signature requirements explicit. Security policy unchanged, signing/notarization separate authorized effects.",
+        "direct_object": "Java17 internal encoder+Mach-O writer; no mandatory clang/assembler for direct conversion",
+        "actual_tool_identity": "UNKNOWN until required installed target tool evidence/permission; missing identity, license or guard -> BLOCKED for corresponding effect. Direct cross-object stays independently designed."
+      },
+      "standard_refs": [
+        {
+          "ref": "MACOS:XCODE_16_4",
+          "sha256": "3f8798c6ea9fcb37c8703c0dab45cecf9cb315c52f1aa1ae374e7c9b3eb037a3",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACOS_15_5",
+          "sha256": "424da605a78e411633b3062bab4415f3165919eae0abc9340342fae04b042106",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:SEQUOIA_MAC_MODELS",
+          "sha256": "5c2a8f5afe31558cd4303240393a613703e39870f45183b9e9b7664123720765",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:XCODE_SYSTEM_REQUIREMENTS",
+          "sha256": "6e67403ca1e54b17b0ff92ae27aa080b31de21a40211f7037679336d6fcf7623",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:APPLE_RELEASE_MAP",
+          "sha256": "e70fa629127593fc7766f3ddeae3a7e23def5efb6eee1b6f1cdab1265bc7f3c5",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACH_CPU_H",
+          "sha256": "8c4404815f077cf6b8dcda36e9b748427f2873a87ab404b0c70b89b34f74651f",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACHO_LOADER_H",
+          "sha256": "8780a1e622375833b563f488bc820422c2fb5b8727bb8df8ceaa73ab6f0f88e3",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACHO_NLIST_H",
+          "sha256": "9e1a328c1a9632fae48d4d95b09d377f5007374ddb8addad97e0841052304c96",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACHO_RELOC_H",
+          "sha256": "2c011c2a5266c4f3966a3eed80fb3348e0c0dc3a545bff36319a8b46d984f327",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACH_KERNEL_LOADER",
+          "sha256": "c6b987e5d224397565600af0ae6bb475629012d06dcc181aac4ca716c52b86ef",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACH_KERNEL_EXEC",
+          "sha256": "d8e0b3e0ee47c9976d8c4f9dada3ec9c094d4b9bf108feeb5466ea47bc470035",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_AR_H",
+          "sha256": "b0989e62c918aa910fbdd3f4b2c971ec2e4bfe96f9f3f91aa01918c4c12e6a8a",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_RANLIB",
+          "sha256": "6ea4f0a7721a1a68819a2ddd725d215131d4c7e37d3ce4857673da3cbf73fdb6",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_LIBTOOL",
+          "sha256": "a86c93eee697fc29328a7f17b3975c75b98dbaee22bb2f80a90ff927be9e6f43",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLD4",
+          "sha256": "cdf68157c65a7422480a7e54ad71a4e29216803ed51637e85231b92d870f124d",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLD_MACHO",
+          "sha256": "eebf79b34949dde4db86a2b48cef76bf2ae070e6d76f967a2e35a21d80129acd",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLD_FIXUP",
+          "sha256": "9e6a755182c437a494e6b46ca72ebe1ee538298c4c0d4d8273e3a03166341f4c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DLOPEN",
+          "sha256": "bd18db95cdce846d41efd99e7f1605e6c34d1b1b3a1591b59fe54b522366851e",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLD_MAN",
+          "sha256": "6ad048f79ab0d410cdc48906314e28d2a2c1b95ff16508f090df43064c49d296",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_XCODE_BUILD",
+          "sha256": "d86dcef1506f4b93d1e69b114054e55f613817675f8e8ea663df5ca6151e1a99",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_RPATH",
+          "sha256": "58e8481ab2993db80f71010709a3be560086141f95d8bb4a5b158af874c77b1c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLIB_USE",
+          "sha256": "7a6c4e45721a25d45e51870c4f75f88fc0919d5aa2f3a976e18a2522daaf8346",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:APPLE_CODESIGN",
+          "sha256": "f2893cea1e17cfbbcc277bb378ecc7c86a17b59b315fd61488dbc093119c7b4b",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:APPLE_SDK_AGREEMENT",
+          "sha256": "5e6bd16bcba3dd591bde1c57f7c6f19f08a194c84cdc54485c4660f90e2a26ec",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:APPLE_NOTARIZATION",
+          "sha256": "847bb6cc0b96136b12584ecf93ae834a543184154bde5ebdfd4d9417c7868b15",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MAC_ABI_X64",
+          "sha256": "14857d04cf5817d5e9ad32217b0ab5448d2d9f50eaafb32504b96f624a26619c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:AMD64_PSABI",
+          "sha256": "2d42f2ab76b99a3b8456e6bc07e18314e85991119f72db90ca1175328e27b705",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACH_X64_RELOC",
+          "sha256": "36b36fcf4e3ad747d890ac93b4b6518c711f02b604143a67520842b99f448ba1",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V1",
+          "sha256": "f6ffc430dfa2dada4f791b1ecb462810e59827befe9a9c23f9160941eea642f9",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2A",
+          "sha256": "87c5acb6f27e24d9d364841a0d2346c91a8482e36f403409954e2d2a8c817bac",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2B",
+          "sha256": "a261998ace8e07f624bf3e2486bb6cfe950fb8be8d0dc9631bcecb4c5ec953e4",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2C",
+          "sha256": "86651d693340a6fedb9851e459945eafbab83a877d4bbe2e4575fcfdb531bb68",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V2D",
+          "sha256": "17b632da847e4757448e8afc950487b5d489da6c238de4551dc8cf6f799d3dcd",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "WINDOWS:INTEL-V3A",
+          "sha256": "310c6a64513e8095abfc32b6a158539560f499d53444050343022f7dda240211",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        }
+      ],
+      "supplemental_source_refs": [
+        {
+          "ref": "MACOS:INTEL_SDM2",
+          "sha256": "55b64951731ef661f8a7922b665e649715e3b3a7db06e4ff15158b875ccd1dce",
+          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+        },
+        {
+          "ref": "SHARED_AMD_APM:AMD-APM-1",
+          "sha256": {
+            "state": "UNKNOWN",
+            "reason": "direct retrieval 404; official indexed PDF content observed via web open"
+          },
+          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+        },
+        {
+          "ref": "SHARED_AMD_APM:AMD-APM-3",
+          "sha256": {
+            "state": "UNKNOWN",
+            "reason": "direct retrieval 404; official indexed PDF content observed via web open"
+          },
+          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+        },
+        {
+          "ref": "SHARED_AMD_APM:AMD-APM-ALL",
+          "sha256": {
+            "state": "UNKNOWN",
+            "reason": "direct retrieval 404; official indexed PDF content observed via web open"
+          },
+          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+        }
+      ],
+      "native_witness": {
+        "state": "UNKNOWN",
+        "quality": "NOT_RUN",
+        "evidence_boundary": "Physical Intel Mac, macOS15.5 and licensed SDK availability unknown; no R8 native artifact run.",
+        "required_emit": [
+          "object",
+          "executable",
+          "static_library",
+          "shared_library"
+        ]
+      },
+      "status": {
+        "dp01_boundary": "FROZEN_PROFILE_BOUNDARY",
+        "complete_design": "NOT_COMPLETE_DP24",
+        "implementation": "NOT_STARTED",
+        "artifact_support": "UNKNOWN",
+        "quality": "NOT_RUN"
+      }
+    },
+    {
+      "id": "T-MA",
+      "isa": "AArch64",
+      "abi": "Darwin arm64 LP64 C ABI, AAPCS64 with Apple platform ABI deviations",
+      "endianness": "little",
+      "pointer_bits": 64,
+      "data_model": {
+        "name": "LP64",
+        "int_bits": 32,
+        "long_bits": 64,
+        "long_long_bits": 64,
+        "pointer_bits": 64
+      },
+      "os": "macOS",
+      "object_format": {
+        "family": "MACH_O64",
+        "kind": "MH_OBJECT",
+        "machine_field": "cputype",
+        "machine_value": "16777228",
+        "machine_subtype": {
+          "state": "KNOWN",
+          "value": "0"
+        },
+        "byte_order": "little",
+        "state": "SELECTED_PROFILE_FORMAT",
+        "details": "Mach-O64 little endian MH_OBJECT; mach_header_64 and target CPU subtype ALL; explicit segment/section/nlist_64/relocation records"
+      },
+      "architecture": "aarch64",
+      "version": "R8-DP01-profile-contract/1",
+      "version_scope": "Profile design revision proposal only; runtime/public format version binding remains DP04/DP05/D22.",
+      "semantic_version": {
+        "contract_ref": "SemanticFormatRegistry",
+        "owner_design_steps": [
+          "DP04",
+          "DP05"
+        ],
+        "row_key": [
+          "semantic_version",
+          "format_version"
+        ],
+        "consumer": "TargetRegistry/FormatCodec/SemanticCore",
+        "state": "DESIGN_DEPENDENCY",
+        "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+      },
+      "isa_baseline": "Armv8-A A64 user-mode baseline including FP/AdvSIMD, without arm64e or mandatory post-v8.0 optional feature.",
+      "features_required": [
+        "A64",
+        "FP",
+        "AdvSIMD"
+      ],
+      "features_optional": {
+        "default": "DISABLED_UNLESS_VERIFIED_AND_ALLOWED",
+        "binding": {
+          "contract_ref": "ISAFeatureTable",
+          "owner_design_steps": [
+            "DP13"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "feature_id",
+            "minimum_version",
+            "cpu_os_gate"
+          ],
+          "consumer": "TargetBackend/TargetRegistry/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "fallback": "Same semantics only with explicit versioned capability/lowering row. If no legal lowering, explicit refusal. Mandatory R8 semantics remain design requirement."
+      },
+      "os_min_version": {
+        "os": "macOS Sequoia",
+        "release_floor": "15.5",
+        "toolchain": "Xcode 16.4",
+        "sdk_version": "macOS 15.5 SDK",
+        "design_status": "ADOPTED_DESIGN_CONDITIONS",
+        "runtime_admission": "Actual OS, CPU, ABI and API/dependency availability checked independently. Floor is not universal later-version witness."
+      },
+      "calling_convention": {
+        "profile_contract": {
+          "ordinary": "AAPCS64 with Apple-specific register/frame/stack/clause rules",
+          "proposed_implementation": "Reserve x18; x29 valid frame record except permitted leaf/tail cases; 16-byte SP; redzone 128 optional no use; caller extends narrow <32-bit arguments; natural small stack arg packing, odd reg for 16-byte alignment permitted; varargs stack/va_list char*; long=64-bit, long double=f64, signed char, signed 32-bit wchar_t",
+          "ref": [
+            "ARM_AAPCS64",
+            "MAC_ABI_ARM64"
+          ],
+          "full_call_lowerer": "DP09/DP13 pending"
+        },
+        "binding": {
+          "contract_ref": "CallAbiTable",
+          "owner_design_steps": [
+            "DP09"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "type_class",
+            "call_kind",
+            "abi_version"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry/NativeConsumer",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "archive_format": {
+        "profile_contract": "Darwin BSD ar static library (.a), symbol index ranlib; exact member layout/order at DP14",
+        "binding": {
+          "contract_ref": "ArchiveFormatProfile",
+          "owner_design_steps": [
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "DARWIN_BSD_AR"
+      },
+      "image_format": {
+        "profile_contract": [
+          "Mach-O64 MH_EXECUTE",
+          "Mach-O64 MH_DYLIB"
+        ],
+        "binding": {
+          "contract_ref": "ImageFormatProfile",
+          "owner_design_steps": [
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "format_version"
+          ],
+          "consumer": "BinaryWriter/HostTargetRunner",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "family": "MACH_O64"
+      },
+      "relocation_table": {
+        "profile_contract": {
+          "reference": "MACH_ARM64_RELOC",
+          "candidate_families": [
+            "ARM64_RELOC_UNSIGNED",
+            "ARM64_RELOC_SUBTRACTOR + UNSIGNED",
+            "ARM64_RELOC_BRANCH26",
+            "ARM64_RELOC_PAGE21 / PAGEOFF12",
+            "ARM64_RELOC_GOT_LOAD_PAGE21 / PAGEOFF12",
+            "ARM64_RELOC_POINTER_TO_GOT",
+            "ARM64_RELOC_TLVP_LOAD_PAGE21 / PAGEOFF12",
+            "ARM64_RELOC_ADDEND pair"
+          ],
+          "excluded_or_gated": [
+            "ARM64_RELOC_AUTHENTICATED_POINTER requires explicit ARM64E auth ABI; not accepted by generic profile"
+          ],
+          "status": "UNFROZEN; exact operand/addend/width/alignment/range/pairing rows DP13"
+        },
+        "binding": {
+          "contract_ref": "RelocationTable",
+          "owner_design_steps": [
+            "DP13",
+            "DP14"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "relocation_kind",
+            "form_id",
+            "object_format"
+          ],
+          "consumer": "TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "loader_model": {
+        "profile_contract": "Darwin XNU + dyld4; native executable via LC_MAIN and allowed dependencies, library LC_ID_DYLIB/+LC_LOAD_DYLIB and explicit runpath, dylib load/call via approved native ABI consumer; chained fixups/metadata required per emitted image, actual Xcode linker output to be validated in quality",
+        "binding": {
+          "contract_ref": "LinkLoaderProfile",
+          "owner_design_steps": [
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "emit_kind",
+            "runtime_version",
+            "trust_policy"
+          ],
+          "consumer": "HostTargetRunner/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        }
+      },
+      "system_service_table": {
+        "profile_contract": {
+          "state": "UNFROZEN",
+          "proposal": "libSystem typed C ABI imports (file/console I/O, allocation/runtime services where authorized, clock/error, POSIX thread and synchronization when declared); no implicit Darwin syscall-number substitution and no raw syscall for portability",
+          "dependency": "DP10 / DP20 explicit effect and service table/version/allowed symbols"
+        },
+        "binding": {
+          "contract_ref": "SystemServiceTable",
+          "owner_design_steps": [
+            "DP10",
+            "DP15",
+            "DP20"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "service_id",
+            "abi_signature",
+            "minimum_os_version",
+            "effect_kind"
+          ],
+          "consumer": "SemanticCore/Lowerer/RuntimeRegistry/PolicyGuard",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "Typed explicit approved symbols/ABI/API availability and effect; no implicit raw-syscall or OS protection bypass."
+      },
+      "runtime_abi": {
+        "profile_contract": {
+          "state": "UNFROZEN",
+          "proposal": "Darwin C ABI bridge to allowed OS services; same R8 internal checked semantics/runtime helpers implemented through same AIC direct machine code path; no foreign source compiler used for R8 conversion; Darwin TLV and unwind boundaries explicit",
+          "dependencies": [
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP13",
+            "DP14",
+            "DP15"
+          ]
+        },
+        "binding": {
+          "contract_ref": "RuntimeProfile",
+          "owner_design_steps": [
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP15"
+          ],
+          "row_key": [
+            "target_profile_id",
+            "profile_version",
+            "semantic_version",
+            "helper_id",
+            "abi_signature"
+          ],
+          "consumer": "Lowerer/RuntimeRegistry",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "constraint": "No mandatory source compiler, external ISA assembler, emulation or product quality fixture in direct normal generation."
+      },
+      "capabilities": {
+        "profile_contract": {
+          "required": "all adopted R8 applicable capability rows and object/executable/static/shared output; no profile removed",
+          "acceptance": "UNFROZEN_DESIGN",
+          "observed_supported": "UNKNOWN",
+          "reason": "Complete OpcodeSchema, lowering/fallback, writer, link/runtime and native witness absent in R8; preserve old legacy R7 separately"
+        },
+        "binding": {
+          "contract_ref": "TargetCapabilityMap",
+          "owner_design_steps": [
+            "DP05",
+            "DP06",
+            "DP07",
+            "DP08",
+            "DP09",
+            "DP10",
+            "DP11",
+            "DP12",
+            "DP13",
+            "DP14",
+            "DP15"
+          ],
+          "row_key": [
+            "semantic_version",
+            "op_id",
+            "target_profile_id",
+            "profile_version",
+            "emit_kind"
+          ],
+          "consumer": "TargetRegistry/SemanticCore/Lowerer/TargetBackend/BinaryWriter",
+          "state": "DESIGN_DEPENDENCY",
+          "closure": "Concrete version and digest must be resolved before DP24 and DI. Unknown/mismatched profile or absent mandatory row -> BLOCKED; no silent fallback."
+        },
+        "required_domain": "All adopted R8 required semantics and all four product outputs for this target. No target or mandatory capability removed.",
+        "observed_supported": "UNKNOWN"
+      },
+      "external_tool_policy": {
+        "link_archive": "Xcode 16.4 SDK15.5 target ld/libtool/ranlib family with target architecture and deployment target pinned",
+        "sdk": "SDK family specific to installed authorized Xcode, exact path/version/hash/license checked; no unauthorized SDK transfer",
+        "sign": "Native target code-signature requirements explicit. Security policy unchanged, signing/notarization separate authorized effects.",
+        "direct_object": "Java17 internal encoder+Mach-O writer; no mandatory clang/assembler for direct conversion",
+        "actual_tool_identity": "UNKNOWN until required installed target tool evidence/permission; missing identity, license or guard -> BLOCKED for corresponding effect. Direct cross-object stays independently designed."
+      },
+      "standard_refs": [
+        {
+          "ref": "MACOS:XCODE_16_4",
+          "sha256": "3f8798c6ea9fcb37c8703c0dab45cecf9cb315c52f1aa1ae374e7c9b3eb037a3",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACOS_15_5",
+          "sha256": "424da605a78e411633b3062bab4415f3165919eae0abc9340342fae04b042106",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:SEQUOIA_MAC_MODELS",
+          "sha256": "5c2a8f5afe31558cd4303240393a613703e39870f45183b9e9b7664123720765",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:XCODE_SYSTEM_REQUIREMENTS",
+          "sha256": "6e67403ca1e54b17b0ff92ae27aa080b31de21a40211f7037679336d6fcf7623",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:APPLE_RELEASE_MAP",
+          "sha256": "e70fa629127593fc7766f3ddeae3a7e23def5efb6eee1b6f1cdab1265bc7f3c5",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACH_CPU_H",
+          "sha256": "8c4404815f077cf6b8dcda36e9b748427f2873a87ab404b0c70b89b34f74651f",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACHO_LOADER_H",
+          "sha256": "8780a1e622375833b563f488bc820422c2fb5b8727bb8df8ceaa73ab6f0f88e3",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACHO_NLIST_H",
+          "sha256": "9e1a328c1a9632fae48d4d95b09d377f5007374ddb8addad97e0841052304c96",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACHO_RELOC_H",
+          "sha256": "2c011c2a5266c4f3966a3eed80fb3348e0c0dc3a545bff36319a8b46d984f327",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACH_KERNEL_LOADER",
+          "sha256": "c6b987e5d224397565600af0ae6bb475629012d06dcc181aac4ca716c52b86ef",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACH_KERNEL_EXEC",
+          "sha256": "d8e0b3e0ee47c9976d8c4f9dada3ec9c094d4b9bf108feeb5466ea47bc470035",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_AR_H",
+          "sha256": "b0989e62c918aa910fbdd3f4b2c971ec2e4bfe96f9f3f91aa01918c4c12e6a8a",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_RANLIB",
+          "sha256": "6ea4f0a7721a1a68819a2ddd725d215131d4c7e37d3ce4857673da3cbf73fdb6",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_LIBTOOL",
+          "sha256": "a86c93eee697fc29328a7f17b3975c75b98dbaee22bb2f80a90ff927be9e6f43",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLD4",
+          "sha256": "cdf68157c65a7422480a7e54ad71a4e29216803ed51637e85231b92d870f124d",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLD_MACHO",
+          "sha256": "eebf79b34949dde4db86a2b48cef76bf2ae070e6d76f967a2e35a21d80129acd",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLD_FIXUP",
+          "sha256": "9e6a755182c437a494e6b46ca72ebe1ee538298c4c0d4d8273e3a03166341f4c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DLOPEN",
+          "sha256": "bd18db95cdce846d41efd99e7f1605e6c34d1b1b3a1591b59fe54b522366851e",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLD_MAN",
+          "sha256": "6ad048f79ab0d410cdc48906314e28d2a2c1b95ff16508f090df43064c49d296",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_XCODE_BUILD",
+          "sha256": "d86dcef1506f4b93d1e69b114054e55f613817675f8e8ea663df5ca6151e1a99",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_RPATH",
+          "sha256": "58e8481ab2993db80f71010709a3be560086141f95d8bb4a5b158af874c77b1c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:DARWIN_DYLIB_USE",
+          "sha256": "7a6c4e45721a25d45e51870c4f75f88fc0919d5aa2f3a976e18a2522daaf8346",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:APPLE_CODESIGN",
+          "sha256": "f2893cea1e17cfbbcc277bb378ecc7c86a17b59b315fd61488dbc093119c7b4b",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:APPLE_SDK_AGREEMENT",
+          "sha256": "5e6bd16bcba3dd591bde1c57f7c6f19f08a194c84cdc54485c4660f90e2a26ec",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:APPLE_NOTARIZATION",
+          "sha256": "847bb6cc0b96136b12584ecf93ae834a543184154bde5ebdfd4d9417c7868b15",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MAC_ABI_ARM64",
+          "sha256": "28ce5b25cfcceb6a793fdbb83d602240f270a8da0050b370a811b5ff884d6e81",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:ARM_AAPCS64",
+          "sha256": "11e6b27bb994b23e6a28b7ac27b1437591cfc13c2bf77262fb8f7ea2a0f254b8",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:ARM_ARM",
+          "sha256": "b5f9daa7ec0446777c8f848aa6431c99e5ab6554e5aa171b28b9016771494f8c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "MACOS:MACH_ARM64_RELOC",
+          "sha256": "76d1ba5e3cde0526e2dfb38a5458db3f0405319ed5b65c8bc470d021e6467a6e",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "SHARED_A64:ARM_ARM",
+          "sha256": "b5f9daa7ec0446777c8f848aa6431c99e5ab6554e5aa171b28b9016771494f8c",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "LINUX:arm-a64-xml-202612",
+          "sha256": "930466f26b7558be8a6d64798f0892c076c22f0a8a381ca1a059431b0ba28946",
+          "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        }
+      ],
+      "supplemental_source_refs": [],
+      "native_witness": {
+        "state": "UNKNOWN",
+        "quality": "NOT_RUN",
+        "evidence_boundary": "Physical Apple Silicon Mac, macOS15.5 and licensed SDK availability unknown; no R8 native artifact run.",
+        "required_emit": [
+          "object",
+          "executable",
+          "static_library",
+          "shared_library"
+        ]
+      },
+      "status": {
+        "dp01_boundary": "FROZEN_PROFILE_BOUNDARY",
+        "complete_design": "NOT_COMPLETE_DP24",
+        "implementation": "NOT_STARTED",
+        "artifact_support": "UNKNOWN",
+        "quality": "NOT_RUN"
+      }
+    }
+  ],
+  "host_profiles": [
+    {
+      "id": "H-WINDOWS-JDK17",
+      "version": "R8-DP01-host-contract/1",
+      "jdk_vendor": {
+        "allowed_contract": "JDK17 implementation with actual vendor/build/hash recorded; no vendor assumed to certify execution or protection"
+      },
+      "jdk_version": {
+        "feature_release": 17,
+        "actual_toolchain_binding": "Exact version/identity from host observation or preflight"
+      },
+      "filesystem_capabilities": {
+        "requirements": [
+          "permitted root and identity",
+          "no-follow confinement",
+          "owner-controlled staging",
+          "atomic conflict-safe publication",
+          "durability profile"
+        ],
+        "state": "DESIGN_DEPENDENCY_DP19_DP20"
+      },
+      "process_and_resource_enforcement": {
+        "requirements": [
+          "process tree, finite time/cpu/memory/files/output/network guards",
+          "blocked if required native guard unavailable"
+        ],
+        "state": "DESIGN_DEPENDENCY_DP20"
+      },
+      "execution_archs": {
+        "cross_object": "every target from same Java17 core",
+        "native": "only qualifying actual target CPU/OS/ABI; no implicit host/target match, emulation separate",
+        "state": "PARTIALLY_OBSERVED_HOST_IDENTITY_ONLY"
+      },
+      "network_policy": {
+        "default": "offline compile/direct encode/object/archive; other effects only explicit D20 permission and enforceable guard",
+        "state": "DESIGN_DEPENDENCY_DP20"
+      },
+      "status": {
+        "cross_object_design": "MANDATORY",
+        "cross_object_product": "UNKNOWN",
+        "quality": "NOT_RUN"
+      },
+      "os": "Windows 11 Home 10.0.26300 (observed candidate)",
+      "architecture": {
+        "observed": [
+          "x86_64"
+        ],
+        "other_declared_platform_archs": [
+          "aarch64"
+        ],
+        "unobserved": [
+          "aarch64"
+        ]
+      },
+      "jdk_observation": "Microsoft OpenJDK 17.0.20.1+1-LTS",
+      "licensed_sdk_tools": {
+        "observed": "MSVC14.44.35207 x64; SDK10.0.26100.0 layout present",
+        "unobserved": "ARM64 execution/link capability and actual licensing/guards"
+      },
+      "source_observation": "DP01_ProfileResearch.jsonl:DP01-PROFILE-WINDOWS host observation"
+    },
+    {
+      "id": "H-LINUX-JDK17",
+      "version": "R8-DP01-host-contract/1",
+      "jdk_vendor": {
+        "allowed_contract": "JDK17 implementation with actual vendor/build/hash recorded; no vendor assumed to certify execution or protection"
+      },
+      "jdk_version": {
+        "feature_release": 17,
+        "actual_toolchain_binding": "Exact version/identity from host observation or preflight"
+      },
+      "filesystem_capabilities": {
+        "requirements": [
+          "permitted root and identity",
+          "no-follow confinement",
+          "owner-controlled staging",
+          "atomic conflict-safe publication",
+          "durability profile"
+        ],
+        "state": "DESIGN_DEPENDENCY_DP19_DP20"
+      },
+      "process_and_resource_enforcement": {
+        "requirements": [
+          "process tree, finite time/cpu/memory/files/output/network guards",
+          "blocked if required native guard unavailable"
+        ],
+        "state": "DESIGN_DEPENDENCY_DP20"
+      },
+      "execution_archs": {
+        "cross_object": "every target from same Java17 core",
+        "native": "only qualifying actual target CPU/OS/ABI; no implicit host/target match, emulation separate",
+        "state": "PARTIALLY_OBSERVED_HOST_IDENTITY_ONLY"
+      },
+      "network_policy": {
+        "default": "offline compile/direct encode/object/archive; other effects only explicit D20 permission and enforceable guard",
+        "state": "DESIGN_DEPENDENCY_DP20"
+      },
+      "status": {
+        "cross_object_design": "MANDATORY",
+        "cross_object_product": "UNKNOWN",
+        "quality": "NOT_RUN"
+      },
+      "os": "Ubuntu24.04.5 WSL2 Linux6.18.58.1 (observed supplementary host)",
+      "architecture": {
+        "observed": [
+          "x86_64"
+        ],
+        "other_declared_platform_archs": [
+          "aarch64",
+          "riscv64"
+        ],
+        "unobserved": [
+          "physical Linux",
+          "aarch64",
+          "riscv64"
+        ]
+      },
+      "jdk_observation": "Microsoft OpenJDK 17.0.21.1+2-LTS",
+      "licensed_sdk_tools": {
+        "observed": "GNU binutils2.42, glibc2.39 amd64 on WSL2",
+        "unobserved": "physical target and qualified tool/guard identities for target assembly"
+      },
+      "source_observation": "DP01_ProfileResearch.jsonl:DP01-PROFILE-LINUX host observation"
+    },
+    {
+      "id": "H-MACOS-JDK17",
+      "version": "R8-DP01-host-contract/1",
+      "jdk_vendor": {
+        "allowed_contract": "JDK17 implementation with actual vendor/build/hash recorded; no vendor assumed to certify execution or protection"
+      },
+      "jdk_version": {
+        "feature_release": 17,
+        "actual_toolchain_binding": "Exact version/identity from host observation or preflight"
+      },
+      "filesystem_capabilities": {
+        "requirements": [
+          "permitted root and identity",
+          "no-follow confinement",
+          "owner-controlled staging",
+          "atomic conflict-safe publication",
+          "durability profile"
+        ],
+        "state": "DESIGN_DEPENDENCY_DP19_DP20"
+      },
+      "process_and_resource_enforcement": {
+        "requirements": [
+          "process tree, finite time/cpu/memory/files/output/network guards",
+          "blocked if required native guard unavailable"
+        ],
+        "state": "DESIGN_DEPENDENCY_DP20"
+      },
+      "execution_archs": {
+        "cross_object": "every target from same Java17 core",
+        "native": "only qualifying actual target CPU/OS/ABI; no implicit host/target match, emulation separate",
+        "state": "PARTIALLY_OBSERVED_HOST_IDENTITY_ONLY"
+      },
+      "network_policy": {
+        "default": "offline compile/direct encode/object/archive; other effects only explicit D20 permission and enforceable guard",
+        "state": "DESIGN_DEPENDENCY_DP20"
+      },
+      "status": {
+        "cross_object_design": "MANDATORY",
+        "cross_object_product": "UNKNOWN",
+        "quality": "NOT_RUN"
+      },
+      "os": "macOS15.5 planned; actual host UNKNOWN",
+      "architecture": {
+        "observed": [],
+        "other_declared_platform_archs": [
+          "x86_64",
+          "aarch64"
+        ],
+        "unobserved": [
+          "x86_64",
+          "aarch64"
+        ]
+      },
+      "jdk_observation": "UNKNOWN, planned JDK17 installs only",
+      "licensed_sdk_tools": {
+        "observed": "NONE",
+        "unobserved": "Physical Mac, Xcode16.4 SDK15.5, tool identity, agreements/permissions and guards"
+      },
+      "source_observation": "DP01_ProfileResearch.jsonl:DP01-PROFILE-MACOS host candidates"
+    }
+  ],
+  "matrix": {
+    "cross_object_required": 21,
+    "native_artifact_required": 28,
+    "all_required": 49,
+    "cross_object_quality": "NOT_RUN",
+    "native_quality": "NOT_RUN",
+    "native_witnesses": "UNKNOWN",
+    "existing_matrix_asset": "DP01_TargetMatrix.jsonl",
+    "native_witness_predicate": [
+      "actual CPU architecture, OS/build, abi and profile/revision identity",
+      "artifact hash, emit type, direct generation provenance",
+      "target native independent consumer observation for link/load/call/run and output/effect",
+      "actual linked SDK/runtime/dependency identity and permission",
+      "one evidence row per required target and emit kind; exact floor and covered variants recorded",
+      "emulator, WSL context without qualifying physical target, disassembly, cross-build, different arch, Rosetta supplemental only"
+    ]
+  },
+  "registry_rules": {
+    "selection": "Exact target ID/profile version + semantic version + feature request + emit kind + operation; aliases do not expand scope. Reject unknown ID/schema; BLOCKED for required unknown execution/profile/tool/guard. No cross-artifact or native evidence inheritance.",
+    "binding": "Versioned dependency refs are complete DP01 interface only; every referenced definition resolves to concrete adopted table before DP24. Do not allow runtime registry rows with unresolved mandatory table, capability or profile fit.",
+    "profile_floor": "Generated baseline and OS eligibility distinct. Actual hardware/OS/SDK, named service availability, optional CPU/OS feature and guard verified per operation. No target/profile removal.",
+    "compatibility": "Keep R7 AIC/0.2, isolated candidate, legacy old API/CLI/wire/native build and bound R6 snapshot intact. R8 product version remains independently adopted.",
+    "authority": "Owner confirms normative adoption; external effects require separate permission; source documents never authorize tooling effects.",
+    "wire_fit": "data_model and object_format are common typed fields; OS floors, archive/image family and downstream table bindings are discriminated per platform. Design record is not a runtime capability declaration."
+  },
+  "source_resolution_remaining": [
+    {
+      "id": "AMD_APM",
+      "state": "UNKNOWN_ORIGINAL_BYTES",
+      "required_for": "DP13 AMD-specific/form-difference verification if selected; exact form compatibility proof pending",
+      "evidence": "Official portal 40332 revision 4.09 web record observed. Windows Invoke-WebRequest official portal HTTP200 HTML only; official content endpoint and legacy AMD PDF path HTTP404. Prior WSL retrieval failure. Do not substitute another edition/hash. Use pinned Intel SDM093 and AMD64 psABI common baseline at DP01; no assertion of complete AMD instruction coverage.",
+      "primary_official_urls": [
+        "https://docs.amd.com/v/u/en-US/40332_4.09_APM_PUB",
+        "https://docs.amd.com/v/u/en-US/24594_3.37",
+        "https://docs.amd.com/api/khub/documents/68GKiN0gMEd6bMddsmhPwg/content"
+      ]
+    },
+    {
+      "id": "ARM_A64",
+      "state": "PINNED_SHARED_PRIMARY",
+      "evidence": "ARM ARM DDI0487 M.c actual hash shared; Linux actual 2026-12 XML supplementary. Windows mismatched archive internal version excluded; exact form/derivation and terms tracked DP13."
+    },
+    {
+      "id": "DEBIAN_RISCV_PORT",
+      "state": "OFFICIAL_WEB_TEXT_ONLY_UNHASHED",
+      "evidence": "Debian13 release/hardware official pages have observed hash. Debian project wiki hardware baseline confirms RV64GC and lp64d in web-read text; direct Windows action=raw returns HTML without baseline, prior WSL challenges. RISC-V ISA20240411 + LP64D psABI v1.0 pinned. Debian OS eligibility and extensions/SDK to check actual runtime. Future GCC16 forky baseline not imported into Debian13.",
+      "primary_official_urls": [
+        "https://wiki.debian.org/RISC-V/",
+        "https://lists.debian.org/debian-riscv/2026/06/msg00010.html"
+      ]
+    },
+    {
+      "id": "SDK_INSTALLATION_AND_NATIVE_ENV",
+      "state": "UNKNOWN_PER_TARGET",
+      "evidence": "Documented profile floor and toolchain family selected. Exact installed SDK tools, version/hash/licensing/permissions and actual native witness not observed; affected runtime/link effects BLOCKED until evidence and authorization."
+    }
+  ],
+  "closure_assessment": {
+    "DP01_profile_boundary": "FROZEN_PROFILE_BOUNDARY",
+    "dp01_product_boundary_consumer_table": "DP01_ProductBoundary and this fixed profile interface registry; downstream versioned table bindings remain required before DP24.",
+    "dp24_design_complete": "NO",
+    "code_or_quality": "NOT_STARTED/NOT_RUN",
+    "conditional_blocker": "Intel SDM093, AMD64 psABI, ARM ARM and RISC-V ISA/psABI plus target family references pin the DP01 design boundary. AMD-specific exact form proof and Debian port supplementary detail remain open in DP13/DP15; actual tools and native witness remain unknown. No omitted target or reduced capability accepted."
+  },
+  "decision_ref": {
+    "path": "docs/r8-design/DecisionRecords.jsonl",
+    "sha256": "1a613da6b5d838e114e23738932da6012aa669da3219bada666d47ee550a75b0",
+    "record_id": "R8-DECISION-OWNER-CONTINUE-20261226-01"
+  },
+  "source_candidate_sha256": "b180f5f0d9abe37158b9a05283d619b78842198a4818e9316cce0ac4dd0676bf"
+}

@@ -1,0 +1,42 @@
+{
+  "state": "NORMATIVE_TEXT_NOT_ACQUIRED",
+  "checked_at_utc": "2026-12-26T17:01:52.664142+00:00",
+  "sources": [
+    {
+      "url": "https://standards.ieee.org/ieee/754/6210/",
+      "observed": "IEEE 754-2019 active; publisher purchase or subscription",
+      "normative_body_sha256": "UNKNOWN"
+    },
+    {
+      "url": "https://standards.ieee.org/ieee/60559/10226/",
+      "observed": "formal IEEE/ISO/IEC 60559-2020 adoption of IEEE 754-2019; purchase/subscription",
+      "normative_body_sha256": "UNKNOWN"
+    },
+    {
+      "url": "https://standards.ieee.org/products-programs/ieee-get-program/",
+      "observed": "IEEE GET selected sponsored standards, 754 catalogue does not show free access",
+      "normative_body_sha256": "UNKNOWN"
+    },
+    {
+      "url": "https://standards.iso.org/ittf/PubliclyAvailableStandards/index.html",
+      "observed": "closed ITTF service, free titles transferred to ISO/IEC webstores",
+      "normative_body_sha256": "UNKNOWN"
+    },
+    {
+      "url": "https://www.iso.org/standard/80985.html",
+      "observed": "ISO/IEC 60559:2020 public catalogue/sample; CHF 204 full publication",
+      "normative_body_sha256": "UNKNOWN"
+    },
+    {
+      "url": "https://webstore.iec.ch/en/publication/66123",
+      "observed": "ISO/IEC 60559:2020 English publication listed CHF 227",
+      "normative_body_sha256": "UNKNOWN"
+    },
+    {
+      "url": "https://grouper.ieee.org/groups/msc/ANSI_IEEE-Std-754-2019/",
+      "observed": "official working group explicitly nonnormative backgrounds",
+      "normative_body_sha256": "UNKNOWN"
+    }
+  ],
+  "conclusion": "公開正規本文を確認できなかった。認証、購入、迂回、無許可転載へのアクセスは未実行。一般に取得不能と断定しない。規格本文のhash/条項適用はUNKNOWN、DP06正式確定は未成立。"
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "R8 archive/stage contract preparation",
-  "description": "Independent D19 common wire shape preparation. DP01 and DP20 not frozen. Old /1 stays separate. Semantic validation, ownership and causal integrity are required beyond schema.",
+  "description": "D19 common wire shape candidate with build provenance, artifact bindings, cache and observation records. Required DP01/DP20 dependencies and downstream payload schemas must be integrated before freeze. Semantic validation, ownership and causal integrity are required beyond schema. Old /1 stays separate.",
   "oneOf": [
     {
       "$ref": "#/$defs/ContentRef"
@@ -17,6 +17,18 @@
     },
     {
       "$ref": "#/$defs/EventRecord"
+    },
+    {
+      "$ref": "#/$defs/BuildRecord"
+    },
+    {
+      "$ref": "#/$defs/ArtifactBinding"
+    },
+    {
+      "$ref": "#/$defs/CacheRecord"
+    },
+    {
+      "$ref": "#/$defs/ObservationRecord"
     }
   ],
   "$defs": {
@@ -424,7 +436,7 @@
             "AUTHORIZATION",
             "MODEL_PREPARE",
             "MODEL_INVOKE",
-            "MODEL_EXTRACT",
+            "EXTRACT",
             "PARSE_VALIDATE",
             "EDIT_CHECK",
             "LOWER",
@@ -504,104 +516,10 @@
           "$ref": "#/$defs/TextValue"
         },
         "expected": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {
-                "state": {
-                  "const": "KNOWN"
-                },
-                "value": {}
-              },
-              "required": [
-                "state",
-                "value"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "state": {
-                  "const": "UNKNOWN"
-                },
-                "reason": {
-                  "$ref": "#/$defs/Text"
-                }
-              },
-              "required": [
-                "state",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "state": {
-                  "const": "NOT_APPLICABLE"
-                },
-                "reason": {
-                  "$ref": "#/$defs/Text"
-                }
-              },
-              "required": [
-                "state",
-                "reason"
-              ],
-              "additionalProperties": false
-            }
-          ]
+          "$ref": "#/$defs/DiagnosticValue"
         },
         "actual": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {
-                "state": {
-                  "const": "KNOWN"
-                },
-                "value": {}
-              },
-              "required": [
-                "state",
-                "value"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "state": {
-                  "const": "UNKNOWN"
-                },
-                "reason": {
-                  "$ref": "#/$defs/Text"
-                }
-              },
-              "required": [
-                "state",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "state": {
-                  "const": "NOT_APPLICABLE"
-                },
-                "reason": {
-                  "$ref": "#/$defs/Text"
-                }
-              },
-              "required": [
-                "state",
-                "reason"
-              ],
-              "additionalProperties": false
-            }
-          ]
+          "$ref": "#/$defs/DiagnosticValue"
         },
         "native_code": {
           "$ref": "#/$defs/TextValue"
@@ -615,10 +533,12 @@
         "effects_state": {
           "type": "string",
           "enum": [
+            "NOT_APPLICABLE",
             "NO_EFFECT",
+            "STARTED",
             "OBSERVED",
-            "UNKNOWN",
-            "NOT_APPLICABLE"
+            "PARTIAL",
+            "UNKNOWN"
           ]
         },
         "recovery_condition": {
@@ -662,7 +582,7 @@
             "AUTHORIZATION",
             "MODEL_PREPARE",
             "MODEL_INVOKE",
-            "MODEL_EXTRACT",
+            "EXTRACT",
             "PARSE_VALIDATE",
             "EDIT_CHECK",
             "LOWER",
@@ -752,7 +672,20 @@
           "$ref": "#/$defs/TimeValue"
         },
         "event_kind": {
-          "$ref": "#/$defs/Text"
+          "type": "string",
+          "enum": [
+            "STAGE_TRANSITION",
+            "ARTIFACT_OBSERVED",
+            "RESOURCE_RESERVED",
+            "RESOURCE_CONSUMED",
+            "RESOURCE_RELEASED",
+            "EFFECT_STARTED",
+            "EFFECT_OBSERVED",
+            "CACHE_DECISION",
+            "COMMIT_STARTED",
+            "COMMIT_OBSERVED",
+            "RECONCILIATION"
+          ]
         },
         "stage": {
           "type": "string",
@@ -761,7 +694,7 @@
             "AUTHORIZATION",
             "MODEL_PREPARE",
             "MODEL_INVOKE",
-            "MODEL_EXTRACT",
+            "EXTRACT",
             "PARSE_VALIDATE",
             "EDIT_CHECK",
             "LOWER",
@@ -778,6 +711,9 @@
         },
         "causal_ref": {
           "$ref": "#/$defs/ContentRef"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/Text"
         }
       },
       "required": [
@@ -788,7 +724,8 @@
         "event_kind",
         "stage",
         "stage_ref",
-        "causal_ref"
+        "causal_ref",
+        "operation_id"
       ],
       "additionalProperties": false
     },
@@ -914,6 +851,30 @@
             "PROCESS_ATOMIC",
             "CRASH_DURABLE"
           ]
+        },
+        "binding_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "build_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "profile_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "stage_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
         }
       },
       "required": [
@@ -923,9 +884,777 @@
         "result_ref",
         "artifact_refs",
         "event_refs",
-        "durability"
+        "durability",
+        "binding_refs",
+        "build_refs",
+        "profile_refs",
+        "stage_refs"
       ],
       "additionalProperties": false
+    },
+    "BoolValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "UNKNOWN"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "NOT_APPLICABLE"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "DiagnosticValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "value": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "TEXT"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Text"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "COUNT"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/UDec"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "BOOLEAN"
+                    },
+                    "value": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "HASH"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Hash"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "CONTENT_REF"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/ContentRef"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "UNKNOWN"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "NOT_APPLICABLE"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToolIdentity": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Text"
+        },
+        "path": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "version": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "binary": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "version",
+        "binary"
+      ],
+      "additionalProperties": false
+    },
+    "ToolInvocation": {
+      "type": "object",
+      "properties": {
+        "invocation_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolIdentity"
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "working_directory": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "input_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "output_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "environment_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "stage_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "invocation_id",
+        "tool",
+        "argv",
+        "working_directory",
+        "input_refs",
+        "output_refs",
+        "environment_ref",
+        "stage_ref"
+      ],
+      "additionalProperties": false
+    },
+    "BuildRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.BuildRecord/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "compiler_commit": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "source_tree_clean": {
+          "$ref": "#/$defs/BoolValue"
+        },
+        "dirty_diff_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "compiler_jar": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "build_tool": {
+          "$ref": "#/$defs/ToolIdentity"
+        },
+        "runtime_jdk": {
+          "$ref": "#/$defs/ToolIdentity"
+        },
+        "host_profile_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "target_profile_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "isa_snapshot_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "abi_snapshot_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "format_snapshot_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "schema_card_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "runtime_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "settings_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "format_version": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "semantic_version": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "ir_version": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "codegen_version": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "encoder_version": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "writer_version": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "linker_version": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "source_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "dependency_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "external_tools": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/ToolInvocation"
+                  }
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "output_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "attempt_id",
+        "compiler_commit",
+        "source_tree_clean",
+        "dirty_diff_ref",
+        "compiler_jar",
+        "build_tool",
+        "runtime_jdk",
+        "host_profile_ref",
+        "target_profile_ref",
+        "isa_snapshot_refs",
+        "abi_snapshot_refs",
+        "format_snapshot_refs",
+        "schema_card_refs",
+        "runtime_refs",
+        "settings_ref",
+        "format_version",
+        "semantic_version",
+        "ir_version",
+        "codegen_version",
+        "encoder_version",
+        "writer_version",
+        "linker_version",
+        "source_refs",
+        "dependency_refs",
+        "external_tools",
+        "output_refs"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactBinding": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ArtifactBinding/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "RAW_REQUEST",
+            "CONTEXT",
+            "CLAUSES",
+            "PROFILE",
+            "FORMAT_CARD",
+            "PROMPT",
+            "RAW_RESPONSE",
+            "EXTRACTED",
+            "SYMBOL",
+            "EDIT_DIFF",
+            "VALIDATION",
+            "IR",
+            "MIR",
+            "MACHINE_BYTES",
+            "OBJECT",
+            "RELOCATION",
+            "SOURCE_MAP",
+            "LINK_INPUT",
+            "LINK_OUTPUT",
+            "RUNTIME",
+            "CONSUMER_INPUT",
+            "STDOUT",
+            "STDERR",
+            "EXIT",
+            "EFFECTS",
+            "ORACLE",
+            "VERDICT",
+            "DIAGNOSTIC",
+            "RESOURCE_LEDGER",
+            "AUTHORIZATION",
+            "BUILD_RECORD",
+            "RESULT"
+          ]
+        },
+        "slot_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "content": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "producer_stage_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "parent_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "profile_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "observed_at": {
+          "$ref": "#/$defs/TimeValue"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "attempt_id",
+        "operation_id",
+        "role",
+        "slot_id",
+        "content",
+        "producer_stage_ref",
+        "parent_refs",
+        "profile_refs",
+        "observed_at"
+      ],
+      "additionalProperties": false
+    },
+    "CacheKey": {
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string",
+          "enum": [
+            "PARSE_VALIDATE",
+            "LOWER",
+            "ENCODE",
+            "OBJECT_WRITE"
+          ]
+        },
+        "compiler_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "input_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "dependency_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "settings_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "profile_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "format_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "semantic_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "stage",
+        "compiler_ref",
+        "input_refs",
+        "dependency_refs",
+        "settings_ref",
+        "profile_refs",
+        "format_ref",
+        "semantic_ref",
+        "authorization_ref"
+      ],
+      "additionalProperties": false
+    },
+    "CacheRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.CacheRecord/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "key": {
+          "$ref": "#/$defs/CacheKey"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "MISS",
+            "HIT",
+            "REJECTED"
+          ]
+        },
+        "source_manifest_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "source_stage_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "output_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "attempt_id",
+        "key",
+        "decision",
+        "source_manifest_ref",
+        "source_stage_ref",
+        "output_refs",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "ObservationRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ObservationRecord/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "source_identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "source_manifest_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "INSPECT",
+            "VERIFY",
+            "COMMIT_RECONCILIATION",
+            "LATE_MODEL_RESPONSE"
+          ]
+        },
+        "observed_at": {
+          "$ref": "#/$defs/TimeValue"
+        },
+        "input_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "observed_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "source_attempt_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "provider_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "invocation_id": {
+          "$ref": "#/$defs/TextValue"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "source_identity",
+        "source_manifest_ref",
+        "kind",
+        "observed_at",
+        "input_refs",
+        "observed_refs",
+        "diagnostics",
+        "source_attempt_id",
+        "provider_id",
+        "invocation_id"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "LATE_MODEL_RESPONSE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "source_attempt_id": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "provider_id": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "invocation_id": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }
