@@ -1,0 +1,39 @@
+{
+  "kind": "TypeSchemaCapabilityQualifierDelta",
+  "base_type_kind": "capability_handle",
+  "preserve_external_kind_registry": true,
+  "definition_field_delta": {
+    "kind_id": "Closed adopted external ServiceTable CapabilityKindId OR reserved internal CLEANUP_ENTRY; disjoint domains",
+    "rights_class": "For external exact adopted RightsClassId; for CLEANUP_ENTRY exactly CLEANUP_ENTRY_CONTROL, external permission NONE"
+  },
+  "canonical_internal_value": {
+    "kind_id": "CLEANUP_ENTRY",
+    "rights_class": "CLEANUP_ENTRY_CONTROL",
+    "identity_fields": [
+      "trusted entry id",
+      "generation",
+      "owning frame and scope",
+      "resource identity and generation",
+      "cleanup function_ref/signature",
+      "condition",
+      "entry state"
+    ],
+    "issuance": "validated cleanup.register only; no literal, service issuance, effect_token conversion or forged handle"
+  },
+  "lifecycle_delta": {
+    "copy": "NO",
+    "move": "linear within same actual owning frame/scope, no escape or external transfer",
+    "compare": "NO generic equality",
+    "take_reference": "NO",
+    "destroy": "disarm/execute/eligible actual frame cleanup; close once",
+    "abi_convert": "NO",
+    "external_permission": "NONE; external service/D20 validator rejects internal kind"
+  },
+  "validator_delta": [
+    "cleanup.register result exact internal kind/rights; resource and signature validated live values",
+    "cleanup.disarm/execute operand exact live entry owner/scope/generation ARMED; signature/effect and state before action; close atomically",
+    "Generic value copy/move/aggregate/return/call/phi and FFI cannot duplicate, escape frame, forge or use internal kind as authority. Phi linear transfer only same actual entry/path, no duplicate",
+    "Preserve external capability lifecycle; separate effect_token. Callback permission/effect/guard independent."
+  ],
+  "selection": "Parent authorized within existing 20 kinds, no new TypeDecl kind; no product/quality evidence."
+}

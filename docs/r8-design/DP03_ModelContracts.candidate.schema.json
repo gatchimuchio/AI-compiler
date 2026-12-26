@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DP03 candidate strict outer contracts; model patch serialized payload grammar depends on DP17",
+  "title": "DP03 integration candidate: exact profile, preflight pricing and dispatch evidence; local dependency schema registry",
   "$defs": {
     "D02_Text": {
       "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/Text"
@@ -277,6 +277,9 @@
         },
         "extraction_rule": {
           "$ref": "#/$defs/Rule"
+        },
+        "model_profile": {
+          "$ref": "#/$defs/D02_ProfileRef"
         }
       },
       "required": [
@@ -299,7 +302,8 @@
         "format_profile",
         "semantic_profile",
         "target_profile",
-        "extraction_rule"
+        "extraction_rule",
+        "model_profile"
       ],
       "additionalProperties": false,
       "allOf": [
@@ -326,6 +330,287 @@
             "properties": {
               "extraction_rule": {
                 "const": "MODEL_RESPONSE/1"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": {
+                  "phase": {
+                    "const": "REPAIR"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "repair_cause_ref": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/D19_ContentRef"
+                  },
+                  {
+                    "properties": {
+                      "availability": {
+                        "const": "PRESENT"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": {
+                  "phase": {
+                    "const": "INTAKE"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "original_request_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "context_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "authorization_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "resource_profile_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "request_envelope_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              },
+              "intent_plan_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              },
+              "repair_cause_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": {
+                  "phase": {
+                    "const": "GENERATE"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "request_envelope_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "intent_plan_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "authorization_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "resource_profile_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "base_symbol_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              },
+              "edit_contract_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              },
+              "repair_cause_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": {
+                  "phase": {
+                    "const": "EDIT"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "request_envelope_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "intent_plan_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "base_symbol_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "edit_contract_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "authorization_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "resource_profile_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "repair_cause_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": {
+                  "phase": {
+                    "const": "REPAIR"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "request_envelope_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "intent_plan_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "repair_cause_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "authorization_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "resource_profile_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
               }
             }
           }
@@ -459,6 +744,15 @@
         },
         "resource_ledger_ref": {
           "$ref": "#/$defs/D19_ContentRef"
+        },
+        "request_body_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "response_body_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "transport_status": {
+          "$ref": "#/$defs/D19_CountValue"
         }
       },
       "required": [
@@ -473,7 +767,10 @@
         "completed_observed_at",
         "request_bytes",
         "response_bytes",
-        "resource_ledger_ref"
+        "resource_ledger_ref",
+        "request_body_ref",
+        "response_body_ref",
+        "transport_status"
       ],
       "additionalProperties": false
     },
@@ -545,6 +842,9 @@
           "items": {
             "$ref": "#/$defs/D19_Diagnostic"
           }
+        },
+        "provider_preflight_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
         }
       },
       "required": [
@@ -563,7 +863,8 @@
         "completed_observed_at",
         "state",
         "physical_dispatches",
-        "diagnostics"
+        "diagnostics",
+        "provider_preflight_ref"
       ],
       "additionalProperties": false
     },
@@ -669,6 +970,58 @@
         },
         "resource_ledger_ref": {
           "$ref": "#/$defs/D19_ContentRef"
+        },
+        "price_snapshot": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/D02_PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "required": [
@@ -681,7 +1034,8 @@
         "response_bytes",
         "wall_ms",
         "cost",
-        "resource_ledger_ref"
+        "resource_ledger_ref",
+        "price_snapshot"
       ],
       "additionalProperties": false
     },
@@ -1122,7 +1476,7 @@
           "$ref": "#/$defs/D19_TimeValue"
         },
         "observation_ref": {
-          "$ref": "#/$defs/D19_ContentRef"
+          "$ref": "#/$defs/D02_PresentRef"
         }
       },
       "required": [
@@ -1153,6 +1507,789 @@
     },
     "D02_OracleSet": {
       "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/OracleSet"
+    },
+    "ProviderSettings": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ModelSettings/1"
+        },
+        "profile": {
+          "$ref": "#/$defs/D02_ProfileRef"
+        },
+        "provider_id": {
+          "const": "openai"
+        },
+        "adapter_id": {
+          "const": "openai-responses"
+        },
+        "model_id": {
+          "const": "gpt-6-luna"
+        },
+        "model_revision": {
+          "$ref": "#/$defs/D19_TextValue"
+        },
+        "service_tier": {
+          "const": "STANDARD"
+        },
+        "reasoning_effort": {
+          "$ref": "#/$defs/D19_TextValue"
+        },
+        "decoder_policy_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "sampler_policy_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "request_api_version_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "store_response": {
+          "const": false
+        },
+        "output_limit_max": {
+          "const": "8192"
+        },
+        "input_count_endpoint": {
+          "const": "https://api.openai.com/v1/responses/input_tokens"
+        },
+        "generation_endpoint": {
+          "const": "https://api.openai.com/v1/responses"
+        },
+        "request_schema_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "profile",
+        "provider_id",
+        "adapter_id",
+        "model_id",
+        "model_revision",
+        "service_tier",
+        "reasoning_effort",
+        "decoder_policy_ref",
+        "sampler_policy_ref",
+        "request_api_version_ref",
+        "store_response",
+        "output_limit_max",
+        "input_count_endpoint",
+        "generation_endpoint",
+        "request_schema_ref"
+      ],
+      "additionalProperties": false
+    },
+    "PriceCategory": {
+      "type": "object",
+      "properties": {
+        "category_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "unit": {
+          "const": "USD_PER_1000000_TOKENS"
+        },
+        "rate": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)([.][0-9]{1,12})?$"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "token_field": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "charge_relation_group": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "charge_relation": {
+          "type": "string",
+          "enum": [
+            "EXCLUSIVE_MAX",
+            "ADDITIVE",
+            "UNKNOWN"
+          ]
+        },
+        "applies_to_dispatch": {
+          "type": "string",
+          "enum": [
+            "COUNT_INPUT_TOKENS",
+            "INVOKE_MODEL",
+            "BOTH"
+          ]
+        },
+        "source_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        }
+      },
+      "required": [
+        "category_id",
+        "unit",
+        "rate",
+        "token_field",
+        "charge_relation_group",
+        "charge_relation",
+        "applies_to_dispatch",
+        "source_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ProviderPriceSnapshot": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ProviderPriceSnapshot/1"
+        },
+        "provider_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "model_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "model_revision": {
+          "$ref": "#/$defs/D19_TextValue"
+        },
+        "service_tier": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "currency": {
+          "const": "USD"
+        },
+        "official_source_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/D02_PresentRef"
+          }
+        },
+        "retrieved_at": {
+          "$ref": "#/$defs/D19_TimeValue"
+        },
+        "effective_at": {
+          "$ref": "#/$defs/D19_TimeValue"
+        },
+        "valid_through": {
+          "$ref": "#/$defs/D19_TimeValue"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PriceCategory"
+          }
+        },
+        "billing_contract_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "review_state": {
+          "type": "string",
+          "enum": [
+            "VERIFIED_BOUND",
+            "UNKNOWN",
+            "STALE",
+            "MISMATCH"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "provider_id",
+        "model_id",
+        "model_revision",
+        "service_tier",
+        "currency",
+        "official_source_refs",
+        "retrieved_at",
+        "effective_at",
+        "valid_through",
+        "categories",
+        "billing_contract_ref",
+        "review_state"
+      ],
+      "additionalProperties": false
+    },
+    "ProviderPreflight": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ModelProviderPreflight/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/AttemptIdentity"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelIdentity"
+        },
+        "model_profile": {
+          "$ref": "#/$defs/D02_ProfileRef"
+        },
+        "prepared_prompt_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "settings_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "resource_profile_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "provider_capability_snapshot_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "price_snapshot": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/D02_PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "credential_available": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "required_dispatch_count": {
+          "$ref": "#/$defs/D19_UDec"
+        },
+        "input_tokens_reserved": {
+          "$ref": "#/$defs/D19_UDec"
+        },
+        "output_tokens_reserved": {
+          "$ref": "#/$defs/D19_UDec"
+        },
+        "network_request_slots_reserved": {
+          "$ref": "#/$defs/D19_UDec"
+        },
+        "maximum_charge_usd": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)([.][0-9]{1,12})?$"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "run_remaining_usd": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)([.][0-9]{1,12})?$"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "quality_cohort_remaining_usd": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)([.][0-9]{1,12})?$"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "budget_reservation_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "checked_at": {
+          "$ref": "#/$defs/D19_TimeValue"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "READY",
+            "REJECTED",
+            "BLOCKED"
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/D19_Diagnostic"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "model",
+        "model_profile",
+        "prepared_prompt_ref",
+        "settings_ref",
+        "authorization_ref",
+        "resource_profile_ref",
+        "provider_capability_snapshot_ref",
+        "price_snapshot",
+        "credential_available",
+        "required_dispatch_count",
+        "input_tokens_reserved",
+        "output_tokens_reserved",
+        "network_request_slots_reserved",
+        "maximum_charge_usd",
+        "run_remaining_usd",
+        "quality_cohort_remaining_usd",
+        "budget_reservation_ref",
+        "checked_at",
+        "state",
+        "diagnostics"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "READY"
+              },
+              "model": {
+                "properties": {
+                  "origin_kind": {
+                    "const": "REAL_REMOTE"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "credential_available": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  },
+                  "value": {
+                    "const": true
+                  }
+                }
+              },
+              "price_snapshot": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "maximum_charge_usd": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "run_remaining_usd": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "required_dispatch_count": {
+                "const": "2"
+              },
+              "prepared_prompt_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "settings_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "authorization_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "resource_profile_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "provider_capability_snapshot_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "budget_reservation_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "RepairPlan": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.RepairPlan/1"
+        },
+        "run_identity": {
+          "$ref": "#/$defs/D19_RunIdentity"
+        },
+        "request_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "current_attempt_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "failed_attempt_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "source_request_operation": {
+          "type": "string",
+          "enum": [
+            "GENERATE",
+            "EDIT",
+            "REPAIR"
+          ]
+        },
+        "failed_stage": {
+          "type": "string",
+          "enum": [
+            "EXTRACT",
+            "PARSE_VALIDATE",
+            "EDIT_CHECK"
+          ]
+        },
+        "failure_class": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "failed_candidate_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "failure_diagnostic_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "original_base_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "original_edit_contract_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "repair_permission_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "remaining_budget_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "allowed_representation_kinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "SYMBOL",
+              "EDIT_PATCH"
+            ]
+          }
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "run_identity",
+        "request_ref",
+        "current_attempt_id",
+        "failed_attempt_id",
+        "source_request_operation",
+        "failed_stage",
+        "failure_class",
+        "failed_candidate_ref",
+        "failure_diagnostic_ref",
+        "original_base_ref",
+        "original_edit_contract_ref",
+        "repair_permission_ref",
+        "remaining_budget_ref",
+        "allowed_representation_kinds",
+        "authorization_ref"
+      ],
+      "additionalProperties": false
     }
   },
   "oneOf": [
@@ -1179,6 +2316,18 @@
     },
     {
       "$ref": "#/$defs/LateModelResponseLink"
+    },
+    {
+      "$ref": "#/$defs/ProviderSettings"
+    },
+    {
+      "$ref": "#/$defs/ProviderPriceSnapshot"
+    },
+    {
+      "$ref": "#/$defs/ProviderPreflight"
+    },
+    {
+      "$ref": "#/$defs/RepairPlan"
     }
   ],
   "description": "Candidate outer model contract. D02 and D19 common definitions resolve to their canonical draft files; source digests are pinned by the preparation record. D04/DP17 payload grammar, provider registration, DP20 guard and validation remain dependencies."

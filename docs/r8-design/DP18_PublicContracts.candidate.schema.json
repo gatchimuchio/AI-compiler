@@ -1,0 +1,1512 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AICompiler R8 public operations/2 strict DTO candidate",
+  "description": "Relative references bind current DP02/16/19/20 candidates; all runtime identities and grants independently validated. /1 wire and legacy Java entry points excluded from new DTO codec.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/CompileRequest"
+    },
+    {
+      "$ref": "#/$defs/RunRequest"
+    },
+    {
+      "$ref": "#/$defs/InspectRequest"
+    },
+    {
+      "$ref": "#/$defs/VerifyRequest"
+    },
+    {
+      "$ref": "#/$defs/CommandResponse"
+    }
+  ],
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000]+$"
+    },
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+    },
+    "Path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000]+$"
+    },
+    "SDec": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+    },
+    "PresentRef": {
+      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/PresentRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "Diagnostic": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+    },
+    "VerdictSet": {
+      "$ref": "DP16_VerdictContract.candidate.schema.json#/$defs/VerdictSet"
+    },
+    "Authorization": {
+      "$ref": "DP20_AuthorizationResource.draft.schema.json#/$defs/Authorization"
+    },
+    "ResourceProfile": {
+      "$ref": "DP20_AuthorizationResource.draft.schema.json#/$defs/ResourceProfile"
+    },
+    "EmitKind": {
+      "type": "string",
+      "enum": [
+        "object",
+        "exe",
+        "static-lib",
+        "shared-lib"
+      ]
+    },
+    "DependencyInputs": {
+      "type": "object",
+      "properties": {
+        "module_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "import_lock_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "link_options_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "module_refs",
+        "import_lock_ref",
+        "link_options_ref"
+      ],
+      "additionalProperties": false
+    },
+    "CompileRequest": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.CompileRequest/2"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "format_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "emit_kind": {
+          "$ref": "#/$defs/EmitKind"
+        },
+        "optimization_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/DependencyInputs"
+        },
+        "output_path": {
+          "$ref": "#/$defs/Path"
+        },
+        "resource_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "authorization": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "source_ref",
+        "format_profile",
+        "semantic_profile",
+        "target_profile",
+        "emit_kind",
+        "optimization_profile",
+        "dependencies",
+        "output_path",
+        "resource_profile",
+        "authorization"
+      ],
+      "additionalProperties": false
+    },
+    "RunAuthorizationBinding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "INPUT_BOUND"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "EXACT_REF"
+            },
+            "authorization_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "authorization_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "UNRESOLVED"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RunRequest": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.RunRequest/2"
+        },
+        "input": {
+          "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/RunInput"
+        },
+        "result_directory": {
+          "$ref": "#/$defs/Path"
+        },
+        "authorization": {
+          "$ref": "#/$defs/RunAuthorizationBinding"
+        }
+      },
+      "required": [
+        "schema",
+        "input",
+        "result_directory",
+        "authorization"
+      ],
+      "additionalProperties": false
+    },
+    "InspectionReadScope": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "MANIFEST_AND_REFERENCES",
+            "AVAILABLE_CONTENT_HASHES",
+            "REQUIRED_CONTENT_HASHES"
+          ]
+        },
+        "required_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "expected_manifest_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "required_refs",
+        "expected_manifest_ref"
+      ],
+      "additionalProperties": false
+    },
+    "InspectRequest": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.InspectRequest/2"
+        },
+        "result_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "read_scope": {
+          "$ref": "#/$defs/InspectionReadScope"
+        },
+        "authorization": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "result_ref",
+        "read_scope",
+        "authorization"
+      ],
+      "additionalProperties": false
+    },
+    "ObservationScope": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "REVALIDATE_SAVED_SCOPE"
+        },
+        "source_scope_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "input_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "effect_scope_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "source_scope_ref",
+        "input_plan_ref",
+        "effect_scope_ref"
+      ],
+      "additionalProperties": false
+    },
+    "VerifyRequest": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.VerifyRequest/2"
+        },
+        "result_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "execution_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "authorization": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "observation_scope": {
+          "$ref": "#/$defs/ObservationScope"
+        }
+      },
+      "required": [
+        "schema",
+        "result_ref",
+        "execution_profile",
+        "authorization",
+        "observation_scope"
+      ],
+      "additionalProperties": false
+    },
+    "NativeExit": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "EXIT_CODE"
+            },
+            "code": {
+              "$ref": "#/$defs/SDec"
+            },
+            "termination_observed": {
+              "const": true
+            },
+            "observation_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "code",
+            "termination_observed",
+            "observation_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SIGNAL"
+            },
+            "identified_signal": {
+              "$ref": "#/$defs/Text"
+            },
+            "termination_observed": {
+              "const": true
+            },
+            "observation_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "identified_signal",
+            "termination_observed",
+            "observation_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "TIMEOUT"
+            },
+            "termination_observed": {
+              "type": "boolean"
+            },
+            "observation_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "termination_observed",
+            "observation_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "UNKNOWN"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            },
+            "observation_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "observation_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "NOT_RUN"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "NOT_APPLICABLE"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Scope": {
+      "type": "object",
+      "properties": {
+        "requested_mode": {
+          "type": "string",
+          "enum": [
+            "COMPILE_ONLY",
+            "EXECUTE_ONLY",
+            "VERIFY_REQUIRED",
+            "INSPECT_READ_ONLY",
+            "REVALIDATE_SAVED_SCOPE",
+            "USAGE_CHECK"
+          ]
+        },
+        "requested_emit_kind": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/EmitKind"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "satisfied": {
+          "type": "boolean"
+        },
+        "failure_class": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "INVALID_USAGE",
+            "PRE_EFFECT_CONFLICT",
+            "UNSUPPORTED",
+            "BUILD_EXECUTION_FAILURE",
+            "RESULT_PUBLICATION_CONFLICT",
+            "BLOCKED",
+            "UNKNOWN",
+            "INCONCLUSIVE",
+            "TIMEOUT",
+            "SEMANTIC_FAIL",
+            "REQUIREMENT_FAIL",
+            "PRESERVATION_FAIL",
+            "AUTHORIZATION_EFFECT_FAIL"
+          ]
+        },
+        "source_result_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "verdict_set_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "native_exit": {
+          "$ref": "#/$defs/NativeExit"
+        },
+        "unresolved_conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Text"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "requested_mode",
+        "requested_emit_kind",
+        "satisfied",
+        "failure_class",
+        "source_result_ref",
+        "verdict_set_ref",
+        "native_exit",
+        "unresolved_conditions"
+      ],
+      "additionalProperties": false
+    },
+    "ResultStatus": {
+      "type": "string",
+      "enum": [
+        "COMPILED",
+        "EXECUTED",
+        "VERIFIED_WITHIN_SCOPE",
+        "INSPECTED",
+        "FAILED_REQUIREMENT",
+        "FAILED_SEMANTIC",
+        "REJECTED",
+        "UNSUPPORTED",
+        "BLOCKED",
+        "INCONCLUSIVE",
+        "UNKNOWN",
+        "TIMEOUT",
+        "CONFLICT",
+        "FAILED_EXECUTION",
+        "FAILED_BUILD",
+        "INVALID_USAGE"
+      ]
+    },
+    "CommandResponse": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.CommandResponse/2"
+        },
+        "command": {
+          "type": "string",
+          "enum": [
+            "compile",
+            "run",
+            "inspect",
+            "verify"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/ResultStatus"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "exit_code": {
+          "type": "integer",
+          "enum": [
+            0,
+            2,
+            3,
+            4,
+            5
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "minItems": 0
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          },
+          "minItems": 0
+        },
+        "result_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "profile_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProfileRef"
+          },
+          "minItems": 0
+        },
+        "evidence_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "command",
+        "status",
+        "scope",
+        "exit_code",
+        "diagnostics",
+        "artifacts",
+        "result_ref",
+        "profile_refs",
+        "evidence_ref"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "COMPILED",
+                  "EXECUTED",
+                  "VERIFIED_WITHIN_SCOPE",
+                  "INSPECTED"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exit_code": {
+                "const": 0
+              },
+              "scope": {
+                "properties": {
+                  "satisfied": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "REJECTED",
+                  "UNSUPPORTED",
+                  "INVALID_USAGE"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exit_code": {
+                "const": 2
+              },
+              "scope": {
+                "properties": {
+                  "satisfied": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "FAILED_EXECUTION",
+                  "FAILED_BUILD"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exit_code": {
+                "const": 3
+              },
+              "scope": {
+                "properties": {
+                  "satisfied": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "BLOCKED",
+                  "UNKNOWN",
+                  "INCONCLUSIVE",
+                  "TIMEOUT"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exit_code": {
+                "const": 4
+              },
+              "scope": {
+                "properties": {
+                  "satisfied": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "FAILED_SEMANTIC",
+                  "FAILED_REQUIREMENT"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exit_code": {
+                "const": 5
+              },
+              "scope": {
+                "properties": {
+                  "satisfied": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "CONFLICT"
+              }
+            }
+          },
+          "then": {
+            "oneOf": [
+              {
+                "properties": {
+                  "scope": {
+                    "properties": {
+                      "failure_class": {
+                        "const": "PRE_EFFECT_CONFLICT"
+                      },
+                      "satisfied": {
+                        "const": false
+                      }
+                    }
+                  },
+                  "exit_code": {
+                    "const": 2
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "scope": {
+                    "properties": {
+                      "failure_class": {
+                        "const": "RESULT_PUBLICATION_CONFLICT"
+                      },
+                      "satisfied": {
+                        "const": false
+                      }
+                    }
+                  },
+                  "exit_code": {
+                    "const": 3
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "COMPILED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "compile",
+                  "run"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "INSPECTED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "inspect"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "EXECUTED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "run"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "VERIFIED_WITHIN_SCOPE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "command": {
+                "type": "string",
+                "enum": [
+                  "run",
+                  "verify"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "COMPILED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "NONE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "EXECUTED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "NONE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "VERIFIED_WITHIN_SCOPE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "NONE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "INSPECTED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "NONE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "INVALID_USAGE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "INVALID_USAGE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "REJECTED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "INVALID_USAGE",
+                      "PRE_EFFECT_CONFLICT"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "UNSUPPORTED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "UNSUPPORTED"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "FAILED_BUILD"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "BUILD_EXECUTION_FAILURE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "FAILED_EXECUTION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "BUILD_EXECUTION_FAILURE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "BLOCKED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "BLOCKED"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "UNKNOWN"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "UNKNOWN"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "INCONCLUSIVE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "INCONCLUSIVE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "TIMEOUT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "TIMEOUT"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "FAILED_SEMANTIC"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "SEMANTIC_FAIL"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "FAILED_REQUIREMENT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "enum": [
+                      "REQUIREMENT_FAIL",
+                      "PRESERVATION_FAIL",
+                      "AUTHORIZATION_EFFECT_FAIL"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CompileResult": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/CommandResponse"
+        },
+        {
+          "properties": {
+            "command": {
+              "const": "compile"
+            }
+          }
+        }
+      ]
+    },
+    "RunResult": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/CommandResponse"
+        },
+        {
+          "properties": {
+            "command": {
+              "const": "run"
+            }
+          }
+        }
+      ]
+    },
+    "InspectionResult": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/CommandResponse"
+        },
+        {
+          "properties": {
+            "command": {
+              "const": "inspect"
+            }
+          }
+        }
+      ]
+    },
+    "RevalidationResult": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/CommandResponse"
+        },
+        {
+          "properties": {
+            "command": {
+              "const": "verify"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

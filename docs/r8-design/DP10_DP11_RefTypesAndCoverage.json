@@ -1,0 +1,270 @@
+{
+  "id": "DP10-DP11-C14-C15-REF-TYPES-COVERAGE",
+  "subject": "AICompiler",
+  "state": "DESIGN_CANDIDATE",
+  "main": "dfefc93849acbdfd5edaa9e63b25603ae22b3e0c",
+  "adoption": "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+  "addendum_sha256": "e57ff31a67c4e3bd08017377b7920fef738ec8fb3a4685ed970f07d6b2d1930f",
+  "normalized_table_sha256": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
+  "R8_SHA256SUMS": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+  "scope": "Supplement row4 and rows11..64; all 55 normalized IDs 1:1, no new opcode. D08 alloc/free and sync references integrated via DP08. Additional 7 registered service IDs proposed for existing service.call.",
+  "typed_ref_domains": {
+    "CapabilityKindRef": {
+      "fields": [
+        "kind_id",
+        "required_rights_class",
+        "service_id",
+        "permission_scope_kind"
+      ],
+      "rule": "Closed registered kind/right, not runtime grant."
+    },
+    "ResourceBudgetRef": {
+      "fields": [
+        "exact profile id/version/hash",
+        "authorization_ref",
+        "service_id",
+        "effect_permission_ref",
+        "applicable_fields",
+        "operation_bound_formula_ref"
+      ],
+      "rule": "Actual trusted lesser finite bounds, no infinity."
+    },
+    "EffectOrderRef": {
+      "fields": [
+        "effect_domain_id",
+        "actor_scope",
+        "linear_input_slot",
+        "successor_rule",
+        "sync_kind"
+      ],
+      "rule": "Canonical live predecessor token, no fictitious HB."
+    },
+    "EffectSet": {
+      "fields": [
+        "ordered unique effect kinds",
+        "resource_scopes",
+        "approved_effect_ref"
+      ],
+      "enum": [
+        "READ",
+        "WRITE",
+        "ALLOCATE",
+        "RELEASE",
+        "NETWORK",
+        "SUBPROCESS",
+        "TIME",
+        "RANDOM",
+        "THREAD",
+        "SYNC",
+        "FOREIGN"
+      ],
+      "rule": "Actual effects subset, atomic internal sync not new external kind."
+    },
+    "ObservabilityPolicy": {
+      "fields": [
+        "start_observation",
+        "actual_count_result_evidence",
+        "partial_schema",
+        "unknown_reconciliation",
+        "redaction",
+        "irreversible_flag"
+      ],
+      "rule": "Actual DP19/20 evidence, unknown explicit."
+    },
+    "IdempotencyPolicy": {
+      "fields": [
+        "repeatability_kind",
+        "preconditions",
+        "reconciliation_rule"
+      ],
+      "enum": [
+        "NO_AUTO_RETRY",
+        "KNOWN_READ_ONLY_REOBSERVE",
+        "EXPLICIT_NEW_AUTHORIZED_ACTION"
+      ],
+      "rule": "Unknown effect never auto-repeat, only authorized observation of same exact identity."
+    },
+    "OwnerPolicyRef": {
+      "fields": [
+        "owner_actor_ref",
+        "rights_class",
+        "transfer_or_borrow",
+        "signature_scope"
+      ],
+      "rule": "Trusted owner generation; explicit transfer/borrow, spawn scope."
+    },
+    "LifetimePolicyRef": {
+      "fields": [
+        "handle_kind",
+        "generation_scope",
+        "allowed_states",
+        "close_rule",
+        "resource_release_proof"
+      ],
+      "rule": "Kind-specific row exact lifecycle and proven release."
+    },
+    "AtomicCapabilityRef": {
+      "fields": [
+        "target_profile_ref",
+        "op_id",
+        "type_layout_ref",
+        "width_bits",
+        "alignment_bytes",
+        "ISA_features",
+        "implementation_kind",
+        "lowering_or_helper_ref",
+        "actual_progress"
+      ],
+      "implementation_kinds": [
+        "NATIVE_SEQUENCE",
+        "MANAGED_HELPER"
+      ],
+      "progress": [
+        "WAIT_FREE",
+        "LOCK_FREE",
+        "BLOCKING"
+      ],
+      "rule": "Exact op/type/layout/order/profile and proof, unknown unavailable."
+    },
+    "LockFreeRequirement": {
+      "enum": [
+        "REQUIRE_WAIT_FREE",
+        "REQUIRE_LOCK_FREE",
+        "ALLOW_BLOCKING"
+      ],
+      "rule": "Explicit; WAIT_FREE satisfies lockfree, BLOCKING never satisfies lockfree/waitfree."
+    },
+    "AtomicFenceCapabilityRef": {
+      "fields": [
+        "target_profile_ref",
+        "ordering",
+        "ISA_features",
+        "implementation_kind",
+        "lowering_or_helper_ref",
+        "actual_progress"
+      ],
+      "rule": "Mandatory proposed slot1 replaces normalized atomic_capability_and_fallback UNKNOWN; no type/width/alignment."
+    },
+    "LinkIdentityRef": {
+      "fields": [
+        "module_id",
+        "module_version",
+        "module_content_ref",
+        "dependency_lock_ref",
+        "internal_symbol_id",
+        "external_name",
+        "linkage",
+        "visibility",
+        "target_abi_ref"
+      ],
+      "rule": "Exact typed declaration/lifecycle variant, no name-only resolution."
+    },
+    "EffectPlanRef": {
+      "fields": [
+        "initializer_or_finalizer_ref",
+        "signature_ref",
+        "effect_set",
+        "guard_budget_ref",
+        "dependency_order_ref"
+      ],
+      "rule": "Explicit NONE only non-runtime declaration; exact lifecycle calls."
+    },
+    "SignatureRef": {
+      "rule": "Exact DP09 signature ID/version/hash, NONE only non-call role with permitted absence."
+    },
+    "Visibility": {
+      "rule": "Exact admitted DP10/12/14 target visibility enum."
+    },
+    "ABIProfileRef": {
+      "rule": "Pinned target DP01/09 ABI identity/version/hash."
+    }
+  },
+  "coverage": {
+    "normalized_rows": 55,
+    "services": 18,
+    "concurrent_services": 21,
+    "atomic": 11,
+    "module_declaration_lifecycle": 5,
+    "all_source_op_ids_unique": true,
+    "all_source_role_cardinality_attr_and_ref_match": true,
+    "normalized_rows_updated_parallel_source": [
+      "call.foreign",
+      "service.call",
+      "io.file.open",
+      "io.stream.read",
+      "io.stream.write",
+      "io.stream.seek",
+      "io.stream.flush",
+      "io.handle.close",
+      "io.file.delete",
+      "io.console.read",
+      "io.console.write",
+      "os.environment.get",
+      "os.process.info",
+      "os.time.now",
+      "os.random.bytes",
+      "os.network.request",
+      "os.process.spawn",
+      "os.process.wait",
+      "thread.spawn",
+      "thread.join",
+      "thread.detach",
+      "task.spawn",
+      "task.await",
+      "task.cancel",
+      "mutex.create",
+      "mutex.lock",
+      "mutex.unlock",
+      "mutex.destroy",
+      "condition.create",
+      "condition.wait",
+      "condition.notify_one",
+      "condition.notify_all",
+      "once.run",
+      "semaphore.create",
+      "semaphore.acquire",
+      "semaphore.release",
+      "tls.address",
+      "tls.load",
+      "tls.store"
+    ],
+    "all_named_resource_fields_in_52": true,
+    "backend_candidate_rows": 57,
+    "additional_service_ids": 7
+  },
+  "unresolved": [
+    "Exact per-target native bindings, SDK/ISA/ABI/guard/progress evidence; current unknown not omitted.",
+    "DP04/05 single card/type/attribute/return codecs; service.call additional IDs parent integrate, no new opcode.",
+    "DP08 storage/provenance/share and ranges, DP09 signatures, DP15 exact lowering/effects, DP16 interpreter allowed schedule/set, DP19 record/error/partial unknown, DP20 guard ledger. No product/QC/API executed."
+  ],
+  "assets": {
+    "DP10_DP11_ServiceBackendBindings.jsonl": {
+      "sha256": "c25e7773ecc13c1e90606877dc0d5169ff6e677eb5fdc449ea995cb735ee09ec",
+      "bytes": 87875
+    },
+    "DP10_ModuleLifecycleRows.jsonl": {
+      "sha256": "bca2d3374e28d45c1efaa9e91e580f6888b6af0c77d16d6c9b74c8bd222a06a4",
+      "bytes": 8663
+    },
+    "DP10_ServiceTableRows.jsonl": {
+      "sha256": "0b2e48892993c063cfb66d6a71ca4082658b838992661030430d5dd8b7121ca6",
+      "bytes": 70474
+    },
+    "DP10_ServiceTokenModuleContract.jsonl": {
+      "sha256": "8fa20f06f1eabc96d3d552ef3523abb3c144808d1ade0b80cbc20713f8dabebb",
+      "bytes": 14221
+    },
+    "DP11_AtomicRows.jsonl": {
+      "sha256": "cde647c6c6d542ade9be7ad531e3d411ed3c6b6dde2cb4eb462e3290b96fe10e",
+      "bytes": 44099
+    },
+    "DP11_ConcurrentServiceRows.jsonl": {
+      "sha256": "775b554963430a181a24b547aa99f22eb92cf0fcc6c10b14c6fcecd9a2662f84",
+      "bytes": 79714
+    },
+    "DP11_MemoryModelContract.jsonl": {
+      "sha256": "b06a96054bfe82e41b89dde3db9b7ec02dc03adbf7089eab6fb7f76784fd9f76",
+      "bytes": 11044
+    }
+  }
+}

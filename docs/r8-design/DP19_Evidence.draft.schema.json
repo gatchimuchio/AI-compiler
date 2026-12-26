@@ -1436,7 +1436,33 @@
         "profile_refs",
         "observed_at"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "content": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "producer_stage_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "CacheKey": {
       "type": "object",
@@ -1547,7 +1573,60 @@
         "output_refs",
         "reason"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "decision": {
+                "const": "HIT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "source_manifest_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "source_stage_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "output_refs": {
+                "minItems": 1,
+                "items": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ContentRef"
+                    },
+                    {
+                      "properties": {
+                        "availability": {
+                          "const": "PRESENT"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "output_refs": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
     },
     "ObservationRecord": {
       "type": "object",
@@ -1602,6 +1681,15 @@
         },
         "invocation_id": {
           "$ref": "#/$defs/TextValue"
+        },
+        "provider_request_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "provider_response_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "source_invocation_ref": {
+          "$ref": "#/$defs/ContentRef"
         }
       },
       "required": [
@@ -1616,7 +1704,10 @@
         "diagnostics",
         "source_attempt_id",
         "provider_id",
-        "invocation_id"
+        "invocation_id",
+        "provider_request_id",
+        "provider_response_id",
+        "source_invocation_ref"
       ],
       "additionalProperties": false,
       "allOf": [
@@ -1650,6 +1741,36 @@
                     "const": "KNOWN"
                   }
                 }
+              },
+              "provider_request_id": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "LATE_MODEL_RESPONSE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "source_invocation_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "observed_refs": {
+                "minItems": 1
               }
             }
           }

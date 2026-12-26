@@ -1,0 +1,881 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "R8 candidate typed MIR and EncoderOutput common wire interface",
+  "description": "Final operand/form/register/class/range/feature/section/reloc pair checks use adopted target-specific table, not generic schema validity. PLACED_READY prohibits virtual operands and unresolved local placement. Completeness pending form/ABI and provenance binding.",
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "PDec": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "SDec": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "Register": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "VIRTUAL",
+            "PHYSICAL"
+          ]
+        },
+        "name": {
+          "$ref": "#/$defs/Text"
+        },
+        "register_class": {
+          "$ref": "#/$defs/Id"
+        },
+        "width_bits": {
+          "$ref": "#/$defs/PDec"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "register_class",
+        "width_bits"
+      ],
+      "additionalProperties": false
+    },
+    "MachineOperand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "REGISTER"
+            },
+            "register": {
+              "$ref": "#/$defs/Register"
+            }
+          },
+          "required": [
+            "kind",
+            "register"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "IMMEDIATE"
+            },
+            "value": {
+              "$ref": "#/$defs/SDec"
+            },
+            "width_bits": {
+              "$ref": "#/$defs/PDec"
+            },
+            "signedness": {
+              "type": "string",
+              "enum": [
+                "SIGNED",
+                "UNSIGNED",
+                "BIT_PATTERN"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "value",
+            "width_bits",
+            "signedness"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "MEMORY"
+            },
+            "base": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "KNOWN"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Register"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "NOT_APPLICABLE"
+                    },
+                    "reason": {
+                      "$ref": "#/$defs/Text"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "index": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "KNOWN"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Register"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "NOT_APPLICABLE"
+                    },
+                    "reason": {
+                      "$ref": "#/$defs/Text"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "scale": {
+              "type": "string",
+              "enum": [
+                "1",
+                "2",
+                "4",
+                "8"
+              ]
+            },
+            "displacement": {
+              "$ref": "#/$defs/SDec"
+            },
+            "width_bits": {
+              "$ref": "#/$defs/PDec"
+            },
+            "alignment_bytes": {
+              "$ref": "#/$defs/PDec"
+            },
+            "address_space": {
+              "type": "string",
+              "enum": [
+                "STACK",
+                "STATIC",
+                "HEAP",
+                "TLS",
+                "REGISTERED_EXTERN",
+                "USER_REGION",
+                "CODE"
+              ]
+            },
+            "mode": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "base",
+            "index",
+            "scale",
+            "displacement",
+            "width_bits",
+            "alignment_bytes",
+            "address_space",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "LABEL"
+            },
+            "label_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "section_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "reloc": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "KNOWN"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Id"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "NOT_APPLICABLE"
+                    },
+                    "reason": {
+                      "$ref": "#/$defs/Text"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "label_id",
+            "section_id",
+            "reloc"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SYMBOL"
+            },
+            "symbol_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "reloc_intent_id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "symbol_id",
+            "reloc_intent_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ImplicitEffect": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "REGISTER_CLOBBER",
+            "FLAGS_READ",
+            "FLAGS_WRITE",
+            "MEMORY_READ",
+            "MEMORY_WRITE",
+            "CONTROL_FLOW",
+            "CALL",
+            "RETURN",
+            "BARRIER",
+            "TRAP",
+            "RUNTIME_EFFECT"
+          ]
+        },
+        "target": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "MachineInstruction": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "mnemonic": {
+          "$ref": "#/$defs/Text"
+        },
+        "opcode_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "operands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineOperand"
+          }
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "defs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Register"
+          }
+        },
+        "uses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Register"
+          }
+        },
+        "implicit_effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImplicitEffect"
+          }
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "charge_site_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "mnemonic",
+        "opcode_id",
+        "operands",
+        "features",
+        "defs",
+        "uses",
+        "implicit_effects",
+        "source_ids",
+        "charge_site_ids"
+      ],
+      "additionalProperties": false
+    },
+    "BitField": {
+      "type": "object",
+      "properties": {
+        "byte_offset": {
+          "$ref": "#/$defs/UDec"
+        },
+        "bit_offset": {
+          "$ref": "#/$defs/UDec"
+        },
+        "width": {
+          "$ref": "#/$defs/PDec"
+        },
+        "value_lsb": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "byte_offset",
+        "bit_offset",
+        "width",
+        "value_lsb"
+      ],
+      "additionalProperties": false
+    },
+    "RelocationIntent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "target_symbol_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "section_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "offset": {
+          "$ref": "#/$defs/UDec"
+        },
+        "bitfield": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BitField"
+          }
+        },
+        "width": {
+          "$ref": "#/$defs/UDec"
+        },
+        "signedness": {
+          "type": "string",
+          "enum": [
+            "SIGNED",
+            "UNSIGNED",
+            "BIT_PATTERN"
+          ]
+        },
+        "addend": {
+          "$ref": "#/$defs/SDec"
+        },
+        "pc_anchor": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "FIELD_SITE",
+                "INSTRUCTION_START",
+                "NEXT_INSTRUCTION",
+                "PAIRED_ANCHOR",
+                "SECTION_BASE",
+                "ABSOLUTE"
+              ]
+            },
+            "anchor_id": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "KNOWN"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Id"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "NOT_APPLICABLE"
+                    },
+                    "reason": {
+                      "$ref": "#/$defs/Text"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "bias": {
+              "$ref": "#/$defs/SDec"
+            }
+          },
+          "required": [
+            "kind",
+            "anchor_id",
+            "bias"
+          ],
+          "additionalProperties": false
+        },
+        "range": {
+          "type": "object",
+          "properties": {
+            "min": {
+              "$ref": "#/$defs/SDec"
+            },
+            "max": {
+              "$ref": "#/$defs/SDec"
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ],
+          "additionalProperties": false
+        },
+        "alignment": {
+          "$ref": "#/$defs/PDec"
+        },
+        "pair_group": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "relaxation_allowed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "target_symbol_id",
+        "section_id",
+        "offset",
+        "bitfield",
+        "width",
+        "signedness",
+        "addend",
+        "pc_anchor",
+        "range",
+        "alignment",
+        "pair_group",
+        "relaxation_allowed"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "width": {
+                "const": "0"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "bitfield": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "bitfield": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "MachineBlock": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "section_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "incoming_edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "successor_edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "instructions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineInstruction"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "section_id",
+        "labels",
+        "incoming_edges",
+        "successor_edges",
+        "instructions"
+      ],
+      "additionalProperties": false
+    },
+    "MachineFunction": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "signature_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "abi_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "frame_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineBlock"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "signature_ref",
+        "abi_profile",
+        "frame_ref",
+        "blocks"
+      ],
+      "additionalProperties": false
+    },
+    "MIRModule": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.MIR/1"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "VIRTUAL",
+            "PHYSICAL",
+            "PLACED_READY"
+          ]
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineFunction"
+          }
+        },
+        "globals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "exception_frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "sourcemap": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "relocation_intents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RelocationIntent"
+          }
+        },
+        "pass_records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "target_profile",
+        "source_ref",
+        "semantic_profile",
+        "stage",
+        "sections",
+        "functions",
+        "globals",
+        "imports",
+        "exception_frames",
+        "sourcemap",
+        "relocation_intents",
+        "pass_records"
+      ],
+      "additionalProperties": false
+    },
+    "EncodeMap": {
+      "type": "object",
+      "properties": {
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "mir_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "section": {
+          "$ref": "#/$defs/Id"
+        },
+        "offset": {
+          "$ref": "#/$defs/UDec"
+        },
+        "length": {
+          "$ref": "#/$defs/PDec"
+        },
+        "opcode_id": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "source_ids",
+        "mir_id",
+        "section",
+        "offset",
+        "length",
+        "opcode_id"
+      ],
+      "additionalProperties": false
+    },
+    "EncoderOutput": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.EncoderOutput/1"
+        },
+        "mir_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "encoding_table_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "machine_bytes_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "map": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EncodeMap"
+          }
+        },
+        "unresolved_relocations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RelocationIntent"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "mir_ref",
+        "target_profile",
+        "encoding_table_ref",
+        "machine_bytes_ref",
+        "map",
+        "unresolved_relocations"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/MIRModule"
+    },
+    {
+      "$ref": "#/$defs/EncoderOutput"
+    }
+  ]
+}

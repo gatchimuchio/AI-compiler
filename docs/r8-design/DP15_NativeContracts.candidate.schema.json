@@ -1,0 +1,615 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "R8 link plan, runtime helpers and native admission/observation candidate",
+  "description": "Exact target tool, actual artifact, consumer, permission and proven guard are required by semantic admission. Profile-specific link/loader/ABI/guard contracts carry unresolved details.",
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "UDec": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/UDec"
+    },
+    "TextValue": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/TextValue"
+    },
+    "TimeValue": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/TimeValue"
+    },
+    "Identity": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+    },
+    "Ref": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "PresentRef": {
+      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/PresentRef"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+    },
+    "Diagnostic": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+    },
+    "LinkPlan": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.LinkPlan/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "artifact_kind": {
+          "type": "string",
+          "enum": [
+            "OBJECT",
+            "EXE",
+            "STATIC_LIBRARY",
+            "SHARED_LIBRARY"
+          ]
+        },
+        "input_objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          }
+        },
+        "dependency_lock": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "orders_and_symbols_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "section_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "relocations_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "runtime_registry_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "startup_and_export_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "INTERNAL_OBJECT",
+            "INTERNAL_STATIC_ARCHIVE",
+            "INTERNAL_LINK",
+            "OS_NATIVE_LINKER"
+          ]
+        },
+        "linker_tool_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sdk_and_loader_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          }
+        },
+        "resource_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "guard_proof_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "output_ref": {
+          "type": "object",
+          "properties": {
+            "availability": {
+              "const": "NOT_CREATED"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "availability",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "destination_slot": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "target_profile",
+        "artifact_kind",
+        "input_objects",
+        "dependency_lock",
+        "orders_and_symbols_ref",
+        "section_plan_ref",
+        "relocations_ref",
+        "runtime_registry_ref",
+        "startup_and_export_ref",
+        "mode",
+        "linker_tool_ref",
+        "argv",
+        "sdk_and_loader_refs",
+        "resource_profile",
+        "authorization_ref",
+        "guard_proof_ref",
+        "output_ref",
+        "destination_slot"
+      ],
+      "additionalProperties": false
+    },
+    "RuntimeHelper": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.RuntimeHelper/2"
+        },
+        "helper_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "logical_signature_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "physical_call_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "body_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "source_opcode_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Text"
+          }
+        },
+        "effect_contract_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "guard_contract_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "required_helpers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Text"
+          }
+        },
+        "dependency_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          }
+        },
+        "machine_bytes_ref": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "required": [
+        "schema",
+        "helper_id",
+        "target_profile",
+        "semantic_profile",
+        "logical_signature_ref",
+        "physical_call_plan_ref",
+        "body_plan_ref",
+        "source_opcode_ids",
+        "effect_contract_ref",
+        "guard_contract_ref",
+        "required_helpers",
+        "dependency_refs",
+        "machine_bytes_ref"
+      ],
+      "additionalProperties": false
+    },
+    "RunAdmission": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.NativeAdmission/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "host_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "runner_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "artifact_kind": {
+          "type": "string",
+          "enum": [
+            "OBJECT_CONSUMER",
+            "EXE",
+            "STATIC_LIBRARY_CONSUMER",
+            "SHARED_LIBRARY_CONSUMER"
+          ]
+        },
+        "artifact_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "executable_or_loader_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "dependency_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          }
+        },
+        "consumer_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "input_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "authorized_env_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "workdir_root_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "resource_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "guard_proof_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "admission_time": {
+          "$ref": "#/$defs/TimeValue"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "target_profile",
+        "host_profile",
+        "runner_ref",
+        "artifact_kind",
+        "artifact_ref",
+        "executable_or_loader_ref",
+        "dependency_refs",
+        "consumer_ref",
+        "input_ref",
+        "argv",
+        "authorized_env_ref",
+        "workdir_root_ref",
+        "authorization_ref",
+        "resource_profile",
+        "guard_proof_ref",
+        "admission_time"
+      ],
+      "additionalProperties": false
+    },
+    "ExitObservation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "NORMAL_EXIT"
+            },
+            "native_code": {
+              "$ref": "#/$defs/Text"
+            },
+            "typed_result_ref": {
+              "$ref": "#/$defs/Ref"
+            }
+          },
+          "required": [
+            "kind",
+            "native_code",
+            "typed_result_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "TRAP"
+            },
+            "trap_code": {
+              "$ref": "#/$defs/Text"
+            },
+            "source_node": {
+              "$ref": "#/$defs/TextValue"
+            },
+            "evidence_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "trap_code",
+            "source_node",
+            "evidence_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SIGNAL"
+            },
+            "signal": {
+              "$ref": "#/$defs/TextValue"
+            },
+            "evidence_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "signal",
+            "evidence_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "EXCEPTION"
+            },
+            "native_code": {
+              "$ref": "#/$defs/TextValue"
+            },
+            "evidence_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "native_code",
+            "evidence_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "TIMEOUT",
+                "LIMIT",
+                "BLOCKED",
+                "UNKNOWN"
+              ]
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            },
+            "evidence_ref": {
+              "$ref": "#/$defs/Ref"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "evidence_ref"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "NativeObservation": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.NativeObservation/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "actual_os_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "actual_cpu_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "cpu_vendor": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "execution_kind": {
+          "type": "string",
+          "enum": [
+            "LOCAL_NATIVE",
+            "REMOTE_AUTHORIZED_NATIVE",
+            "VM",
+            "TRANSLATED",
+            "EMULATED",
+            "STATIC_INSPECTION"
+          ]
+        },
+        "admission_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "artifact_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "actual_loaded_dependency_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          }
+        },
+        "consumer_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "runner_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "input_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "stdout_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "stderr_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "effect_trace_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "resource_ledger_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "abi_witness_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "start": {
+          "$ref": "#/$defs/TimeValue"
+        },
+        "observed_end": {
+          "$ref": "#/$defs/TimeValue"
+        },
+        "exit": {
+          "$ref": "#/$defs/ExitObservation"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "target_profile",
+        "actual_os_ref",
+        "actual_cpu_ref",
+        "cpu_vendor",
+        "execution_kind",
+        "admission_ref",
+        "artifact_ref",
+        "actual_loaded_dependency_refs",
+        "consumer_ref",
+        "runner_ref",
+        "input_ref",
+        "stdout_ref",
+        "stderr_ref",
+        "effect_trace_ref",
+        "resource_ledger_ref",
+        "abi_witness_ref",
+        "start",
+        "observed_end",
+        "exit",
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    },
+    "LinkRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.LinkRecord/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "link_invocation_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "output_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "validated_structure_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "relocation_resolution_ref": {
+          "$ref": "#/$defs/Ref"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "FAIL",
+            "REJECTED",
+            "BLOCKED",
+            "TIMEOUT",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "plan_ref",
+        "link_invocation_ref",
+        "output_ref",
+        "validated_structure_ref",
+        "relocation_resolution_ref",
+        "state",
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/LinkPlan"
+    },
+    {
+      "$ref": "#/$defs/RuntimeHelper"
+    },
+    {
+      "$ref": "#/$defs/RunAdmission"
+    },
+    {
+      "$ref": "#/$defs/NativeObservation"
+    },
+    {
+      "$ref": "#/$defs/LinkRecord"
+    }
+  ]
+}

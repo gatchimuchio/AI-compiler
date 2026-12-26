@@ -1,0 +1,76 @@
+{
+  "subject": "AICompiler",
+  "owner_adoption": "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+  "state": "DP04_CONCRETE_STRUCTURE_PENDING_DOMAIN_CODECS",
+  "records": 16,
+  "record_slots": 76,
+  "type_kinds": 20,
+  "canonical_candidate_rows": 349,
+  "wire_instruction": 330,
+  "wire_terminator": 9,
+  "original_mapping": 353,
+  "memory_transition_bindings": 37,
+  "definition_count": 468,
+  "structural_slot_states": {
+    "DECLARATION_OR_LIFECYCLE_MAPPED": 7,
+    "STRUCTURAL_CODEC_DEFINED": 342
+  },
+  "wire_blocked_op_ids": [],
+  "direct_false_defs": [],
+  "empty_only_defs": [],
+  "sources": [
+    {
+      "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
+      "sha256": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af"
+    },
+    {
+      "path": "docs/r8-design/TypeSchema.concrete.jsonl",
+      "sha256": "abc8eea0b02c753d47802ac4b5a09cf4df81e33965f8a37bdffbc94ce3dc9785"
+    },
+    {
+      "path": "docs/r8-design/OpcodeSourceMapping.jsonl",
+      "sha256": "a97074efa76e595cc199a98e736e023559d862759f4e0c16b7d0867fe6335e7a"
+    },
+    {
+      "path": "docs/r8-design/DP04_FormatPreparation.jsonl",
+      "sha256": "8648bd886b5899590521120a4ce0db423a3e90e276e5a3ca9b8e5b8e1e890129"
+    },
+    {
+      "path": "docs/r8-design/DP17_EditContract.candidate.schema.json",
+      "sha256": "4f6081a2879c28c1ac4e19919fd9135d468b5f21f57cf2a4faaea0bdc1c696a6"
+    },
+    {
+      "path": "docs/r8-design/DP08_MemoryTransitionTable.jsonl",
+      "sha256": "8cb848d4c7403ed67aa9dc1ce8651351365185b83b30ac1a96e958924bd9494b"
+    },
+    {
+      "path": "docs/r8-design/DP08_MemorySemantics.jsonl",
+      "sha256": "b0cb39c67f7822c3794f8db4a24ef824eb821fb436e90c0988904726e73935bd"
+    },
+    {
+      "path": "docs/r8-design/DP10_DP11_RefTypesAndCoverage.json",
+      "sha256": "17304359fb6afbd73af00fa19c490a922a03f9f5ac46cc5a701b044744d83b7b"
+    },
+    {
+      "path": "docs/r8/R8_Design_Addendum_20261226.jsonl",
+      "sha256": "e57ff31a67c4e3bd08017377b7920fef738ec8fb3a4685ed970f07d6b2d1930f"
+    }
+  ],
+  "quality": "NOT_RUN",
+  "design_verification": "LOCAL_JSON_REFERENCE_AND_STRUCTURAL_DESIGN_CHECK; JSON_SCHEMA_META_VALIDATION_PASSED",
+  "artifact_digests": {
+    "DP04_CardProjection.design.jsonl": "d92a342a43f73270531091d5113bd21382946f9b824fbc17ea96cb35113f87eb",
+    "DP04_D17_FieldResolver.jsonl": "0d2a88fdb1af9188ea7d9de28dce33a5b25f522e7ffc5cef3ae0a99c2cde0667",
+    "DP04_GenerationContract.jsonl": "3f06907985facc05593b1bbc53210a23414eb801f903d56643023de9320927d0",
+    "DP04_OpcodeSlots.jsonl": "d96ba1fd57eee83c9ce28af1be88ccc24cbff7ca3e5dcb12a63d4f45cb22959d",
+    "AIC_1_0.strict.candidate.schema.json": "8e8d358fee8ff7a18090f3549b37e88cdea00024f0e746d6591ae0f161f124d7",
+    "DP04_RecordSlots.jsonl": "4ca897911745b0d6deeb54b6eb28a128b59984e625e78972c057e34681c749e7",
+    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "6c0b8a2fbe237563840c1e80e46de989380a13d3aec708e7ee0bb6b63ef8c0e2",
+    "DP04_CodecDefinitionTable.jsonl": "02f49bd5a8885e478a176dcffb7889bbc006c5810cddc2406253258a41cb4f41"
+  },
+  "domain_integration": {
+    "replacement_ref": "DP04_DomainCodecDefinitionReplacement.json",
+    "sha256": "84579cc61b68c487c53447d2fff71aa80fc5a5c60be127c756426dd7cd578745",
+    "state": "ALL_STRUCTURAL_DEFINITIONS_RENDERED; SEMANTIC_DEPENDENCY_AND_TARGET_BINDING_OPEN"
+  }
+}

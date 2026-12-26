@@ -1,21 +1,19 @@
 # R8 設計作業
 
-AICompilerを自然言語の要求から汎用ネイティブソフトウェアを構築・編集・検証できる製品へ拡張します。[R8八文書](../r8/)と[採用記録](../r8/ADOPTION.jsonl)を現行開発の基準としています。R7の限定製品と品質証拠は互換・来歴として保持しています。
+AICompilerを自然言語の要求から汎用ネイティブソフトウェアを構築・編集・検証できる製品へ拡張する。現行正本は[R8八文書](../r8/)、[Owner採用記録](../r8/ADOPTION.jsonl)、[追加設計正本24件](../r8/R8_Design_Addendum_20261226.jsonl)、及び現在の[設計台帳](DesignLedger.jsonl)に示す。追加採用は以前のR8本文を改変せず、指定したC01～17・3技術課題・全設計・品質条件を具体化する。
 
-## 工程の成立状態
+## 工程と設計判断
 
-- DP00（着手・採用境界と実物基準固定）成立。[基準・資産棚卸し](DP00.jsonl)
-- DP01（全体境界・対象profile決定）成立。[7対象・3ホストのprofile境界契約](DP01_ProfileRegistry.json)、[製品入口・部品接続](DP01_ProductBoundary.jsonl)、[7ターゲットの原典調査](DP01_ProfileResearch.jsonl)、[共通原典の整理](DP01_SourceResolution.jsonl)、[対象行列](DP01_TargetMatrix.jsonl)。具体ABI/ISA/format/runtime/guard表は担当する下位DPで確定する。
-- DP20（信頼・許可・資源境界）作業中。52の資源項目と14段の制限を[reference profile](DP20_ReferenceResourceProfile.json)に具体化し、[許可・資源契約](DP20_ReferenceResourceContract.jsonl)を作成。各OSの資源強制保証には未確定条件がある。[24制御機構](DP20_HostGuardControlMatrix.prep.jsonl)
-- DP19、DP02、DP03の共通記録・要求・モデル接続を候補schemaに具体化。後続依存の正式設計引渡しは未成立。
-- DI00〜DI24の製品施工は未着手。DP24の全設計引渡し後に開始する。
-- R8品質工程は未実施。DI24の全実装引渡し後に開始する。
+- DP00・DP01成立済み。7target、3host JDK17、4成果物の範囲は[profile registry](DP01_ProfileRegistry.json)に固定。
+- DP20作業中。52資源項目、14段上限、3層guardとnative step/heap/stack/thread/FFI事前課金規則を具体化。厳密CPU/RSS強制proofは未成立。
+- DP02～DP19、DP21～DP24は依存関係に沿い独立した設計資材の具体化を実施。元R8の正式設計入口・引渡し条件を満たしていない工程は台帳上未完。
+- DI00～DI24はNOT_STARTED、QP/QIはNOT_RUN。正式DP24 DesignHandoff後に実装、DI24 ImplementationHandoff後に独立品質工程。
 
-[設計工程台帳](DesignLedger.jsonl)には各DP/DIの依存と状態を、[要求追跡台帳](RequirementTrace.jsonl)には113の必須条項と57の成立断言を記録しています。候補資材の存在によって設計凍結・実装・品質合格を宣言しません。
+採用済みの最低OS/SDK・資源上限・比較条件を再承認待ちとしない。[DecisionProposals](DecisionProposals.jsonl)など原提案・元調査/準備記録は判断時点の履歴。現行状態は追加正本、台帳、設計課題対応表及び各領域の具体化資材を参照する。
 
-## 採用した対象と設計条件
+## 対象環境
 
-| Target | 対象 | 採用した最低環境 |
+| Target | 対象 | 最低環境 |
 |---|---|---|
 | T-LX | Linux x86-64 | Ubuntu 24.04 LTS、Linux 6.8、glibc 2.39 |
 | T-LA | Linux AArch64 | Ubuntu 24.04 LTS、Linux 6.8、glibc 2.39 |
@@ -25,22 +23,30 @@ AICompilerを自然言語の要求から汎用ネイティブソフトウェア�
 | T-MX | macOS x86-64 | macOS 15.5、Xcode 16.4 SDK 15.5 |
 | T-MA | macOS AArch64 | macOS 15.5、Xcode 16.4 SDK 15.5 |
 
-3ホスト×7ターゲットの直接object生成行21件と、7ターゲット×4成果物のnative観測行28件を別の母集団として保持しています。WSL2・Windows x64の環境は読み取り確認済みです。他の実機および必要なSDK・実行権限の所在は未確認で、取得できない観測はBLOCKEDとして扱います。
+21 cross object、28 native witnessを別母集団に固定。[補足原典](DP01_SourceSupplement.jsonl)はDebian GCC packaging RV64GC/LP64DのSHA照合とAMD APM指定版未取得状態を記録。Intel/AMD個別実機証拠も保持条件に入れる。
 
-直前の最低OS/SDK・資源・性能数値案に対するOwnerの「続行」を、提示済み条件で作業を継続する指示と解釈し、[採用適用記録](DecisionRecords.jsonl)に原文・対象版・適用範囲を固定しました。[原提案](DecisionProposals.jsonl)の数値を保持し、[reference性能比較条件](DP21_ReferencePerformanceProfile.json)へ接続しています。実API送信、実費、SDK・外部実機の個別条件は実時認可に結び付けます。
+## 具体化済み設計資材
 
-## 設計準備の境界
+| 領域 | 主な現行設計資材 |
+|---|---|
+| 要求・モデル・証拠 | [Request/2](DP02_RequestEnvelope.draft.schema.json)、[モデル](DP03_ModelContracts.candidate.schema.json)、[14段のproducer/consumer](DP19_StageProducerConsumer.jsonl)、[保存状態](DP19_EvidencePublicationAndRevalidation.jsonl) |
+| 記号・型・意味 | [349正規行](OpcodeSchema.normalized.jsonl)、[353元行対応](OpcodeSourceMapping.jsonl)、[20型](TypeSchema.concrete.jsonl)、[468共通定義](DP04_CodecDefinitionTable.jsonl)、[canonical](AIC_1_0.strict.candidate.schema.json)、[compact](AIC_K_1_0_candidate_1.strict.candidate.schema.json)、[両形式生成規則](DP04_GenerationContract.jsonl) |
+| メモリとABI | [37 memory transition](DP08_MemoryTransitionTable.jsonl)、[memory state](DP08_MemorySemantics.jsonl)、[7 ABI](DP09_C11_C13_AbiAlgorithm.jsonl)、[cleanup](DP09_CleanupEntryContract.jsonl) |
+| 外部作用・並行処理 | [ServiceTable](DP10_ServiceTableRows.jsonl)、[同期とmemory model](DP11_MemoryModelContract.jsonl)、[atomic](DP11_AtomicRows.jsonl)、[target service bindings](DP10_DP11_ServiceBackendBindings.jsonl) |
+| Lowering/MIR/ISA | [9 pass](DP12_LoweringPassContract.jsonl)、[整数recipe](DP12_IntegerLoweringRecipes.jsonl)、[typed MIR](DP12_MirContract.candidate.schema.json)、[300 encoding form](DP13_EncodingRows.candidate.jsonl)、[2443 route候補](C16_OpcodeTargetRoutes.summary.json) |
+| Writer/link/runtime | [relocation](DP13_DP14_RelocationMap.candidate.jsonl)、[format/link](DP14_DP15_FormatAndLinkContracts.candidate.jsonl)、[native観測](DP15_NativeContracts.candidate.schema.json)、[runtime ABI](DP15_RuntimeInterface.jsonl) |
+| 判定/編集 | [Verdict型](DP16_VerdictContract.candidate.schema.json)、[判定規則](DP16_VerdictSemantics.jsonl)、[Patch/1](DP17_EditContract.candidate.schema.json)、[編集規則](DP17_EditSemantics.jsonl) |
+| 公開入口/互換/利用 | [Public DTO](DP18_PublicContracts.candidate.schema.json)、[Java17配布](DP18_BuildPackagingContract.jsonl)、[R7互換](DP22_CompatibilityContract.jsonl)、[17通常route](DP23_NormalRouteMap.jsonl)、[scope適用条件](DP23_ScopeAxes.json) |
+| 許可・資源・比較 | [ResourceProfile](DP20_ReferenceResourceProfile.json)、[native課金](DP20_NativeAccountingContract.jsonl)、[guard](DP20_StrictGuardProof.jsonl)、[性能比較](DP21_ComparisonProtocol.jsonl) |
 
-独立して準備できる契約・スキーマについては、[設計工程台帳](DesignLedger.jsonl)に参照を記録しています。原典参照は版・取得時点・SHA-256・適用条項・未取得理由を示しています。
+[課題C01～C17対応台帳](DesignGapResolution.jsonl)、[170条項/断言 trace](RequirementTrace.jsonl)、[全体設計整合監査](DP24_DesignConsistencyAudit.jsonl)を保持する。両schema構造定義の直接falseは0、349行×7対象のroute候補も全セル付与済みであるが、必須全意味域での実現確定セル数は0。形式構造の検査を意味・実装・品質合格へ拡張しない。
 
-| 設計領域 | 今回の具体化 | 残件 |
-|---|---|---|
-| DP19 | [保存・因果・確定・cache契約](DP19_Preparation.jsonl)と[共通schema](DP19_Evidence.draft.schema.json) | DP20強制設計と下位payload接続 |
-| DP02/03 | [Request/2・RawContext・IntentPlan・OracleSet](DP02_RequestEnvelope.draft.schema.json)、[ModelRequest/ModelResponse/Generation等](DP03_ModelContracts.candidate.schema.json) | DP04/17のpayload grammar、実adapter能力、許可と予算との最終結合 |
-| DP05〜11 | [353命令候補の照合](DP05_DP11_CoreAuditSummary.json)、[設計欠陥17件](DP05_DP11_OpcodeClosureGaps.jsonl)、[20修正案](DP05_DP11_OpcodeRowCorrections.prep.jsonl) | [11未決事項](DP05_DP11_OpcodeUnresolvedGaps.jsonl)・全型/命令表と一意な意味遷移の確定 |
-| DP06 | [IEEE 754-2019正規本文の入手調査](DP06_FloatingStandardAcquisition.json) | 公式規格本文未取得。FPの全規範意味を固定できない |
-| DP09 | [7 ABIの引数・戻り値・stack・variadic等](DP09_CallABIContractCandidate.jsonl) | 再帰aggregate/vector/FFI型/va_arg/stack guard/TLS/unwind詳細 |
-| DP20 | [52項目の制御機構対応](DP20_52FieldCoverage.prep.jsonl) | 3 hostのprocess tree合計CPU/RSSの厳密上限、native heap/stack/step課金と外部呼出し迂回遮断の合成保証 |
-| DP21 | [採用性能・品質費用条件](DP21_ReferencePerformanceProfile.json) | 比較対象、同一条件、価格snapshot等の下位設計確定 |
+## 正式設計引渡し前の残件
 
-規格本文・host強制能力・完全なopcode/ABI/ISA/reloc/format/OSサービス表の不足はDP24までに解消する必要があります。R8適合製品の実装着手条件は未成立です。
+- [IEEE 754-2019・ISO/IEC 60559:2020取得](DP06_NormativeAccessRequest.jsonl)。C07/DP06の全規範意味とFP helper/target条件が未確定。別予算又は正規本文提供待ち。
+- AMD 40332 Rev4.09正式原本未取得。最新版別版を置換採用せず、同一Intel/AMDベースラインform確認と独立証人を維持。
+- Windows/Linux/macOSの厳密なtree累積CPU・同時RSSとguard合成保証が未成立。保証不能時は対象作用開始前BLOCKED。
+- 全349行の型/属性/target全意味域、helper実体設計、ABI/ISA/reloc/loader/TLS/unwind/metadata、全producer→consumerの正式な一貫性・意味対応が未凍結。全113条項57断言の確定条件とDP24 handoffが必要。
+- gpt-6-lunaは採用第一候補、実価格・資格・実行環境/SDK・独立試験母集団は品質入口で固定。実外部作用・費用・公開未実行。
+
+[設計資産manifest](DesignAssetManifest.jsonl)は上記候補と歴史準備資産のbytes同一性を保持する。

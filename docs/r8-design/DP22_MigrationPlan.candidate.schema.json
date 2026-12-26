@@ -1,0 +1,402 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "R8 explicit migration contract",
+  "$ref": "#/$defs/MigrationPlan",
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000]+$"
+    },
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+    },
+    "PresentRef": {
+      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/PresentRef"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+    },
+    "Diagnostic": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+    },
+    "MigrationPreconditions": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "LOSSLESS",
+            "EXPLICIT_LOSS"
+          ]
+        },
+        "required_checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Text"
+          },
+          "minItems": 1
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "authorized_loss_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "source_unchanged": {
+          "const": true
+        }
+      },
+      "required": [
+        "mode",
+        "required_checks",
+        "evidence_refs",
+        "authorized_loss_ref",
+        "source_unchanged"
+      ],
+      "additionalProperties": false
+    },
+    "SemanticMapEntry": {
+      "type": "object",
+      "properties": {
+        "source_operation": {
+          "$ref": "#/$defs/Text"
+        },
+        "target_operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Text"
+          },
+          "minItems": 1
+        },
+        "source_type": {
+          "$ref": "#/$defs/Text"
+        },
+        "target_type": {
+          "$ref": "#/$defs/Text"
+        },
+        "transition_rule": {
+          "$ref": "#/$defs/Text"
+        },
+        "proof_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "source_operation",
+        "target_operations",
+        "source_type",
+        "target_type",
+        "transition_rule",
+        "proof_ref"
+      ],
+      "additionalProperties": false
+    },
+    "IdentityMapEntry": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "enum": [
+            "MODULE",
+            "FUNCTION",
+            "BLOCK",
+            "VALUE",
+            "EDGE",
+            "TYPE",
+            "CONSTANT",
+            "GLOBAL",
+            "SYMBOL"
+          ]
+        },
+        "old_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "new_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "old_scope": {
+          "$ref": "#/$defs/Text"
+        },
+        "new_scope": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "namespace",
+        "old_id",
+        "new_id",
+        "old_scope",
+        "new_scope"
+      ],
+      "additionalProperties": false
+    },
+    "PreservedField": {
+      "type": "object",
+      "properties": {
+        "source_path": {
+          "$ref": "#/$defs/Text"
+        },
+        "target_path": {
+          "$ref": "#/$defs/Text"
+        },
+        "rule": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "source_path",
+        "target_path",
+        "rule"
+      ],
+      "additionalProperties": false
+    },
+    "KnownLoss": {
+      "type": "object",
+      "properties": {
+        "source_path": {
+          "$ref": "#/$defs/Text"
+        },
+        "description": {
+          "$ref": "#/$defs/Text"
+        },
+        "recoverable_source_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "impact": {
+          "$ref": "#/$defs/Text"
+        },
+        "approval_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "source_path",
+        "description",
+        "recoverable_source_ref",
+        "impact",
+        "approval_ref"
+      ],
+      "additionalProperties": false
+    },
+    "MigrationPlan": {
+      "type": "object",
+      "properties": {
+        "source_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "source_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "migration_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "preconditions": {
+          "$ref": "#/$defs/MigrationPreconditions"
+        },
+        "semantic_map": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SemanticMapEntry"
+          },
+          "minItems": 0
+        },
+        "identity_map": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IdentityMapEntry"
+          },
+          "minItems": 0
+        },
+        "preserved_fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PreservedField"
+          },
+          "minItems": 0
+        },
+        "known_losses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KnownLoss"
+          },
+          "minItems": 0
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "minItems": 0
+        },
+        "version": {
+          "const": "AIC.MigrationPlan/2"
+        },
+        "authorization": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "source_ref",
+        "source_profile",
+        "target_profile",
+        "migration_id",
+        "preconditions",
+        "semantic_map",
+        "identity_map",
+        "preserved_fields",
+        "known_losses",
+        "diagnostics",
+        "version",
+        "authorization"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "preconditions": {
+                "properties": {
+                  "mode": {
+                    "const": "LOSSLESS"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "known_losses": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "known_losses": {
+                "minItems": 1
+              },
+              "preconditions": {
+                "properties": {
+                  "authorized_loss_ref": {
+                    "properties": {
+                      "state": {
+                        "const": "KNOWN"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

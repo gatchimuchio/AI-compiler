@@ -1,0 +1,37 @@
+{
+  "check": "in-memory descriptor/schema design consistency only; schemas untouched, no product/QC",
+  "results": [
+    {
+      "format": "canonical",
+      "schema_meta": "PASS_DESIGN_ONLY",
+      "direct_false_defs": 0,
+      "positive_shapes": [
+        "cleanup.register",
+        "cleanup.disarm",
+        "trap"
+      ],
+      "unknown_extra_reject": [
+        "cleanup.register",
+        "cleanup.disarm",
+        "trap"
+      ],
+      "semantic_validation": "NOT_RUN"
+    },
+    {
+      "format": "compact",
+      "schema_meta": "PASS_DESIGN_ONLY",
+      "direct_false_defs": 0,
+      "positive_shapes": [
+        "cleanup.register",
+        "cleanup.disarm",
+        "trap"
+      ],
+      "unknown_extra_reject": [
+        "cleanup.register",
+        "cleanup.disarm",
+        "trap"
+      ],
+      "semantic_validation": "NOT_RUN"
+    }
+  ]
+}

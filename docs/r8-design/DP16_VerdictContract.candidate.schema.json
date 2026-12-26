@@ -1,0 +1,416 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "R8 independent verdict contract (candidate)",
+  "description": "Comparison policy identity and observed/expected evidence have distinct ContentRefs. Dependent typed evaluator/NativeObservation and effect contracts must be resolved before freeze.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Verdict"
+    },
+    {
+      "$ref": "#/$defs/VerdictSet"
+    }
+  ],
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "RunIdentity": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+    },
+    "TextValue": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/TextValue"
+    },
+    "TimeValue": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/TimeValue"
+    },
+    "Diagnostic": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+    },
+    "Count": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/UDec"
+    },
+    "Domain": {
+      "type": "string",
+      "enum": [
+        "SYMBOL_NATIVE",
+        "REQUIREMENT_NATIVE",
+        "STRUCTURE_PRESERVATION",
+        "AUTHORIZATION_EFFECT"
+      ]
+    },
+    "Status": {
+      "type": "string",
+      "enum": [
+        "PASS",
+        "FAIL",
+        "INCONCLUSIVE",
+        "UNKNOWN",
+        "NOT_RUN",
+        "NOT_APPLICABLE",
+        "REJECTED",
+        "BLOCKED",
+        "TIMEOUT"
+      ]
+    },
+    "ComparisonPolicy": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "EXACT_VALUE"
+            },
+            "type_ref": {
+              "$ref": "#/$defs/ContentRef"
+            },
+            "float_rule": {
+              "type": "string",
+              "enum": [
+                "TYPE_SEMANTIC",
+                "EXACT_BITS"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "type_ref",
+            "float_rule"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "EXACT_BYTES"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "EXACT_STATE"
+            },
+            "state_schema_ref": {
+              "$ref": "#/$defs/ContentRef"
+            },
+            "projection_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "state_schema_ref",
+            "projection_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "PROPERTY"
+            },
+            "predicate_ref": {
+              "$ref": "#/$defs/ContentRef"
+            },
+            "input_domain_ref": {
+              "$ref": "#/$defs/ContentRef"
+            },
+            "independent_evaluator_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "predicate_ref",
+            "input_domain_ref",
+            "independent_evaluator_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "REFERENCE_EXECUTION"
+            },
+            "independent_evaluator_ref": {
+              "$ref": "#/$defs/ContentRef"
+            },
+            "comparison_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "independent_evaluator_ref",
+            "comparison_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "EXPECTED_FAILURE"
+            },
+            "expected_stage": {
+              "$ref": "#/$defs/Text"
+            },
+            "expected_code": {
+              "$ref": "#/$defs/Text"
+            },
+            "expected_outcome": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "expected_stage",
+            "expected_code",
+            "expected_outcome"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "FP_EXPLICIT_TOLERANCE"
+            },
+            "predeclared_policy_ref": {
+              "$ref": "#/$defs/ContentRef"
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "f32",
+                "f64"
+              ]
+            },
+            "nan_rule": {
+              "type": "string",
+              "enum": [
+                "EXACT_BITS",
+                "CANONICAL",
+                "ANY_NAN",
+                "REJECT_NAN"
+              ]
+            },
+            "zero_rule": {
+              "type": "string",
+              "enum": [
+                "SIGNED_DISTINCT",
+                "EQUAL_ZERO"
+              ]
+            },
+            "flags_checked": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "predeclared_policy_ref",
+            "format",
+            "nan_rule",
+            "zero_rule",
+            "flags_checked"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Verdict": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.Verdict/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        },
+        "obligation_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "clause_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "node_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "input_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "artifact_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "profile_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "comparison_policy": {
+          "$ref": "#/$defs/ComparisonPolicy"
+        },
+        "expected": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "observed": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "reference_record_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "oracle_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "state": {
+          "$ref": "#/$defs/Status"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/Text"
+        },
+        "timestamp": {
+          "$ref": "#/$defs/TimeValue"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "unobserved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Text"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "attempt_id",
+        "domain",
+        "obligation_id",
+        "required",
+        "clause_id",
+        "node_id",
+        "input_ref",
+        "artifact_refs",
+        "profile_refs",
+        "comparison_policy",
+        "expected",
+        "observed",
+        "reference_record_ref",
+        "oracle_ref",
+        "state",
+        "diagnostics",
+        "reason",
+        "timestamp",
+        "scope_ref",
+        "unobserved"
+      ],
+      "additionalProperties": false
+    },
+    "VerdictSet": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.VerdictSet/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "request_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "planned_obligations_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "verdict_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "required_count": {
+          "$ref": "#/$defs/Count"
+        },
+        "optional_count": {
+          "$ref": "#/$defs/Count"
+        },
+        "native_observation_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "build_record_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "result_status": {
+          "type": "string",
+          "enum": [
+            "COMPILED",
+            "EXECUTED",
+            "VERIFIED_WITHIN_SCOPE",
+            "FAILED_REQUIREMENT",
+            "FAILED_SEMANTIC",
+            "REJECTED",
+            "UNSUPPORTED",
+            "BLOCKED",
+            "INCONCLUSIVE",
+            "UNKNOWN",
+            "TIMEOUT",
+            "CONFLICT",
+            "FAILED_EXECUTION"
+          ]
+        },
+        "primary_diagnostic_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "request_ref",
+        "scope_ref",
+        "planned_obligations_ref",
+        "verdict_refs",
+        "required_count",
+        "optional_count",
+        "native_observation_ref",
+        "build_record_ref",
+        "result_status",
+        "primary_diagnostic_ref"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

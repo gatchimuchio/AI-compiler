@@ -1,0 +1,55 @@
+{
+  "subject": "AICompiler",
+  "adoption": "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+  "state": "DP18_DP22_DP23_CONCRETE_DESIGN_NOT_FROZEN",
+  "R8_basis_sha": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+  "R7_basis_sha": "5d7994a82257751c3f9920eb660ea90123e427a5dbd10b256db2902dea8dfe12",
+  "addendum_sha": "e57ff31a67c4e3bd08017377b7920fef738ec8fb3a4685ed970f07d6b2d1930f",
+  "counts": {
+    "old_source_assets": 48,
+    "old_diag_codes": 81,
+    "old_wire_schema_ids": 29,
+    "migration_op_maps": 8,
+    "normal_route_classes": 17,
+    "witness_cross_object": 21,
+    "witness_native_artifact": 28,
+    "requirement_scope_trace": 170,
+    "scope_base_keys": 41328,
+    "potential_boundary_keys": 661248,
+    "boundary_applicability": {
+      "A": 246624,
+      "N": 185976,
+      "C": 226072,
+      "O": 2576
+    },
+    "boundary_policies": 10
+  },
+  "design_checks": [
+    "DP18_PublicContracts.candidate.schema.json relative refs + meta-schema PASS",
+    "DP22_MigrationPlan.candidate.schema.json relative refs + meta-schema PASS",
+    "353→349 normalized operations +20 type kinds scope index unique base and exact counts; 49 original witness ids; 170 trace IDs matched"
+  ],
+  "open_conditions": [
+    "DP02/DP16/DP19/DP20 relative candidate schema references and DP18 command scope status taxonomy must bind final versions; DP04/05 complete accepted opcode/type/function signature/metadata and FP norm source unresolved, DP08..15 full target encoding/ABI/runtime/guard not proven.",
+    "DP22 compatibility static exact source/wire/diag inventory complete; independent old/new migration/equivalence/runtime and actual public signatures/behavior after implementation cannot be asserted now.",
+    "DP23 index is design coverage not quality population/test cases. Exact clause-to-final asset binding and every applicable case independent normative expected values in QP after DI handoff; NA reasons retained; physical native/host evidence UNKNOWN, not claimed.",
+    "DP18 actual Java17 build packages on 3 hosts and external target consumer/guard, source/JAR licenses/runtime resources, examples and final version/identity required during DI/QP; no product build or QC/API here."
+  ],
+  "quality": "NOT_RUN",
+  "artifact_digests": {
+    "DP18_BuildPackagingContract.jsonl": "a9e6b41ee6bd8989f63b4753b967223c16cf00ea24e1dcc9fcd867dfdb2b0247",
+    "DP18_PublicContracts.candidate.schema.json": "9ec1695bea70b42d0d70acc2e724a4e60262ed128fdc6c8f9e4c95af6915177a",
+    "DP18_PublicOperationContract.jsonl": "afbc5aa75c6281be40c0d8b31a858e5c45047fa8ab57a44c99141020fc501027",
+    "DP22_CompatibilityContract.jsonl": "33491c30801f68bd5c0eb2fbd018c18973732723745bdbf6249ac4d3233fa073",
+    "DP22_MigrationPlan.candidate.schema.json": "580ad82669cfa25cb969a82f43992b74b1436141f9970f807972dce6428218d1",
+    "DP22_R7AssetIdentityMatrix.jsonl": "392ff1cb4feb9956f2e90b82fac47d01f189ebe15ded2f17eaae83e82775e153",
+    "DP22_R7DiagnosticInventory.jsonl": "94b05a9ee0dd9dd4713b482bde50abe1332a5f9f54e4bb1a39bc74ff02f8e9ab",
+    "DP22_R7SemanticMigrationTable.jsonl": "e44b0d5c92ea8bac9b51d876824d2bf35acfb3729109adca0645d63f41fd9f02",
+    "DP22_R7WireInventory.jsonl": "04b45bae5d4b43d7c0dfae1ea6c89c87ec17978ed2d6a47c1567f28384e93a55",
+    "DP23_AllScopeTrace.jsonl": "232335b38791bdc7722f9e3162b02d4687e8b7e63382b5c39c5d7566c20dab17",
+    "DP23_NormalRouteMap.jsonl": "556ce9278446c69b16c93debd92a6d0b520669086dfdc4e260576067b3a572f9",
+    "DP23_ScopeAxes.json": "f04c931b9938b8a892f9c63c54027ff77b6861457dcc0ca5210c1f7b5cad6767",
+    "DP23_ScopeBaseIndex.jsonl": "292e9b890de3654ea510f9d0e2e88afbf969c0b343a97ef590d667b80e44cf05",
+    "DP23_WitnessMatrix.jsonl": "5307a04385262b13e821c19776ca48217a427d5db22b67df7551f70f48cc66a7"
+  }
+}

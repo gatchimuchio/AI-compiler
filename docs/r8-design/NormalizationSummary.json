@@ -1,0 +1,65 @@
+{
+  "subject": "AICompiler",
+  "owner_adoption": "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+  "source_count": 353,
+  "canonical_rows": 349,
+  "mapping_count": 353,
+  "merged_aliases": 4,
+  "record_kind_counts": {
+    "INSTRUCTION": 330,
+    "TERMINATOR": 9,
+    "CONSTANT_DECLARATION": 1,
+    "CONSTANT_EXPRESSION": 1,
+    "FUNCTION_DECLARATION": 1,
+    "GLOBAL_DECLARATION": 1,
+    "EXPORT_DECLARATION": 1,
+    "LIFECYCLE_PLAN": 2,
+    "IMPORT_DECLARATION": 1,
+    "PARAMETER_DECLARATION": 1,
+    "PHI": 1
+  },
+  "semantic_state_counts": {
+    "DOMAIN_CONTRACT_INTEGRATION": 95,
+    "CORE_CONTRACT_CONCRETE": 186,
+    "FP_NORMATIVE_TEXT_UNKNOWN": 68
+  },
+  "main": "dfefc93849acbdfd5edaa9e63b25603ae22b3e0c",
+  "R8_SHA256SUMS": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+  "sources": [
+    {
+      "path": "docs/r8-design/DP05_DP06_DP07_OpcodeSchema.prep.jsonl",
+      "sha256": "f35ea8df38b792cdc4374e4b116043264b7f1e3ef235706cea5bab6cb6347074"
+    },
+    {
+      "path": "docs/r8-design/DP08_DP09_DP10_DP11_OpcodeSchema.prep.jsonl",
+      "sha256": "aebcd8320e203671c097bca2a380f905c648095946275981597975ffa103e55c"
+    },
+    {
+      "path": "docs/r8-design/DP09_DP10_DP11_OpcodeSupplement.prep.jsonl",
+      "sha256": "7492323d429b177f755928d99c8ff11a803e51f0be9332559e50ed59e12b76b4"
+    },
+    {
+      "path": "docs/r8-design/DP05_DP11_OpcodeRowCorrections.prep.jsonl",
+      "sha256": "1146ea35648d2081a1f1e3ed4c5d0ae9a7a01345e545c6524db991f9139cd2a4"
+    }
+  ],
+  "status": "DESIGN_TABLE_CONCRETE_NOT_FULL_HANDOFF",
+  "unbound": "DP08..11 dependent exact domain schema and all target lowering/actual validators; FP normative source still unavailable",
+  "type_kind_count": 20,
+  "core_rule_records": 12,
+  "artifact_digests": {
+    "OpcodeSourceMapping.jsonl": "a97074efa76e595cc199a98e736e023559d862759f4e0c16b7d0867fe6335e7a",
+    "OpcodeSchema.normalized.jsonl": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
+    "TypeSchema.concrete.jsonl": "abc8eea0b02c753d47802ac4b5a09cf4df81e33965f8a37bdffbc94ce3dc9785",
+    "CoreContracts.concrete.jsonl": "a5ebb921e562c38ca176a2063e49e030eaef27180955119372cb64b813769d49"
+  },
+  "remaining_design_conditions": [
+    "IEEE754 normative text",
+    "DP08..11 exact dependent domain service/memory/call/type/effect integration",
+    "DP01/DP12..15 precise target/layout/lowering",
+    "Concrete D05 entry/unreachable policy proposed within allowed alternatives; check exact Owner decision"
+  ],
+  "opcode_wire_surface_eligible_count": 339,
+  "currently_accepted_count": 0,
+  "addendum_C09": "explicit lane_order, ascending default, no reassociation"
+}

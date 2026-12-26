@@ -1,0 +1,7646 @@
+{
+  "schema": "R8.DP23.ScopeIndex/1",
+  "columns": [
+    "capability_or_type_index",
+    "target_index",
+    "artifact_index",
+    "public_operation_index",
+    "boundary_policy_index"
+  ],
+  "axes": {
+    "capability_or_type": [
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "alloc",
+        "capability_id": "MEM.ALLOC",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "array.construct",
+        "capability_id": "aggregate.array.construct",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "array.eq",
+        "capability_id": "aggregate.array.equality",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "array.extract",
+        "capability_id": "aggregate.array.extract",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "array.insert",
+        "capability_id": "aggregate.array.insert",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.cas.strong",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.cas.weak",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.exchange",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.fence",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.fetch_add",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.fetch_and",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.fetch_or",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.fetch_sub",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.fetch_xor",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.load",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "atomic.store",
+        "capability_id": "concurrency.atomic",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bitcast",
+        "capability_id": "scalar.convert.bitcast",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bool.and",
+        "capability_id": "scalar.bool.and",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bool.eq",
+        "capability_id": "scalar.bool.eq",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bool.ne",
+        "capability_id": "scalar.bool.ne",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bool.not",
+        "capability_id": "scalar.bool.not",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bool.or",
+        "capability_id": "scalar.bool.or",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bool.xor",
+        "capability_id": "scalar.bool.xor",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bool_to_int",
+        "capability_id": "scalar.convert.bool_to_int",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "br",
+        "capability_id": "control.br",
+        "record_kind": "TERMINATOR",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R05-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bytes.compare",
+        "capability_id": "aggregate.bytes.compare",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bytes.concat",
+        "capability_id": "aggregate.bytes.concat",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bytes.construct",
+        "capability_id": "aggregate.bytes.construct",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bytes.eq",
+        "capability_id": "aggregate.bytes.eq",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bytes.index",
+        "capability_id": "aggregate.bytes.index",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bytes.insert",
+        "capability_id": "aggregate.bytes.insert",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bytes.length",
+        "capability_id": "aggregate.bytes.length",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "bytes.slice",
+        "capability_id": "aggregate.bytes.slice",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "call.direct",
+        "capability_id": "call.direct",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R09-C01",
+          "R09-C02",
+          "R09-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "call.foreign",
+        "capability_id": "call.foreign",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R09-C01",
+          "R09-C02",
+          "R09-C04",
+          "R10-C01",
+          "R10-C02",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "call.indirect",
+        "capability_id": "call.indirect",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R09-C01",
+          "R09-C02",
+          "R09-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "cleanup.disarm",
+        "capability_id": "call.cleanup",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R09-C03",
+          "R09-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "cleanup.execute",
+        "capability_id": "call.cleanup",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R09-C03",
+          "R09-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "cleanup.register",
+        "capability_id": "call.cleanup",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R09-C03",
+          "R09-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "cond_br",
+        "capability_id": "control.cond_br",
+        "record_kind": "TERMINATOR",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R05-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "condition.create",
+        "capability_id": "concurrency.condition",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "condition.notify_all",
+        "capability_id": "concurrency.condition",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "condition.notify_one",
+        "capability_id": "concurrency.condition",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "condition.wait",
+        "capability_id": "concurrency.condition",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "const.value",
+        "capability_id": "core.const",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R04-C02",
+          "R05-C01",
+          "R07-C02",
+          "R07-C04"
+        ],
+        "assertions": [
+          "R04-A01",
+          "R04-A02",
+          "R04-A03",
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "constant.declare",
+        "capability_id": "aggregate.constant.decl",
+        "record_kind": "CONSTANT_DECLARATION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R05-C03",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "constant.symbol_address",
+        "capability_id": "aggregate.constant.relocation",
+        "record_kind": "CONSTANT_EXPRESSION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R10-C01",
+          "R13-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R10-A01",
+          "R10-A02",
+          "R13-A01",
+          "R13-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "dynamic_array.borrow_element",
+        "capability_id": "aggregate.dynamic_array.borrow_element",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "dynamic_array.capacity",
+        "capability_id": "aggregate.dynamic_array.capacity",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "dynamic_array.get",
+        "capability_id": "aggregate.dynamic_array.get",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "dynamic_array.length",
+        "capability_id": "aggregate.dynamic_array.length",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "dynamic_array.new",
+        "capability_id": "aggregate.dynamic_array.new",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "dynamic_array.pop",
+        "capability_id": "aggregate.dynamic_array.pop",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "dynamic_array.push",
+        "capability_id": "aggregate.dynamic_array.push",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "dynamic_array.resize",
+        "capability_id": "aggregate.dynamic_array.resize",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "dynamic_array.set",
+        "capability_id": "aggregate.dynamic_array.set",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "error.return",
+        "capability_id": "call.error",
+        "record_kind": "TERMINATOR",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R09-C03",
+          "R09-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "exception.landing_pad",
+        "capability_id": "call.exception",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R09-C03",
+          "R09-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "exception.raise",
+        "capability_id": "call.exception",
+        "record_kind": "TERMINATOR",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R09-C03",
+          "R09-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "extern.region.register",
+        "capability_id": "MEM.EXTERN_REGION",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "extern.region.release",
+        "capability_id": "MEM.EXTERN_RELEASE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "float_to_int",
+        "capability_id": "scalar.convert.float_to_int",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "float_to_int.flags",
+        "capability_id": "scalar.convert.float_to_int.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.abs",
+        "capability_id": "scalar.fp.abs",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.abs.flags",
+        "capability_id": "scalar.fp.abs.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.add",
+        "capability_id": "scalar.fp.add",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.add.flags",
+        "capability_id": "scalar.fp.add.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.cmp",
+        "capability_id": "scalar.fp.compare",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.cmp.flags",
+        "capability_id": "scalar.fp.compare.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.convert",
+        "capability_id": "scalar.convert.fp.convert",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.convert.flags",
+        "capability_id": "scalar.convert.fp.convert.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.div",
+        "capability_id": "scalar.fp.div",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.div.flags",
+        "capability_id": "scalar.fp.div.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.fma",
+        "capability_id": "scalar.fp.fma",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.fma.flags",
+        "capability_id": "scalar.fp.fma.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.max",
+        "capability_id": "scalar.fp.max",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.max.flags",
+        "capability_id": "scalar.fp.max.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.min",
+        "capability_id": "scalar.fp.min",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.min.flags",
+        "capability_id": "scalar.fp.min.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.mul",
+        "capability_id": "scalar.fp.mul",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.mul.flags",
+        "capability_id": "scalar.fp.mul.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.neg",
+        "capability_id": "scalar.fp.neg",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.neg.flags",
+        "capability_id": "scalar.fp.neg.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.sqrt",
+        "capability_id": "scalar.fp.sqrt",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.sqrt.flags",
+        "capability_id": "scalar.fp.sqrt.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.sub",
+        "capability_id": "scalar.fp.sub",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "fp.sub.flags",
+        "capability_id": "scalar.fp.sub.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "free",
+        "capability_id": "MEM.FREE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "function.address",
+        "capability_id": "call.function_ref",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02",
+          "R09-C01",
+          "R09-C02",
+          "R09-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "function.declare",
+        "capability_id": "module.declaration",
+        "record_kind": "FUNCTION_DECLARATION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R09-C01",
+          "R09-C02",
+          "R09-C04",
+          "R10-C01",
+          "R10-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "global.declare",
+        "capability_id": "aggregate.static.global",
+        "record_kind": "GLOBAL_DECLARATION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R10-C01",
+          "R11-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R10-A01",
+          "R10-A02",
+          "R11-A01",
+          "R11-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "global.read",
+        "capability_id": "aggregate.interface.global.read",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02",
+          "R09-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "global.write",
+        "capability_id": "aggregate.interface.global.write",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02",
+          "R09-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.abs",
+        "capability_id": "scalar.integer.abs",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.add",
+        "capability_id": "scalar.integer.add",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.and",
+        "capability_id": "scalar.integer.bitwise.and",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.ashr",
+        "capability_id": "scalar.integer.shift_rotate.ashr",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.cmp.eq",
+        "capability_id": "scalar.integer.compare.eq",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.cmp.ge",
+        "capability_id": "scalar.integer.compare.ge",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.cmp.gt",
+        "capability_id": "scalar.integer.compare.gt",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.cmp.le",
+        "capability_id": "scalar.integer.compare.le",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.cmp.lt",
+        "capability_id": "scalar.integer.compare.lt",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.cmp.ne",
+        "capability_id": "scalar.integer.compare.ne",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.div",
+        "capability_id": "scalar.integer.div",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.lshr",
+        "capability_id": "scalar.integer.shift_rotate.lshr",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.mul",
+        "capability_id": "scalar.integer.mul",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.neg",
+        "capability_id": "scalar.integer.neg",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.not",
+        "capability_id": "scalar.integer.bitwise.not",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.or",
+        "capability_id": "scalar.integer.bitwise.or",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.rem",
+        "capability_id": "scalar.integer.rem",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.rotl",
+        "capability_id": "scalar.integer.shift_rotate.rotl",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.rotr",
+        "capability_id": "scalar.integer.shift_rotate.rotr",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.shl",
+        "capability_id": "scalar.integer.shift_rotate.shl",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.sub",
+        "capability_id": "scalar.integer.sub",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int.xor",
+        "capability_id": "scalar.integer.bitwise.xor",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int_convert_checked",
+        "capability_id": "scalar.convert.int_convert_checked",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int_convert_wrap",
+        "capability_id": "scalar.convert.int_convert_wrap",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int_nonzero",
+        "capability_id": "scalar.convert.int_nonzero",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int_to_bool_checked",
+        "capability_id": "scalar.convert.int_to_bool_checked",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int_to_float",
+        "capability_id": "scalar.convert.int_to_float",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "int_to_float.flags",
+        "capability_id": "scalar.convert.int_to_float.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "invoke",
+        "capability_id": "control.invoke",
+        "record_kind": "TERMINATOR",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R09-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "io.console.read",
+        "capability_id": "os.effect.read",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "io.console.write",
+        "capability_id": "os.effect.write",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "io.file.delete",
+        "capability_id": "os.effect.write",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "io.file.open",
+        "capability_id": "os.effect.read/write",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "io.handle.close",
+        "capability_id": "os.effect.release",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "io.stream.flush",
+        "capability_id": "os.effect.write",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "io.stream.read",
+        "capability_id": "os.effect.read",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "io.stream.seek",
+        "capability_id": "os.effect.read",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "io.stream.write",
+        "capability_id": "os.effect.write",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "layout.alignment",
+        "capability_id": "aggregate.layout.alignment",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "layout.field_offset",
+        "capability_id": "aggregate.layout.field_offset",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "layout.size",
+        "capability_id": "aggregate.layout.size",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "layout.stride",
+        "capability_id": "aggregate.layout.stride",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "layout.union_payload_size",
+        "capability_id": "aggregate.layout.union_payload_size",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "layout.variant_payload_offset",
+        "capability_id": "aggregate.layout.variant_payload_offset",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "layout.variant_tag_offset",
+        "capability_id": "aggregate.layout.variant_tag_offset",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "load",
+        "capability_id": "MEM.LOAD",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "load.bytes",
+        "capability_id": "MEM.BYTE_LOAD",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "load.volatile",
+        "capability_id": "MEM.VOLATILE_LOAD",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "memcpy",
+        "capability_id": "MEM.MEMCPY",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "memmove",
+        "capability_id": "MEM.MEMMOVE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "memset",
+        "capability_id": "MEM.MEMSET",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "module.export",
+        "capability_id": "module.linkage",
+        "record_kind": "EXPORT_DECLARATION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R10-C01",
+          "R10-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "module.fini",
+        "capability_id": "module.linkage",
+        "record_kind": "LIFECYCLE_PLAN",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C01",
+          "R10-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "module.import",
+        "capability_id": "module.linkage",
+        "record_kind": "IMPORT_DECLARATION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R10-C01",
+          "R10-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "module.init",
+        "capability_id": "module.linkage",
+        "record_kind": "LIFECYCLE_PLAN",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C01",
+          "R10-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "mutex.create",
+        "capability_id": "concurrency.mutex",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "mutex.destroy",
+        "capability_id": "concurrency.mutex",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "mutex.lock",
+        "capability_id": "concurrency.mutex",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "mutex.unlock",
+        "capability_id": "concurrency.mutex",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "once.run",
+        "capability_id": "concurrency.once",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "os.environment.get",
+        "capability_id": "os.effect.read",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "os.network.request",
+        "capability_id": "os.effect.network",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "os.process.info",
+        "capability_id": "os.effect.read",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "os.process.spawn",
+        "capability_id": "os.effect.subprocess",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "os.process.wait",
+        "capability_id": "os.effect.subprocess",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "os.random.bytes",
+        "capability_id": "os.effect.random",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "os.time.now",
+        "capability_id": "os.effect.time",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "param.bind",
+        "capability_id": "core.param",
+        "record_kind": "PARAMETER_DECLARATION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R09-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "phi",
+        "capability_id": "core.phi",
+        "record_kind": "PHI",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R05-C02",
+          "R05-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "raw.from.int",
+        "capability_id": "MEM.INT_RAW",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "raw.load",
+        "capability_id": "MEM.RAW_LOAD",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "raw.offset",
+        "capability_id": "MEM.RAW_OFFSET",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "raw.store",
+        "capability_id": "MEM.RAW_STORE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "raw.to.int",
+        "capability_id": "MEM.RAW_INT",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "raw.to.ref",
+        "capability_id": "MEM.RAW_CHECK",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "record.construct",
+        "capability_id": "aggregate.record.construct",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "record.eq",
+        "capability_id": "aggregate.record.equality",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "record.extract",
+        "capability_id": "aggregate.record.extract",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "record.insert",
+        "capability_id": "aggregate.record.insert",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.addr.extern",
+        "capability_id": "MEM.ADDR_EXTERN",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.addr.field",
+        "capability_id": "MEM.ADDR_FIELD",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04",
+          "R09-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.addr.global",
+        "capability_id": "MEM.ADDR_GLOBAL",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04",
+          "R09-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.addr.local",
+        "capability_id": "MEM.ADDR_LOCAL",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04",
+          "R09-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02",
+          "R08-A01",
+          "R08-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.borrow.read",
+        "capability_id": "MEM.BORROW_READ",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.borrow.release",
+        "capability_id": "MEM.BORROW_RELEASE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.borrow.write",
+        "capability_id": "MEM.BORROW_WRITE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.diff",
+        "capability_id": "MEM.REF_DIFF",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.eq",
+        "capability_id": "MEM.REF_EQ",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.index",
+        "capability_id": "MEM.REF_INDEX",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.is_null",
+        "capability_id": "MEM.TEST_NULL",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.null",
+        "capability_id": "MEM.NULL",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.offset",
+        "capability_id": "MEM.REF_OFFSET",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.order",
+        "capability_id": "MEM.REF_ORDER",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.owner.transfer",
+        "capability_id": "MEM.OWNER_TRANSFER",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.share.sync",
+        "capability_id": "MEM.SHARE_SYNC",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.subobject",
+        "capability_id": "MEM.REF_SLICE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ref.to.raw",
+        "capability_id": "MEM.REF_RAW",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "resume",
+        "capability_id": "control.resume",
+        "record_kind": "TERMINATOR",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R09-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "ret",
+        "capability_id": "control.ret",
+        "record_kind": "TERMINATOR",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R09-C01",
+          "R09-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R09-A01",
+          "R09-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "saturate",
+        "capability_id": "scalar.convert.saturate",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "select",
+        "capability_id": "core.select",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "semaphore.acquire",
+        "capability_id": "concurrency.semaphore",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "semaphore.create",
+        "capability_id": "concurrency.semaphore",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "semaphore.release",
+        "capability_id": "concurrency.semaphore",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "service.call",
+        "capability_id": "os.effect",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R10-C03",
+          "R10-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "sign_extend",
+        "capability_id": "scalar.convert.sign_extend",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "store",
+        "capability_id": "MEM.STORE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "store.bytes",
+        "capability_id": "MEM.BYTE_STORE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "store.volatile",
+        "capability_id": "MEM.VOLATILE_STORE",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R08-C01",
+          "R08-C02",
+          "R08-C03",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.byte_index",
+        "capability_id": "aggregate.string.byte_index",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.byte_length",
+        "capability_id": "aggregate.string.byte_length",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.codepoint_index",
+        "capability_id": "aggregate.string.codepoint_index",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.codepoint_length",
+        "capability_id": "aggregate.string.codepoint_length",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.compare",
+        "capability_id": "aggregate.string.compare",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.concat",
+        "capability_id": "aggregate.string.concat",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.eq",
+        "capability_id": "aggregate.string.eq",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.from_bytes",
+        "capability_id": "aggregate.string.from_bytes",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.from_c_bytes",
+        "capability_id": "aggregate.string.from_c_bytes",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.from_codepoints",
+        "capability_id": "aggregate.string.from_codepoints",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.insert_codepoint",
+        "capability_id": "aggregate.string.insert_codepoint",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.slice_codepoints",
+        "capability_id": "aggregate.string.slice_codepoints",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.to_bytes",
+        "capability_id": "aggregate.string.to_bytes",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.to_c_bytes",
+        "capability_id": "aggregate.string.to_c_bytes",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "string.utf8_refresh",
+        "capability_id": "aggregate.string.utf8_refresh",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "switch",
+        "capability_id": "control.switch",
+        "record_kind": "TERMINATOR",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R05-C02",
+          "R07-C02"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "task.await",
+        "capability_id": "concurrency.task",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "task.cancel",
+        "capability_id": "concurrency.task",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "task.spawn",
+        "capability_id": "concurrency.task",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "thread.detach",
+        "capability_id": "concurrency.thread",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "thread.join",
+        "capability_id": "concurrency.thread",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "thread.spawn",
+        "capability_id": "concurrency.thread",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "tls.address",
+        "capability_id": "concurrency.tls",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "tls.load",
+        "capability_id": "concurrency.tls",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "tls.store",
+        "capability_id": "concurrency.tls",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "requirements": [
+          "R05-C01",
+          "R11-C01",
+          "R11-C02",
+          "R11-C03",
+          "R11-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "trap",
+        "capability_id": "control.trap",
+        "record_kind": "TERMINATOR",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R05-C05",
+          "R09-C03",
+          "R20-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R09-A01",
+          "R09-A02",
+          "R20-A01",
+          "R20-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "trunc_checked",
+        "capability_id": "scalar.convert.trunc_checked",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "trunc_wrap",
+        "capability_id": "scalar.convert.trunc_wrap",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "tuple.construct",
+        "capability_id": "aggregate.tuple.construct",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "tuple.eq",
+        "capability_id": "aggregate.tuple.equality",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "tuple.extract",
+        "capability_id": "aggregate.tuple.extract",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "tuple.insert",
+        "capability_id": "aggregate.tuple.insert",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "union.active",
+        "capability_id": "aggregate.union.active",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "union.construct",
+        "capability_id": "aggregate.union.construct",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "union.eq",
+        "capability_id": "aggregate.union.equality",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "union.extract",
+        "capability_id": "aggregate.union.extract",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "union.insert",
+        "capability_id": "aggregate.union.insert",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "value.copy",
+        "capability_id": "aggregate.value.copy",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "value.move",
+        "capability_id": "aggregate.value.move",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "variant.active",
+        "capability_id": "aggregate.variant.active",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "variant.construct",
+        "capability_id": "aggregate.variant.construct",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "variant.eq",
+        "capability_id": "aggregate.variant.equality",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "variant.extract",
+        "capability_id": "aggregate.variant.extract",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "variant.insert",
+        "capability_id": "aggregate.variant.insert",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R07-C01",
+          "R07-C02",
+          "R07-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R07-A01",
+          "R07-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.bitcast",
+        "capability_id": "vector.lanewise.bitcast",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.bool.and",
+        "capability_id": "vector.lanewise.bool.and",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.bool.eq",
+        "capability_id": "vector.lanewise.bool.eq",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.bool.ne",
+        "capability_id": "vector.lanewise.bool.ne",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.bool.not",
+        "capability_id": "vector.lanewise.bool.not",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.bool.or",
+        "capability_id": "vector.lanewise.bool.or",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.bool.xor",
+        "capability_id": "vector.lanewise.bool.xor",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.bool_to_int",
+        "capability_id": "vector.lanewise.bool_to_int",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.construct",
+        "capability_id": "vector.structure.construct",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.extract",
+        "capability_id": "vector.structure.extract",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.float_to_int",
+        "capability_id": "vector.lanewise.float_to_int",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.float_to_int.flags",
+        "capability_id": "vector.lanewise.float_to_int.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.abs",
+        "capability_id": "vector.lanewise.fp.abs",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.abs.flags",
+        "capability_id": "vector.lanewise.fp.abs.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.add",
+        "capability_id": "vector.lanewise.fp.add",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.add.flags",
+        "capability_id": "vector.lanewise.fp.add.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.cmp",
+        "capability_id": "vector.lanewise.fp.cmp",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.cmp.flags",
+        "capability_id": "vector.lanewise.fp.cmp.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.convert",
+        "capability_id": "vector.lanewise.fp.convert",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.convert.flags",
+        "capability_id": "vector.lanewise.fp.convert.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.div",
+        "capability_id": "vector.lanewise.fp.div",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.div.flags",
+        "capability_id": "vector.lanewise.fp.div.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.fma",
+        "capability_id": "vector.lanewise.fp.fma",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.fma.flags",
+        "capability_id": "vector.lanewise.fp.fma.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.max",
+        "capability_id": "vector.lanewise.fp.max",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.max.flags",
+        "capability_id": "vector.lanewise.fp.max.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.min",
+        "capability_id": "vector.lanewise.fp.min",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.min.flags",
+        "capability_id": "vector.lanewise.fp.min.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.mul",
+        "capability_id": "vector.lanewise.fp.mul",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.mul.flags",
+        "capability_id": "vector.lanewise.fp.mul.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.neg",
+        "capability_id": "vector.lanewise.fp.neg",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.neg.flags",
+        "capability_id": "vector.lanewise.fp.neg.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.sqrt",
+        "capability_id": "vector.lanewise.fp.sqrt",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.sqrt.flags",
+        "capability_id": "vector.lanewise.fp.sqrt.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.sub",
+        "capability_id": "vector.lanewise.fp.sub",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.fp.sub.flags",
+        "capability_id": "vector.lanewise.fp.sub.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.insert",
+        "capability_id": "vector.structure.insert",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.abs",
+        "capability_id": "vector.lanewise.int.abs",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.add",
+        "capability_id": "vector.lanewise.int.add",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.and",
+        "capability_id": "vector.lanewise.int.and",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.ashr",
+        "capability_id": "vector.lanewise.int.ashr",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.cmp.eq",
+        "capability_id": "vector.lanewise.int.cmp.eq",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.cmp.ge",
+        "capability_id": "vector.lanewise.int.cmp.ge",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.cmp.gt",
+        "capability_id": "vector.lanewise.int.cmp.gt",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.cmp.le",
+        "capability_id": "vector.lanewise.int.cmp.le",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.cmp.lt",
+        "capability_id": "vector.lanewise.int.cmp.lt",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.cmp.ne",
+        "capability_id": "vector.lanewise.int.cmp.ne",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.div",
+        "capability_id": "vector.lanewise.int.div",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.lshr",
+        "capability_id": "vector.lanewise.int.lshr",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.mul",
+        "capability_id": "vector.lanewise.int.mul",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.neg",
+        "capability_id": "vector.lanewise.int.neg",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.not",
+        "capability_id": "vector.lanewise.int.not",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.or",
+        "capability_id": "vector.lanewise.int.or",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.rem",
+        "capability_id": "vector.lanewise.int.rem",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.rotl",
+        "capability_id": "vector.lanewise.int.rotl",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.rotr",
+        "capability_id": "vector.lanewise.int.rotr",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.shl",
+        "capability_id": "vector.lanewise.int.shl",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.sub",
+        "capability_id": "vector.lanewise.int.sub",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int.xor",
+        "capability_id": "vector.lanewise.int.xor",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int_convert_checked",
+        "capability_id": "vector.lanewise.int_convert_checked",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int_convert_wrap",
+        "capability_id": "vector.lanewise.int_convert_wrap",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int_nonzero",
+        "capability_id": "vector.lanewise.int_nonzero",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int_to_bool_checked",
+        "capability_id": "vector.lanewise.int_to_bool_checked",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int_to_float",
+        "capability_id": "vector.lanewise.int_to_float",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.int_to_float.flags",
+        "capability_id": "vector.lanewise.int_to_float.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.load",
+        "capability_id": "vector.memory.load",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04",
+          "R08-C01",
+          "R08-C02",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.masked_load",
+        "capability_id": "vector.memory.masked_load",
+        "record_kind": "INSTRUCTION",
+        "mandatory": false,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04",
+          "R08-C01",
+          "R08-C02",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.masked_store",
+        "capability_id": "vector.memory.masked_store",
+        "record_kind": "INSTRUCTION",
+        "mandatory": false,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04",
+          "R08-C01",
+          "R08-C02",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.bool.and",
+        "capability_id": "vector.reduce.bool.and",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.bool.or",
+        "capability_id": "vector.reduce.bool.or",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.bool.xor",
+        "capability_id": "vector.reduce.bool.xor",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.add",
+        "capability_id": "vector.reduce.fp.add",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.add.flags",
+        "capability_id": "vector.reduce.fp.add.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.div",
+        "capability_id": "vector.reduce.fp.div",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.div.flags",
+        "capability_id": "vector.reduce.fp.div.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.max",
+        "capability_id": "vector.reduce.fp.max",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.max.flags",
+        "capability_id": "vector.reduce.fp.max.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.min",
+        "capability_id": "vector.reduce.fp.min",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.min.flags",
+        "capability_id": "vector.reduce.fp.min.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.mul",
+        "capability_id": "vector.reduce.fp.mul",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.mul.flags",
+        "capability_id": "vector.reduce.fp.mul.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.sub",
+        "capability_id": "vector.reduce.fp.sub",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.fp.sub.flags",
+        "capability_id": "vector.reduce.fp.sub.flags",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.add",
+        "capability_id": "vector.reduce.int.add",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.and",
+        "capability_id": "vector.reduce.int.and",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.div",
+        "capability_id": "vector.reduce.int.div",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.max",
+        "capability_id": "vector.reduce.int.max",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.min",
+        "capability_id": "vector.reduce.int.min",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.mul",
+        "capability_id": "vector.reduce.int.mul",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.or",
+        "capability_id": "vector.reduce.int.or",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.rem",
+        "capability_id": "vector.reduce.int.rem",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.sub",
+        "capability_id": "vector.reduce.int.sub",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.reduce.int.xor",
+        "capability_id": "vector.reduce.int.xor",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.saturate",
+        "capability_id": "vector.lanewise.saturate",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.select",
+        "capability_id": "vector.structure.select",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.shuffle",
+        "capability_id": "vector.structure.shuffle",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.sign_extend",
+        "capability_id": "vector.lanewise.sign_extend",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.splat",
+        "capability_id": "vector.structure.splat",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.store",
+        "capability_id": "vector.memory.store",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C04",
+          "R08-C01",
+          "R08-C02",
+          "R08-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02",
+          "R08-A01",
+          "R08-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.trunc_checked",
+        "capability_id": "vector.lanewise.trunc_checked",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.trunc_wrap",
+        "capability_id": "vector.lanewise.trunc_wrap",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "vector.zero_extend",
+        "capability_id": "vector.lanewise.zero_extend",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03",
+          "R06-C04"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "OPCODE_OR_DECLARATION",
+        "id": "zero_extend",
+        "capability_id": "scalar.convert.zero_extend",
+        "record_kind": "INSTRUCTION",
+        "mandatory": true,
+        "design_state": "CORE_CONTRACT_CONCRETE",
+        "requirements": [
+          "R05-C01",
+          "R06-C01",
+          "R06-C02",
+          "R06-C03"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02",
+          "R06-A01",
+          "R06-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "void",
+        "capability_id": "TYPE.void",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "bool",
+        "capability_id": "TYPE.bool",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "int",
+        "capability_id": "TYPE.int",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "float",
+        "capability_id": "TYPE.float",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "vector",
+        "capability_id": "TYPE.vector",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "array",
+        "capability_id": "TYPE.array",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "record",
+        "capability_id": "TYPE.record",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "tuple",
+        "capability_id": "TYPE.tuple",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "union",
+        "capability_id": "TYPE.union",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "variant",
+        "capability_id": "TYPE.variant",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "bytes",
+        "capability_id": "TYPE.bytes",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "string",
+        "capability_id": "TYPE.string",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "dynamic_array",
+        "capability_id": "TYPE.dynamic_array",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "reference",
+        "capability_id": "TYPE.reference",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "raw_ptr",
+        "capability_id": "TYPE.raw_ptr",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "function_ref",
+        "capability_id": "TYPE.function_ref",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "task",
+        "capability_id": "TYPE.task",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "thread",
+        "capability_id": "TYPE.thread",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "capability_handle",
+        "capability_id": "TYPE.capability_handle",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      },
+      {
+        "kind": "TYPE",
+        "id": "effect_token",
+        "capability_id": "TYPE.effect_token",
+        "mandatory": true,
+        "state": "CONCRETE_NOT_IMPLEMENTED",
+        "requirements": [
+          "R05-C01"
+        ],
+        "assertions": [
+          "R05-A01",
+          "R05-A02"
+        ]
+      }
+    ],
+    "target": [
+      "T-LX",
+      "T-LA",
+      "T-LR",
+      "T-WX",
+      "T-WA",
+      "T-MX",
+      "T-MA"
+    ],
+    "artifact": [
+      "object",
+      "exe",
+      "static-lib",
+      "shared-lib"
+    ],
+    "public_operation": [
+      "compile",
+      "run",
+      "inspect",
+      "verify"
+    ],
+    "failure_boundary": [
+      {
+        "id": "NORMAL",
+        "base_operation_applicability": "ACCC",
+        "D23_reason": "Declared operation's requested scope; inspect/verify as saved evidence rather than arbitrary native."
+      },
+      {
+        "id": "INVALID_INPUT_VERSION",
+        "base_operation_applicability": "AAAA",
+        "D23_reason": "Strict input/schema/version/CLI errors."
+      },
+      {
+        "id": "TYPE_CONTROL_OWNERSHIP",
+        "base_operation_applicability": "AANC",
+        "D23_reason": "inspect does not accept executable core; verify only revalidates saved scope."
+      },
+      {
+        "id": "UNSUPPORTED_PROFILE_CAP",
+        "base_operation_applicability": "AANC",
+        "D23_reason": "inspect records archived profile as observed; no current execution capability required."
+      },
+      {
+        "id": "AUTHORIZATION_PATH_DENIED",
+        "base_operation_applicability": "AAAA",
+        "D23_reason": "Trusted exact root/permission; no effect if denied."
+      },
+      {
+        "id": "RESOURCE_DEADLINE",
+        "base_operation_applicability": "AAAA",
+        "D23_reason": "Finite budget/expiry/timeout/limit."
+      },
+      {
+        "id": "LOWER_ENCODE_BUILD_FAIL",
+        "base_operation_applicability": "AANN",
+        "D23_reason": "inspect/verify original saved artifact do not lower/encode new artifact."
+      },
+      {
+        "id": "LINK_LOAD_CONSUMER_FAIL",
+        "base_operation_applicability": "CCNC",
+        "D23_reason": "compile link only required exe/shared; run/verify actual target consumer."
+      },
+      {
+        "id": "NATIVE_FAILURE",
+        "base_operation_applicability": "NCNC",
+        "D23_reason": "compile/inspect no real execution; run/verify authorized execution."
+      },
+      {
+        "id": "MODEL_FAILURE_UNKNOWN",
+        "base_operation_applicability": "NCNN",
+        "D23_reason": "actual model only run, no model in other operations."
+      },
+      {
+        "id": "EDIT_PRESERVATION_FAIL",
+        "base_operation_applicability": "NCNC",
+        "D23_reason": "run edit/repair, verify saved preservation where applicable; no actual edit in compile/inspect."
+      },
+      {
+        "id": "ORACLE_RESULT_FAIL_UNKNOWN",
+        "base_operation_applicability": "NCNC",
+        "D23_reason": "actual required independent expectation only run/verify."
+      },
+      {
+        "id": "EXTERNAL_EFFECT_PARTIAL_UNKNOWN",
+        "base_operation_applicability": "CCNC",
+        "D23_reason": "compile authorized linker only when selected; run/verify explicit service effects; inspect read-only."
+      },
+      {
+        "id": "COMMIT_CONFLICT_UNKNOWN",
+        "base_operation_applicability": "AACC",
+        "D23_reason": "inspect/verify separate observation commit only when requested/authorized; original immutable."
+      },
+      {
+        "id": "SAVED_MISSING_HASH",
+        "base_operation_applicability": "CCAA",
+        "D23_reason": "compile/run only if saved source/edit base used; inspect/verify exact refs."
+      },
+      {
+        "id": "ORIGINAL_ROOT_OWNER_MOVED",
+        "base_operation_applicability": "NNCA",
+        "D23_reason": "verify original owner/root; inspect allows moved read-only with grant; compile/run no saved verification."
+      }
+    ]
+  },
+  "applicability_codes": {
+    "A": "DESIGN_COVERAGE_NORMAL_OR_BOUNDARY_OBLIGATION",
+    "C": "CONDITIONAL_ONLY_WHEN_DECLARED_SCOPE_APPLIES",
+    "N": "NOT_APPLICABLE_PER_BOUNDARY_OPERATION_REASON",
+    "O": "OPTIONAL_CAPABILITY_IF_EXPLICITLY_ADOPTED_AND_SCOPE_APPLIES"
+  },
+  "boundary_policies": [
+    {
+      "policy_index": 0,
+      "boundary_applicability": [
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "A",
+        "C",
+        "N"
+      ]
+    },
+    {
+      "policy_index": 1,
+      "boundary_applicability": [
+        "C",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "C",
+        "C",
+        "C",
+        "C",
+        "C",
+        "C",
+        "A",
+        "C",
+        "N"
+      ]
+    },
+    {
+      "policy_index": 2,
+      "boundary_applicability": [
+        "C",
+        "A",
+        "N",
+        "N",
+        "A",
+        "A",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "C",
+        "A",
+        "C"
+      ]
+    },
+    {
+      "policy_index": 3,
+      "boundary_applicability": [
+        "C",
+        "A",
+        "C",
+        "C",
+        "A",
+        "A",
+        "N",
+        "C",
+        "C",
+        "N",
+        "C",
+        "C",
+        "C",
+        "C",
+        "A",
+        "A"
+      ]
+    },
+    {
+      "policy_index": 4,
+      "boundary_applicability": [
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "C",
+        "N",
+        "N",
+        "N",
+        "N",
+        "C",
+        "A",
+        "C",
+        "N"
+      ]
+    },
+    {
+      "policy_index": 5,
+      "boundary_applicability": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "O",
+        "O",
+        "N"
+      ]
+    },
+    {
+      "policy_index": 6,
+      "boundary_applicability": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "N"
+      ]
+    },
+    {
+      "policy_index": 7,
+      "boundary_applicability": [
+        "O",
+        "O",
+        "N",
+        "N",
+        "O",
+        "O",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "N",
+        "O",
+        "O",
+        "O"
+      ]
+    },
+    {
+      "policy_index": 8,
+      "boundary_applicability": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "N",
+        "O",
+        "O",
+        "N",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O"
+      ]
+    },
+    {
+      "policy_index": 9,
+      "boundary_applicability": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "N",
+        "N",
+        "N",
+        "N",
+        "O",
+        "O",
+        "O",
+        "N"
+      ]
+    }
+  ],
+  "expansion": "Each index line expands exactly 16 unique keys by appending boundary_index; status=boundary_policy[boundary_index]. Do not materialize duplicate vectors; full finite index incl NA, not test cases or quality mother population. Applicable only per row predicate; concrete QP independent cases after design/implementation handoff.",
+  "artifact_specific_NA": "compile object/static-lib internal writer/archive, no required LINK or external tool; corresponding link/external-effect boundaries NA; run/verify actual native consumer separately. Linked output conditional auth/tool/guard.",
+  "source_scope": "Type void applies in return-only positions; declaration/lifecycle kinds apply via dedicated surface, not executable op; FP unknown still included. Optional masked memory rows conditional. Format candidate comparison separately same declared meaning, both formats; legacy /1 independent.",
+  "host_scope": "DP01 witness matrix exact 21 cross-object +28 native artifact; object producer all 3 hosts; native consumer target-specific. No cross-host artifact success inference.",
+  "base_rows": 41328,
+  "potential_boundary_keys": 661248,
+  "counts_by_applicability": {
+    "A": 246624,
+    "N": 185976,
+    "C": 226072,
+    "O": 2576
+  },
+  "index_sha256": "292e9b890de3654ea510f9d0e2e88afbf969c0b343a97ef590d667b80e44cf05",
+  "quality": "NOT_RUN",
+  "state": "DESIGN_INDEX_NOT_QUALITY_CASES"
+}

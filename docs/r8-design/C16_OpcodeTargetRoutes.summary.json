@@ -1,0 +1,89 @@
+{
+  "kind": "C16CoverageSummary",
+  "canonical_sha256": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
+  "canonical_rows": 349,
+  "targets": [
+    "T-LX",
+    "T-LA",
+    "T-LR",
+    "T-WX",
+    "T-WA",
+    "T-MX",
+    "T-MA"
+  ],
+  "mandatory_cells": 2443,
+  "candidate_routes": {
+    "T-LX": {
+      "DIRECT": 5,
+      "LOWERED": 178,
+      "RUNTIME": 166,
+      "UNSUPPORTED": 0
+    },
+    "T-LA": {
+      "DIRECT": 5,
+      "LOWERED": 178,
+      "RUNTIME": 166,
+      "UNSUPPORTED": 0
+    },
+    "T-LR": {
+      "DIRECT": 5,
+      "LOWERED": 178,
+      "RUNTIME": 166,
+      "UNSUPPORTED": 0
+    },
+    "T-WX": {
+      "DIRECT": 5,
+      "LOWERED": 178,
+      "RUNTIME": 166,
+      "UNSUPPORTED": 0
+    },
+    "T-WA": {
+      "DIRECT": 5,
+      "LOWERED": 178,
+      "RUNTIME": 166,
+      "UNSUPPORTED": 0
+    },
+    "T-MX": {
+      "DIRECT": 5,
+      "LOWERED": 178,
+      "RUNTIME": 166,
+      "UNSUPPORTED": 0
+    },
+    "T-MA": {
+      "DIRECT": 5,
+      "LOWERED": 178,
+      "RUNTIME": 166,
+      "UNSUPPORTED": 0
+    }
+  },
+  "unclassified_ops": [],
+  "cross_asset_hash_mismatch_ops": [],
+  "full_mandatory_mapping_complete_cells": 0,
+  "whole_domain_UNKNOWN_cells": 2443,
+  "implementation_quality": "NOT_STARTED / NOT_RUN / native UNKNOWN",
+  "source_dependencies": {
+    "OpcodeSchema.normalized.jsonl": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
+    "DP08_MemoryTransitionTable.jsonl": "8cb848d4c7403ed67aa9dc1ce8651351365185b83b30ac1a96e958924bd9494b",
+    "DP12_IntegerLoweringRecipes.jsonl": "37d20f6571cab3ee68ecdca3641d16f396e9ee7798b01b20d58a1989a218768e",
+    "DP12_LoweringPassContract.jsonl": "ca4f98e8109d50b2331059299892b92a2bdf6439358378916b3f8f157e1460ba",
+    "C16_IntegerPrimitiveBindings.jsonl": "dc649a820f99e9f0083b1be4a703e41091bf168aaa3b7715654ed8f2395dec10",
+    "C16_RuntimeAndCompositeRecipes.jsonl": "08ca72e43134ba3eb44fc34dda839edd0453ef8e30f84c77522b64469d5dd98a",
+    "DP13_EncodingRows.candidate.jsonl": "f129aa2778e84bf10475cd1ada331c2120108b7badb71c81217cebb8e88c5862",
+    "DP13_DP14_RelocationMap.candidate.jsonl": "703e3981c7c3818829ec7c611bfb6127b7cdbb3243f7bc41fe1097391d2c2114",
+    "DP09_C11_C13_AbiAlgorithm.jsonl": "98969be8f5b8d4bde04e5760210f0346557ba221377a5c27d52cabd61f07f18d",
+    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "cfea5dbd634acf6fe69a8d54c881a0284b81915b838a672564f1f422d56e8688",
+    "DP10_DP11_ServiceBackendBindings.jsonl": "c25e7773ecc13c1e90606877dc0d5169ff6e677eb5fdc449ea995cb735ee09ec",
+    "DP10_ServiceTableRows.jsonl": "0b2e48892993c063cfb66d6a71ca4082658b838992661030430d5dd8b7121ca6",
+    "DP11_ConcurrentServiceRows.jsonl": "775b554963430a181a24b547aa99f22eb92cf0fcc6c10b14c6fcecd9a2662f84",
+    "DP11_AtomicRows.jsonl": "cde647c6c6d542ade9be7ad531e3d411ed3c6b6dde2cb4eb462e3290b96fe10e",
+    "DP10_ModuleLifecycleRows.jsonl": "bca2d3374e28d45c1efaa9e91e580f6888b6af0c77d16d6c9b74c8bd222a06a4"
+  },
+  "route_artifact_sha256": "058c1b903fba1ebdb8ea490898b75c4503fd2c4cb51fc5dd889b12e702805b15",
+  "route_artifact_bytes": 4666708,
+  "native_forms_reference_validation": "All listed form ids exist in candidate catalog for selected ISA; reloc ids in target candidate catalog. This is design reference check only.",
+  "mandatory_gate": "DP12/13/15 remain OPEN. No cell marked product support/complete design. Required unknown shape/feature/effect/runtime body and exact source/ABI dependencies remain tracked; unsupported current implementation is not hidden.",
+  "source_candidate_original_digest": {
+    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "14affa94295521e12c836b0b6c43f41dd8bc487e4dbb6cecec506e070cfd8904"
+  },
+  "digest_integration_note": "Only private source-storage path text was replaced by a descriptive authorized-local-source reference; original technical claims retained."
+}

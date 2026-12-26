@@ -1,0 +1,1281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "R8 typed immutable-base edit contract and patch/1 candidate",
+  "description": "Outer strict union; canonical fragment semantics and field/reference shape validated by single D04 schema and D05. DP04/05 and DP19/20 final bindings remain prerequisites.",
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "Hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "PresentRef": {
+      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/PresentRef"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+    },
+    "EntityRef": {
+      "type": "object",
+      "properties": {
+        "module_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "function_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "block_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "MODULE",
+            "TYPE",
+            "CONSTANT",
+            "GLOBAL",
+            "IMPORT",
+            "FUNCTION",
+            "PARAMETER",
+            "BLOCK",
+            "PHI",
+            "INSTRUCTION",
+            "TERMINATOR",
+            "EDGE",
+            "EXPORT",
+            "DEPENDENCY"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "module_id",
+        "function_id",
+        "block_id",
+        "kind",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "PathStep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "FIELD"
+            },
+            "name": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "ENTITY"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "OPERAND"
+            },
+            "role": {
+              "$ref": "#/$defs/Id"
+            },
+            "occurrence": {
+              "$ref": "#/$defs/UDec"
+            }
+          },
+          "required": [
+            "kind",
+            "role",
+            "occurrence"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "INCOMING_EDGE"
+            },
+            "edge_id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "edge_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "POSITION"
+            },
+            "position_id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "position_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FieldPath": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PathStep"
+      },
+      "minItems": 0
+    },
+    "FieldSelector": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "path": {
+          "$ref": "#/$defs/FieldPath"
+        },
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "EXACT",
+            "SUBTREE"
+          ]
+        }
+      },
+      "required": [
+        "entity",
+        "path",
+        "coverage"
+      ],
+      "additionalProperties": false
+    },
+    "PositionRef": {
+      "type": "object",
+      "properties": {
+        "container": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "field_path": {
+          "$ref": "#/$defs/FieldPath"
+        },
+        "anchor_kind": {
+          "type": "string",
+          "enum": [
+            "FIRST",
+            "LAST",
+            "BEFORE",
+            "AFTER"
+          ]
+        },
+        "anchor": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "container",
+        "field_path",
+        "anchor_kind",
+        "anchor"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "anchor_kind": {
+                "enum": [
+                  "FIRST",
+                  "LAST"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "anchor": {
+                "properties": {
+                  "state": {
+                    "const": "NOT_APPLICABLE"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "anchor": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CanonicalValue": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CanonicalValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/CanonicalValue"
+          }
+        }
+      ]
+    },
+    "Rename": {
+      "type": "object",
+      "properties": {
+        "old": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "new_id": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "old",
+        "new_id"
+      ],
+      "additionalProperties": false
+    },
+    "AddPermission": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "position": {
+          "$ref": "#/$defs/PositionRef"
+        }
+      },
+      "required": [
+        "entity",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "MovePermission": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "from": {
+          "$ref": "#/$defs/PositionRef"
+        },
+        "to": {
+          "$ref": "#/$defs/PositionRef"
+        }
+      },
+      "required": [
+        "entity",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "RelationPreserve": {
+      "type": "object",
+      "properties": {
+        "producer": {
+          "$ref": "#/$defs/FieldSelector"
+        },
+        "consumer": {
+          "$ref": "#/$defs/FieldSelector"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "DEFINITION_USE",
+            "CONTROL_EDGE",
+            "PHI_INCOMING",
+            "OPERAND_ROLE",
+            "TYPE_REFERENCE",
+            "CALL_SIGNATURE",
+            "CLAUSE_RELATION",
+            "EFFECT_ORDER",
+            "ABI_REFERENCE"
+          ]
+        }
+      },
+      "required": [
+        "producer",
+        "consumer",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "EditContract": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.EditContract/2"
+        },
+        "base_symbol": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "base_format": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_semantics": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "allowed_paths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldSelector"
+          },
+          "minItems": 0
+        },
+        "must_preserve_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EntityRef"
+          },
+          "minItems": 0
+        },
+        "must_preserve_fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldSelector"
+          },
+          "minItems": 0
+        },
+        "must_preserve_relations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RelationPreserve"
+          },
+          "minItems": 0
+        },
+        "rename_map": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rename"
+          },
+          "minItems": 0
+        },
+        "permitted_add": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AddPermission"
+          },
+          "minItems": 0
+        },
+        "permitted_delete": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EntityRef"
+          },
+          "minItems": 0
+        },
+        "permitted_move": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MovePermission"
+          },
+          "minItems": 0
+        },
+        "oracle_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "base_symbol",
+        "base_format",
+        "target_semantics",
+        "allowed_paths",
+        "must_preserve_ids",
+        "must_preserve_fields",
+        "must_preserve_relations",
+        "rename_map",
+        "permitted_add",
+        "permitted_delete",
+        "permitted_move",
+        "oracle_ref",
+        "authorization_ref"
+      ],
+      "additionalProperties": false
+    },
+    "PatchOperation": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "ADD",
+            "DELETE",
+            "REPLACE",
+            "MOVE",
+            "RENAME",
+            "REWIRE"
+          ]
+        },
+        "entity_kind": {
+          "type": "string",
+          "enum": [
+            "MODULE",
+            "TYPE",
+            "CONSTANT",
+            "GLOBAL",
+            "IMPORT",
+            "FUNCTION",
+            "PARAMETER",
+            "BLOCK",
+            "PHI",
+            "INSTRUCTION",
+            "TERMINATOR",
+            "EDGE",
+            "EXPORT",
+            "DEPENDENCY"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope": {
+          "$ref": "#/$defs/EntityScope"
+        },
+        "field_path": {
+          "$ref": "#/$defs/FieldPath"
+        },
+        "expected_old_value": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/CanonicalValue"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "new_value": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/CanonicalValue"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "position_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PositionRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "entity_kind",
+        "id",
+        "scope",
+        "field_path",
+        "expected_old_value",
+        "new_value",
+        "position_ref"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "ADD"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "expected_old_value": {
+                "properties": {
+                  "state": {
+                    "const": "NOT_APPLICABLE"
+                  }
+                }
+              },
+              "new_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "position_ref": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "field_path": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "DELETE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "expected_old_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "new_value": {
+                "properties": {
+                  "state": {
+                    "const": "NOT_APPLICABLE"
+                  }
+                }
+              },
+              "position_ref": {
+                "properties": {
+                  "state": {
+                    "const": "NOT_APPLICABLE"
+                  }
+                }
+              },
+              "field_path": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "REPLACE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "expected_old_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "new_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "position_ref": {
+                "properties": {
+                  "state": {
+                    "const": "NOT_APPLICABLE"
+                  }
+                }
+              },
+              "field_path": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "MOVE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "expected_old_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "new_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "position_ref": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "field_path": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "RENAME"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "expected_old_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "new_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "position_ref": {
+                "properties": {
+                  "state": {
+                    "const": "NOT_APPLICABLE"
+                  }
+                }
+              },
+              "field_path": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "REWIRE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "expected_old_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "new_value": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "position_ref": {
+                "properties": {
+                  "state": {
+                    "const": "NOT_APPLICABLE"
+                  }
+                }
+              },
+              "field_path": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Patch": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.Patch/1"
+        },
+        "base_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "base_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "ordered_operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PatchOperation"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "schema",
+        "base_ref",
+        "base_hash",
+        "ordered_operations"
+      ],
+      "additionalProperties": false
+    },
+    "Difference": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "field_path": {
+          "$ref": "#/$defs/FieldPath"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "ADDED",
+            "DELETED",
+            "REPLACED",
+            "MOVED",
+            "RENAMED",
+            "REWIRED"
+          ]
+        },
+        "before": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/CanonicalValue"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "after": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/CanonicalValue"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "permission": {
+          "type": "string",
+          "enum": [
+            "PERMITTED",
+            "FORBIDDEN"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "entity",
+        "field_path",
+        "kind",
+        "before",
+        "after",
+        "permission",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "EditObservation": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.EditObservation/2"
+        },
+        "identity": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "base_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "candidate_ref": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+        },
+        "contract_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "patch_ref": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+        },
+        "differences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Difference"
+          },
+          "minItems": 0
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "FAIL",
+            "REJECTED",
+            "BLOCKED",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "attempt_id",
+        "base_ref",
+        "candidate_ref",
+        "contract_ref",
+        "patch_ref",
+        "differences",
+        "status",
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    },
+    "EntityScope": {
+      "type": "object",
+      "properties": {
+        "module_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "function_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "block_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "module_id",
+        "function_id",
+        "block_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/EditContract"
+    },
+    {
+      "$ref": "#/$defs/Patch"
+    },
+    {
+      "$ref": "#/$defs/EditObservation"
+    }
+  ]
+}
