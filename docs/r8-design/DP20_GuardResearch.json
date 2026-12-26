@@ -1,0 +1,593 @@
+{
+  "schema": "AICompiler.R8.DP20GuardResearch/1",
+  "phase": "DESIGN_PREPARATION_ONLY",
+  "basis": "77d8c7873c59fe1b95d5d73b40f92f6484078904",
+  "scope": [
+    "R20-C01..05",
+    "R20-A01..02",
+    "D20",
+    "DP20",
+    "DI20",
+    "QI20.1"
+  ],
+  "recorded_utc": "2026-12-26T16:08:14.780025+00:00",
+  "dependency": "DP01 not frozen; DP20 design closure prohibited",
+  "authority": "Parent requested read-only research; no guard execution, elevation, install, manifest approval, API, QA or repo writes. Numeric profile/OS guard adoption decisions remain pending Owner.",
+  "source_refs": [
+    {
+      "id": "JAVA-PROCESS",
+      "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/Process.html",
+      "version": "Java SE17",
+      "sha256": "2da8ebef4037c8b4b222cd3e261765fe1ab26d9f02789b88e6df9c15bb9e42b7",
+      "retrieved_utc": "2026-12-26T16:05:10.443737Z",
+      "sections": [
+        "waitFor(timeout)",
+        "destroyForcibly",
+        "descendants",
+        "onExit"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "JAVA-PROCESSHANDLE",
+      "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/ProcessHandle.html",
+      "version": "Java SE17",
+      "sha256": "3a821b48e0d686da53886e0b06b0179b223a10487b5f891f716128f194633dc4",
+      "retrieved_utc": "2026-12-26T16:05:10.385062Z",
+      "sections": [
+        "identity/PID reuse",
+        "children/descendants snapshot",
+        "destroy",
+        "native OS permission"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "JAVA-PROCESSBUILDER",
+      "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/ProcessBuilder.html",
+      "version": "Java SE17",
+      "sha256": "b6befda51ccd540c96acacc40ba160ee123cc3576b2988dde61386861d3486e6",
+      "retrieved_utc": "2026-12-26T16:05:10.142639Z",
+      "sections": [
+        "command arguments",
+        "environment",
+        "directory",
+        "I/O redirects",
+        "start"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "JAVA-SECUREDIR",
+      "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/file/SecureDirectoryStream.html",
+      "version": "Java SE17",
+      "sha256": "12e3221950e6a85705c5567b8000f40a66485b515d55c5cad38f0216e7d70fb3",
+      "retrieved_utc": "2026-12-26T16:05:10.433312Z",
+      "sections": [
+        "OS support",
+        "relative operations",
+        "newDirectoryStream/newByteChannel/NOFOLLOW_LINKS",
+        "move"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "JAVA-FILES",
+      "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/file/Files.html",
+      "version": "Java SE17",
+      "sha256": "0fa3d3e6125510c00f82d97634a25e5008e4eeffff072160a94d581254136c8e",
+      "retrieved_utc": "2026-12-26T16:05:10.148416Z",
+      "sections": [
+        "move ATOMIC_MOVE",
+        "newDirectoryStream",
+        "isSameFile",
+        "createLink"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "JAVA-THREAD-CPU",
+      "url": "https://docs.oracle.com/en/java/javase/17/docs/api/java.management/java/lang/management/ThreadMXBean.html",
+      "version": "Java SE17",
+      "sha256": "2bcb0a67b1b8182bf72190a75be38122db5e998038ee2470bc65996c376dabbb",
+      "retrieved_utc": "2026-12-26T16:05:10.337032Z",
+      "sections": [
+        "CPU time support",
+        "getThreadCpuTime",
+        "getCurrentThreadCpuTime"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "JAVA-HEAP",
+      "url": "https://docs.oracle.com/en/java/javase/17/docs/specs/man/java.html",
+      "version": "Java SE17 launcher",
+      "sha256": "7128ed51a059d16db4851766ce28c165188788101f85c9e49236ea9b849e791d",
+      "retrieved_utc": "2026-12-26T16:05:10.492935Z",
+      "sections": [
+        "-Xmx / -XX:MaxHeapSize",
+        "-Xss"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "JAVA-JEP411",
+      "url": "https://openjdk.org/jeps/411",
+      "version": "JEP411 delivered JDK17",
+      "sha256": "446dbb393176a396f3dbb5fb6980b94fed2bb03f07fca7b3fb01f8d10a43d8c2",
+      "retrieved_utc": "2026-12-26T16:05:10.643076Z",
+      "sections": [
+        "Deprecate Security Manager for Removal"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "WIN-JOB",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects",
+      "version": "MS Learn updated2025-07-16; metadata commit3aee48ac3f48e187d17bdfd56951741737331749",
+      "sha256": "37c6b2aafd0723ff8da30d13ba01fd764b1172fae3eca9c20b6a496a937afa9a",
+      "retrieved_utc": "2026-12-26T16:05:10.693237Z",
+      "sections": [
+        "Managing Processes in Jobs",
+        "Job Limits and Notifications",
+        "Managing Job Objects",
+        "Managing a Process Tree"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "WIN-JOB-BASIC",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information",
+      "version": "MS Learn update2024-02-22; metadata SDK-api commit9267262487657894a8af112d7165006fed5035a7",
+      "sha256": "8107053e2e9367bf85f3a4bd203310685d1546c9b0aa41929a2be97b651178f8",
+      "retrieved_utc": "2026-12-26T16:05:10.870015Z",
+      "sections": [
+        "PerProcessUserTimeLimit",
+        "PerJobUserTimeLimit",
+        "ActiveProcessLimit",
+        "breakaway flags",
+        "KILL_ON_JOB_CLOSE"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "WIN-JOB-EXT",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_extended_limit_information",
+      "version": "MS Learn update2024-02-22; metadata SDK-api commit9267262487657894a8af112d7165006fed5035a7",
+      "sha256": "3c1057ecf8912be8f26b9782506233d91d789616da1e5d4b6ae80a1033df1491",
+      "retrieved_utc": "2026-12-26T16:05:10.860727Z",
+      "sections": [
+        "ProcessMemoryLimit",
+        "JobMemoryLimit",
+        "PeakProcessMemoryUsed",
+        "PeakJobMemoryUsed"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "WIN-TOKEN",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/SecAuthZ/restricted-tokens",
+      "version": "MS Learn update2025-03-12; metadata commit85aabcb32ecc444e04519aae583de223682188e9",
+      "sha256": "c132da985112fee7d131eb4a193b85ce3d0dc7c4d7c7023471b8e659202d4696",
+      "retrieved_utc": "2026-12-26T16:05:10.886107Z",
+      "sections": [
+        "CreateRestrictedToken",
+        "Privileges/SID restricting",
+        "CreateProcessAsUser"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "WIN-APPCONTAINER",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation",
+      "version": "MS Learn update2025-07-10; metadata commit804c358a9c4bce679f7de9c1ef714669cb168959",
+      "sha256": "d97cb4727c749e0931c8fa49295ec0378daff394494d94112273995684716451",
+      "retrieved_utc": "2026-12-26T16:05:11.073368Z",
+      "sections": [
+        "Credential/identity",
+        "file and registry",
+        "network",
+        "process isolation"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "WIN-ATTRIBUTE",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute",
+      "version": "MS Learn update2025-07-01; metadata SDK-api commitfa53641576e3603fa7b66d3a4ad969d3ce49d6f3",
+      "sha256": "c4c263f9d35ded315a110e77b9dd681ed3154debdfc7d481fc38c894005b0476",
+      "retrieved_utc": "2026-12-26T16:05:11.037425Z",
+      "sections": [
+        "JOB_LIST",
+        "SECURITY_CAPABILITIES",
+        "CHILD_PROCESS_POLICY",
+        "HANDLE_LIST"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "LIN-CGROUP",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.18/Documentation/admin-guide/cgroup-v2.rst",
+      "version": "Linux v6.18 tag",
+      "sha256": "da9a788f2d2ece7b6535c96b56324f28893f8a211768333df7257f586075cd97",
+      "retrieved_utc": "2026-12-26T16:05:11.499115Z",
+      "sections": [
+        "Delegation",
+        "cgroup.kill/freeze",
+        "CPU Interface Files: cpu.max/cpu.stat",
+        "Memory Interface Files: memory.max/events",
+        "PID interface: pids.max"
+      ],
+      "hash_basis": "raw RST bytes at release tag"
+    },
+    {
+      "id": "LIN-LANDLOCK",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.18/Documentation/userspace-api/landlock.rst",
+      "version": "Linux v6.18 tag",
+      "sha256": "a8cc667cce8699142c7ef454a94d0fd522ba91ead0f20441082fe7ffc4d989bb",
+      "retrieved_utc": "2026-12-26T16:05:11.686726Z",
+      "sections": [
+        "Kernel interface",
+        "ABI version",
+        "Filesystem flags",
+        "Network flags",
+        "Limitations"
+      ],
+      "hash_basis": "raw RST bytes at release tag"
+    },
+    {
+      "id": "LIN-SECCOMP",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.18/Documentation/userspace-api/seccomp_filter.rst",
+      "version": "Linux v6.18 tag",
+      "sha256": "cd51ec8cf62f5029614e8c14d43d52ce1b69efbdb73e1f8c7d1c93d646b06ad7",
+      "retrieved_utc": "2026-12-26T16:05:11.403067Z",
+      "sections": [
+        "What it is not",
+        "Usage",
+        "PR_SET_NO_NEW_PRIVS"
+      ],
+      "hash_basis": "raw RST bytes at release tag"
+    },
+    {
+      "id": "LIN-NAMESPACE",
+      "url": "https://man7.org/linux/man-pages/man7/namespaces.7.html",
+      "version": "Linux man-pages6.20",
+      "sha256": "83edc42452247c017c14bacd8d67541deb99241718808f534ae7f3a7918b56b5",
+      "retrieved_utc": "2026-12-26T16:05:12.336862Z",
+      "sections": [
+        "Namespaces overview",
+        "mount/network/PID/user"
+      ],
+      "hash_basis": "HTML current manual; Linux6.18 actual availability separate"
+    },
+    {
+      "id": "LIN-OPENAT2",
+      "url": "https://man7.org/linux/man-pages/man2/openat2.2.html",
+      "version": "Linux man-pages6.20",
+      "sha256": "2a03ab87aba040af30dd555f0115a3a3a1634f2e94d81281098dcac389395903",
+      "retrieved_utc": "2026-12-26T16:05:12.337722Z",
+      "sections": [
+        "RESOLVE_BENEATH",
+        "RESOLVE_IN_ROOT",
+        "RESOLVE_NO_MAGICLINKS",
+        "RESOLVE_NO_SYMLINKS"
+      ],
+      "hash_basis": "HTML current manual; use only Linux6.18-supported semantics"
+    },
+    {
+      "id": "MAC-SANDBOX",
+      "url": "https://developer.apple.com/tutorials/data/documentation/security/app-sandbox.json",
+      "version": "Apple DocC JSON schema0.3.0; rolling doc",
+      "sha256": "f471b5e1b721b0c3036a11da38117b361a7ed2e3e06df833ceaa05829d899d24",
+      "retrieved_utc": "2026-12-26T16:05:11.658983Z",
+      "sections": [
+        "App Sandbox",
+        "Entitlements and file/network/hardware permissions"
+      ],
+      "hash_basis": "DocC JSON bytes"
+    },
+    {
+      "id": "MAC-HELPER",
+      "url": "https://developer.apple.com/tutorials/data/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app.json",
+      "version": "Apple DocC JSON schema0.3.0; rolling doc",
+      "sha256": "b45d8a25006aebc53c90be4f2844144dbfff56e6f6d48913992c8f6115bf2944",
+      "retrieved_utc": "2026-12-26T16:05:12.076026Z",
+      "sections": [
+        "Embedding tool",
+        "Signing",
+        "Inheritance"
+      ],
+      "hash_basis": "DocC JSON bytes"
+    },
+    {
+      "id": "MAC-FILE",
+      "url": "https://developer.apple.com/tutorials/data/documentation/security/accessing-files-from-the-macos-app-sandbox.json",
+      "version": "Apple DocC JSON schema0.3.0; rolling doc",
+      "sha256": "b6f950fda196f215e5e087ad6a9a1c9a6fe94b29b1d3d3b2a72474403720a778",
+      "retrieved_utc": "2026-12-26T16:05:11.905245Z",
+      "sections": [
+        "Container access",
+        "User-selected files",
+        "Other-app container identity"
+      ],
+      "hash_basis": "DocC JSON bytes"
+    },
+    {
+      "id": "MAC-INHERIT",
+      "url": "https://developer.apple.com/library/archive/documentation/Miscellaneous/Reference/EntitlementKeyReference/Chapters/EnablingAppSandbox.html",
+      "version": "Apple archive entitlement reference; historical",
+      "sha256": "24d3c018b85ccd9a18eb9ed15e8f2723b8be58d50f63d0ecfa07400058762fad",
+      "retrieved_utc": "2026-12-26T16:05:11.990373Z",
+      "sections": [
+        "Enabling App Sandbox Inheritance",
+        "XPC privilege separation"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "MAC-RLIMIT",
+      "url": "https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/setrlimit.2.html",
+      "version": "Apple archived Darwin manual; historical; current OS applicability not verified",
+      "sha256": "3fc7e7483fb414b91b1de76b038d18d635a7abf5e0335c2265c7723d0ea09f1c",
+      "retrieved_utc": "2026-12-26T16:05:12.335761Z",
+      "sections": [
+        "rlimit CPU/FSIZE/NOFILE/DATA/STACK",
+        "soft/hard limit"
+      ],
+      "hash_basis": "HTTP response bytes"
+    },
+    {
+      "id": "MAC-VM",
+      "url": "https://developer.apple.com/tutorials/data/documentation/virtualization/vzvirtualmachineconfiguration.json",
+      "version": "Apple DocC JSON schema0.3.0; rolling doc",
+      "sha256": "d40959840b5ef503c7e37df0c68c83e6c7cce5bc9fdff28ed8687ff7e3cc4069",
+      "retrieved_utc": "2026-12-26T16:05:12.744984Z",
+      "sections": [
+        "cpuCount",
+        "memorySize",
+        "networkDevices",
+        "storageDevices",
+        "validate and entitlement"
+      ],
+      "hash_basis": "DocC JSON bytes"
+    }
+  ],
+  "java17_control_boundary": [
+    {
+      "scope": "compiler-controlled logical counters",
+      "proposed_control": "validate bounded incremental read (cap+1; no seek dependency), parser depth, record/IR/node/file metadata counts, validated runtime allocator and reference-step quotas, model physical/logical reservations and allow lists before effect, compiler-managed bytes and stream limits; guard before allocation/effect, fail closed and retain previous files",
+      "capability": "ENFORCEABLE_BY_DESIGN_FOR_CONTROLLED_OPERATIONS_ONLY",
+      "limitations": "Does not bound arbitrary native code or hidden allocations; operation counts not CPU time; JVM failure/GC can interrupt before log; exact ResourceProfile values pending Owner."
+    },
+    {
+      "scope": "process launch/termination",
+      "proposed_control": "explicit executable identity and argument vector, filtered environment/stdin/stdout/stderr/working dir, monitors and deadlines, close handles and await actual observations",
+      "refs": [
+        "JAVA-PROCESS",
+        "JAVA-PROCESSHANDLE",
+        "JAVA-PROCESSBUILDER"
+      ],
+      "capability": "MONITOR_ONLY_FOR_UNCONTAINED_TREE",
+      "limitations": "snapshot descendants and individual destroy not atomic tree control; PID reuse/liveness race, permissions, forced destroy not synonym for confirmed exit."
+    },
+    {
+      "scope": "CPU/memory",
+      "proposed_control": "ThreadMXBean/getThreadCpuTime when available for observation; bounded controlled algorithm; product JVM launch Xmx where approved",
+      "refs": [
+        "JAVA-THREAD-CPU",
+        "JAVA-HEAP"
+      ],
+      "capability": "OBSERVATION_AND_VM_HEAP_SCOPE_ONLY",
+      "limitations": "-Xmx does not cap native process RSS or descendant memory; CPU sampling not strict cap. Hard CPU/working set/tree needs independently enforceable host mechanism."
+    },
+    {
+      "scope": "path and storage",
+      "proposed_control": "private owned root, relative names only, no unexpected links, check identity, SecureDirectoryStream relative open and provider checks, stage inside same filesystem and atomic publication mechanism with no-overwrite semantics independently established",
+      "refs": [
+        "JAVA-SECUREDIR",
+        "JAVA-FILES"
+      ],
+      "capability": "PROVIDER_DEPENDENT",
+      "limitations": "Path normalize/realpath/isSameFile alone not race-free, provider support for SecureDirectoryStream optional, ATOMIC_MOVE existing dest behavior implementation specific; external native writes not counted by Java-owned streams."
+    },
+    {
+      "scope": "privilege, arbitrary native code, network, effects",
+      "proposed_control": "No uncontrolled native/tool operation; use explicit authorized external isolation/guard boundary; compiler-internal no network except declared AI adapter; parse/output untrusted; no credential inheritance",
+      "refs": [
+        "JAVA-JEP411",
+        "JAVA-PROCESSHANDLE"
+      ],
+      "capability": "NO_JAVA17_STANDARD_NATIVE_SANDBOX",
+      "limitations": "SecurityManager deprecation in JDK17, and not an OS jail for generated native code. Pure Java17 product cannot claim it applies OS-only protections without verified mechanism. JNI/non-Java helper/new dependency not silently introduce."
+    }
+  ],
+  "host_guard_candidates": [
+    {
+      "host": "Windows",
+      "observed": "Host Windows x64, JDK17, SDK and x64 MSVC present per DP01; Job/AppContainer creation or policy not attempted.",
+      "candidates": [
+        {
+          "id": "WIN-CONTAIN-PROC",
+          "mechanism": "Authorized external native Job guard with STARTUPINFOEX JOB_LIST or create suspended + assign + confirm before resume. No breakaway; restrictive handle inheritance. KILL_ON_JOB_CLOSE/TerminateJobObject, job/object status and exit observation.",
+          "scope": "Job-associated process members, descendant inheritance subject to rules and broker possibility; active-process count.",
+          "limitations": "Must block out-of-job broker operations or isolate; WMI process creation exception; nested jobs and pre-existing host job constraints. Job active process count is not hard thread total. No automatic claim on observed unknown descendant."
+        },
+        {
+          "id": "WIN-RESOURCE",
+          "mechanism": "Job basic user-mode per-process/per-job CPU and active process limits; extended job/process committed-memory limits.",
+          "scope": "Periodic user-mode time checking and committed virtual memory; correct units and allowable enforcement semantics must be approved.",
+          "limitations": "Not exact total user+kernel CPU or RSS, no automatic per-job thread/file/network byte quota. Unverified or conflicting policy → BLOCKED."
+        },
+        {
+          "id": "WIN-EFFECT",
+          "mechanism": "Restricted token removes privileges and limits SIDs under ACL checks; AppContainer security capability launch, approved dirs/ACLs, no inherited privileged handles or access to unapproved broker/services; optional dedicated constrained runner storage/network policy.",
+          "scope": "Restricted token + filesystem/IPC/network isolation according to configured mechanism, rights and effects.",
+          "limitations": "Job is not security sandbox; restricted token is not arbitrary path confinement; AppContainer capability access not per-endpoint/cost/write-bytes guarantee; need verified root/dependency/loader and network/storage quotas or BLOCKED."
+        }
+      ],
+      "refs": [
+        "WIN-JOB",
+        "WIN-JOB-BASIC",
+        "WIN-JOB-EXT",
+        "WIN-TOKEN",
+        "WIN-APPCONTAINER",
+        "WIN-ATTRIBUTE"
+      ],
+      "state": "CANDIDATE_NOT_ACTIVATED_UNKNOWN"
+    },
+    {
+      "host": "Linux",
+      "observed": "WSL2 Linux6.18.58.1 x86_64 uid1000; cgroup2 present but no write access to current /non-systemd directory or controls. Native target witness separate.",
+      "candidates": [
+        {
+          "id": "LIN-CGROUP-TREE",
+          "mechanism": "Authorized owner-delegated domain cgroup-v2 subtree; enter process before start, prevent escape/migration, apply pids.max/memory.max/memory.swap.max/cpu.max and observe events; use cgroup.kill and wait for empty state.",
+          "scope": "Controlled cgroup hierarchy and descendants; pids counts tasks incl threads; memory.current/memory.max cgroup accounting; cgroup.kill handles concurrent forks and migrations subject to mode.",
+          "limitations": "cpu.max bandwidth quota per period, not cumulative CPU cap; cpu.stat usage_usec sampling is observation; memory.max may transiently exceed and OOM; no strict summed CPU bound without additional enforceable design. Threaded cgroup restrictions on kill. Need authorized delegation before start."
+        },
+        {
+          "id": "LIN-SECURITY",
+          "mechanism": "Authorized mount/PID/network/user namespace isolation and restricted mount policy, no privileges/no-new-privs, seccomp allowlist, Landlock runtime ABI detection and path/network rights, no unapproved inherited fds. openat2 with dirfd and appropriate resolve flags for host file actions.",
+          "scope": "Kernel-provided resource isolation plus restricted syscalls/files/network according to exact features and policies.",
+          "limitations": "seccomp alone not sandbox. Landlock pre-opened descriptors and ABI-dependent rights/limited network support; namespaces alone do not enforce output bytes/CPU. Need storage quota and authorized effects separately. bwrap/unshare binaries presence is not isolation proof."
+        }
+      ],
+      "refs": [
+        "LIN-CGROUP",
+        "LIN-LANDLOCK",
+        "LIN-SECCOMP",
+        "LIN-NAMESPACE",
+        "LIN-OPENAT2"
+      ],
+      "state": "CURRENT_CGROUP_WRITE_PERMISSION_ABSENT; OTHER_MECHANISMS_UNKNOWN_NOT_RUN"
+    },
+    {
+      "host": "macOS",
+      "observed": "No macOS physical host/SDK/signing/runtime access observed in this environment; Apple API source only.",
+      "candidates": [
+        {
+          "id": "MAC-ENTITLEMENTS",
+          "mechanism": "Authorized signed host application/service with App Sandbox, container/file grants, restricted network entitlements, correct helper inheritance or XPC privilege separation.",
+          "scope": "Access rules of actual signed program/container; no arbitrary untrusted process privilege.",
+          "limitations": "App Sandbox does not provide cumulative process-tree quotas, exact per-task file byte cap or arbitrary pathname jail by itself. Verify signed identity, entitlement and inheritance of real launch. sandbox-exec custom profile not accepted as supported R8 contract."
+        },
+        {
+          "id": "MAC-RLIMIT",
+          "mechanism": "Separate authorized host launcher applying actual version-supported hard rlimits to process before launch and observation.",
+          "scope": "Per-process CPU, file size, open file and supported limits; inherited soft/hard semantics.",
+          "limitations": "No aggregate tree bound, pgrp membership can change; historical Apple manual not current OS proof. RSS/AS/stack behavior needs OS version observation, no arbitrary precision promise."
+        },
+        {
+          "id": "MAC-VM",
+          "mechanism": "Authorized Virtualization.framework isolated guest with explicitly configured devices/isolated disks, no unapproved networking or shared host directories, validated entitlement and lifecycle and guest guard.",
+          "scope": "Declared guest device/CPU count/guest RAM, isolation according to configuration.",
+          "limitations": "vCPU count not cumulative CPU quota; guest RAM not host RSS. VM evidence labelled separately from required native witness. Apple hardware/licensing/signing/host access and effects permission unresolved."
+        }
+      ],
+      "refs": [
+        "MAC-SANDBOX",
+        "MAC-HELPER",
+        "MAC-FILE",
+        "MAC-INHERIT",
+        "MAC-RLIMIT",
+        "MAC-VM"
+      ],
+      "state": "NO_OBSERVED_ACTUAL_ENVIRONMENT_BLOCKED_IF_REQUIRED"
+    }
+  ],
+  "observed_linux": {
+    "observed_utc": "2026-12-26T16:03:44Z",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "arch": "x86_64",
+    "uid": 1000,
+    "cgroup_filesystem": "cgroup2fs",
+    "mount": "rw,nosuid,nodev,noexec,relatime; nsdelegate",
+    "current_path": "/non-systemd",
+    "controllers": [
+      "cpu",
+      "memory",
+      "pids"
+    ],
+    "current_dir_writable": false,
+    "files": {
+      "cgroup.kill": {
+        "exists": true,
+        "writable": false,
+        "readable": false
+      },
+      "cgroup.freeze": {
+        "exists": true,
+        "writable": false,
+        "readable": true,
+        "value": "0"
+      },
+      "cpu.max": {
+        "exists": true,
+        "writable": false,
+        "value": "max 100000"
+      },
+      "memory.max": {
+        "exists": true,
+        "writable": false,
+        "value": "max"
+      },
+      "memory.swap.max": {
+        "exists": true,
+        "writable": false,
+        "value": "max"
+      },
+      "pids.max": {
+        "exists": true,
+        "writable": false,
+        "value": "max"
+      }
+    },
+    "process_status_only": {
+      "CapEff": "0",
+      "CapPrm": "0",
+      "NoNewPrivs": 0,
+      "Seccomp": 0
+    },
+    "userns_max": 27520,
+    "userns_create_capability": "NOT_RUN",
+    "landlock_kernel_abi": "NOT_RUN",
+    "sys_kernel_security_lsm_path": "NOT_PRESENT_IN_THIS_VIEW",
+    "tools": {
+      "bwrap": {
+        "path": "/usr/bin/bwrap",
+        "sha256": "e318903862396f96de3df57264e0158682b952fd3fb53ac23d876413e7b30f71"
+      },
+      "unshare": {
+        "path": "/usr/bin/unshare",
+        "sha256": "b1c4c685b5b3967076692dc0525894bf975b2b743284374ab591fd326f373043"
+      },
+      "systemd-run": {
+        "path": "/usr/bin/systemd-run",
+        "sha256": "de28cc5757d3789efa5f6fed5659893410469f68b42175d4531f5b34d3a09e16"
+      },
+      "prlimit": {
+        "path": "/usr/bin/prlimit",
+        "sha256": "126ce96f87d718eb0660fc3772de85ff21381a418512bd0bce78d0087cb0d12f"
+      }
+    },
+    "tool_capability": "PRESENT_FILES_ONLY_NOT_EXECUTED",
+    "classification": "OBSERVED_READ_ONLY_NOT_QUALITY"
+  },
+  "stop_contract": [
+    "Resolve actor/authorization/profile/identity and required guarantee prior to effect. Distinguish control of compiler-managed resources, hard host enforcement, monitoring only, UNKNOWN and NOT_APPLICABLE with reason.",
+    "Required limit/guarantee unset, unavailable, unproven to intended scope or permission absent means BLOCKED before that effect. No implicit unlimited default, permission expansion, trial execution of unsafe code, replacement with fixture/replay/VM success. Independent authorized pure compile/research may continue if separate conditions satisfied.",
+    "Compiler-generated native code must never be treated as safe by construction; manual approvals and verified sandbox/consumer distinct. Do not treat root path normalizing or job detection as isolation. Unknown process/side effect completion stored as UNKNOWN, no duplicate run/resend until identity and state resolved.",
+    "Record OS mechanism exact enforcement semantics and units; no generic CPU/RSS/file/network quota claim from partial counters or monitoring. ResourceProfile values and precision semantics require owner-approved finite contract."
+  ],
+  "open_items": [
+    "DP01 adopted exact host/target/minOS/SDK/profile closure",
+    "Numerical limits and exact control metric semantics including permissible enforcement granularity and stronger containment",
+    "Authorization and external host guard provider/tool identity selection, no unapproved non-Java product helper",
+    "Actual per-host enforceable delegation or guard and privileges to configure, signature/VM/license conditions",
+    "Independent post-handoff negative/positive QI20.1 observations with native/VM distinction"
+  ],
+  "status": "PARTIAL_RESEARCH_NOT_FROZEN",
+  "storage": "Public source bodies fetched in memory and discarded. One private JSON of digest/metadata retained; no external/cloud transfer of workspace or repo write.",
+  "source_record_sha256": "604161e675b0be48c328b726d35c02dc62ce10666805cf5e8a78fb005754c6f4",
+  "公開範囲": "設計要約・公式参照先・取得hash・観測境界。原典本文・個人識別パスなし。"
+}

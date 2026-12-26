@@ -1,0 +1,786 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "R8 Authorization and ResourceProfile contract draft",
+  "description": "DP20 independent design preparation; DP01 dependency and owner profile numbers not frozen. Schema shape never confers authorization. Implementations must enforce semantic permission/identity/limit checks and host capabilities.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Authorization"
+    },
+    {
+      "$ref": "#/$defs/ResourceProfile"
+    }
+  ],
+  "$defs": {
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "PDec": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+    },
+    "NotApplicable": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "const": "NOT_APPLICABLE"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "state",
+        "reason",
+        "scope"
+      ],
+      "additionalProperties": false
+    },
+    "Limit": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/UDec"
+        },
+        {
+          "$ref": "#/$defs/NotApplicable"
+        }
+      ]
+    },
+    "ApprovalRef": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "authority": {
+          "type": "string",
+          "minLength": 1
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "record_id",
+        "sha256",
+        "authority",
+        "purpose"
+      ],
+      "additionalProperties": false
+    },
+    "Root": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "canonical_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "identity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "access": {
+          "type": "string",
+          "enum": [
+            "READ_ONLY",
+            "CREATE_PRIVATE",
+            "COMMIT_DESTINATION"
+          ]
+        },
+        "approval_ref": {
+          "$ref": "#/$defs/ApprovalRef"
+        }
+      },
+      "required": [
+        "id",
+        "canonical_path",
+        "identity",
+        "access",
+        "approval_ref"
+      ],
+      "additionalProperties": false
+    },
+    "Endpoint": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "endpoint_uri": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_profile_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "allowed_operations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "MODEL_INTAKE",
+              "MODEL_GENERATE",
+              "MODEL_EDIT",
+              "MODEL_REPAIR"
+            ]
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "provider_id",
+        "endpoint_uri",
+        "model_profile_ref",
+        "allowed_operations"
+      ],
+      "additionalProperties": false
+    },
+    "EffectPermission": {
+      "type": "object",
+      "properties": {
+        "effect_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "service_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "allowed_operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "resource_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "max_uses": {
+          "$ref": "#/$defs/UDec"
+        },
+        "max_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "irreversible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "effect_id",
+        "service_id",
+        "allowed_operations",
+        "resource_ids",
+        "max_uses",
+        "max_bytes",
+        "irreversible"
+      ],
+      "additionalProperties": false
+    },
+    "CostLimit": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "ceiling": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)([.][0-9]{1,6})?$"
+        },
+        "price_snapshot_ref": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "currency",
+        "ceiling",
+        "price_snapshot_ref"
+      ],
+      "additionalProperties": false
+    },
+    "StageLimits": {
+      "type": "object",
+      "properties": {
+        "REQUEST_CHECK": {
+          "$ref": "#/$defs/Limit"
+        },
+        "AUTHORIZATION": {
+          "$ref": "#/$defs/Limit"
+        },
+        "MODEL_PREPARE": {
+          "$ref": "#/$defs/Limit"
+        },
+        "MODEL_INVOKE": {
+          "$ref": "#/$defs/Limit"
+        },
+        "EXTRACT": {
+          "$ref": "#/$defs/Limit"
+        },
+        "PARSE_VALIDATE": {
+          "$ref": "#/$defs/Limit"
+        },
+        "EDIT_CHECK": {
+          "$ref": "#/$defs/Limit"
+        },
+        "LOWER": {
+          "$ref": "#/$defs/Limit"
+        },
+        "ENCODE": {
+          "$ref": "#/$defs/Limit"
+        },
+        "OBJECT_WRITE": {
+          "$ref": "#/$defs/Limit"
+        },
+        "LINK": {
+          "$ref": "#/$defs/Limit"
+        },
+        "EXECUTE": {
+          "$ref": "#/$defs/Limit"
+        },
+        "VERIFY": {
+          "$ref": "#/$defs/Limit"
+        },
+        "RESULT_COMMIT": {
+          "$ref": "#/$defs/Limit"
+        }
+      },
+      "required": [
+        "REQUEST_CHECK",
+        "AUTHORIZATION",
+        "MODEL_PREPARE",
+        "MODEL_INVOKE",
+        "EXTRACT",
+        "PARSE_VALIDATE",
+        "EDIT_CHECK",
+        "LOWER",
+        "ENCODE",
+        "OBJECT_WRITE",
+        "LINK",
+        "EXECUTE",
+        "VERIFY",
+        "RESULT_COMMIT"
+      ],
+      "additionalProperties": false
+    },
+    "AggregateBudget": {
+      "type": "object",
+      "properties": {
+        "wall_ms": {
+          "$ref": "#/$defs/PDec"
+        },
+        "cpu_ms": {
+          "$ref": "#/$defs/PDec"
+        },
+        "memory_bytes": {
+          "$ref": "#/$defs/PDec"
+        },
+        "artifact_bytes": {
+          "$ref": "#/$defs/PDec"
+        }
+      },
+      "required": [
+        "wall_ms",
+        "cpu_ms",
+        "memory_bytes",
+        "artifact_bytes"
+      ],
+      "additionalProperties": false
+    },
+    "StreamPolicy": {
+      "type": "object",
+      "properties": {
+        "byte_cap": {
+          "$ref": "#/$defs/PDec"
+        },
+        "seekability": {
+          "type": "string",
+          "enum": [
+            "SEEKABLE",
+            "NON_SEEKABLE",
+            "EITHER"
+          ]
+        },
+        "read_rule": {
+          "const": "BOUNDED_CAP_PLUS_ONE"
+        },
+        "overflow_diagnostic": {
+          "const": "E_LIMIT"
+        },
+        "io_failure_diagnostic": {
+          "const": "E_INPUT"
+        }
+      },
+      "required": [
+        "byte_cap",
+        "seekability",
+        "read_rule",
+        "overflow_diagnostic",
+        "io_failure_diagnostic"
+      ],
+      "additionalProperties": false
+    },
+    "ResourceProfile": {
+      "type": "object",
+      "properties": {
+        "per_file_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "aggregate_input_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "record_count": {
+          "$ref": "#/$defs/Limit"
+        },
+        "parse_depth": {
+          "$ref": "#/$defs/Limit"
+        },
+        "max_identifiers": {
+          "$ref": "#/$defs/Limit"
+        },
+        "max_modules": {
+          "$ref": "#/$defs/Limit"
+        },
+        "max_functions": {
+          "$ref": "#/$defs/Limit"
+        },
+        "max_blocks": {
+          "$ref": "#/$defs/Limit"
+        },
+        "max_nodes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "max_constants": {
+          "$ref": "#/$defs/Limit"
+        },
+        "max_types": {
+          "$ref": "#/$defs/Limit"
+        },
+        "compile_wall_time": {
+          "$ref": "#/$defs/Limit"
+        },
+        "compile_cpu_time": {
+          "$ref": "#/$defs/Limit"
+        },
+        "compile_peak_memory": {
+          "$ref": "#/$defs/Limit"
+        },
+        "artifact_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "total_artifact_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "native_wall_time": {
+          "$ref": "#/$defs/Limit"
+        },
+        "native_cpu_time": {
+          "$ref": "#/$defs/Limit"
+        },
+        "native_memory": {
+          "$ref": "#/$defs/Limit"
+        },
+        "native_heap": {
+          "$ref": "#/$defs/Limit"
+        },
+        "native_threads": {
+          "$ref": "#/$defs/Limit"
+        },
+        "native_stack_depth": {
+          "$ref": "#/$defs/Limit"
+        },
+        "native_steps": {
+          "$ref": "#/$defs/Limit"
+        },
+        "child_count": {
+          "$ref": "#/$defs/Limit"
+        },
+        "process_tree_limit": {
+          "$ref": "#/$defs/Limit"
+        },
+        "stdout_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "stderr_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "io_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "filesystem_write_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "model_logical_attempts": {
+          "$ref": "#/$defs/Limit"
+        },
+        "model_physical_requests": {
+          "$ref": "#/$defs/Limit"
+        },
+        "model_input_tokens": {
+          "$ref": "#/$defs/Limit"
+        },
+        "model_output_tokens": {
+          "$ref": "#/$defs/Limit"
+        },
+        "model_wall_time": {
+          "$ref": "#/$defs/Limit"
+        },
+        "commit_start_deadline": {
+          "$ref": "#/$defs/Limit"
+        },
+        "per_path_file_count": {
+          "$ref": "#/$defs/Limit"
+        },
+        "total_file_count": {
+          "$ref": "#/$defs/Limit"
+        },
+        "network_request_count": {
+          "$ref": "#/$defs/Limit"
+        },
+        "network_in_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "network_out_bytes": {
+          "$ref": "#/$defs/Limit"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "approval_ref": {
+          "$ref": "#/$defs/ApprovalRef"
+        },
+        "filesystem_roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Root"
+          }
+        },
+        "allowed_ops": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "READ_INPUT",
+              "WRITE_STAGING",
+              "COMMIT_ARTIFACT",
+              "MODEL_INTAKE",
+              "MODEL_GENERATE",
+              "MODEL_EDIT",
+              "MODEL_REPAIR",
+              "LINK",
+              "SIGN",
+              "EXECUTE",
+              "OBSERVE_EFFECT",
+              "INSPECT",
+              "VERIFY"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "model_cost": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CostLimit"
+            },
+            {
+              "$ref": "#/$defs/NotApplicable"
+            }
+          ]
+        },
+        "authorization_expiry": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "per_stage_wall": {
+          "$ref": "#/$defs/StageLimits"
+        },
+        "per_stage_cpu": {
+          "$ref": "#/$defs/StageLimits"
+        },
+        "per_stage_memory": {
+          "$ref": "#/$defs/StageLimits"
+        },
+        "aggregate_stage_budgets": {
+          "$ref": "#/$defs/AggregateBudget"
+        },
+        "stream_seekability_and_byte_cap": {
+          "$ref": "#/$defs/StreamPolicy"
+        }
+      },
+      "required": [
+        "per_file_bytes",
+        "aggregate_input_bytes",
+        "record_count",
+        "parse_depth",
+        "max_identifiers",
+        "max_modules",
+        "max_functions",
+        "max_blocks",
+        "max_nodes",
+        "max_constants",
+        "max_types",
+        "compile_wall_time",
+        "compile_cpu_time",
+        "compile_peak_memory",
+        "artifact_bytes",
+        "total_artifact_bytes",
+        "native_wall_time",
+        "native_cpu_time",
+        "native_memory",
+        "native_heap",
+        "native_threads",
+        "native_stack_depth",
+        "native_steps",
+        "child_count",
+        "process_tree_limit",
+        "stdout_bytes",
+        "stderr_bytes",
+        "io_bytes",
+        "filesystem_write_bytes",
+        "model_logical_attempts",
+        "model_physical_requests",
+        "model_input_tokens",
+        "model_output_tokens",
+        "model_wall_time",
+        "commit_start_deadline",
+        "per_path_file_count",
+        "total_file_count",
+        "network_request_count",
+        "network_in_bytes",
+        "network_out_bytes",
+        "id",
+        "version",
+        "approval_ref",
+        "filesystem_roots",
+        "allowed_ops",
+        "model_cost",
+        "authorization_expiry",
+        "per_stage_wall",
+        "per_stage_cpu",
+        "per_stage_memory",
+        "aggregate_stage_budgets",
+        "stream_seekability_and_byte_cap"
+      ],
+      "additionalProperties": false
+    },
+    "Authorization": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.Authorization/2"
+        },
+        "authorization_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "request_revision": {
+          "$ref": "#/$defs/PDec"
+        },
+        "approval_ref": {
+          "$ref": "#/$defs/ApprovalRef"
+        },
+        "issued_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resource_profile_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Root"
+          }
+        },
+        "allowed_ops": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "READ_INPUT",
+              "WRITE_STAGING",
+              "COMMIT_ARTIFACT",
+              "MODEL_INTAKE",
+              "MODEL_GENERATE",
+              "MODEL_EDIT",
+              "MODEL_REPAIR",
+              "LINK",
+              "SIGN",
+              "EXECUTE",
+              "OBSERVE_EFFECT",
+              "INSPECT",
+              "VERIFY"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "allowed_model_endpoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Endpoint"
+          }
+        },
+        "allowed_host_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "allowed_target_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "allowed_effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EffectPermission"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "authorization_id",
+        "subject",
+        "purpose",
+        "task_id",
+        "request_revision",
+        "approval_ref",
+        "issued_at",
+        "expires_at",
+        "resource_profile_ref",
+        "roots",
+        "allowed_ops",
+        "allowed_model_endpoints",
+        "allowed_host_ids",
+        "allowed_target_ids",
+        "allowed_effects"
+      ],
+      "additionalProperties": false
+    },
+    "BudgetObservation": {
+      "type": "object",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/Id"
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "BYTES",
+            "MILLISECONDS",
+            "COUNT",
+            "USD"
+          ]
+        },
+        "reserved": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observed": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "returned": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "RESERVED",
+            "START_OBSERVED",
+            "COMPLETED",
+            "RELEASED_UNSENT",
+            "UNKNOWN",
+            "LIMIT_REACHED"
+          ]
+        }
+      },
+      "required": [
+        "resource",
+        "unit",
+        "reserved",
+        "observed",
+        "returned",
+        "state"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

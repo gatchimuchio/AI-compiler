@@ -1,0 +1,931 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "R8 archive/stage contract preparation",
+  "description": "Independent D19 common wire shape preparation. DP01 and DP20 not frozen. Old /1 stays separate. Semantic validation, ownership and causal integrity are required beyond schema.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ContentRef"
+    },
+    {
+      "$ref": "#/$defs/Manifest"
+    },
+    {
+      "$ref": "#/$defs/CommitObservation"
+    },
+    {
+      "$ref": "#/$defs/StageRecord"
+    },
+    {
+      "$ref": "#/$defs/EventRecord"
+    }
+  ],
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "PDec": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "Hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "DateTime": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "TextValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "value": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "UNKNOWN"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "NOT_APPLICABLE"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CountValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "value": {
+              "$ref": "#/$defs/UDec"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "UNKNOWN"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "NOT_APPLICABLE"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "HashValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "value": {
+              "$ref": "#/$defs/Hash"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "UNKNOWN"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "NOT_APPLICABLE"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TimeValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "value": {
+              "$ref": "#/$defs/DateTime"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "UNKNOWN"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "NOT_APPLICABLE"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ContentRef": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "availability": {
+              "const": "PRESENT"
+            },
+            "artifact_id": {
+              "$ref": "#/$defs/Text"
+            },
+            "media_type": {
+              "$ref": "#/$defs/Text"
+            },
+            "size_bytes": {
+              "$ref": "#/$defs/UDec"
+            },
+            "sha256": {
+              "$ref": "#/$defs/Hash"
+            },
+            "location": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "availability",
+            "artifact_id",
+            "media_type",
+            "size_bytes",
+            "sha256",
+            "location"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "availability": {
+              "const": "HASH_ONLY"
+            },
+            "artifact_id": {
+              "$ref": "#/$defs/Text"
+            },
+            "sha256": {
+              "$ref": "#/$defs/Hash"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            },
+            "size_bytes": {
+              "$ref": "#/$defs/CountValue"
+            },
+            "media_type": {
+              "$ref": "#/$defs/TextValue"
+            }
+          },
+          "required": [
+            "availability",
+            "artifact_id",
+            "sha256",
+            "reason",
+            "size_bytes",
+            "media_type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "availability": {
+              "const": "MISSING"
+            },
+            "artifact_id": {
+              "$ref": "#/$defs/Text"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            },
+            "prior_sha256": {
+              "$ref": "#/$defs/HashValue"
+            },
+            "prior_size_bytes": {
+              "$ref": "#/$defs/CountValue"
+            },
+            "prior_media_type": {
+              "$ref": "#/$defs/TextValue"
+            },
+            "last_location": {
+              "$ref": "#/$defs/TextValue"
+            }
+          },
+          "required": [
+            "availability",
+            "artifact_id",
+            "reason",
+            "prior_sha256",
+            "prior_size_bytes",
+            "prior_media_type",
+            "last_location"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "availability": {
+              "const": "NOT_CREATED"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "availability",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RunIdentity": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "request_revision": {
+          "$ref": "#/$defs/PDec"
+        },
+        "run_id": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "task_id",
+        "request_revision",
+        "run_id"
+      ],
+      "additionalProperties": false
+    },
+    "Span": {
+      "type": "object",
+      "properties": {
+        "source_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "start_byte": {
+          "$ref": "#/$defs/UDec"
+        },
+        "end_byte": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "source_ref",
+        "start_byte",
+        "end_byte"
+      ],
+      "additionalProperties": false
+    },
+    "Diagnostic": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/Text"
+        },
+        "category": {
+          "$ref": "#/$defs/Text"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "REQUEST_CHECK",
+            "AUTHORIZATION",
+            "MODEL_PREPARE",
+            "MODEL_INVOKE",
+            "MODEL_EXTRACT",
+            "PARSE_VALIDATE",
+            "EDIT_CHECK",
+            "LOWER",
+            "ENCODE",
+            "OBJECT_WRITE",
+            "LINK",
+            "EXECUTE",
+            "VERIFY",
+            "RESULT_COMMIT"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "INFO",
+            "WARNING",
+            "ERROR",
+            "FATAL"
+          ]
+        },
+        "source_span": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Span"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "semantic_node": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "profile": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "expected": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {}
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "actual": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {}
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "native_code": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "message": {
+          "$ref": "#/$defs/Text"
+        },
+        "causal_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "effects_state": {
+          "type": "string",
+          "enum": [
+            "NO_EFFECT",
+            "OBSERVED",
+            "UNKNOWN",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "recovery_condition": {
+          "$ref": "#/$defs/TextValue"
+        }
+      },
+      "required": [
+        "code",
+        "category",
+        "stage",
+        "severity",
+        "source_span",
+        "semantic_node",
+        "profile",
+        "expected",
+        "actual",
+        "native_code",
+        "message",
+        "causal_ref",
+        "effects_state",
+        "recovery_condition"
+      ],
+      "additionalProperties": false
+    },
+    "StageRecord": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "REQUEST_CHECK",
+            "AUTHORIZATION",
+            "MODEL_PREPARE",
+            "MODEL_INVOKE",
+            "MODEL_EXTRACT",
+            "PARSE_VALIDATE",
+            "EDIT_CHECK",
+            "LOWER",
+            "ENCODE",
+            "OBJECT_WRITE",
+            "LINK",
+            "EXECUTE",
+            "VERIFY",
+            "RESULT_COMMIT"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "NOT_APPLICABLE",
+            "NOT_RUN",
+            "READY",
+            "RUNNING",
+            "PASS",
+            "FAIL",
+            "REJECTED",
+            "UNSUPPORTED",
+            "BLOCKED",
+            "TIMEOUT",
+            "UNKNOWN",
+            "CONFLICT",
+            "INCONCLUSIVE",
+            "CANCELLED"
+          ]
+        },
+        "input_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "output_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "started_at": {
+          "$ref": "#/$defs/TimeValue"
+        },
+        "completed_observed_at": {
+          "$ref": "#/$defs/TimeValue"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "resource_ledger_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "identity",
+        "attempt_id",
+        "operation_id",
+        "stage",
+        "status",
+        "input_refs",
+        "output_refs",
+        "started_at",
+        "completed_observed_at",
+        "diagnostics",
+        "resource_ledger_ref"
+      ],
+      "additionalProperties": false
+    },
+    "EventRecord": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/TextValue"
+        },
+        "event_seq": {
+          "$ref": "#/$defs/PDec"
+        },
+        "observed_at": {
+          "$ref": "#/$defs/TimeValue"
+        },
+        "event_kind": {
+          "$ref": "#/$defs/Text"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "REQUEST_CHECK",
+            "AUTHORIZATION",
+            "MODEL_PREPARE",
+            "MODEL_INVOKE",
+            "MODEL_EXTRACT",
+            "PARSE_VALIDATE",
+            "EDIT_CHECK",
+            "LOWER",
+            "ENCODE",
+            "OBJECT_WRITE",
+            "LINK",
+            "EXECUTE",
+            "VERIFY",
+            "RESULT_COMMIT"
+          ]
+        },
+        "stage_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "causal_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "identity",
+        "attempt_id",
+        "event_seq",
+        "observed_at",
+        "event_kind",
+        "stage",
+        "stage_ref",
+        "causal_ref"
+      ],
+      "additionalProperties": false
+    },
+    "CommitObservation": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/Hash"
+        },
+        "commit_started_at": {
+          "$ref": "#/$defs/TimeValue"
+        },
+        "commit_observed_at": {
+          "$ref": "#/$defs/TimeValue"
+        },
+        "deadline_exceeded_after_start": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "durability": {
+          "type": "string",
+          "enum": [
+            "PROCESS_ATOMIC",
+            "CRASH_DURABLE"
+          ]
+        },
+        "observer": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "identity",
+        "manifest_sha256",
+        "commit_started_at",
+        "commit_observed_at",
+        "deadline_exceeded_after_start",
+        "durability",
+        "observer"
+      ],
+      "additionalProperties": false
+    },
+    "Manifest": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ResultManifest/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "request_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "result_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "artifact_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "event_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "durability": {
+          "type": "string",
+          "enum": [
+            "PROCESS_ATOMIC",
+            "CRASH_DURABLE"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "request_ref",
+        "result_ref",
+        "artifact_refs",
+        "event_refs",
+        "durability"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
