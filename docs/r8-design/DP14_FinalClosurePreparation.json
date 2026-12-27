@@ -1,0 +1,58 @@
+{
+  "subject": "AICompiler",
+  "state": "INDEPENDENT_PREPARATION_PENDING_FORMAL_UPSTREAM_INTEGRATION",
+  "head_observed": "9e35eda77901807b4e54f325ae1a1b8e686e5348",
+  "assets": [
+    {
+      "path": "DP14_FinalArchiveBindings.jsonl",
+      "sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+      "rows": 6
+    },
+    {
+      "path": "DP14_FinalArchiveImageSourceReceipts.json",
+      "sha256": "e673b97d54784af3a0e840dd96afa87a7ae4a637c99be6221f1e43feef8ed848",
+      "rows": 1
+    },
+    {
+      "path": "DP14_FinalFormatRecords.schema.json",
+      "sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+      "rows": 1
+    },
+    {
+      "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+      "sha256": "44f2f3dfeb712fd1b8bf1e588307471eeaa1113d1ef10cbf62d90d2778220c95",
+      "rows": 4
+    },
+    {
+      "path": "DP14_FinalWriterRelocationIntegration.jsonl",
+      "sha256": "d423be7a6dbc3ef57493b1d746b2afca9e47045f05dc41ef93a6a132cf6cbb5f",
+      "rows": 100
+    }
+  ],
+  "observed_design_consistency": {
+    "object_relocations": 100,
+    "object_current_row_mismatches": 0,
+    "target_artifact_cases": 28,
+    "runtime_service_atomic_rows": 490,
+    "runtime_source_row_mismatches": 0,
+    "runtime_operations": 349,
+    "runtime_op_target_cells": 2443,
+    "runtime_operation_snapshot_stale_ops": 0,
+    "runtime_ledger_snapshot_stale_cells": 0,
+    "prior_ledger_stale_cells": 770,
+    "dynamic_elf_relocation_rows": 37,
+    "dynamic_numeric_primary_source_matches": 37,
+    "D_and_R_trace_rows": 48,
+    "trace_reference_resolution_errors": 0
+  },
+  "remaining": [
+    "Final DP13 exact form and relocation catalog (100 object rows retain original 98 and two TLSDESC additions), parent selected producer A64 corrections/MOVDQU and DP13 encoder-output schema binding.",
+    "Mach public independent arbitrary cross-section all-or-none grouping lacks generic native record: exact independent weak and native subordinate contracts and controlled complete-input preselection supplied, preserve required undeclared group decision boundary.",
+    "Native source-map and metadata actual final linker contribution proof, additional native debugger format only when explicit selected profile; no raw source embedding without authority.",
+    "Actual archive/writer/native linker/SDK/readers and equality evidence NOT_RUN."
+  ],
+  "source_disposition": "Nine newly retrieved official archive/dyld sources retained private WSL and tracked in DP14_FinalArchiveImageSourceReceipts; no originals in Git, no deletion or cloud changes. All independent design files retained for parent integration.",
+  "product_implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN"
+}

@@ -1,0 +1,83 @@
+{
+  "subject": "AICompiler",
+  "state": "INDEPENDENT_PREPARATION_PENDING_FORMAL_UPSTREAM_INTEGRATION",
+  "head_observed": "9e35eda77901807b4e54f325ae1a1b8e686e5348",
+  "assets": [
+    {
+      "path": "DP15_FinalD13D14D15ClauseTrace.jsonl",
+      "sha256": "1325aa49d664518ffc1148dce808cd7a936da548507ee71349f2dd3581352cee",
+      "rows": 48
+    },
+    {
+      "path": "DP15_FinalDynamicRelocationBindings.jsonl",
+      "sha256": "b22f4b4ba32dc4675e0a9187f1e5bb3507aff14aa37a7ab467c44468a46bfb2a",
+      "rows": 37
+    },
+    {
+      "path": "DP15_FinalDynamicRelocationSourceAudit.jsonl",
+      "sha256": "76a170a47eb36b14beda2574c1d334ed5faf5cbea775f7a21858c657d38b595d",
+      "rows": 37
+    },
+    {
+      "path": "DP15_FinalLinkAndObservationContract.jsonl",
+      "sha256": "fd378d5654bf9d37c68a825d098519a42d41e8a11c5008bf5b1e6cf7602d4c6c",
+      "rows": 5
+    },
+    {
+      "path": "DP15_FinalMappedForeignExceptionProvider.jsonl",
+      "sha256": "42fb0f75e1486d46b7a3b8a95eb2acdec2b822f9ee98e0869351b78741d63770",
+      "rows": 4
+    },
+    {
+      "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+      "sha256": "716a29362d76b9d09b9af4f2eee5ebcb75011012e4caf1850b1cfc6d253c7874",
+      "rows": 8
+    },
+    {
+      "path": "DP15_FinalRuntimeOperationBindings.jsonl",
+      "sha256": "72dea5255e817db72b2b26d2fca5cab61ac61bb128360db9155e6f664f2daa7b",
+      "rows": 349
+    },
+    {
+      "path": "DP15_FinalRuntimeServiceBindings.jsonl",
+      "sha256": "8e899cab8dc11b3cee4e5bf764f4da852857284d3567ff1f4616475d6e32fe87",
+      "rows": 490
+    },
+    {
+      "path": "DP15_FinalStartupHelperGuardContract.jsonl",
+      "sha256": "22c672fd3be15a2656bb2c0606864949745574c088655ec2c536a31aff427510",
+      "rows": 7
+    },
+    {
+      "path": "DP15_FinalTargetArtifactBindings.jsonl",
+      "sha256": "2c209c513a56728f985f4dad117f260c5c1e29d8502120420cad9fe106514be5",
+      "rows": 28
+    }
+  ],
+  "observed_design_consistency": {
+    "object_relocations": 100,
+    "object_current_row_mismatches": 0,
+    "target_artifact_cases": 28,
+    "runtime_service_atomic_rows": 490,
+    "runtime_source_row_mismatches": 0,
+    "runtime_operations": 349,
+    "runtime_op_target_cells": 2443,
+    "runtime_operation_snapshot_stale_ops": 0,
+    "runtime_ledger_snapshot_stale_cells": 0,
+    "prior_ledger_stale_cells": 770,
+    "dynamic_elf_relocation_rows": 37,
+    "dynamic_numeric_primary_source_matches": 37,
+    "D_and_R_trace_rows": 48,
+    "trace_reference_resolution_errors": 0
+  },
+  "remaining": [
+    "DP12 formal complete exact helper body/typed instance/charge/guard/ABI final binding and source/C16 ledger rebind. Provider backend candidate names not proof of actual installed ABI/guard.",
+    "Exact native dependency/SDK/CRT/loader/tool versions/hashes/path/argv/actual effect authority and target real CPU environment remain UNKNOWN. Chained fixups selected generic64 reader defined; legacy dyld bind/rebase bytecode or compressed names / optional ELF RELR require source-defined decoder if actual selected output emits.",
+    "Specific foreign provider type recognition/capture/release/ownership and permission per declared scope unresolved until actual registry binding; generic foreign exception class/code cannot prove type. No arbitrary C++/Rust native type mapping.",
+    "Actual 28 native outputs/21 cross object and independent ABI/effect/source witnesses not executed. D19 publication/D20 guard no success from static form."
+  ],
+  "source_disposition": "Nine newly retrieved official archive/dyld sources retained private WSL and tracked in DP14_FinalArchiveImageSourceReceipts; no originals in Git, no deletion or cloud changes. All independent design files retained for parent integration.",
+  "product_implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN"
+}

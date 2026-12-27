@@ -728,7 +728,8 @@
             "PRESERVATION_FAIL",
             "AUTHORIZATION_EFFECT_FAIL",
             "RESOURCE_EVIDENCE_UNKNOWN",
-            "RESOURCE_LIMIT_EXCEEDED"
+            "RESOURCE_LIMIT_EXCEEDED",
+            "AUTHORIZATION_REJECTED"
           ]
         },
         "source_result_ref": {
@@ -1244,7 +1245,8 @@
                   "failure_class": {
                     "enum": [
                       "INVALID_USAGE",
-                      "PRE_EFFECT_CONFLICT"
+                      "PRE_EFFECT_CONFLICT",
+                      "AUTHORIZATION_REJECTED"
                     ]
                   }
                 }
@@ -1288,7 +1290,8 @@
                 "properties": {
                   "failure_class": {
                     "enum": [
-                      "BUILD_EXECUTION_FAILURE"
+                      "BUILD_EXECUTION_FAILURE",
+                      "RESOURCE_LIMIT_EXCEEDED"
                     ]
                   }
                 }
@@ -1310,7 +1313,8 @@
                 "properties": {
                   "failure_class": {
                     "enum": [
-                      "BUILD_EXECUTION_FAILURE"
+                      "BUILD_EXECUTION_FAILURE",
+                      "RESOURCE_LIMIT_EXCEEDED"
                     ]
                   }
                 }
@@ -1354,7 +1358,8 @@
                 "properties": {
                   "failure_class": {
                     "enum": [
-                      "UNKNOWN"
+                      "UNKNOWN",
+                      "RESOURCE_EVIDENCE_UNKNOWN"
                     ]
                   }
                 }

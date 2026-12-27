@@ -1,0 +1,47 @@
+{
+  "id": "DP18-FINAL-AUTHORIZATION-REJECTION",
+  "source": {
+    "path": "DP18_PublicContracts.candidate.schema.json",
+    "sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1"
+  },
+  "changes": [
+    {
+      "pointer": "/$defs/Scope/properties/failure_class/enum",
+      "action": "ADD_ENUM_MEMBER",
+      "value": "AUTHORIZATION_REJECTED"
+    },
+    {
+      "pointer": "/$defs/CommandResponse/allOf/<status=REJECTED>/then/properties/scope/properties/failure_class/enum",
+      "action": "ADD_ENUM_MEMBER",
+      "value": "AUTHORIZATION_REJECTED"
+    }
+  ],
+  "rule": "Known explicit authorization denial before actual action is REJECTED/exit2/AUTHORIZATION_REJECTED; invalid malformed input remains INVALID_USAGE, pre-effect identity conflict PRE_EFFECT_CONFLICT, required missing grant/guard BLOCKED, unknown actual poststart outcome UNKNOWN, actual observed forbidden effect FAILED_REQUIREMENT/AUTHORIZATION_EFFECT_FAIL exit5 subject D19 resource gate.",
+  "parent_adopted": true,
+  "wire_keys_unchanged": true,
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "prior_source": {
+    "path": "DP18_PublicContracts.candidate.schema.json",
+    "sha256": "61a2b3c88d8e61d32bba77a24fba0c5300c27ccdcfcc0ff120f3ebcc11beed67"
+  },
+  "state": "CENTRALLY_INTEGRATED_AUTHORIZATION_AND_RESOURCE_STATUS",
+  "authorization_integration_sha256": "23362446961b555cbcd9d21154b93caf6501be00b209ee23ff72735ddf9ef242",
+  "resource_gate_status_repairs": [
+    {
+      "pointer": "/$defs/CommandResponse/allOf/17/then/properties/scope/properties/failure_class/enum",
+      "added": "RESOURCE_LIMIT_EXCEEDED",
+      "reason": "Existing per-status conditional conflicted with adopted resource failure gate condition."
+    },
+    {
+      "pointer": "/$defs/CommandResponse/allOf/18/then/properties/scope/properties/failure_class/enum",
+      "added": "RESOURCE_LIMIT_EXCEEDED",
+      "reason": "Existing per-status conditional conflicted with adopted resource failure gate condition."
+    },
+    {
+      "pointer": "/$defs/CommandResponse/allOf/20/then/properties/scope/properties/failure_class/enum",
+      "added": "RESOURCE_EVIDENCE_UNKNOWN",
+      "reason": "Existing per-status conditional conflicted with adopted resource failure gate condition."
+    }
+  ]
+}

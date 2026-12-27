@@ -12,13 +12,13 @@
     {
       "id": "DP04",
       "path": "DP04_FinalDesignClosure.json",
-      "sha256": "eca12705ad1bc68356af40ab29ffa98bd0d5180ac1108aafdca1f7c3f8e816ff",
+      "sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb",
       "state": "COMPLETED"
     },
     {
       "id": "DP19",
       "path": "DP19_LocalDesignClosure.json",
-      "sha256": "4aeb2fa88342f5e5ab7492e690758430a5b8a8afb9f54e37bfe5169c0994c7d4",
+      "sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
       "state": "COMPLETED"
     },
     {
@@ -31,7 +31,7 @@
   "assets": [
     {
       "path": "DP05_FinalSemanticCoreContract.jsonl",
-      "sha256": "7401aa7326425e8d0a5655d824201ae8dab21eed374eb85783a10c073750b26a"
+      "sha256": "a0892be2b7eb3685601610a1bae18ebbc4085d1030a84ac47fe71cc10d458e18"
     },
     {
       "path": "DP05_FinalTypeLifecycleRows.jsonl",
@@ -43,11 +43,11 @@
     },
     {
       "path": "DP05_FinalOpcodeValidationRows.jsonl",
-      "sha256": "709552bc250cd9243389a6f6323b0a30e4bff04a3de1e884d296eee5a274240b"
+      "sha256": "025b7ed4cf33167d210a7af53e4e04945fee793fb2563fa344d5208962b5e523"
     },
     {
       "path": "DP05_FinalValidationArtifacts.schema.json",
-      "sha256": "ba93edc635a702ed0db704d34dfe55f7de284ad2ded2f1c17263290375ef2d07"
+      "sha256": "f3ff19c08a06129abdeaf337d9124fff159daa090fbd18451c663789c3b3302f"
     },
     {
       "path": "DP05_FinalClauseCoverage.jsonl",
@@ -55,11 +55,11 @@
     },
     {
       "path": "DP05_FinalDesignAudit.json",
-      "sha256": "c4947ab39915d264c831add62d24e7c9256f57b6ed41322faf936ef5a97e2be7"
+      "sha256": "4f91fb396c25c3129bf142385c504fac441bfe76fd91a32fbbb68596c5c6342c"
     },
     {
       "path": "DP05_FinalSemanticProfile.json",
-      "sha256": "ff23946d44573d3049dd64ded3d947f40828b99e6156c179c2cb583c17d36dd6"
+      "sha256": "ea489cf1e8939ab97cce42ef439fb312130ef2cf62fac8cbe07b0c0b38cdad02"
     }
   ],
   "coverage": {
@@ -142,5 +142,24 @@
     "meaning": "Four existing normalized op semantics and exact service/result/ownership registry adoption; downstream actual implementation and quality not run.",
     "semantic_rows": 4,
     "wire_changes": 0
-  }
+  },
+  "local_exception_edge_binding": {
+    "path": "DP12_FinalExceptionEdgeIntegrationDelta.jsonl",
+    "sha256": "0a5f28d67b9b2435c2c4f5e984c783f7ba4db78c940b7f2eef167182355f5a8a",
+    "semantic_schema_sha256": "f3ff19c08a06129abdeaf337d9124fff159daa090fbd18451c663789c3b3302f"
+  },
+  "rebind_history": [
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "e70a5c83deef9a46d45a597b0732466ecea5ab8649c5d4afbb5d2579877f51c9",
+      "current_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP04_FinalDesignClosure.json",
+      "prior_sha256": "4b62fd9851d5d1199fb3d7975e060f71d751f4434e3edabc7388542bf0c53f55",
+      "current_sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb"
+    }
+  ]
 }

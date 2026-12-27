@@ -327,7 +327,9 @@
             "CASE",
             "DEFAULT",
             "INVOKE_SUCCESS",
-            "INVOKE_ERROR"
+            "INVOKE_ERROR",
+            "RAISE_HANDLER",
+            "RESUME_HANDLER"
           ]
         },
         "payload": {

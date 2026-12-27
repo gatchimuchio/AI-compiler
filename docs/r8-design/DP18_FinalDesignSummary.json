@@ -1,0 +1,231 @@
+{
+  "id": "DP18-FINAL-DESIGN-SUMMARY",
+  "subject": "AICompiler",
+  "state": "LOCAL_DESIGN_PREPARED_FORMAL_DEPENDENCIES_PENDING",
+  "formal_dependencies": [
+    {
+      "path": "DP01_ProfileRegistry.json",
+      "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a",
+      "state": "ARTIFACT_PRESENT"
+    },
+    {
+      "path": "DP02_FinalDesignClosure.json",
+      "sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9",
+      "state": "COMPLETED_LOCAL_DESIGN_CONTRACT"
+    },
+    {
+      "path": "DP03_FinalDesignClosure.json",
+      "sha256": "0db6a7d8d8f72fb6bc2aaf8c8214eebb3048c98a4ae6419e344ba9e430de73d2",
+      "state": "COMPLETED_LOCAL_MODEL_ADAPTER_DESIGN_CONTRACT"
+    },
+    {
+      "path": "DP04_FinalDesignClosure.json",
+      "sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb",
+      "state": "COMPLETED_LOCAL_CODEC_DESIGN_CONTRACT"
+    },
+    {
+      "path": "DP13_FinalDesignClosure.json",
+      "state": "FORMAL_CLOSURE_PENDING"
+    },
+    {
+      "path": "DP14_FinalDesignClosure.json",
+      "state": "FORMAL_CLOSURE_PENDING"
+    },
+    {
+      "path": "DP15_FinalDesignClosure.json",
+      "state": "FORMAL_CLOSURE_PENDING"
+    },
+    {
+      "path": "DP16_FinalDesignClosure.json",
+      "state": "FORMAL_CLOSURE_PENDING"
+    },
+    {
+      "path": "DP17_FinalDesignClosure.json",
+      "sha256": "8bc0faf6a773066faeeeda1a45db2e4ac5847ee10b86f085094102f9c41b6d0f",
+      "state": "COMPLETED_LOCAL_EDIT_REPAIR_PRESERVATION_DESIGN"
+    },
+    {
+      "path": "DP19_LocalDesignClosure.json",
+      "sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    },
+    {
+      "path": "DP20_LocalDesignClosure.json",
+      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    },
+    {
+      "path": "DP22_FinalDesignClosure.json",
+      "state": "FORMAL_CLOSURE_PENDING"
+    }
+  ],
+  "source_assets": [
+    {
+      "path": "DP18_PublicContracts.candidate.schema.json",
+      "sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1"
+    },
+    {
+      "path": "DP18_PublicOperationContract.jsonl",
+      "sha256": "3d8013178612249a3f18758c4b25a9a94db5646c54dbb65c2f51fc073d705606"
+    },
+    {
+      "path": "DP18_BuildPackagingContract.jsonl",
+      "sha256": "a9e6b41ee6bd8989f63b4753b967223c16cf00ea24e1dcc9fcd867dfdb2b0247"
+    },
+    {
+      "path": "DP02_FinalRequestEnvelope.schema.json",
+      "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+    },
+    {
+      "path": "DP16_FinalDesignSummary.json",
+      "sha256": "6095c1f8707a12449c1ae072a2d5377d9ab36ff1178d9b94376e118a0719a8d4"
+    },
+    {
+      "path": "DP17_FinalDesignClosure.json",
+      "sha256": "8bc0faf6a773066faeeeda1a45db2e4ac5847ee10b86f085094102f9c41b6d0f"
+    },
+    {
+      "path": "DP20_RevisedProviderJavaConstruction.jsonl",
+      "sha256": "b5265c76d555e49bcb5496a635077441a6871cc6e3fa6f86b28662fbfa1e37b4"
+    },
+    {
+      "path": "DP20_LocalDesignClosure.json",
+      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f"
+    },
+    {
+      "path": "DP19_RevisedResourcePublication.schema.json",
+      "sha256": "99ea04fcb19ff9ecbb676bda2a85b9bdc74ce4c493afb0b0bd89d10e2e687b00"
+    },
+    {
+      "path": "DP19_Evidence.draft.schema.json",
+      "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+    },
+    {
+      "path": "DP01_ProfileRegistry.json",
+      "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a"
+    }
+  ],
+  "legacy_product_observation": [
+    {
+      "path": "src/main/java/aic/AICompiler.java",
+      "sha256": "d0ea4fbd5cfec8c15278a84dbc566ca70378c124de17bf53a0971e4a1a5c4cb8",
+      "scope": "Existing legacy entry observation only; no build/execute"
+    },
+    {
+      "path": "src/main/java/aic/Main.java",
+      "sha256": "937f276fb5eea2b45b9b598fee54b88f8342d00e62d4baeaef952aff64bf54b9",
+      "scope": "Existing legacy entry observation only; no build/execute"
+    },
+    {
+      "path": "build.sh",
+      "sha256": "1b6b5d6f7f47df81d4096b6ef7d3da3bdadd08643947c0c3908c6c868d7a7769",
+      "scope": "Existing legacy entry observation only; no build/execute"
+    }
+  ],
+  "assets": [
+    {
+      "path": "DP18_FinalClauseAudit.jsonl",
+      "sha256": "45f1d77db8a6be2f6cc47f9a04176e2e7c85629a4350aee690f2be39b797609d"
+    },
+    {
+      "path": "DP18_FinalCliRoutes.jsonl",
+      "sha256": "fedc22c66d9e4e6d61e4ca83f68f0ff0ad6d1e63ee73d073680bfe82c0782039"
+    },
+    {
+      "path": "DP18_FinalDesignAudit.json",
+      "sha256": "532728a99a39d8ce14803600dfaeeea11905c785c334c1357cc94f6d1eda659e"
+    },
+    {
+      "path": "DP18_FinalExitStatusMatrix.jsonl",
+      "sha256": "907dbd4384c22cec02ed55cc600463c162b67d66bca6e7bba14ec937e264655b"
+    },
+    {
+      "path": "DP18_FinalHostBuildRecipes.jsonl",
+      "sha256": "988ef5a8970d314f9e4e5cbcbe7848d04a2feff23f26ed88a161ee6f55d4b635"
+    },
+    {
+      "path": "DP18_FinalPackagingArtifacts.schema.json",
+      "sha256": "6f6eaf95ffe9241d6ec7a6c118a486e806c133e7aabc54e4580459f2e3704c79"
+    },
+    {
+      "path": "DP18_FinalProducerConsumer.jsonl",
+      "sha256": "14be1fb5b516a816aceb18b64b35960283a74d28a44cacda2731d1a4a51c1827"
+    },
+    {
+      "path": "DP18_FinalPublicOperationContract.jsonl",
+      "sha256": "9dec961e76b20fb6fd78d53720d659719a79c10e1604b2cc93dae0e9ff4502fc"
+    },
+    {
+      "path": "DP18_FinalQualityCaseDesign.jsonl",
+      "sha256": "64417916ed533aab9b173d9f160e3190e252dbbdf62108025464a16db6bd1524"
+    },
+    {
+      "path": "DP18_FinalSchemaDelta.json",
+      "sha256": "f2425f7f850ba0a53b72e355f6111eed9ae2f12c6bbf91ce4e498e127cf69d06"
+    },
+    {
+      "path": "DP18_FinalSourceAcquisition.jsonl",
+      "sha256": "083bd035b6743f825073d7c305e3aeb4e4b5a903c6a4b3cdd734a2567bccb1c2"
+    },
+    {
+      "path": "DP18_FinalSourceReview.jsonl",
+      "sha256": "ca7a0cd69df5cf390b9ffaf8e7fb86622f427648115ea04625405ec01743f420"
+    }
+  ],
+  "coverage": {
+    "D18_rules": 7,
+    "R18_clauses": 5,
+    "R18_assertions": 3,
+    "host_profiles": 3,
+    "mandatory_target_profiles": 7,
+    "schema_definitions": 26,
+    "CLI_routes": 12,
+    "status_matrix_rows": 21,
+    "producer_consumer": 13
+  },
+  "remaining": [
+    "Formal predecessor closures enumerated, then rebind exact native lowering/writer/consumer, DP16 and DP22 compatibility.",
+    "Actual JDK17 build CLI/API parity/three host packaging/native witness and independent quality after DI24. Actual provider/guard/SDK availability remains UNKNOWN until admission.",
+    "DP24 complete design handoff."
+  ],
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "dependency_rebind_history": [
+    {
+      "path": "DP17_FinalDesignClosure.json",
+      "prior_sha256": "efd093227412a320ac8f17592bb2d77ed70063954ee3b56acc2ad79374ace3c4",
+      "current_sha256": "8bc0faf6a773066faeeeda1a45db2e4ac5847ee10b86f085094102f9c41b6d0f"
+    },
+    {
+      "path": "DP16_FinalDesignSummary.json",
+      "prior_sha256": "48dddc274ed1f36e3621eb24b39b5ab3dba142637ab68f60ad483fab8c8734a7",
+      "current_sha256": "6095c1f8707a12449c1ae072a2d5377d9ab36ff1178d9b94376e118a0719a8d4"
+    },
+    {
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "e70a5c83deef9a46d45a597b0732466ecea5ab8649c5d4afbb5d2579877f51c9",
+      "current_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc"
+    },
+    {
+      "path": "DP17_FinalDesignClosure.json",
+      "prior_sha256": "efd093227412a320ac8f17592bb2d77ed70063954ee3b56acc2ad79374ace3c4",
+      "current_sha256": "8bc0faf6a773066faeeeda1a45db2e4ac5847ee10b86f085094102f9c41b6d0f"
+    },
+    {
+      "path": "DP04_FinalDesignClosure.json",
+      "prior_sha256": "4b62fd9851d5d1199fb3d7975e060f71d751f4434e3edabc7388542bf0c53f55",
+      "current_sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb"
+    },
+    {
+      "path": "DP03_FinalDesignClosure.json",
+      "prior_sha256": "fcdcbf8c169fae4b0243fa062929eb3815f73b07ad446eee7844086b871284ec",
+      "current_sha256": "0db6a7d8d8f72fb6bc2aaf8c8214eebb3048c98a4ae6419e344ba9e430de73d2"
+    },
+    {
+      "path": "DP02_FinalDesignClosure.json",
+      "prior_sha256": "3ecc4ae62b3f1b3fb4c5486a21c5b967367591662ca4a85f31fbd8abac2c9e60",
+      "current_sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9"
+    }
+  ]
+}

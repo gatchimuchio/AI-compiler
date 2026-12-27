@@ -18,13 +18,13 @@
       "minLength": 1
     },
     "Id": {
-      "$ref": "DP17_FinalEditContract.schema.json#/$defs/Id"
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/Id"
     },
     "UDec": {
-      "$ref": "DP17_FinalEditContract.schema.json#/$defs/UDec"
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/UDec"
     },
     "Hash": {
-      "$ref": "DP17_FinalEditContract.schema.json#/$defs/Hash"
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/Hash"
     },
     "PresentRef": {
       "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
@@ -36,16 +36,16 @@
       "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
     },
     "EntityRef": {
-      "$ref": "DP17_FinalEditContract.schema.json#/$defs/EntityRef"
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/EntityRef"
     },
     "FieldPath": {
-      "$ref": "DP17_FinalEditContract.schema.json#/$defs/FieldPath"
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/FieldPath"
     },
     "PositionRef": {
-      "$ref": "DP17_FinalEditContract.schema.json#/$defs/PositionRef"
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/PositionRef"
     },
     "FieldSelector": {
-      "$ref": "DP17_FinalEditContract.schema.json#/$defs/FieldSelector"
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/FieldSelector"
     },
     "IdentitySelector": {
       "type": "object",

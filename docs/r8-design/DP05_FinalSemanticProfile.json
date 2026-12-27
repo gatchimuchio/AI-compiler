@@ -18,7 +18,7 @@
   "rule_refs": [
     {
       "path": "OpcodeSchema.normalized.jsonl",
-      "sha256": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26"
+      "sha256": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856"
     },
     {
       "path": "TypeSchema.concrete.jsonl",
@@ -26,11 +26,11 @@
     },
     {
       "path": "CoreContracts.concrete.jsonl",
-      "sha256": "1a2ee788709cd21b711f4449a68b8d001ad4416cf25bd2d3f4a3a2d2dc6989c0"
+      "sha256": "552efe7c3b1c724526c016703d555733a8d70161346bc9dfd9f5b461d7668046"
     },
     {
       "path": "DP05_FinalSemanticCoreContract.jsonl",
-      "sha256": "7401aa7326425e8d0a5655d824201ae8dab21eed374eb85783a10c073750b26a"
+      "sha256": "a0892be2b7eb3685601610a1bae18ebbc4085d1030a84ac47fe71cc10d458e18"
     },
     {
       "path": "DP05_FinalRolePredicateCatalog.jsonl",
@@ -62,7 +62,7 @@
     },
     {
       "path": "DP07_ResultBindingIntegration.jsonl",
-      "sha256": "a75c7f73fb0964816e21f7dc8a44735448084d30a9f090ae7318e9b716841782"
+      "sha256": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6"
     },
     {
       "path": "DP07_ResultLayoutProjection.jsonl",
@@ -170,7 +170,7 @@
     },
     {
       "path": "DP09_FinalCallFrameUnwindContract.jsonl",
-      "sha256": "e1a1b283ba7f71d9ae2602c1b2c6830447ab7aa1d3dd0758677701dd5a4844bf"
+      "sha256": "4f10e81fb151068abe89b5c52027fe9da24cf64baed2fbedc21e3f0845f63cae"
     },
     {
       "path": "DP09_FinalABIClassification.jsonl",
@@ -251,6 +251,10 @@
     {
       "path": "DP11_FinalConcurrencyArtifacts.schema.json",
       "sha256": "cfee96f398ce26d79b553bff619b7b6f5a4a1c3ef31b8fb24ab243787787ed00"
+    },
+    {
+      "path": "DP12_FinalExceptionEdgeIntegrationDelta.jsonl",
+      "sha256": "0a5f28d67b9b2435c2c4f5e984c783f7ba4db78c940b7f2eef167182355f5a8a"
     }
   ],
   "freeze_rules": [

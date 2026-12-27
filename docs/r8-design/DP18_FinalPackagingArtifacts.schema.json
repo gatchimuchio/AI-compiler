@@ -1,0 +1,961 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AICompiler R8 D18 packaging and public dispatch evidence",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/SourceBundle"
+    },
+    {
+      "$ref": "#/$defs/SourceManifest"
+    },
+    {
+      "$ref": "#/$defs/PackageBuildRecord"
+    },
+    {
+      "$ref": "#/$defs/DistributionManifest"
+    },
+    {
+      "$ref": "#/$defs/PublicDispatchRecord"
+    },
+    {
+      "$ref": "#/$defs/HostLaunchBinding"
+    }
+  ],
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "Hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "RelativePath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "HostId": {
+      "enum": [
+        "H-WINDOWS-JDK17",
+        "H-LINUX-JDK17",
+        "H-MACOS-JDK17"
+      ]
+    },
+    "TargetId": {
+      "enum": [
+        "T-LX",
+        "T-LA",
+        "T-LR",
+        "T-WX",
+        "T-WA",
+        "T-MX",
+        "T-MA"
+      ]
+    },
+    "PresentRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "Diagnostic": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+    },
+    "TimeValue": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/TimeValue"
+    },
+    "ToolIdentity": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ToolIdentity"
+    },
+    "ToolInvocation": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ToolInvocation"
+    },
+    "RunIdentity": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+    },
+    "ModuleSource": {
+      "type": "object",
+      "properties": {
+        "module_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "format_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "module_id",
+        "source_ref",
+        "format_profile"
+      ],
+      "additionalProperties": false
+    },
+    "SourceBundle": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.SourceBundle/1"
+        },
+        "bundle_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_modules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModuleSource"
+          },
+          "minItems": 1
+        },
+        "dependency_lock_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "format_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "schema",
+        "bundle_id",
+        "source_modules",
+        "dependency_lock_ref",
+        "format_profile",
+        "semantic_profile"
+      ],
+      "additionalProperties": false
+    },
+    "SourceFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelativePath"
+        },
+        "role": {
+          "enum": [
+            "PRODUCT_JAVA",
+            "BUILD_JAVA",
+            "BUILD_LAUNCHER",
+            "COMPATIBILITY_RESOURCE",
+            "R8_RUNTIME_RESOURCE",
+            "DESIGN_SPEC",
+            "LICENSE",
+            "GUIDE",
+            "OTHER_APPROVED"
+          ]
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Hash"
+        }
+      },
+      "required": [
+        "path",
+        "role",
+        "size_bytes",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "SourceManifest": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.BuildSourceManifest/1"
+        },
+        "source_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_commit": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "source_clean": {
+          "enum": [
+            "CLEAN",
+            "DIRTY",
+            "UNKNOWN"
+          ]
+        },
+        "dirty_snapshot_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SourceFile"
+          }
+        },
+        "r8_adoption_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          }
+        },
+        "r7_compatibility_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          }
+        },
+        "license_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          }
+        },
+        "manifest_algorithm": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "schema",
+        "source_id",
+        "source_commit",
+        "source_clean",
+        "dirty_snapshot_ref",
+        "files",
+        "r8_adoption_refs",
+        "r7_compatibility_refs",
+        "license_refs",
+        "manifest_algorithm"
+      ],
+      "additionalProperties": false
+    },
+    "BuildToolchain": {
+      "type": "object",
+      "properties": {
+        "jdk_home": {
+          "$ref": "#/$defs/Id"
+        },
+        "java_feature": {
+          "const": "17"
+        },
+        "java_actual": {
+          "$ref": "#/$defs/ToolIdentity"
+        },
+        "javac_actual": {
+          "$ref": "#/$defs/ToolIdentity"
+        },
+        "jar_actual": {
+          "$ref": "#/$defs/ToolIdentity"
+        },
+        "jdk_runtime_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "host_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "os_identity_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "cpu_arch": {
+          "$ref": "#/$defs/Id"
+        },
+        "ffm_module_status": {
+          "enum": [
+            "PRESENT",
+            "MISSING",
+            "UNKNOWN"
+          ]
+        }
+      },
+      "required": [
+        "jdk_home",
+        "java_feature",
+        "java_actual",
+        "javac_actual",
+        "jar_actual",
+        "jdk_runtime_ref",
+        "host_id",
+        "os_identity_ref",
+        "cpu_arch",
+        "ffm_module_status"
+      ],
+      "additionalProperties": false
+    },
+    "ArchiveEntry": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelativePath"
+        },
+        "role": {
+          "enum": [
+            "CLASS",
+            "EMBEDDED_STATIC_RESOURCE",
+            "EMBEDDED_BUILD_PROVENANCE",
+            "MANIFEST",
+            "LICENSE",
+            "OTHER_APPROVED"
+          ]
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Hash"
+        },
+        "deterministic_projection": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "role",
+        "size_bytes",
+        "sha256",
+        "deterministic_projection"
+      ],
+      "additionalProperties": false
+    },
+    "PackageBuildRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.PackageBuild/1"
+        },
+        "build_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_manifest_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "toolchain": {
+          "$ref": "#/$defs/BuildToolchain"
+        },
+        "guard_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "resource_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "javac_argfile_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "tool_invocations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolInvocation"
+          }
+        },
+        "archive_entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchiveEntry"
+          }
+        },
+        "entry_projection_sha256": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Hash"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "embedded_build_record_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "staged_jar_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "final_state": {
+          "enum": [
+            "COMPLETED",
+            "FAILED",
+            "BLOCKED",
+            "UNKNOWN",
+            "TIMEOUT"
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "observed_at": {
+          "$ref": "#/$defs/TimeValue"
+        }
+      },
+      "required": [
+        "schema",
+        "build_id",
+        "source_manifest_ref",
+        "toolchain",
+        "guard_profile",
+        "resource_profile",
+        "authorization_ref",
+        "javac_argfile_ref",
+        "tool_invocations",
+        "archive_entries",
+        "entry_projection_sha256",
+        "embedded_build_record_ref",
+        "staged_jar_ref",
+        "final_state",
+        "diagnostics",
+        "observed_at"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "final_state": {
+                "const": "COMPLETED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "staged_jar_ref": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/ContentRef"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "availability": {
+                        "const": "PRESENT"
+                      }
+                    },
+                    "required": [
+                      "availability"
+                    ]
+                  }
+                ]
+              },
+              "entry_projection_sha256": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "tool_invocations": {
+                "minItems": 2
+              },
+              "archive_entries": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "DependencyLicense": {
+      "type": "object",
+      "properties": {
+        "dependency_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "enum": [
+            "JDK",
+            "OS_FACILITY",
+            "TARGET_SDK",
+            "NATIVE_LINKER",
+            "LICENSED_SPEC",
+            "THIRD_PARTY"
+          ]
+        },
+        "version": {
+          "$ref": "#/$defs/Id"
+        },
+        "identity_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "license_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "source_url": {
+          "$ref": "#/$defs/Id"
+        },
+        "reason": {
+          "$ref": "#/$defs/Id"
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "required_scope": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "dependency_id",
+        "kind",
+        "version",
+        "identity_ref",
+        "license_ref",
+        "source_url",
+        "reason",
+        "alternatives",
+        "required_scope"
+      ],
+      "additionalProperties": false
+    },
+    "DistributionEntry": {
+      "type": "object",
+      "properties": {
+        "relative_path": {
+          "$ref": "#/$defs/RelativePath"
+        },
+        "kind": {
+          "enum": [
+            "JAR",
+            "SOURCE_BUNDLE",
+            "SOURCE_MANIFEST",
+            "BUILD_PROVENANCE",
+            "LICENSE",
+            "NOTICE",
+            "DEPENDENCY_LIST",
+            "GUIDE",
+            "PROFILE_REGISTRY",
+            "COMPATIBILITY_RESOURCE",
+            "OTHER_APPROVED"
+          ]
+        },
+        "ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "relative_path",
+        "kind",
+        "ref"
+      ],
+      "additionalProperties": false
+    },
+    "DistributionManifest": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.DistributionManifest/1"
+        },
+        "package_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "product_version": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_manifest_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "build_record_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "jar_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "source_bundle_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DistributionEntry"
+          }
+        },
+        "dependency_licenses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DependencyLicense"
+          }
+        },
+        "host_profile_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProfileRef"
+          }
+        },
+        "target_profile_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProfileRef"
+          }
+        },
+        "capability_registry_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "known_limitations_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "compatibility_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "package_state": {
+          "enum": [
+            "PRIVATE_BUILD",
+            "ADMITTED_DISTRIBUTION_CANDIDATE",
+            "OWNER_APPROVED_PUBLICATION"
+          ]
+        },
+        "publication_approval_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "package_id",
+        "product_version",
+        "source_manifest_ref",
+        "build_record_ref",
+        "jar_ref",
+        "source_bundle_ref",
+        "entries",
+        "dependency_licenses",
+        "host_profile_refs",
+        "target_profile_refs",
+        "capability_registry_ref",
+        "known_limitations_ref",
+        "compatibility_ref",
+        "package_state",
+        "publication_approval_ref"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "package_state": {
+                "const": "OWNER_APPROVED_PUBLICATION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "publication_approval_ref": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/ContentRef"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "availability": {
+                        "const": "PRESENT"
+                      }
+                    },
+                    "required": [
+                      "availability"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "PublicDispatchRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.PublicDispatch/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "entry": {
+          "enum": [
+            "JAVA_API",
+            "CLI"
+          ]
+        },
+        "command": {
+          "enum": [
+            "compile",
+            "run",
+            "inspect",
+            "verify"
+          ]
+        },
+        "contract_version": {
+          "enum": [
+            "/1",
+            "/2"
+          ]
+        },
+        "selected_route_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "selection_evidence_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "actual_input_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "typed_request_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "guard_admission_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "stage_trace_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "response_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "native_exit_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "entry",
+        "command",
+        "contract_version",
+        "selected_route_id",
+        "selection_evidence_ref",
+        "actual_input_ref",
+        "typed_request_ref",
+        "authorization_ref",
+        "guard_admission_ref",
+        "stage_trace_ref",
+        "response_ref",
+        "native_exit_ref",
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    },
+    "HostLaunchBinding": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.HostLaunchBinding/1"
+        },
+        "host_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "actual_jdk_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "jar_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "worker_jdk_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "supervisor_jdk_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "guard_provider": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "actual_guard_evidence": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "target_id": {
+          "$ref": "#/$defs/TargetId"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "native_requirements_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "native_access_policy": {
+          "enum": [
+            "PRIVATE_SUPERVISOR_ONLY",
+            "NO_FFM"
+          ]
+        },
+        "preflight": {
+          "enum": [
+            "MATCHED",
+            "BLOCKED",
+            "UNKNOWN"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "host_id",
+        "actual_jdk_profile",
+        "jar_ref",
+        "worker_jdk_profile",
+        "supervisor_jdk_profile",
+        "guard_provider",
+        "actual_guard_evidence",
+        "target_id",
+        "target_profile",
+        "native_requirements_ref",
+        "native_access_policy",
+        "preflight"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

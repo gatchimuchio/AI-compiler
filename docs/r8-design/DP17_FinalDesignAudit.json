@@ -1,7 +1,7 @@
 {
   "subject": "AICompiler",
-  "scope": "DP17 design schema/source identity and exact coverage, no product execution",
-  "source_basis_commit": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+  "scope": "DP17 local design identity, schema references, typed rename/repair graph and exact current central source binding. Product quality remains NOT_RUN.",
+  "source_basis_commit": "9e35eda77901807b4e54f325ae1a1b8e686e5348",
   "opcode_rows": 349,
   "opcode_line_ref_matches": 698,
   "type_rows": 20,
@@ -13,13 +13,61 @@
   "clause_trace_rows": 26,
   "producer_consumer_rows": 9,
   "diagnostic_rows": 21,
-  "strict_schema_metaschema_checked": 2,
-  "resolved_schema_reference_count": 212,
+  "strict_schema_metaschema_checked": 3,
+  "resolved_schema_reference_count": 308,
   "wire_schema_delta_defs": [
     "Rename",
     "PatchOperation"
   ],
-  "assertion_scope": "All explicit source row hashes compared against committed coherent basis. Current dirty DP10/11 central updates require final rebind before DP17 formal design closure.",
+  "assertion_scope": "Verified current 349 canonical+349 slot+20 descriptor line references, 469-definition source descriptor, final typed exception-edge update and strict schema reference closure. All 11 formal DP dependencies locally COMPLETED. No product execution or independent QA.",
   "quality": "NOT_RUN",
-  "native_witness": "UNKNOWN"
+  "native_witness": "UNKNOWN",
+  "central_source_sha256": {
+    "DP04_D17_FieldResolver.jsonl": "93e012b84b59d38b4a952b02a251b06ec0296879dc95629e4c4944f6b442d10c",
+    "DP04_CodecDefinitionTable.jsonl": "2033a747f0828813bcba681276c46a025c4fc93e272c0f4bc514c0949d34bb9c",
+    "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+    "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+    "DP02_FinalRequestEnvelope.schema.json": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080",
+    "DP03_FinalSemanticContract.jsonl": "c7e71c56ad33415587358c822f3075eb70fd95ede1c7b769011928b647241fc3",
+    "DP19_StageProducerConsumer.jsonl": "fd9c14cdc7bef12b25f6d6f55707dcfd6900b895f59ceb01076372e13b864865",
+    "DP19_Evidence.draft.schema.json": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a",
+    "DP05_FinalValidationArtifacts.schema.json": "f3ff19c08a06129abdeaf337d9124fff159daa090fbd18451c663789c3b3302f",
+    "DP17_EditContract.candidate.schema.json": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a"
+  },
+  "current_source_row_ref_matches": 718,
+  "rebound_opcode_ids": [
+    "exception.raise",
+    "io.file.open",
+    "ref.borrow.release",
+    "ref.share.sync",
+    "ref.subobject",
+    "resume"
+  ],
+  "active_edit_wire": "DP17_EditContract.candidate.schema.json",
+  "proposal_snapshot": "DP17_FinalEditContract.schema.json (historical structural delta snapshot; $defs equality verified)",
+  "previous_review": {
+    "subject": "AICompiler",
+    "scope": "DP17 design schema/source identity and exact coverage, no product execution",
+    "source_basis_commit": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+    "opcode_rows": 349,
+    "opcode_line_ref_matches": 698,
+    "type_rows": 20,
+    "entity_kinds": 14,
+    "entity_op_policy_cells": 84,
+    "path_steps": 5,
+    "nested_rename_scopes": 12,
+    "relation_kinds": 9,
+    "clause_trace_rows": 26,
+    "producer_consumer_rows": 9,
+    "diagnostic_rows": 21,
+    "strict_schema_metaschema_checked": 2,
+    "resolved_schema_reference_count": 212,
+    "wire_schema_delta_defs": [
+      "Rename",
+      "PatchOperation"
+    ],
+    "assertion_scope": "All explicit source row hashes compared against committed coherent basis. Current dirty DP10/11 central updates require final rebind before DP17 formal design closure.",
+    "quality": "NOT_RUN",
+    "native_witness": "UNKNOWN"
+  }
 }

@@ -1,6 +1,6 @@
 {
   "subject": "AICompiler",
-  "state": "ADOPTED_DESIGN_DELTA_PENDING_CENTRAL_D04_DP17_CONSUMER_REBIND",
+  "state": "APPLIED_TO_SOLE_CANONICAL_EDIT_CONTRACT",
   "source": "DP17_EditContract.candidate.schema.json",
   "source_sha256": "cb8a145e8f65938202a6a1fea10a46ca95508c616745bdccf832f05a793933d1",
   "changes": [
@@ -17,5 +17,14 @@
   ],
   "no_other_wire_changes": true,
   "compatibility": "R8 candidate EditContract/2 and Patch/1 shape refined before final freeze. Existing R7 contracts separately preserved; no silent legacy adaptation. R8 root rename must carry explicit []; no default. DP02/03 card/render, DP04 path resolver, DP19 EditObservation schema refs must bind same final descriptor.",
-  "quality": "NOT_RUN"
+  "quality": "NOT_RUN",
+  "prior_state": "ADOPTED_DESIGN_DELTA_PENDING_CENTRAL_D04_DP17_CONSUMER_REBIND",
+  "result_sha256": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a",
+  "consumer_bindings": [
+    "DP02_FinalRequestEnvelope.schema.json",
+    "DP03_FinalSemanticContract.jsonl",
+    "DP04_D17_FieldResolver.jsonl",
+    "DP19_StageProducerConsumer.jsonl",
+    "DP17_FinalRevisionArtifacts.schema.json"
+  ]
 }

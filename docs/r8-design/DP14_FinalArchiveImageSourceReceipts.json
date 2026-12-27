@@ -1,0 +1,185 @@
+{
+  "subject": "AICompiler",
+  "sources": [
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/darwin-ar.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/Libc/63976b830a836a22649b806fe62e8614fe3e5555/include/ar.h",
+      "sha256": "b0989e62c918aa910fbdd3f4b2c971ec2e4bfe96f9f3f91aa01918c4c12e6a8a",
+      "bytes": 2950,
+      "role": "adopted pin",
+      "disposition": "RETAINED_PRIVATE_WSL_DESIGN_SOURCE",
+      "new_this_unit": true
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/darwin-ranlib.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/cctools/920a2b45080fb9badf31bf675f03b19973f0dd4f/include/mach-o/ranlib.h",
+      "sha256": "6ea4f0a7721a1a68819a2ddd725d215131d4c7e37d3ce4857673da3cbf73fdb6",
+      "bytes": 3901,
+      "role": "adopted pin",
+      "disposition": "RETAINED_PRIVATE_WSL_DESIGN_SOURCE",
+      "new_this_unit": true
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/darwin-libtool.c",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/cctools/920a2b45080fb9badf31bf675f03b19973f0dd4f/misc/libtool.c",
+      "sha256": "fd030825b69e90132e68fc07301dd2ddebe6ae8ac59e861b1e76474875f03ba5",
+      "bytes": 151718,
+      "role": "official pinned implementation supplement",
+      "disposition": "RETAINED_PRIVATE_WSL_DESIGN_SOURCE",
+      "new_this_unit": true
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/gnu-242-archive.c",
+      "url": "https://gnu.googlesource.com/binutils-gdb/+/refs/tags/binutils-2_42/bfd/archive.c?format=TEXT",
+      "sha256": "254de975741f4014f998c4dbbc06a262e8f169b1224a2ee58780b5d5fd999f55",
+      "bytes": 80839,
+      "role": "release source decoded Base64",
+      "disposition": "RETAINED_PRIVATE_WSL_DESIGN_SOURCE",
+      "new_this_unit": true
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/gnu-244-archive.c",
+      "url": "https://gnu.googlesource.com/binutils-gdb/+/refs/tags/binutils-2_44/bfd/archive.c?format=TEXT",
+      "sha256": "51a51f8ac195818277815c59a450551d1dc26dbb64d4e1046ef48b55476d7b74",
+      "bytes": 80900,
+      "role": "release source decoded Base64",
+      "disposition": "RETAINED_PRIVATE_WSL_DESIGN_SOURCE",
+      "new_this_unit": true
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/gnu-242-archive64.c",
+      "url": "https://gnu.googlesource.com/binutils-gdb/+/refs/tags/binutils-2_42/bfd/archive64.c?format=TEXT",
+      "sha256": "46156f0f5c7c675d1b3e785299d1d69280bcfab12a029ba95a81019cd1d03d77",
+      "bytes": 7783,
+      "role": "release source decoded Base64",
+      "disposition": "RETAINED_PRIVATE_WSL_DESIGN_SOURCE",
+      "new_this_unit": true
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/gnu-244-archive64.c",
+      "url": "https://gnu.googlesource.com/binutils-gdb/+/refs/tags/binutils-2_44/bfd/archive64.c?format=TEXT",
+      "sha256": "524b2088feb360ba6ffb1c35a2db2f64cf721600a444ef7bc50c9660e5d0d699",
+      "bytes": 7783,
+      "role": "release source decoded Base64",
+      "disposition": "RETAINED_PRIVATE_WSL_DESIGN_SOURCE",
+      "new_this_unit": true
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/dyld-fixup-chains.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/dyld/93bd81f9d7fcf004fcebcb66ec78983882b41e71/include/mach-o/fixup-chains.h",
+      "sha256": "9e6a755182c437a494e6b46ca72ebe1ee538298c4c0d4d8273e3a03166341f4c",
+      "bytes": 12335,
+      "role": "adopted pin",
+      "disposition": "RETAINED_PRIVATE_WSL_DESIGN_SOURCE",
+      "new_this_unit": true
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/dyld-MachOFile.cpp",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/dyld/93bd81f9d7fcf004fcebcb66ec78983882b41e71/common/MachOFile.cpp",
+      "sha256": "eebf79b34949dde4db86a2b48cef76bf2ae070e6d76f967a2e35a21d80129acd",
+      "bytes": 132689,
+      "role": "adopted pin",
+      "disposition": "RETAINED_PRIVATE_WSL_DESIGN_SOURCE",
+      "new_this_unit": true
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/pe-format.md",
+      "url": "https://raw.githubusercontent.com/MicrosoftDocs/win32/bc82a65f74ef2c4f2f44a3d7db5f7cfebfdc3583/desktop-src/Debug/pe-format.md",
+      "sha256": "b17271a341f9b6e3204cf3f04ed905c25c03fd4cadb7a57bd4aaf38cf56a2fe0",
+      "bytes": 335441,
+      "role": "ADOPTED_PRIMARY",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/loader.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/xnu/a1e26a70f38d1d7daa7b49b258e2f8538ad81650/EXTERNAL_HEADERS/mach-o/loader.h",
+      "sha256": "8780a1e622375833b563f488bc820422c2fb5b8727bb8df8ceaa73ab6f0f88e3",
+      "bytes": 71322,
+      "role": "ADOPTED_PRIMARY",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/nlist.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/xnu/a1e26a70f38d1d7daa7b49b258e2f8538ad81650/EXTERNAL_HEADERS/mach-o/nlist.h",
+      "sha256": "9e1a328c1a9632fae48d4d95b09d377f5007374ddb8addad97e0841052304c96",
+      "bytes": 13793,
+      "role": "ADOPTED_PRIMARY",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/reloc.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/xnu/a1e26a70f38d1d7daa7b49b258e2f8538ad81650/EXTERNAL_HEADERS/mach-o/reloc.h",
+      "sha256": "2c011c2a5266c4f3966a3eed80fb3348e0c0dc3a545bff36319a8b46d984f327",
+      "bytes": 10506,
+      "role": "ADOPTED_PRIMARY",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/object-files.tex",
+      "url": "https://gitlab.com/x86-psABIs/x86-64-ABI/-/raw/e1ce098331da5dbd66e1ffc74162380bcc213236/x86-64-ABI/object-files.tex",
+      "sha256": "8fb53776818ea60e1f242e18ee9f360499223c63ae33808e92cd9d8b60363c1a",
+      "bytes": 31587,
+      "role": "ADOPTED_PRIMARY",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/aaelf64.rst",
+      "url": "https://raw.githubusercontent.com/ARM-software/abi-aa/2025Q1/aaelf64/aaelf64.rst",
+      "sha256": "6ffa88bcaf204f7443dceb2c1d0aace377f2c33e91c248473b0d6640e788657b",
+      "bytes": 149177,
+      "role": "ADOPTED_PRIMARY",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/winnt.h",
+      "url": "https://raw.githubusercontent.com/microsoft/win32metadata/7c49607e21cdfa37d302f651bfa031beb7b81760/generation/WinSDK/RecompiledIdlHeaders/um/winnt.h",
+      "sha256": "d66df443218279ed2ffe7718b5347e64bf712dbfa5d25a3b0692787169405c69",
+      "bytes": 876163,
+      "role": "MICROSOFT_OFFICIAL_SUPPLEMENT",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/ld64-parser.cpp",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/ld64/f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c/src/ld/parsers/macho_relocatable_file.cpp",
+      "sha256": "b732e30e751ad37b78258c2ecb14da05457e9124195532a962f43255129f6363",
+      "bytes": 364396,
+      "role": "APPLE_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/lld-coff-input.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/lld/COFF/InputFiles.cpp",
+      "sha256": "1b8df0860ed3295d755f55c67921cf1e8a93cab71c37b9dd0ce2bb3c3870b724",
+      "bytes": 55413,
+      "role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r7-quality/r8-dp01-linux-reference-444m_vtr/elf42-07-pheader",
+      "sha256": "ffc987c5f6425b119691e26c53e41964c0324ccbc095372f91daff9f1804372e",
+      "bytes": 43189,
+      "role": "prior DP01 ELF GABI source snapshot actual bytes",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r7-quality/r8-dp01-linux-reference-444m_vtr/elf42-08-dynamic",
+      "sha256": "bb2f2d0319083489a1dde78c982d9c9dcf1fbfb28311fba80d26bf66badf7778",
+      "bytes": 85543,
+      "role": "prior DP01 ELF GABI source snapshot actual bytes",
+      "disposition": "RETAINED_PRIOR_PRIVATE_SOURCE",
+      "new_this_unit": false
+    }
+  ],
+  "scope": "Primary archive, dynamic image, layout/loader and native ABI source receipts. Nine newly acquired official/pinned release source files held private, no third-party original in Git. Additional sources already retained and rehashed. Actual installed tools/provider binaries/SDK/license, loader and runtime evidence UNKNOWN. No product/QC/API actions.",
+  "quality": "NOT_RUN"
+}

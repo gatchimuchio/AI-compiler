@@ -1,0 +1,18 @@
+{
+  "subject": "AICompiler",
+  "scope": "Design structural/identity and adopted trace only",
+  "schema_metavalid": true,
+  "schema_definitions": 35,
+  "resolved_schema_refs": 241,
+  "source_clause_refs": 17,
+  "source_mismatches": 0,
+  "contract_rules": 11,
+  "comparator_kinds": 7,
+  "property_families": 6,
+  "planned_truth_cases": 21,
+  "producer_consumer_rows": 14,
+  "formal_state": "READY_FOR_CENTRAL_BINDING_DEPENDENCIES_PENDING",
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN"
+}

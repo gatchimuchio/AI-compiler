@@ -389,6 +389,7 @@
             "UNKNOWN",
             "TIMEOUT",
             "CONFLICT",
+            "FAILED_BUILD",
             "FAILED_EXECUTION"
           ]
         },

@@ -14,13 +14,13 @@
     {
       "id": "DP02",
       "artifact": "DP02_FinalDesignClosure.json",
-      "sha256": "17ea1884e35fd1679253ea4f84a5bb7b3e2a5da01c371a804b9f5de7af8434a3",
+      "sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9",
       "state": "COMPLETED"
     },
     {
       "id": "DP19",
       "artifact": "DP19_LocalDesignClosure.json",
-      "sha256": "4aeb2fa88342f5e5ab7492e690758430a5b8a8afb9f54e37bfe5169c0994c7d4",
+      "sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
       "state": "COMPLETED"
     },
     {
@@ -37,11 +37,11 @@
   "assets": [
     {
       "path": "DP04_FinalCodecContract.jsonl",
-      "sha256": "89c964a521fb0afaccfc9c0b9568f27103c626cffac7c920d4327673b5c9cd1c"
+      "sha256": "a1d43efab67b3bfd4b9d483b658e477f8bb9b039bd2df5ad60e7a7ac89f48927"
     },
     {
       "path": "DP04_FinalProjectionAudit.json",
-      "sha256": "dd465b95abc68fb60d39a45220c25ad8dcd4e385ace4aba8703e7408054e4db9"
+      "sha256": "4e80d663f883b895a9fae4c0352f0941ac309dde9352e2c874af9c8b5c05a305"
     },
     {
       "path": "DP04_FinalSourceMap.schema.json",
@@ -124,5 +124,26 @@
     "meaning": "Four existing normalized op semantics and exact service/result/ownership registry adoption; downstream actual implementation and quality not run.",
     "semantic_rows": 4,
     "wire_changes": 0
-  }
+  },
+  "explicit_local_exception_edge_delta": {
+    "path": "DP12_FinalExceptionEdgeIntegrationDelta.jsonl",
+    "sha256": "0a5f28d67b9b2435c2c4f5e984c783f7ba4db78c940b7f2eef167182355f5a8a",
+    "definitions": 469,
+    "attrs_added": 2,
+    "codec_shape": "actual edges0..1 and required handler_edge NONE/SOME; no new TypeKind/opcode"
+  },
+  "rebind_history": [
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP02_FinalDesignClosure.json",
+      "prior_sha256": "3ecc4ae62b3f1b3fb4c5486a21c5b967367591662ca4a85f31fbd8abac2c9e60",
+      "current_sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "e70a5c83deef9a46d45a597b0732466ecea5ab8649c5d4afbb5d2579877f51c9",
+      "current_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc"
+    }
+  ]
 }

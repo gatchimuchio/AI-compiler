@@ -38,7 +38,7 @@
     },
     {
       "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",
-      "sha256": "be3eeda18b5356225212d61fec3732ae9da27e111555b93a61100d0af869260b"
+      "sha256": "fd9c14cdc7bef12b25f6d6f55707dcfd6900b895f59ceb01076372e13b864865"
     },
     {
       "path": "docs/r8-design/DP19_RevisedResourcePublication.jsonl",
@@ -54,7 +54,7 @@
     },
     {
       "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
-      "sha256": "61a2b3c88d8e61d32bba77a24fba0c5300c27ccdcfcc0ff120f3ebcc11beed67"
+      "sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1"
     }
   ],
   "design_review": "All 11 original regulation entries and R19-C01..05/A01..02 mapped. Typed identity, actual content, stage/role/diagnostic, immutable graph, source provenance, guarded commit, ordinary resource publication refusal, separate evidence, cache/inspect/verify/late and host atomic capability defined. Actual specific payload production and OS/provider implementation apply in dependent DP/DI/QP.",
@@ -62,5 +62,25 @@
   "implementation": "NOT_STARTED",
   "quality": "NOT_RUN",
   "DesignHandoff": "NOT_CREATED",
-  "downstream_role_binding": "DP02_FinalProducerConsumer.jsonl and current DP19 StageProducerConsumer slots"
+  "downstream_role_binding": "DP02_FinalProducerConsumer.jsonl and current DP19 StageProducerConsumer slots",
+  "downstream_edit_evidence_binding": {
+    "schema": "DP17_FinalRevisionArtifacts.schema.json",
+    "sha256": "b9b6380999b871b83932b3d05063588993d1866f1d42941f3d3c3a2d5826a99d",
+    "wire_contract": "DP17_EditContract.candidate.schema.json",
+    "wire_contract_sha256": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a",
+    "role_slots": [
+      "EDIT_DIFF:FULL_SEMANTIC_DIFF",
+      "VALIDATION:PRESERVATION_REPORT",
+      "RESULT:STAGED_RUN_RESULT"
+    ],
+    "formal_scope": "downstream proposed DP17 artifact binding and existing DP19 role/slot; no new DP19 dependency or product QA"
+  },
+  "rebind_history": [
+    {
+      "pointer": "/assets/7",
+      "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
+      "prior_sha256": "61a2b3c88d8e61d32bba77a24fba0c5300c27ccdcfcc0ff120f3ebcc11beed67",
+      "current_sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1"
+    }
+  ]
 }

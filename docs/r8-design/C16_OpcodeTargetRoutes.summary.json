@@ -1,6 +1,6 @@
 {
   "kind": "C16CoverageSummary",
-  "canonical_sha256": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26",
+  "canonical_sha256": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
   "canonical_rows": 349,
   "targets": [
     "T-LX",
@@ -62,12 +62,12 @@
   "whole_domain_UNKNOWN_cells": 2443,
   "implementation_quality": "NOT_STARTED / NOT_RUN / native UNKNOWN",
   "source_dependencies": {
-    "OpcodeSchema.normalized.jsonl": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26",
+    "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
     "DP08_MemoryTransitionTable.jsonl": "8e8b718f1a01d016e6676cd1b0d655b0148a2cfc7f509a251648376788a7997c",
     "DP12_IntegerLoweringRecipes.jsonl": "37d20f6571cab3ee68ecdca3641d16f396e9ee7798b01b20d58a1989a218768e",
     "DP12_LoweringPassContract.jsonl": "c5b919b011a6828df449f19f83b198ed4dcfc536ee714a8117d2cce7fc9834dc",
     "C16_IntegerPrimitiveBindings.jsonl": "d98f827475730da5c11d818404c800a3252fc361726008db07b12a38f5bfcde9",
-    "C16_RuntimeAndCompositeRecipes.jsonl": "2bad74aec06bbaddf5fcc8ad87e310bd750a952d456d0145f977e9b22405680f",
+    "C16_RuntimeAndCompositeRecipes.jsonl": "27ef4feeeae27dba2734281dd507244ebf7c7172e617990a71580167402256e3",
     "DP13_EncodingRows.candidate.jsonl": "adfbd03b3b21976f83c5d948cf8608ad1b59191df60f43c20da7eac5d9e5b602",
     "DP13_DP14_RelocationMap.candidate.jsonl": "d718ca93ab06ef82af0f8be171ade3c38c61339303eb971e6ebeb0831c00d7dd",
     "DP09_C11_C13_AbiAlgorithm.jsonl": "98969be8f5b8d4bde04e5760210f0346557ba221377a5c27d52cabd61f07f18d",
@@ -82,7 +82,7 @@
     "DP06_R8FloatingSemantics.jsonl": "be06d82371d70d6d85a018687939c9b5c025a88c9d8fa800a6b0d13ed3df925e",
     "DP05_AggregateOwnershipProjection.jsonl": "18930636b9563476ed4f1951d04497000fc9eab944df059cc1e45a6b475e12e0",
     "DP07_ResultMemoryEffectDelta.jsonl": "e8aefe15c76b59c62dba4ae1e52fe97a2e1e898437c3017f40361039bb25eb00",
-    "DP07_ResultBindingIntegration.jsonl": "a75c7f73fb0964816e21f7dc8a44735448084d30a9f090ae7318e9b716841782",
+    "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
     "DP13_X86CommonForms.jsonl": "af6a0e3c347f45780a7a513f26c73bb5c9fc9fee49f6e17e21a9ea6d0eababc2",
     "DP13_X86CommonPackingContract.jsonl": "a95ca6f9b95af7239093513b16a1b9b626ec377ec2e407129eaa451b24e5a5cb",
     "DP13_X86CommonAtomicFpBinding.jsonl": "b6db023d305feee9be859959347e1bf4d2b2185c35eb763877ccdb135952ece3",
@@ -94,12 +94,12 @@
     "DP10_FinalProducerServices.jsonl": "ca74794e0f04ffe3cfee05cde28e9d56df6f6e4c583b06fa4d98c94dafd51180",
     "DP11_FinalAtomicMatrix.jsonl": "9d24e2f98a9cdc3f6e82a6f9a29262df98afd274456565c6c6098f4abf655359"
   },
-  "route_artifact_sha256": "1201c32a0818b99efcd8cefa5c9d4f729128ea6d1aee1254b9fdbb364508be18",
-  "route_artifact_bytes": 4652694,
+  "route_artifact_sha256": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce",
+  "route_artifact_bytes": 4657792,
   "native_forms_reference_validation": "300 common source-reviewed base forms plus 4 candidate specialized TLS forms (2 GD object-only transitions); 100 unique target relocation forms. Whole mandatory domain and native quality remain open.",
   "mandatory_gate": "DP12/13/15 remain OPEN. No cell marked product support/complete design. Required unknown shape/feature/effect/runtime body and exact source/ABI dependencies remain tracked; unsupported current implementation is not hidden.",
   "source_candidate_original_digest": {
-    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "8ceb67ec78b7c15b8d9b999cd972914adaef79ecd2d9982aaa52f29ea9432f41"
+    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "f3a4add4240dcd97252187d344639214c30686490fe2a0127be073906314719a"
   },
   "digest_integration_note": "DP08 four managed memory/global ownership-transfer rows, 28 target cells and all memory guard asset ref digests refreshed.",
   "fp_current_semantic_route_cells": 476,
@@ -161,5 +161,6 @@
     "dispatcher": 1,
     "target_routes_remaining_unknown": 2443,
     "note": "No change mandatory population or wire grammar; exact adopted semantics and guard references integrated."
-  }
+  },
+  "local_exception_edge_binding": "two op signatures append OptionalEdgeId and actual 0..1 edge annotation, exact DP09/DP12 semantic selection"
 }

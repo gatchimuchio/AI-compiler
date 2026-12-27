@@ -10,7 +10,7 @@
   "wire_terminator": 9,
   "original_mapping": 353,
   "memory_transition_bindings": 41,
-  "definition_count": 468,
+  "definition_count": 469,
   "structural_slot_states": {
     "DECLARATION_OR_LIFECYCLE_MAPPED": 7,
     "STRUCTURAL_CODEC_DEFINED": 342
@@ -21,7 +21,7 @@
   "sources": [
     {
       "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
-      "sha256": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26"
+      "sha256": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856"
     },
     {
       "path": "docs/r8-design/TypeSchema.concrete.jsonl",
@@ -37,7 +37,7 @@
     },
     {
       "path": "docs/r8-design/DP17_EditContract.candidate.schema.json",
-      "sha256": "cb8a145e8f65938202a6a1fea10a46ca95508c616745bdccf832f05a793933d1"
+      "sha256": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a"
     },
     {
       "path": "docs/r8-design/DP08_MemoryTransitionTable.jsonl",
@@ -59,14 +59,14 @@
   "quality": "NOT_RUN",
   "design_verification": "936/936 exact projections, 78,833 disjoint union pairs each format, 349 canonical/card/slots exact; design only.",
   "artifact_digests": {
-    "DP04_CardProjection.design.jsonl": "e3a4edbb34d1c2f34402962b3cb295c920d9b2435778e38cdfca6c903f44114a",
-    "DP04_D17_FieldResolver.jsonl": "0d2a88fdb1af9188ea7d9de28dce33a5b25f522e7ffc5cef3ae0a99c2cde0667",
-    "DP04_GenerationContract.jsonl": "749f00ec9806269e341e36fd10187b2adfe99c3aaf5165018b0c2100d59c17e8",
-    "DP04_OpcodeSlots.jsonl": "70223be0c54a4246fd92225ddbd9391ea4dcd02add64b13e7eea7ff0f21cff54",
-    "AIC_1_0.strict.candidate.schema.json": "ca4f0e44cb05ef21a7637695922b1e59ae113062ed83fb02609fedafc35c9868",
+    "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+    "DP04_D17_FieldResolver.jsonl": "8598bfcb4a18c1d71191af61947f92ee8fb7ba6899840815d65c4d0662a719d2",
+    "DP04_GenerationContract.jsonl": "3d1fb95cd38eea0b435077a3af3117869a8019b6ed97ebd9226e9d6954e80395",
+    "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+    "AIC_1_0.strict.candidate.schema.json": "12bd37f1977c3cd133adaa190b539ba53954071b70b8388dbc5a3098d72938c4",
     "DP04_RecordSlots.jsonl": "4ca897911745b0d6deeb54b6eb28a128b59984e625e78972c057e34681c749e7",
-    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "7e6364abe72f2da3e7e5c24a8dc98750f982f9017db04995c24cae7e2a083b75",
-    "DP04_CodecDefinitionTable.jsonl": "0071f04830f06879e8be1b2d95bf804f7899ce110f4036b414936bbe1d17d06f"
+    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "f8aa58f551d62cdafb0c81dfbd1d0eb0c2752892e91949825fd13a7123f479ab",
+    "DP04_CodecDefinitionTable.jsonl": "2033a747f0828813bcba681276c46a025c4fc93e272c0f4bc514c0949d34bb9c"
   },
   "domain_integration": {
     "replacement_ref": "DP04_DomainCodecDefinitionReplacement.json",
@@ -122,6 +122,7 @@
   ],
   "closure": {
     "path": "docs/r8-design/DP04_FinalDesignClosure.json",
-    "sha256": "eca12705ad1bc68356af40ab29ffa98bd0d5180ac1108aafdca1f7c3f8e816ff"
-  }
+    "sha256": "4b62fd9851d5d1199fb3d7975e060f71d751f4434e3edabc7388542bf0c53f55"
+  },
+  "local_exception_edge_amendment": "Explicit required handler_edge both formats for raise/resume, actual edge0..1; no new TypeKind or opcode."
 }

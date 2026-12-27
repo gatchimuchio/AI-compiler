@@ -7825,12 +7825,12 @@
             "$ref": "#/$defs/Edge"
           },
           "minItems": 0,
-          "maxItems": 0
+          "maxItems": 1
         },
         {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 3,
+          "maxItems": 3,
           "items": false,
           "prefixItems": [
             {
@@ -7838,6 +7838,9 @@
             },
             {
               "$ref": "#/$defs/Id"
+            },
+            {
+              "$ref": "#/$defs/OptionalEdgeId"
             }
           ]
         }
@@ -15433,16 +15436,19 @@
             "$ref": "#/$defs/Edge"
           },
           "minItems": 0,
-          "maxItems": 0
+          "maxItems": 1
         },
         {
           "type": "array",
-          "minItems": 1,
-          "maxItems": 1,
+          "minItems": 2,
+          "maxItems": 2,
           "items": false,
           "prefixItems": [
             {
               "$ref": "#/$defs/Id"
+            },
+            {
+              "$ref": "#/$defs/OptionalEdgeId"
             }
           ]
         }
@@ -27811,6 +27817,35 @@
                   "$ref": "#/$defs/Id"
                 }
               ]
+            }
+          ]
+        }
+      ]
+    },
+    "OptionalEdgeId": {
+      "oneOf": [
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": false,
+          "prefixItems": [
+            {
+              "const": "NONE"
+            }
+          ]
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": false,
+          "prefixItems": [
+            {
+              "const": "SOME"
+            },
+            {
+              "$ref": "#/$defs/Id"
             }
           ]
         }

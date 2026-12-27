@@ -10,17 +10,17 @@
     {
       "id": "DP02",
       "path": "docs/r8-design/DP02_FinalDesignClosure.json",
-      "sha256": "17ea1884e35fd1679253ea4f84a5bb7b3e2a5da01c371a804b9f5de7af8434a3"
+      "sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9"
     },
     {
       "id": "DP04",
       "path": "docs/r8-design/DP04_FinalDesignClosure.json",
-      "sha256": "eca12705ad1bc68356af40ab29ffa98bd0d5180ac1108aafdca1f7c3f8e816ff"
+      "sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb"
     },
     {
       "id": "DP19",
       "path": "docs/r8-design/DP19_LocalDesignClosure.json",
-      "sha256": "4aeb2fa88342f5e5ab7492e690758430a5b8a8afb9f54e37bfe5169c0994c7d4"
+      "sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc"
     },
     {
       "id": "DP20",
@@ -39,7 +39,7 @@
     },
     {
       "path": "docs/r8-design/DP02_DP03_ProducerConsumerContract.jsonl",
-      "sha256": "6849b26c0bbb88ba093f1fbe85e05c8db570614cd6186cff4e7c82b92fb99fdc"
+      "sha256": "51e76945283192ede8dec4e20023c95b121b2f8b7dd7cb5fe752a0963568ba31"
     },
     {
       "path": "docs/r8-design/DP03_FinalOpenAiContract.jsonl",
@@ -47,11 +47,11 @@
     },
     {
       "path": "docs/r8-design/DP17_InvalidBaseRepairContract.jsonl",
-      "sha256": "5cb918924ef4cdc407c1a222fe8f978e59cd69609ed98973bb53428890161798"
+      "sha256": "14e85ba220d059bde31a06b028923585e6cecc0f3f725813c3cf468634c8076c"
     },
     {
       "path": "docs/r8-design/DP17_EditContract.candidate.schema.json",
-      "sha256": "cb8a145e8f65938202a6a1fea10a46ca95508c616745bdccf832f05a793933d1"
+      "sha256": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a"
     },
     {
       "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
@@ -67,7 +67,7 @@
     },
     {
       "path": "docs/r8-design/DP04_FinalCodecContract.jsonl",
-      "sha256": "89c964a521fb0afaccfc9c0b9568f27103c626cffac7c920d4327673b5c9cd1c"
+      "sha256": "a1d43efab67b3bfd4b9d483b658e477f8bb9b039bd2df5ad60e7a7ac89f48927"
     }
   ],
   "files": [
@@ -109,7 +109,7 @@
     },
     {
       "path": "docs/r8-design/DP03_FinalSemanticContract.jsonl",
-      "sha256": "fe1b3a60f0961a42c63c5d8fb7cc36f35c087b7fa45cc7f0e81e4a53c48247f0",
+      "sha256": "c7e71c56ad33415587358c822f3075eb70fd95ede1c7b769011928b647241fc3",
       "byte_size": 17010,
       "rows": 10
     },
@@ -239,5 +239,43 @@
     "DP10_closure_sha256": "cf8ed57410681a8c7e9d072a325ee91513cce4cb2a9c6d118afcf6e920fdd636",
     "DP11_closure_sha256": "99625e8befa255c6d569edb88d9a0b48816c2f36a447b3bcbf12d8a418a17965",
     "quality": "NOT_RUN"
-  }
+  },
+  "current_exception_and_rename_card_binding": {
+    "current_normalized_sha256": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+    "card_sha256": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+    "edit_schema_sha256": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a",
+    "scope": "full lossless semantics with both-format exact schema and explicit nested rename, no budget relaxation"
+  },
+  "rebind_history": [
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "docs/r8-design/DP02_FinalDesignClosure.json",
+      "prior_sha256": "3ecc4ae62b3f1b3fb4c5486a21c5b967367591662ca4a85f31fbd8abac2c9e60",
+      "current_sha256": "0441d4db94d04e89e3fbe5d9a9d72e3fab664a0d62d9b66b90db4af44cefb5f7"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "docs/r8-design/DP19_LocalDesignClosure.json",
+      "prior_sha256": "e70a5c83deef9a46d45a597b0732466ecea5ab8649c5d4afbb5d2579877f51c9",
+      "current_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc"
+    },
+    {
+      "pointer": "/additional_source_refs/4",
+      "path": "docs/r8-design/DP17_InvalidBaseRepairContract.jsonl",
+      "prior_sha256": "5cb918924ef4cdc407c1a222fe8f978e59cd69609ed98973bb53428890161798",
+      "current_sha256": "14e85ba220d059bde31a06b028923585e6cecc0f3f725813c3cf468634c8076c"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "docs/r8-design/DP02_FinalDesignClosure.json",
+      "prior_sha256": "0441d4db94d04e89e3fbe5d9a9d72e3fab664a0d62d9b66b90db4af44cefb5f7",
+      "current_sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "docs/r8-design/DP04_FinalDesignClosure.json",
+      "prior_sha256": "4b62fd9851d5d1199fb3d7975e060f71d751f4434e3edabc7388542bf0c53f55",
+      "current_sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb"
+    }
+  ]
 }

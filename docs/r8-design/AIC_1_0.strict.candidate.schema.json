@@ -8934,7 +8934,7 @@
             "$ref": "#/$defs/Edge"
           },
           "minItems": 0,
-          "maxItems": 0
+          "maxItems": 1
         },
         "attrs": {
           "type": "object",
@@ -8944,11 +8944,15 @@
             },
             "handler_scope": {
               "$ref": "#/$defs/Id"
+            },
+            "handler_edge": {
+              "$ref": "#/$defs/OptionalEdgeId"
             }
           },
           "required": [
             "exception_type",
-            "handler_scope"
+            "handler_scope",
+            "handler_edge"
           ],
           "additionalProperties": false
         }
@@ -17617,17 +17621,21 @@
             "$ref": "#/$defs/Edge"
           },
           "minItems": 0,
-          "maxItems": 0
+          "maxItems": 1
         },
         "attrs": {
           "type": "object",
           "properties": {
             "unwind_scope": {
               "$ref": "#/$defs/Id"
+            },
+            "handler_edge": {
+              "$ref": "#/$defs/OptionalEdgeId"
             }
           },
           "required": [
-            "unwind_scope"
+            "unwind_scope",
+            "handler_edge"
           ],
           "additionalProperties": false
         }
@@ -31481,6 +31489,38 @@
         "dependency_order_ref"
       ],
       "additionalProperties": false
+    },
+    "OptionalEdgeId": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "NONE"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SOME"
+            },
+            "value": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

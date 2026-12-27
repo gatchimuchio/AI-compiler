@@ -95,5 +95,11 @@
     "implemented": "NOT_RUN",
     "quality": "NOT_RUN",
     "native_witness": "UNKNOWN"
+  },
+  "post_DP09_exception_bind_recheck": {
+    "normalized_sha256": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+    "slot_sha256": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+    "route_sha256": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce",
+    "scope": "existing service/atomic rows unchanged, exact source digests re-bound"
   }
 }

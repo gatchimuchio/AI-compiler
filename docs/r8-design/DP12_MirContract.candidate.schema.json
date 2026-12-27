@@ -806,6 +806,12 @@
           "items": {
             "$ref": "#/$defs/ContentRef"
           }
+        },
+        "symbolic_fixups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolicFixupPlan"
+          }
         }
       },
       "required": [
@@ -821,9 +827,31 @@
         "exception_frames",
         "sourcemap",
         "relocation_intents",
-        "pass_records"
+        "pass_records",
+        "symbolic_fixups"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "stage": {
+                "enum": [
+                  "VIRTUAL",
+                  "PHYSICAL"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "relocation_intents": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
     },
     "EncodeMap": {
       "type": "object",
@@ -899,6 +927,135 @@
         "machine_bytes_ref",
         "map",
         "unresolved_relocations"
+      ],
+      "additionalProperties": false
+    },
+    "SymbolicFixupPlan": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "origin": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "INSTRUCTION"
+                },
+                "mir_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "opcode_id": {
+                  "$ref": "#/$defs/Text"
+                },
+                "operand_role": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "kind",
+                "mir_id",
+                "opcode_id",
+                "operand_role"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "DATA"
+                },
+                "section_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "data_field_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "field_role": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "kind",
+                "section_id",
+                "data_field_id",
+                "field_role"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "target_symbol_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "logical_addend": {
+          "$ref": "#/$defs/SDec"
+        },
+        "pc_anchor_kind": {
+          "enum": [
+            "FIELD_SITE",
+            "INSTRUCTION_START",
+            "NEXT_INSTRUCTION",
+            "PAIRED_ANCHOR",
+            "SECTION_BASE",
+            "ABSOLUTE"
+          ]
+        },
+        "pair_group": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "relaxation_allowed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "origin",
+        "kind",
+        "target_symbol_id",
+        "logical_addend",
+        "pc_anchor_kind",
+        "pair_group",
+        "relaxation_allowed"
       ],
       "additionalProperties": false
     }

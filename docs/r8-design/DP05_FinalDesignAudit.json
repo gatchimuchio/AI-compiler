@@ -5,8 +5,8 @@
   "type_count": 20,
   "predicate_catalog_terms": 115,
   "role_count": 620,
-  "attr_count": 502,
-  "row_predicate_count": 905,
+  "attr_count": 504,
+  "row_predicate_count": 909,
   "predicate_classifications": {
     "STATIC_AND_RUNTIME_TRANSITION": 257,
     "STATIC": 497,
@@ -91,19 +91,19 @@
     "DP08 parent-adopted 4 managed memory/global op rows, 28 target cells and current row/guard/trace refs rechecked."
   ],
   "upstream_sha256": {
-    "C16_OpcodeTargetRoutes.candidate.jsonl": "1201c32a0818b99efcd8cefa5c9d4f729128ea6d1aee1254b9fdbb364508be18",
-    "CoreContracts.concrete.jsonl": "1a2ee788709cd21b711f4449a68b8d001ad4416cf25bd2d3f4a3a2d2dc6989c0",
-    "DP04_CardProjection.design.jsonl": "e3a4edbb34d1c2f34402962b3cb295c920d9b2435778e38cdfca6c903f44114a",
-    "DP04_OpcodeSlots.jsonl": "70223be0c54a4246fd92225ddbd9391ea4dcd02add64b13e7eea7ff0f21cff54",
+    "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce",
+    "CoreContracts.concrete.jsonl": "552efe7c3b1c724526c016703d555733a8d70161346bc9dfd9f5b461d7668046",
+    "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+    "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
     "DP04_TrapConditionCrosswalk.jsonl": "062351682568fe97a2813f84da3f3c072b8ca07ce89d0a1917517e41095be6a3",
     "DP05_AggregateOwnershipProjection.jsonl": "18930636b9563476ed4f1951d04497000fc9eab944df059cc1e45a6b475e12e0",
     "DP06_FinalVectorMemoryDelta.jsonl": "669912aa0e2b074e219087b1b2e04dfc99b5720f8db83e88ee55fda551e502d3",
     "DP06_FinalVectorMemoryValidatorDelta.jsonl": "b6aa31a32d75b7a922ec2913f9f536dada972bd3a617d447de3da9f16e5cc3b1",
     "DP06_R8FloatingOpcodeBindings.jsonl": "744602624e092871f4162e7a7f83eb6ad9ee496e891d858c8a08b73488c1393d",
     "DP06_R8FloatingSemantics.jsonl": "be06d82371d70d6d85a018687939c9b5c025a88c9d8fa800a6b0d13ed3df925e",
-    "DP07_ResultBindingIntegration.jsonl": "a75c7f73fb0964816e21f7dc8a44735448084d30a9f090ae7318e9b716841782",
+    "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
     "DP07_ResultMemoryEffectDelta.jsonl": "e8aefe15c76b59c62dba4ae1e52fe97a2e1e898437c3017f40361039bb25eb00",
-    "DP07_ResultOpcodeBindings.jsonl": "3b6ac091cdaa6fdc36f351760a58e735399713ed7257453462fab4708184e6f3",
+    "DP07_ResultOpcodeBindings.jsonl": "e5d09882e80534fbf72fda9d21315f783bd4b565d7b5c8ac152338628574d846",
     "DP08_FinalMemoryContract.jsonl": "15ef7df0c0ecbab9b99e5f67b5e4b19f69307e808766bd7299e572470686ece3",
     "DP08_MemoryTransitionTable.jsonl": "8e8b718f1a01d016e6676cd1b0d655b0148a2cfc7f509a251648376788a7997c",
     "DP10_ModuleLifecycleRows.jsonl": "02e4eff024f00e0ba943911e198e3b4c7fa5204186246f798a94076b23f240eb",
@@ -112,7 +112,7 @@
     "DP10_ServiceTokenModuleContract.jsonl": "507a4d60f6917c9b792f3844a4c3b1aeab3970f9d3db35466c5ebe860b7a0b1b",
     "DP11_AtomicRows.jsonl": "4f5fbaac8edd02ad90411be5ef0495e043dd8b657dc8ddc3970d7efbff6a4e50",
     "DP11_ConcurrentServiceRows.jsonl": "031c2907546d4c988d554573131e1165b728283334b672eea656e0846ee3b09f",
-    "OpcodeSchema.normalized.jsonl": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26",
+    "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
     "TypeSchema.concrete.jsonl": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc"
   },
   "quality": "NOT_RUN",
@@ -133,5 +133,6 @@
     "all_source_row_count": 349,
     "exact_adopted_semantic_rules": true,
     "quality": "NOT_RUN"
-  }
+  },
+  "local_exception_edge_integration": "Two exact OptionalEdgeId attrs, actual exceptional role RAISE_HANDLER/RESUME_HANDLER and typed packet cleanup; current exact refs."
 }

@@ -1,0 +1,13 @@
+{
+  "id": "DP16-SCHEMA-FINAL-BUILD-FAILURE",
+  "source_file": "DP16_VerdictContract.candidate.schema.json",
+  "source_sha256": "01cb031c7500d629d4dee453bc122ffc2d175dd3859aaa8e6b5e989972e8ca9e",
+  "json_pointer": "/$defs/VerdictSet/properties/result_status/enum",
+  "action": "CENTRALLY_INTEGRATED",
+  "required_value": "FAILED_BUILD",
+  "reason": "D19 revised resource breach during BUILD maps FAILED_BUILD and separate failure evidence with result_ref NOT_CREATED; DP18 ResultStatus already includes FAILED_BUILD. VerdictSet may be append-only failure evidence without normal publication.",
+  "wire_keys_unchanged": true,
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "prior_source_sha256": "3cd47597cbfb6deb4262c520ebce0488177735e4ee4ee21ebdee18741ca49449"
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "R8 typed immutable-base edit contract and patch/1 candidate",
-  "description": "Outer strict union; canonical fragment semantics and field/reference shape validated by single D04 schema and D05. DP04/05 and DP19/20 final bindings remain prerequisites.",
+  "title": "R8 typed immutable-base EditContract and Patch/1",
+  "description": "Strict outer contract with explicit root or nested exact FieldPath RENAME. Typed fragments use the sole D04 descriptor and D05 semantic checks. DP17 validates scoped authorization, immutable-base diff, and transaction closure.",
   "$defs": {
     "Text": {
       "type": "string",
@@ -383,11 +383,15 @@
         },
         "new_id": {
           "$ref": "#/$defs/Id"
+        },
+        "field_path": {
+          "$ref": "#/$defs/FieldPath"
         }
       },
       "required": [
         "old",
-        "new_id"
+        "new_id",
+        "field_path"
       ],
       "additionalProperties": false
     },
@@ -934,9 +938,6 @@
                     "const": "NOT_APPLICABLE"
                   }
                 }
-              },
-              "field_path": {
-                "maxItems": 0
               }
             }
           }

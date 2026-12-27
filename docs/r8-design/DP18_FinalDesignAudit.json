@@ -1,0 +1,20 @@
+{
+  "subject": "AICompiler",
+  "scope": "Design metaschema/conditional consistency and trace only; product not executed",
+  "schema_metavalid": true,
+  "supplement_definitions": 26,
+  "resolved_schema_refs": 111,
+  "source_clause_refs": 20,
+  "source_mismatches": 0,
+  "contract_rules": 9,
+  "cli_routes": 12,
+  "host_profiles": 3,
+  "mandatory_host_target_object_pairs": 21,
+  "public_status_schema_consistency_samples": 69,
+  "resource_gate_invalid_combinations_rejected": 40,
+  "quality_case_design_groups": 15,
+  "state": "LOCAL_DESIGN_PREPARED_FORMAL_DEPENDENCIES_PENDING",
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN"
+}

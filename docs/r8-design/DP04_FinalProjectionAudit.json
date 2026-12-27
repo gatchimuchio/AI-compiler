@@ -16,27 +16,27 @@
     "AIC_1_0.strict.candidate.schema.json": "82527b7a8908ef5dcee1337fb688b0ebfbaca4bf141d7cdded87281bba5872c4",
     "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "485b79d092df4b7340df65c643052f064bf0c2a027eff9fff3d2436aad21976e"
   },
-  "definition_count": 468,
-  "projected_definition_pairs": 936,
+  "definition_count": 469,
+  "projected_definition_pairs": 938,
   "schema_mismatches": [],
   "schema_extra_defs": [
     [],
     []
   ],
   "union_occurrences_by_format": {
-    "AIC_1_0.strict.candidate.schema.json": 453,
-    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": 453
+    "AIC_1_0.strict.candidate.schema.json": 454,
+    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": 454
   },
   "pair_proof_counts_by_format": {
     "AIC_1_0.strict.candidate.schema.json": {
       "disjoint_fixed_hex_width": 1,
       "distinct_closed_required_fields": 136,
-      "required_field_discriminator": 78695,
+      "required_field_discriminator": 78696,
       "distinct_json_type": 1
     },
     "AIC_K_1_0_candidate_1.strict.candidate.schema.json": {
       "disjoint_fixed_hex_width": 1,
-      "disjoint_array_arity": 139,
+      "disjoint_array_arity": 140,
       "required_slot_discriminator": 78692,
       "distinct_json_type": 1
     }
@@ -1120,20 +1120,20 @@
   },
   "projection_result": "MATCH_936_OF_936",
   "current_source_sha256": {
-    "DP04_CodecDefinitionTable.jsonl": "0071f04830f06879e8be1b2d95bf804f7899ce110f4036b414936bbe1d17d06f",
-    "DP04_OpcodeSlots.jsonl": "70223be0c54a4246fd92225ddbd9391ea4dcd02add64b13e7eea7ff0f21cff54",
-    "DP04_CardProjection.design.jsonl": "e3a4edbb34d1c2f34402962b3cb295c920d9b2435778e38cdfca6c903f44114a",
+    "DP04_CodecDefinitionTable.jsonl": "2033a747f0828813bcba681276c46a025c4fc93e272c0f4bc514c0949d34bb9c",
+    "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+    "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
     "DP04_RecordSlots.jsonl": "4ca897911745b0d6deeb54b6eb28a128b59984e625e78972c057e34681c749e7",
-    "OpcodeSchema.normalized.jsonl": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26",
+    "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
     "TypeSchema.concrete.jsonl": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc",
     "DP05_AggregateProjectionIntegration.jsonl": "f39a68faed02bda0cc2d0b731b551f145a6f1f0668ad5131234468df344ab457",
     "DP08_EffectTokenIntegration.jsonl": "31ba7739d44efe669fbcc1ec6a24197b62f7f0dffe4c7a6ca0be5f76abd95d5e",
     "DP10_ProcessInfoIntegration.jsonl": "0e4fcc7eceb409ecc987cc181a1737c749ede192bc85cacc89eacd668cd25197",
     "DP10_ProcessInfoConcreteTypeDecls.jsonl": "8a71b72fcfceced1e382846639ce13063e2b03157f96c1fa6f89a04e945d5c53",
-    "DP04_GenerationContract.jsonl": "749f00ec9806269e341e36fd10187b2adfe99c3aaf5165018b0c2100d59c17e8",
-    "DP04_D17_FieldResolver.jsonl": "0d2a88fdb1af9188ea7d9de28dce33a5b25f522e7ffc5cef3ae0a99c2cde0667",
-    "AIC_1_0.strict.candidate.schema.json": "ca4f0e44cb05ef21a7637695922b1e59ae113062ed83fb02609fedafc35c9868",
-    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "7e6364abe72f2da3e7e5c24a8dc98750f982f9017db04995c24cae7e2a083b75",
+    "DP04_GenerationContract.jsonl": "3d1fb95cd38eea0b435077a3af3117869a8019b6ed97ebd9226e9d6954e80395",
+    "DP04_D17_FieldResolver.jsonl": "8598bfcb4a18c1d71191af61947f92ee8fb7ba6899840815d65c4d0662a719d2",
+    "AIC_1_0.strict.candidate.schema.json": "12bd37f1977c3cd133adaa190b539ba53954071b70b8388dbc5a3098d72938c4",
+    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "f8aa58f551d62cdafb0c81dfbd1d0eb0c2752892e91949825fd13a7123f479ab",
     "DP06_VectorMemoryIntegration.jsonl": "c68a7d5000a58c6326e8b5e611c48f7b9fe8405a10b1a716f7bb60dad9cef167",
     "DP08_FinalLoadTransferDelta.jsonl": "d94b1123be85b9e7264d8dca6219bd7d7ae2465130ca695abf76b11751e1937e"
   },
@@ -1206,6 +1206,18 @@
     "both_schema_projection_pairs": 936,
     "branch_pairs_each_format": 78833,
     "wire_changes": 0,
+    "quality": "NOT_RUN"
+  },
+  "local_exception_edge_projection": {
+    "changed_defs": [
+      "Op_exception.raise",
+      "Op_resume",
+      "OptionalEdgeId"
+    ],
+    "full_definition_pairs_match": 938,
+    "new_union_pair_proof": "canonical required kind NONE/SOME, compact disjoint arity 1/2",
+    "required_attr_delta": 2,
+    "edge_cardinality": "0..1, exact selector/actual EdgeId verified D05",
     "quality": "NOT_RUN"
   }
 }

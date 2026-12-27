@@ -12,13 +12,13 @@
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "393e5bfb38f8e019097bf76d996985ecfc78f0f16272e8c0a5a33a0ecc4ebefe",
+      "sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP07",
       "path": "DP07_FinalDesignClosure.json",
-      "sha256": "c935a7b54c49db943d6b467c6935cf0663efa5ef0aeb769213b3c5abe3cab3c2",
+      "sha256": "ea14a91293ffc1ba68a5f915d3b4b160a2a49f3ba98e893c76472b657ffdecb1",
       "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
@@ -55,7 +55,7 @@
     },
     {
       "path": "DP08_FinalDesignAudit.json",
-      "sha256": "c0cd98ce829c9ce09a616d885cd3a3a2b67cd5d7ef965ce814fca5fca36e145d"
+      "sha256": "867299f54abc62cd62dcb353d00b271208ac5f67c7e5fce2c7e3bf424eab60e3"
     }
   ],
   "coverage": {
@@ -117,5 +117,31 @@
     "meaning": "Four existing normalized op semantics and exact service/result/ownership registry adoption; downstream actual implementation and quality not run.",
     "semantic_rows": 4,
     "wire_changes": 0
-  }
+  },
+  "rebind_history": [
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "9bd2d444e27f81a24bf11d082fc506d0c64124aa069faa0e2235a26472d5018b",
+      "current_sha256": "578b8b741837957960b8161215e529cd30a10c86cab4105d7271b9e42a287ba3"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP07_FinalDesignClosure.json",
+      "prior_sha256": "0e4a62ebf5b4213278b64bce86ba12b0dd8e12ecfed5109020cfffa8006df51e",
+      "current_sha256": "4ae0c38695cbfa4a8c830b3c30c65018bb7276cdb5d648e0929f2809c2441b0e"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "578b8b741837957960b8161215e529cd30a10c86cab4105d7271b9e42a287ba3",
+      "current_sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP07_FinalDesignClosure.json",
+      "prior_sha256": "4ae0c38695cbfa4a8c830b3c30c65018bb7276cdb5d648e0929f2809c2441b0e",
+      "current_sha256": "ea14a91293ffc1ba68a5f915d3b4b160a2a49f3ba98e893c76472b657ffdecb1"
+    }
+  ]
 }
