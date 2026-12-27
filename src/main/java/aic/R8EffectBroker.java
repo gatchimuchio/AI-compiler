@@ -83,6 +83,13 @@ final class R8EffectBroker {
         Map<String, Long> bounds();
         BigDecimal costBound();
         void observe(String field, long actualDelta);
+        default void observeAllocated(String field,long actualDelta,long allocated) {
+            if(actualDelta!=allocated)throw invalid("Counter source does not support separately observed unreserved consumption");
+            observe(field,actualDelta);
+        }
+        default void releaseKnownUnused(Map<String,Long> unused,BigDecimal unusedCost) {
+            throw invalid("Counter source does not support independently proved unused release");
+        }
         void settle(R8Budget.Settlement state, BigDecimal actualCost);
     }
 
@@ -224,6 +231,8 @@ final class R8EffectBroker {
         private final Map<String, Long> childHeld = new LinkedHashMap<>();
         private final Set<ModelDispatchSlice> modelSlices = new HashSet<>();
         private BigDecimal childCostHeld=BigDecimal.ZERO, childCostUsed=BigDecimal.ZERO;
+        private final Map<String,Long> releasedCounters=new LinkedHashMap<>();
+        private BigDecimal releasedCost=BigDecimal.ZERO;
         private final Map<String, Long> managedCounters = new LinkedHashMap<>(), managedFiles = new LinkedHashMap<>();
         private R8GuardChannel.Ref managedEvidence;
         private final Map<EffectKey, Usage> actualEffects = new LinkedHashMap<>();
@@ -357,10 +366,19 @@ final class R8EffectBroker {
                     throw failure;
                 }
             }
+            @Override public void observeAllocated(String field,long delta,long allocated) {
+                if(allocated<0||delta<allocated)throw invalid("Invalid actual allocated counter extent");
+                if(allocated!=0)observe(field,allocated);
+                if(delta>allocated)try{budget.observeBeyondAllocated(actual,field,delta-allocated);}
+                catch(AicException failure){if(budget.limitViolated())throw new ObservedViolation(failure.getMessage());throw failure;}
+            }
+            @Override public void releaseKnownUnused(Map<String,Long> unused,BigDecimal unusedCost) {
+                budget.releaseKnownUnused(actual,unused,unusedCost);
+            }
             @Override public void settle(R8Budget.Settlement state, BigDecimal actualCost) {
                 try { budget.settle(actual,state,actualCost); }
                 catch(AicException failure) {
-                    if (actualCost!=null && actualCost.compareTo(cost)>0 && budget.limitViolated()) throw new ObservedViolation(failure.getMessage());
+                    if (actualCost!=null && budget.limitViolated()) throw new ObservedViolation(failure.getMessage());
                     throw failure;
                 }
             }
@@ -368,23 +386,28 @@ final class R8EffectBroker {
     }
 
     /** Allocate one actual physical dispatch from the logical attempt's already-held two-slot budget. */
-    synchronized CounterSlice modelDispatchSlice(Lease logicalAttempt, Map<String,Long> bounds, BigDecimal costBound) {
+    synchronized CounterSlice modelDispatchSlice(Lease logicalAttempt, EndpointNeed endpoint, Map<String,Long> bounds, BigDecimal costBound) {
         own(logicalAttempt);ensureOpen();checkExpiry(logicalAttempt.plan);
         if (!remoteLogical(logicalAttempt) || logicalAttempt.unknown || logicalAttempt.settled
                 || !Set.of(State.INTENT,State.STARTED).contains(logicalAttempt.state)) throw invalid("No active logical model attempt");
+        Objects.requireNonNull(endpoint);
+        same(logicalAttempt.reservation.endpoint().providerId(),endpoint.providerId(),"Physical provider");
+        same(logicalAttempt.reservation.endpoint().modelProfile(),endpoint.modelProfile(),"Physical model profile");
+        grant.requireEndpoint(logicalAttempt.reservation.permission(),endpoint.providerId(),endpoint.endpoint(),endpoint.modelProfile());
         bounds=amounts(bounds);Objects.requireNonNull(costBound);
         if (costBound.signum()<0 || bounds.containsKey("model_logical_attempts")
                 || bounds.getOrDefault("model_physical_requests",0L)!=1 || bounds.getOrDefault("network_request_count",0L)!=1)
             throw invalid("Physical dispatch slice must contain one physical and one network request");
         for (Map.Entry<String,Long> e:bounds.entrySet()) {
             Long admitted=logicalAttempt.reservation.counters().get(e.getKey());
+            if (admitted!=null) admitted-=logicalAttempt.releasedCounters.getOrDefault(e.getKey(),0L);
             long used=logicalAttempt.actualCounters.getOrDefault(e.getKey(),0L),held=logicalAttempt.childHeld.getOrDefault(e.getKey(),0L);
             if (admitted==null || used>admitted || held>admitted-used || e.getValue()>admitted-used-held)
                 throw new AicException("E_LIMIT","Logical attempt's physical slice exhausted");
         }
-        if (logicalAttempt.childCostUsed.add(logicalAttempt.childCostHeld).add(costBound).compareTo(logicalAttempt.reservation.maximumCost())>0)
+        if (logicalAttempt.childCostUsed.add(logicalAttempt.childCostHeld).add(costBound).compareTo(logicalAttempt.reservation.maximumCost().subtract(logicalAttempt.releasedCost))>0)
             throw new AicException("E_LIMIT","Logical attempt's cost slice exhausted");
-        ModelDispatchSlice slice=new ModelDispatchSlice(logicalAttempt,bounds,costBound);
+        ModelDispatchSlice slice=new ModelDispatchSlice(logicalAttempt,endpoint,bounds,costBound);
         bounds.forEach((field,n)->logicalAttempt.childHeld.merge(field,n,R8EffectBroker::sum));
         logicalAttempt.childCostHeld=logicalAttempt.childCostHeld.add(costBound);
         logicalAttempt.modelSlices.add(slice);return slice;
@@ -392,27 +415,52 @@ final class R8EffectBroker {
 
     private final class ModelDispatchSlice implements CounterSlice {
         private final Lease parent;
+        private final EndpointNeed endpoint;
         private final Map<String,Long> bounds;
         private final BigDecimal maxCost;
         private final Map<String,Long> actual=new LinkedHashMap<>();
-        private boolean claimed, settled;
-        ModelDispatchSlice(Lease parent,Map<String,Long> bounds,BigDecimal maxCost) { this.parent=parent;this.bounds=bounds;this.maxCost=maxCost; }
+        private boolean claimed, settled, countsReleased;
+        ModelDispatchSlice(Lease parent,EndpointNeed endpoint,Map<String,Long> bounds,BigDecimal maxCost) { this.parent=parent;this.endpoint=endpoint;this.bounds=bounds;this.maxCost=maxCost; }
         @Override public R8Budget budget() { return budget; }
         @Override public Map<String,Long> bounds() { return bounds; }
         @Override public BigDecimal costBound() { return maxCost; }
         @Override public void observe(String field,long delta) {
             synchronized(R8EffectBroker.this) {
-                if (!claimed || settled || parent.unknown || delta<0 || !bounds.containsKey(field)) throw invalid("Inactive model dispatch slice");
+                if (!claimed || settled || countsReleased || parent.unknown || delta<0 || !bounds.containsKey(field)) throw invalid("Inactive model dispatch slice");
                 long before=actual.getOrDefault(field,0L),remaining=Math.max(0,bounds.get(field)-before);
                 long held=Math.min(delta,remaining);
                 parent.childHeld.put(field,parent.childHeld.get(field)-held);
                 actual.put(field,sum(before,delta));parent.actualCounters.merge(field,delta,R8EffectBroker::sum);
-                try { parent.counters.observe(field,delta); }
+                try { parent.counters.observeAllocated(field,delta,held); }
                 catch (ObservedViolation violation) { parent.knownViolation=true;throw violation; }
                 if (delta>remaining) { parent.knownViolation=true;closeAdmissions("Actual physical dispatch exceeded its allocated slice");writeSliceViolation(); }
             }
         }
         private void writeSliceViolation() { throw new ObservedViolation("Observed dispatch slice overrun"); }
+        /** A terminal actual accounting receipt (or proof of no start) fixes unused counts. */
+        private void releaseCounts(boolean permanent) {
+            if (countsReleased) return;
+            Map<String,Long> unused=new LinkedHashMap<>();
+            bounds.forEach((field,n)->unused.put(field,Math.max(0,n-actual.getOrDefault(field,0L))));
+            if (permanent) {
+                parent.counters.releaseKnownUnused(unused,BigDecimal.ZERO);
+                unused.forEach((field,n)->parent.releasedCounters.merge(field,n,R8EffectBroker::sum));
+            }
+            unused.forEach((field,n)->parent.childHeld.put(field,parent.childHeld.get(field)-n));
+            countsReleased=true;
+        }
+
+        private void releaseUnclaimed(boolean permanent) {
+            if (claimed || settled) throw invalid("Physical dispatch was transferred or settled");
+            releaseCounts(permanent);
+            if (permanent) {
+                parent.counters.releaseKnownUnused(Map.of(),maxCost);
+                parent.releasedCost=parent.releasedCost.add(maxCost);
+            }
+            parent.childCostHeld=parent.childCostHeld.subtract(maxCost);
+            settled=true;
+        }
+
         @Override public void settle(R8Budget.Settlement result,BigDecimal cost) {
             synchronized(R8EffectBroker.this) {
                 if (settled) throw invalid("Model dispatch slice already settled");
@@ -421,10 +469,10 @@ final class R8EffectBroker {
                 }
                 if (cost==null || cost.signum()<0 || result==R8Budget.Settlement.PROVEN_UNSENT && (!actual.isEmpty() || cost.signum()!=0))
                     throw invalid("Model dispatch settlement lacks actual use/cost evidence");
-                for (Map.Entry<String,Long> e:bounds.entrySet()) {
-                    long unused=Math.max(0,e.getValue()-actual.getOrDefault(e.getKey(),0L));
-                    parent.childHeld.put(e.getKey(),parent.childHeld.get(e.getKey())-unused);
-                }
+                releaseCounts(true);
+                BigDecimal unusedCost=maxCost.subtract(cost).max(BigDecimal.ZERO);
+                parent.counters.releaseKnownUnused(Map.of(),unusedCost);
+                parent.releasedCost=parent.releasedCost.add(unusedCost);
                 parent.childCostHeld=parent.childCostHeld.subtract(maxCost);parent.childCostUsed=parent.childCostUsed.add(cost);
                 settled=true;
                 if (cost.compareTo(maxCost)>0) { parent.knownViolation=true;closeAdmissions("Actual physical dispatch cost exceeds its slice");writeSliceViolation(); }
@@ -486,7 +534,7 @@ final class R8EffectBroker {
                 own(slice.parent);
                 if (slice.claimed || slice.settled || plan.operation()!=Operation.MODEL_DISPATCH) throw invalid("Foreign or already used physical slice");
                 same(slice.parent.plan.attemptId(),plan.attemptId(),"physical dispatch attempt");
-                same(slice.parent.reservation.endpoint(),prepared.endpoint(),"physical dispatch endpoint");
+                same(slice.endpoint,prepared.endpoint(),"physical dispatch endpoint");
             }
         }
         Set<R8GuardChannel.Ref> rootRefs = new HashSet<>();
@@ -545,7 +593,14 @@ final class R8EffectBroker {
     synchronized void cancelUnclaimedModelSlice(CounterSlice counterSlice) {
         if (!(counterSlice instanceof ModelDispatchSlice slice) || slice.claimed || slice.settled
                 || !slice.parent.modelSlices.contains(slice)) throw invalid("Model dispatch slice is not an unclaimed local reservation");
-        own(slice.parent);slice.settle(R8Budget.Settlement.PROVEN_UNSENT,BigDecimal.ZERO);
+        own(slice.parent);slice.releaseUnclaimed(false);
+    }
+
+    /** Permanently abandons a never-transferred physical slot after actual count/route failure. */
+    synchronized void releaseProvenUnsentModelSlice(CounterSlice counterSlice) {
+        if (!(counterSlice instanceof ModelDispatchSlice slice) || slice.claimed || slice.settled
+                || !slice.parent.modelSlices.contains(slice)) throw invalid("No independent untransferred dispatch proof");
+        own(slice.parent);slice.releaseUnclaimed(true);
     }
 
     /** No user action preceded this abandonment; evidence producer still settles the held reservation. */
@@ -694,6 +749,13 @@ final class R8EffectBroker {
             lease.knownViolation=true; closeAdmissions("Actual known effect reservation violation");
         }
         if (incomplete) throw lost(lease,"Actual effect accounting cannot be reconciled");
+        if (lease.counters instanceof ModelDispatchSlice slice
+                && (actual.effect()==R8GuardChannel.Effect.PROVED_UNSTARTED
+                || Set.of(R8GuardChannel.Effect.COMPLETED,R8GuardChannel.Effect.PARTIAL).contains(actual.effect())
+                && lease.actualCounters.keySet().containsAll(lease.reservation.counters().keySet()))) {
+            // Terminal network accounting fixes unused capacity even when actual billing remains unresolved.
+            slice.releaseCounts(true);
+        }
         if (actual.effect()==R8GuardChannel.Effect.UNKNOWN) markUnknown(lease,actual.observationId());
     }
 
@@ -876,6 +938,9 @@ final class R8EffectBroker {
 
     private void markUnknown(Lease lease,String evidence) {
         if (lease.unknown) return;
+        // No lease ever received these slots: the provider could not have initiated the associated dispatch.
+        for (ModelDispatchSlice slice:lease.modelSlices)
+            if (!slice.claimed && !slice.settled) slice.releaseUnclaimed(true);
         lease.unknown=true;lease.state=State.UNKNOWN;lease.settling=false;
         closeAdmissions("Actual effect or settlement unresolved");
         // Keep any still-available reservations held. Already independently settled slices cannot be refunded twice.
@@ -937,7 +1002,7 @@ final class R8EffectBroker {
                 "settlement_observation_id",lease.settlementObservationId==null?R8GuardChannel.unknown("No settlement observation"):R8GuardChannel.known(lease.settlementObservationId),
                 "actual_cost_usd",lease.actualCost==null?R8GuardChannel.unknown("Actual cost not settled"):R8GuardChannel.known(lease.actualCost.toPlainString()),
                 "unused_reservation_proved",lease.unusedProved==null?R8GuardChannel.unknown("Unused reservation evidence unavailable"):R8GuardChannel.known(lease.unusedProved),
-                "unknown",lease.unknown,"actual_counters",decimalMap(lease.actualCounters),"actual_file_entries",decimalMap(lease.actualFiles),
+                "unknown",lease.unknown,"released_unused_counters",decimalMap(lease.releasedCounters),"released_unused_cost_usd",lease.releasedCost.toPlainString(),"actual_counters",decimalMap(lease.actualCounters),"actual_file_entries",decimalMap(lease.actualFiles),
                 "actual_managed_counters",decimalMap(lease.managedCounters),"actual_managed_file_entries",decimalMap(lease.managedFiles),
                 "actual_effects",effects,
                 "actual_write_observations",lease.writes.values().stream().map(R8GuardedWriteReceipt::evidence).toList());

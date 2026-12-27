@@ -29,7 +29,7 @@ final class R8CodecRegistry {
     record ListDef(String id,Descriptor item,int min,Integer max,boolean unique) implements Descriptor {}
     record Slots(String id,List<Descriptor> slots) implements Descriptor {Slots{slots=List.copyOf(slots);}}
     record Union(String id,List<Descriptor> alternatives) implements Descriptor {Union{alternatives=List.copyOf(alternatives);}}
-    record Dispatch(String field,int slot,Map<String,Integer> branches,boolean width){Dispatch{branches=Map.copyOf(branches);}}
+    record Dispatch(String field,int slot,Map<String,Integer> branches,boolean width,boolean tokenKind){Dispatch{branches=Map.copyOf(branches);}}
 
     record OperandSlot(String role,int slot,Descriptor codec) {}
     record AttributeSlot(String name,int slot,Descriptor codec) {}
@@ -141,10 +141,14 @@ final class R8CodecRegistry {
     private Dispatch makeDispatch(Union union){
         List<Descriptor> choices=union.alternatives().stream().map(this::resolve).toList();
         if(choices.stream().allMatch(d->d instanceof Primitive)){
+            if(choices.stream().map(Descriptor::id).collect(java.util.stream.Collectors.toSet()).equals(Set.of("SDec","Bool"))&&choices.size()==2){
+                Map<String,Integer> tokens=new LinkedHashMap<>();for(int i=0;i<choices.size();i++)tokens.put(choices.get(i).id().equals("Bool")?"BOOLEAN":"STRING",i);
+                return new Dispatch("",-1,tokens,false,true);
+            }
             Map<String,Integer> widths=new LinkedHashMap<>();for(int i=0;i<choices.size();i++){
                 String width=switch(choices.get(i).id()){case "F32Bits"->"8";case "F64Bits"->"16";default->throw contract("Unknown untagged union "+union.id());};
                 if(widths.putIfAbsent(width,i)!=null)throw contract("Ambiguous floating width union "+union.id());
-            }return new Dispatch("",-1,widths,true);
+            }return new Dispatch("",-1,widths,true,false);
         }
         if(!(choices.get(0) instanceof RecordDef first)||choices.stream().anyMatch(d->!(d instanceof RecordDef)))throw contract("Unresolved discriminant "+union.id());
         for(int slot=0;slot<first.fields().size();slot++){
@@ -156,7 +160,7 @@ final class R8CodecRegistry {
                 Field other=rec.fields().get(slot);
                 if(!other.name().equals(f.name())||!(other.codec() instanceof Constant c)||tags.putIfAbsent(c.value(),i)!=null){distinct=false;break;}
             }
-            if(distinct)return new Dispatch(f.name(),slot,tags,false);
+            if(distinct)return new Dispatch(f.name(),slot,tags,false,false);
         }throw contract("Union branches lack exact named/positional discriminator "+union.id());
     }
     private void verifyOperationRecord(Operation op){

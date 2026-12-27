@@ -82,6 +82,10 @@ final class R8RequestScope {
         ContentRef contextRef(){return input.context();}
         ContentRef requestRef(){return input.request();}
         ContentRef planRef(){return input.plan();}
+        ContentRef authorizationRef(){return input.authorization();}
+        Profiles profiles(){return input.profiles();}
+        ModelScope modelScope(){return input.model();}
+        String operationId(){return input.operationId();}
         R8Policy.Grant grant(){return grant;}
         String fingerprint(){return fingerprint;}
 

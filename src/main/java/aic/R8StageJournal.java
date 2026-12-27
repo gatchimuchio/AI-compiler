@@ -112,14 +112,38 @@ final class R8StageJournal {
         usable();if(publicationOnly)throw invalid("Publication continuation cannot declare attempts");Attempt a=new Attempt(id,kind,source,previousAttempt,cause,phaseOperationId);present(source);
         if(attempts.containsKey(id))throw invalid("Attempt identity already declared");
         if(kind==AttemptKind.REPAIR){
-            if(previousAttempt==null||!attempts.containsKey(previousAttempt)||!cause.present())throw invalid("Repair attempt requires an actual prior attempt and known cause");present(cause);
-            Attempt prior=attempts.get(previousAttempt);
-            if(prior.kind()==AttemptKind.INTAKE||prior.kind()==AttemptKind.VERIFY||prior.kind()==AttemptKind.DIRECT)throw invalid("Repair of a non-model candidate attempt");
+            if(!cause.present())throw invalid("Repair attempt requires an actual retained RepairPlan");present(cause);
+            Map<String,Object> plan=repairPlan(a);Map<String,Object> priorIdentity=Json.object(plan.get("failed_attempt_id"));
+            if("EXPLICIT_INITIAL".equals(plan.get("trigger_kind"))){
+                if(previousAttempt!=null||!"NOT_APPLICABLE".equals(priorIdentity.get("state"))||!"EXPLICIT_USER_ACTION".equals(plan.get("authorization_mode"))
+                        ||!"DECLARED_BASE_DEFECT".equals(plan.get("failure_class"))||!ContentRef.read(plan.get("original_base_ref")).present()
+                        ||!ContentRef.read(plan.get("defect_baseline_ref")).present())throw invalid("Explicit initial repair lacks actual defective original base and authority");
+            }else{
+                if(previousAttempt==null||!attempts.containsKey(previousAttempt)||!"KNOWN".equals(priorIdentity.get("state"))||!previousAttempt.equals(priorIdentity.get("value")))throw invalid("Known prior repair requires exact prior attempt");
+                Attempt prior=attempts.get(previousAttempt);
+                if(prior.kind()==AttemptKind.INTAKE||prior.kind()==AttemptKind.VERIFY||prior.kind()==AttemptKind.DIRECT)throw invalid("Repair of a non-model candidate attempt");
+                if("AUTHORIZED_AUTOMATIC_FOLLOWUP".equals(plan.get("authorization_mode"))){
+                    if(prior.kind()==AttemptKind.REPAIR&&!"EXPLICIT_INITIAL".equals(repairPlan(prior).get("trigger_kind")))throw invalid("Automatic repair cannot chain from a previous follow-up");
+                    for(Attempt existing:attempts.values())if(existing.kind()==AttemptKind.REPAIR&&previousAttempt.equals(existing.previousAttempt())
+                            &&"AUTHORIZED_AUTOMATIC_FOLLOWUP".equals(repairPlan(existing).get("authorization_mode")))throw invalid("Actual prior attempt already has an automatic follow-up");
+                }
+            }
         }else if(previousAttempt!=null){
             Attempt prior=attempts.get(previousAttempt);
             if(prior==null||prior.kind()!=AttemptKind.INTAKE||(kind!=AttemptKind.GENERATE&&kind!=AttemptKind.EDIT)||!cause.present())throw invalid("Invalid distinct attempt ancestry");present(cause);
         }else if(cause.present())present(cause);
         attempts.put(id,a);return a;
+    }
+    private Map<String,Object> repairPlan(Attempt attempt){
+        present(attempt.cause());Map<String,Object> plan=store.readJson(attempt.cause());R8Schema.ofAsset("DP03_FinalModelContracts.schema.json").validate("RepairPlan",plan);
+        same(identity.wire(),plan.get("run_identity"),"Repair plan run identity");same(attempt.id(),plan.get("current_attempt_id"),"Repair plan new attempt");
+        for(String name:List.of("request_ref","failure_diagnostic_ref","repair_permission_ref","remaining_budget_ref","authorization_ref","permitted_repair_scope_ref"))present(ContentRef.read(plan.get(name)));
+        if("UNPARSEABLE_BASE".equals(plan.get("base_class")))throw invalid("Unparseable baseline cannot start repair");
+        return plan;
+    }
+    private boolean requiresOriginalEditCheck(Attempt attempt){
+        if(attempt==null)return false;if(attempt.kind()==AttemptKind.EDIT)return true;
+        return attempt.kind()==AttemptKind.REPAIR&&ContentRef.read(repairPlan(attempt).get("original_base_ref")).present();
     }
     synchronized Dependency dependency(Operation predecessor,DependencyUse use,ContentRef justification){
         usable();state(predecessor);Dependency d=new Dependency(predecessor,use,justification);
@@ -162,8 +186,15 @@ final class R8StageJournal {
             case REPAIR_CAUSE->{
                 present(d.justification());Attempt next=attempts.get(op.attemptId());
                 if(next==null||next.kind()!=AttemptKind.REPAIR||!Objects.equals(next.previousAttempt(),prior.attemptId())||op.stage()!=R8Product.Stage.MODEL_PREPARE||!next.cause().equals(d.justification()))throw invalid("Repair occurrence lacks exact prior cause");
+                Map<String,Object> plan=repairPlan(next);same("KNOWN_PRIOR_ATTEMPT",plan.get("trigger_kind"),"Prior repair trigger");same(prior.stage().name(),plan.get("failed_stage"),"Failed source stage");
                 if(ready&&p.status!=Status.FAIL&&p.status!=Status.REJECTED)throw invalid("Repair cause is not an actual known failed candidate");
-                if(ready&&p.diagnostics.stream().anyMatch(x->Set.of("E_PERMISSION","E_PRESERVATION_MISMATCH","E_LIMIT","E_DEADLINE").contains(x.code())||x.effects()==Effects.UNKNOWN))throw invalid("Repair cannot extend authority or unknown effect");
+                if(ready){
+                    ContentRef expected=ContentRef.read(plan.get("failure_diagnostic_ref"));
+                    if(p.bindings.values().stream().noneMatch(b->b.output().role()==Role.DIAGNOSTIC&&b.output().content().equals(expected)))throw invalid("Repair diagnostic is not an actual failed-stage occurrence");
+                    boolean explicit="EXPLICIT_USER_ACTION".equals(plan.get("authorization_mode"));
+                    if(p.diagnostics.stream().anyMatch(x->Set.of("E_PERMISSION","E_LIMIT","E_RESOURCE_LIMIT","E_DEADLINE").contains(x.code())||x.effects()==Effects.UNKNOWN||x.effects()==Effects.PARTIAL
+                            ||x.code().equals("E_PRESERVATION_MISMATCH")&&!explicit))throw invalid("Repair cannot extend authority or unknown effect");
+                }
                 return;
             }
             case ORIGINAL_BASE->{
@@ -183,13 +214,18 @@ final class R8StageJournal {
             case MODEL_PREPARE->Set.of(R8Product.Stage.AUTHORIZATION);case MODEL_INVOKE->Set.of(R8Product.Stage.MODEL_PREPARE);case EXTRACT->Set.of(R8Product.Stage.MODEL_INVOKE);
             case PARSE_VALIDATE->attempt!=null&&attempt.kind()!=AttemptKind.DIRECT&&attempt.kind()!=AttemptKind.VERIFY?Set.of(R8Product.Stage.EXTRACT):Set.of(R8Product.Stage.AUTHORIZATION);
             case EDIT_CHECK->Set.of(R8Product.Stage.PARSE_VALIDATE);
-            case LOWER->attempt!=null&&(attempt.kind()==AttemptKind.EDIT||attempt.kind()==AttemptKind.REPAIR)?Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK):Set.of(R8Product.Stage.PARSE_VALIDATE);
+            case LOWER->requiresOriginalEditCheck(attempt)?Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK):Set.of(R8Product.Stage.PARSE_VALIDATE);
             case ENCODE->Set.of(R8Product.Stage.LOWER);case OBJECT_WRITE->Set.of(R8Product.Stage.ENCODE);
             case LINK->attempt!=null&&attempt.kind()==AttemptKind.VERIFY?Set.of(R8Product.Stage.AUTHORIZATION):Set.of(R8Product.Stage.OBJECT_WRITE);
             case EXECUTE->attempt!=null&&attempt.kind()==AttemptKind.VERIFY?Set.of(R8Product.Stage.AUTHORIZATION):Set.of(R8Product.Stage.LINK);
             case VERIFY->Set.of(R8Product.Stage.EXECUTE);
         };
         if(!direct.containsAll(necessary))throw invalid("Stage lacks required direct predecessor evidence: "+stage);
+        if(stage==R8Product.Stage.MODEL_PREPARE&&attempt!=null&&attempt.kind()==AttemptKind.REPAIR){
+            Map<String,Object> plan=repairPlan(attempt);
+            if("KNOWN_PRIOR_ATTEMPT".equals(plan.get("trigger_kind"))&&s.dependencies.stream().noneMatch(d->d.use()==DependencyUse.REPAIR_CAUSE&&attempt.previousAttempt().equals(d.predecessor().attemptId())&&attempt.cause().equals(d.justification())))
+                throw invalid("Repair model preparation lacks actual failed-stage causal predecessor");
+        }
         if(stage==R8Product.Stage.RESULT_COMMIT&&s.dependencies.isEmpty())throw invalid("Result publication requires actual predecessor records");
     }
     private void present(ContentRef ref){Objects.requireNonNull(ref);if(!ref.present())throw invalid("Required prior content is unavailable");store.verifyPresent(ref);artifacts.add(ref);}

@@ -160,7 +160,7 @@ final class R8SemanticDemand {
         Set<ContentRef> sources=new LinkedHashSet<>(distinct(raw,acquisition,context,request,clauseRef,plan,graphRef,scope,catalogRef,base,edit,repairPlan));
         Set<String> effects=admittedServices(grant,attempt,request,graphOperations,selected,actualPlan,result,sources);
         List<ContentRef> actualSources=List.copyOf(sources);
-        seedSystem(result,request,catalog,effects,grant.target());
+        seedSystem(result,request,catalog,effects,grant.target(),actualPlan);
         Set<Key> compatible=compatible(catalog,grant.target(),effects);
         for(Original original:obligations)resolveObligation(result,original,catalog,grant.target(),effects,compatible);
         // An unbound technical type variable does not let the planner drop compatible type constructors.
@@ -317,10 +317,15 @@ final class R8SemanticDemand {
         for(String id:index.services.keySet()){Key k=full("SERVICE_ID",id);if(allowed(k,catalog,target,effects))all.add(k);}
         for(String id:index.abis.keySet()){Key k=full("ABI_ID",id);if(allowed(k,catalog,target,effects))all.add(k);}return all;
     }
-    private void seedSystem(Collector result,ContentRef request,Catalog catalog,Set<String> effects,R8Product.Target target){
+    private void seedSystem(Collector result,ContentRef request,Catalog catalog,Set<String> effects,R8Product.Target target,R8IntentPlanner.Plan plan){
         Obligation core=system("AIC_CORE");result.root(index.require(full("CODEC","Root")),core,request,"FORMAT_RECORD",Use.DOCUMENT_ONLY,"Actual adopted outer grammar and transitive structural/type/CFG validation");
         result.root(index.named("CoreContracts.concrete.jsonl","D04-FORMAT"),core,catalog.ref(),"FORMAT_RECORD",Use.DOCUMENT_ONLY,"Adopted canonical and compact forms share core meanings");
         for(String op:List.of("function.declare","param.bind","ret","constant.declare","const.value")){Key k=index.require(full("OPCODE",op));if(allowed(k,catalog,target,effects))result.root(k,core,request,"FORMAT_RECORD",Use.ALLOWED_USE,"Ordinary function, parameter, return and literal representation infrastructure subject to confirmed constraints");}
+        if(plan!=null&&plan.emittedKind()!=null&&plan.readyForAuthorization()){
+            Key exported=index.require(full("OPCODE","module.export"));
+            if(allowed(exported,catalog,target,effects))result.root(exported,core,plan.intentPlan(),"FORMAT_RECORD",Use.ALLOWED_USE,
+                    "Actual requested native artifact emission permits its typed consumer-facing exported symbol; exact ABI, visibility and request scope remain separately checked");
+        }
         for(String abi:List.of("DP09-PRIVATE-CALL","DP09-ABI-"+target.id)){Key k=index.require(full("ABI_ID",abi));result.root(k,core,catalog.ref(),"ABI_PROFILE",Use.ALLOWED_USE,"Compatible admitted target and private ABI alternatives; actual boundary checked independently");}
         if(!effects.isEmpty())result.root(index.require(full("ABI_ID","AIC.service.logical.1")),core,catalog.ref(),"ABI_PROFILE",Use.ALLOWED_USE,"Registered logical service ABI for actual admitted service alternatives");
     }

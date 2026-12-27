@@ -124,21 +124,21 @@ final class R8FormatCodec {
             }
             R8StageJournal.Diagnostic d=diagnostic(raw,input,fault.code(),fault.reason(),fault.getMessage(),fault.span(),causal,R8StageJournal.Severity.ERROR);
             retain(op,prefix,ds.size(),d,raw,profiles);ds.add(d);
-            return new Structural(status(fault.code()),input,output,raw,canonical,map,null,null,ds);
+            return new Structural(status(fault.code(),input.role),input,output,raw,canonical,map,null,null,ds);
         }catch(AicException fault){
             R8StageJournal.Diagnostic d=diagnostic(raw,input,fault.code(),"STRUCTURAL_CODEC",fault.getMessage(),null,
                     ContentRef.notCreated("No preceding diagnostic"),R8StageJournal.Severity.ERROR);
             retain(op,prefix,0,d,raw,profiles);
-            return new Structural(status(fault.code()),input,output,raw,canonical,map,null,null,List.of(d));
+            return new Structural(status(fault.code(),input.role),input,output,raw,canonical,map,null,null,List.of(d));
         }
     }
 
-    private static R8StageJournal.Status status(String code){
+    private static R8StageJournal.Status status(String code,InputRole origin){
         return switch(code){
-            case "E_LIMIT","E_RESOURCE_LIMIT","E_PERMISSION","E_PROFILE_UNKNOWN" -> R8StageJournal.Status.BLOCKED;
+            case "E_LIMIT","E_RESOURCE_LIMIT","E_PERMISSION","E_PROFILE_UNKNOWN","E_ENFORCEMENT_UNAVAILABLE" -> R8StageJournal.Status.BLOCKED;
             case "E_DEADLINE" -> R8StageJournal.Status.TIMEOUT;
             case "E_ARTIFACT_CONFLICT" -> R8StageJournal.Status.CONFLICT;
-            default -> R8StageJournal.Status.REJECTED;
+            default -> origin==InputRole.MODEL_EXTRACTION?R8StageJournal.Status.FAIL:R8StageJournal.Status.REJECTED;
         };
     }
     private static R8StageJournal.Diagnostic diagnostic(ContentRef raw,Selection input,String code,String category,String message,

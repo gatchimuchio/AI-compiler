@@ -125,7 +125,9 @@ final class R8SymbolCodec {
         }
         private VariantValue readUnion(Union union,Node raw,List<Object> path){
             Dispatch dispatch=registry.dispatch(union);String key;Span precise;
-            if(dispatch.width()){
+            if(dispatch.tokenKind()){
+                if(raw instanceof Str)key="STRING";else if(raw instanceof Bool)key="BOOLEAN";else throw fault("NON_CANONICAL_LITERAL",raw.span(),"Typed case requires an exact signed decimal string or Boolean token");precise=raw.span();
+            }else if(dispatch.width()){
                 key=Integer.toString(readText(raw,"NON_CANONICAL_LITERAL").length());precise=raw.span();
             }else if(format==R8Product.Format.CANONICAL){
                 if(!(raw instanceof Obj object))throw fault("WRONG_ARITY",raw.span(),"Expected tagged record "+union.id());

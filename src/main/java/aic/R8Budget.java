@@ -172,12 +172,12 @@ final class R8Budget {
         private final R8Budget owner;
         private final Map<String,Long> remaining;
         private final Map<String,Long> consumed = new LinkedHashMap<>();
-        private final BigDecimal costBound;
+        private BigDecimal heldCostBound;
         private Settlement settlement;
         private Reservation(R8Budget owner, Map<String,Long> values, BigDecimal costBound) {
             this.owner = owner;
             this.remaining = new LinkedHashMap<>(values);
-            this.costBound = costBound;
+            this.heldCostBound = costBound;
         }
     }
 
@@ -240,6 +240,25 @@ final class R8Budget {
         r.consumed.merge(field,amount,Math::addExact);
     }
 
+    /** Releases only capacity independently proved unused before any unknown settlement. */
+    synchronized void releaseKnownUnused(Reservation r, Map<String,Long> unused, BigDecimal unusedCost) {
+        requireActive(r);
+        if (unusedCost == null || unusedCost.signum() < 0 || unusedCost.compareTo(r.heldCostBound) > 0)
+            throw new AicException("E_SCHEMA","Invalid unused cost release");
+        for (Map.Entry<String,Long> entry : unused.entrySet()) {
+            Long held = r.remaining.get(entry.getKey());
+            if (held == null || entry.getValue() < 0 || entry.getValue() > held)
+                throw new AicException("E_SCHEMA","Unused capacity exceeds actual remaining reservation");
+        }
+        unused.forEach((field,amount) -> {
+            r.remaining.put(field,r.remaining.get(field)-amount);
+            reserved.put(field,reserved.get(field)-amount);
+        });
+        r.heldCostBound = r.heldCostBound.subtract(unusedCost);
+        reservedCost = reservedCost.subtract(unusedCost);
+        if (cohort != null) cohort.settle(unusedCost,BigDecimal.ZERO);
+    }
+
     synchronized void settle(Reservation r, Settlement outcome, BigDecimal actualCost) {
         requireActive(r);
         if (outcome == Settlement.UNKNOWN) {
@@ -255,12 +274,12 @@ final class R8Budget {
         }
         for (Map.Entry<String,Long> entry : r.remaining.entrySet())
             reserved.put(entry.getKey(),reserved.get(entry.getKey())-entry.getValue());
-        reservedCost = reservedCost.subtract(r.costBound);
+        reservedCost = reservedCost.subtract(r.heldCostBound);
         usedCost = usedCost.add(actualCost);
-        if (cohort != null) cohort.settle(r.costBound, actualCost);
+        if (cohort != null) cohort.settle(r.heldCostBound, actualCost);
         r.settlement = outcome;
         activeReservations.remove(r);
-        if (actualCost.compareTo(r.costBound) > 0) { violation = true; throw exceeded("observed model cost"); }
+        if (actualCost.compareTo(r.heldCostBound) > 0) { violation = true; throw exceeded("observed model cost"); }
     }
 
     private void requireActive(Reservation r) {
@@ -432,6 +451,16 @@ final class R8Budget {
             violation = true;
             throw exceeded("observed " + field);
         }
+    }
+
+    /** Records an observed physical-slice overrun without consuming another dispatch's held slots. */
+    synchronized void observeBeyondAllocated(Reservation r,String field,long actual) {
+        requireActive(r);
+        if (actual <= 0 || !r.remaining.containsKey(field)) throw new AicException("E_SCHEMA","Invalid observed unreserved consumption");
+        used.merge(field,actual,Math::addExact);
+        r.consumed.merge(field,actual,Math::addExact);
+        violation=true;
+        throw exceeded("observed " + field);
     }
 
     private boolean violation;
