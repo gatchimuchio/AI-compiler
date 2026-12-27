@@ -680,6 +680,7 @@ final class R8EvidenceManifest {
         if(type.asset().equals("DP04_FinalSourceMap.schema.json")&&type.def().equals(R8EvidenceStore.TypedSchema.ROOT))return true;
         if(type.asset().equals("DP05_FinalValidationArtifacts.schema.json"))return Set.of("TypedIR","ValidationRecord").contains(type.def());
         if(Set.of("DP07_FinalLayoutArtifacts.schema.json","DP07_FinalLayoutArtifacts.r2.schema.json").contains(type.asset()))return Set.of("LayoutRecord","ConstantEvaluation","StaticDataPlan").contains(type.def());
+        if(type.asset().equals("DP08_FinalMemoryArtifacts.schema.json"))return Set.of("MemoryState","MemoryTransition").contains(type.def());
         if(type.asset().equals(D19))return Set.of("ArtifactBinding","StageRecord","EventRecord","BuildRecord","CacheRecord",
                 "ObservationRecord","ToolInvocation","Manifest").contains(type.def());
         return type.asset().equals(RESOURCE)&&type.def().equals("Gate")||type.asset().equals(PUBLIC)

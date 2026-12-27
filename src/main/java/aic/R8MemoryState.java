@@ -1,0 +1,1152 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8ManagedMeter.Actor;
+import aic.R8ManagedMeter.Step;
+import aic.R8TypedCore.Graph;
+import aic.R8TypedCore.Type;
+import aic.R8TypedCore.TypeKind;
+import aic.R8LogicalValue.Protected;
+import aic.R8LogicalValue.ProtectedIdentity;
+import aic.R8LogicalValue.Value;
+import java.math.BigInteger;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+import static aic.R8LogicalValue.*;
+
+/** Protected reference-evaluator memory table. Native execution uses its separate generated sidecars. */
+final class R8MemoryState implements IdentityAuthority,R8MemoryValues.DescriptorAuthority {
+    enum ScopeKind { FUNCTION_FRAME,THREAD,MODULE,HEAP_OWNER,EXTERNAL_REGION }
+    enum AllocationKind { STACK,STATIC,HEAP,TLS,EXTERN_REGION }
+    enum AllocationState { LIVE,RELEASE_PENDING,RETIRED,UNKNOWN }
+    enum ShareMode { EXCLUSIVE,ATOMIC_ONLY,MUTEX_PROTECTED }
+    enum AccessMode { READ,WRITE,MOVE }
+    enum LeaseAccess { READ,WRITE,SHARED_SYNC }
+    enum CellState { VALID,MOVED,INVALIDATED,UNINITIALIZED,UNKNOWN }
+    enum PathKind { FIELD,POSITION,MEMBER,VARIANT_TAG,INDEX }
+    record Scope(Actor actor,ScopeKind kind,String identity,long lifetimeId){
+        Scope {Objects.requireNonNull(actor);Objects.requireNonNull(kind);if(identity==null||identity.isBlank()||lifetimeId<=0)throw invalid("Exact active memory scope required");}
+    }
+    record Extent(BigInteger lower,BigInteger upper){
+        Extent {if(!isU64(lower)||!isU64(upper)||lower.compareTo(upper)>0)throw invalid("Invalid half-open memory extent");}
+        BigInteger length(){return upper.subtract(lower);}
+        boolean encloses(Extent other){return lower.compareTo(other.lower)<=0&&upper.compareTo(other.upper)>=0;}
+        boolean overlaps(Extent other){return lower.compareTo(other.upper)<0&&other.lower.compareTo(upper)<0&&length().signum()!=0&&other.length().signum()!=0;}
+    }
+    record PathStep(PathKind kind,String id,BigInteger number){
+        PathStep {
+            Objects.requireNonNull(kind);boolean named=Set.of(PathKind.FIELD,PathKind.POSITION,PathKind.MEMBER).contains(kind);
+            if(named?(id==null||id.isBlank()||number!=null):(id!=null||number==null||kind==PathKind.INDEX&&!isU64(number)))throw invalid("Exact memory path step required");
+        }
+    }
+    record LogicalView(long id,Type elementType,BigInteger count,BigInteger index,BigInteger stride){
+        LogicalView{if(id<=0||elementType==null||!isU64(count)||!isU64(index)||!isU64(stride)||index.compareTo(count)>0)throw invalid("Exact logical view required");}
+    }
+    record ReferenceSnapshot(Type type,long descriptorId,long allocationId,long generation,BigInteger offset,Extent bounds,
+                             String rights,Scope owner,long leaseId,long lifetimeId,LogicalView view,boolean live,
+                             List<PathStep> path,ContentRef externalProof,boolean unknown,boolean internal){
+        ReferenceSnapshot{path=List.copyOf(path);}
+    }
+    record CellValue(Type type,List<PathStep> path,BigInteger relativeOffset,BigInteger length,Value value){
+        CellValue{Objects.requireNonNull(type);Objects.requireNonNull(value);path=List.copyOf(path);
+            if(!type.equals(value.type())||!isU64(relativeOffset)||!isU64(length))throw invalid("Exact typed storage value required");}
+    }
+    record TypedCell(long cellId,long allocationId,long generation,Type type,List<PathStep> path,Extent extent,
+                     CellState state,boolean initialized,Scope owner,Value value){
+        TypedCell{path=List.copyOf(path);}
+    }
+    record ByteSlice(byte[] bytes,BitSet initialized){
+        ByteSlice{bytes=bytes.clone();initialized=(BitSet)initialized.clone();if(initialized.length()>bytes.length)throw invalid("Initialization map exceeds byte extent");}
+        @Override public byte[] bytes(){return bytes.clone();}
+        @Override public BitSet initialized(){return (BitSet)initialized.clone();}
+        static ByteSlice initialized(byte[] bytes){BitSet bits=new BitSet(bytes.length);bits.set(0,bytes.length);return new ByteSlice(bytes,bits);}
+    }
+    record AccessRequest(Object reference,BigInteger relativeOffset,BigInteger length,Type type,List<PathStep> path,
+                         AccessMode mode,boolean requireInitialized){
+        AccessRequest{Objects.requireNonNull(reference);Objects.requireNonNull(relativeOffset);Objects.requireNonNull(mode);path=List.copyOf(path);
+            if(!isU64(length)||relativeOffset.bitLength()>64)throw invalid("Invalid typed memory extent");}
+    }
+    record AllocationSnapshot(long id,long generation,AllocationKind kind,AllocationState state,BigInteger size,
+                              BigInteger alignment,Scope owner,String rights,ShareMode sharedMode,int pinCount,ContentRef externalProof){}
+    record LeaseSnapshot(long id,long allocationId,long generation,Scope holder,Extent extent,LeaseAccess access,long parent,
+                         boolean active,boolean unknown,int pins,String syncBinding){}
+    /** Trusted actual runtime actor, path/cleanup, HB and external-region authority. */
+    interface Authority {
+        ContentRef scope(Step step,Scope scope);
+        ContentRef access(Step step,Scope scope,ReferenceSnapshot reference,Extent extent,AccessRequest request);
+        ContentRef store(Step step,Scope scope,ReferenceSnapshot reference,Extent extent,List<CellValue> values);
+        ContentRef retire(Step step,Scope scope,AllocationSnapshot allocation);
+        ContentRef derive(Step step,Scope scope,ReferenceSnapshot source,Type target,Extent bounds,BigInteger offset);
+        ContentRef borrow(Step step,Scope scope,ReferenceSnapshot source,Scope holder,LeaseAccess mode,String syncBinding);
+        ContentRef release(Step step,Scope scope,LeaseSnapshot lease,List<ReferenceSnapshot> dependents);
+        ContentRef ownerTransfer(Step step,Scope from,Scope to,ReferenceSnapshot source);
+        ContentRef externalRegistration(Step step,Scope scope,Type referenceType,BigInteger size,BigInteger alignment,String rights,ContentRef actualRegionProof);
+        ContentRef externalRetirement(Step step,Scope scope,AllocationSnapshot allocation,ContentRef actualRetirementProof);
+        ContentRef externalPin(Scope scope,ReferenceSnapshot reference,ContentRef actualBoundaryAuthority);
+        default ContentRef externalUnstarted(Step step,Scope scope,String action,ContentRef actualProof){
+            throw unavailable("Actual independently verified external unused proof unavailable");
+        }
+    }
+    private static final BigInteger ZERO=BigInteger.ZERO,ONE=BigInteger.ONE;
+    private static final String STATE_SCHEMA="AIC.R8.ReferenceMemoryObservation/1";
+    private final Graph graph;private final R8LogicalLayout.Layouts layouts;private final R8ManagedMeter meter;
+    private final R8EvidenceStore store;private final Authority authority;private final R8SymbolJson.Checkpoint checkpoint;private final String prefix;
+    private final Object lock=new Object();private final AtomicLong evidenceOrdinal=new AtomicLong();
+    private long nextId=1;private boolean poisoned;
+    private static long meta(String id){return R8NativeSidecars.stride(id);}
+    private static long bytes(BigInteger v){if(!isU64(v)||v.bitLength()>31)throw new AicException("E_LIMIT","Memory backing exceeds bounded Java representation");return v.longValueExact();}
+    private static long add(long... amounts){long n=0;for(long amount:amounts)n=Math.addExact(n,amount);return n;}
+    private static long bitmap(long n){return (n+7)/8;}
+    private static long refMeta(boolean view){return add(meta("DescriptorHeader"),meta("ReferencePayload"),meta("SliceDescriptor"),meta("IdentityRecord"),view?meta("LogicalViewRecord"):0L);}
+    private static long allocationMeta(){return add(meta("AllocationHeader"),meta("OwnerScopeRecord"),meta("InitMapRecord"),meta("SliceDescriptor")*3,meta("IdentityRecord"),meta("FreeIntervalRecord"));}
+    private static long cellMeta(int pathSteps){return add(meta("TypedCellRecord"),meta("IdentityRecord"),meta("SliceDescriptor"),Math.multiplyExact(meta("PathStepRecord"),pathSteps));}
+    private static long leaseMeta(boolean shared){return add(meta("LeaseRecord"),meta("OwnerScopeRecord"),meta("IdentityRecord"),shared?add(meta("SharedScopeRecord"),meta("SliceDescriptor")*3):0L);}
+    private static Map<String,Object> scopeWire(Scope s){return Json.obj("actor_id",Long.toString(s.actor().actorId()),"scope_kind",s.kind().name(),"scope_identity",s.identity(),"lifetime_id",Long.toString(s.lifetimeId()));}
+    private static Map<String,Object> extentWire(Extent e){return Json.obj("lower_bytes",e.lower().toString(),"upper_bytes",e.upper().toString());}
+    private static Map<String,Object> idWire(long id,long generation){return Json.obj("allocation_id",Long.toString(id),"generation",Long.toString(generation));}
+    private static Object option(Object value){return value==null?Json.obj("kind","NONE"):Json.obj("kind","SOME","value",value);}
+    private static Map<String,Object> pathWire(PathStep p){return p.id()!=null?Json.obj("kind",p.kind().name(),"id",p.id()):Json.obj("kind",p.kind().name(),p.kind()==PathKind.INDEX?"index":"tag",p.number().toString());}
+    private static Object viewWire(LogicalView v){return v==null?null:Json.obj("id",Long.toString(v.id()),"element_type",v.elementType().id(),"count",v.count().toString(),"index",v.index().toString(),"stride_bytes",v.stride().toString());}
+
+    private static final class Allocation {
+        final long id,generation;final AllocationKind kind;final BigInteger size,alignment;final ContentRef externalProof;
+        Scope owner;String rights;AllocationState state=AllocationState.LIVE;ShareMode share=ShareMode.EXCLUSIVE;
+        String syncBinding;byte[] backing;BitSet initialized;long epoch;int pins;
+        Map<Long,TypedCell> cells=new LinkedHashMap<>();final Set<Long> leases=new LinkedHashSet<>();
+        final Set<Transaction> transactions=new LinkedHashSet<>();final List<Pin> externalPins=new ArrayList<>();
+        R8ManagedMeter.Charge backingCharge,metadataCharge;ContentRef allocationEvidence;
+        Allocation(long id,AllocationKind kind,BigInteger size,BigInteger align,Scope owner,String rights,ContentRef externalProof,byte[] bytes,BitSet init){
+            this.id=id;generation=1;this.kind=kind;this.size=size;alignment=align;this.owner=owner;this.rights=rights;this.externalProof=externalProof;backing=bytes;initialized=init;
+        }
+        AllocationSnapshot snapshot(){return new AllocationSnapshot(id,generation,kind,state,size,alignment,owner,rights,share,pins,externalProof);}
+    }
+    private static final class Descriptor {
+        final long id;final Type type;final Allocation allocation;final BigInteger offset;final Extent bounds;final String rights;
+        final Scope holder;final long leaseId,lifetime;final LogicalView view;final List<PathStep> path;
+        final BigInteger effectiveAlignment;final boolean internal;boolean live=true,unknown;
+        ContentRef evidence;Protected value;R8ManagedMeter.Charge charge;
+        Descriptor(long id,Type type,Allocation a,BigInteger offset,Extent bounds,String rights,Scope holder,long leaseId,LogicalView view,List<PathStep> path,BigInteger alignment,boolean internal){
+            this.id=id;this.type=type;allocation=a;this.offset=offset;this.bounds=bounds;this.rights=rights;this.holder=holder;this.leaseId=leaseId;lifetime=holder.lifetimeId();
+            this.view=view;this.path=List.copyOf(path);effectiveAlignment=alignment;this.internal=internal;
+        }
+        ReferenceSnapshot snapshot(){return new ReferenceSnapshot(type,id,allocation.id,allocation.generation,offset,bounds,rights,holder,leaseId,lifetime,view,live&&!unknown&&allocation.state==AllocationState.LIVE,path,allocation.externalProof,unknown||allocation.state==AllocationState.UNKNOWN,internal);}
+    }
+    private static final class LeaseRecord {
+        final long id;final Allocation allocation;final Scope holder;final Extent bounds;final LeaseAccess access;final long parent;final String syncBinding;
+        boolean active=true,unknown;int pins;R8ManagedMeter.Charge charge;
+        LeaseRecord(long id,Allocation a,Scope holder,Extent bounds,LeaseAccess access,long parent,String syncBinding){
+            this.id=id;allocation=a;this.holder=holder;this.bounds=bounds;this.access=access;this.parent=parent;this.syncBinding=syncBinding;
+        }
+        LeaseSnapshot snapshot(){return new LeaseSnapshot(id,allocation.id,allocation.generation,holder,bounds,access,parent,active,unknown,pins,syncBinding);}
+    }
+    static final class Pin {
+        private final R8MemoryState owner;private final long id;private final Descriptor descriptor;private final Scope holder;private final ContentRef proof;
+        private boolean live=true;
+        private Pin(R8MemoryState owner,long id,Descriptor descriptor,Scope holder,ContentRef proof){this.owner=owner;this.id=id;this.descriptor=descriptor;this.holder=holder;this.proof=proof;}
+        long id(){return id;}ReferenceSnapshot reference(){return descriptor.snapshot();}ContentRef proof(){return proof;}boolean live(){return live;}
+    }
+    static final class BackingHandle {
+        private final R8MemoryState owner;private final Descriptor descriptor;
+        private BackingHandle(R8MemoryState owner,Descriptor descriptor){this.owner=owner;this.descriptor=descriptor;}
+        Type elementType(){return descriptor.type;}long allocationId(){return descriptor.allocation.id;}
+        BigInteger size(){return descriptor.allocation.size;}
+    }
+    private record ImmutableDescriptor(long id,Value value,ContentRef evidence,R8ManagedMeter.Charge charge){}
+    private record DynamicEntry(Protected descriptor,BackingHandle backing,R8ManagedMeter.Charge charge){}
+    private final Map<Long,Allocation> allocations=new LinkedHashMap<>();
+    private final Map<Long,Descriptor> descriptors=new LinkedHashMap<>();
+    private final Map<Long,LeaseRecord> leases=new LinkedHashMap<>();
+    private final Map<Long,ImmutableDescriptor> immutableById=new LinkedHashMap<>();
+    private final IdentityHashMap<Value,ImmutableDescriptor> immutableByValue=new IdentityHashMap<>();
+    private final Map<Long,DynamicEntry> dynamicById=new LinkedHashMap<>();
+    private final Map<Long,ProtectedIdentity> pendingDynamic=new LinkedHashMap<>();
+    private R8ManagedMeter.Charge directoryCharge;
+    R8MemoryState(Graph graph,R8LogicalLayout.Layouts layouts,R8ManagedMeter meter,R8EvidenceStore store,Authority authority,
+                  R8SymbolJson.Checkpoint checkpoint,String prefix){
+        this.graph=Objects.requireNonNull(graph);this.layouts=Objects.requireNonNull(layouts);if(layouts.graph()!=graph)throw invalid("Memory layout belongs to a different graph");
+        this.meter=Objects.requireNonNull(meter);this.store=Objects.requireNonNull(store);this.authority=Objects.requireNonNull(authority);
+        this.checkpoint=Objects.requireNonNull(checkpoint);this.prefix=Objects.requireNonNull(prefix);
+    }
+    private long id(){if(nextId==Long.MAX_VALUE)throw new AicException("E_LIMIT","Protected memory identity exhausted");return nextId++;}
+    private void open(){if(poisoned)throw unavailable("Actual reference memory evidence unresolved");}
+    private void checkScope(Step step,Scope scope){
+        checkpoint.check();if(step==null||scope==null||!step.actor.equals(scope.actor()))throw invalid("Actual original semantic step and scope required");
+        proof(authority.scope(step,scope));synchronized(lock){open();}
+    }
+    private ContentRef proof(ContentRef evidence){if(evidence==null||!evidence.present())throw unavailable("Actual memory authority proof unavailable");store.verifyPresent(evidence);return evidence;}
+    private ContentRef retain(String kind,Map<String,Object> body){
+        checkpoint.check();long n=evidenceOrdinal.incrementAndGet();if(n<=0)throw new AicException("E_LIMIT","Memory evidence sequence exhausted");
+        Map<String,Object> exact=Json.obj("schema",STATE_SCHEMA,"identity",store.identity().wire(),"origin","REFERENCE","kind",kind,"observation",body);
+        ContentRef result=store.putBytes(prefix+"-memory-observation-"+n,"application/json",Json.canonicalBytes(exact,1_048_576));
+        store.verifyPresent(result);return result;
+    }
+    static final class DirectReceipt {
+        private final R8MemoryState owner;private final Step step;private final Scope scope;private final ContentRef ref;private final long ordinal;
+        private DirectReceipt(R8MemoryState owner,Step step,Scope scope,ContentRef ref,long ordinal){this.owner=owner;this.step=step;this.scope=scope;this.ref=ref;this.ordinal=ordinal;}
+        Step step(){return step;}Scope scope(){return scope;}ContentRef terminal(){return ref;}
+        boolean orderedWith(StateSnapshot before,StateSnapshot after){
+            return before!=null&&after!=null&&before.owner==owner&&after.owner==owner&&before.step==step&&after.step==step
+                    &&before.ordinal<ordinal&&ordinal<after.ordinal;
+        }
+    }
+    private final Map<R8ManagedMeter.WorkerKey,DirectReceipt> latestDirect=new LinkedHashMap<>();
+    private ContentRef retainDirect(Step step,Scope scope,String kind,Map<String,Object> body){
+        Map<String,Object> exact=new LinkedHashMap<>(body);exact.put("step",Long.toString(step.admissionOrdinal));exact.put("actor",scopeWire(scope));
+        ContentRef actual=retain(kind,exact);
+        synchronized(lock){latestDirect.put(step.actor.worker(),new DirectReceipt(this,step,scope,actual,observationOrdinal(actual)));}
+        return actual;
+    }
+    DirectReceipt directReceipt(Step step){
+        synchronized(lock){DirectReceipt actual=latestDirect.get(step.actor.worker());if(actual==null||actual.step!=step)throw unavailable("Actual direct memory transition receipt unavailable");return actual;}
+    }
+    private long observationOrdinal(ContentRef actual){
+        String expected=prefix+"-memory-observation-";String id=actual.artifactId();
+        if(!id.startsWith(expected))throw invalid("Actual memory observation identity differs");
+        return Long.parseLong(id.substring(expected.length()));
+    }
+    private R8ManagedMeter.Reservation reserve(Step step,long max){
+        return meter.reserve(step,R8ManagedMeter.Demand.counters(Map.of(meter.runKey(R8ManagedMeter.Metric.NATIVE_HEAP),max)));
+    }
+    private R8ManagedMeter.Charge charge(R8ManagedMeter.Reservation reservation,long amount,ContentRef evidence){
+        return meter.observeCommitted(reservation,Map.of(meter.runKey(R8ManagedMeter.Metric.NATIVE_HEAP),amount),Map.of(),evidence.artifactId());
+    }
+    private void finish(R8ManagedMeter.Reservation reservation,ContentRef evidence){meter.finishKnownUnused(reservation,evidence.artifactId());}
+    private void unknown(R8ManagedMeter.Reservation reservation,String reason){
+        synchronized(lock){poisoned=true;}
+        if(reservation!=null)try{meter.holdUnknown(reservation,reason);}catch(RuntimeException ignored){/* actual prior ledger retained */}
+    }
+    private RuntimeException trap(String kind,String reason){return new R8NumericValue.Trap(kind,reason);}
+    private static BigInteger power(BigInteger value){if(!isU64(value)||value.signum()<=0||value.bitCount()!=1)throw invalid("Exact positive power-of-two alignment required");return value;}
+    private static String rights(Type type){if(type.kind()!=TypeKind.REFERENCE)throw invalid("Checked reference type required");return type.field("rights");}
+    private static boolean writable(String rights){return rights.equals("RW");}
+    private static boolean narrower(String from,String to){return from.equals(to)||writable(from)&&to.equals("RO");}
+    private static boolean sameActor(Scope a,Scope b){return a.actor().equals(b.actor());}
+    private static boolean prefix(List<PathStep> parent,List<PathStep> child){return parent.size()<=child.size()&&child.subList(0,parent.size()).equals(parent);}
+    private static List<PathStep> append(List<PathStep> a,List<PathStep> b){List<PathStep> all=new ArrayList<>(a);all.addAll(b);return List.copyOf(all);}
+
+    private Map<String,Object> referenceWire(Descriptor d){
+        return Json.obj("type_id",d.type.id(),"kind","LIVE","descriptor_id",Long.toString(d.id),"allocation",idWire(d.allocation.id,d.allocation.generation),
+                "offset_bytes",d.offset.toString(),"bounds",extentWire(d.bounds),"rights",d.rights,"owner_scope",option(scopeWire(d.holder)),
+                "lease_id",option(d.leaseId==0?null:Long.toString(d.leaseId)),"lifetime_id",Long.toString(d.lifetime),"logical_view",option(viewWire(d.view)),
+                "liveness",d.unknown?"UNKNOWN":d.live&&d.allocation.state==AllocationState.LIVE?"LIVE":"STALE");
+    }
+    private Protected issue(Descriptor d,ContentRef evidence){
+        proof(evidence);
+        synchronized(lock){
+            open();d.evidence=evidence;
+            ProtectedIdentity identity=new ProtectedIdentity(store.identity().runId(),BigInteger.valueOf(d.id),"ref-"+d.id,
+                    BigInteger.valueOf(d.allocation.generation),"alloc-"+d.allocation.id,d.offset,Long.toString(d.holder.actor().actorId()),null,null,evidence);
+            d.value=protectedValue(d.type,identity,this);return d.value;
+        }
+    }
+    private Descriptor descriptor(Object supplied){
+        Descriptor d;
+        if(supplied instanceof Protected value){
+            d=descriptors.get(value.identity().descriptorId().longValueExact());
+            if(d==null||d.value!=value||!d.type.equals(value.type())||!value.identity().evidence().equals(d.evidence))throw trap("INVALID_DESCRIPTOR","Foreign protected memory descriptor");
+        }else if(supplied instanceof BackingHandle backing&&backing.owner==this){d=backing.descriptor;}
+        else throw trap("INVALID_DESCRIPTOR","Actual protected memory descriptor required");
+        if(!d.live||d.unknown||d.allocation.state!=AllocationState.LIVE)throw trap("INVALID_DESCRIPTOR","Stale or unknown memory descriptor");
+        if(d.leaseId!=0){LeaseRecord l=leases.get(d.leaseId);if(l==null||!l.active||l.unknown)throw trap("INVALID_DESCRIPTOR","Expired memory lease");}
+        return d;
+    }
+    ReferenceSnapshot snapshotReference(Protected value){synchronized(lock){open();return descriptor(value).snapshot();}}
+    ReferenceSnapshot snapshotReference(BackingHandle value){synchronized(lock){open();return descriptor(value).snapshot();}}
+    @Override public void verifyCurrent(Type type,ProtectedIdentity identity){
+        synchronized(lock){
+            open();long id=identity.descriptorId().longValueExact();Descriptor d=descriptors.get(id);
+            if(d!=null&&!d.internal){
+                if(!d.live||d.unknown||d.allocation.state!=AllocationState.LIVE||!d.type.equals(type)||!identity.runId().equals(store.identity().runId())
+                        ||!identity.generation().equals(BigInteger.valueOf(d.allocation.generation))||!identity.objectIdentity().equals("ref-"+id)
+                        ||!identity.allocationIdentity().equals("alloc-"+d.allocation.id)||!identity.byteOffset().equals(d.offset)
+                        ||!identity.actorIdentity().equals(Long.toString(d.holder.actor().actorId()))||!identity.evidence().equals(d.evidence))throw trap("INVALID_DESCRIPTOR","Actual memory identity differs");
+                if(d.leaseId!=0){LeaseRecord l=leases.get(d.leaseId);if(l==null||!l.active||l.unknown)throw trap("INVALID_DESCRIPTOR","Actual reference lease stale");}
+                return;
+            }
+            DynamicEntry dynamic=dynamicById.get(id);
+            if(dynamic!=null){descriptor(dynamic.backing());if(dynamic.descriptor().type().equals(type)&&dynamic.descriptor().identity().equals(identity))return;}
+            if(type.kind()==TypeKind.DYNAMIC_ARRAY&&identity.equals(pendingDynamic.get(id)))return;
+            throw trap("INVALID_DESCRIPTOR","Unregistered actual protected identity");
+        }
+    }
+    private void validateAlloc(Type reference,BigInteger size,BigInteger alignment,AllocationKind kind){
+        actual(graph,reference);if(reference.kind()!=TypeKind.REFERENCE||!reference.field("ownership").equals("OWNER")||R8TypedCore.bool(reference.definition(),"nullable")||!writable(rights(reference))
+                ||!reference.field("access_mode").equals("ORDINARY"))throw invalid("Allocation requires exact nonnullable exclusive owner reference");
+        R8LogicalLayout.Layout layout=layouts.get(reference.referentTypeId());
+        if(layout.storage()==R8LogicalLayout.Storage.UNSIZED||layout.storage()==R8LogicalLayout.Storage.SSA_ONLY)throw invalid("Allocating unsized or SSA-only type forbidden");
+        if(!isU64(size)||power(alignment).compareTo(layout.alignment())<0)throw trap("REFERENCE_ALIGNMENT_FAILURE","Allocation extent/alignment differs");
+        if(kind==AllocationKind.EXTERN_REGION)throw invalid("External region needs distinct actual registration");
+    }
+
+    private Descriptor allocateRecord(Step step,Scope scope,Type type,BigInteger size,BigInteger alignment,AllocationKind kind,
+                                      boolean zeroInit,boolean internal,ContentRef regionProof,byte[] initial,BitSet initialMap){
+        checkScope(step,scope);
+        return allocateHeld(step,scope,type,size,alignment,kind,zeroInit,internal,regionProof,initial,initialMap,reserveAllocation(step,size));
+    }
+    private record AllocationHold(R8ManagedMeter.Reservation reservation,long backing,long metadata,long directory){}
+    private AllocationHold reserveAllocation(Step step,BigInteger size){
+        int n=Math.toIntExact(bytes(size));long backing=add(n,bitmap(n)),metadata=add(allocationMeta(),refMeta(false));boolean directory;
+        synchronized(lock){open();directory=directoryCharge==null;}
+        long ds=directory?add(meta("MemoryDirectoryPrefix"),Math.multiplyExact(19L,meta("TableDescriptor"))):0;
+        return new AllocationHold(reserve(step,add(backing,metadata,ds)),backing,metadata,ds);
+    }
+    private Descriptor allocateHeld(Step step,Scope scope,Type type,BigInteger size,BigInteger alignment,AllocationKind kind,
+                                    boolean zeroInit,boolean internal,ContentRef regionProof,byte[] initial,BitSet initialMap,AllocationHold held){
+        int n=Math.toIntExact(bytes(size));long backing=held.backing(),metadata=held.metadata(),directorySize=held.directory();
+        R8ManagedMeter.Reservation reservation=held.reservation();
+        Allocation a=null;Descriptor d=null;
+        try{
+            byte[] data=initial==null?new byte[n]:initial.clone();if(data.length!=n)throw invalid("Actual backing byte extent differs");
+            BitSet init=initialMap==null?new BitSet(n):(BitSet)initialMap.clone();
+            if(zeroInit)init.set(0,n);if(init.length()>n)throw invalid("Actual initialization extent differs");
+            synchronized(lock){
+                open();a=new Allocation(id(),kind,size,alignment,scope,internal?"RW":rights(type),regionProof,data,init);
+                d=new Descriptor(id(),type,a,ZERO,new Extent(ZERO,size),a.rights,scope,0,null,List.of(),alignment,internal);
+                allocations.put(a.id,a);descriptors.put(d.id,d);
+            }
+            ContentRef evidence=retainDirect(step,scope,"ALLOCATION",Json.obj("allocation",idWire(a.id,a.generation),"kind",kind.name(),"size_bytes",size.toString(),
+                    "alignment_bytes",alignment.toString(),"zero_init",zeroInit,"descriptor_id",Long.toString(d.id),"internal_backing",internal,
+                    "owner",scopeWire(scope),"region_proof",option(regionProof==null?null:regionProof.wire())));
+            a.backingCharge=charge(reservation,backing,evidence);a.metadataCharge=charge(reservation,metadata,evidence);a.allocationEvidence=evidence;
+            if(directorySize>0){
+                R8ManagedMeter.Charge created=charge(reservation,directorySize,evidence);
+                synchronized(lock){if(directoryCharge==null)directoryCharge=created;}
+            }
+            finish(reservation,evidence);d.evidence=evidence;return d;
+        }catch(RuntimeException|OutOfMemoryError failure){
+            if(a!=null)synchronized(lock){a.state=AllocationState.UNKNOWN;if(d!=null)d.unknown=true;}
+            unknown(reservation,"reference_allocation_outcome_unavailable");throw failure;
+        }
+    }
+    Protected allocate(Step step,Scope scope,Type referenceType,BigInteger size,BigInteger alignment,AllocationKind kind,boolean zeroInit){
+        validateAlloc(referenceType,size,alignment,kind);
+        if(kind==AllocationKind.STACK&&scope.kind()!=ScopeKind.FUNCTION_FRAME)throw invalid("Stack allocation requires exact active frame");
+        Descriptor d=allocateRecord(step,scope,referenceType,size,alignment,kind,zeroInit,false,null,null,null);
+        Protected result=issue(d,d.evidence);
+        // Typed zero is valid only for the exact D07 zero-eligible type, with actual sidecars.
+        Type valueType=graph.type(referenceType.referentTypeId());R8LogicalLayout.Layout l=layouts.get(valueType.id());
+        if(zeroInit&&size.compareTo(l.size())>=0&&R8MemoryValues.zeroEligible(graph,valueType,checkpoint)){
+            try(Transaction tx=guardAll(step,scope,List.of(new AccessRequest(result,ZERO,l.size(),valueType,List.of(),AccessMode.WRITE,false)))){
+                Value zero=R8MemoryValues.zero(graph,layouts,valueType,tx.capacity(),checkpoint);
+                R8MemoryValues.Image image=R8MemoryValues.encode(graph,layouts,zero,this,tx.capacity(),checkpoint);
+                tx.stageTyped(0,image.bytes(),image.cells());tx.commit();
+            }catch(RuntimeException failure){synchronized(lock){d.allocation.state=AllocationState.UNKNOWN;d.unknown=true;poisoned=true;}throw failure;}
+        }
+        return result;
+    }
+    BackingHandle allocateBacking(Step step,Scope scope,Type elementType,BigInteger size,BigInteger alignment){
+        actual(graph,elementType);R8LogicalLayout.Layout l=layouts.get(elementType.id());
+        if(!Set.of(R8LogicalLayout.Storage.STORABLE,R8LogicalLayout.Storage.MANAGED_STORABLE).contains(l.storage())||power(alignment).compareTo(l.alignment())<0)
+            throw invalid("Invalid managed dynamic backing element/align");
+        Descriptor d=allocateRecord(step,scope,elementType,size,alignment,AllocationKind.HEAP,false,true,null,null,null);return new BackingHandle(this,d);
+    }
+    static final class ExternalRegistrationPermit {
+        private final R8MemoryState owner;private final Step step;private final Scope scope;private final Type type;
+        private final BigInteger size,alignment;private final String rights;private final AllocationHold held;private boolean finished;
+        private final ContentRef preflight;
+        private ExternalRegistrationPermit(R8MemoryState owner,Step step,Scope scope,Type type,BigInteger size,BigInteger alignment,String rights,AllocationHold held,ContentRef preflight){
+            this.owner=owner;this.step=step;this.scope=scope;this.type=type;this.size=size;this.alignment=alignment;this.rights=rights;this.held=held;this.preflight=preflight;
+        }
+        ContentRef preflightEvidence(){return preflight;}
+    }
+    ExternalRegistrationPermit prepareExternalRegistration(Step step,Scope scope,Type type,BigInteger size,BigInteger alignment,String rights){
+        checkScope(step,scope);actual(graph,type);
+        if(!rights.equals(rights(type))||!isU64(size)||!power(alignment).equals(alignment))throw invalid("Invalid exact external reference permissions or shape");
+        AllocationHold held=reserveAllocation(step,size);
+        try{
+            ContentRef preflight=retain("EXTERNAL_REGISTER_PREFLIGHT",Json.obj("step",Long.toString(step.admissionOrdinal),"actor",scopeWire(scope),"type_id",type.id(),"size",size.toString(),"alignment",alignment.toString(),"rights",rights));
+            return new ExternalRegistrationPermit(this,step,scope,type,size,alignment,rights,held,preflight);
+        }catch(RuntimeException failure){unknown(held.reservation(),"external_register_preflight_evidence_lost");throw failure;}
+    }
+    private void own(ExternalRegistrationPermit permit){if(permit==null||permit.owner!=this||permit.finished)throw invalid("Inactive external registration permit");}
+    Protected registerExternal(ExternalRegistrationPermit permit,ContentRef actualRegionProof,byte[] knownBytes,BitSet initialized){
+        own(permit);proof(actualRegionProof);
+        proof(authority.externalRegistration(permit.step,permit.scope,permit.type,permit.size,permit.alignment,permit.rights,actualRegionProof));
+        if(knownBytes==null||initialized==null||knownBytes.length!=bytes(permit.size))throw unavailable("Actual external byte/init observation incomplete");
+        permit.finished=true;
+        Descriptor d=allocateHeld(permit.step,permit.scope,permit.type,permit.size,permit.alignment,AllocationKind.EXTERN_REGION,false,false,actualRegionProof,knownBytes,initialized,permit.held);
+        return issue(d,d.evidence);
+    }
+    void abandonRegistration(ExternalRegistrationPermit permit,ContentRef observed){
+        own(permit);ContentRef actual=proof(authority.externalUnstarted(permit.step,permit.scope,"extern.region.register",observed));permit.finished=true;
+        finish(permit.held.reservation(),actual);
+    }
+    void holdRegistrationUnknown(ExternalRegistrationPermit permit,ContentRef observed){
+        own(permit);proof(observed);permit.finished=true;unknown(permit.held.reservation(),observed.artifactId());
+    }
+
+    private record AccessPlan(Descriptor descriptor,AccessRequest request,Extent extent,List<PathStep> path,long epoch){}
+    private static boolean ancestorLease(Map<Long,LeaseRecord> leases,long ancestor,long child){
+        while(child!=0){if(child==ancestor)return true;LeaseRecord l=leases.get(child);if(l==null)return false;child=l.parent;}return false;
+    }
+    private void checkRights(Descriptor d,Scope scope,Extent area,AccessMode mode){
+        Allocation a=d.allocation;
+        if(!sameActor(d.holder,scope))throw trap("INVALID_DESCRIPTOR","Reference belongs to another actual actor");
+        if(mode!=AccessMode.READ&&!writable(d.rights))throw trap("REFERENCE_OWNERSHIP_FAILURE","Read-only reference cannot write");
+        if(a.kind==AllocationKind.EXTERN_REGION)throw unavailable("Actual external boundary dispatch required");
+        if(a.share==ShareMode.ATOMIC_ONLY)throw trap("REFERENCE_OWNERSHIP_FAILURE","Ordinary memory prohibited for atomic-only scope");
+        if(a.share!=ShareMode.EXCLUSIVE&&d.leaseId==0)throw trap("REFERENCE_OWNERSHIP_FAILURE","Exclusive access is suspended by an actual shared scope");
+        if(!d.internal&&d.type.field("ownership").equals("SHARED_SYNC"))throw trap("REFERENCE_OWNERSHIP_FAILURE","Shared scope control cannot access memory directly");
+        if(d.leaseId==0&&a.share==ShareMode.EXCLUSIVE&&!sameActor(a.owner,scope))throw trap("REFERENCE_OWNERSHIP_FAILURE","Actual exclusive owner differs");
+        for(long id:a.leases){
+            LeaseRecord l=leases.get(id);if(l==null||!l.active||!l.bounds.overlaps(area))continue;
+            if(l.unknown)throw unavailable("Actual overlapping lease state unknown");
+            if(ancestorLease(leases,l.id,d.leaseId))continue;
+            if(mode!=AccessMode.READ||l.access!=LeaseAccess.READ)throw trap("REFERENCE_OWNERSHIP_FAILURE","Conflicting active memory lease");
+        }
+        if(mode==AccessMode.MOVE&&(a.share!=ShareMode.EXCLUSIVE||d.leaseId!=0||!sameActor(a.owner,scope)||a.pins!=0))
+            throw trap("REFERENCE_OWNERSHIP_FAILURE","Destructive load requires actual exclusive owned path");
+    }
+    private AccessPlan prepareAccess(Scope scope,AccessRequest request){
+        Descriptor d=descriptor(request.reference());Allocation a=d.allocation;
+        BigInteger start=d.offset.add(request.relativeOffset()),end=start.add(request.length());
+        if(!isU64(start)||!isU64(end))throw trap("SIZE_OVERFLOW","Checked memory address arithmetic exceeds u64");
+        Extent area=new Extent(start,end);checkRights(d,scope,area,request.mode());
+        return new AccessPlan(d,request,area,append(d.path,request.path()),a.epoch);
+    }
+    private static boolean initialized(BitSet bits,Extent interval){
+        int start=Math.toIntExact(bytes(interval.lower())),end=Math.toIntExact(bytes(interval.upper()));
+        return bits.nextClearBit(start)>=end;
+    }
+    private TypedCell cell(AccessPlan plan){
+        for(TypedCell c:plan.descriptor.allocation.cells.values())
+            if(c.path().equals(plan.path)&&c.type().equals(plan.request.type())&&c.extent().equals(plan.extent)&&c.state()==CellState.VALID)return c;
+        return null;
+    }
+    private void requiredInit(Allocation a,Type type,BigInteger offset,List<PathStep> path){
+        R8LogicalLayout.Layout layout=layouts.get(type.id());
+        if(layout.size().signum()==0)return;
+        switch(type.kind()){
+            case ARRAY->{
+                Type elem=graph.type(type.elementTypeId());BigInteger stride=layouts.get(elem.id()).stride(),n=new BigInteger(type.field("length"));
+                if(stride.signum()==0)return;
+                for(BigInteger i=ZERO;i.compareTo(n)<0;i=i.add(ONE)){
+                    checkpoint.check();requiredInit(a,elem,offset.add(i.multiply(stride)),append(path,List.of(new PathStep(PathKind.INDEX,null,i))));
+                }
+            }
+            case RECORD,TUPLE->{
+                for(R8LogicalLayout.Slot slot:layout.slots()){
+                    PathKind kind=type.kind()==TypeKind.RECORD?PathKind.FIELD:PathKind.POSITION;
+                    requiredInit(a,graph.type(slot.typeId()),offset.add(slot.offset()),append(path,List.of(new PathStep(kind,slot.id(),null))));
+                }
+            }
+            case UNION,VARIANT->{
+                TypedCell active=a.cells.values().stream().filter(c->c.type().equals(type)&&c.path().equals(path)&&c.state()==CellState.VALID&&c.extent().lower().equals(offset)).findFirst().orElse(null);
+                if(active==null)throw trap("INVALID_DESCRIPTOR","Typed active union/variant metadata unavailable");
+                if(active.value() instanceof R8LogicalValue.Union u){
+                    requiredInit(a,u.payload().type(),offset,append(path,List.of(new PathStep(PathKind.MEMBER,u.member(),null))));
+                }else if(active.value() instanceof R8LogicalValue.Variant v){
+                    Type tag=graph.type(type.field("tag_type"));requiredInit(a,tag,offset,List.of());
+                    if(v.payload()!=null)requiredInit(a,v.payload().type(),offset.add(layout.variant().payloadOffset()),append(path,List.of(new PathStep(PathKind.VARIANT_TAG,null,v.tag()))));
+                }else throw trap("INVALID_DESCRIPTOR","Typed active payload unavailable");
+            }
+            default->{if(!initialized(a.initialized,new Extent(offset,offset.add(layout.size()))))throw trap("UNINITIALIZED_MEMORY","Actual required value bytes uninitialized");}
+        }
+    }
+    private void finishAccess(AccessPlan plan,BigInteger baseAlignment){
+        Descriptor d=plan.descriptor;Allocation a=d.allocation;AccessRequest r=plan.request;
+        if(a.epoch!=plan.epoch||!d.live||a.state!=AllocationState.LIVE)throw unavailable("Memory preflight generation changed");
+        if(!d.bounds.encloses(plan.extent))throw trap("MEMORY_RANGE_FAILURE","Reference extent outside exact narrowed bounds");
+        if(baseAlignment!=null&&(a.alignment.compareTo(baseAlignment)<0||d.offset.remainder(baseAlignment).signum()!=0))throw trap("REFERENCE_ALIGNMENT_FAILURE","Actual vector base alignment differs");
+        if(r.type()!=null){
+            actual(graph,r.type());R8LogicalLayout.Layout l=layouts.get(r.type().id());
+            Type referent=d.internal?d.type:graph.type(d.type.referentTypeId());
+            if(!referent.equals(r.type())&&(d.internal||referent.kind()!=TypeKind.VECTOR||!referent.elementTypeId().equals(r.type().id())))
+                throw invalid("Typed access must match the exact reference referent or vector lane type");
+            if(l.storage()==R8LogicalLayout.Storage.UNSIZED||l.storage()==R8LogicalLayout.Storage.SSA_ONLY||!l.size().equals(r.length()))throw invalid("Typed access extent or storage eligibility differs");
+            if(d.view!=null&&d.view.index().equals(d.view.count()))throw trap("MEMORY_RANGE_FAILURE","Logical one-past value has no typed access");
+            if(!d.internal&&d.offset.equals(d.bounds.upper())&&d.bounds.length().signum()!=0)throw trap("MEMORY_RANGE_FAILURE","One-past typed access");
+            BigInteger align=l.alignment().min(d.effectiveAlignment);
+            if(a.alignment.compareTo(align)<0||plan.extent.lower().remainder(align).signum()!=0)throw trap("REFERENCE_ALIGNMENT_FAILURE","Typed memory alignment differs");
+            if(r.mode()==AccessMode.READ&&!r.type().copyable())throw trap("REFERENCE_OWNERSHIP_FAILURE","Typed COPY cannot duplicate a linear value");
+            if(r.requireInitialized()||r.mode()==AccessMode.MOVE)requiredInit(a,r.type(),plan.extent.lower(),plan.path);
+            if(r.mode()==AccessMode.MOVE&&cell(plan)==null)throw trap("INVALID_DESCRIPTOR","Typed MOVE requires exact live stored cell");
+        }else if(r.requireInitialized()&&!initialized(a.initialized,plan.extent))throw trap("UNINITIALIZED_MEMORY","Actual byte extent uninitialized");
+    }
+    Transaction guardAll(Step step,Scope scope,List<AccessRequest> requests){return guardAll(step,scope,requests,null);}
+    Transaction guardAll(Step step,Scope scope,List<AccessRequest> requests,BigInteger requiredBaseAlignment){
+        checkScope(step,scope);if(requiredBaseAlignment!=null)power(requiredBaseAlignment);
+        List<AccessPlan> plans=new ArrayList<>();List<ContentRef> proofs=new ArrayList<>();long scratch=0;
+        for(AccessRequest request:requests){
+            checkpoint.check();AccessPlan plan;
+            synchronized(lock){open();plan=prepareAccess(scope,request);}
+            ContentRef actual=proof(authority.access(step,scope,plan.descriptor.snapshot(),plan.extent,request));
+            synchronized(lock){open();finishAccess(plan,requiredBaseAlignment);}
+            plans.add(plan);proofs.add(actual);long n=bytes(request.length());
+            scratch=add(scratch,Math.multiplyExact(n,3),Math.multiplyExact(bitmap(n),3),meta("TypedCellRecord"),meta("SliceDescriptor"));
+        }
+        R8ManagedMeter.Reservation reservation=reserve(step,scratch);
+        Transaction tx=new Transaction(step,scope,plans,reservation,scratch);
+        boolean pinned=false;
+        try{
+            synchronized(lock){
+                open();
+                for(AccessPlan p:plans){
+                    finishAccess(p,requiredBaseAlignment);
+                    for(Transaction active:p.descriptor.allocation.transactions)if(active.conflicts(p))throw unavailable("Conflicting pinned memory transaction");
+                }
+                for(AccessPlan p:plans){Allocation a=p.descriptor.allocation;a.transactions.add(tx);a.pins++;if(p.descriptor.leaseId!=0)leases.get(p.descriptor.leaseId).pins++;}
+                pinned=true;
+            }
+            tx.preflight=retain("PREFLIGHT",Json.obj("actor",scopeWire(scope),"step",Long.toString(step.admissionOrdinal),"accesses",
+                    plans.stream().map(p->Json.obj("reference",referenceWire(p.descriptor),"extent",extentWire(p.extent),"mode",p.request.mode().name(),"path",p.path.stream().map(R8MemoryState::pathWire).toList())).toList(),
+                    "authority_refs",proofs.stream().map(ContentRef::wire).toList()));
+            return tx;
+        }catch(RuntimeException failure){
+            if(pinned)synchronized(lock){tx.unpin();}
+            try{ContentRef observed=retain("NOT_STARTED",Json.obj("step",Long.toString(step.admissionOrdinal),"reason","Memory preflight failed before effect"));finish(reservation,observed);}
+            catch(RuntimeException lost){unknown(reservation,"reference_preflight_evidence_unavailable");}
+            throw failure;
+        }
+    }
+
+    private record Hold(R8ManagedMeter.Reservation reservation,long amount,boolean permanent){}
+    private record Staged(ByteSlice bytes,List<CellValue> values,boolean typed){}
+    private record DynamicChange(BackingHandle backing,Type type,BigInteger length,BigInteger capacity,DynamicEntry old,
+                                 boolean replace,R8ManagedMeter.Reservation reservation,long metadata){}
+    final class Transaction implements AutoCloseable {
+        private final Step step;private final Scope scope;private final List<AccessPlan> plans;
+        private final R8ManagedMeter.Reservation initialReservation;private final long initialScratch;
+        private final Map<Integer,Staged> writes=new LinkedHashMap<>();private final Set<Integer> moves=new LinkedHashSet<>();
+        private final Set<Allocation> retirements=new LinkedHashSet<>();private final Set<Long> retireDynamicIds=new LinkedHashSet<>();
+        private final Set<Allocation> attachedPins=new LinkedHashSet<>();private final List<Hold> holds=new ArrayList<>();
+        private ContentRef preflight,terminal;private boolean closed,committed;private DynamicChange dynamic;private Protected dynamicResult;
+        private BigInteger capacityBytes=ZERO,capacityCells=ZERO,capacityPaths=ZERO;
+        private Transaction(Step step,Scope scope,List<AccessPlan> plans,R8ManagedMeter.Reservation initialReservation,long initialScratch){
+            this.step=step;this.scope=scope;this.plans=List.copyOf(plans);this.initialReservation=initialReservation;this.initialScratch=initialScratch;
+        }
+        private void active(){if(closed||committed)throw invalid("Memory transaction already closed");checkpoint.check();}
+        private AccessPlan plan(int index){active();if(index<0||index>=plans.size())throw invalid("Invalid exact access slot");return plans.get(index);}
+        private boolean conflicts(AccessPlan p){
+            return plans.stream().anyMatch(x->x.descriptor.allocation==p.descriptor.allocation&&x.extent.overlaps(p.extent)
+                    &&(x.request.mode()!=AccessMode.READ||p.request.mode()!=AccessMode.READ))
+                    ||attachedPins.contains(p.descriptor.allocation);
+        }
+        private void unpin(){
+            for(AccessPlan p:plans){
+                Allocation a=p.descriptor.allocation;a.pins--;a.transactions.remove(this);
+                if(p.descriptor.leaseId!=0)leases.get(p.descriptor.leaseId).pins--;
+            }
+            for(Allocation a:attachedPins){a.pins--;a.transactions.remove(this);}
+        }
+        ContentRef preflightEvidence(){if(preflight==null)throw unavailable("Actual memory preflight not retained");return preflight;}
+        ContentRef terminalEvidence(){if(terminal==null)throw unavailable("Actual terminal memory evidence not retained");return terminal;}
+        ByteSlice read(int index){
+            AccessPlan p=plan(index);
+            if(p.request.mode()==AccessMode.WRITE)throw invalid("Write-only guard does not permit reading");
+            synchronized(lock){
+                open();Allocation a=p.descriptor.allocation;int from=Math.toIntExact(bytes(p.extent.lower())),to=Math.toIntExact(bytes(p.extent.upper()));
+                byte[] observed=Arrays.copyOfRange(a.backing,from,to);BitSet init=a.initialized.get(from,to);
+                // Typed loads use zero only for non-value padding whose actual init is absent.
+                if(p.request.type()!=null)for(int i=init.nextClearBit(0);i<observed.length;i=init.nextClearBit(i+1))observed[i]=0;
+                return new ByteSlice(observed,init);
+            }
+        }
+        TypedCell cell(int index){AccessPlan p=plan(index);synchronized(lock){return R8MemoryState.this.cell(p);}}
+        List<TypedCell> cells(int index){
+            AccessPlan p=plan(index);synchronized(lock){return p.descriptor.allocation.cells.values().stream()
+                    .filter(c->prefix(p.path,c.path())&&p.extent.encloses(c.extent())&&c.state()==CellState.VALID).toList();}
+        }
+        R8MemoryValues.Capacity capacity(){return this::reserveCapacity;}
+        void reserveCapacity(BigInteger physicalBytes,BigInteger logicalCells,BigInteger pathSteps){
+            active();if(!isU64(physicalBytes)||!isU64(logicalCells)||!isU64(pathSteps))throw new AicException("E_LIMIT","Actual memory materialization exceeds u64");
+            BigInteger b=capacityBytes.max(physicalBytes),c=capacityCells.max(logicalCells),p=capacityPaths.max(pathSteps);
+            BigInteger delta=b.subtract(capacityBytes).add(c.subtract(capacityCells).multiply(BigInteger.valueOf(meta("TypedCellRecord"))))
+                    .add(p.subtract(capacityPaths).multiply(BigInteger.valueOf(meta("PathStepRecord"))));
+            if(delta.signum()>0){
+                long exact=bytes(delta);holds.add(new Hold(reserve(step,exact),exact,false));
+                capacityBytes=b;capacityCells=c;capacityPaths=p;
+            }
+        }
+        void stageBytes(int index,ByteSlice slice){
+            AccessPlan p=plan(index);if(p.request.mode()!=AccessMode.WRITE||p.request.type()!=null||slice.bytes.length!=bytes(p.extent.length()))throw invalid("Exact byte write guard required");
+            proof(authority.store(step,scope,p.descriptor.snapshot(),p.extent,List.of()));
+            if(writes.putIfAbsent(index,new Staged(slice,List.of(),false))!=null)throw invalid("Duplicate staged memory write");
+        }
+        void stageTyped(int index,byte[] encoded,List<CellValue> values){
+            AccessPlan p=plan(index);if(p.request.mode()==AccessMode.READ||p.request.type()==null||encoded.length!=bytes(p.extent.length()))throw invalid("Exact typed write guard required");
+            CellValue root=null;long metadata=0;Set<List<PathStep>> paths=new HashSet<>();
+            for(CellValue value:values){
+                actual(graph,value.type());if(!paths.add(value.path())||value.relativeOffset().add(value.length()).compareTo(p.extent.length())>0
+                        ||!layouts.get(value.type().id()).size().equals(value.length()))throw invalid("Typed storage path/extent differs");
+                if(value.path().isEmpty()&&value.type().equals(p.request.type())&&value.relativeOffset().signum()==0&&value.length().equals(p.extent.length()))root=value;
+                metadata=add(metadata,cellMeta(p.path.size()+value.path().size()));
+            }
+            if(root==null)throw invalid("Typed store must include exact complete root cell");
+            BigInteger priorBytes=capacityBytes,priorCells=capacityCells,priorPaths=capacityPaths;
+            R8MemoryValues.Image image=R8MemoryValues.encode(graph,layouts,root.value(),R8MemoryState.this,
+                    (b,c,pth)->reserveCapacity(priorBytes.add(b),priorCells.add(c),priorPaths.add(pth)),checkpoint);
+            if(!Arrays.equals(encoded,image.bytes())||!values.equals(image.cells()))throw invalid("Typed store bytes or sidecars differ from exact logical value encoding");
+            proof(authority.store(step,scope,p.descriptor.snapshot(),p.extent,values));
+            if(writes.containsKey(index))throw invalid("Duplicate staged memory write");
+            if(metadata>0)holds.add(new Hold(reserve(step,metadata),metadata,true));
+            writes.put(index,new Staged(ByteSlice.initialized(encoded),List.copyOf(values),true));
+        }
+        void stageMove(int index){
+            AccessPlan p=plan(index);if(p.request.mode()!=AccessMode.MOVE||p.request.type()==null||cell(index)==null)throw invalid("MOVE requires actual guarded live source cell");
+            if(!moves.add(index))throw invalid("Duplicate staged source move");
+        }
+        void stageRetireManaged(int index){
+            AccessPlan p=plan(index);TypedCell root=cell(index);if(root==null||root.value()==null)throw invalid("Managed retirement requires exact live cell");
+            ArrayDeque<Value> work=new ArrayDeque<>();work.push(root.value());
+            while(!work.isEmpty()){
+                Value v=work.pop();checkpoint.check();
+                if(v instanceof R8LogicalValue.Sequence sequence){for(Value child:sequence.values())work.push(child);}
+                else if(v instanceof R8LogicalValue.Union union)work.push(union.payload());
+                else if(v instanceof R8LogicalValue.Variant variant){if(variant.payload()!=null)work.push(variant.payload());}
+                else if(v instanceof Protected protectedValue){
+                    if(v.type().kind()==TypeKind.DYNAMIC_ARRAY){
+                        DynamicEntry entry=dynamicEntry(protectedValue);Allocation a=entry.backing.descriptor.allocation;
+                        prepareRetirement(a);retireDynamicIds.add(protectedValue.identity().descriptorId().longValueExact());
+                        synchronized(lock){for(TypedCell c:a.cells.values())if(c.path().size()==1&&c.state()==CellState.VALID&&c.value()!=null)work.push(c.value());}
+                    }else if(v.type().kind()==TypeKind.REFERENCE&&v.type().field("ownership").equals("OWNER")){
+                        Descriptor d;synchronized(lock){d=descriptor(protectedValue);}
+                        prepareRetirement(d.allocation);
+                    }else if(!v.type().copyable())throw trap("REFERENCE_OWNERSHIP_FAILURE","Selected value requires explicit non-managed effect or release");
+                }
+            }
+            if(!moves.add(index))throw invalid("Selected path already staged");
+        }
+        private void prepareRetirement(Allocation a){
+            AllocationSnapshot snapshot;
+            synchronized(lock){if(retirements.contains(a))return;checkRetirable(a,scope,true);snapshot=a.snapshot();}
+            proof(authority.retire(step,scope,snapshot));
+            synchronized(lock){checkRetirable(a,scope,true);attach(a);retirements.add(a);}
+        }
+        private void attach(Allocation a){
+            if(a.transactions.contains(this))return;
+            if(a.pins!=0)throw unavailable("Allocation has an active unrelated pin");
+            if(attachedPins.add(a)){a.transactions.add(this);a.pins++;}
+        }
+        void stageDynamic(BackingHandle backing,Type arrayType,BigInteger length,BigInteger capacity,Protected original,boolean replaceBacking){
+            active();actual(graph,arrayType);
+            if(dynamic!=null||arrayType.kind()!=TypeKind.DYNAMIC_ARRAY||!arrayType.elementTypeId().equals(backing.elementType().id())
+                    ||!isU64(length)||!isU64(capacity)||length.compareTo(capacity)>0)throw invalid("Exact dynamic owner transition differs");
+            BigInteger required=capacity.multiply(layouts.get(backing.elementType().id()).stride());
+            if(!required.equals(backing.size()))throw invalid("Exact dynamic backing extent differs");
+            DynamicEntry old=original==null?null:dynamicEntry(original);
+            if(old!=null&&replaceBacking==(old.backing.descriptor.allocation==backing.descriptor.allocation))throw invalid("Dynamic backing generation transition differs");
+            synchronized(lock){
+                descriptor(backing);Allocation a=backing.descriptor.allocation;
+                if(!sameActor(a.owner,scope)||a.share!=ShareMode.EXCLUSIVE||!a.leases.isEmpty()||!a.externalPins.isEmpty())
+                    throw trap("REFERENCE_OWNERSHIP_FAILURE","Dynamic owner transition requires the actual unleased exclusive backing");
+                attach(a);
+            }
+            if(old!=null&&replaceBacking)prepareRetirement(old.backing.descriptor.allocation);
+            long metadata=add(meta("DescriptorHeader"),meta("DynamicArrayPayload"),meta("IdentityRecord"),meta("SliceDescriptor"));
+            R8ManagedMeter.Reservation r=reserve(step,metadata);dynamic=new DynamicChange(backing,arrayType,length,capacity,old,replaceBacking,r,metadata);
+        }
+        Protected dynamicResult(){if(!committed||dynamicResult==null)throw unavailable("Actual committed dynamic successor unavailable");return dynamicResult;}
+        private boolean selectedByMove(Allocation a,TypedCell cell){
+            return moves.stream().map(plans::get).anyMatch(p->p.descriptor.allocation==a&&prefix(p.path,cell.path())&&p.extent.encloses(cell.extent()));
+        }
+        private boolean affected(AccessPlan plan,TypedCell cell,boolean typed){
+            return plan.extent.overlaps(cell.extent())||typed&&(prefix(plan.path,cell.path())||prefix(cell.path(),plan.path))
+                    &&(plan.extent.encloses(cell.extent())||cell.extent().encloses(plan.extent));
+        }
+        private void preflightWrites(){
+            for(var entry:writes.entrySet()){
+                AccessPlan p=plans.get(entry.getKey());Staged staged=entry.getValue();
+                for(TypedCell old:p.descriptor.allocation.cells.values()){
+                    if(old.state()==CellState.VALID&&old.type().linear()&&affected(p,old,staged.typed)
+                            &&!selectedByMove(p.descriptor.allocation,old)&&(!staged.typed||!prefix(old.path(),p.path())))
+                        throw trap("REFERENCE_OWNERSHIP_FAILURE","Typed/raw overwrite would discard a live owner");
+                    if(old.state()==CellState.VALID&&old.type().linear()&&affected(p,old,staged.typed)
+                            &&old.path().equals(p.path)&&!selectedByMove(p.descriptor.allocation,old))
+                        throw trap("REFERENCE_OWNERSHIP_FAILURE","Whole live owner overwrite requires explicit move or managed retirement");
+                }
+            }
+        }
+        private Map<Allocation,Map<Long,TypedCell>> prepareCells(){
+            Map<Allocation,Map<Long,TypedCell>> updated=new LinkedHashMap<>();
+            for(int index:moves){
+                AccessPlan p=plans.get(index);Map<Long,TypedCell> cells=updated.computeIfAbsent(p.descriptor.allocation,a->new LinkedHashMap<>(a.cells));
+                cells.replaceAll((id,old)->old.state()==CellState.VALID&&affected(p,old,true)?changed(old,CellState.MOVED):old);
+            }
+            for(var entry:writes.entrySet()){
+                AccessPlan p=plans.get(entry.getKey());Staged staged=entry.getValue();Allocation a=p.descriptor.allocation;
+                Map<Long,TypedCell> cells=updated.computeIfAbsent(a,key->new LinkedHashMap<>(key.cells));
+                cells.replaceAll((id,old)->old.state()==CellState.VALID&&affected(p,old,staged.typed)?changed(old,CellState.INVALIDATED):old);
+                for(CellValue value:staged.values){
+                    BigInteger from=p.extent.lower().add(value.relativeOffset());long id=id();
+                    TypedCell actual=new TypedCell(id,a.id,a.generation,value.type(),append(p.path,value.path()),new Extent(from,from.add(value.length())),
+                            CellState.VALID,true,value.type().linear()?scope:null,value.value());
+                    cells.put(id,actual);
+                }
+            }
+            return updated;
+        }
+        private TypedCell changed(TypedCell old,CellState state){
+            return new TypedCell(old.cellId(),old.allocationId(),old.generation(),old.type(),old.path(),old.extent(),state,false,null,old.value());
+        }
+        private void applyBytes(){
+            for(int index:moves){
+                AccessPlan p=plans.get(index);p.descriptor.allocation.initialized.clear(Math.toIntExact(bytes(p.extent.lower())),Math.toIntExact(bytes(p.extent.upper())));
+            }
+            for(var entry:writes.entrySet()){
+                AccessPlan p=plans.get(entry.getKey());ByteSlice s=entry.getValue().bytes;Allocation a=p.descriptor.allocation;
+                int from=Math.toIntExact(bytes(p.extent.lower())),n=s.bytes.length;
+                System.arraycopy(s.bytes,0,a.backing,from,n);a.initialized.clear(from,from+n);
+                for(int i=s.initialized.nextSetBit(0);i>=0;i=s.initialized.nextSetBit(i+1))a.initialized.set(from+i);
+            }
+        }
+        TransitionReceipt commit(){
+            active();if(preflight==null)throw unavailable("Actual memory preflight unavailable");
+            List<R8ManagedMeter.Charge> released=new ArrayList<>();long newDynamicId=0;boolean changed=false;
+            try{
+                synchronized(lock){
+                    open();
+                    for(AccessPlan p:plans)if(!p.descriptor.live||p.descriptor.allocation.state!=AllocationState.LIVE||p.descriptor.allocation.epoch!=p.epoch)
+                        throw unavailable("Actual pinned memory state changed");
+                    preflightWrites();Map<Allocation,Map<Long,TypedCell>> updated=prepareCells();
+                    if(dynamic!=null){descriptor(dynamic.backing());if(dynamic.old()!=null&&dynamicById.get(dynamic.old().descriptor().identity().descriptorId().longValueExact())!=dynamic.old())throw trap("INVALID_DESCRIPTOR","Dynamic original already consumed");newDynamicId=id();}
+                    changed=true;
+                    applyBytes();updated.forEach((allocation,cells)->{allocation.cells=cells;allocation.epoch++;});
+                    for(long oldId:retireDynamicIds){
+                        DynamicEntry old=dynamicById.remove(oldId);if(old==null)throw invalid("Dynamic owner retirement differs");
+                    }
+                    if(dynamic!=null&&dynamic.old()!=null)dynamicById.remove(dynamic.old().descriptor().identity().descriptorId().longValueExact());
+                    for(Allocation a:retirements){
+                        a.state=AllocationState.RETIRED;a.epoch++;a.backing=null;a.initialized.clear();
+                        descriptors.values().stream().filter(d->d.allocation==a).forEach(d->d.live=false);
+                        a.cells.replaceAll((id,old)->changed(old,CellState.INVALIDATED));
+                        if(a.backingCharge!=null)released.add(a.backingCharge);
+                    }
+                }
+                terminal=retain("COMMITTED",Json.obj("step",Long.toString(step.admissionOrdinal),"actor",scopeWire(scope),"preflight_ref",preflight.wire(),
+                        "writes",writes.keySet().stream().map(Object::toString).toList(),"moves",moves.stream().map(Object::toString).toList(),
+                        "retired_allocations",retirements.stream().map(a->Long.toString(a.id)).toList(),
+                        "dynamic_successor",option(dynamic==null?null:Long.toString(newDynamicId))));
+                if(initialScratch>0){R8ManagedMeter.Charge temp=charge(initialReservation,initialScratch,terminal);meter.releaseConfirmed(temp,terminal.artifactId());}
+                finish(initialReservation,terminal);
+                for(Hold hold:holds){
+                    R8ManagedMeter.Charge actual=charge(hold.reservation(),hold.amount(),terminal);
+                    finish(hold.reservation(),terminal);
+                    if(!hold.permanent())meter.releaseConfirmed(actual,terminal.artifactId());
+                }
+                if(dynamic!=null){
+                    R8ManagedMeter.Charge c=charge(dynamic.reservation(),dynamic.metadata(),terminal);finish(dynamic.reservation(),terminal);
+                    synchronized(lock){
+                        Allocation a=dynamic.backing().descriptor.allocation;ProtectedIdentity identity=new ProtectedIdentity(store.identity().runId(),BigInteger.valueOf(newDynamicId),"dynamic-"+newDynamicId,
+                                BigInteger.valueOf(a.generation),"alloc-"+a.id,ZERO,Long.toString(scope.actor().actorId()),dynamic.length(),dynamic.capacity(),terminal);
+                        pendingDynamic.put(newDynamicId,identity);dynamicResult=protectedValue(dynamic.type(),identity,R8MemoryState.this);
+                        dynamicById.put(newDynamicId,new DynamicEntry(dynamicResult,dynamic.backing(),c));pendingDynamic.remove(newDynamicId);
+                    }
+                }
+                for(R8ManagedMeter.Charge retired:released)meter.releaseConfirmed(retired,terminal.artifactId());
+                synchronized(lock){unpin();committed=true;closed=true;}
+                return new TransitionReceipt(R8MemoryState.this,step,scope,preflight,terminal,true,observationOrdinal(preflight),observationOrdinal(terminal));
+            }catch(RuntimeException|OutOfMemoryError failure){
+                if(changed){
+                    synchronized(lock){for(AccessPlan p:plans)p.descriptor.allocation.state=AllocationState.UNKNOWN;for(Allocation a:attachedPins)a.state=AllocationState.UNKNOWN;poisoned=true;}
+                    unknown(initialReservation,"reference_memory_transaction_unresolved");
+                    for(Hold h:holds)unknown(h.reservation(),"reference_memory_transaction_unresolved");
+                    if(dynamic!=null)unknown(dynamic.reservation(),"reference_dynamic_result_unresolved");
+                    closed=true;
+                }
+                throw failure;
+            }
+        }
+        @Override public void close(){
+            if(closed)return;closed=true;synchronized(lock){unpin();}
+            try{
+                terminal=retain("NOT_STARTED",Json.obj("step",Long.toString(step.admissionOrdinal),"preflight_ref",preflight.wire()));
+                finish(initialReservation,terminal);for(Hold hold:holds)finish(hold.reservation(),terminal);
+                if(dynamic!=null)finish(dynamic.reservation(),terminal);
+            }catch(RuntimeException failure){
+                unknown(initialReservation,"reference_unused_reservation_unresolved");
+                for(Hold hold:holds)unknown(hold.reservation(),"reference_unused_reservation_unresolved");
+                if(dynamic!=null)unknown(dynamic.reservation(),"reference_unused_reservation_unresolved");throw failure;
+            }
+        }
+    }
+    static final class TransitionReceipt {
+        private final R8MemoryState owner;private final Step step;private final Scope scope;private final ContentRef preflight,terminal;private final boolean completed;
+        private final long preflightOrdinal,terminalOrdinal;
+        private TransitionReceipt(R8MemoryState owner,Step step,Scope scope,ContentRef preflight,ContentRef terminal,boolean completed,long preflightOrdinal,long terminalOrdinal){
+            this.owner=owner;this.step=step;this.scope=scope;this.preflight=preflight;this.terminal=terminal;this.completed=completed;
+            this.preflightOrdinal=preflightOrdinal;this.terminalOrdinal=terminalOrdinal;
+        }
+        Step step(){return step;}Scope scope(){return scope;}ContentRef preflight(){return preflight;}ContentRef terminal(){return terminal;}boolean completed(){return completed;}
+        boolean orderedWith(StateSnapshot before,StateSnapshot after){
+            return before!=null&&after!=null&&before.owner==owner&&after.owner==owner&&before.step==step&&after.step==step
+                    &&before.ordinal<preflightOrdinal&&preflightOrdinal<terminalOrdinal&&terminalOrdinal<after.ordinal;
+        }
+    }
+
+    private void checkRetirable(Allocation a,Scope scope,boolean managedChildren){
+        if(a.state!=AllocationState.LIVE||!sameActor(a.owner,scope)||a.share!=ShareMode.EXCLUSIVE)throw trap("REFERENCE_OWNERSHIP_FAILURE","Actual allocation owner not exclusively live");
+        if(a.leases.stream().map(leases::get).anyMatch(l->l!=null&&l.active)||a.externalPins.stream().anyMatch(Pin::live))
+            throw trap("REFERENCE_BORROW_CONFLICT","Live lease or pin prevents retirement");
+        if(!managedChildren&&a.cells.values().stream().anyMatch(c->c.state()==CellState.VALID&&c.type().linear()))
+            throw trap("REFERENCE_OWNERSHIP_FAILURE","Live stored owner prevents free");
+    }
+    private void freeObject(Step step,Scope scope,Object reference,AllocationKind expected,ContentRef regionProof){
+        checkScope(step,scope);Descriptor d;AllocationSnapshot snapshot;
+        synchronized(lock){
+            open();d=descriptor(reference);Allocation a=d.allocation;
+            if(a.kind!=expected||d.leaseId!=0||d.offset.signum()!=0||!d.bounds.equals(new Extent(ZERO,a.size))
+                    ||!d.internal&&!d.type.field("ownership").equals("OWNER")||a.pins!=0)throw trap("INVALID_ALLOCATION","Free requires actual whole exclusive owner");
+            checkRetirable(a,scope,false);snapshot=a.snapshot();
+        }
+        ContentRef allowed=expected==AllocationKind.EXTERN_REGION?proof(authority.externalRetirement(step,scope,snapshot,regionProof)):proof(authority.retire(step,scope,snapshot));
+        R8ManagedMeter.Reservation reservation=reserve(step,meta("FreeIntervalRecord"));
+        boolean changed=false;
+        try{
+            synchronized(lock){
+                open();Allocation a=d.allocation;if(a.pins!=0)throw trap("REFERENCE_BORROW_CONFLICT","Active memory pin");
+                checkRetirable(a,scope,false);a.state=AllocationState.RETIRED;a.epoch++;a.backing=null;a.initialized.clear();
+                descriptors.values().stream().filter(ref->ref.allocation==a).forEach(ref->ref.live=false);changed=true;
+            }
+            ContentRef result=retainDirect(step,scope,"RETIRED",Json.obj("allocation",idWire(d.allocation.id,d.allocation.generation),"authority_ref",allowed.wire()));
+            R8ManagedMeter.Charge meta=charge(reservation,meta("FreeIntervalRecord"),result);finish(reservation,result);
+            if(d.allocation.backingCharge!=null)meter.releaseConfirmed(d.allocation.backingCharge,result.artifactId());
+        }catch(RuntimeException failure){
+            if(changed){synchronized(lock){d.allocation.state=AllocationState.UNKNOWN;}unknown(reservation,"reference_retirement_unresolved");}
+            else {ContentRef result=retain("NOT_STARTED",Json.obj("step",Long.toString(step.admissionOrdinal)));finish(reservation,result);}
+            throw failure;
+        }
+    }
+    void free(Step step,Scope scope,Protected owner){freeObject(step,scope,owner,AllocationKind.HEAP,null);}
+    void freeBacking(Step step,Scope scope,BackingHandle backing){freeObject(step,scope,backing,AllocationKind.HEAP,null);}
+
+    void retireFrameOrModule(Step step,Scope scope,Protected reference,AllocationKind kind){
+        if(!Set.of(AllocationKind.STACK,AllocationKind.STATIC,AllocationKind.TLS).contains(kind))throw invalid("Not frame/module/thread allocation");
+        freeObject(step,scope,reference,kind,null);
+    }
+
+    Protected deriveReference(Step step,Scope scope,Protected base,Type target,BigInteger offset,Extent bounds,LogicalView view,List<PathStep> path){
+        checkScope(step,scope);actual(graph,target);Descriptor old;ReferenceSnapshot observed;
+        synchronized(lock){
+            open();old=descriptor(base);
+            if(!sameActor(old.holder,scope)||!old.bounds.encloses(bounds)||!isU64(offset)||offset.compareTo(bounds.lower())<0||offset.compareTo(bounds.upper())>0
+                    ||!narrower(old.rights,rights(target)))throw trap("STALE_OR_OUT_OF_BOUNDS_REFERENCE","Derived reference exceeds actual source bounds or rights");
+            if(target.field("ownership").equals("OWNER"))throw trap("REFERENCE_OWNERSHIP_FAILURE","Ordinary reference derivation cannot duplicate owner");
+            if(old.type.field("ownership").equals("SHARED_SYNC")&&(!target.field("ownership").equals("NONOWNING")||R8TypedCore.bool(target.definition(),"nullable")))
+                throw trap("REFERENCE_OWNERSHIP_FAILURE","Shared control requires exact nonowner scoped view");
+            observed=old.snapshot();
+        }
+        ContentRef allowed=proof(authority.derive(step,scope,observed,target,bounds,offset));
+        long chargeBytes=refMeta(view!=null);R8ManagedMeter.Reservation reservation=reserve(step,chargeBytes);Descriptor d=null;
+        try{
+            synchronized(lock){
+                if(descriptor(base)!=old)throw unavailable("Actual source reference changed");
+                BigInteger alignment=old.effectiveAlignment.min(layouts.get(target.referentTypeId()).alignment());
+                d=new Descriptor(id(),target,old.allocation,offset,bounds,rights(target),scope,old.leaseId,view,append(old.path,path),alignment,false);
+                descriptors.put(d.id,d);
+            }
+            ContentRef evidence=retainDirect(step,scope,"REFERENCE_DERIVED",Json.obj("reference",referenceWire(d),"source_descriptor",Long.toString(old.id),"authority_ref",allowed.wire()));
+            d.charge=charge(reservation,chargeBytes,evidence);finish(reservation,evidence);return issue(d,evidence);
+        }catch(RuntimeException failure){
+            if(d!=null){synchronized(lock){d.unknown=true;}unknown(reservation,"reference_derivation_unresolved");}
+            else {ContentRef result=retain("NOT_STARTED",Json.obj("step",Long.toString(step.admissionOrdinal)));finish(reservation,result);}throw failure;
+        }
+    }
+    Protected borrow(Step step,Scope scope,Protected source,Type target,Scope holder,LeaseAccess mode){
+        return borrowRecord(step,scope,source,target,holder,mode,null,null,null,List.of());
+    }
+    Protected shareSync(Step step,Scope scope,Protected source,Type target,Scope holder,String syncBinding){
+        if(syncBinding==null||syncBinding.isBlank())throw invalid("Exact shared sync binding required");
+        return borrowRecord(step,scope,source,target,holder,LeaseAccess.SHARED_SYNC,syncBinding,null,null,List.of());
+    }
+    Protected borrowBacking(Step step,Scope scope,BackingHandle source,Type target,BigInteger index,BigInteger count,Scope holder,LeaseAccess mode){
+        if(!isU64(index)||!isU64(count)||index.compareTo(count)>=0)throw trap("INDEX_RANGE","Dynamic logical element index outside initialized length");
+        synchronized(lock){
+            descriptor(source);
+            if(dynamicById.values().stream().noneMatch(entry->entry.backing()==source&&count.equals(entry.descriptor().identity().length())))
+                throw trap("INVALID_DESCRIPTOR","Actual dynamic array length or backing identity differs");
+        }
+        BigInteger stride=layouts.get(source.elementType().id()).stride(),offset=index.multiply(stride),size=layouts.get(source.elementType().id()).size();
+        return borrowRecord(step,scope,source,target,holder,mode,null,new Extent(offset,offset.add(size)),new LogicalView(1,source.elementType(),count,index,stride),List.of(new PathStep(PathKind.INDEX,null,index)));
+    }
+
+    private Protected borrowRecord(Step step,Scope scope,Object source,Type target,Scope holder,LeaseAccess access,String syncBinding,
+                                   Extent selected,LogicalView view,List<PathStep> path){
+        checkScope(step,scope);actual(graph,target);Descriptor old;Extent extent;ReferenceSnapshot observed;
+        synchronized(lock){
+            open();old=descriptor(source);String referent=old.internal?old.type.id():old.type.referentTypeId();
+            if(target.kind()!=TypeKind.REFERENCE||!target.referentTypeId().equals(referent)||!sameActor(old.holder,scope))throw invalid("Exact borrowed reference TypeId differs");
+            String ownership=target.field("ownership");
+            if(access==LeaseAccess.READ&&(!ownership.equals("BORROW_READ")||!rights(target).equals("RO"))
+                    ||access==LeaseAccess.WRITE&&(!ownership.equals("BORROW_WRITE")||!writable(rights(target))||!writable(old.rights))
+                    ||access==LeaseAccess.SHARED_SYNC&&(!ownership.equals("SHARED_SYNC")||old.internal||!old.type.field("ownership").equals("OWNER")))
+                throw invalid("Borrow/share qualifier differs");
+            extent=selected==null?old.bounds:selected;
+            if(!old.bounds.encloses(extent)||!narrower(old.rights,rights(target))||old.allocation.pins!=0)throw trap("REFERENCE_BORROW_CONFLICT","Borrow exceeds source extent or conflicts with pin");
+            if(old.allocation.share!=ShareMode.EXCLUSIVE)throw trap("REFERENCE_BORROW_CONFLICT","Existing shared domain requires explicit scoped view");
+            for(long id:old.allocation.leases){
+                LeaseRecord l=leases.get(id);
+                if(l!=null&&l.active&&l.bounds.overlaps(extent)&&!ancestorLease(leases,l.id,old.leaseId)
+                        &&(access!=LeaseAccess.READ||l.access!=LeaseAccess.READ))throw trap("REFERENCE_BORROW_CONFLICT","Conflicting actual borrow");
+            }
+            observed=old.snapshot();
+        }
+        ContentRef allowed=proof(authority.borrow(step,scope,observed,holder,access,syncBinding));
+        long metadata=add(leaseMeta(access==LeaseAccess.SHARED_SYNC),refMeta(view!=null));R8ManagedMeter.Reservation reservation=reserve(step,metadata);
+        LeaseRecord lease=null;Descriptor d=null;
+        try{
+            synchronized(lock){
+                if(descriptor(source)!=old||old.allocation.pins!=0)throw unavailable("Borrow source changed");
+                lease=new LeaseRecord(id(),old.allocation,holder,extent,access,old.leaseId,syncBinding);
+                leases.put(lease.id,lease);old.allocation.leases.add(lease.id);
+                if(access==LeaseAccess.SHARED_SYNC){
+                    old.allocation.share=switch(target.field("access_mode")){case "ATOMIC"->ShareMode.ATOMIC_ONLY;case "MUTEX_PROTECTED"->ShareMode.MUTEX_PROTECTED;default->throw invalid("Exact shared access mode required");};
+                    old.allocation.syncBinding=syncBinding;
+                }
+                LogicalView actualView=view==null?null:new LogicalView(id(),view.elementType(),view.count(),view.index(),view.stride());
+                BigInteger offset=selected==null?old.offset:extent.lower();
+                d=new Descriptor(id(),target,old.allocation,offset,extent,rights(target),holder,lease.id,actualView,append(old.path,path),old.effectiveAlignment,false);
+                descriptors.put(d.id,d);old.allocation.epoch++;
+            }
+            ContentRef evidence=retainDirect(step,scope,"LEASE_ADMITTED",Json.obj("reference",referenceWire(d),"lease_id",Long.toString(lease.id),"access",access.name(),"authority_ref",allowed.wire()));
+            lease.charge=charge(reservation,leaseMeta(access==LeaseAccess.SHARED_SYNC),evidence);d.charge=charge(reservation,refMeta(view!=null),evidence);
+            finish(reservation,evidence);return issue(d,evidence);
+        }catch(RuntimeException failure){
+            if(lease!=null){synchronized(lock){lease.unknown=true;old.allocation.state=AllocationState.UNKNOWN;}unknown(reservation,"reference_lease_admission_unresolved");}
+            else{ContentRef ended=retain("NOT_STARTED",Json.obj("step",Long.toString(step.admissionOrdinal)));finish(reservation,ended);}
+            throw failure;
+        }
+    }
+    void releaseBorrow(Step step,Scope scope,Protected reference){
+        checkScope(step,scope);LeaseRecord lease;List<ReferenceSnapshot> dependent;
+        synchronized(lock){
+            Descriptor d=descriptor(reference);lease=leases.get(d.leaseId);
+            if(lease==null||!lease.active||lease.unknown||lease.pins!=0||!sameActor(lease.holder,scope))throw trap("REFERENCE_BORROW_CONFLICT","Actual lease not releasable");
+            if(leases.values().stream().anyMatch(l->l.active&&l.parent==lease.id))throw trap("REFERENCE_BORROW_CONFLICT","Dependent lease still live");
+            dependent=descriptors.values().stream().filter(r->r.live&&r.leaseId==lease.id).map(Descriptor::snapshot).toList();
+        }
+        ContentRef allowed=proof(authority.release(step,scope,lease.snapshot(),dependent));
+        R8ManagedMeter.Reservation reservation=reserve(step,0);boolean changed=false;
+        try{
+            synchronized(lock){
+                if(!lease.active||lease.pins!=0||leases.values().stream().anyMatch(l->l.active&&l.parent==lease.id))throw unavailable("Lease preflight changed");
+                lease.active=false;lease.allocation.leases.remove(lease.id);descriptors.values().stream().filter(r->r.leaseId==lease.id).forEach(r->r.live=false);
+                if(lease.access==LeaseAccess.SHARED_SYNC){lease.allocation.share=ShareMode.EXCLUSIVE;lease.allocation.syncBinding=null;}
+                lease.allocation.epoch++;changed=true;
+            }
+            ContentRef evidence=retainDirect(step,scope,"LEASE_RELEASED",Json.obj("lease_id",Long.toString(lease.id),"authority_ref",allowed.wire(),"allocation",idWire(lease.allocation.id,lease.allocation.generation)));
+            finish(reservation,evidence);
+        }catch(RuntimeException failure){
+            if(changed){synchronized(lock){lease.unknown=true;lease.allocation.state=AllocationState.UNKNOWN;}unknown(reservation,"reference_lease_release_unresolved");}
+            else{ContentRef ended=retain("NOT_STARTED",Json.obj("step",Long.toString(step.admissionOrdinal)));finish(reservation,ended);}
+            throw failure;
+        }
+    }
+    Protected transferOwner(Step step,Scope scope,Protected reference,Type target,Scope recipient){
+        checkScope(step,scope);actual(graph,target);Descriptor old;ReferenceSnapshot observed;
+        synchronized(lock){
+            old=descriptor(reference);Allocation a=old.allocation;
+            if(!old.type.field("ownership").equals("OWNER")||!target.field("ownership").equals("OWNER")||!target.referentTypeId().equals(old.type.referentTypeId())
+                    ||!narrower(old.rights,rights(target))||old.offset.signum()!=0||!old.bounds.equals(new Extent(ZERO,a.size))||a.pins!=0)
+                throw trap("REFERENCE_OWNERSHIP_FAILURE","Whole owner transfer preconditions differ");
+            checkRetirable(a,scope,true);observed=old.snapshot();
+        }
+        ContentRef allowed=proof(authority.ownerTransfer(step,scope,recipient,observed));long metadata=refMeta(old.view!=null);
+        R8ManagedMeter.Reservation reservation=reserve(step,metadata);Descriptor next=null;boolean changed=false;
+        try{
+            synchronized(lock){
+                if(descriptor(reference)!=old||old.allocation.pins!=0)throw unavailable("Owner transfer source changed");
+                checkRetirable(old.allocation,scope,true);old.live=false;old.allocation.owner=recipient;old.allocation.rights=rights(target);old.allocation.epoch++;changed=true;
+                next=new Descriptor(id(),target,old.allocation,old.offset,old.bounds,rights(target),recipient,0,old.view,old.path,old.effectiveAlignment,false);descriptors.put(next.id,next);
+            }
+            ContentRef evidence=retainDirect(step,scope,"OWNER_TRANSFER",Json.obj("source_descriptor",Long.toString(old.id),"reference",referenceWire(next),"authority_ref",allowed.wire()));
+            next.charge=charge(reservation,metadata,evidence);finish(reservation,evidence);return issue(next,evidence);
+        }catch(RuntimeException failure){
+            if(changed){synchronized(lock){old.allocation.state=AllocationState.UNKNOWN;if(next!=null)next.unknown=true;}unknown(reservation,"reference_owner_transfer_unresolved");}
+            else{ContentRef ended=retain("NOT_STARTED",Json.obj("step",Long.toString(step.admissionOrdinal)));finish(reservation,ended);}throw failure;
+        }
+    }
+
+    Pin pinExternal(Protected reference,Scope scope,ContentRef actualBoundaryAuthority){
+        Descriptor d;
+        synchronized(lock){open();d=descriptor(reference);if(!sameActor(d.holder,scope))throw trap("REFERENCE_LIFETIME_FAILURE","Actual pin holder differs");}
+        ContentRef allowed=proof(authority.externalPin(scope,d.snapshot(),actualBoundaryAuthority));
+        synchronized(lock){if(descriptor(reference)!=d)throw unavailable("Actual pin source changed");Pin pin=new Pin(this,id(),d,scope,allowed);d.allocation.externalPins.add(pin);d.allocation.pins++;if(d.leaseId!=0)leases.get(d.leaseId).pins++;return pin;}
+    }
+    void releasePin(Pin pin,ContentRef actualTerminal){
+        proof(actualTerminal);
+        synchronized(lock){if(pin==null||pin.owner!=this||!pin.live||!pin.descriptor.allocation.externalPins.remove(pin))throw trap("INVALID_DESCRIPTOR","Actual region pin already released");
+            pin.live=false;pin.descriptor.allocation.pins--;if(pin.descriptor.leaseId!=0)leases.get(pin.descriptor.leaseId).pins--;}
+    }
+
+    private DynamicEntry dynamicEntry(Protected value){
+        synchronized(lock){
+            open();if(value.type().kind()!=TypeKind.DYNAMIC_ARRAY)throw invalid("Exact dynamic owner required");
+            DynamicEntry entry=dynamicById.get(value.identity().descriptorId().longValueExact());
+            if(entry==null||entry.descriptor()!=value)throw trap("INVALID_DESCRIPTOR","Stale or foreign dynamic owner");
+            descriptor(entry.backing());return entry;
+        }
+    }
+    BackingHandle dynamicBacking(Protected array){return dynamicEntry(array).backing();}
+
+    void registerImmutable(Step step,Scope scope,Value value){
+        checkScope(step,scope);actual(graph,value.type());int length=immutableLength(value);
+        if(length==0)return;
+        synchronized(lock){if(immutableByValue.containsKey(value))return;}
+        long total=add(length,meta("DescriptorHeader"),meta("ImmutableViewPayload"),meta("SliceDescriptor"),meta("IdentityRecord"));
+        R8ManagedMeter.Reservation r=reserve(step,add(total,length));
+        try{
+            byte[] raw=immutableBytes(value);
+            long id;synchronized(lock){id=id();}
+            ContentRef backing=store.putBytes(prefix+"-immutable-backing-"+id,"application/octet-stream",raw);
+            ContentRef evidence=retainDirect(step,scope,"IMMUTABLE_BACKING",Json.obj("descriptor_id",Long.toString(id),"type_id",value.type().id(),"size_bytes",Integer.toString(length),
+                    "backing_ref",backing.wire(),"owner",scopeWire(scope)));
+            R8ManagedMeter.Charge actual=charge(r,total,evidence);finish(r,evidence);
+            synchronized(lock){
+                if(immutableByValue.containsKey(value))throw unavailable("Concurrent immutable backing registration");
+                ImmutableDescriptor d=new ImmutableDescriptor(id,value,evidence,actual);immutableByValue.put(value,d);immutableById.put(id,d);
+            }
+        }catch(RuntimeException|OutOfMemoryError failure){unknown(r,"immutable_descriptor_registration_unresolved");throw failure;}
+    }
+    private static int immutableLength(Value value){
+        if(value instanceof R8LogicalValue.Bytes b)return b.byteLength();
+        if(value instanceof R8LogicalValue.Text t)return t.byteLength();
+        throw invalid("Immutable bytes or string value required");
+    }
+    private static byte[] immutableBytes(Value value){
+        if(value instanceof R8LogicalValue.Bytes b)return b.bytes();
+        if(value instanceof R8LogicalValue.Text t)return t.bytes();
+        throw invalid("Immutable bytes or string value required");
+    }
+    @Override public R8MemoryValues.DescriptorData describe(Value value){
+        actual(graph,value.type());
+        if(value instanceof R8LogicalValue.NullReference)return R8MemoryValues.DescriptorData.empty();
+        if(value instanceof R8LogicalValue.Bytes||value instanceof R8LogicalValue.Text){
+            int length=immutableLength(value);if(length==0)return R8MemoryValues.DescriptorData.empty();
+            synchronized(lock){
+                open();ImmutableDescriptor registered=immutableByValue.get(value);if(registered==null)throw unavailable("Actual immutable backing descriptor not registered");
+                return new R8MemoryValues.DescriptorData(BigInteger.valueOf(registered.id()),BigInteger.valueOf(length),ZERO);
+            }
+        }
+        if(value instanceof Protected p){
+            verifyCurrent(p.type(),p.identity());ProtectedIdentity i=p.identity();
+            return new R8MemoryValues.DescriptorData(i.descriptorId(),i.length()==null?ZERO:i.length(),i.capacity()==null?ZERO:i.capacity());
+        }
+        throw invalid("Value has no protected descriptor carrier");
+    }
+    @Override public void verify(Value value,R8MemoryValues.DescriptorData data){
+        if(!describe(value).equals(data))throw trap("INVALID_DESCRIPTOR","Actual stored descriptor fields differ");
+    }
+    @Override public Value resolve(Type type,R8MemoryValues.DescriptorData data){
+        actual(graph,type);
+        if(data.id().signum()==0){
+            if(!data.equals(R8MemoryValues.DescriptorData.empty()))throw trap("INVALID_DESCRIPTOR","Noncanonical zero descriptor");
+            return switch(type.kind()){
+                case REFERENCE->nullReference(type);
+                case BYTES->R8LogicalValue.bytes(type,new byte[0]);
+                case STRING->R8LogicalValue.text(type,new byte[0]);
+                default->throw trap("INVALID_DESCRIPTOR","Zero descriptor forbidden for this type");
+            };
+        }
+        Value value;
+        synchronized(lock){
+            open();long id=data.id().longValueExact();Descriptor ref=descriptors.get(id);DynamicEntry dynamic=dynamicById.get(id);ImmutableDescriptor immutable=immutableById.get(id);
+            if(ref!=null&&!ref.internal)value=ref.value;
+            else if(dynamic!=null)value=dynamic.descriptor();
+            else if(immutable!=null)value=immutable.value();
+            else throw trap("INVALID_DESCRIPTOR","No actual registered logical descriptor");
+        }
+        if(value==null||!value.type().equals(type))throw trap("INVALID_DESCRIPTOR","Actual nominal descriptor type differs");
+        verify(value,data);return value;
+    }
+
+    /** Snapshot content is retained by the guarded worker; no native physical address is inferred. */
+    static final class AllocationImage {
+        private final AllocationSnapshot allocation;private final ContentRef storage,charge;private final BitSet initialized;
+        private final List<TypedCell> cells;private final String initEvidence;private final long epoch;
+        private AllocationImage(AllocationSnapshot allocation,ContentRef storage,ContentRef charge,BitSet initialized,List<TypedCell> cells,String initEvidence,long epoch){
+            this.allocation=allocation;this.storage=storage;this.charge=charge;this.initialized=(BitSet)initialized.clone();this.cells=List.copyOf(cells);this.initEvidence=initEvidence;this.epoch=epoch;
+        }
+        AllocationSnapshot allocation(){return allocation;}ContentRef byteStorage(){return storage;}ContentRef chargeRef(){return charge;}
+        BitSet initialized(){return (BitSet)initialized.clone();}List<TypedCell> cells(){return cells;}String initEvidence(){return initEvidence;}long epoch(){return epoch;}
+    }
+    static final class StateSnapshot {
+        private final R8MemoryState owner;private final Step step;private final long ordinal;private final List<AllocationImage> allocations;private final List<ReferenceSnapshot> references;
+        private final List<LeaseSnapshot> leases;private final ContentRef capture;private final boolean complete;
+        private StateSnapshot(R8MemoryState owner,Step step,long ordinal,List<AllocationImage> allocations,List<ReferenceSnapshot> references,List<LeaseSnapshot> leases,ContentRef capture,boolean complete){
+            this.owner=owner;this.step=step;this.ordinal=ordinal;this.allocations=List.copyOf(allocations);this.references=List.copyOf(references);this.leases=List.copyOf(leases);this.capture=capture;this.complete=complete;
+        }
+        List<AllocationImage> allocations(){return allocations;}List<ReferenceSnapshot> references(){return references;}List<LeaseSnapshot> leases(){return leases;}
+        ContentRef capture(){return capture;}boolean complete(){return complete;}
+        Step step(){return step;}
+        boolean hasSameState(StateSnapshot other){
+            if(other==null||owner!=other.owner||!references.equals(other.references)||!leases.equals(other.leases)||allocations.size()!=other.allocations.size())return false;
+            for(int i=0;i<allocations.size();i++){
+                AllocationImage a=allocations.get(i),b=other.allocations.get(i);
+                if(!a.allocation.equals(b.allocation)||a.epoch!=b.epoch||!a.initialized.equals(b.initialized)||!a.cells.equals(b.cells)
+                        ||!a.initEvidence.equals(b.initEvidence)||a.storage.present()!=b.storage.present()
+                        ||a.storage.present()&&!a.storage.sha256().equals(b.storage.sha256()))return false;
+            }
+            return true;
+        }
+    }
+    StateSnapshot snapshot(Step step,Scope scope){
+        checkScope(step,scope);List<Allocation> snapshot;long scratch=0;
+        synchronized(lock){snapshot=List.copyOf(allocations.values());for(Allocation a:snapshot)if(a.backing!=null)scratch=add(scratch,a.backing.length,bitmap(a.backing.length));}
+        R8ManagedMeter.Reservation r=reserve(step,scratch);List<AllocationImage> result=new ArrayList<>();List<ReferenceSnapshot> refs;List<LeaseSnapshot> leaseRows;
+        try{
+            for(Allocation a:snapshot){
+                byte[] copy;BitSet init;long epoch;AllocationSnapshot meta;List<TypedCell> cells;
+                synchronized(lock){
+                    if(a.pins!=0)throw unavailable("Memory snapshot requires exact quiescent affected allocation");
+                    copy=a.kind==AllocationKind.EXTERN_REGION||a.backing==null?null:a.backing.clone();init=a.kind==AllocationKind.EXTERN_REGION?new BitSet():(BitSet)a.initialized.clone();meta=a.snapshot();cells=List.copyOf(a.cells.values());epoch=a.epoch;
+                }
+                ContentRef storage=copy==null?ContentRef.notCreated("No live logical backing"):store.putBytes(prefix+"-memory-bytes-"+evidenceOrdinal.incrementAndGet(),"application/octet-stream",copy);
+                ContentRef chargeRef=a.allocationEvidence==null?ContentRef.notCreated("Actual allocation charge observation unavailable"):a.allocationEvidence;
+                result.add(new AllocationImage(meta,storage,chargeRef,init,cells,a.state==AllocationState.UNKNOWN||a.kind==AllocationKind.EXTERN_REGION&&a.state==AllocationState.LIVE?"UNKNOWN":"KNOWN",epoch));
+            }
+            synchronized(lock){
+                for(AllocationImage image:result){Allocation actual=allocations.get(image.allocation.id());if(actual.epoch!=image.epoch)throw unavailable("Memory snapshot epoch changed");}
+                refs=descriptors.values().stream().filter(d->!d.internal).map(Descriptor::snapshot).toList();leaseRows=leases.values().stream().map(LeaseRecord::snapshot).toList();
+            }
+            ContentRef capture=retain("STATE_CAPTURE",Json.obj("step",Long.toString(step.admissionOrdinal),"allocation_ids",result.stream().map(a->Long.toString(a.allocation.id())).toList()));
+            if(scratch!=0){R8ManagedMeter.Charge temporary=charge(r,scratch,capture);meter.releaseConfirmed(temporary,capture.artifactId());}finish(r,capture);
+            return new StateSnapshot(this,step,observationOrdinal(capture),result,refs,leaseRows,capture,result.stream().allMatch(a->!a.initEvidence().equals("UNKNOWN")));
+        }catch(RuntimeException|OutOfMemoryError failure){unknown(r,"reference_memory_snapshot_unavailable");throw failure;}
+    }
+
+    static final class ExternalReleasePermit {
+        private final R8MemoryState owner;private final Step step;private final Scope scope;private final Descriptor descriptor;
+        private final R8ManagedMeter.Reservation reservation;private final ContentRef preflight;private boolean finished;
+        private ExternalReleasePermit(R8MemoryState owner,Step step,Scope scope,Descriptor descriptor,R8ManagedMeter.Reservation reservation,ContentRef preflight){
+            this.owner=owner;this.step=step;this.scope=scope;this.descriptor=descriptor;this.reservation=reservation;this.preflight=preflight;
+        }
+        ContentRef preflightEvidence(){return preflight;}
+    }
+    ExternalReleasePermit prepareExternalRelease(Step step,Scope scope,Protected reference){
+        checkScope(step,scope);Descriptor d;AllocationSnapshot observed;
+        synchronized(lock){
+            d=descriptor(reference);Allocation a=d.allocation;
+            if(a.kind!=AllocationKind.EXTERN_REGION||d.leaseId!=0||!d.path.isEmpty()||d.offset.signum()!=0||!d.bounds.equals(new Extent(ZERO,a.size))
+                    ||!Set.of("OWNER","NONOWNING").contains(d.type.field("ownership"))||a.pins!=0)throw trap("INVALID_ALLOCATION","Exact registered region release descriptor required");
+            checkRetirable(a,scope,false);observed=a.snapshot();
+        }
+        ContentRef actual=proof(authority.retire(step,scope,observed));R8ManagedMeter.Reservation reservation=reserve(step,meta("FreeIntervalRecord"));
+        try{
+            synchronized(lock){if(descriptor(reference)!=d||d.allocation.pins!=0)throw unavailable("External release source changed");
+                checkRetirable(d.allocation,scope,false);d.allocation.state=AllocationState.RELEASE_PENDING;}
+            ContentRef preflight=retain("EXTERNAL_RELEASE_PREFLIGHT",Json.obj("step",Long.toString(step.admissionOrdinal),"actor",scopeWire(scope),"allocation",idWire(d.allocation.id,d.allocation.generation),"authority_ref",actual.wire()));
+            return new ExternalReleasePermit(this,step,scope,d,reservation,preflight);
+        }catch(RuntimeException failure){synchronized(lock){d.allocation.state=AllocationState.UNKNOWN;}unknown(reservation,"external_release_preflight_unresolved");throw failure;}
+    }
+    private void own(ExternalReleasePermit permit){if(permit==null||permit.owner!=this||permit.finished)throw invalid("Inactive external release permit");}
+    void retireExternal(ExternalReleasePermit permit,ContentRef actualRetirementProof){
+        own(permit);Descriptor d=permit.descriptor;Allocation a=d.allocation;
+        ContentRef actual=proof(authority.externalRetirement(permit.step,permit.scope,a.snapshot(),actualRetirementProof));
+        try{
+            synchronized(lock){if(a.state!=AllocationState.RELEASE_PENDING)throw unavailable("External retirement no longer admitted");
+                a.state=AllocationState.RETIRED;a.epoch++;a.backing=null;a.initialized.clear();descriptors.values().stream().filter(r->r.allocation==a).forEach(r->r.live=false);}
+            ContentRef evidence=retainDirect(permit.step,permit.scope,"EXTERNAL_RETIRED",Json.obj("step",Long.toString(permit.step.admissionOrdinal),"actor",scopeWire(permit.scope),"allocation",idWire(a.id,a.generation),"authority_ref",actual.wire()));
+            charge(permit.reservation,meta("FreeIntervalRecord"),evidence);finish(permit.reservation,evidence);
+            if(a.backingCharge!=null)meter.releaseConfirmed(a.backingCharge,evidence.artifactId());permit.finished=true;
+        }catch(RuntimeException failure){synchronized(lock){a.state=AllocationState.UNKNOWN;}permit.finished=true;unknown(permit.reservation,"external_retirement_unresolved");throw failure;}
+    }
+    void abandonRelease(ExternalReleasePermit permit,ContentRef observed){
+        own(permit);ContentRef actual=proof(authority.externalUnstarted(permit.step,permit.scope,"extern.region.release",observed));
+        synchronized(lock){if(permit.descriptor.allocation.state!=AllocationState.RELEASE_PENDING)throw unavailable("External release state differs");permit.descriptor.allocation.state=AllocationState.LIVE;}
+        finish(permit.reservation,actual);permit.finished=true;
+    }
+    void holdReleaseUnknown(ExternalReleasePermit permit,ContentRef observed){
+        own(permit);proof(observed);synchronized(lock){permit.descriptor.allocation.state=AllocationState.UNKNOWN;}permit.finished=true;unknown(permit.reservation,observed.artifactId());
+    }
+}

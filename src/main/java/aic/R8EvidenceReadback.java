@@ -257,6 +257,31 @@ final class R8EvidenceReadback {
                 String asset=version.endsWith("/2")?"DP07_FinalLayoutArtifacts.r2.schema.json":"DP07_FinalLayoutArtifacts.schema.json";
                 schemaEdges(b.content(),asset,definition,typed(b.content(),asset,definition));return;
             }
+            if(role.matches("EFFECTS:MEMORY_(STATE|TRANSITION)/(0|[1-9][0-9]*)")){
+                String asset="DP08_FinalMemoryArtifacts.schema.json",definition=role.startsWith("EFFECTS:MEMORY_STATE/")?"MemoryState":"MemoryTransition";
+                Map<String,Object> body=typed(b.content(),asset,definition);
+                schemaEdges(b.content(),asset,definition,body);
+                require(identity.wire().equals(body.get("identity")),"E_ARTIFACT_CONFLICT","Memory evidence run identity differs");
+                String origin="EXECUTE".equals(b.producer().stage())?"NATIVE_OBSERVATION":"REFERENCE";
+                require(Set.of("EXECUTE","VERIFY").contains(b.producer().stage()),"E_ARTIFACT_CONFLICT","Unexpected memory evidence stage");
+                if(definition.equals("MemoryState"))require(origin.equals(body.get("origin")),"E_ARTIFACT_CONFLICT","Memory evidence origin differs");
+                else{
+                    require(b.producer().operationId().equals(body.get("operation_id")),"E_ARTIFACT_CONFLICT","Memory transition operation identity differs");
+                    for(String field:List.of("before_state","after_state")){
+                        ContentRef linked=ref(body,field);
+                        if(!linked.present()){
+                            require(!"COMPLETED".equals(body.get("status")),"E_ARTIFACT_CONFLICT","Completed memory transition state missing");
+                            continue;
+                        }
+                        require(bindings.stream().anyMatch(state->state.content().equals(linked)&&state.role().equals("EFFECTS")
+                                        &&state.slot().startsWith("MEMORY_STATE/")&&state.producer().operationId().equals(b.producer().operationId())),
+                                "E_ARTIFACT_CONFLICT","Actual memory transition state producer differs");
+                        Map<String,Object> observed=typed(linked,asset,"MemoryState");
+                        require(identity.wire().equals(observed.get("identity")),"E_ARTIFACT_CONFLICT","Memory transition state run identity differs");
+                        require(origin.equals(observed.get("origin")),"E_ARTIFACT_CONFLICT","Memory transition state origin differs");
+                    }
+                }return;
+            }
             String def=switch(role){
                 case "CLAUSES:INTAKE_CANDIDATE"->"IntakeCandidate";
                 case "PROMPT:MODEL_REQUEST"->"ModelRequest";

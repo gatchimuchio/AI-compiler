@@ -1,0 +1,82 @@
+{
+  "schema": "AIC.DesignEvidenceSupplement/1",
+  "id": "R8-DP08-LEDGER-DESCRIPTOR-SUPPLEMENT-20261227",
+  "subject": "AICompiler",
+  "state": "DESIGN_PRIVATE_ABI_TECHNICAL_CORRECTION",
+  "basis_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
+  "basis_main": "d33f3212874ee4a27310e59b35a9a55f93b8556b",
+  "authority": "Owner delegated concrete design corrections with all capabilities, resource limits, target/host/artifact populations and quality thresholds retained. Private ABI table identity clarification only.",
+  "trace": [
+    "D08.runtime",
+    "D20",
+    "SIDECAR-BOOTSTRAP-DIRECTORY",
+    "SIDECAR-MANAGED-LEDGER",
+    "DP12",
+    "DP15",
+    "DP24"
+  ],
+  "original_refs": [
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarLayout.jsonl",
+      "sha256": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce"
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarEncodings.jsonl",
+      "sha256": "b844ac818fa09727a7ee200682895c7c1bbd1e801598b702a6b4cf74db68a450"
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarContract.jsonl",
+      "sha256": "9fa67254f756436ac523448eacd5ffe2bdd59a0a8959b48395e6d10381ca0451"
+    },
+    {
+      "path": "docs/r8-design/DP09_FinalFramePlan.jsonl",
+      "sha256": "3e7fb2a967de03a35a7a2033006b1f54f604a0e5d6080c0a50090f387058a7d6"
+    },
+    {
+      "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
+      "sha256": "f3362b2030d57402a3ca9d5128d2ed3b0780e26273d61711a4b59202b8ce07ae"
+    }
+  ],
+  "observed_defect": "SIDECAR-MANAGED-LEDGER explicitly requires counter_table/depth_table/denial_cells to point to actual TableDescriptor instances. Their three record kinds have no code in ENUM_TABLE, whose original codes 1..19 name only the memory directory. No corresponding actual TableDescriptor can be represented.",
+  "correction": {
+    "existing_memory_directory_table_count": 19,
+    "existing_memory_directory_bytes": 1600,
+    "existing_geometry_record_count": 37,
+    "existing_table_descriptor_stride": 80,
+    "existing_memory_enum_codes": "1..19 are unchanged, memory directory ordinals+1 only. The new ledger-only codes are rejected in memory directory inline tables.",
+    "ledger_only_enum_codes": {
+      "20": "BudgetCounterRecord",
+      "21": "FrameDepthRecord",
+      "22": "DenialCellRecord"
+    },
+    "ledger_binding": [
+      {
+        "pointer_field": "counter_table",
+        "count_field": "counter_count",
+        "count_kind": "USED_COUNT",
+        "table_code": 20,
+        "record": "BudgetCounterRecord",
+        "stride_bytes": 72
+      },
+      {
+        "pointer_field": "depth_table",
+        "count_field": "depth_capacity",
+        "count_kind": "CAPACITY_COUNT",
+        "table_code": 21,
+        "record": "FrameDepthRecord",
+        "stride_bytes": 48
+      },
+      {
+        "pointer_field": "denial_cells",
+        "count_field": "denial_capacity",
+        "count_kind": "CAPACITY_COUNT",
+        "table_code": 22,
+        "record": "DenialCellRecord",
+        "stride_bytes": 72
+      }
+    ],
+    "requirements": "Exact original TableDescriptor field geometry, code and record stride, base/used/capacity/extent and actual charge/authority are checked. Ledger descriptors are distinct from the memory directory. All three actual protected descriptor addresses and backing are validated by admitted common-ledger authority. Zero table capacity retains actual descriptor pointer with empty backing. Per-run limits match the adopted profile selection. No additional ledger, reset, semantic step, affected public wire format, resource value, native target or scope."
+  },
+  "quality": "NOT_RUN",
+  "product_execution": "NOT_RUN"
+}

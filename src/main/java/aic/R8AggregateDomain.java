@@ -17,12 +17,13 @@ import java.util.Set;
 
 /** Logical placement, aggregate validation and exact constant-boundary evidence. */
 final class R8AggregateDomain implements R8SemanticValidation.DomainVerifier {
-    private static final Set<String> OWNERS=Set.of("DP05","DP06","DP07");
+    private static final Set<String> OWNERS=Set.of("DP05","DP06","DP07","DP08");
     private final R8EvidenceStore store;
     private final String prefix;
     private final R8LogicalLayout.ExternalResolver external;
     private final R8ResultTypes.BoundaryResolver boundary;
     private final R8SemanticValidation.DomainVerifier remaining;
+    private final R8MemoryDomain memory;
     private final Map<String,ContentRef> contracts=new LinkedHashMap<>();
     private Graph actualGraph;
     private R8LogicalLayout.Layouts actualLayouts;
@@ -33,6 +34,7 @@ final class R8AggregateDomain implements R8SemanticValidation.DomainVerifier {
                       R8ResultTypes.BoundaryResolver boundary,R8SemanticValidation.DomainVerifier remaining){
         this.store=Objects.requireNonNull(store);this.prefix=Objects.requireNonNull(prefix);
         this.external=external;this.boundary=boundary;this.remaining=remaining;
+        this.memory=new R8MemoryDomain(store,prefix);
     }
     private R8LogicalLayout.Layouts layouts(Graph graph,R8SymbolJson.Checkpoint checkpoint){
         if(actualGraph==null){actualGraph=graph;actualLayouts=R8LogicalLayout.compute(graph,external,checkpoint);}
@@ -65,6 +67,11 @@ final class R8AggregateDomain implements R8SemanticValidation.DomainVerifier {
             validateNode(graph,function.values(),node,checkpoint);
             guards.addAll(guards(graph,function,node));
         }
+        if(requirement.owners().contains("DP08")){
+            Check observed=memory.verify(graph,function,node,requirement,checkpoint);
+            if(observed==null||!observed.artifacts().isEmpty())throw new AicException("E_ARTIFACT_CONFLICT","Actual D08 domain guard binding unavailable");
+            guards.addAll(observed.guards());if(observed.failure()!=null)return new Check(guards,List.of(),observed.failure());
+        }
         if(requirement.owners().stream().anyMatch(owner->!OWNERS.contains(owner))){
             if(remaining==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual remaining domain validator unavailable for "+node.node().opId());
             Check other=remaining.verify(graph,function,node,requirement,checkpoint);
@@ -76,7 +83,7 @@ final class R8AggregateDomain implements R8SemanticValidation.DomainVerifier {
     @Override public Check verifyConstant(Graph graph,ConstantGraph constant,R8OpcodeValidator.BoundNode node,
                                           R8OpcodeValidator.DomainRequirement requirement,R8SymbolJson.Checkpoint checkpoint){
         checkpoint.check();if(requirement.owners().contains("DP07"))validateNode(graph,constant.values(),node,checkpoint);
-        if(requirement.owners().stream().anyMatch(owner->!OWNERS.contains(owner))){
+        if(requirement.owners().contains("DP08")||requirement.owners().stream().anyMatch(owner->!OWNERS.contains(owner))){
             if(requirement.owners().equals(List.of("DP07","DP08"))&&R8AggregateMath.supports(node.node().opId())){
                 RecordValue attrs=node.node().attributes();
                 if(attrs.field("transfer")!=null&&!R8TypedCore.text(attrs,"transfer").equals("COPY"))
@@ -155,7 +162,7 @@ final class R8AggregateDomain implements R8SemanticValidation.DomainVerifier {
                                                R8FormatCodec.Structural candidate,Map<String,Object> target,ContentRef resource,R8Budget budget,R8SymbolJson.Checkpoint checkpoint){
         if(bound.graph()!=graph)throw new AicException("E_ARTIFACT_CONFLICT","Bound graph differs from declared aggregate graph");
         R8LogicalLayout.Layouts layouts=layouts(graph,checkpoint);
-        actualResults=new R8ResultTypes(graph,boundary,checkpoint);
+        actualResults=new R8ResultTypes(graph,this::resolveBoundary,checkpoint);
         Map<R8OpcodeValidator.BoundNode,R8NumericDomain.Binding> numbers=new IdentityHashMap<>();
         for(R8NumericDomain.Binding number:numeric)if(numbers.put(number.node(),number)!=null)throw new AicException("E_ARTIFACT_CONFLICT","Duplicate numeric binding");
         for(var function:bound.functions())for(var node:function.nodes()){
@@ -193,6 +200,12 @@ final class R8AggregateDomain implements R8SemanticValidation.DomainVerifier {
         Decl constant=graph.constants().get(R8TypedCore.text(R8TypedCore.record(node.operands().get(0)),"id"));
         if(constant==null||node.resultType()==null||!constant.type().equals(node.resultType()))
             throw R8TypedCore.error("E_TYPE","CONSTANT_REF_TYPE",node,node.syntax(),"Exact nonvoid declared constant required");
+    }
+    private R8ResultTypes.BoundaryBinding resolveBoundary(R8ResultTypes.Context actual,String kind,Map<String,Object> rule){
+        if(R8MemoryDomain.supports(actual.node().node().opId())&&Set.of("allocation_reference","EffectOutcome","qualified_reference","borrowed_reference").contains(kind))
+            return memory.resolve(actual,kind,rule);
+        if(boundary==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual remaining result boundary authority unavailable");
+        return boundary.resolve(actual,kind,rule);
     }
     @Override public Check verifyFlow(Graph graph,R8OpcodeValidator.BoundGraph bound,R8SymbolJson.Checkpoint checkpoint){
         if(actualGraph!=graph||actualConstants==null||actualResults==null)throw new AicException("E_ARTIFACT_CONFLICT","Aggregate flow requires actual declaration and constant acceptance");

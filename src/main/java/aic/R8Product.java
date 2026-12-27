@@ -17,6 +17,7 @@ final class R8Product {
     static final String SEMANTIC_VERSION = "AIC.semantic.r8.1";
     static final String HANDOFF_SHA256 = "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140";
     static final String DP07_EVIDENCE_SUPPLEMENT_SHA256 = "7cf651a7d0ec5f3835c3210d30007563effdea189ffcf5748e4eb55c71f9f7aa";
+    static final String DP08_LEDGER_SUPPLEMENT_SHA256 = "272a86a457648b0902a024225ce2f277be0fa81b9cf5a793ca16aa93544be2a9";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -147,6 +148,15 @@ final class R8Product {
         String replacementHash=Json.text(replacement.get("sha256"));require(replacementHash.matches("[0-9a-f]{64}"),"Supplemental evidence schema digest absent");
         require(hashes.putIfAbsent("DP07_FinalLayoutArtifacts.r2.schema.json",replacementHash)==null,"Duplicate supplemental schema");
         require(hashes.putIfAbsent("DP07_DesignEvidenceSupplement.json",DP07_EVIDENCE_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence");
+        byte[] ledgerSupplement=readResource("DP08_NativeLedgerDescriptorSupplement.json");
+        requireHash(ledgerSupplement,DP08_LEDGER_SUPPLEMENT_SHA256,"DP08 ledger descriptor supplement");
+        Map<String,Object> ledgerCorrection=object(Json.parse(ledgerSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(ledgerCorrection.get("schema"))&&HANDOFF_SHA256.equals(ledgerCorrection.get("basis_handoff_sha256")),"Invalid supplemental ledger identity");
+        for(Object raw:Json.array(ledgerCorrection.get("original_refs"))){
+            Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental ledger design basis mismatch");
+        }
+        require(hashes.putIfAbsent("DP08_NativeLedgerDescriptorSupplement.json",DP08_LEDGER_SUPPLEMENT_SHA256)==null,"Duplicate supplemental ledger evidence");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

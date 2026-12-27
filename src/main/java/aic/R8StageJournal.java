@@ -419,6 +419,9 @@ final class R8StageJournal {
         if(def==null&&out.role()==Role.VALIDATION&&slot.matches("LAYOUT_RECORD/(0|[1-9][0-9]*)")){asset="DP07_FinalLayoutArtifacts.schema.json";def="LayoutRecord";}
         if(def==null&&out.role()==Role.VALIDATION&&slot.matches("CONSTANT_EVALUATION/(0|[1-9][0-9]*)")){asset="DP07_FinalLayoutArtifacts.r2.schema.json";def="ConstantEvaluation";}
         if(def==null&&out.role()==Role.IR&&slot.equals("STATIC_DATA_PLAN")){asset="DP07_FinalLayoutArtifacts.r2.schema.json";def="StaticDataPlan";}
+        if(def==null&&out.role()==Role.EFFECTS&&slot.matches("MEMORY_(STATE|TRANSITION)/(0|[1-9][0-9]*)")){
+            asset="DP08_FinalMemoryArtifacts.schema.json";def=slot.startsWith("MEMORY_STATE/")?"MemoryState":"MemoryTransition";
+        }
         if(def==null&&out.role()==Role.BUILD_RECORD&&slot.equals("ACTUAL_PROVENANCE")){asset=SCHEMA;def="BuildRecord";}
         if(def!=null){
             Map<String,Object> actual=store.readJson(out.content());R8Schema.ofAsset(asset).validate(def,actual);
@@ -429,6 +432,21 @@ final class R8StageJournal {
                 else if(attempt instanceof Map<?,?> m&&"KNOWN".equals(m.get("state")))same(s.operation.attemptId(),m.get("value"),"Artifact stage attempt");
             }
             if(def.equals("ValidationRecord"))same(s.operation.id(),actual.get("operation_id"),"Actual typed validation stage operation");
+            if(def.equals("MemoryState"))same(s.operation.stage()==R8Product.Stage.EXECUTE?"NATIVE_OBSERVATION":"REFERENCE",actual.get("origin"),"Actual stage memory observation origin");
+            if(def.equals("MemoryTransition")){
+                same(s.operation.id(),actual.get("operation_id"),"Actual memory transition stage operation");
+                for(String field:List.of("before_state","after_state")){
+                    ContentRef linked=ContentRef.read(actual.get(field));
+                    if(!linked.present()){
+                        if("COMPLETED".equals(actual.get("status")))throw invalid("Completed memory transition state unavailable");
+                        continue;
+                    }
+                    if(s.bindings.values().stream().noneMatch(binding->binding.output().role()==Role.EFFECTS
+                            &&binding.output().slotId().startsWith("MEMORY_STATE/")&&binding.output().content().equals(linked)))
+                        throw invalid("Memory transition state has no actual same-stage producer");
+                    same(s.operation.stage()==R8Product.Stage.EXECUTE?"NATIVE_OBSERVATION":"REFERENCE",store.readJson(linked).get("origin"),"Memory transition state origin");
+                }
+            }
         }
         if(out.role()==Role.RESOURCE_LEDGER&&slot.equals("PUBLICATION_GATE")){
             Map<String,Object> gate=store.readJson(out.content());R8Schema.ofAsset("DP19_RevisedResourcePublication.schema.json").validate("Gate",gate);same(identity.wire(),gate.get("identity"),"Publication gate identity");
@@ -511,6 +529,7 @@ final class R8StageJournal {
         if(key.equals("FORMAT_CARD:SEMANTIC_BRANCH_FACT"))return false;
         if(SLOTS.get(stage).contains(key))return true;
         if(stage==R8Product.Stage.PARSE_VALIDATE&&slot.role==Role.VALIDATION&&slot.id.matches("(LAYOUT_RECORD|CONSTANT_EVALUATION)/(0|[1-9][0-9]*)"))return true;
+        if((stage==R8Product.Stage.EXECUTE||stage==R8Product.Stage.VERIFY)&&slot.role==Role.EFFECTS&&slot.id.matches("MEMORY_(STATE|TRANSITION)/(0|[1-9][0-9]*)"))return true;
         return stage==R8Product.Stage.MODEL_PREPARE&&slot.role==Role.FORMAT_CARD&&slot.id.matches("SEMANTIC_BRANCH_FACT/(0|[1-9][0-9]*)");
     }
     private ContentRef output(State s,Role role,String id){Binding b=s.bindings.get(new Slot(role,id));if(b==null||!b.output.content().present())throw invalid("PASS lacks actual output "+role+":"+id);present(b.output.content());return b.output.content();}
