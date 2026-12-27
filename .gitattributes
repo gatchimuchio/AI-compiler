@@ -14,3 +14,7 @@
 *.dll binary
 *.so binary
 *.dylib binary
+
+# Preserve measured historical card specimen bytes referenced by digest.
+docs/r8-design/DP03_FinalScopedRenderExamples.json -text
+docs/r8-design/DP03_FinalScopedAuthoringExamples.json -text

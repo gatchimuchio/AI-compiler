@@ -8,31 +8,31 @@
     {
       "id": "DP04",
       "path": "DP04_FinalDesignClosure.json",
-      "sha256": "b11afc5d82b31a4ed72647cfe16e22db6c9ae7ad332f85d4aa50228dd55335f3",
+      "sha256": "87a37b58c80c1412b24365969172e3d347092b22245c58c54d4014fa13e04c5d",
       "state": "COMPLETED_LOCAL_CODEC_DESIGN_CONTRACT"
     },
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
+      "sha256": "ac46025642c4cfde70abf4def11c9fcf674d1327bcc766623630ee0df80f4b49",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP13",
       "path": "DP13_FinalDesignClosure.json",
-      "sha256": "3bceba7d78fd7eec7adf0c037e31b7b44d05aebd9e73a1b96b517bc9bb286a29",
+      "sha256": "c0b8680f2e4b9472801d1220cbb3c9ea71de5af6d677777426bb24a289767002",
       "state": "COMPLETED_LOCAL_DIRECT_ISA_ENCODING_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP14",
       "path": "DP14_FinalDesignClosure.json",
-      "sha256": "0b186082fe80b4fce46b6a6da3edfb9df8a9f82147f40ec8255e269f584d4e87",
+      "sha256": "dacc1144c8d1660550343470da0d9f23d459896e2e8e87453fd4d4800537f148",
       "state": "COMPLETED_LOCAL_NATIVE_OBJECT_ARCHIVE_WRITER_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP19",
       "path": "DP19_LocalDesignClosure.json",
-      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
+      "sha256": "1b445a96d48ea865bbe8649eb45a87b53137e9f76480cd354bdf14e16e2f268b",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     },
     {
@@ -77,7 +77,7 @@
     },
     {
       "path": "DP22_FinalSourceEvidence.json",
-      "sha256": "84680c2b3dfd3795c3ad6e159662fadac89e18458e5b3533215aabf39da0c3d0"
+      "sha256": "e864e7875ec4a98d6916bad977bb1141f7f1cf73726bfb4cca70a1e6ebb4fc67"
     },
     {
       "path": "DP22_FinalWireBindings.jsonl",
@@ -127,7 +127,7 @@
     },
     {
       "path": "DP19_Evidence.draft.schema.json",
-      "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      "sha256": "18f030a073eb272817019fade1b74ae21652da06afeadfca075270897380e6a1"
     },
     {
       "path": "DP23_NormalRouteMap.jsonl",

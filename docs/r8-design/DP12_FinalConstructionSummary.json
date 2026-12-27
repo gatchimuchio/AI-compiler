@@ -93,7 +93,7 @@
     "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
     "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce",
     "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
-    "DP05_FinalOpcodeValidationRows.jsonl": "025b7ed4cf33167d210a7af53e4e04945fee793fb2563fa344d5208962b5e523",
+    "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
     "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6"
   },
   "coverage": {

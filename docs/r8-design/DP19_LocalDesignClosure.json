@@ -21,24 +21,26 @@
     "common_cache_reuse_and_reverification": 1,
     "R19_clauses": 5,
     "R19_assertions": 2,
-    "stages": 14
+    "stages": 14,
+    "adopted_scoped_evidence_contracts": 1,
+    "scoped_role_slot_count": 4
   },
   "assets": [
     {
       "path": "docs/r8-design/DP19_DesignClauseAudit.jsonl",
-      "sha256": "9f52c41c45ab485d9bc4a0712d2e4c28794ac994a022d9f6296763510e726dee"
+      "sha256": "43a2f25c0070426387c0506a73591e2c9e97afd3b740b9495f3eebd44441e770"
     },
     {
       "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
-      "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      "sha256": "18f030a073eb272817019fade1b74ae21652da06afeadfca075270897380e6a1"
     },
     {
       "path": "docs/r8-design/DP19_EvidencePublicationAndRevalidation.jsonl",
-      "sha256": "1be2f9431f79b198ad4d121bf73c813a63a05de3893b3e7663376aacbcf74fb4"
+      "sha256": "ef71a17f93e9361836305f24dc86bb7deed2bcbde6e70954d0e5976e6fc800e3"
     },
     {
       "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",
-      "sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
+      "sha256": "82fa0d27b81ab119f5519dbb178143dbc1519d62fd151ec1f573633c903f324e"
     },
     {
       "path": "docs/r8-design/DP19_RevisedResourcePublication.jsonl",
@@ -57,7 +59,7 @@
       "sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
     }
   ],
-  "design_review": "All 11 original regulation entries and R19-C01..05/A01..02 mapped. Typed identity, actual content, stage/role/diagnostic, immutable graph, source provenance, guarded commit, ordinary resource publication refusal, separate evidence, cache/inspect/verify/late and host atomic capability defined. Actual specific payload production and OS/provider implementation apply in dependent DP/DI/QP.",
+  "design_review": "All 11 original regulation entries and R19-C01..05/A01..02 mapped. Typed identity, actual content, stage/role/diagnostic, immutable graph, source provenance, guarded commit, ordinary resource publication refusal, separate evidence, cache/inspect/verify/late and host atomic capability defined. Actual specific payload production and OS/provider implementation apply in dependent DP/DI/QP. Adopted scope evidence preserves all 14 stages, four exact existing role/new slot combinations (FORMAT_CARD three, VALIDATION one), strict schema meta-validation, producer/consumer identity, actual same-attempt content/proof/diagnostic graph, independent authorization and quality boundary.",
   "external_conditions": "Actual trusted guard, host no-replace and root/volume identity checked at operation entry; insufficient actual conditions BLOCKED, actual missing post-start evidence UNKNOWN. No runtime capability observed by design.",
   "implementation": "NOT_STARTED",
   "quality": "NOT_RUN",
@@ -118,5 +120,32 @@
       "prior_sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1",
       "current_sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
     }
-  ]
+  ],
+  "scoped_meaning_evidence_binding": {
+    "adoption_id": "R8-ADOPTION-SCOPED-MEANING-CARD-20261227-04",
+    "rule": "R8-AMEND-CARD-SCOPE",
+    "authority_ref": "docs/r8/R8_Design_Amendment_20261227_ScopedMeaningCard.jsonl",
+    "sha256": "37751d1fb776cdb00bbb3e795b11f3497da38f513226ddff54beed83e7cf7524",
+    "role_slots": [
+      "FORMAT_CARD:SEMANTIC_ROOT_PROOF",
+      "FORMAT_CARD:SEMANTIC_CLOSURE_PROOF",
+      "FORMAT_CARD:SCOPED_MEANING_RENDER",
+      "VALIDATION:MODEL_SCOPE_CONTAINMENT"
+    ],
+    "proof_contract": "DP19-SCOPED-MODEL-EVIDENCE",
+    "producer_stage_bindings": "DP19_StageProducerConsumer.jsonl",
+    "schema_role_ref": "DP19_Evidence.draft.schema.json#/$defs/ArtifactBinding",
+    "payload_refs": [
+      "DP03_FinalModelContracts.schema.json#/$defs/ScopeRootProof",
+      "DP03_FinalModelContracts.schema.json#/$defs/ScopeClosureProof",
+      "DP03_FinalModelContracts.schema.json#/$defs/ScopedMeaningRender",
+      "DP03_FinalModelContracts.schema.json#/$defs/ScopeContainmentRecord",
+      "DP03_FinalModelContracts.schema.json#/$defs/PreparedPrompt",
+      "DP03_FinalModelContracts.schema.json#/$defs/PromptProjection"
+    ],
+    "ready": "Current scoped attempt verifies actual immutable root proof -> closure proof -> render -> prepared bytes before external invoke; actual full candidate containment at PARSE_VALIDATE. Older forms strictly historical. Actual count/observations separate; no stage or role enum expansion, no quality completion."
+  },
+  "scoped_branch_fact_evidence_role": "FORMAT_CARD:SEMANTIC_BRANCH_FACT/<ordinal>",
+  "scoped_branch_fact_evidence_rule": "Persist immutable indexed ScopeBranchFact/1 from actual trusted DP02 plan, raw/source, target, capability and exact branch predicate basis before root, closure and render proofs. RootProof/ClosureProof branch_fact_refs and ScopeGraphEdge.predicate_evidence_ref bind exact artifact occurrence/hash. UNKNOWN branch facts cannot exclude a compatible branch; INTAKE with no trusted fact has none.",
+  "scoped_branch_fact_slot_rule": "Branch-fact slot IDs are SEMANTIC_BRANCH_FACT/<ordinal>, stable zero-based canonical decimal ordinal ordered by canonical fact identity. Each actual fact has immutable artifact ref; an empty set gives no fact. Root/Closure proofs bind actual refs."
 }

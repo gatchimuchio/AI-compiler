@@ -14,13 +14,13 @@
     {
       "id": "DP02",
       "artifact": "DP02_FinalDesignClosure.json",
-      "sha256": "00efa586fa5c9a6a9fd319aad4a162d156d89c8b621a98156b56eda2586e6aa1",
+      "sha256": "e7494dd0b133a8334c87b3743c31e510e084ccf8f2875a008eac0d825ce82367",
       "state": "COMPLETED"
     },
     {
       "id": "DP19",
       "artifact": "DP19_LocalDesignClosure.json",
-      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
+      "sha256": "1b445a96d48ea865bbe8649eb45a87b53137e9f76480cd354bdf14e16e2f268b",
       "state": "COMPLETED"
     },
     {
@@ -37,11 +37,11 @@
   "assets": [
     {
       "path": "DP04_FinalCodecContract.jsonl",
-      "sha256": "a1d43efab67b3bfd4b9d483b658e477f8bb9b039bd2df5ad60e7a7ac89f48927"
+      "sha256": "c026fffdf7763afb5c66e9e140cc2e0332db0780a87d2e6a3c6e21254e6f051d"
     },
     {
       "path": "DP04_FinalProjectionAudit.json",
-      "sha256": "4e80d663f883b895a9fae4c0352f0941ac309dde9352e2c874af9c8b5c05a305"
+      "sha256": "2e3bbd85af148b51a54893f6318bb38986662eeaebbe0c9ad47a1ba9787f3980"
     },
     {
       "path": "DP04_FinalSourceMap.schema.json",

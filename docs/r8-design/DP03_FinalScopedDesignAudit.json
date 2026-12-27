@@ -1,0 +1,143 @@
+{
+  "id": "DP03-FINAL-SCOPED-DESIGN-AUDIT",
+  "subject": "AICompiler",
+  "adoption": "R8-ADOPTION-SCOPED-MEANING-CARD-20261227-04",
+  "state": "LOCAL_DESIGN_CONTRACT_CLOSED",
+  "source_graph": {
+    "asset": {
+      "path": "docs/r8-design/DP03_FinalScopedAtomRegistry.jsonl",
+      "sha256": "70665d10362579d18cd13418062f4f5fa4b2b3a37d74c30b8e44551ebdf36ed8",
+      "byte_size": 6742141
+    },
+    "atoms": 4300,
+    "unique_keys": 4300,
+    "edges": 26665,
+    "source_files": 80,
+    "source_row_hash_projection_and_edge_errors": 0,
+    "direct_exact_DP05_links": 1928,
+    "additional_normalized_rule_ids_resolved": 4,
+    "historical_source_refs": 130
+  },
+  "catalog": {
+    "op_ids": 349,
+    "capability_ids": 311,
+    "type_kinds": 20,
+    "codec_definitions": 469,
+    "service_entries": 59,
+    "abi_ids": 9,
+    "targets": 7,
+    "formats": 2,
+    "effective_mandatory_rows": 349,
+    "superseded_historical_flags": [
+      "vector.masked_load",
+      "vector.masked_store"
+    ]
+  },
+  "exact_join": {
+    "role_attr_result_slots": 349,
+    "result_rules": 349,
+    "predicates": 349,
+    "transition_rules": 349,
+    "effects_and_traps": 349,
+    "result_integration_duplicate": 348,
+    "supplemental": "os.process.info"
+  },
+  "schema": {
+    "asset": {
+      "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+      "sha256": "e5fe9c83cd238dd46f89ad46ac72cfd963d0d379b1f5501012d8c75f3afa7e26",
+      "byte_size": 147358
+    },
+    "defs": 100,
+    "active_shapes": 22,
+    "refs_resolved": 562,
+    "draft202012_metaschema": "PASS"
+  },
+  "local_design_specimen": {
+    "asset": {
+      "path": "docs/r8-design/DP03_FinalScopedNativePromptProxySpecimensV4.json",
+      "sha256": "36ba27c1222de66da87cb75af7e23eaef4125aaa1592c9fab6c469e9fc015597",
+      "byte_size": 327998
+    },
+    "original_probe_sha256": "e52042afcf63438b5f3dcc0a2f3da014f07e2a923bf7e198d1f4bcd24c318aa1",
+    "portable_probe": {
+      "path": "docs/r8-design/DP03_FinalScopedNativePromptProxyDesignProbeV4.py",
+      "sha256": "56a4bf5c8f1f610c5a79fa9fc76aed5f41db67de2569cd59dc77d33ef7a5c1d1",
+      "byte_size": 31588
+    },
+    "exact_source_refs_matched": 14,
+    "render_fragment_spans_verified": 114,
+    "exact_body_hashes": 8,
+    "independent_o200k_counts_match": true,
+    "counts": [
+      [
+        "identity__AIC",
+        5102,
+        9171,
+        14273,
+        5273,
+        9515,
+        14788
+      ],
+      [
+        "identity__AIC-K",
+        5114,
+        9183,
+        14297,
+        5285,
+        9527,
+        14812
+      ],
+      [
+        "wrap_add__AIC",
+        5113,
+        10904,
+        16017,
+        5284,
+        11327,
+        16611
+      ],
+      [
+        "wrap_add__AIC-K",
+        5125,
+        10916,
+        16041,
+        5296,
+        11339,
+        16635
+      ]
+    ],
+    "limits": "Named local o200k_base input-content and serialized JSON proxy. Native conversion/confirmed scope design fixture, not actual authority or native execution. Serialized wrapping body proxy over cap; actual provider count NOT_RUN. Local content fitting both forms is limited feasibility, no quality PASS or universal fit."
+  },
+  "historical_preview_assets": [
+    {
+      "path": "docs/r8-design/DP03_FinalCompleteMeaningRenderDesignAudit.json",
+      "sha256": "9010af22592ea0a8d9ff4f7ed9e48e9688a3eabf4ebe120e71a7f56c6487a95b",
+      "byte_size": 126253
+    },
+    {
+      "path": "docs/r8-design/DP03_ScopedMeaningCardProposal.jsonl",
+      "sha256": "99e6750c7e774bc9f808ad4b7cabfbffde96b90feebc9dc5cff1bc3b9159c59a",
+      "byte_size": 35154
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedRenderExamples.json",
+      "sha256": "98f79ce20bdf8bf98f6a985fd923f7667d35dc7391804f1e56ed6d6ca90c38f1",
+      "byte_size": 324497
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedAuthoringExamples.json",
+      "sha256": "149e3232f9aee804c260e074d9ba0046ba837e5266bf370fa5ca2c7321c3ee00",
+      "byte_size": 219166
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedNativePromptProxySpecimensV3.json",
+      "sha256": "9e658a008e512325bf5b50a20b21af61551439a35b984ad3d2c3ef63745caa5d",
+      "byte_size": 324072
+    }
+  ],
+  "historical_preview_note": "Original whole-universe and conservative scoped preview measurements retained as historical; interim authoring native fixture lacked required SOME conversion, superseded V3/V4 explicit assumed fixture. V3 wrap content proxy over, V4 actual exact source fragments improve. No claimed product/runtime success.",
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "provider_count": "NOT_RUN"
+}

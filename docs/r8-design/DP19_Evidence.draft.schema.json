@@ -1461,6 +1461,67 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "slot_id": {
+                "enum": [
+                  "SEMANTIC_ROOT_PROOF",
+                  "SEMANTIC_CLOSURE_PROOF",
+                  "SCOPED_MEANING_RENDER"
+                ]
+              }
+            },
+            "required": [
+              "slot_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "role": {
+                "const": "FORMAT_CARD"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "slot_id": {
+                "const": "MODEL_SCOPE_CONTAINMENT"
+              }
+            },
+            "required": [
+              "slot_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "role": {
+                "const": "VALIDATION"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "slot_id": {
+                "pattern": "^SEMANTIC_BRANCH_FACT/(0|[1-9][0-9]*)$"
+              }
+            },
+            "required": [
+              "slot_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "role": {
+                "const": "FORMAT_CARD"
+              }
+            }
+          }
         }
       ]
     },

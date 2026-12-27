@@ -28,9 +28,9 @@
     "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
     "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
     "DP02_FinalRequestEnvelope.schema.json": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080",
-    "DP03_FinalSemanticContract.jsonl": "3f9d5735168c7d5cc1ff4ffeccdd8a8648c6e96d3aa9b6f8242283c462468f78",
-    "DP19_StageProducerConsumer.jsonl": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809",
-    "DP19_Evidence.draft.schema.json": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a",
+    "DP03_FinalSemanticContract.jsonl": "c55b9680d8702a335adca1091266d2936e514f8ff2b91b80031a8a3d348c1131",
+    "DP19_StageProducerConsumer.jsonl": "82fa0d27b81ab119f5519dbb178143dbc1519d62fd151ec1f573633c903f324e",
+    "DP19_Evidence.draft.schema.json": "18f030a073eb272817019fade1b74ae21652da06afeadfca075270897380e6a1",
     "DP05_FinalValidationArtifacts.schema.json": "f3ff19c08a06129abdeaf337d9124fff159daa090fbd18451c663789c3b3302f",
     "DP17_EditContract.candidate.schema.json": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a"
   },

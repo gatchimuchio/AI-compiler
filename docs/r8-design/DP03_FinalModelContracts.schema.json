@@ -144,7 +144,7 @@
       "type": "string",
       "enum": [
         "MODEL_RESPONSE/1",
-        "INTAKE_CANDIDATE/1"
+        "INTAKE_CANDIDATE/2"
       ]
     },
     "AttemptIdentity": {
@@ -473,7 +473,7 @@
           "then": {
             "properties": {
               "extraction_rule": {
-                "const": "INTAKE_CANDIDATE/1"
+                "const": "INTAKE_CANDIDATE/2"
               }
             }
           },
@@ -814,7 +814,7 @@
       "type": "object",
       "properties": {
         "schema": {
-          "const": "AIC.PreparedPrompt/2"
+          "const": "AIC.PreparedPrompt/3"
         },
         "identity": {
           "$ref": "#/$defs/AttemptIdentity"
@@ -864,7 +864,7 @@
         "scope_binding_ref": {
           "$ref": "#/$defs/D02_PresentRef"
         },
-        "complete_meaning_render_ref": {
+        "scoped_meaning_render_ref": {
           "$ref": "#/$defs/D02_PresentRef"
         }
       },
@@ -886,9 +886,38 @@
         "created_at",
         "prompt_projection_ref",
         "scope_binding_ref",
-        "complete_meaning_render_ref"
+        "scoped_meaning_render_ref"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": {
+                  "phase": {
+                    "const": "INTAKE"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "extraction_rule": {
+                "const": "INTAKE_CANDIDATE/2"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "extraction_rule": {
+                "const": "MODEL_RESPONSE/1"
+              }
+            }
+          }
+        }
+      ]
     },
     "PhysicalDispatch": {
       "type": "object",
@@ -1663,7 +1692,7 @@
       "type": "object",
       "properties": {
         "schema": {
-          "const": "AIC.IntakeCandidate/1"
+          "const": "AIC.IntakeCandidate/2"
         },
         "subject": {
           "$ref": "#/$defs/D02_Meaning"
@@ -1690,6 +1719,14 @@
           "items": {
             "$ref": "#/$defs/IntakeQuestion"
           }
+        },
+        "semantic_needs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SemanticNeedProposal"
+          },
+          "minItems": 0,
+          "uniqueItems": true
         }
       },
       "required": [
@@ -1698,7 +1735,8 @@
         "goal",
         "clauses",
         "operation",
-        "unresolved_questions"
+        "unresolved_questions",
+        "semantic_needs"
       ],
       "additionalProperties": false
     },
@@ -2680,7 +2718,8 @@
             "SYMBOL_SYNTAX",
             "SYMBOL_SEMANTIC",
             "DECLARED_BASE_DEFECT",
-            "PRESERVATION_MISMATCH"
+            "PRESERVATION_MISMATCH",
+            "SCOPE_CLOSURE_MISS"
           ]
         },
         "failed_candidate_ref": {
@@ -2819,6 +2858,25 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "failure_class": {
+                "const": "SCOPE_CLOSURE_MISS"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "failed_stage": {
+                "const": "PARSE_VALIDATE"
+              },
+              "trigger_kind": {
+                "const": "KNOWN_PRIOR_ATTEMPT"
+              }
+            }
+          }
         }
       ]
     },
@@ -2839,16 +2897,20 @@
           "items": {
             "$ref": "#/$defs/CapabilityTargetAvailability"
           },
-          "minItems": 1,
+          "minItems": 7,
           "maxItems": 7,
           "uniqueItems": true
+        },
+        "discovery_description": {
+          "$ref": "#/$defs/D19_Text"
         }
       },
       "required": [
         "op_id",
         "record_kind",
         "capability_id",
-        "availability_by_target"
+        "availability_by_target",
+        "discovery_description"
       ],
       "additionalProperties": false
     },
@@ -2856,7 +2918,7 @@
       "type": "object",
       "properties": {
         "schema": {
-          "const": "AIC.PromptCapabilityIndex/1"
+          "const": "AIC.PromptCapabilityIndex/2"
         },
         "normalized_opcode_schema_ref": {
           "$ref": "#/$defs/D02_PresentRef"
@@ -2927,6 +2989,59 @@
           "minItems": 349,
           "uniqueItems": true,
           "maxItems": 349
+        },
+        "type_registry_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "service_registry_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "abi_registry_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "format_registry_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "type_rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapabilityCatalogIdentity"
+          },
+          "minItems": 20,
+          "uniqueItems": true,
+          "maxItems": 20
+        },
+        "service_rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapabilityServiceIndexRow"
+          },
+          "minItems": 59,
+          "uniqueItems": true,
+          "maxItems": 59
+        },
+        "abi_rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapabilityAbiIndexRow"
+          },
+          "minItems": 9,
+          "uniqueItems": true,
+          "maxItems": 9
+        },
+        "format_ids": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": "AIC/1.0"
+            },
+            {
+              "const": "AIC-K/1.0-candidate.1"
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
         }
       },
       "required": [
@@ -2935,7 +3050,15 @@
         "full_card_ref",
         "target_registry_ref",
         "selected_target",
-        "rows"
+        "rows",
+        "type_registry_ref",
+        "service_registry_ref",
+        "abi_registry_ref",
+        "format_registry_ref",
+        "type_rows",
+        "service_rows",
+        "abi_rows",
+        "format_ids"
       ],
       "additionalProperties": false
     },
@@ -2983,7 +3106,7 @@
       "type": "object",
       "properties": {
         "schema": {
-          "const": "AIC.PromptProjection/1"
+          "const": "AIC.PromptProjection/2"
         },
         "identity": {
           "$ref": "#/$defs/AttemptIdentity"
@@ -3214,10 +3337,10 @@
             "REJECTED"
           ]
         },
-        "complete_meaning_render_ref": {
+        "scoped_meaning_render_ref": {
           "$ref": "#/$defs/D19_ContentRef"
         },
-        "complete_meaning_render_bytes_ref": {
+        "scoped_meaning_render_bytes_ref": {
           "$ref": "#/$defs/D19_ContentRef"
         }
       },
@@ -3244,8 +3367,8 @@
         "oracle_method_scope_ref",
         "disclosure_policy_ref",
         "state",
-        "complete_meaning_render_ref",
-        "complete_meaning_render_bytes_ref"
+        "scoped_meaning_render_ref",
+        "scoped_meaning_render_bytes_ref"
       ],
       "additionalProperties": false,
       "allOf": [
@@ -3259,14 +3382,14 @@
           },
           "then": {
             "properties": {
-              "complete_meaning_render_ref": {
+              "scoped_meaning_render_ref": {
                 "properties": {
                   "availability": {
                     "const": "PRESENT"
                   }
                 }
               },
-              "complete_meaning_render_bytes_ref": {
+              "scoped_meaning_render_bytes_ref": {
                 "properties": {
                   "availability": {
                     "const": "PRESENT"
@@ -3279,6 +3402,29 @@
                     "const": "PRESENT"
                   }
                 }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "phase": {
+                "const": "INTAKE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "projection_kind": {
+                "const": "INTAKE_INDEX"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "projection_kind": {
+                "const": "REQUIRED_SEMANTIC_CLOSURE"
               }
             }
           }
@@ -4053,6 +4199,1589 @@
         "disclosure_policy_ref"
       ],
       "additionalProperties": false
+    },
+    "HistoricalIntakeCandidate": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.IntakeCandidate/1"
+        },
+        "subject": {
+          "$ref": "#/$defs/D02_Meaning"
+        },
+        "goal": {
+          "$ref": "#/$defs/D02_Meaning"
+        },
+        "clauses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/D02_Clause"
+          }
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "GENERATE",
+            "EDIT",
+            "REPAIR"
+          ]
+        },
+        "unresolved_questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IntakeQuestion"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "subject",
+        "goal",
+        "clauses",
+        "operation",
+        "unresolved_questions"
+      ],
+      "additionalProperties": false
+    },
+    "HistoricalPreparedPrompt": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.PreparedPrompt/2"
+        },
+        "identity": {
+          "$ref": "#/$defs/AttemptIdentity"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelIdentity"
+        },
+        "request_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "template_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "prompt_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "request_content_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "schema_card_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "meaning_card_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "capability_list_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "redaction_policy_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "template_version": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "extraction_rule": {
+          "$ref": "#/$defs/HistoricalRule"
+        },
+        "declared_input_tokens": {
+          "$ref": "#/$defs/D19_CountValue"
+        },
+        "created_at": {
+          "$ref": "#/$defs/D19_TimeValue"
+        },
+        "prompt_projection_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "scope_binding_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "complete_meaning_render_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "model",
+        "request_ref",
+        "template_ref",
+        "prompt_ref",
+        "request_content_ref",
+        "schema_card_ref",
+        "meaning_card_ref",
+        "capability_list_ref",
+        "redaction_policy_ref",
+        "template_version",
+        "extraction_rule",
+        "declared_input_tokens",
+        "created_at",
+        "prompt_projection_ref",
+        "scope_binding_ref",
+        "complete_meaning_render_ref"
+      ],
+      "additionalProperties": false
+    },
+    "HistoricalPromptProjection": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.PromptProjection/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/AttemptIdentity"
+        },
+        "request_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "phase": {
+          "$ref": "#/$defs/Phase"
+        },
+        "projection_kind": {
+          "type": "string",
+          "enum": [
+            "INTAKE_INDEX",
+            "REQUIRED_SEMANTIC_CLOSURE"
+          ]
+        },
+        "full_schema_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "full_card_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "complete_capability_index_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "semantic_profile": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/D02_ProfileRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "target_profile": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/D02_ProfileRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "format_profile": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/D02_ProfileRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/D19_Text"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "closure": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PromptClosureItem"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "projection_bytes_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "root_evidence_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "candidate_schema_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "original_constraint_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "base_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "edit_scope_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "oracle_method_scope_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "disclosure_policy_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "COMPLETE_WITH_SCOPE",
+            "BLOCKED",
+            "REJECTED"
+          ]
+        },
+        "complete_meaning_render_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "complete_meaning_render_bytes_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "request_ref",
+        "phase",
+        "projection_kind",
+        "full_schema_ref",
+        "full_card_ref",
+        "complete_capability_index_ref",
+        "semantic_profile",
+        "target_profile",
+        "format_profile",
+        "roots",
+        "closure",
+        "projection_bytes_ref",
+        "root_evidence_ref",
+        "candidate_schema_ref",
+        "original_constraint_ref",
+        "base_ref",
+        "edit_scope_ref",
+        "oracle_method_scope_ref",
+        "disclosure_policy_ref",
+        "state",
+        "complete_meaning_render_ref",
+        "complete_meaning_render_bytes_ref"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "COMPLETE_WITH_SCOPE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "complete_meaning_render_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "complete_meaning_render_bytes_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "projection_bytes_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "HistoricalPromptCapabilityIndex": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.PromptCapabilityIndex/1"
+        },
+        "normalized_opcode_schema_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "full_card_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "target_registry_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "selected_target": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/D02_ProfileRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/D19_Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HistoricalCapabilityIndexRow"
+          },
+          "minItems": 349,
+          "uniqueItems": true,
+          "maxItems": 349
+        }
+      },
+      "required": [
+        "schema",
+        "normalized_opcode_schema_ref",
+        "full_card_ref",
+        "target_registry_ref",
+        "selected_target",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "HistoricalRule": {
+      "type": "string",
+      "enum": [
+        "MODEL_RESPONSE/1",
+        "INTAKE_CANDIDATE/1"
+      ]
+    },
+    "HistoricalCapabilityIndexRow": {
+      "type": "object",
+      "properties": {
+        "op_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "record_kind": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "capability_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "availability_by_target": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapabilityTargetAvailability"
+          },
+          "minItems": 1,
+          "maxItems": 7,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "op_id",
+        "record_kind",
+        "capability_id",
+        "availability_by_target"
+      ],
+      "additionalProperties": false
+    },
+    "SemanticNeedProposal": {
+      "type": "object",
+      "properties": {
+        "need_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "obligation_kind": {
+          "type": "string",
+          "enum": [
+            "PRIMARY_GOAL",
+            "CLAUSE"
+          ]
+        },
+        "obligation_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "source_span": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Span"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "catalog_kind": {
+          "type": "string",
+          "enum": [
+            "OPCODE",
+            "TYPE_KIND",
+            "SERVICE_ID",
+            "CAPABILITY_ID",
+            "ABI_ID"
+          ]
+        },
+        "catalog_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/D19_Text"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "strength": {
+          "type": "string",
+          "enum": [
+            "MUST",
+            "MAY",
+            "EXCLUDED"
+          ]
+        },
+        "resolution": {
+          "type": "string",
+          "enum": [
+            "PROPOSED",
+            "UNRESOLVED"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/D19_Text"
+        }
+      },
+      "required": [
+        "need_id",
+        "obligation_kind",
+        "obligation_id",
+        "source_ref",
+        "source_span",
+        "catalog_kind",
+        "catalog_ids",
+        "strength",
+        "resolution",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "resolution": {
+                "const": "PROPOSED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "catalog_ids": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "catalog_ids": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "obligation_kind": {
+                "const": "PRIMARY_GOAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "obligation_id": {
+                "const": "PRIMARY_GOAL"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CapabilityCatalogIdentity": {
+      "type": "object",
+      "properties": {
+        "catalog_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "family": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "definition_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "discovery_description": {
+          "$ref": "#/$defs/D19_Text"
+        }
+      },
+      "required": [
+        "catalog_id",
+        "family",
+        "definition_ref",
+        "discovery_description"
+      ],
+      "additionalProperties": false
+    },
+    "CapabilityServiceIndexRow": {
+      "type": "object",
+      "properties": {
+        "service_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "entry_kind": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "description": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "definition_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        }
+      },
+      "required": [
+        "service_id",
+        "entry_kind",
+        "operation_id",
+        "description",
+        "definition_ref"
+      ],
+      "additionalProperties": false
+    },
+    "CapabilityAbiIndexRow": {
+      "type": "object",
+      "properties": {
+        "abi_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "target_or_private": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "definition_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        }
+      },
+      "required": [
+        "abi_id",
+        "target_or_private",
+        "definition_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ScopeDefinitionKey": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "definition_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/D19_Text"
+        }
+      },
+      "required": [
+        "namespace",
+        "definition_id",
+        "branch_id"
+      ],
+      "additionalProperties": false
+    },
+    "ScopeRootReason": {
+      "type": "object",
+      "properties": {
+        "root_key": {
+          "$ref": "#/$defs/ScopeDefinitionKey"
+        },
+        "obligation_kind": {
+          "type": "string",
+          "enum": [
+            "PRIMARY_GOAL",
+            "CLAUSE",
+            "SYSTEM"
+          ]
+        },
+        "obligation_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "basis_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "reason_kind": {
+          "type": "string",
+          "enum": [
+            "FORMAT_RECORD",
+            "CLAUSE_NEED",
+            "PRIMARY_GOAL",
+            "ADMITTED_ALTERNATIVE",
+            "BASE_ENTITY",
+            "EDIT_PATH",
+            "REPAIR_CAUSE",
+            "TYPE_DOMAIN",
+            "ABI_PROFILE",
+            "EFFECT_BOUNDARY",
+            "MANDATORY_VALIDATION",
+            "EXCLUSION_DOCUMENTATION"
+          ]
+        },
+        "use_disposition": {
+          "type": "string",
+          "enum": [
+            "DOCUMENT_ONLY",
+            "ALLOWED_USE"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/D19_Text"
+        }
+      },
+      "required": [
+        "root_key",
+        "obligation_kind",
+        "obligation_id",
+        "basis_ref",
+        "reason_kind",
+        "use_disposition",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "obligation_kind": {
+                "const": "PRIMARY_GOAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "obligation_id": {
+                "const": "PRIMARY_GOAL"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ScopeClauseCoverage": {
+      "type": "object",
+      "properties": {
+        "obligation_kind": {
+          "type": "string",
+          "enum": [
+            "PRIMARY_GOAL",
+            "CLAUSE"
+          ]
+        },
+        "obligation_id": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "disposition": {
+          "type": "string",
+          "enum": [
+            "EXACT_NEEDS",
+            "ALTERNATIVES",
+            "PREDICATE_ONLY",
+            "UNRESOLVED",
+            "CONFLICT",
+            "EXCLUDED"
+          ]
+        },
+        "root_keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeDefinitionKey"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "reason": {
+          "$ref": "#/$defs/D19_Text"
+        }
+      },
+      "required": [
+        "obligation_kind",
+        "obligation_id",
+        "required",
+        "source_ref",
+        "disposition",
+        "root_keys",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "obligation_kind": {
+                "const": "PRIMARY_GOAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "obligation_id": {
+                "const": "PRIMARY_GOAL"
+              },
+              "required": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ScopeRootProof": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ScopeRootProof/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/AttemptIdentity"
+        },
+        "raw_request_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "intent_plan_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "scope_binding_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "catalog_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "original_base_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "edit_contract_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "repair_cause_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeRootReason"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "coverage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeClauseCoverage"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "allowed_use_keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeDefinitionKey"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "READY",
+            "BLOCKED",
+            "REJECTED"
+          ]
+        },
+        "branch_fact_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/D02_PresentRef"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "raw_request_ref",
+        "intent_plan_ref",
+        "scope_binding_ref",
+        "catalog_ref",
+        "original_base_ref",
+        "edit_contract_ref",
+        "repair_cause_ref",
+        "roots",
+        "coverage",
+        "allowed_use_keys",
+        "status",
+        "branch_fact_refs"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": {
+                  "phase": {
+                    "const": "INTAKE"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "intent_plan_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              },
+              "coverage": {
+                "maxItems": 0
+              },
+              "allowed_use_keys": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "intent_plan_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "coverage": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ScopeGraphNode": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ScopeDefinitionKey"
+        },
+        "definition_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "semantic_value_sha256": {
+          "$ref": "#/$defs/D02_Hash"
+        }
+      },
+      "required": [
+        "key",
+        "definition_ref",
+        "semantic_value_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "ScopeGraphEdge": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/ScopeDefinitionKey"
+        },
+        "destination": {
+          "$ref": "#/$defs/ScopeDefinitionKey"
+        },
+        "edge_role": {
+          "$ref": "#/$defs/D19_Text"
+        },
+        "selection": {
+          "type": "string",
+          "enum": [
+            "INCLUDED",
+            "EXACT_EXCLUSION"
+          ]
+        },
+        "predicate_evidence_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        }
+      },
+      "required": [
+        "source",
+        "destination",
+        "edge_role",
+        "selection",
+        "predicate_evidence_ref"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "selection": {
+                "const": "EXACT_EXCLUSION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "predicate_evidence_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "predicate_evidence_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ScopeClosureProof": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ScopeClosureProof/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/AttemptIdentity"
+        },
+        "root_proof_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "graph_source_manifest_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeGraphNode"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeGraphEdge"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "semantic_projection_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "decoded_projection_sha256": {
+          "$ref": "#/$defs/D02_Hash"
+        },
+        "graph_policy_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "verification_state": {
+          "const": "EXACT_CLOSED"
+        },
+        "branch_fact_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/D02_PresentRef"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "root_proof_ref",
+        "graph_source_manifest_ref",
+        "nodes",
+        "edges",
+        "semantic_projection_ref",
+        "decoded_projection_sha256",
+        "graph_policy_ref",
+        "verification_state",
+        "branch_fact_refs"
+      ],
+      "additionalProperties": false
+    },
+    "ScopedMeaningRender": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ScopedMeaningRender/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/AttemptIdentity"
+        },
+        "projection_kind": {
+          "type": "string",
+          "enum": [
+            "INTAKE_DISCOVERY",
+            "REQUIRED_SEMANTIC_CLOSURE"
+          ]
+        },
+        "normalized_opcode_schema_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "type_schema_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "full_schema_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "full_card_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "complete_capability_index_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "semantic_registry_manifest_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "root_proof_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "closure_proof_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "intent_plan_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        },
+        "projection_bytes_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "decoded_projection_sha256": {
+          "$ref": "#/$defs/D02_Hash"
+        },
+        "render_bytes_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "encoding_contract_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "row_count": {
+          "const": "349"
+        },
+        "type_count": {
+          "const": "20"
+        },
+        "state": {
+          "const": "COMPLETE_WITH_SCOPE"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "projection_kind",
+        "normalized_opcode_schema_ref",
+        "type_schema_ref",
+        "full_schema_ref",
+        "full_card_ref",
+        "complete_capability_index_ref",
+        "semantic_registry_manifest_ref",
+        "root_proof_ref",
+        "closure_proof_ref",
+        "intent_plan_ref",
+        "projection_bytes_ref",
+        "decoded_projection_sha256",
+        "render_bytes_ref",
+        "encoding_contract_ref",
+        "row_count",
+        "type_count",
+        "state"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "identity": {
+                "properties": {
+                  "phase": {
+                    "const": "INTAKE"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "projection_kind": {
+                "const": "INTAKE_DISCOVERY"
+              },
+              "intent_plan_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "projection_kind": {
+                "const": "REQUIRED_SEMANTIC_CLOSURE"
+              },
+              "intent_plan_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ScopeContainmentRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ScopeContainmentRecord/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/AttemptIdentity"
+        },
+        "actual_candidate_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "prepared_prompt_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "scope_proof_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "full_validator_ref": {
+          "$ref": "#/$defs/D02_PresentRef"
+        },
+        "actual_used_keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeDefinitionKey"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "actual_required_definition_keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeDefinitionKey"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "unadmitted_use_keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeDefinitionKey"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "missing_definition_keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeDefinitionKey"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "FAIL",
+            "BLOCKED"
+          ]
+        },
+        "diagnostic_ref": {
+          "$ref": "#/$defs/D19_ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "actual_candidate_ref",
+        "prepared_prompt_ref",
+        "scope_proof_ref",
+        "full_validator_ref",
+        "actual_used_keys",
+        "actual_required_definition_keys",
+        "unadmitted_use_keys",
+        "missing_definition_keys",
+        "status",
+        "diagnostic_ref"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "PASS"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "unadmitted_use_keys": {
+                "maxItems": 0
+              },
+              "missing_definition_keys": {
+                "maxItems": 0
+              },
+              "diagnostic_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "diagnostic_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ScopeBranchFact": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ScopeBranchFact/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/AttemptIdentity"
+        },
+        "selector_kind": {
+          "type": "string",
+          "enum": [
+            "OPCODE_SET",
+            "TYPE_KIND_SET",
+            "RECORD_SET",
+            "SERVICE_SET",
+            "ABI_SCOPE",
+            "TARGET",
+            "FEATURE",
+            "CODEC_FIELD_BRANCH",
+            "CODEC_EMPTY_LIST",
+            "RULE_APPLICABILITY"
+          ]
+        },
+        "selector_key": {
+          "$ref": "#/$defs/ScopeDefinitionKey"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "KNOWN",
+            "UNKNOWN"
+          ]
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/D19_Text"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "source_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/D02_PresentRef"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "reason": {
+          "$ref": "#/$defs/D19_Text"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "selector_kind",
+        "selector_key",
+        "state",
+        "values",
+        "source_refs",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "UNKNOWN"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "values": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "oneOf": [
@@ -4105,11 +5834,23 @@
       "$ref": "#/$defs/CountObservation"
     },
     {
-      "$ref": "#/$defs/CompleteMeaningRender"
+      "$ref": "#/$defs/OracleMethodScope"
     },
     {
-      "$ref": "#/$defs/OracleMethodScope"
+      "$ref": "#/$defs/ScopedMeaningRender"
+    },
+    {
+      "$ref": "#/$defs/ScopeRootProof"
+    },
+    {
+      "$ref": "#/$defs/ScopeClosureProof"
+    },
+    {
+      "$ref": "#/$defs/ScopeContainmentRecord"
+    },
+    {
+      "$ref": "#/$defs/ScopeBranchFact"
     }
   ],
-  "description": "D03 final structural contract. Local refs to single adopted D02/D19 definitions; semantic rules DP03_FinalSemanticContract.jsonl. OpenAI wire/pricing contracted in DP03_FinalOpenAiContract.jsonl."
+  "description": "D03 final structural contract. Local refs to single adopted D02/D19 definitions; semantic rules DP03_FinalSemanticContract.jsonl. OpenAI wire/pricing contracted in DP03_FinalOpenAiContract.jsonl. Active scoped card under R8-AMEND-CARD-SCOPE; CompleteMeaningRender and Historical* are inactive historical definitions."
 }

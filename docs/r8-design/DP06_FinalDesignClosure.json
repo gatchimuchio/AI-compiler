@@ -12,7 +12,7 @@
     {
       "id": "DP05",
       "path": "docs/r8-design/DP05_FinalDesignClosure.json",
-      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
+      "sha256": "ac46025642c4cfde70abf4def11c9fcf674d1327bcc766623630ee0df80f4b49",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     }
   ],
@@ -39,7 +39,7 @@
     },
     {
       "path": "docs/r8-design/DP05_FinalDesignClosure.json",
-      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b"
+      "sha256": "ac46025642c4cfde70abf4def11c9fcf674d1327bcc766623630ee0df80f4b49"
     },
     {
       "path": "docs/r8-design/DP06_R8FloatingSemantics.jsonl",

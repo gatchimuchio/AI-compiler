@@ -11,43 +11,43 @@
     {
       "id": "DP08",
       "path": "DP08_FinalDesignClosure.json",
-      "sha256": "b58423921557c2d51ff61a8805ca9ded18f8b39bc1a0798f3ced0f1ced6bddea",
+      "sha256": "265572e186f8a6866b5bc441318340896f7b13f825a3a01ac180687376086484",
       "state": "COMPLETED_LOCAL_MEMORY_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP09",
       "path": "DP09_FinalDesignClosure.json",
-      "sha256": "2baf530a5ddc12d49fff4ef0314810a53f89f3e616273b48379c00d2664c9a99",
+      "sha256": "8dd76b3a6e187a14d3d98f14680139c880c01ffa31c0b337fe0ee32926b6ed43",
       "state": "COMPLETED_LOCAL_CALL_ABI_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP10",
       "path": "DP10_FinalDesignClosure.json",
-      "sha256": "9ebb9e266d18e39b0f4d1e5cb7e9362ebc42437b4066dbe46618ebfd7c2be573",
+      "sha256": "656a97248a7059a20115a866560c234998e84d84a2e51c178465666725d152dc",
       "state": "COMPLETED_LOCAL_SERVICE_MODULE_EFFECT_DESIGN_CONTRACT"
     },
     {
       "id": "DP11",
       "path": "DP11_FinalDesignClosure.json",
-      "sha256": "a9851b40ee743d16b2b3f4df3837e10c95f5723d78b931d1ef327b4346847b67",
+      "sha256": "21f93d8f72208eb332e4d4d137f8df8ef3cb03742634aa83f50119e7f2f6ff2e",
       "state": "COMPLETED_LOCAL_CONCURRENCY_ATOMIC_TLS_DESIGN_CONTRACT"
     },
     {
       "id": "DP13",
       "path": "DP13_FinalDesignClosure.json",
-      "sha256": "3bceba7d78fd7eec7adf0c037e31b7b44d05aebd9e73a1b96b517bc9bb286a29",
+      "sha256": "c0b8680f2e4b9472801d1220cbb3c9ea71de5af6d677777426bb24a289767002",
       "state": "COMPLETED_LOCAL_DIRECT_ISA_ENCODING_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP14",
       "path": "DP14_FinalDesignClosure.json",
-      "sha256": "0b186082fe80b4fce46b6a6da3edfb9df8a9f82147f40ec8255e269f584d4e87",
+      "sha256": "dacc1144c8d1660550343470da0d9f23d459896e2e8e87453fd4d4800537f148",
       "state": "COMPLETED_LOCAL_NATIVE_OBJECT_ARCHIVE_WRITER_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP19",
       "path": "DP19_LocalDesignClosure.json",
-      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
+      "sha256": "1b445a96d48ea865bbe8649eb45a87b53137e9f76480cd354bdf14e16e2f268b",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     },
     {
@@ -210,7 +210,7 @@
     },
     {
       "path": "DP12_FinalDesignClosure.json",
-      "sha256": "566a5173da18272467c93549e792c304e9aefd864a33f3004327e45063054735"
+      "sha256": "b2ad50dfd94525fd056405b2b184191c0cbe87ba291fe1b1393d994e05f96510"
     },
     {
       "path": "DP12_FinalServiceMIRConstruction.jsonl",

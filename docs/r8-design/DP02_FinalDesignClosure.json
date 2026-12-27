@@ -16,7 +16,7 @@
     {
       "id": "DP19",
       "artifact": "DP19_LocalDesignClosure.json",
-      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
+      "sha256": "1b445a96d48ea865bbe8649eb45a87b53137e9f76480cd354bdf14e16e2f268b",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     },
     {
@@ -41,7 +41,7 @@
     },
     {
       "path": "DP19_Evidence.draft.schema.json",
-      "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      "sha256": "18f030a073eb272817019fade1b74ae21652da06afeadfca075270897380e6a1"
     },
     {
       "path": "DP20_AuthorizationResource.draft.schema.json",
@@ -71,8 +71,8 @@
   "files": [
     {
       "path": "docs/r8-design/DP02_FinalClauseAudit.jsonl",
-      "sha256": "1f792e5998d80a965a0e43c86294d1a9d2283beb45a5e2cc6d3067bde9997080",
-      "byte_size": 18385
+      "sha256": "0013585b57d86b609f909260a00e91d125a3cd909c7fc2064bcfe5b454ddcfe0",
+      "byte_size": 19884
     },
     {
       "path": "docs/r8-design/DP02_FinalDiagnosticMatrix.jsonl",
@@ -81,13 +81,13 @@
     },
     {
       "path": "docs/r8-design/DP02_FinalProducerConsumer.jsonl",
-      "sha256": "4e19be15264465b4c7eb1ef3aad797372c682278763818562d6d2deca674c82e",
-      "byte_size": 6778
+      "sha256": "ee9279bbc7b4b73f5e8c2a45ba8bd20fe0ea5b610c110ba827164440823235b7",
+      "byte_size": 8760
     },
     {
       "path": "docs/r8-design/DP02_FinalRequestCard.json",
-      "sha256": "70baecd9546d44fec8ad1165a5e58e9096c5fd8ed86d9a514c6e3d7b1f15bcb0",
-      "byte_size": 15835
+      "sha256": "adbe542b5ba94ad17c29e3902213e23064babdfef343b8128d63cd5a9bf90fd4",
+      "byte_size": 19689
     },
     {
       "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
@@ -96,8 +96,8 @@
     },
     {
       "path": "docs/r8-design/DP02_FinalSemanticContract.jsonl",
-      "sha256": "aada7e6fc26ac872fe95267eafd42adad51ee451d33f9a6be6766e79a8965b3d",
-      "byte_size": 23307
+      "sha256": "8c466ce9b27012dcc254ee743af1be03d45c5c76fa95984cc7393570c4fbac48",
+      "byte_size": 30065
     }
   ],
   "schema_delta": {
@@ -249,8 +249,10 @@
     "meta_schema": "PASS",
     "offline_refs_resolved": 395,
     "structure_defs": 42,
-    "semantic_contracts": 12,
-    "design_dependency_status": "ALL_THREE_COMPLETED"
+    "semantic_contracts": 13,
+    "design_dependency_status": "ALL_THREE_COMPLETED",
+    "adopted_scoped_semantic_contracts": 1,
+    "scoped_schema_contract_meta_schema": "PASS"
   },
   "integration": [
     "Parent central schema authority must pin final schema file and rebind DP03 D02_Meaning/D02_Clause, DP18 RunInput, DP20 ProfileRef (unchanged contract), DP19 role-slot producer/consumer for SourceAcquisition, ScopeBindingRecord, ConfirmedMeaningPair, IntentOperationGraph, OracleOrigin/Expectation/InputPartition and ClauseRealizationTrace. No new stage or public operation.",
@@ -264,7 +266,7 @@
   "current_consumer_refs": [
     {
       "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
-      "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      "sha256": "e5fe9c83cd238dd46f89ad46ac72cfd963d0d379b1f5501012d8c75f3afa7e26"
     },
     {
       "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
@@ -272,7 +274,7 @@
     },
     {
       "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",
-      "sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
+      "sha256": "82fa0d27b81ab119f5519dbb178143dbc1519d62fd151ec1f573633c903f324e"
     }
   ],
   "source_basis_note": "Source basis captures prior inputs examined during design. Active consumer refs are separate current interfaces.",
@@ -361,5 +363,34 @@
       "prior_sha256": "fd9c14cdc7bef12b25f6d6f55707dcfd6900b895f59ceb01076372e13b864865",
       "current_sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
     }
-  ]
+  ],
+  "scoped_meaning_adoption": {
+    "adoption_id": "R8-ADOPTION-SCOPED-MEANING-CARD-20261227-04",
+    "rule": "R8-AMEND-CARD-SCOPE",
+    "authority_ref": "docs/r8/R8_Design_Amendment_20261227_ScopedMeaningCard.jsonl",
+    "sha256": "37751d1fb776cdb00bbb3e795b11f3497da38f513226ddff54beed83e7cf7524",
+    "role_slots": [
+      "FORMAT_CARD:SEMANTIC_BRANCH_FACT/<ordinal>",
+      "FORMAT_CARD:SEMANTIC_ROOT_PROOF",
+      "FORMAT_CARD:SEMANTIC_CLOSURE_PROOF",
+      "FORMAT_CARD:SCOPED_MEANING_RENDER",
+      "VALIDATION:MODEL_SCOPE_CONTAINMENT"
+    ],
+    "trusted_planner_rule": "DP02-FINAL-SEMANTIC-DEMAND-SCOPE",
+    "candidate_proposal": "AIC.IntakeCandidate/2",
+    "request_envelope": "AIC.RequestEnvelope/2 unchanged",
+    "intent_plan": "AIC.IntentPlan/2 unchanged",
+    "source_obligation_identity": "PRIMARY_GOAL + PRIMARY_GOAL or CLAUSE + actual clause_id",
+    "current_schema_refs": [
+      "DP03_FinalModelContracts.schema.json#/$defs/IntakeCandidate",
+      "DP03_FinalModelContracts.schema.json#/$defs/SemanticNeedProposal",
+      "DP03_FinalModelContracts.schema.json#/$defs/ScopeRootProof",
+      "DP03_FinalModelContracts.schema.json#/$defs/ScopeClauseCoverage",
+      "DP03_FinalModelContracts.schema.json#/$defs/ScopeClosureProof",
+      "DP03_FinalModelContracts.schema.json#/$defs/ScopedMeaningRender",
+      "DP03_FinalModelContracts.schema.json#/$defs/ScopeContainmentRecord"
+    ],
+    "decision": "All original and confirmed meaning, complete discovery, fully delivered necessary semantic closure, conservative technical alternatives, protected base/permission separation and pure eligible new repair only. Actual source conditions/authority/independent oracle enforced. No new request fields/denominator/budget/phase."
+  },
+  "scoped_branch_fact_slot_rule": "Branch-fact slot IDs are SEMANTIC_BRANCH_FACT/<ordinal>, stable zero-based canonical decimal ordinal ordered by canonical fact identity. Each actual fact has immutable artifact ref; an empty set gives no fact. Root/Closure proofs bind actual refs."
 }

@@ -8,12 +8,12 @@
       "op_id": "call.direct",
       "line": 34,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "59f324278600abcc53c55a9b03549120b31ec72d3a442092a0b428712f145a9f",
-        "DP04_OpcodeSlots.jsonl": "ee8b35f1a34dd0b5f93d6b3fb2002d62d9e966a0c9a4987a7258cf13daf69652",
-        "DP04_CardProjection.design.jsonl": "95a12d845ccdc8eaea585477b6fe8d89a261c0ed619dc4b80734915f0e0cc65d",
-        "DP05_FinalOpcodeValidationRows.jsonl": "3955a217b78c69d33e4055c50b35b41776f672c8db14d81c1ca06f1a47b85a16",
-        "DP07_ResultBindingIntegration.jsonl": "3f0c6f76eda5eb3a89695105a3aa3956657cd727d90b46bf75a7f86d1966568e",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "f0ca9e20a455ea63ae67bb881885516b715e3b5fae9d17a42652abc3c1c575d5"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -21,12 +21,12 @@
       "op_id": "call.foreign",
       "line": 35,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "bb6bb9b795134fcb23ba221ac0cc2bc4c051c17d3307442e697f38633c1cf790",
-        "DP04_OpcodeSlots.jsonl": "a11afbbf29d0338c0e26c6cac75c5a99177df047e34a3199bd7140fb377e2f0e",
-        "DP04_CardProjection.design.jsonl": "2d3507fa942a1bb1fbffd1f6aac00746a132fe81eb91764360d539930d609577",
-        "DP05_FinalOpcodeValidationRows.jsonl": "8eda8a833238a7ec2ef2148ce78f071ffb072dcb8183c96e33e56f72fc350862",
-        "DP07_ResultBindingIntegration.jsonl": "d28dc8ca3e7e83d4db47394337a59ac7afbd4418c2544ac1725a5c9207d8dfbc",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "f3fb50ff0fa17987aaa2240390a3926dd4cdd09ede867c48b1fadf05356d265a"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -34,12 +34,12 @@
       "op_id": "call.indirect",
       "line": 36,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "a3a9eb94df716552dd69527425e03c818ead1a86891744a654c5b4969d733c7c",
-        "DP04_OpcodeSlots.jsonl": "35d90e71b6dc0ff5bdcb3b6cadc96edc767a6027edb31d5a7b1bddc9daf240c6",
-        "DP04_CardProjection.design.jsonl": "7e718f589ee5b2004f21d4a7932f04908265bc9982ed92067646bb71dc53858a",
-        "DP05_FinalOpcodeValidationRows.jsonl": "6c5f4c7457bd456a201b4325915379e068e72d6842e80af20ff2552860f6cdb2",
-        "DP07_ResultBindingIntegration.jsonl": "649657a16c81c2fac34f78192c92d317dbfea262686c48fd745962b6a2d11ee6",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "5bd51660edc76c4dd3216f482ddd7a28a67bf91473988095cad2fcf3b63d2b35"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -47,12 +47,12 @@
       "op_id": "cleanup.disarm",
       "line": 37,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "8d1562964a67657349f8bb42ed99d93216374d2e14bed5dfa20200c4a335d2b7",
-        "DP04_OpcodeSlots.jsonl": "2459fa70fef7aec376747a473449582dffe0e994ee4e73830546043b02febf2c",
-        "DP04_CardProjection.design.jsonl": "8c63ea3160a2e6b901915733015b60f598472e7044858c735277b2bff681ac87",
-        "DP05_FinalOpcodeValidationRows.jsonl": "537c7c821b8ea89d8479c4a7147cea103f4391d4e65cd23e8e831291120aa7f8",
-        "DP07_ResultBindingIntegration.jsonl": "ce5da127a01e2f67bb8a96a71cf8d77405878319554c36f54151f2279e3cffa8",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "1d04550bb5e84d4ab7781902fd7253b724ad660ee1ebe1fc42be2900c3f2172f"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -60,12 +60,12 @@
       "op_id": "cleanup.execute",
       "line": 38,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "947640c37a5d21095d1b64c7256a79a4c614459bb6533ccf909ed311a78bf457",
-        "DP04_OpcodeSlots.jsonl": "9407075204cd83460b24e4a9a7504d585dbd8db7e8408e7dc5dbe2c4c3c0b39c",
-        "DP04_CardProjection.design.jsonl": "ea4aaf1a9826fe144c8935ca0ee7d3531430433856263dcf48e1e78bb9f3574e",
-        "DP05_FinalOpcodeValidationRows.jsonl": "fdfd7e9866c3c549aec81c28fd9dff1fbcc84cdfca7039f43f04915578bfc818",
-        "DP07_ResultBindingIntegration.jsonl": "66210c1c4a7ef5eec35e74507e10541f6c622f8ba6d317dfe74b52f9e97de7c1",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "4c9e52f38ed73ab5fe770f884fc572507834540afeae0508832e4fca6731f57d"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -73,12 +73,12 @@
       "op_id": "cleanup.register",
       "line": 39,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "ac953815a761b1c8885474f017c278dda11e880bb293659ffba431be5a688ded",
-        "DP04_OpcodeSlots.jsonl": "536258474f1bffa2d8d09360e2da79d4734976c14cc54aebef5a1753e2b67c35",
-        "DP04_CardProjection.design.jsonl": "5147360025304093249d9b359327e651a1b5fbfa6ba01bfbae9a2716b8d9cf61",
-        "DP05_FinalOpcodeValidationRows.jsonl": "d56f1d07cecf8166296e4bba501dd4138dbd525fe04b0d19b86b26dd00c1c4c1",
-        "DP07_ResultBindingIntegration.jsonl": "271f31abe7b13b8b45ddf3abe3f10f3d376e156c9f192041896aa994b9d0e84e",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "83676ec37c2ca31425205d3ddd46818e5b22abd833fcb73f69a5bab77ad5b0f0"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -86,12 +86,12 @@
       "op_id": "error.return",
       "line": 57,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "96753db7777682f634e79a3111863caa2a03896e6af4bdb9e2e8e93ab709aa41",
-        "DP04_OpcodeSlots.jsonl": "49f7d11b4b61185a3fd339316401d1153420fac08585ed671ff3b3d1a3210c2c",
-        "DP04_CardProjection.design.jsonl": "297d3cb02d8f0c0183fac8ba41f666bf56703e71d92bce1baa39c57db7efb5cc",
-        "DP05_FinalOpcodeValidationRows.jsonl": "2393d44ab81a0a506b1607955eec81780dc5ad2f965d0e35bb1f3b46935ffff8",
-        "DP07_ResultBindingIntegration.jsonl": "ff11bef0d4e4d52225db2227dba087b222e6db534c956c998e6be24a328b5f60",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "659c2cbcc191ab90321b2e57001510ec97d2d6bfba44b6ba8e5c66f4131d9a00"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -99,12 +99,12 @@
       "op_id": "exception.landing_pad",
       "line": 58,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "4cbf040f3e4f04acedce5413536877571b56cfda78f14e57d16d335fdf467bd2",
-        "DP04_OpcodeSlots.jsonl": "3fc26750de27bcafa4509587e23a52573f1bc5c343cb6e8dbdbbc5af597b1e68",
-        "DP04_CardProjection.design.jsonl": "60d2bc35da85e9d696d3994713262c6fb41c838fd1b4bff157fbd1383c8018b2",
-        "DP05_FinalOpcodeValidationRows.jsonl": "f187d729396b108be6b4da6953ab5ba64de9532c7a37a8cd3f267b21fbbb2e88",
-        "DP07_ResultBindingIntegration.jsonl": "64648f78402e299b6906e77482169ab79d43b55c71ca6b2c9689d3ab9f510da8",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "4a13959f81295d6a6dc4853e565615376b2247fa8b4f9f0445876130b9dcb360"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -112,12 +112,12 @@
       "op_id": "exception.raise",
       "line": 59,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "045894d7a2e44d1404cdbeafb869754bfabd7d3000f5357d1904cededce4bbc4",
-        "DP04_OpcodeSlots.jsonl": "ca6c329550b27f6a1125ece912ea50d60a3c4446614d3735560b655ab5d29b4b",
-        "DP04_CardProjection.design.jsonl": "0541870c66b9a1ab87a5eb65ec1bfc2e61b7326359715ca3600fa1d864cda6e7",
-        "DP05_FinalOpcodeValidationRows.jsonl": "d4e088d511b9191ee9f34130155917322cb769f6323441f468ee3747d1cb5b1e",
-        "DP07_ResultBindingIntegration.jsonl": "d3cd5503804b01ed1c60bd764f0164d408619de01857b8630d43368287b78b58",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "a74f4fbdd11e363f2d6491fb163bae33ce4aa8205beb55f4e8119dc42b4de59b"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": false
     },
@@ -125,12 +125,12 @@
       "op_id": "function.address",
       "line": 89,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "b8b301c021e6b3cb79515c5edc3889c888b3816a300b31750073b770b6be3ddd",
-        "DP04_OpcodeSlots.jsonl": "0da73967baa067bc7c3c756269ff89c3f9d915906bcf1661b0c8535093ab4d45",
-        "DP04_CardProjection.design.jsonl": "3aa3fac426b45dc599a3b7496026a88d20e0f9a8125580c24cd8a1fd5234de47",
-        "DP05_FinalOpcodeValidationRows.jsonl": "6f8cea5e9bcd62aa68516df5baa603ac06ebf2fb592e0907c0348dae752d735c",
-        "DP07_ResultBindingIntegration.jsonl": "e12802b330a4b7aeccc3afb0fd2b5fdc6e066b7bb1be62c4996ecb076008030c",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "d1f25e46cb9953ed4caa5e9808dac8dd12a8f49340af723ce7e168351586c7c6"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -138,12 +138,12 @@
       "op_id": "function.declare",
       "line": 90,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "3f1e30379786db915eb71fa49d36c8b8b5ead016d7c189b43f84bc61e90aeb9f",
-        "DP04_OpcodeSlots.jsonl": "26a1de1ec090616b66f62820c39822ce8510eac3d6648621974b9d2a9f30e682",
-        "DP04_CardProjection.design.jsonl": "29cdd38c95f4eb939c312854be555dfaf1f89f5f03777e88cdbdbf455fa241a3",
-        "DP05_FinalOpcodeValidationRows.jsonl": "decf84d88e3384d6d993d51e0871dd87adf7c522a66e9c12028a66120701a703",
-        "DP07_ResultBindingIntegration.jsonl": "66b092ebb077808579f7db4d34d99599526531ccc199309a6efcdbd924f982bf",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "6ddbaa1e7382572ba3b715b4fbb219960b00867fe24451390885bac34e903d5e"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -151,12 +151,12 @@
       "op_id": "invoke",
       "line": 122,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "7359313beb3ba68396665f8f2fd09521796d4dd82d828797361bc83549f2edaa",
-        "DP04_OpcodeSlots.jsonl": "c38752288eeb8a95392384f6bf78e7de3adbf31d01ecb7b839eb8c4b3a8e6047",
-        "DP04_CardProjection.design.jsonl": "9aefa088e1047f7b66f16907a6dc6f4daf7977c810a16ddafffd4398d211611c",
-        "DP05_FinalOpcodeValidationRows.jsonl": "46c2d541259db8ad17c80736da70ffe533cd5dfb1e1b55de5156b7cadf954119",
-        "DP07_ResultBindingIntegration.jsonl": "281993f6e3c49804617bc71ed46bb503d071a516c024fe13e0172944b643496a",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "e4514d0df40d88a2c4dc901799076f73b863e6a8ae364ed0052c9a65709c7959"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -164,12 +164,12 @@
       "op_id": "param.bind",
       "line": 161,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "771a90564c7b2df271f322f9e49daf3302ca68539494ec380852c13dcce0a91f",
-        "DP04_OpcodeSlots.jsonl": "da3c1f9022cb158f808d0e1a3c657fe8dc8636cf48887fab7b69eb4696404f99",
-        "DP04_CardProjection.design.jsonl": "a7d8b6cdb65f5d0a859904da737ad81327d91e54b76ae4ad5c78aad006a644c1",
-        "DP05_FinalOpcodeValidationRows.jsonl": "28ee4eedf4f935e5354dadbc6d72863e35cc777e1a363cf5962c0bdc43b79a67",
-        "DP07_ResultBindingIntegration.jsonl": "ca9bc631670a97920577a8b95de72fac091c6a4f5d8e34b273d0edf456de7d88",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "e3265b429adfc62843a4d95ad15fb94cb0d581538d555d40fc8e27126b0f634d"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     },
@@ -177,12 +177,12 @@
       "op_id": "resume",
       "line": 191,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "9aeef855366f9c8f511f1dc749de73cf0899b9548450aeac9a56e28146e759b3",
-        "DP04_OpcodeSlots.jsonl": "79eb8b72bcea8af6d0af51e0e348f55df1a2674be845f25fb15d5225544af195",
-        "DP04_CardProjection.design.jsonl": "affaf4d11578ed06f4d66bfb20bfee98b9f537341690cacc0b81e9781baddbff",
-        "DP05_FinalOpcodeValidationRows.jsonl": "d0b8671d280388aa039cce2209d8ad7dbeeafc68f63f30b67902fc154e16a2b3",
-        "DP07_ResultBindingIntegration.jsonl": "376201aa5f51d9eca54f88166712ff97c9c330f2133312d2d049c025833362d2",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "d43912633d9c3410eb7c72325613e88b8e4b52aa656c4cd653c628130280cb2d"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": false
     },
@@ -190,12 +190,12 @@
       "op_id": "ret",
       "line": 192,
       "row_sha256_no_lf": {
-        "OpcodeSchema.normalized.jsonl": "873a02aebfa4c7acf6d31342e207a5624ef3339660751042a0a50b3691f05b0e",
-        "DP04_OpcodeSlots.jsonl": "06c447deeab237a7b83815cf6ba6093a4bc73259d8ee2b7896ca121553ece427",
-        "DP04_CardProjection.design.jsonl": "ea79c488296ff696221e7830c1a315082acee7be1f11a0730adef971165a49a3",
-        "DP05_FinalOpcodeValidationRows.jsonl": "e989121e4a1830972d6f887ab49058bb6064391c46d0e14d2180322d89bad70a",
-        "DP07_ResultBindingIntegration.jsonl": "1b77cc7ad1082599600eef428d17173c2264b5fde035ac4d9d29ac49868e7d89",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "fa6c582c1e4d355801bdb5feac01b76a14c3f8a392f48b6a59edea141739ff9f"
+        "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+        "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
       },
       "wire_unchanged": true
     }
@@ -225,7 +225,7 @@
     "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
     "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
     "DP04_CardProjection.design.jsonl": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
-    "DP05_FinalOpcodeValidationRows.jsonl": "025b7ed4cf33167d210a7af53e4e04945fee793fb2563fa344d5208962b5e523",
+    "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
     "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
     "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce",
     "DP07_ResultServiceRegistry.jsonl": "845be2c20d0d0d57e8616af31382a4ed8e8acd1c6fcee64d778f1ce19b3c54ed",

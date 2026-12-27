@@ -12,13 +12,13 @@
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
+      "sha256": "ac46025642c4cfde70abf4def11c9fcf674d1327bcc766623630ee0df80f4b49",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP07",
       "path": "DP07_FinalDesignClosure.json",
-      "sha256": "b3e7c40388735e23813d9d71769dba0b0cb4961c55d8846e78ee1f365af5b4a3",
+      "sha256": "bd864c91c1ef1be7e8f7b592e54ef620ca503f03325a97128e9abf62b270ac65",
       "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {

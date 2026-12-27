@@ -12,13 +12,13 @@
     {
       "id": "DP04",
       "path": "DP04_FinalDesignClosure.json",
-      "sha256": "b11afc5d82b31a4ed72647cfe16e22db6c9ae7ad332f85d4aa50228dd55335f3",
+      "sha256": "87a37b58c80c1412b24365969172e3d347092b22245c58c54d4014fa13e04c5d",
       "state": "COMPLETED"
     },
     {
       "id": "DP19",
       "path": "DP19_LocalDesignClosure.json",
-      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
+      "sha256": "1b445a96d48ea865bbe8649eb45a87b53137e9f76480cd354bdf14e16e2f268b",
       "state": "COMPLETED"
     },
     {

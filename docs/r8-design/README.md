@@ -46,12 +46,12 @@ AICompilerを自然言語の要求から汎用ネイティブソフトウェア�
 
 [課題C01～C17対応台帳](DesignGapResolution.jsonl)、[113条項・57断言の原文とtrace](RequirementTrace.jsonl)、[217設計規定の対応候補](DP24_FinalDesignRuleCoverage.jsonl)、[170要求・断言の対応候補](DP24_FinalRequirementDesignTrace.jsonl)を保持する。349行×7対象の選定変換経路2,443件を追跡し、製品実装、品質検査、実機適合を別判定とする。
 
-## 正式設計引渡し前の残件
+## 設計確定と実行時条件
 
 - R8固有のFP意味68行を中央表および数値helper設計へ結合。IEEE 754-2019正式本文購入と条項別適合証明はOwner承認によりR8必須完成条件から分離した。[旧取得依頼](DP06_NormativeAccessRequest.jsonl)は履歴。
 - AMD 4.11、Intel SDM093、Arm公式XML、RV64 ISAの選定314形式、100再配置を結合。実CPU/OS/SDKでの実機証拠は品質工程で取得する。旧AMD 4.09との版比較はNOT_RUN。
 - OS物理CPU/RSSを改訂された実行制御・測定・停止・証拠契約へ結合。52資源数値と14段を維持。作用前の監視・隔離・停止不能はBLOCKED、実行後必須証拠欠損はUNKNOWNとし通常成果確定を禁止する。
-- 7全対象の変換、ABI、writer、archives、実画像loader/runtimeを具体化し、独立監査で観測した標準サービス・atomic・検査scopeの設計合同を是正。23工程の局所設計が成立し、DP03は入力予算判断待ち、DP24正式凍結は未開始。217設計規定・113必須条項・57成立断言の参照候補を用意した。
-- GPT-6 Lunaを実AI第一候補として保持。現行完全意味カードは、最短の可逆検討部分集合でも公開cl100k計数40,505 token/回（raw intake＋generate最低2回で81,010）。採用16,384 token/run上限との適合は未立証。実provider計数は未実施。Owner判断は[入力予算設計監査](DP03_FinalCompleteMeaningRenderDesignAudit.json)および[未採用の要求別意味閉包案](DP03_ScopedMeaningCardProposal.jsonl)に基づく。正式な[全体設計gate](DP24_CurrentDesignGateAudit.json)の解除前にDIおよび品質検査を開始しない。
+- 7全対象の変換、ABI、writer、archives、実画像loader/runtimeを具体化し、独立監査で観測した標準サービス・atomic・検査scopeの設計合同を是正。全25工程の設計契約、217設計規定・113必須条項・57成立断言の対応を確定した。DP24の確定設計basisから正式DesignHandoffを構成・検証する。
+- GPT-6 Lunaを実AI第一候補として保持。旧全世界意味カードの公開BPE計数40,505 token/回（raw最低81,010）は履歴。Owner承認の[意味カード範囲正式改訂](../r8/R8_Design_Amendment_20261227_ScopedMeaningCard.jsonl)により全能力catalogと要求別の完全意味依存閉包に置換。16,384 token/runを含む全上限は保持し、実provider計数は独立品質時に観測する。
 
 [設計資産manifest](DesignAssetManifest.jsonl)は上記候補と歴史準備資産のbytes同一性を保持する。

@@ -13,109 +13,109 @@
     {
       "id": "DP02",
       "path": "DP02_FinalDesignClosure.json",
-      "sha256": "00efa586fa5c9a6a9fd319aad4a162d156d89c8b621a98156b56eda2586e6aa1",
+      "sha256": "e7494dd0b133a8334c87b3743c31e510e084ccf8f2875a008eac0d825ce82367",
       "state": "COMPLETED_LOCAL_DESIGN_CONTRACT"
     },
     {
       "id": "DP03",
       "path": "DP03_FinalDesignClosure.json",
-      "sha256": "8abbb1a2bcc22e84901b7c649069b27582eae3db4b5d6a23d38df6576c876f0c",
+      "sha256": "6cae1430c1520866708d00ea48c7cab17fe2c11dc22be45daddf015b0fb87f1c",
       "state": "COMPLETED_LOCAL_MODEL_ADAPTER_DESIGN_CONTRACT"
     },
     {
       "id": "DP04",
       "path": "DP04_FinalDesignClosure.json",
-      "sha256": "b11afc5d82b31a4ed72647cfe16e22db6c9ae7ad332f85d4aa50228dd55335f3",
+      "sha256": "87a37b58c80c1412b24365969172e3d347092b22245c58c54d4014fa13e04c5d",
       "state": "COMPLETED_LOCAL_CODEC_DESIGN_CONTRACT"
     },
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
+      "sha256": "ac46025642c4cfde70abf4def11c9fcf674d1327bcc766623630ee0df80f4b49",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP06",
       "path": "DP06_FinalDesignClosure.json",
-      "sha256": "0b565ccb8287fc56ae3ce9cb8de4dc448171846339fc2c94c55a752ab6fb7dec",
+      "sha256": "7b556f1e5cf7907d2f037a7ec0edb5252a1842e3b479d9b58e1b84b304e08145",
       "state": "COMPLETED_LOCAL_NUMERIC_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP07",
       "path": "DP07_FinalDesignClosure.json",
-      "sha256": "b3e7c40388735e23813d9d71769dba0b0cb4961c55d8846e78ee1f365af5b4a3",
+      "sha256": "bd864c91c1ef1be7e8f7b592e54ef620ca503f03325a97128e9abf62b270ac65",
       "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP08",
       "path": "DP08_FinalDesignClosure.json",
-      "sha256": "b58423921557c2d51ff61a8805ca9ded18f8b39bc1a0798f3ced0f1ced6bddea",
+      "sha256": "265572e186f8a6866b5bc441318340896f7b13f825a3a01ac180687376086484",
       "state": "COMPLETED_LOCAL_MEMORY_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP09",
       "path": "DP09_FinalDesignClosure.json",
-      "sha256": "2baf530a5ddc12d49fff4ef0314810a53f89f3e616273b48379c00d2664c9a99",
+      "sha256": "8dd76b3a6e187a14d3d98f14680139c880c01ffa31c0b337fe0ee32926b6ed43",
       "state": "COMPLETED_LOCAL_CALL_ABI_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP10",
       "path": "DP10_FinalDesignClosure.json",
-      "sha256": "9ebb9e266d18e39b0f4d1e5cb7e9362ebc42437b4066dbe46618ebfd7c2be573",
+      "sha256": "656a97248a7059a20115a866560c234998e84d84a2e51c178465666725d152dc",
       "state": "COMPLETED_LOCAL_SERVICE_MODULE_EFFECT_DESIGN_CONTRACT"
     },
     {
       "id": "DP11",
       "path": "DP11_FinalDesignClosure.json",
-      "sha256": "a9851b40ee743d16b2b3f4df3837e10c95f5723d78b931d1ef327b4346847b67",
+      "sha256": "21f93d8f72208eb332e4d4d137f8df8ef3cb03742634aa83f50119e7f2f6ff2e",
       "state": "COMPLETED_LOCAL_CONCURRENCY_ATOMIC_TLS_DESIGN_CONTRACT"
     },
     {
       "id": "DP12",
       "path": "DP12_FinalDesignClosure.json",
-      "sha256": "566a5173da18272467c93549e792c304e9aefd864a33f3004327e45063054735",
+      "sha256": "b2ad50dfd94525fd056405b2b184191c0cbe87ba291fe1b1393d994e05f96510",
       "state": "COMPLETED_LOCAL_LOWERING_MACHINE_IR_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP13",
       "path": "DP13_FinalDesignClosure.json",
-      "sha256": "3bceba7d78fd7eec7adf0c037e31b7b44d05aebd9e73a1b96b517bc9bb286a29",
+      "sha256": "c0b8680f2e4b9472801d1220cbb3c9ea71de5af6d677777426bb24a289767002",
       "state": "COMPLETED_LOCAL_DIRECT_ISA_ENCODING_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP14",
       "path": "DP14_FinalDesignClosure.json",
-      "sha256": "0b186082fe80b4fce46b6a6da3edfb9df8a9f82147f40ec8255e269f584d4e87",
+      "sha256": "dacc1144c8d1660550343470da0d9f23d459896e2e8e87453fd4d4800537f148",
       "state": "COMPLETED_LOCAL_NATIVE_OBJECT_ARCHIVE_WRITER_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP15",
       "path": "DP15_FinalDesignClosure.json",
-      "sha256": "beaaa5e0fdaab1b66d4ff881768c06392e736158787204babaeef3a9be22f0c9",
+      "sha256": "35f534ff86c197d38c998b1c1d629b7f32d3aa075f79c72f96e971da5bce9e47",
       "state": "COMPLETED_LOCAL_NATIVE_LINK_LOADER_RUNTIME_OBSERVATION_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP16",
       "path": "DP16_FinalDesignClosure.json",
-      "sha256": "d1efd1c8110ef3251299edc62d10aa2b68ed9ab4a0097e1e9193dec34860bcee",
+      "sha256": "838d22e076d85acc4f6fbbe47f278353353e52db2a6af5012f229798a8924b1d",
       "state": "COMPLETED_LOCAL_VERDICT_OBSERVATION_REVALIDATION_DESIGN_CONTRACT"
     },
     {
       "id": "DP17",
       "path": "DP17_FinalDesignClosure.json",
-      "sha256": "7a6a3a3b92fc4b6af242532a1973b517ee2154d543ae66e262a5014f518eb384",
+      "sha256": "5f41856128349120335f43fdfa1ecbb0716f2856d9e9b4b03a25dab937611a9f",
       "state": "COMPLETED_LOCAL_EDIT_REPAIR_PRESERVATION_DESIGN"
     },
     {
       "id": "DP18",
       "path": "DP18_FinalDesignClosure.json",
-      "sha256": "fbcb6daeab145de896b791a6e87f1170f0d750d5580a2d8b3f15e0af6a3ec470",
+      "sha256": "820b23a6ba6bd1e3bcec0a39af83e7572047b22ea7f3d8b40d4838ba6feb4ff3",
       "state": "COMPLETED_LOCAL_PUBLIC_API_HOST_PACKAGING_DESIGN_CONTRACT"
     },
     {
       "id": "DP19",
       "path": "DP19_LocalDesignClosure.json",
-      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
+      "sha256": "1b445a96d48ea865bbe8649eb45a87b53137e9f76480cd354bdf14e16e2f268b",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     },
     {
@@ -127,13 +127,13 @@
     {
       "id": "DP21",
       "path": "DP21_FinalDesignClosure.json",
-      "sha256": "8ae484bcf104c67b530520267e44b4063f162a7d4ff97d3e037ad0cd22324144",
+      "sha256": "77a85b0d4aea6a38e79bb392366e26439a608a5a72e3b1a825111527c663e01c",
       "state": "COMPLETED_LOCAL_COMPARISON_PERFORMANCE_DESIGN"
     },
     {
       "id": "DP22",
       "path": "DP22_FinalDesignClosure.json",
-      "sha256": "c3826cf81737f185be658a07d2f45ab2196050e4b98c93ce1f00ed1bfe288e96",
+      "sha256": "4dc51601ca4fb9c6057c9ab0809483fcf12ce722599f3f715887ade752a8ba16",
       "state": "COMPLETED_LOCAL_LEGACY_COMPATIBILITY_MIGRATION_DESIGN"
     }
   ],
@@ -168,11 +168,11 @@
     },
     {
       "path": "DP18_FinalDesignSummary.json",
-      "sha256": "72fcb775b9474ce887f67100b79967bb8413d4ec29c6a4ddc7f2fcc870d887dd"
+      "sha256": "4734a5e207e4256cfd5f18bd052aa2421b6aae619cfc4184b0c2341a91ff070a"
     },
     {
       "path": "DP16_FinalDesignSummary.json",
-      "sha256": "2cc6be0dcd33aa3a17a8e9918dce24379b6c93cc667581d572e350a96e20a797"
+      "sha256": "1ba3ae2618404f204914732b77631f9d428dfb5a535a838002ecc45389c9c734"
     },
     {
       "path": "DP19_RevisedResourcePublication.schema.json",

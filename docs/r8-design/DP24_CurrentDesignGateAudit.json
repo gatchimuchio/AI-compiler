@@ -1,38 +1,11 @@
 {
   "subject": "AICompiler",
-  "state": "FORMAL_DESIGN_HANDOFF_BLOCKED_PENDING_OWNER_CARD_DECISION",
-  "scope": "DP24 whole-product design gate. Independent corrections are bound; DesignHandoff, DI and quality remain gated.",
+  "state": "DESIGN_CONTRACTS_RESOLVED_PENDING_FORMAL_HANDOFF_CONSTRUCTION",
+  "scope": "All 25 design units logically complete on verified contracts; exact basis and formal handoff serialization still required before DI.",
   "owner_authority": "R8 eight adopted originals, adopted addendum and amendment; no unapproved requirement or limit change.",
-  "local_design_artifacts_created": 24,
-  "active_completed_at_snapshot": 23,
-  "remaining_design_gates": [
-    {
-      "id": "DP03-MEANING-CARD-BUDGET",
-      "state": "OWNER_DECISION_REQUIRED",
-      "adopted_condition": "R03-C04 full semantic meaning card and 16384 cumulative input tokens per run; raw minimum intake then generation.",
-      "evidence": {
-        "path": "docs/r8-design/DP03_FinalCompleteMeaningRenderDesignAudit.json",
-        "sha256": "9010af22592ea0a8d9ff4f7ed9e48e9688a3eabf4ebe120e71a7f56c6487a95b"
-      },
-      "observed_public_BPE_subset_tokens_per_prompt": {
-        "o200k_base": 41023,
-        "cl100k_base": 40505
-      },
-      "minimum_two_calls_cl100k_public_BPE": 81010,
-      "scope": "Exact independently reconstructed tested subset (349 op rows,20 types,8 ABI IDs) via public local tokenizer; actual provider count NOT_RUN. Full expanded meanings and request/base/overhead extra. Tested renders fail feasibility demonstration; no universal impossibility claim.",
-      "decision_options": [
-        "Owner approve full capability index and complete actual requested semantic dependency closure rather than whole universe in every prompt, while preserving all product capabilities and token/cost ceilings.",
-        "Owner retain whole-universe full card each prompt and revise token/cost/context budget with actual provider feasibility design.",
-        "Retain current contract and hold handoff until exact admissible complete render is demonstrated."
-      ],
-      "adopted_option": "NOT_YET_RECORDED",
-      "owner_decision_proposal": {
-        "path": "docs/r8-design/DP03_ScopedMeaningCardProposal.jsonl",
-        "sha256": "99e6750c7e774bc9f808ad4b7cabfbffde96b90feebc9dc5cff1bc3b9159c59a",
-        "state": "PROPOSAL_OWNER_DECISION_PENDING"
-      }
-    }
-  ],
+  "local_design_artifacts_created": 25,
+  "active_completed_at_snapshot": 25,
+  "remaining_design_gates": [],
   "independent_coverage": {
     "normalized_operations": 349,
     "types": 20,
@@ -47,7 +20,7 @@
     "original_required_clauses": 113,
     "acceptance_assertions": 57,
     "original_D_provisions": 217,
-    "trace_state": "CANDIDATE_PENDING_FORMAL_DEPENDENCY",
+    "trace_state": "DESIGN_BOUND",
     "abi_type_rows": 140,
     "wire_abi_ids": 9,
     "service_atomic_bindings": 490,
@@ -55,9 +28,9 @@
     "atomic_typed_order_cases": 4417,
     "native_sidecar_layouts": 37,
     "native_sidecar_field_offsets": 321,
-    "adopted_authority_rows": 36
+    "adopted_authority_rows": 46
   },
-  "formal_DesignHandoff": "NOT_CREATED",
+  "formal_DesignHandoff": "NOT_CREATED_AT_BASIS_PREPARATION",
   "implementation": "NOT_STARTED",
   "quality": "NOT_RUN",
   "native_witness": "UNKNOWN",
@@ -99,9 +72,98 @@
         },
         {
           "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",
-          "sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
+          "sha256": "82fa0d27b81ab119f5519dbb178143dbc1519d62fd151ec1f573633c903f324e"
         }
       ]
+    }
+  ],
+  "historical_rejected_whole_card_gate": {
+    "id": "DP03-MEANING-CARD-BUDGET",
+    "state": "OWNER_DECISION_REQUIRED",
+    "adopted_condition": "R03-C04 full semantic meaning card and 16384 cumulative input tokens per run; raw minimum intake then generation.",
+    "evidence": {
+      "path": "docs/r8-design/DP03_FinalCompleteMeaningRenderDesignAudit.json",
+      "sha256": "9010af22592ea0a8d9ff4f7ed9e48e9688a3eabf4ebe120e71a7f56c6487a95b"
+    },
+    "observed_public_BPE_subset_tokens_per_prompt": {
+      "o200k_base": 41023,
+      "cl100k_base": 40505
+    },
+    "minimum_two_calls_cl100k_public_BPE": 81010,
+    "scope": "Exact independently reconstructed tested subset (349 op rows,20 types,8 ABI IDs) via public local tokenizer; actual provider count NOT_RUN. Full expanded meanings and request/base/overhead extra. Tested renders fail feasibility demonstration; no universal impossibility claim.",
+    "decision_options": [
+      "Owner approve full capability index and complete actual requested semantic dependency closure rather than whole universe in every prompt, while preserving all product capabilities and token/cost ceilings.",
+      "Owner retain whole-universe full card each prompt and revise token/cost/context budget with actual provider feasibility design.",
+      "Retain current contract and hold handoff until exact admissible complete render is demonstrated."
+    ],
+    "adopted_option": "NOT_YET_RECORDED",
+    "owner_decision_proposal": {
+      "path": "docs/r8-design/DP03_ScopedMeaningCardProposal.jsonl",
+      "sha256": "99e6750c7e774bc9f808ad4b7cabfbffde96b90feebc9dc5cff1bc3b9159c59a",
+      "state": "PROPOSAL_OWNER_DECISION_PENDING"
+    }
+  },
+  "effective_target_scope_authority": {
+    "rule": "Current required scope uses the effective DP24 capability table and exact DP12 selected route cells under the adopted C08/C16 decisions. The normalized source target_support flags are preselection construction history, not a current availability or scope grant. vector.masked_load and vector.masked_store are mandatory across all seven targets; no mandatory capability removed, implemented product support remains unproven.",
+    "exact_masked_capability_rows": [
+      {
+        "path": "docs/r8-design/DP24_FinalCapabilityBindings.jsonl",
+        "line": 275,
+        "record_id": "vector.memory.masked_load",
+        "sha256_no_lf": "db97db272a0dc2d237884ff5a03a800dbca7f4ecb9580298d8485b4a10a6e38b"
+      },
+      {
+        "path": "docs/r8-design/DP24_FinalCapabilityBindings.jsonl",
+        "line": 276,
+        "record_id": "vector.memory.masked_store",
+        "sha256_no_lf": "4acb80d34184f7dacb809707e3564c88a7507275f6b69d7597f175aa325cadf7"
+      }
+    ],
+    "authority": {
+      "path": "docs/r8/R8_Design_Addendum_20261226.jsonl",
+      "sha256": "e57ff31a67c4e3bd08017377b7920fef738ec8fb3a4685ed970f07d6b2d1930f"
+    }
+  },
+  "adopted_scope_contracts": [
+    {
+      "path": "docs/r8-design/DP03_FinalScopedAtomRegistry.jsonl",
+      "sha256": "70665d10362579d18cd13418062f4f5fa4b2b3a37d74c30b8e44551ebdf36ed8"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedAuthoringExamples.json",
+      "sha256": "149e3232f9aee804c260e074d9ba0046ba837e5266bf370fa5ca2c7321c3ee00"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedDesignAudit.json",
+      "sha256": "8b3d48d49967afb3f775fbe567bda9ba838ae851c33f6218428749c326ce2242"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedGraphContract.jsonl",
+      "sha256": "cc694c78c46213e9156a2533c6bb53f98a61f80095f4c695ca6884cd08291187"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedMeaningContract.jsonl",
+      "sha256": "baa35b146ee58400127b085c987d05aa85b20ae80d9a4066b73434e73b5451e5"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedNativePromptProxyDesignProbeV3.py",
+      "sha256": "8fb98f09c5296c94db849da8dc59d6a2b88adf20df3f6439a52c64a980e22194"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedNativePromptProxyDesignProbeV4.py",
+      "sha256": "56a4bf5c8f1f610c5a79fa9fc76aed5f41db67de2569cd59dc77d33ef7a5c1d1"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedNativePromptProxySpecimensV3.json",
+      "sha256": "9e658a008e512325bf5b50a20b21af61551439a35b984ad3d2c3ef63745caa5d"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedNativePromptProxySpecimensV4.json",
+      "sha256": "36ba27c1222de66da87cb75af7e23eaef4125aaa1592c9fab6c469e9fc015597"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalScopedRenderExamples.json",
+      "sha256": "98f79ce20bdf8bf98f6a985fd923f7667d35dc7391804f1e56ed6d6ca90c38f1"
     }
   ]
 }

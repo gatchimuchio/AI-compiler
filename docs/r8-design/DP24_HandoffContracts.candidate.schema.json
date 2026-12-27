@@ -26,7 +26,7 @@
       "properties": {
         "path": {
           "type": "string",
-          "pattern": "^(?!/|[A-Za-z]:|.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$"
+          "pattern": "^(?!.*(?:^|/)(?:\\.|\\.\\.)(?:/|$))(?!.*[\\\\:\\x00-\\x1f\\x7f])[^/]+(?:/[^/]+)*$"
         },
         "sha256": {
           "$ref": "#/$defs/Hash"
@@ -387,6 +387,26 @@
         },
         "quality": {
           "const": "NOT_RUN"
+        },
+        "adoption_records_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "applied_amendment_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 2,
+          "uniqueItems": true
+        },
+        "adopted_authority_coverage_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "adopted_scope_definition_ref": {
+          "$ref": "#/$defs/RecordRef"
+        },
+        "legacy_requirement_mapping_ref": {
+          "$ref": "#/$defs/RecordRef"
         }
       },
       "required": [
@@ -425,7 +445,12 @@
         "full_mandatory_target_binding_ref",
         "design_audit_ref",
         "implementation",
-        "quality"
+        "quality",
+        "adoption_records_ref",
+        "applied_amendment_refs",
+        "adopted_authority_coverage_ref",
+        "adopted_scope_definition_ref",
+        "legacy_requirement_mapping_ref"
       ],
       "additionalProperties": false
     },
@@ -679,5 +704,6 @@
       ],
       "additionalProperties": false
     }
-  }
+  },
+  "$comment": "Repository-relative paths and RecordRef line/pointer validity and all exact adopted populations are verified by DP24_HandoffAuditContract beyond JSON Schema. DesignHandoff binds entire current adoption log and all applied amendment files, including original adopted additions and scoped-card amendment; no final artifact self hash."
 }

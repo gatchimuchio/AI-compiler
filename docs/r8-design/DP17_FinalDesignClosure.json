@@ -8,61 +8,61 @@
     {
       "id": "DP02",
       "path": "DP02_FinalDesignClosure.json",
-      "sha256": "00efa586fa5c9a6a9fd319aad4a162d156d89c8b621a98156b56eda2586e6aa1",
+      "sha256": "e7494dd0b133a8334c87b3743c31e510e084ccf8f2875a008eac0d825ce82367",
       "state": "COMPLETED_LOCAL_DESIGN_CONTRACT"
     },
     {
       "id": "DP04",
       "path": "DP04_FinalDesignClosure.json",
-      "sha256": "b11afc5d82b31a4ed72647cfe16e22db6c9ae7ad332f85d4aa50228dd55335f3",
+      "sha256": "87a37b58c80c1412b24365969172e3d347092b22245c58c54d4014fa13e04c5d",
       "state": "COMPLETED_LOCAL_CODEC_DESIGN_CONTRACT"
     },
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
+      "sha256": "ac46025642c4cfde70abf4def11c9fcf674d1327bcc766623630ee0df80f4b49",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP06",
       "path": "DP06_FinalDesignClosure.json",
-      "sha256": "0b565ccb8287fc56ae3ce9cb8de4dc448171846339fc2c94c55a752ab6fb7dec",
+      "sha256": "7b556f1e5cf7907d2f037a7ec0edb5252a1842e3b479d9b58e1b84b304e08145",
       "state": "COMPLETED_LOCAL_NUMERIC_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP07",
       "path": "DP07_FinalDesignClosure.json",
-      "sha256": "b3e7c40388735e23813d9d71769dba0b0cb4961c55d8846e78ee1f365af5b4a3",
+      "sha256": "bd864c91c1ef1be7e8f7b592e54ef620ca503f03325a97128e9abf62b270ac65",
       "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP08",
       "path": "DP08_FinalDesignClosure.json",
-      "sha256": "b58423921557c2d51ff61a8805ca9ded18f8b39bc1a0798f3ced0f1ced6bddea",
+      "sha256": "265572e186f8a6866b5bc441318340896f7b13f825a3a01ac180687376086484",
       "state": "COMPLETED_LOCAL_MEMORY_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP09",
       "path": "DP09_FinalDesignClosure.json",
-      "sha256": "2baf530a5ddc12d49fff4ef0314810a53f89f3e616273b48379c00d2664c9a99",
+      "sha256": "8dd76b3a6e187a14d3d98f14680139c880c01ffa31c0b337fe0ee32926b6ed43",
       "state": "COMPLETED_LOCAL_CALL_ABI_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP10",
       "path": "DP10_FinalDesignClosure.json",
-      "sha256": "9ebb9e266d18e39b0f4d1e5cb7e9362ebc42437b4066dbe46618ebfd7c2be573",
+      "sha256": "656a97248a7059a20115a866560c234998e84d84a2e51c178465666725d152dc",
       "state": "COMPLETED_LOCAL_SERVICE_MODULE_EFFECT_DESIGN_CONTRACT"
     },
     {
       "id": "DP11",
       "path": "DP11_FinalDesignClosure.json",
-      "sha256": "a9851b40ee743d16b2b3f4df3837e10c95f5723d78b931d1ef327b4346847b67",
+      "sha256": "21f93d8f72208eb332e4d4d137f8df8ef3cb03742634aa83f50119e7f2f6ff2e",
       "state": "COMPLETED_LOCAL_CONCURRENCY_ATOMIC_TLS_DESIGN_CONTRACT"
     },
     {
       "id": "DP19",
       "path": "DP19_LocalDesignClosure.json",
-      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
+      "sha256": "1b445a96d48ea865bbe8649eb45a87b53137e9f76480cd354bdf14e16e2f268b",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     },
     {
@@ -87,11 +87,11 @@
     },
     {
       "path": "DP17_FinalDesignAudit.json",
-      "sha256": "d67cf96ca99fe8e28dbf5a17ee7a1a2c90379ed0235de8e2b30d2f0f28a5cb7b"
+      "sha256": "fbf20f4d5240d488b78b88de06cec0150c8c371eb1ddc8874a92adf4735c842c"
     },
     {
       "path": "DP17_FinalDesignSummary.json",
-      "sha256": "073d3f1b3d9059779721823f7d1c911a7fcdae50b2a40650671c692939a1374e"
+      "sha256": "9effb57b2e595f7bd63350a4181df934c536a16b7bf66550f3f84afbadc76849"
     },
     {
       "path": "DP17_FinalDiagnosticMatrix.jsonl",
@@ -119,7 +119,7 @@
     },
     {
       "path": "DP17_FinalProducerConsumer.jsonl",
-      "sha256": "66d6fcbe6d1fb11f5d54767dc7b73e7022234bd3cbbc2390558fda47dc1006c4"
+      "sha256": "80b3d2f3b4edc6f0b53222ea386eb92e0151692e62b8ccc6ee8f8e14e2d70ff3"
     },
     {
       "path": "DP17_FinalRelationPreservation.jsonl",
@@ -169,15 +169,15 @@
     },
     {
       "path": "DP03_FinalSemanticContract.jsonl",
-      "sha256": "3f9d5735168c7d5cc1ff4ffeccdd8a8648c6e96d3aa9b6f8242283c462468f78"
+      "sha256": "c55b9680d8702a335adca1091266d2936e514f8ff2b91b80031a8a3d348c1131"
     },
     {
       "path": "DP19_StageProducerConsumer.jsonl",
-      "sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
+      "sha256": "82fa0d27b81ab119f5519dbb178143dbc1519d62fd151ec1f573633c903f324e"
     },
     {
       "path": "DP19_Evidence.draft.schema.json",
-      "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      "sha256": "18f030a073eb272817019fade1b74ae21652da06afeadfca075270897380e6a1"
     },
     {
       "path": "DP05_FinalValidationArtifacts.schema.json",

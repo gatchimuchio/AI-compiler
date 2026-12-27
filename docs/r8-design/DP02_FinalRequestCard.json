@@ -5,7 +5,7 @@
     "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
     "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
   },
-  "phase_contract": "Request card documents exact producer/consumer shapes; only model INTAKE candidate schema subset transferred, trusted fields never output by model.",
+  "phase_contract": "Request card identifies exact producer/consumer shapes. Model receives full discovery catalog and complete required phase-specific semantic meanings (including INTAKE candidate/confirmation); only untrusted IntakeCandidate/2 is produced by model. Trusted authoritative RequestEnvelope/2 and IntentPlan/2 remain the same shapes.",
   "definitions": [
     {
       "definition": "RunInput",
@@ -554,17 +554,18 @@
     }
   ],
   "intake_candidate": {
-    "schema": "AIC.IntakeCandidate/1",
+    "schema": "AIC.IntakeCandidate/2",
     "exact_fields": [
       "schema",
       "subject",
       "goal",
       "clauses",
       "operation",
-      "unresolved_questions"
+      "unresolved_questions",
+      "semantic_needs"
     ],
     "source_model_schema": "DP03_FinalModelContracts.schema.json",
-    "source_model_sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe",
+    "source_model_sha256": "35530001acfcb20d016d45d1f9a79ad70fade9eac1ab4299e4955fe4a1d74925",
     "semantic_type_rebind": {
       "D02_Meaning": "DP02_FinalRequestEnvelope.schema.json#/$defs/Meaning",
       "D02_Clause": "DP02_FinalRequestEnvelope.schema.json#/$defs/Clause"
@@ -577,14 +578,99 @@
       "actual Independent Oracle",
       "verified requirement status"
     ],
-    "input_policy": "Only original raw/explicitly approved context and relevant approved format/capability/schema/meaning contract; no independent expected answer or private test values or credentials. PreparedPrompt and accepted role are D03.",
+    "input_policy": "Original raw request and approved context/conditions, full discovery catalog and complete relevant INTAKE/confirmation meaning under adopted scoped semantic closure. No independent expected answer, private test values or credentials. PreparedPrompt/3 and selected model role are D03.",
     "prior_model_schema": {
       "path": "DP03_ModelContracts.candidate.schema.json",
       "sha256": "99a3b04c2e85d3d69ba98e892e59c8e4aefb1136dfd3d245b6918f6942779444"
+    },
+    "definition_ref": "DP03_FinalModelContracts.schema.json#/$defs/IntakeCandidate",
+    "historical_definition": {
+      "schema": "AIC.IntakeCandidate/1",
+      "exact_fields": [
+        "schema",
+        "subject",
+        "goal",
+        "clauses",
+        "operation",
+        "unresolved_questions"
+      ],
+      "definition_ref": "DP03_FinalModelContracts.schema.json#/$defs/HistoricalIntakeCandidate",
+      "prior_artifact_sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe",
+      "usage": "historical exact evidence reading only"
+    },
+    "semantic_needs": {
+      "definition_ref": "DP03_FinalModelContracts.schema.json#/$defs/SemanticNeedProposal",
+      "exact_fields": [
+        "need_id",
+        "obligation_kind",
+        "obligation_id",
+        "source_ref",
+        "source_span",
+        "catalog_kind",
+        "catalog_ids",
+        "strength",
+        "resolution",
+        "reason"
+      ],
+      "obligation_kind": [
+        "PRIMARY_GOAL",
+        "CLAUSE"
+      ],
+      "catalog_kind": [
+        "OPCODE",
+        "TYPE_KIND",
+        "SERVICE_ID",
+        "CAPABILITY_ID",
+        "ABI_ID"
+      ],
+      "strength": [
+        "MUST",
+        "MAY",
+        "EXCLUDED"
+      ],
+      "resolution": [
+        "PROPOSED",
+        "UNRESOLVED"
+      ],
+      "source_span_ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Span",
+      "source_span_state": [
+        "KNOWN",
+        "UNKNOWN",
+        "NOT_APPLICABLE"
+      ],
+      "primary_obligation": {
+        "obligation_kind": "PRIMARY_GOAL",
+        "obligation_id": "PRIMARY_GOAL"
+      },
+      "clause_obligation": "CLAUSE plus actual clause_id, including a clause whose ID happens to be PRIMARY_GOAL",
+      "trust": "untrusted proposals only; producer verifies actual original source/condition/confirmation, ambiguity and catalog membership; no accepted capability, profile or permission inferred"
     }
   },
   "semantic_rules": "DP02_FinalSemanticContract.jsonl",
   "diagnostics": "DP02_FinalDiagnosticMatrix.jsonl",
-  "ordinary_route": "DP18 RunRequest /2 raw_source_ref+context_ref XOR advanced request_envelope_ref; no manual RequestEnvelope prerequisite",
-  "compatibility": "R7 exact /1 reader isolated"
+  "ordinary_route": "DP18 RunRequest /2 raw_source_ref+context_ref XOR advanced request_envelope_ref; no manual RequestEnvelope prerequisite. Confirm source conditions before generation/edit/repair; advanced route uses same trusted scope root derivation, no artificial INTAKE.",
+  "compatibility": "R7 exact /1 reader isolated",
+  "scoped_meaning": {
+    "adoption_id": "R8-ADOPTION-SCOPED-MEANING-CARD-20261227-04",
+    "authority_ref": "docs/r8/R8_Design_Amendment_20261227_ScopedMeaningCard.jsonl",
+    "authority_sha256": "37751d1fb776cdb00bbb3e795b11f3497da38f513226ddff54beed83e7cf7524",
+    "planner_rule": "DP02-FINAL-SEMANTIC-DEMAND-SCOPE",
+    "catalog_ref": "DP03_FinalModelContracts.schema.json#/$defs/PromptCapabilityIndex",
+    "root_proof_ref": "DP03_FinalModelContracts.schema.json#/$defs/ScopeRootProof",
+    "root_coverage_ref": "DP03_FinalModelContracts.schema.json#/$defs/ScopeClauseCoverage",
+    "closure_proof_ref": "DP03_FinalModelContracts.schema.json#/$defs/ScopeClosureProof",
+    "render_ref": "DP03_FinalModelContracts.schema.json#/$defs/ScopedMeaningRender",
+    "containment_ref": "DP03_FinalModelContracts.schema.json#/$defs/ScopeContainmentRecord",
+    "actual_role_slots": [
+      "FORMAT_CARD:SEMANTIC_BRANCH_FACT/<ordinal>",
+      "FORMAT_CARD:SEMANTIC_ROOT_PROOF",
+      "FORMAT_CARD:SEMANTIC_CLOSURE_PROOF",
+      "FORMAT_CARD:SCOPED_MEANING_RENDER",
+      "VALIDATION:MODEL_SCOPE_CONTAINMENT"
+    ],
+    "closure_rule": "Every source-confirmed obligation and necessary technical alternative; transitive exact meanings, restricted use keys separate from documented meanings and authorization. No omission to meet budget. Incomplete closure/budget stops before dispatch; pure scope miss of a valid candidate has separate evidence and may repair only if known eligible, authorized and budgeted. Full validation/preservation/independent expectation remain necessary.",
+    "branch_fact_contract": "DP03_FinalModelContracts.schema.json#/$defs/ScopeBranchFact",
+    "branch_fact_rule": "Persist immutable indexed ScopeBranchFact/1 from actual trusted DP02 plan, raw/source, target, capability and exact branch predicate basis before root, closure and render proofs. RootProof/ClosureProof branch_fact_refs and ScopeGraphEdge.predicate_evidence_ref bind exact artifact occurrence/hash. UNKNOWN branch facts cannot exclude a compatible branch; INTAKE with no trusted fact has none."
+  },
+  "scoped_branch_fact_slot_rule": "Branch-fact slot IDs are SEMANTIC_BRANCH_FACT/<ordinal>, stable zero-based canonical decimal ordinal ordered by canonical fact identity. Each actual fact has immutable artifact ref; an empty set gives no fact. Root/Closure proofs bind actual refs."
 }

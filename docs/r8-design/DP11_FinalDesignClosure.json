@@ -12,25 +12,25 @@
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
+      "sha256": "ac46025642c4cfde70abf4def11c9fcf674d1327bcc766623630ee0df80f4b49",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP07",
       "path": "DP07_FinalDesignClosure.json",
-      "sha256": "b3e7c40388735e23813d9d71769dba0b0cb4961c55d8846e78ee1f365af5b4a3",
+      "sha256": "bd864c91c1ef1be7e8f7b592e54ef620ca503f03325a97128e9abf62b270ac65",
       "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP08",
       "path": "DP08_FinalDesignClosure.json",
-      "sha256": "b58423921557c2d51ff61a8805ca9ded18f8b39bc1a0798f3ced0f1ced6bddea",
+      "sha256": "265572e186f8a6866b5bc441318340896f7b13f825a3a01ac180687376086484",
       "state": "COMPLETED_LOCAL_MEMORY_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP09",
       "path": "DP09_FinalDesignClosure.json",
-      "sha256": "2baf530a5ddc12d49fff4ef0314810a53f89f3e616273b48379c00d2664c9a99",
+      "sha256": "8dd76b3a6e187a14d3d98f14680139c880c01ffa31c0b337fe0ee32926b6ed43",
       "state": "COMPLETED_LOCAL_CALL_ABI_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
@@ -42,7 +42,7 @@
     {
       "id": "DP10",
       "path": "DP10_FinalDesignClosure.json",
-      "sha256": "9ebb9e266d18e39b0f4d1e5cb7e9362ebc42437b4066dbe46618ebfd7c2be573",
+      "sha256": "656a97248a7059a20115a866560c234998e84d84a2e51c178465666725d152dc",
       "state": "COMPLETED_LOCAL_SERVICE_MODULE_EFFECT_DESIGN_CONTRACT"
     }
   ],
@@ -169,7 +169,7 @@
     "DP12/13/14/15 exact lowering, ABI/SDK/native runtime and publication for all admitted target cases. Actual authorization/guard and evidence required; unavailable before start BLOCKED, unknown after actual start UNKNOWN, ordinary publish prohibited.",
     "DP24 final full DesignHandoff and separate DI/QP/QI. All quality cases retained, including effect/rights/unknown, seven profiles, atomic widths/orders, non-deterministic allowed set, actor/TLS and sharing release."
   ],
-  "implementation": "NOT_RUN",
+  "implementation": "NOT_STARTED",
   "quality": "NOT_RUN",
   "native_witness": "UNKNOWN",
   "DesignHandoff": "NOT_ESTABLISHED",
@@ -324,5 +324,6 @@
       "prior_sha256": "13f633f4581c07781df42892cf950db76e0ecafe9197d5059cab4fb55059a236",
       "current_sha256": "1ee1f5e79d9073b1ee4c0acf971f6836a1f9c171e4298b820b88da57f0edd31c"
     }
-  ]
+  ],
+  "previous_implementation_state": "NOT_RUN"
 }
