@@ -26,7 +26,7 @@ final class R8Inputs {
         String identity = R8Policy.stableFileIdentity(path);
         long cap = cap(budget);
         if (before.size() > cap) throw new AicException("E_LIMIT", "Input file exceeds admitted bytes");
-        R8Budget.Reservation bytes = budget.reserve(Map.of("aggregate_input_bytes",cap),BigDecimal.ZERO);
+        R8Budget.Reservation bytes = budget.reserve(Map.of("aggregate_input_bytes",cap,"io_bytes",cap),BigDecimal.ZERO);
         R8Budget.FileReservation entry;
         try {
             entry = budget.reserveFileEntries(grant.coveringRootIdentities(R8Policy.RootAccess.READ_ONLY,path,true),1);
@@ -73,7 +73,7 @@ final class R8Inputs {
         requireSeekability(budget,"NON_SEEKABLE");
         grant.require(R8Policy.Action.READ_INPUT);
         long cap = cap(budget);
-        R8Budget.Reservation bytes = budget.reserve(Map.of("aggregate_input_bytes",cap),BigDecimal.ZERO);
+        R8Budget.Reservation bytes = budget.reserve(Map.of("aggregate_input_bytes",cap,"io_bytes",cap),BigDecimal.ZERO);
         R8Budget.Reservation object;
         try {
             object = budget.reserve(Map.of("total_file_count",1L),BigDecimal.ZERO);
@@ -96,7 +96,8 @@ final class R8Inputs {
 
     private static long cap(R8Budget budget) {
         return Math.min(budget.profile().streamCap(),
-                Math.min(budget.profile().cap("per_file_bytes"),budget.remaining("aggregate_input_bytes")));
+                Math.min(budget.profile().cap("per_file_bytes"),
+                        Math.min(budget.remaining("aggregate_input_bytes"),budget.remaining("io_bytes"))));
     }
 
     private static byte[] readBounded(InputStream input, long cap, R8Budget budget, R8Budget.Reservation reservation) {
@@ -111,18 +112,24 @@ final class R8Inputs {
                 if (count == 0) throw new IOException("Bounded input made no progress");
                 observed += count;
                 if (observed > cap) {
-                    try { budget.observeConsumption(reservation,"aggregate_input_bytes",observed); }
+                    try {
+                        try { budget.observeConsumption(reservation,"aggregate_input_bytes",observed); }
+                        finally { budget.observeConsumption(reservation,"io_bytes",observed); }
+                    }
                     finally { budget.settle(reservation,R8Budget.Settlement.KNOWN_COMPLETE,BigDecimal.ZERO); }
                     throw new AicException("E_LIMIT","Input stream exceeds admitted bytes");
                 }
                 output.write(buffer,0,count);
             }
         } catch (IOException e) {
-            budget.observeConsumption(reservation,"aggregate_input_bytes",observed);
-            budget.settle(reservation,R8Budget.Settlement.UNKNOWN,null);
+            try {
+                budget.observeConsumption(reservation,"aggregate_input_bytes",observed);
+                budget.observeConsumption(reservation,"io_bytes",observed);
+            }finally {budget.settle(reservation,R8Budget.Settlement.UNKNOWN,null);}
             throw new AicException("E_INPUT","Bounded input read failed");
         }
         budget.consume(reservation,"aggregate_input_bytes",observed);
+        budget.consume(reservation,"io_bytes",observed);
         budget.settle(reservation,R8Budget.Settlement.KNOWN_COMPLETE,BigDecimal.ZERO);
         return output.toByteArray();
     }

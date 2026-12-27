@@ -323,6 +323,21 @@ final class R8GuardWorker {
             MetadataSlot permit=boot.controlSlots().stream().filter(candidate->candidate.slot().equals(slot)).findFirst()
                     .orElseThrow(()->invalid("Control metadata slot was not pre-reserved"));
             byte[] content=Json.boundedBytes(value,permit.maxBytes());
+            return writeControlMetadata(permit,content);
+        }
+
+        synchronized R8GuardChannel.Ref produceControlMetadataBytes(String slot,byte[] exact) throws IOException {
+            requireActive();authority.requireRoot();
+            MetadataSlot permit=boot.controlSlots().stream().filter(candidate->candidate.slot().equals(slot)).findFirst()
+                    .orElseThrow(()->invalid("Control metadata slot was not pre-reserved"));
+            if(exact==null||exact.length>permit.maxBytes())throw invalid("Actual control metadata exceeds its reserved slot");
+            byte[] content=exact.clone();
+            Json.parse(content);
+            return writeControlMetadata(permit,content);
+        }
+
+        private R8GuardChannel.Ref writeControlMetadata(MetadataSlot permit,byte[] content)throws IOException{
+            String slot=permit.slot();
             if(!producedControlSlots.add(slot))throw invalid("Worker control metadata slot already used");
             Path target=metadataRoot().resolve(relativeSlot(slot));
             try(FileChannel output=createPrivate(target)) {
@@ -425,16 +440,17 @@ final class R8GuardWorker {
             same(scope().identity(),pending.identity(),"pending input run");
             same(boot.importSlots(),pending.inputs().stream().map(InputSlot::slot).toList(),"ordered admitted input slots");
             var profile = R8Budget.Profile.from(Json.object(Json.parse(readVerified(scope().resourceProfile(), MAX_BOOTSTRAP_BYTES))));
-            long aggregate = profile.cap("aggregate_input_bytes");
+            long aggregate = Math.min(profile.cap("aggregate_input_bytes"),profile.cap("io_bytes"));
+            long perFile=Math.min(profile.cap("per_file_bytes"),profile.streamCap());
             long declaredTotal=0;
             for(InputSlot input:pending.inputs()){
-                if(input.sizeBytes()>profile.cap("per_file_bytes")||input.sizeBytes()>aggregate-declaredTotal)
+                if(input.sizeBytes()>perFile||input.sizeBytes()>aggregate-declaredTotal)
                     throw invalid("Pending input population exceeds admitted aggregate allowance");
                 declaredTotal+=input.sizeBytes();
             }
             java.util.ArrayList<R8GuardChannel.Ref> refs = new java.util.ArrayList<>();
             for (InputSlot input : pending.inputs()) {
-                R8GuardChannel.Ref ref = importOne(input, Math.min(aggregate, profile.cap("per_file_bytes")));
+                R8GuardChannel.Ref ref = importOne(input,Math.min(aggregate,perFile));
                 aggregate -= ref.sizeBytes();
                 refs.add(ref);
             }

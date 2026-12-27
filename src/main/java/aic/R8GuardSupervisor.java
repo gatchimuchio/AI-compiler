@@ -822,8 +822,9 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private Reply beginImport(R8GuardChannel.Request q) {
         if(importRelay==null)throw blocked("Actual guarded import relay unavailable");
         long n=dec(q.body(),"size_bytes");
-        if(n<0||n>budget.profile().cap("per_file_bytes"))throw rejected("Import exceeds admitted file bound");
-        R8Budget.Reservation reservation=budget.reserve(Map.of("aggregate_input_bytes",n),BigDecimal.ZERO);
+        if(n<0||n>Math.min(budget.profile().cap("per_file_bytes"),budget.profile().streamCap()))
+            throw new AicException("E_LIMIT","Import exceeds actual admitted byte bound");
+        R8Budget.Reservation reservation=budget.reserve(Map.of("aggregate_input_bytes",n,"io_bytes",n),BigDecimal.ZERO);
         String slot=text(q.body(),"private_target_slot");
         Map<String,Object> value=Json.object(q.body().get("expected_sha256"));
         String expected="KNOWN".equals(value.get("state"))?Json.text(value.get("value")):null;
@@ -844,6 +845,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         if(data.length!=dec(q.body(),"raw_size_bytes")||data.length>i.expectedBytes()-offset)
             throw rejected("Import extent differs");
         budget.consume(i.reservation(),"aggregate_input_bytes",data.length);
+        budget.consume(i.reservation(),"io_bytes",data.length);
         long observed=importRelay.append(i.relayId(),offset,data);
         same(offset+data.length,observed,"actual accepted relay extent");i.observed()[0]=observed;
         return ack(q,Json.obj("import_id",i.relayId(),"accepted_offset",Long.toString(observed)),null);

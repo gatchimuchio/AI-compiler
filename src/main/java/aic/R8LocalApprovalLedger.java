@@ -143,6 +143,7 @@ final class R8LocalApprovalLedger implements R8Policy.ApprovalResolver {
                     :fields(Json.parse(actualIndex),"schema","records");
             if(!"AIC.OwnerApprovalLedger/1".equals(m.get("schema")))throw denied("Unsupported independently provisioned approval ledger version");
             Set<List<String>> seen=new HashSet<>();Map<String,List<String>> records=new java.util.HashMap<>();Map<String,Object> selected=null;
+            Map<String,String> revisionScopes=new java.util.HashMap<>();
             for(Object v:Json.array(m.get("records"))){
                 Map<String,Object> r=fields(v,"record_id","sha256","authority","approval_purpose","authorization_sha256","scope_role","task_id","request_revision","subject","request_purpose","member","source_identity");
                 for(String field:r.keySet())if(str(r,field).isBlank())throw denied("Empty independent approval record field");
@@ -152,6 +153,16 @@ final class R8LocalApprovalLedger implements R8Policy.ApprovalResolver {
                 List<String> prior=records.putIfAbsent(str(r,"record_id"),immutable);if(prior!=null&&!prior.equals(immutable))throw denied("Immutable owner approval record identity conflict");
                 List<String> key=List.of(str(r,"record_id"),str(r,"sha256"),str(r,"authority"),str(r,"approval_purpose"),str(r,"authorization_sha256"),str(r,"scope_role"));
                 if(!seen.add(key))throw denied("Ambiguous independent approval ledger record");
+                if(role.startsWith("REQUEST_SCOPE:")&&Objects.equals(auth.get("task_id"),r.get("task_id"))
+                        &&Objects.equals(auth.get("request_revision"),r.get("request_revision"))
+                        &&str(r,"scope_role").startsWith("REQUEST_SCOPE:")){
+                    String[] scope=str(r,"scope_role").split(":",-1);
+                    if(scope.length!=3||!Set.of("RAW_INTAKE","CONFIRMED_OPERATION").contains(scope[1])
+                            ||!scope[2].matches("[0-9a-f]{64}"))throw denied("Malformed independent request revision scope");
+                    String previous=revisionScopes.putIfAbsent(scope[1],scope[2]);
+                    if(previous!=null&&!previous.equals(scope[2]))
+                        throw new AicException("E_PERMISSION","Immutable task revision binds conflicting request scope fingerprints");
+                }
                 if(key.equals(List.of(expected.recordId(),expected.digest(),expected.authority(),expected.purpose(),digest,role)))selected=r;
             }
             if(selected==null)throw denied("Actual owner ledger approval absent");

@@ -69,10 +69,32 @@ final class Json {
         return content;
     }
 
+    /** Adopted R8 canonical JSON: fixed ASCII key order, explicit control
+     * escapes, strict scalars and one terminal LF. Legacy bytes are unchanged. */
+    static byte[] canonicalBytes(Object value,long maximumBytes) {
+        if(maximumBytes<1||maximumBytes>Integer.MAX_VALUE-8L)
+            throw new AicException("E_LIMIT","Invalid canonical JSON output allowance");
+        long count=measure(value,maximumBytes-1,0,true)+1;
+        StringBuilder text=new StringBuilder();
+        writeCanonical(value,text);
+        text.append('\n');
+        byte[] exact=text.toString().getBytes(StandardCharsets.UTF_8);
+        if(exact.length!=count)throw new AicException("E_ARTIFACT_CONFLICT","Canonical JSON changed during serialization");
+        return exact;
+    }
+
     private static long measure(Object value,long remaining,int depth) {
-        if(depth>=MAX_DEPTH)throw new AicException("E_LIMIT","JSON output nesting limit");
-        if(value==null)return charge(4,remaining);
-        if(value instanceof String str)return quotedBytes(str,remaining);
+        return measure(value,remaining,depth,false);
+    }
+
+    private static long measure(Object value,long remaining,int depth,boolean canonical) {
+        if(depth>=MAX_DEPTH&&(!canonical||value instanceof Map<?,?>||value instanceof Iterable<?>))
+            throw new AicException("E_LIMIT","JSON output nesting limit");
+        if(value==null){
+            if(canonical)throw invalid("R8 canonical records require explicit absence");
+            return charge(4,remaining);
+        }
+        if(value instanceof String str)return quotedBytes(str,remaining,canonical);
         if(value instanceof Boolean)return charge(value.toString().length(),remaining);
         if(value instanceof Number){
             String number=value.toString();
@@ -83,9 +105,11 @@ final class Json {
             long bytes=charge(2,remaining);boolean first=true;
             for(Map.Entry<?,?> entry:map.entrySet()){
                 if(!first)bytes+=charge(1,remaining-bytes);
-                bytes+=quotedBytes((String)entry.getKey(),remaining-bytes);
+                String key=(String)entry.getKey();
+                if(canonical&&key.chars().anyMatch(ch->ch>127||ch<32))throw invalid("R8 canonical record key must be ASCII");
+                bytes+=quotedBytes(key,remaining-bytes,canonical);
                 bytes+=charge(1,remaining-bytes);
-                bytes+=measure(entry.getValue(),remaining-bytes,depth+1);
+                bytes+=measure(entry.getValue(),remaining-bytes,depth+1,canonical);
                 first=false;
             }
             return bytes;
@@ -94,7 +118,7 @@ final class Json {
             long bytes=charge(2,remaining);boolean first=true;
             for(Object item:items){
                 if(!first)bytes+=charge(1,remaining-bytes);
-                bytes+=measure(item,remaining-bytes,depth+1);
+                bytes+=measure(item,remaining-bytes,depth+1,canonical);
                 first=false;
             }
             return bytes;
@@ -102,12 +126,13 @@ final class Json {
         throw invalid("expected immutable JSON-compatible value");
     }
 
-    private static long quotedBytes(String text,long remaining){
+    private static long quotedBytes(String text,long remaining,boolean canonical){
         long bytes=charge(2,remaining);
         for(int i=0;i<text.length();i++){
             char ch=text.charAt(i);int width;
             switch(ch){
-                case '"','\\','\b','\f','\n','\r','\t' -> width=2;
+                case '"','\\' -> width=2;
+                case '\b','\f','\n','\r','\t' -> width=canonical?6:2;
                 default -> {
                     if(ch<0x20)width=6;
                     else if(ch<0x80)width=1;
@@ -133,6 +158,46 @@ final class Json {
         StringBuilder buffer = new StringBuilder();
         write(value, buffer);
         return buffer.toString();
+    }
+
+    private static void writeCanonical(Object value,StringBuilder out){
+        if(value instanceof String text){
+            quoteCanonical(text,out);
+        }else if(value instanceof Boolean||value instanceof Number){
+            out.append(value);
+        }else if(value instanceof Map<?,?> map){
+            List<String> keys=map.keySet().stream().map(key->(String)key).sorted().toList();
+            out.append('{');
+            boolean first=true;
+            for(String key:keys){
+                if(!first)out.append(',');
+                quoteCanonical(key,out);
+                out.append(':');
+                writeCanonical(map.get(key),out);
+                first=false;
+            }
+            out.append('}');
+        }else if(value instanceof Iterable<?> items){
+            out.append('[');
+            boolean first=true;
+            for(Object item:items){
+                if(!first)out.append(',');
+                writeCanonical(item,out);
+                first=false;
+            }
+            out.append(']');
+        }else throw invalid("Unsupported R8 canonical value");
+    }
+
+    private static void quoteCanonical(String value,StringBuilder out){
+        out.append('"');
+        for(int i=0;i<value.length();i++){
+            char ch=value.charAt(i);
+            if(ch=='"'||ch=='\\')out.append('\\').append(ch);
+            else if(ch<0x20)out.append("\\u00").append(Character.forDigit(ch>>>4,16)).append(Character.forDigit(ch&15,16));
+            else out.append(ch);
+        }
+        out.append('"');
     }
 
     private static void write(Object value, StringBuilder out) {

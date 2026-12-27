@@ -104,7 +104,7 @@ final class R8EvidenceStore {
         R8GuardChannel.Ref write(String artifactId,String mediaType,byte[] exact);
     }
     interface GuardedMetadataWriter {
-        R8GuardChannel.Ref write(String artifactId,Map<String,Object> exact);
+        R8GuardChannel.Ref write(String artifactId,byte[] exact);
     }
     record WorkerMetadataPermit(String artifactId,String slot) {
         WorkerMetadataPermit{nonempty(artifactId);nonempty(slot);if(relative(slot).getNameCount()!=1)throw invalid("Worker metadata must use a reserved slot");}
@@ -165,7 +165,7 @@ final class R8EvidenceStore {
         return guarded(identity,bundleRoot,worker,actualOrigin,profile,payloadWriter,(id,payload)->{
             WorkerMetadataPermit permit=byId.get(id);
             if(permit==null)throw invalid("Actual pre-reserved worker metadata slot unavailable: "+id);
-            try{return worker.produceControlMetadata(permit.slot(),payload);}
+            try{return worker.produceControlMetadataBytes(permit.slot(),payload);}
             catch(IOException failure){throw new AicException("E_RESULT_COMMIT","Actual worker metadata write incomplete");}
         });
     }
@@ -195,19 +195,28 @@ final class R8EvidenceStore {
     String ownerIdentity(){return ownerIdentity;}
     R8PrivateStage stage(){if(stage==null)throw invalid("Actual bounded publication metadata stage unavailable in worker");return stage;}
 
-    synchronized ContentRef putJson(String artifactId,String schemaAsset,String def,Map<String,Object> payload){
-        Objects.requireNonNull(payload);R8Schema.ofAsset(schemaAsset).validate(def,payload);
-        byte[] bytes=Json.boundedBytes(payload,profile.cap("per_file_bytes"));
-        return putMetadata(artifactId,payload,bytes,new TypedSchema(schemaAsset,def));
+    synchronized void requireGuardedAdmission(ContentRef guard,ContentRef authorization,ContentRef resources){
+        if(worker==null||!worker.active())throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual guarded request worker unavailable");
+        verifyPresent(guard);verifyPresent(authorization);verifyPresent(resources);
+        same(worker.scope().identity(),identity.wire(),"Actual guarded request identity");
+        same(worker.scope().workerBinding(),guardRef(guard),"Actual worker guard binding");
+        same(worker.scope().authorization(),guardRef(authorization),"Actual worker authorization");
+        same(worker.scope().resourceProfile(),guardRef(resources),"Actual worker resource profile");
     }
 
-    private ContentRef putMetadata(String artifactId,Map<String,Object> payload,byte[] bytes,TypedSchema typed){
+    synchronized ContentRef putJson(String artifactId,String schemaAsset,String def,Map<String,Object> payload){
+        Objects.requireNonNull(payload);R8Schema.ofAsset(schemaAsset).validate(def,payload);
+        byte[] bytes=Json.canonicalBytes(payload,profile.cap("per_file_bytes"));
+        return putMetadata(artifactId,bytes,new TypedSchema(schemaAsset,def));
+    }
+
+    private ContentRef putMetadata(String artifactId,byte[] bytes,TypedSchema typed){
         requireUnused(artifactId);verifyBundle();
         if(stage!=null){
             R8PrivateStage.Prepared actual=stage.write("evidence-"+UUID.randomUUID()+".data",bytes);
             return acceptPrepared(stage,actual,artifactId,"application/json",true,typed);
         }
-        R8GuardChannel.Ref actual=workerMetadata.write(artifactId,immutableObject(payload));
+        R8GuardChannel.Ref actual=workerMetadata.write(artifactId,bytes.clone());
         verifyProduced(actual,artifactId,"application/json",bytes);
         return registerGuarded(actual,true,typed);
     }
@@ -426,7 +435,7 @@ final class R8EvidenceStore {
         Origin origin=new Origin(identity,bundleRoot,bundleIdentity,ownerIdentity,create.path(),create.stableIdentity(),
                 commit.path(),commit.stableIdentity(),location(bundleRoot,commitDestination),commitGrantRef);
         Map<String,Object> wire=origin.wire();
-        return putMetadata("run-origin",wire,Json.boundedBytes(wire,profile.cap("per_file_bytes")),null);
+        return putMetadata("run-origin",Json.canonicalBytes(wire,profile.cap("per_file_bytes")),null);
     }
 
     private void verifyBundle(){

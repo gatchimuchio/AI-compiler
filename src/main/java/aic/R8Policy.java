@@ -152,6 +152,9 @@ final class R8Policy {
         R8Product.Target target(){return target;}
         long revision(){return revision;} Instant expiry(){return expiry;}
         R8Budget.Profile profile(){return profile;}
+        Set<Action> permittedActions(){return actions;}
+        List<EffectPermit> effectPermits(){return effects;}
+        List<Endpoint> modelEndpoints(){return endpoints;}
         private void requireCurrent() {
             if (!Instant.now().isBefore(expiry)) throw new AicException("E_DEADLINE","Authorization expired");
         }
