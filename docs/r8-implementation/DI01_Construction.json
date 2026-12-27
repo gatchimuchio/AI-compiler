@@ -1,0 +1,717 @@
+{
+  "id": "DI01",
+  "subject": "AICompiler",
+  "implementation_state": "COMPLETED",
+  "scope": "Typed product/profile/format/capability declaration registry; actual implementation support gate, exact 14 stages and result statuses. 7 targets/3 hosts/4 kinds/349 ops/20 type kinds pinned. Other DI and actual native execution pending.",
+  "source": [
+    {
+      "path": "src/main/java/aic/R8Product.java",
+      "sha256": "7f8e160fa32cb494fdce826299e541a32f5450ca5a6d0d12c1367c84232fc1b1"
+    }
+  ],
+  "design_handoff": {
+    "path": "docs/r8-design/DesignHandoff.json",
+    "sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140"
+  },
+  "construction": {
+    "jdk": "Microsoft OpenJDK 17.0.20.1",
+    "command": "javac --release 17 -encoding UTF-8 -d <owned private classes> <24 Java sources>",
+    "output": "private retained class directory",
+    "classes": [
+      {
+        "path": "aic/AicException$NativeInvocation.class",
+        "sha256": "582479da1895a2da5f027395f539678d8954aad50f75f64cb58beea14e9a1e1a",
+        "bytes": 1980
+      },
+      {
+        "path": "aic/AicException.class",
+        "sha256": "dec067ba42f041282d502f9e852c79218f724d53ff7941c23052b1fd5ea80b2e",
+        "bytes": 1975
+      },
+      {
+        "path": "aic/AICompiler$Invocation.class",
+        "sha256": "3ecbefcb37d00dfa341ed3727252260042e0c5515aa5c9e64b01d28320d03ead",
+        "bytes": 1714
+      },
+      {
+        "path": "aic/AICompiler.class",
+        "sha256": "63d4803ee2f0f2c5572de022b9c2568331a5e064056b6f74693646f88efb7ad5",
+        "bytes": 3422
+      },
+      {
+        "path": "aic/Archive$1.class",
+        "sha256": "c12cccdabe0b8061282ab9768733b551da0c9c0d536961810916c31fe2d7ff03",
+        "bytes": 927
+      },
+      {
+        "path": "aic/Archive$Finding.class",
+        "sha256": "12b62b3b625e4155ec067741b9e7ac77ab1719dda7013d32b601b52dbe39e7c3",
+        "bytes": 1641
+      },
+      {
+        "path": "aic/Archive.class",
+        "sha256": "ce62ebb6a80977d88edf3d440e15c3929b144022646940c52b63321306972f50",
+        "bytes": 36186
+      },
+      {
+        "path": "aic/BuildProvenance$Embedded.class",
+        "sha256": "556c9d58a30b94f4d722d4f9e3306ee3570ebcdd37a0c422c0422743cfc7bc7f",
+        "bytes": 1604
+      },
+      {
+        "path": "aic/BuildProvenance$Record.class",
+        "sha256": "e42e0a6aa31dda59210ba45c1db0b9080ec17930f6cdd38cef7102c95addfb97",
+        "bytes": 2076
+      },
+      {
+        "path": "aic/BuildProvenance.class",
+        "sha256": "a668714f969f9cc682fb3e50e8fa2995c389f6e777bce189c70d14b0f85e9f55",
+        "bytes": 7306
+      },
+      {
+        "path": "aic/Core$1.class",
+        "sha256": "10a53d64b7ce2ba1e817f19e6acf7210611c3303f2e4ac4315cd68d5162e2323",
+        "bytes": 652
+      },
+      {
+        "path": "aic/Core$Binary.class",
+        "sha256": "1a41652432c51c1398b60ccbbebdf206290f596a2c0a0171b7576ea863690631",
+        "bytes": 1536
+      },
+      {
+        "path": "aic/Core$BinaryOp.class",
+        "sha256": "1f69a3ba2356ac1f66a83d2c6472d7f434fd5698074a60e988560b0da5f739a3",
+        "bytes": 1170
+      },
+      {
+        "path": "aic/Core$Block.class",
+        "sha256": "6c29740b7ea019b20a71f1313fae536c5a428d56f0f9eef45f17754b151e36e5",
+        "bytes": 2134
+      },
+      {
+        "path": "aic/Core$Branch.class",
+        "sha256": "e73eb96e74dfa25385fa24b9ed60949c4bb90e77aeb99b00f6c47ca86d944b2e",
+        "bytes": 1212
+      },
+      {
+        "path": "aic/Core$BranchIf.class",
+        "sha256": "3ff6b1a42859ce91da907df8c9b2df5d60654dae7b67a948cba7cab2dcde55ed",
+        "bytes": 1471
+      },
+      {
+        "path": "aic/Core$Constant.class",
+        "sha256": "b0ad7f02da2ded14327114946db9864e118c235585d877487540740224c5bd84",
+        "bytes": 1193
+      },
+      {
+        "path": "aic/Core$Definition.class",
+        "sha256": "b92c9bc9876935a7fe5a958e271ba425bb17ca3f062e95ba3247e5f4c14a7901",
+        "bytes": 1451
+      },
+      {
+        "path": "aic/Core$Edge.class",
+        "sha256": "4e938fa8c30a7260ad2aa48c2f4f47cca27bc14e117c63fa8efd65af1ad51b3a",
+        "bytes": 1337
+      },
+      {
+        "path": "aic/Core$Incoming.class",
+        "sha256": "7c5c8fda955985e47315f092f477b95e015cda5212beccfc3ff5e149e1b2c56f",
+        "bytes": 1508
+      },
+      {
+        "path": "aic/Core$Instruction.class",
+        "sha256": "76c0b3cb98accee9026a9a8cd168d9249a70013cdebcbed797635830a003a061",
+        "bytes": 1584
+      },
+      {
+        "path": "aic/Core$Kind.class",
+        "sha256": "0c70f8dd41237629bf861f23e3da16dc61a6ba52ac8a30d75a7e9b7ee55bfdc8",
+        "bytes": 317
+      },
+      {
+        "path": "aic/Core$Module.class",
+        "sha256": "d025eab9a0c6fa569f82642b39c86f1f1314ea2c221d4d6da331effddf62ae0f",
+        "bytes": 1884
+      },
+      {
+        "path": "aic/Core$Phi.class",
+        "sha256": "a86c4408356881d10449ad72f358ef24200ab6f5a98f24512a250d0d9cdbcc37",
+        "bytes": 1515
+      },
+      {
+        "path": "aic/Core$Position.class",
+        "sha256": "4db667da56212aed7307890385caa62d7b57a0c7d7735d97f22787a1be972aaa",
+        "bytes": 1455
+      },
+      {
+        "path": "aic/Core$Return.class",
+        "sha256": "a3529a27d36219f327fe7d32d756fe690814f25eb71271aacd22853a61422bf8",
+        "bytes": 1211
+      },
+      {
+        "path": "aic/Core$Term.class",
+        "sha256": "8db450e93c558e2df63054874d72688aeb23efecc6599763a1f95ac6604b5ba5",
+        "bytes": 323
+      },
+      {
+        "path": "aic/Core$Terminator.class",
+        "sha256": "2ac7a463583795fcf0bfdb46fa31f5449d2c4b89ea4964b5b20b84f95db65c24",
+        "bytes": 1450
+      },
+      {
+        "path": "aic/Core$Type.class",
+        "sha256": "86e40f8996a38854e929a51d429d3eeae55332a6f050eca917661ad45c0b39f9",
+        "bytes": 917
+      },
+      {
+        "path": "aic/Core.class",
+        "sha256": "1b6977e9ac79cc1eacaea21649c50e907995128f4c3e406888c764c232b49db4",
+        "bytes": 21089
+      },
+      {
+        "path": "aic/CoreCandidate$Cursor.class",
+        "sha256": "b40bf1260c13184f08f654eef56a48895c5c9a0935a2f48325161247dd0c2006",
+        "bytes": 3141
+      },
+      {
+        "path": "aic/CoreCandidate$Member.class",
+        "sha256": "9cd07636dc0f966260b94b5f632449188c6d74a558ab933234277b97d5f3b35a",
+        "bytes": 1534
+      },
+      {
+        "path": "aic/CoreCandidate$Node.class",
+        "sha256": "1930ae09d9725f86eecfb833c52bdb99ee014a330c71eb871af5609f0a755b5b",
+        "bytes": 4317
+      },
+      {
+        "path": "aic/CoreCandidate.class",
+        "sha256": "f34a0b30aeb3211564248f8230b88c550c8ed605a394efabe6030a4eac066b8d",
+        "bytes": 9791
+      },
+      {
+        "path": "aic/CoreEdit$Definitions.class",
+        "sha256": "f6fb9ac353ed598299a6f205d1a5af1e41cf5db4bb6b929faa612108e099201f",
+        "bytes": 2232
+      },
+      {
+        "path": "aic/CoreEdit$Field.class",
+        "sha256": "681118e926216dc76ed2f1266d910ef552c4081424a91b7b7230bb06c4215115",
+        "bytes": 1318
+      },
+      {
+        "path": "aic/CoreEdit$Placement.class",
+        "sha256": "fb2dc86ba4810c060d8685cd85e5bfcc37b4eb72026258de340960c081acf5dc",
+        "bytes": 1360
+      },
+      {
+        "path": "aic/CoreEdit$Scope.class",
+        "sha256": "63fa36fa5581f4da51115ab61ed2cc0b27e60ac5fd13f4ff3d7e4089174726e5",
+        "bytes": 4978
+      },
+      {
+        "path": "aic/CoreEdit.class",
+        "sha256": "9144500bb9b4d3de389147cd01a1144e109dc091bdebc303491c714e683d75e3",
+        "bytes": 17235
+      },
+      {
+        "path": "aic/CoreParse$Pending.class",
+        "sha256": "cce87cdfcb884e9a05fe4f165345a92a3df8f7b689a4a7e3da9e3379c6b0fea5",
+        "bytes": 1309
+      },
+      {
+        "path": "aic/CoreParse$Token.class",
+        "sha256": "f819a0a45b656464ca4428a5cebcbd1ceacbe13a178f5b6e41151caef5df1461",
+        "bytes": 2176
+      },
+      {
+        "path": "aic/CoreParse$TokenKind.class",
+        "sha256": "c59a57d7182447dec6bb4eee45f7517f937d4355d54c647080aa88a046697823",
+        "bytes": 1138
+      },
+      {
+        "path": "aic/CoreParse.class",
+        "sha256": "713368296532d89075bc509322b6eb4b445ab9b2590131c87418ae50d25841ed",
+        "bytes": 15343
+      },
+      {
+        "path": "aic/Json$Reader.class",
+        "sha256": "46c4f5600f72bbee93ced77db85b89bccbe92a76cc2ce473d99ab789ba1ab16e",
+        "bytes": 5415
+      },
+      {
+        "path": "aic/Json.class",
+        "sha256": "b41d7efc30fb8ac5684dec2f7134bc36f78cea2bb2f4838146f181880e48a0d1",
+        "bytes": 4832
+      },
+      {
+        "path": "aic/Main.class",
+        "sha256": "ff1b30e1efb3e4c24a268b902a90b1907b869f37069ad16d2174a354225318f0",
+        "bytes": 7699
+      },
+      {
+        "path": "aic/ModelAdapter$Origin.class",
+        "sha256": "0864b1a6c69c844a53b56fd8b67a22b21abf152e351dc37fb5824b3c20798e6c",
+        "bytes": 1055
+      },
+      {
+        "path": "aic/ModelAdapter$Prepared.class",
+        "sha256": "049190e7b6bdbff026c49285af6a1be1e8cbb4acdb2abd609b5aa66a7b973fe2",
+        "bytes": 480
+      },
+      {
+        "path": "aic/ModelAdapter.class",
+        "sha256": "74f8cbb036277c17b583ae825459c736584a8da2e0f33709527513b3246c9f6f",
+        "bytes": 984
+      },
+      {
+        "path": "aic/ModelBudget$Attempt.class",
+        "sha256": "0a972e8a189321d6a52d60f1e77c5c234a9011bf1c97299f34fcb643a310e566",
+        "bytes": 736
+      },
+      {
+        "path": "aic/ModelBudget$Call.class",
+        "sha256": "372a71b43a0a1c1f90fd751a0b70aead3c2eb3638c7180575b3201d0713a7611",
+        "bytes": 2318
+      },
+      {
+        "path": "aic/ModelBudget.class",
+        "sha256": "b7241eb07bcb8d156d657d2d53c68f2e8b8fc4669e391acf2ecf98f7414ad8b0",
+        "bytes": 3512
+      },
+      {
+        "path": "aic/ModelPipeline$1.class",
+        "sha256": "9f8d1fca99ebe1f5958f8b5ff1e3abe74bea03c0211df2ce60f5c78726b1e10d",
+        "bytes": 904
+      },
+      {
+        "path": "aic/ModelPipeline$Candidate.class",
+        "sha256": "c07197658ebc5f8732cfba8886560b9ae6291f9e17b47dec1e0dc02780b17c99",
+        "bytes": 1662
+      },
+      {
+        "path": "aic/ModelPipeline$Extracted.class",
+        "sha256": "aa6d886fe116f628aac366f09ee3d672ad0ca46fda4acc1c1cc805d4473b78e2",
+        "bytes": 1760
+      },
+      {
+        "path": "aic/ModelPipeline$ModelOutput.class",
+        "sha256": "7cdf171a120d4114c764d4a4bd5a08502e2335d9da75b68f62b5af552c199794",
+        "bytes": 1615
+      },
+      {
+        "path": "aic/ModelPipeline$ModelRelation.class",
+        "sha256": "78e0a3bd69762f2741957e2dda17cea299dce4c3872420c5ef16f9cb1576fcef",
+        "bytes": 1895
+      },
+      {
+        "path": "aic/ModelPipeline$RepairScope.class",
+        "sha256": "d6d79672bf2b0c77b40b344aa38a2cca80b8d534aba6bea9f35dc81fa70b78db",
+        "bytes": 1876
+      },
+      {
+        "path": "aic/ModelPipeline$Symbol.class",
+        "sha256": "18a88fdf1e0c3ef6c904a29dc340a7b060513db80340402e38d5587195f74e39",
+        "bytes": 1658
+      },
+      {
+        "path": "aic/ModelPipeline$Validated.class",
+        "sha256": "3d54aea745cae41837c296e87332c65aefe153aebee8d9ae0818e9fc92631f72",
+        "bytes": 1709
+      },
+      {
+        "path": "aic/ModelPipeline.class",
+        "sha256": "707a54d6b85838c4c24d1df70f4f4c77558e52632714b67b69ad137253c32eb8",
+        "bytes": 42741
+      },
+      {
+        "path": "aic/Native$Build.class",
+        "sha256": "e00e714f5db12664031ce350cb280ebf34d0acbbfb3f7f3ce33d8624b9b47e38",
+        "bytes": 2415
+      },
+      {
+        "path": "aic/Native$Capture.class",
+        "sha256": "207eb5e129402e88ecb770e084bb0f21dbc9375243c746873f5b22d23603c98b",
+        "bytes": 3728
+      },
+      {
+        "path": "aic/Native$Decode.class",
+        "sha256": "1706ded6fa321ffa074b50ef2d08a7ce6d2526f40567b2579903b2f0bd102751",
+        "bytes": 1560
+      },
+      {
+        "path": "aic/Native$Execution.class",
+        "sha256": "00bdf46b3c631f92393927b0e56e79af8cf274045937909734d2616329f38314",
+        "bytes": 2429
+      },
+      {
+        "path": "aic/Native$Limits.class",
+        "sha256": "6f1358eb7e93364ecf7aebab2be4f5da9a44abe81486d591ea8f4e58843a6356",
+        "bytes": 1292
+      },
+      {
+        "path": "aic/Native$Link.class",
+        "sha256": "03ee7a1b024f7044d24c71b704d3769841e55adfe5f4e72c68104b9dcf8b4221",
+        "bytes": 2665
+      },
+      {
+        "path": "aic/Native$OutputVersion.class",
+        "sha256": "0961c07b897a387e59173370588f80362aa87bf1fa3ade9cc33c52f2abf00c88",
+        "bytes": 1340
+      },
+      {
+        "path": "aic/Native$ProcessObservation.class",
+        "sha256": "340cee248f62da335c46d1e1a9dc968d35455fcf71a6107c330d6b43ef7d33d2",
+        "bytes": 1766
+      },
+      {
+        "path": "aic/Native$Stage.class",
+        "sha256": "c3979ba4c7b5a052fbed89fbe5e1decc8e9a094133ea527ec94599af271c2766",
+        "bytes": 6538
+      },
+      {
+        "path": "aic/Native$Staging$1.class",
+        "sha256": "dbff4f4f78c4b0529da23a40c0435bcafb39ec31f0a7d06dd30c605b5eec8240",
+        "bytes": 1421
+      },
+      {
+        "path": "aic/Native$Staging.class",
+        "sha256": "e6140f0d007b347fe2c0c791256aafe5397e4a43b618da8758a7660394487235",
+        "bytes": 2770
+      },
+      {
+        "path": "aic/Native$ToolIdentity.class",
+        "sha256": "bf41ce3a7a478532a4341835b46c0edcbe2bddb3eb69b1a3ab42b357ff666660",
+        "bytes": 1507
+      },
+      {
+        "path": "aic/Native.class",
+        "sha256": "9eee62dc19b344e8dd110c40c57f9b710aa8393cdefec102ce5e5a73f64a60f7",
+        "bytes": 23826
+      },
+      {
+        "path": "aic/NativeElf$Range.class",
+        "sha256": "3ad16f40b591d825b4e02179604543299be81efc8840a334af2164ecb2253237",
+        "bytes": 1273
+      },
+      {
+        "path": "aic/NativeElf$Section.class",
+        "sha256": "87ee27cf74bf9b12f8409af8befaafdbe7d636a8dc233b8e4891c8bb44ca8c32",
+        "bytes": 2086
+      },
+      {
+        "path": "aic/NativeElf.class",
+        "sha256": "8e50ea54e0afa699378e96814f32daca43afe85db42c6d87da3ad7f2b55e8059",
+        "bytes": 11715
+      },
+      {
+        "path": "aic/OpenAi$1.class",
+        "sha256": "d9fafed595d30761142b303ec3f59b9554c975a4a2f726000d73b5bc2abe0009",
+        "bytes": 708
+      },
+      {
+        "path": "aic/OpenAi$BoundedBody.class",
+        "sha256": "a96a66e61fd52c094958fcaa4b1becbd8d547861c4772d10320dc92a615ed398",
+        "bytes": 2857
+      },
+      {
+        "path": "aic/OpenAi$Config.class",
+        "sha256": "9d2d0cb046a8b3729f1459b58fd21b69c327583596a091b277305f74cc6beaf5",
+        "bytes": 2492
+      },
+      {
+        "path": "aic/OpenAi$Failure.class",
+        "sha256": "099b3bed3fe5a7a145434032c5598c6c60d4d098c308082476b1202c57d7c31e",
+        "bytes": 741
+      },
+      {
+        "path": "aic/OpenAi$Generation.class",
+        "sha256": "22792ea5508b8851d7f9d6ed0c4b08f84a1b0997f2135cbba9f78155d3cde8d6",
+        "bytes": 3046
+      },
+      {
+        "path": "aic/OpenAi$Kind.class",
+        "sha256": "d631ba60d943f923ef16d2e85f7d901d6c091f607b504294793bbafac835294f",
+        "bytes": 1207
+      },
+      {
+        "path": "aic/OpenAi$Message.class",
+        "sha256": "999e1d570a0bdb4f73fde72f7dafdefc826da704399ae205b6ebace27bc5eca7",
+        "bytes": 1316
+      },
+      {
+        "path": "aic/OpenAi$Sampling.class",
+        "sha256": "324e2656e9c24878375ec1362679bf376571b0184aeb71cc3d0d3d18a25d8678",
+        "bytes": 1478
+      },
+      {
+        "path": "aic/OpenAi$SinglePost$1.class",
+        "sha256": "12d013fbb0f0614a12c33bb2f26ee6e0cb3db2f7b966e5bc57867a10ce04d3e8",
+        "bytes": 760
+      },
+      {
+        "path": "aic/OpenAi$SinglePost.class",
+        "sha256": "2629390afd0da49aba502d5604bbfe38de8b56b14370bdedf3af17619ea8ff78",
+        "bytes": 1815
+      },
+      {
+        "path": "aic/OpenAi.class",
+        "sha256": "780ac701347663851ac0de12519e7d05afb1bd2dccad61c323b67a2940525e84",
+        "bytes": 26705
+      },
+      {
+        "path": "aic/R8Product$ArtifactKind.class",
+        "sha256": "01e57dd7aa519f5cde9958871746574f7de9955ae76d848afa783aba9256e358",
+        "bytes": 2080
+      },
+      {
+        "path": "aic/R8Product$Capability.class",
+        "sha256": "ca005aacdc88c246c7044f5b715a0b4907d2ea5cec317a572cb3701941cc9466",
+        "bytes": 2799
+      },
+      {
+        "path": "aic/R8Product$Format.class",
+        "sha256": "0d064ce6063d758f3c44a05b07492e8e9550cb317cf72ec05918d717202a979e",
+        "bytes": 2129
+      },
+      {
+        "path": "aic/R8Product$Host.class",
+        "sha256": "45c74e1f9029c21ca2f1ed6deca0467cd3d98891d081c5634ac59e8cdd6c79ab",
+        "bytes": 2750
+      },
+      {
+        "path": "aic/R8Product$HostProfile.class",
+        "sha256": "dad760528931f80ef2f21e5d57348b00e0487ba741747a1bebda8bf727a3571d",
+        "bytes": 2062
+      },
+      {
+        "path": "aic/R8Product$ModelPhase.class",
+        "sha256": "c1b6a9b005d9bda3150b5cc6b683e9868643c98e2fd4c73ed4c404e5bbae19ba",
+        "bytes": 1102
+      },
+      {
+        "path": "aic/R8Product$Operation.class",
+        "sha256": "ca6e5d490e7cb845c86f70716adf9299521e190351915a9c1a88a4dfd967b091",
+        "bytes": 1094
+      },
+      {
+        "path": "aic/R8Product$ResultStatus.class",
+        "sha256": "6476c4ed165fb7ba18da54a5d84d17555cf32606ed30f03ae31557d452d819ff",
+        "bytes": 1821
+      },
+      {
+        "path": "aic/R8Product$Route.class",
+        "sha256": "dac500944681c93bf855ca4553079f9ab6f47adc427bfffde1c18d4a1a78ff22",
+        "bytes": 2087
+      },
+      {
+        "path": "aic/R8Product$RouteMode.class",
+        "sha256": "3f4550a977f26cce236c0be61bd71a629e4670fe780408739ed5d41a9056222f",
+        "bytes": 1048
+      },
+      {
+        "path": "aic/R8Product$Stage.class",
+        "sha256": "c285f8a74ec22119e1039fd55748e74befc75ea3d69dc43030b63101f87267ac",
+        "bytes": 1637
+      },
+      {
+        "path": "aic/R8Product$Target.class",
+        "sha256": "d95ad23b463e8df9c4b57d0532e96a3f1f6f7ce8a06acd067eb161fcb9aebb10",
+        "bytes": 2184
+      },
+      {
+        "path": "aic/R8Product$TargetProfile.class",
+        "sha256": "eb20f82847f2a58a58d81c0de925a134e7b40778b3445e595191b86e744424be",
+        "bytes": 2947
+      },
+      {
+        "path": "aic/R8Product.class",
+        "sha256": "5b2e8fc4303a32d15da7d5e66d0f50a95f50d29dcfeda9d1f8f9176b15083f54",
+        "bytes": 14847
+      },
+      {
+        "path": "aic/RequestPlan$Format.class",
+        "sha256": "c30fcdb0cf77f0868e13b54ed6ba6f0a2b7e3beb119d6b72377887bf1869a504",
+        "bytes": 2447
+      },
+      {
+        "path": "aic/RequestPlan.class",
+        "sha256": "355e429aef0fcf6e97a17a3de7db83f5cfa29d6c4ee9e715c921a7bcaa4dd766",
+        "bytes": 25889
+      },
+      {
+        "path": "aic/Runner$BuildBackend.class",
+        "sha256": "250d3ec51f319528403899c7c100e65850e89b4ad56dd6294fb0c2f9874a8d84",
+        "bytes": 713
+      },
+      {
+        "path": "aic/Runner$Built.class",
+        "sha256": "6dccf5363f692449cad0347ea66efd949319c8c26387c9aa10521b230c6ea2cc",
+        "bytes": 1531
+      },
+      {
+        "path": "aic/Runner$Linked.class",
+        "sha256": "27ffe8a4c7727188502ad31b820051200e599fe5430f16e4c13ddd98ea12c546",
+        "bytes": 2244
+      },
+      {
+        "path": "aic/Runner$NativePlan.class",
+        "sha256": "87aee36787d78ef9bc660217c5c73dae39b3e830a537161a9fb6f1a132c2ec6b",
+        "bytes": 2925
+      },
+      {
+        "path": "aic/Runner$Observed.class",
+        "sha256": "eeb674365776c8f1676b65960cc7ae7a2b0ad50ea518e8d2b5517f8eb6d1e3bd",
+        "bytes": 1722
+      },
+      {
+        "path": "aic/Runner$OraclePlan.class",
+        "sha256": "1fa83312f46270be55281d4b158cb07520e5cba1b25f582ef760fa7dbe775e02",
+        "bytes": 2568
+      },
+      {
+        "path": "aic/Runner$Outcome.class",
+        "sha256": "20b209556dfb81241f0d3c6c8f87c4a6c9bc6d72ec3234fec25ff4b708297e4c",
+        "bytes": 1545
+      },
+      {
+        "path": "aic/Runner.class",
+        "sha256": "08c87a95b4b293d6651c5b9fdea107f7b95ced34de77fc58a08aea1cba3dba1d",
+        "bytes": 37597
+      },
+      {
+        "path": "aic/RunState$AttemptSelection.class",
+        "sha256": "ebd02a2b9c67ba608250760ff9bef26e53fff0d288311a168c39f6412881f5e7",
+        "bytes": 2686
+      },
+      {
+        "path": "aic/RunState$Failure.class",
+        "sha256": "f38b6291257071aa0fe2a291be5786a1b51c3527f568e15968526d353d380dad",
+        "bytes": 2550
+      },
+      {
+        "path": "aic/RunState$Step.class",
+        "sha256": "4e1f2a1aa1b62151329681ea090c09b526decaa66fc9dd8021bbf616114b0150",
+        "bytes": 1733
+      },
+      {
+        "path": "aic/RunState.class",
+        "sha256": "efa53836803e0d4732a6cc68bea7e72d597ddabc33a6c62f0f239124ec68dee6",
+        "bytes": 21206
+      },
+      {
+        "path": "aic/Saved$Bundle.class",
+        "sha256": "59febe4aa3548d36424565599571cfe35a343f8fec3e3ad14e45a2a283f17157",
+        "bytes": 4938
+      },
+      {
+        "path": "aic/Saved$EditCheck.class",
+        "sha256": "5474a6ca7d8a749c01f4ed5e5ba368ec3bab97a6db569c6d25072198097dcfe1",
+        "bytes": 1824
+      },
+      {
+        "path": "aic/Saved$Inputs.class",
+        "sha256": "81fb1ed4e0be50096c469b6004acfe9ea8429b61744aafea6ccf0ccd32760c81",
+        "bytes": 3414
+      },
+      {
+        "path": "aic/Saved$Producer.class",
+        "sha256": "7b167f35396c6f3a7662a6bb8c89a89b6c933d29bbb3cc71bb4fbecccaf85cba",
+        "bytes": 1622
+      },
+      {
+        "path": "aic/Saved.class",
+        "sha256": "6aa280e6503833744af62af63552947102b4ccca552c5ab4d42ebe40d70f591c",
+        "bytes": 38637
+      },
+      {
+        "path": "aic/StructureChecks$Edits.class",
+        "sha256": "fbacc731fa7aff164f8a1c012b4d76b94a23c3f399c398f085ee6d70787e4199",
+        "bytes": 4971
+      },
+      {
+        "path": "aic/StructureChecks$PhiEdits.class",
+        "sha256": "0a9de66c2542ef1b0897d822d8c690e2ac6ef828b752ba609b6b12a72af3082c",
+        "bytes": 540
+      },
+      {
+        "path": "aic/StructureChecks$Program.class",
+        "sha256": "dea45e5aef8b012493d052330d52607d19f4f7a88a352bc9cc8161ad46ab1b62",
+        "bytes": 2817
+      },
+      {
+        "path": "aic/StructureChecks.class",
+        "sha256": "a60904a2eadfa7a9d35c968d2f74e5e9f409cf7ed6b71a658b258b5655647b4a",
+        "bytes": 6137
+      },
+      {
+        "path": "aic/StructureExpectation$AddPhiIncoming.class",
+        "sha256": "c670461d41b8f3668bb71d0ea9b3a5309dd94ed3dda9d5ebecf92da6e277667d",
+        "bytes": 1611
+      },
+      {
+        "path": "aic/StructureExpectation$Change.class",
+        "sha256": "d2906132b14603427e29c559e2e8439fee809fbe9e9d44a27946b297bd97f8ee",
+        "bytes": 605
+      },
+      {
+        "path": "aic/StructureExpectation$Check.class",
+        "sha256": "df05833239634ef9a5b2feb5ed0957a6c18d7d6076b40fdc9d4d59ddf1cda87f",
+        "bytes": 489
+      },
+      {
+        "path": "aic/StructureExpectation$CounterLoop.class",
+        "sha256": "bbf39db8db38e5613855f741d49ddb6a0be24d407e82428612dbb23132ee341b",
+        "bytes": 1591
+      },
+      {
+        "path": "aic/StructureExpectation$DirectReturn.class",
+        "sha256": "d30267d20aea83c069e5f27d3ace6cd7f47fe7e47a6bccb0309fb2dfa756f56c",
+        "bytes": 1714
+      },
+      {
+        "path": "aic/StructureExpectation$EditResult.class",
+        "sha256": "90c9285afc6940304b3ee9c1df8be59c2687fa297d321bdf0a5bfc9382da4f7b",
+        "bytes": 1798
+      },
+      {
+        "path": "aic/StructureExpectation$ReverseBlocks.class",
+        "sha256": "41eeb06e2065fcb590a926824d90f19e632f1a21082e9f66928698b964e9a17b",
+        "bytes": 1204
+      },
+      {
+        "path": "aic/StructureExpectation$ReverseIncoming.class",
+        "sha256": "898d4545b64e9f38e9e14f5eab236af1500b8d2bce7ad260e4fc26ae73f3ab2a",
+        "bytes": 1370
+      },
+      {
+        "path": "aic/StructureExpectation$SetPhiValue.class",
+        "sha256": "88080083d5d5c71f2044e695341424e1ad96b55dfa85cba0e85a9841d6f8a093",
+        "bytes": 1596
+      },
+      {
+        "path": "aic/StructureExpectation$SetReturnValue.class",
+        "sha256": "e6e0c14e6fbab90cc0167f543aca8a673e365848acc4f733fa30d5ad5d9ae239",
+        "bytes": 1489
+      },
+      {
+        "path": "aic/StructureExpectation.class",
+        "sha256": "924455d489339fc053aeb0621c5f3382d7c67d49bf4fdbf8dba5cdb2c86eff12",
+        "bytes": 9596
+      },
+      {
+        "path": "aic/Wire$Execution.class",
+        "sha256": "a6e945c24e0d34003d69efc003e57070726fd945df568e5e8cb21d4752f2fec7",
+        "bytes": 3397
+      },
+      {
+        "path": "aic/Wire.class",
+        "sha256": "ae2606df770b30f67a3237dfbe98b72a0adbf4dcae43c8432b5a7df77393e22b",
+        "bytes": 23279
+      }
+    ],
+    "class_count": 138,
+    "result": "BUILT"
+  },
+  "quality": "NOT_RUN",
+  "product_execution": "NOT_RUN"
+}

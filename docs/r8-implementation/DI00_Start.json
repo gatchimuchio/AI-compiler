@@ -1,0 +1,149 @@
+{
+  "schema": "AIC.ImplementationStart/1",
+  "subject": "AICompiler",
+  "state": "CONSTRUCTION_AUTHORIZED",
+  "recorded_at_utc": "2026-12-27T13:39:11.976208+00:00",
+  "design_handoff": {
+    "path": "docs/r8-design/DesignHandoff.json",
+    "sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140"
+  },
+  "basis_head": "95fd98f9c63dd3a587651263626c1ecdc3323501",
+  "construction_scope": "R8 DI00-DI24, all 7 targets, 3 hosts, 4 artifact kinds, 349 operations/20 types. Preserve R7 runtime/compatibility; Java17 product only. Independent QP/QI starts after actual implementation handoff.",
+  "existing_java_sources": [
+    {
+      "path": "src/main/java/aic/AicException.java",
+      "sha256": "593cdbc99df20703f914862431e4215e0a592a06ae8b4b5f29af55700897efd8"
+    },
+    {
+      "path": "src/main/java/aic/AICompiler.java",
+      "sha256": "d0ea4fbd5cfec8c15278a84dbc566ca70378c124de17bf53a0971e4a1a5c4cb8"
+    },
+    {
+      "path": "src/main/java/aic/Archive.java",
+      "sha256": "fb5c69b07a61b0ebbcf9f593c4fc04151baa9890f2e50ec1d4c6d7ee530ec617"
+    },
+    {
+      "path": "src/main/java/aic/BuildProvenance.java",
+      "sha256": "f30fb233c6350fa125bfe57573ec7c7c05ff1c7dc5e81563c803c20601ef83a6"
+    },
+    {
+      "path": "src/main/java/aic/Core.java",
+      "sha256": "4fd8cce8de0ade0f91532178f0ee497410e8d798666768863d1aa3db79f0ba99"
+    },
+    {
+      "path": "src/main/java/aic/CoreCandidate.java",
+      "sha256": "61d05779d956126e03e3ee36871632be44a18885ae0b5475434a803aff84bf40"
+    },
+    {
+      "path": "src/main/java/aic/CoreEdit.java",
+      "sha256": "bb5e7513e47657cb10c35754730bbf6b3e67426af391f70924c2f61d21d4fd51"
+    },
+    {
+      "path": "src/main/java/aic/CoreParse.java",
+      "sha256": "3866ca5f6cbc05b88db120240f790a439528a5f88dd8d2bcb93a30f366c15904"
+    },
+    {
+      "path": "src/main/java/aic/Json.java",
+      "sha256": "45f8b39cdde8b8c134e8923eaf136ff1d1754102044035b9b35a802babadc576"
+    },
+    {
+      "path": "src/main/java/aic/Main.java",
+      "sha256": "937f276fb5eea2b45b9b598fee54b88f8342d00e62d4baeaef952aff64bf54b9"
+    },
+    {
+      "path": "src/main/java/aic/ModelAdapter.java",
+      "sha256": "50d109b15768b857e969441fb13c0f42eb13457aa200654be4a7969f173f72d5"
+    },
+    {
+      "path": "src/main/java/aic/ModelBudget.java",
+      "sha256": "0948aaa4b8cdd96e97c2a5ba5e553e632ea85a9de4e8bcdfdbb78b12941d4387"
+    },
+    {
+      "path": "src/main/java/aic/ModelPipeline.java",
+      "sha256": "672667a1deda74add513a5ffed30c8cec13b74bd1f4a5066ca686307d1d0b849"
+    },
+    {
+      "path": "src/main/java/aic/Native.java",
+      "sha256": "05a208328e86335c310fe53e7c0be3c8a1bf83c989eb7fbd3482b9114d3a516a"
+    },
+    {
+      "path": "src/main/java/aic/NativeElf.java",
+      "sha256": "c11121243b6d1d2a68d8d7d0f67a5ccbf8535877113d08db97955a209f75eec5"
+    },
+    {
+      "path": "src/main/java/aic/OpenAi.java",
+      "sha256": "ecf78e15830b6a62d739045573ca42a66857ec4f15a61054caa225fbcd830c15"
+    },
+    {
+      "path": "src/main/java/aic/RequestPlan.java",
+      "sha256": "e33c1883c89d57c5356fd0eb38462cd923e410889ea97518b2f3a3c60ddc8ab9"
+    },
+    {
+      "path": "src/main/java/aic/Runner.java",
+      "sha256": "2a2d347471dfc1d76f4bf948ef777d6373e747ef085c32ff45250dbf41ea0f69"
+    },
+    {
+      "path": "src/main/java/aic/RunState.java",
+      "sha256": "7bbbbaac4d199058c6528f5ff67c0ea7a364a2fc398a5a10010a2268775d9437"
+    },
+    {
+      "path": "src/main/java/aic/Saved.java",
+      "sha256": "714c31b3183d20acef80b2ee314e398de92805a0999e441357b0a70cca7dc1b3"
+    },
+    {
+      "path": "src/main/java/aic/StructureChecks.java",
+      "sha256": "1b28fad5a5cbc833e6fa5605204b229b5151d509ec5b72618873b97e7853a03d"
+    },
+    {
+      "path": "src/main/java/aic/StructureExpectation.java",
+      "sha256": "97c53f777d22164f7613f01eefaa6929bb1632835fc17a06d86c7249d44171bc"
+    },
+    {
+      "path": "src/main/java/aic/Wire.java",
+      "sha256": "52b75077dbbd6021cd58c37d2a1f041de6f42cdd7b4217ac4193bc9ca9531099"
+    }
+  ],
+  "existing_runtime_resources": [
+    {
+      "path": "src/main/resources/aic/aic-0.2-card.txt",
+      "sha256": "40a32f641e42dc029b85fb21ebaa9eba1e4b971dc1901dcb3f4706077ede8a9c"
+    },
+    {
+      "path": "src/main/resources/aic/aic-j-0.2-candidate.1-card.txt",
+      "sha256": "c6e45bf1fc7381076818f9c2bf2b71ef826a47001943b1b07f275a76303591de"
+    },
+    {
+      "path": "src/main/resources/aic/aic-j-0.2-candidate.1.schema.json",
+      "sha256": "2863fe044764fe932b20028d9a20cd48af0e0c2ae12d930410098fcbdd5e63c7"
+    },
+    {
+      "path": "src/main/resources/aic/target-reference-snapshots.json",
+      "sha256": "2931c04e5eb955b00ebb06619d18461240c83637d9d49ea23c1c6f5bc49b3c44"
+    }
+  ],
+  "build_input": {
+    "path": "build.sh",
+    "sha256": "1b6b5d6f7f47df81d4096b6ef7d3da3bdadd08643947c0c3908c6c868d7a7769"
+  },
+  "R6_runtime_bytes": {
+    "path": "docs/r6/02_AICompiler_R6_Design.jsonl",
+    "sha256": "27e59a9297b053a3a60eccbb65b8a7516f146580ddaad00c2d20fa68c0822191"
+  },
+  "authority_refs": [
+    {
+      "path": "docs/r8/ADOPTION.jsonl",
+      "sha256": "83724f00fa5cedde846db6b623ce4251ccd3fb2203f713562641dfcd1bab5456"
+    },
+    {
+      "path": "docs/r8/SHA256SUMS",
+      "sha256": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e"
+    }
+  ],
+  "existing_assets_policy": "Preserve exact existing public R7 API, normal CLI, schema/card/runtime and artifact consumer contracts. New R8 package classes and runtime namespace. Existing Json, Wire, Archive, RunState, AicException, ModelAdapter, OpenAi, ModelBudget, Core, Native, NativeElf, Runner and all other pinned existing Java sources reused within explicit compatibility boundaries.",
+  "environment": "Windows Microsoft JDK 17.0.20.1; WSL Ubuntu 24.04.5 JDK 17.0.21.1. Existing SDK/MSVC x64, external guard/targets pending actual authorized action. No product build or quality run.",
+  "recovery_refs": [
+    "95fd98f9c63dd3a587651263626c1ecdc3323501",
+    "04f32bb1865cfb28e1352ec8dc0b5d7b035854ba"
+  ],
+  "quality": "NOT_RUN"
+}

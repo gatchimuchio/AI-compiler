@@ -1,0 +1,340 @@
+package aic;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/** R8 product identities and capability declarations pinned to the formal design handoff. */
+final class R8Product {
+    static final String SEMANTIC_VERSION = "AIC.semantic.r8.1";
+    static final String HANDOFF_SHA256 = "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140";
+    private static final String RESOURCE_PREFIX = "/aic/r8/";
+    private static final int MAX_RESOURCE_BYTES = 134_217_728;
+
+    enum Target {
+        T_LX("T-LX"), T_LA("T-LA"), T_LR("T-LR"), T_WX("T-WX"),
+        T_WA("T-WA"), T_MX("T-MX"), T_MA("T-MA");
+
+        final String id;
+
+        Target(String id) { this.id = id; }
+
+        static Target from(String id) {
+            for (Target target : values()) if (target.id.equals(id)) return target;
+            throw new AicException("E_PROFILE_UNKNOWN", "Unregistered R8 target: " + id);
+        }
+    }
+
+    enum Host {
+        WINDOWS("H-WINDOWS-JDK17"), LINUX("H-LINUX-JDK17"), MACOS("H-MACOS-JDK17");
+
+        final String id;
+
+        Host(String id) { this.id = id; }
+
+        static Host from(String id) {
+            for (Host host : values()) if (host.id.equals(id)) return host;
+            throw new AicException("E_PROFILE_UNKNOWN", "Unregistered R8 host: " + id);
+        }
+
+        static Host current() {
+            if (Runtime.version().feature() != 17) {
+                throw new AicException("E_PROFILE_UNKNOWN", "R8 requires a Java 17 host");
+            }
+            String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+            if (os.startsWith("windows")) return WINDOWS;
+            if (os.equals("linux")) return LINUX;
+            if (os.equals("mac os x") || os.equals("darwin")) return MACOS;
+            throw new AicException("E_PROFILE_UNKNOWN", "Unsupported Java 17 host OS: " + os);
+        }
+    }
+
+    enum Format {
+        CANONICAL("AIC/1.0", "AIC", "1.0"), COMPACT("AIC-K/1.0-candidate.1", "AIC-K", "1.0-candidate.1");
+
+        final String id, wireName, wireVersion;
+
+        Format(String id, String wireName, String wireVersion) {
+            this.id = id;
+            this.wireName = wireName;
+            this.wireVersion = wireVersion;
+        }
+
+        static Format from(String id) {
+            for (Format format : values()) if (format.id.equals(id)) return format;
+            throw new AicException("E_PROFILE_UNKNOWN", "Unregistered R8 format: " + id);
+        }
+    }
+
+    enum ArtifactKind {
+        OBJECT("object"), EXE("exe"), STATIC_LIBRARY("static-lib"), SHARED_LIBRARY("shared-lib");
+
+        final String wire;
+
+        ArtifactKind(String wire) { this.wire = wire; }
+
+        static ArtifactKind from(String wire) {
+            for (ArtifactKind kind : values()) if (kind.wire.equals(wire)) return kind;
+            throw new AicException("E_PROFILE_UNKNOWN", "Unregistered R8 artifact: " + wire);
+        }
+    }
+
+    enum Operation { COMPILE, RUN, INSPECT, VERIFY }
+    enum ModelPhase { INTAKE, GENERATE, EDIT, REPAIR }
+    enum Stage {
+        REQUEST_CHECK, AUTHORIZATION, MODEL_PREPARE, MODEL_INVOKE, EXTRACT,
+        PARSE_VALIDATE, EDIT_CHECK, LOWER, ENCODE, OBJECT_WRITE, LINK, EXECUTE,
+        VERIFY, RESULT_COMMIT
+    }
+    enum ResultStatus {
+        COMPILED, EXECUTED, VERIFIED_WITHIN_SCOPE, INSPECTED, FAILED_REQUIREMENT,
+        FAILED_SEMANTIC, REJECTED, UNSUPPORTED, BLOCKED, INCONCLUSIVE, UNKNOWN,
+        TIMEOUT, CONFLICT, FAILED_EXECUTION, FAILED_BUILD, INVALID_USAGE
+    }
+    enum RouteMode { DIRECT, LOWERED, RUNTIME }
+
+    record TargetProfile(Target target, String version, String os, String architecture,
+                         String abi, String objectFormat, Set<String> requiredFeatures,
+                         Map<String,Object> definition, Map<String,Object> designBinding) {}
+    record HostProfile(Host host, String version, Map<String,Object> definition,
+                       Map<String,Object> designBinding) {}
+    record Route(String opcode, Target target, RouteMode mode, Map<String,Object> binding) {}
+    record Capability(String id, boolean mandatory, String typeKind, Set<String> opcodes,
+                      Map<Target,Map<String,Route>> routes,
+                      Map<Target,Map<String,Object>> typeRoutes) {}
+
+    private final Map<String,String> assetHashes;
+    private final Map<Target,TargetProfile> targets;
+    private final Map<Host,HostProfile> hosts;
+    private final Map<String,Capability> capabilities;
+    private final Map<String,Capability> opcodeCapabilities;
+    private final Map<String,Capability> typeCapabilities;
+
+    private R8Product() {
+        byte[] handoff = readResource("DesignHandoff.json");
+        requireHash(handoff, HANDOFF_SHA256, "DesignHandoff");
+        Map<String,Object> handoffDto = Json.object(Json.parse(handoff));
+        require("AIC.DesignHandoff/1".equals(handoffDto.get("schema"))
+                && "DESIGN_FROZEN".equals(handoffDto.get("state")), "Invalid design handoff identity");
+        Map<String,Object> manifestReference = Json.object(handoffDto.get("design_asset_manifest"));
+        byte[] manifestBytes = readResource("DesignAssetManifest.jsonl");
+        requireHash(manifestBytes, Json.text(manifestReference.get("sha256")), "design asset manifest");
+        Map<String,String> hashes = new LinkedHashMap<>();
+        for (Map<String,Object> row : jsonLines(manifestBytes)) {
+            Map<String,Object> reference = Json.object(row.get("ref"));
+            String path = Json.text(reference.get("path"));
+            String hash = Json.text(reference.get("sha256"));
+            require(path.startsWith("docs/r8-design/") && hash.matches("[0-9a-f]{64}"), "Invalid manifest entry");
+            require(hashes.putIfAbsent(path.substring("docs/r8-design/".length()), hash) == null,
+                    "Duplicate design asset: " + path);
+        }
+        assetHashes = Map.copyOf(hashes);
+
+        Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");
+        Map<Target,TargetProfile> targetMap = new EnumMap<>(Target.class);
+        Map<String,Map<String,Object>> targetBindings = index(linesAsset("DP24_FinalTargetRegistry.jsonl"), "id");
+        require(targetBindings.size() == Target.values().length, "Target binding population mismatch");
+        for (Object value : Json.array(profiles.get("target_profiles"))) {
+            Map<String,Object> row = object(value);
+            Target id = Target.from(Json.text(row.get("id")));
+            Map<String,Object> binding = targetBindings.get(id.id);
+            require(binding != null && row.get("version").equals(binding.get("version")), "Target version binding mismatch");
+            String format = Json.text(object(row.get("object_format")).get("family"));
+            TargetProfile profile = new TargetProfile(id, Json.text(row.get("version")), Json.text(row.get("os")),
+                    Json.text(row.get("architecture")), Json.text(row.get("abi")), format,
+                    strings(row.get("features_required")), row, binding);
+            require(targetMap.putIfAbsent(id, profile) == null, "Duplicate target profile");
+        }
+        require(targetMap.size() == Target.values().length, "Missing target profile");
+        targets = Collections.unmodifiableMap(targetMap);
+
+        Map<Host,HostProfile> hostMap = new EnumMap<>(Host.class);
+        Map<String,Map<String,Object>> hostBindings = index(linesAsset("DP24_FinalHostRegistry.jsonl"), "id");
+        require(hostBindings.size() == Host.values().length, "Host binding population mismatch");
+        for (Object value : Json.array(profiles.get("host_profiles"))) {
+            Map<String,Object> row = object(value);
+            Host id = Host.from(Json.text(row.get("id")));
+            Map<String,Object> binding = hostBindings.get(id.id);
+            require(binding != null && row.get("version").equals(binding.get("version")), "Host version binding mismatch");
+            require(hostMap.putIfAbsent(id, new HostProfile(id, Json.text(row.get("version")), row, binding)) == null,
+                    "Duplicate host profile");
+        }
+        require(hostMap.size() == Host.values().length, "Missing host profile");
+        hosts = Collections.unmodifiableMap(hostMap);
+
+        Map<String,Capability> capabilityMap = new LinkedHashMap<>();
+        Map<String,Capability> opcodeMap = new LinkedHashMap<>();
+        Map<String,Capability> typeMap = new LinkedHashMap<>();
+        int routeCells = 0;
+        for (Map<String,Object> row : linesAsset("DP24_FinalCapabilityBindings.jsonl")) {
+            String id = Json.text(row.get("id"));
+            boolean typeCapability = "TYPE_CAPABILITY".equals(row.get("kind"));
+            require(typeCapability || "OPERATION_CAPABILITY".equals(row.get("kind")), "Unknown capability kind");
+            String typeKind = typeCapability ? Json.text(row.get("type_kind")) : null;
+            Set<String> ops = typeCapability ? Set.of() : strings(row.get("op_ids"));
+            boolean mandatory = Boolean.TRUE.equals(row.get("mandatory"));
+            require(mandatory, "Unadopted required capability: " + id);
+            Map<Target,Map<String,Route>> allRoutes = new EnumMap<>(Target.class);
+            Map<Target,Map<String,Object>> typeRoutes = new EnumMap<>(Target.class);
+            for (Object targetValue : Json.array(row.get("target_routes"))) {
+                Map<String,Object> routeGroup = object(targetValue);
+                Target target = Target.from(Json.text(routeGroup.get("target")));
+                if (typeCapability) {
+                    require(routeGroup.containsKey("abi_type_ref") && typeRoutes.putIfAbsent(target, routeGroup) == null,
+                            "Invalid type target route: " + id);
+                    continue;
+                }
+                Map<String,Route> group = new LinkedHashMap<>();
+                Object opRoutes = routeGroup.get("op_routes");
+                if (opRoutes != null) for (Object routeValue : Json.array(opRoutes)) {
+                    Map<String,Object> routeRow = object(routeValue);
+                    String op = Json.text(routeRow.get("op_id"));
+                    require(ops.contains(op), "Unexpected opcode route");
+                    Route route = new Route(op, target, RouteMode.valueOf(Json.text(routeRow.get("design_mode"))), routeRow);
+                    require(group.putIfAbsent(op, route) == null, "Duplicate opcode route");
+                    routeCells++;
+                }
+                require(group.keySet().equals(ops), "Missing target opcode route: " + id + "/" + target.id);
+                require(allRoutes.putIfAbsent(target, Map.copyOf(group)) == null, "Duplicate capability target route");
+            }
+            require((typeCapability ? typeRoutes.size() : allRoutes.size()) == Target.values().length,
+                    "Capability target population mismatch");
+            Capability capability = new Capability(id, mandatory, typeKind, ops,
+                    Collections.unmodifiableMap(allRoutes), Collections.unmodifiableMap(typeRoutes));
+            require(capabilityMap.putIfAbsent(id, capability) == null, "Duplicate capability");
+            if (typeCapability) require(typeMap.putIfAbsent(typeKind, capability) == null, "Duplicate type capacity");
+            for (String op : ops) require(opcodeMap.putIfAbsent(op, capability) == null, "Duplicate opcode membership");
+        }
+        require(capabilityMap.size() == 331 && opcodeMap.size() == 349 && typeMap.size() == 20 && routeCells == 2443,
+                "Required capability population mismatch");
+        capabilities = Map.copyOf(capabilityMap);
+        opcodeCapabilities = Map.copyOf(opcodeMap);
+        typeCapabilities = Map.copyOf(typeMap);
+        Map<String,Map<String,Object>> formatBindings = index(linesAsset("DP24_FinalFormatRegistry.jsonl"), "id");
+        require(formatBindings.size() == Format.values().length, "Format population mismatch");
+        for (Format format : Format.values()) {
+            Map<String,Object> binding = formatBindings.get(format.id);
+            require(binding != null && format.wireName.equals(binding.get("wire_format"))
+                    && format.wireVersion.equals(binding.get("wire_version")), "Format version mismatch");
+        }
+    }
+
+    private static R8Product instance;
+
+    static synchronized R8Product current() {
+        if (instance == null) instance = new R8Product();
+        return instance;
+    }
+    TargetProfile target(Target id) { return targets.get(id); }
+    HostProfile host(Host id) { return hosts.get(id); }
+    Set<String> opcodeIds() { return opcodeCapabilities.keySet(); }
+    Map<String,Capability> capabilities() { return capabilities; }
+
+    Map<String,Object> declaredTypeRoute(String kind, Target target) {
+        Capability capability = typeCapabilities.get(kind);
+        if (capability == null) throw new AicException("E_CAPABILITY_UNSUPPORTED", "Unknown R8 type kind: " + kind);
+        return capability.typeRoutes.get(target);
+    }
+
+    Route declaredRoute(String opcode, Target target) {
+        Capability capability = opcodeCapabilities.get(opcode);
+        if (capability == null) throw new AicException("E_CAPABILITY_UNSUPPORTED", "Unknown R8 operation: " + opcode);
+        Route route = capability.routes.get(target).get(opcode);
+        if (route == null) throw new AicException("E_CAPABILITY_UNSUPPORTED", "Operation has no declared target route: " + opcode);
+        return route;
+    }
+
+    Route requireImplementedRoute(String opcode, Target target, Set<String> implementedRouteIds) {
+        Route route = declaredRoute(opcode, target);
+        if (!implementedRouteIds.contains(opcode + "@" + target.id)) {
+            throw new AicException("E_CAPABILITY_UNSUPPORTED", "Required operation route has no actual implementation: " + opcode + "@" + target.id);
+        }
+        return route;
+    }
+
+    byte[] asset(String name) {
+        String expected = assetHashes.get(name);
+        if (expected == null) throw new AicException("E_SCHEMA", "Unregistered design asset: " + name);
+        byte[] bytes = readResource(name);
+        requireHash(bytes, expected, name);
+        return bytes;
+    }
+
+    Map<String,Object> objectAsset(String name) { return object(Json.parse(asset(name))); }
+    List<Map<String,Object>> linesAsset(String name) { return jsonLines(asset(name)); }
+
+    private static byte[] readResource(String name) {
+        if (!name.matches("[A-Za-z0-9_.-]+")) throw new AicException("E_SCHEMA", "Invalid internal resource name");
+        try (InputStream stream = R8Product.class.getResourceAsStream(RESOURCE_PREFIX + name)) {
+            if (stream == null) throw new AicException("E_SCHEMA", "Missing frozen R8 product resource: " + name);
+            byte[] bytes = stream.readNBytes(MAX_RESOURCE_BYTES + 1);
+            if (bytes.length > MAX_RESOURCE_BYTES) throw new AicException("E_LIMIT", "R8 resource exceeds bound: " + name);
+            return bytes;
+        } catch (IOException e) {
+            throw new AicException("E_INPUT", "Cannot read R8 product resource: " + name);
+        }
+    }
+
+    private static void requireHash(byte[] bytes, String expected, String label) {
+        require(Archive.sha256(bytes).equals(expected), "Digest mismatch in " + label);
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new AicException("E_SCHEMA", message);
+    }
+
+    private static List<Map<String,Object>> jsonLines(byte[] bytes) {
+        List<Map<String,Object>> rows = new ArrayList<>();
+        int from = 0;
+        for (int i = 0; i <= bytes.length; i++) {
+            if (i == bytes.length || bytes[i] == '\n') {
+                if (i > from) rows.add(object(Json.parse(java.util.Arrays.copyOfRange(bytes, from, i))));
+                else if (i < bytes.length) throw new AicException("E_SCHEMA", "Empty R8 resource row");
+                from = i + 1;
+            }
+        }
+        return List.copyOf(rows);
+    }
+
+    private static Map<String,Map<String,Object>> index(List<Map<String,Object>> rows, String key) {
+        Map<String,Map<String,Object>> byId = new LinkedHashMap<>();
+        for (Map<String,Object> row : rows) {
+            String id = Json.text(row.get(key));
+            require(byId.putIfAbsent(id, row) == null, "Duplicate registry identity: " + id);
+        }
+        return Map.copyOf(byId);
+    }
+
+    private static Set<String> strings(Object value) {
+        LinkedHashSet<String> values = new LinkedHashSet<>();
+        for (Object item : Json.array(value)) require(values.add(Json.text(item)), "Duplicate registry member");
+        return Collections.unmodifiableSet(values);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String,Object> object(Object value) {
+        return (Map<String,Object>) freeze(Json.object(value));
+    }
+
+    private static Object freeze(Object value) {
+        if (value instanceof Map<?,?> input) {
+            Map<String,Object> map = new LinkedHashMap<>();
+            for (Map.Entry<?,?> entry : input.entrySet()) map.put((String) entry.getKey(), freeze(entry.getValue()));
+            return Collections.unmodifiableMap(map);
+        }
+        if (value instanceof List<?> input) {
+            List<Object> list = new ArrayList<>(input.size());
+            for (Object item : input) list.add(freeze(item));
+            return Collections.unmodifiableList(list);
+        }
+        return value;
+    }
+}
