@@ -202,6 +202,10 @@ final class R8AggregateDomain implements R8SemanticValidation.DomainVerifier {
             throw R8TypedCore.error("E_TYPE","CONSTANT_REF_TYPE",node,node.syntax(),"Exact nonvoid declared constant required");
     }
     private R8ResultTypes.BoundaryBinding resolveBoundary(R8ResultTypes.Context actual,String kind,Map<String,Object> rule){
+        if(kind.equals("EffectOutcome")&&R8ServiceRegistry.selected(actual.node().node())!=null){
+            if(boundary==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual registered service result authority unavailable");
+            return boundary.resolve(actual,kind,rule);
+        }
         if(R8MemoryDomain.supports(actual.node().node().opId())&&Set.of("allocation_reference","EffectOutcome","qualified_reference","borrowed_reference").contains(kind))
             return memory.resolve(actual,kind,rule);
         if(boundary==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual remaining result boundary authority unavailable");
@@ -211,5 +215,9 @@ final class R8AggregateDomain implements R8SemanticValidation.DomainVerifier {
         if(actualGraph!=graph||actualConstants==null||actualResults==null)throw new AicException("E_ARTIFACT_CONFLICT","Aggregate flow requires actual declaration and constant acceptance");
         if(remaining==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual ownership and effect flow consumer unavailable");
         return remaining.verifyFlow(graph,bound,checkpoint);
+    }
+    @Override public Set<String> effectClosure(Graph graph,Function function,R8OpcodeValidator.BoundNode node,R8SymbolJson.Checkpoint checkpoint){
+        if(remaining==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual service effect closure verifier unavailable");
+        return remaining.effectClosure(graph,function,node,checkpoint);
     }
 }

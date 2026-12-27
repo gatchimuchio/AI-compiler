@@ -397,7 +397,7 @@ final class R8ResultTypes {
         if(declared==null||expected==null||!declared.id().equals(expected.id()))throw missing("Exact opcode result TypeId/absence differs");
         return expected;
     }
-    private Map<String,List<Type>> operandTypes(R8OpcodeValidator.BoundNode bound,Map<String,ValueDef> defs){
+    private static Map<String,List<Type>> operandTypes(R8OpcodeValidator.BoundNode bound,Map<String,ValueDef> defs){
         Map<String,List<Type>> result=new LinkedHashMap<>();
         List<Map<String,Object>> roles=objects(bound.row().get("operand_validation"));
         Node node=bound.node();
@@ -421,6 +421,9 @@ final class R8ResultTypes {
         return result;
     }
     private Context context(Function function,ConstantGraph constant,R8OpcodeValidator.BoundNode bound){
+        return context(graph,function,constant,bound);
+    }
+    static Context context(Graph graph,Function function,ConstantGraph constant,R8OpcodeValidator.BoundNode bound){
         Node node=bound.node();Map<String,ValueDef> defs=function!=null?function.values():constant!=null?constant.values():Map.of();
         Map<String,Object> attrs=node.attributes()==null?Map.of():Json.object(wire(node.attributes()));
         return new Context(graph,function,constant,bound,attrs,operandTypes(bound,defs));

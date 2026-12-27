@@ -398,6 +398,14 @@ final class R8GuardWorker {
             return acknowledge(client.request(command, body, boot.scope().authorization(), earlier(commandDeadline, deadline)));
         }
 
+        R8GuardChannel.Response requestEffect(R8GuardChannel.Command command,Map<String,Object> body,long commandDeadline){
+            requireActive();
+            if(!Set.of(R8GuardChannel.Command.RESERVE_ACTION,R8GuardChannel.Command.START_ACTION,
+                    R8GuardChannel.Command.REPORT_EFFECT,R8GuardChannel.Command.SETTLE_ACTION).contains(command))
+                throw invalid("Exact private effect command required");
+            return client.request(command,body,boot.scope().authorization(),earlier(commandDeadline,deadline));
+        }
+
         void stageBoundary(String operationId, R8Product.Stage stage, boolean entering,
                            R8GuardChannel.Ref stageSnapshot, R8GuardChannel.Ref managedLedger, long commandDeadline) {
             request(R8GuardChannel.Command.STAGE_BOUNDARY, Json.obj("binding_ref", boot.scope().workerBinding().wire(),

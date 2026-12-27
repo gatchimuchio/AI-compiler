@@ -30,6 +30,9 @@ final class R8SemanticValidation {
         Check verifyDeclarations(Graph graph,R8OpcodeValidator.BoundGraph bound,List<R8NumericDomain.Binding> numeric,R8FormatCodec.Structural candidate,
                                  Map<String,Object> target,ContentRef resource,R8Budget budget,R8SymbolJson.Checkpoint checkpoint);
         Check verifyFlow(Graph graph,R8OpcodeValidator.BoundGraph bound,R8SymbolJson.Checkpoint checkpoint);
+        default Set<String> effectClosure(Graph graph,Function function,R8OpcodeValidator.BoundNode node,R8SymbolJson.Checkpoint checkpoint){
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual registered service conditional effect proof unavailable");
+        }
     }
     static final class Accepted {
         private final Graph graph;private final R8OpcodeValidator.BoundGraph bound;private final R8CoreFlow.FlowResult flow;private final List<R8NumericDomain.Binding> numeric;private final String semanticHash;
@@ -83,8 +86,8 @@ final class R8SemanticValidation {
                 }
             }
             Check declarationsCheck=domains.verifyDeclarations(graph,bound,numeric,candidate,target,resourceLedger,budget,store::checkpointGuarded);
-            bindDomainArtifacts(op,candidate,resourceLedger,profiles,tables,declarationsCheck);addGuards(guards,declarationsCheck);
-            phase.pass("P06_DOMAIN_STATIC");R8CoreFlow.FlowResult flow=R8CoreFlow.validate(graph,bound,store::checkpointGuarded);
+            bindDomainArtifacts(op,graph,candidate,resourceLedger,profiles,tables,declarationsCheck);addGuards(guards,declarationsCheck);
+            phase.pass("P06_DOMAIN_STATIC");R8CoreFlow.FlowResult flow=R8CoreFlow.validate(graph,bound,store::checkpointGuarded,domains::effectClosure);
             addGuards(guards,domains.verifyFlow(graph,bound,store::checkpointGuarded));phase.pass("P07_FLOW");
             tables.addAll(retainTables(prefix));retainFlow(prefix,graph,flow,tables,guards,grant.profile());R8FormatCodec.IdentityMaterial material=codec.executionIdentityMaterial(candidate);
             String hash=Archive.sha256(material.preimage());
@@ -120,7 +123,7 @@ final class R8SemanticValidation {
         }
         if(actual.failure()!=null)throw actual.failure();
     }
-    private void bindDomainArtifacts(R8StageJournal.Operation op,R8FormatCodec.Structural candidate,ContentRef resource,
+    private void bindDomainArtifacts(R8StageJournal.Operation op,Graph graph,R8FormatCodec.Structural candidate,ContentRef resource,
             List<ContentRef> profiles,List<Map<String,Object>> tables,Check check){
         if(check==null)throw new AicException("E_PROFILE_UNKNOWN","Domain artifact production unavailable");
         Map<String,Integer> ordinals=new LinkedHashMap<>();Set<List<String>> identities=new LinkedHashSet<>();
@@ -137,6 +140,12 @@ final class R8SemanticValidation {
             }else if(artifact.kind().equals("FOREIGN_BINDING")){
                 R8Schema.ofAsset("DP09_FinalForeignBinding.schema.json").validate("ForeignBinding",body);
                 actualIdentity=Json.text(body.get("foreign_import_id"));
+            }else if(artifact.kind().equals("SERVICE_BINDING")){
+                R8Schema.ofAsset(R8ServiceDomain.SCHEMA).validate("ServiceBinding",body);
+                actualIdentity=R8ServiceDomain.verifyBindingIdentity(graph,artifact.identity(),Json.text(body.get("service_id")));
+            }else if(artifact.kind().equals("MODULE_GRAPH")){
+                R8Schema.ofAsset(R8ServiceDomain.SCHEMA).validate("ModuleGraph",body);
+                actualIdentity=graph.moduleId();
             }else throw new AicException("E_ARTIFACT_CONFLICT","Undeclared domain artifact kind");
             if(!artifact.identity().equals(actualIdentity)||!identities.add(List.of(artifact.kind(),actualIdentity)))
                 throw new AicException("E_ARTIFACT_CONFLICT","Domain artifact identity differs or is duplicated");

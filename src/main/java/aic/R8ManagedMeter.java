@@ -446,6 +446,16 @@ final class R8ManagedMeter {
         return receipt;
     }
 
+    /** Trusted entry descriptor storage is mechanical and cannot introduce a semantic occurrence. */
+    synchronized Reservation reserveEntryMetadata(Actor actor,Site entrySite,long bytes) {
+        requireActor(actor);Objects.requireNonNull(entrySite);ensureOpen();
+        if(bytes<0)throw invalid("Negative entry metadata reservation");
+        WorkerKey worker=actor.worker();
+        if(!worker.entryFrameAdmitted||worker.depth.used==0||worker.depth.unknown!=0||worker.occurrenceSequence!=0||worker.pendingSteps!=0)
+            throw invalid("Actual initial admitted entry frame without semantic activity required");
+        return reserveChecked(actor,entrySite,Demand.counters(Map.of(runKey(Metric.NATIVE_HEAP),bytes)));
+    }
+
     private Reservation reserveChecked(Actor actor, Site site, Demand demand) {
         try {
             return reserveInternal(actor, site, Objects.requireNonNull(demand));

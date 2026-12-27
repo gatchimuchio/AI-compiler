@@ -681,6 +681,7 @@ final class R8EvidenceManifest {
         if(type.asset().equals("DP05_FinalValidationArtifacts.schema.json"))return Set.of("TypedIR","ValidationRecord").contains(type.def());
         if(Set.of("DP07_FinalLayoutArtifacts.schema.json","DP07_FinalLayoutArtifacts.r2.schema.json").contains(type.asset()))return Set.of("LayoutRecord","ConstantEvaluation","StaticDataPlan").contains(type.def());
         if(type.asset().equals("DP08_FinalMemoryArtifacts.schema.json"))return Set.of("MemoryState","MemoryTransition").contains(type.def());
+        if(type.asset().equals(R8ServiceEvidence.ASSET))return Set.of("ServiceBinding","ModuleGraph","ServiceObservation","InitObservation").contains(type.def());
         if(type.asset().equals(D19))return Set.of("ArtifactBinding","StageRecord","EventRecord","BuildRecord","CacheRecord",
                 "ObservationRecord","ToolInvocation","Manifest").contains(type.def());
         return type.asset().equals(RESOURCE)&&type.def().equals("Gate")||type.asset().equals(PUBLIC)
@@ -739,6 +740,7 @@ final class R8EvidenceManifest {
             priorEvents.add(r);
         }
         Set<String> bindingIds=new HashSet<>();List<ContentRef> profiles=new ArrayList<>();int gates=0;
+        Map<String,List<R8ServiceEvidence.Slot>> serviceSlots=new LinkedHashMap<>();Map<String,ContentRef> typedIrByOperation=new LinkedHashMap<>();
         for(ContentRef r:unique(journal.bindingRefs())){
             Map<String,Object>b=read(store,r,D19,"ArtifactBinding");sameRun(store,b);
             require(bindingIds.add(occurrence(b)+"\n"+text(b,"role")+"\n"+text(b,"slot_id")),"Duplicate actual artifact binding");
@@ -747,12 +749,40 @@ final class R8EvidenceManifest {
             same(occurrence(s),occurrence(b),"Artifact producer occurrence differs");
             if(ref(b.get("content")).present())require(!Set.of("NOT_RUN","NOT_APPLICABLE").contains(text(s,"status")),"Actual artifact producer did not run");
             for(ContentRef p:contentRefs(b.get("profile_refs")))if(!profiles.contains(p))profiles.add(p);
+            ContentRef actualContent=ref(b.get("content"));String role=text(b,"role"),slot=text(b,"slot_id"),definition=R8ServiceEvidence.definition(role,slot),operation=text(b,"operation_id");
+            if(role.equals("IR")&&slot.equals("TYPED_IR")&&actualContent.present())typedIrByOperation.put(operation,actualContent);
+            if(definition!=null&&actualContent.present()){
+                List<ContentRef> parents=contentRefs(b.get("parent_refs"));Map<String,Object> body=read(store,actualContent,R8ServiceEvidence.ASSET,definition);
+                store.attachActualType(actualContent,new R8EvidenceStore.TypedSchema(R8ServiceEvidence.ASSET,definition));
+                serviceSlots.computeIfAbsent(operation,key->new ArrayList<>()).add(new R8ServiceEvidence.Slot(slot,actualContent,parents));
+                if(definition.equals("ServiceBinding")||definition.equals("ModuleGraph")){
+                    same("PARSE_VALIDATE",text(s,"stage"),"Actual D10 static producer stage");
+                    if(definition.equals("ServiceBinding"))R8ServiceDomain.verifyEvidenceParents(body,parents);else R8ServiceEvidence.verifyModuleParents(body,parents);
+                }else{
+                    require(Set.of("EXECUTE","VERIFY").contains(text(s,"stage")),"Actual D10 runtime producer stage differs");
+                    ContentRef typed=R8ServiceEvidence.selectedTypedParent(parents,p->{
+                        R8EvidenceStore.TypedSchema type=store.typedSchema(p);
+                        return type!=null&&"DP05_FinalValidationArtifacts.schema.json".equals(type.asset())&&"TypedIR".equals(type.def());
+                    },store::readJson,definition,body);
+                    if(definition.equals("ServiceObservation"))R8ServiceEvidence.verifyServiceObservation(body,store.identity(),typed,store.readJson(typed),parents,store::readJson);
+                    else R8ServiceEvidence.verifyInitObservation(body,store.identity(),typed,store.readJson(typed),parents,store::readJson);
+                }
+            }
             if("RESOURCE_LEDGER".equals(b.get("role"))&&"PUBLICATION_GATE".equals(b.get("slot_id"))){
                 gates++;same(commit.operationId(),text(b,"operation_id"),"Gate producer operation differs");
                 same("READY",s.get("status"),"Gate producing stage not actual READY");
                 same(gate.ref(),ref(b.get("content")),"Actual gate binding differs");
                 require(contentRefs(b.get("parent_refs")).contains(origin),"Actual original provenance missing from gate");
             }
+        }
+        for(R8StageJournal.StageView stage:journal.stages())if(stage.status()==R8StageJournal.Status.PASS){
+            String operation=stage.operation().operationId();List<R8ServiceEvidence.Slot> actual=serviceSlots.getOrDefault(operation,List.of());
+            if(stage.operation().stage()==R8Product.Stage.PARSE_VALIDATE){
+                ContentRef ir=typedIrByOperation.get(operation);verify(store,ir);R8ServiceEvidence.staticScope(ir,store.readJson(ir),actual,store::readJson);
+            }else if(Set.of(R8Product.Stage.EXECUTE,R8Product.Stage.VERIFY).contains(stage.operation().stage()))R8ServiceEvidence.verifyHistory(actual,store::readJson,p->{
+                R8EvidenceStore.TypedSchema type=store.typedSchema(p);
+                return type!=null&&"DP05_FinalValidationArtifacts.schema.json".equals(type.asset())&&"TypedIR".equals(type.def());
+            },true);
         }
         same(1,gates,"Manifest must include one actual positive publication gate");
         return List.copyOf(profiles);

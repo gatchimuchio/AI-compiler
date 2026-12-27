@@ -239,6 +239,16 @@ final class R8EvidenceReadback {
                 require(fin.outputs().contains(b.content())||b.producer().outputs().contains(b.content())||(commitInput&&fin.inputs().contains(b.content())),
                         "E_ARTIFACT_CONFLICT","Artifact content absent from actual stage occurrence");
             }
+            for(Stage stage:selected.values())if("PASS".equals(stage.status())){
+                List<Binding> population=bindings.stream().filter(b->b.producer().operationId().equals(stage.operationId())&&b.content().present()).toList();
+                List<R8ServiceEvidence.Slot> actual=population.stream().filter(b->R8ServiceEvidence.definition(b.role(),b.slot())!=null)
+                        .map(b->new R8ServiceEvidence.Slot(b.slot(),b.content(),refs(b.record(),"parent_refs"))).toList();
+                if(stage.stage().equals("PARSE_VALIDATE")){
+                    List<ContentRef> typed=population.stream().filter(b->b.role().equals("IR")&&b.slot().equals("TYPED_IR")).map(Binding::content).toList();
+                    require(typed.size()==1,"E_ARTIFACT_CONFLICT","Actual selected TypedIR producer population differs");
+                    R8ServiceEvidence.staticScope(typed.get(0),typed(typed.get(0),"DP05_FinalValidationArtifacts.schema.json","TypedIR"),actual,this::metadata);
+                }else if(Set.of("EXECUTE","VERIFY").contains(stage.stage()))R8ServiceEvidence.verifyHistory(actual,this::metadata,this::typedIrParent,true);
+            }
         }
         private void knownTyped(Binding b){
             if(!b.content().present())return;
@@ -261,6 +271,24 @@ final class R8EvidenceReadback {
                 String asset="DP09_FinalForeignBinding.schema.json";Map<String,Object> body=typed(b.content(),asset,"ForeignBinding");
                 schemaEdges(b.content(),asset,"ForeignBinding",body);
                 R8ForeignBinding.verifyEvidenceParents(body,refs(b.record(),"parent_refs"));return;
+            }
+            String serviceDefinition=R8ServiceEvidence.definition(b.role(),b.slot());
+            if(serviceDefinition!=null){
+                Map<String,Object> body=typed(b.content(),R8ServiceEvidence.ASSET,serviceDefinition);
+                schemaEdges(b.content(),R8ServiceEvidence.ASSET,serviceDefinition,body);
+                List<ContentRef> parents=refs(b.record(),"parent_refs");
+                if(Set.of("ServiceBinding","ModuleGraph").contains(serviceDefinition)){
+                    require("PARSE_VALIDATE".equals(b.producer().stage()),"E_ARTIFACT_CONFLICT","Unexpected actual D10 validation producer");
+                    if(serviceDefinition.equals("ServiceBinding"))R8ServiceDomain.verifyEvidenceParents(body,parents);
+                    else R8ServiceEvidence.verifyModuleParents(body,parents);
+                }else{
+                    require(Set.of("EXECUTE","VERIFY").contains(b.producer().stage()),"E_ARTIFACT_CONFLICT","Unexpected actual D10 runtime producer");
+                    ContentRef selected=R8ServiceEvidence.selectedTypedParent(parents,this::typedIrParent,this::metadata,serviceDefinition,body);
+                    Map<String,Object> ir=typed(selected,"DP05_FinalValidationArtifacts.schema.json","TypedIR");
+                    if(serviceDefinition.equals("ServiceObservation"))R8ServiceEvidence.verifyServiceObservation(body,identity,selected,ir,parents,this::metadata);
+                    else R8ServiceEvidence.verifyInitObservation(body,identity,selected,ir,parents,this::metadata);
+                }
+                return;
             }
             if(role.matches("RUNTIME:FRAME_RECORD/(0|[1-9][0-9]*)")||role.matches("MIR:CALL_PLAN/(0|[1-9][0-9]*)")){
                 String definition=role.startsWith("RUNTIME:")?"FrameRecord":"CallPlan";
@@ -308,6 +336,15 @@ final class R8EvidenceReadback {
                 default->b.role().equals("FORMAT_CARD")&&b.slot().matches("SEMANTIC_BRANCH_FACT/(0|[1-9][0-9]*)")?"ScopeBranchFact":null;
             };
             if(def!=null)schemaEdges(b.content(),MODEL,def,typed(b.content(),MODEL,def));
+        }
+        private boolean typedIrParent(ContentRef ref){
+            if(bindings.stream().anyMatch(b->b.content().equals(ref)&&b.role().equals("IR")&&b.slot().equals("TYPED_IR")))return true;
+            // Saved-artifact verify may carry an exact prior TypedIR as an actual retained parent without a new PARSE_VALIDATE producer.
+            if(!ref.present()||!ref.mediaType().equals("application/json")||ref.sizeBytes()>R8Budget.Profile.reference().cap("per_file_bytes"))return false;
+            Map<String,Object> actual;
+            try{actual=metadata(ref);}catch(RuntimeException unavailable){return false;}
+            if(!"AIC.R8.TypedIR/1".equals(actual.get("schema")))return false;
+            R8Schema.ofAsset("DP05_FinalValidationArtifacts.schema.json").validate("TypedIR",actual);return true;
         }
         private void schemaEdges(ContentRef from,String asset,String definition,Map<String,Object> value){
             for(ContentRef dependency:new SchemaEdges().collect(asset,definition,value))edge(from,dependency);

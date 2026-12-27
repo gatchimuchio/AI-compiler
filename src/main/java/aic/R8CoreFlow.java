@@ -41,11 +41,17 @@ final class R8CoreFlow {
         void release(String control){for(Set<String> active:reservations.values())active.remove(control);}
         void moveControl(String source,String result){for(Set<String> active:reservations.values())if(active.remove(source))active.add(result);Set<String> children=reservations.remove(source);if(children!=null)reservations.computeIfAbsent(result,k->new HashSet<>()).addAll(children);}
     }
+    interface EffectResolver {Set<String> resolve(Graph graph,Function function,BoundNode node,Checkpoint checkpoint);}
     static FlowResult validate(Graph graph,BoundGraph bound,Checkpoint checkpoint){
+        return validate(graph,bound,checkpoint,(actual,function,node,check)->{
+            throw error("E_ENFORCEMENT_UNAVAILABLE","SERVICE_EFFECT_SCOPE_UNRESOLVED",node.node(),node.node().syntax(),"Actual registered service effect plan required");
+        });
+    }
+    static FlowResult validate(Graph graph,BoundGraph bound,Checkpoint checkpoint,EffectResolver resolver){
         if(bound.graph()!=graph)throw new IllegalArgumentException("Flow graph differs from actual opcode-bound graph");
         Set<FlowGuard> guards=new LinkedHashSet<>();Map<String,BoundFunction> functions=new LinkedHashMap<>();for(BoundFunction f:bound.functions())if(functions.putIfAbsent(f.function().id(),f)!=null||graph.functions().get(f.function().id())!=f.function())throw new IllegalArgumentException("Opcode binding aliases function identity");
         if(!functions.keySet().equals(graph.functions().keySet()))throw new IllegalArgumentException("Incomplete actual opcode-bound function population");
-        for(BoundFunction f:functions.values())new Flow(graph,f,guards,checkpoint).validate();return new FlowResult(List.copyOf(guards),effects(graph,functions,guards,checkpoint));
+        for(BoundFunction f:functions.values())new Flow(graph,f,guards,checkpoint).validate();return new FlowResult(List.copyOf(guards),effects(graph,functions,guards,checkpoint,resolver));
     }
     private static final class Flow {
         final Graph graph;final Function function;final Map<String,BoundNode> bound=new LinkedHashMap<>();final Set<FlowGuard> guards;final Checkpoint checkpoint;
@@ -243,15 +249,11 @@ final class R8CoreFlow {
         Value v=R8SymbolCodec.content(pending.pop());if(v instanceof RecordValue r){if(r.definition().equals("Ref_VALUE"))out.add(text(r,"id"));else for(int i=r.fields().size()-1;i>=0;i--)pending.push(r.fields().get(i).value());}
         else if(v instanceof SequenceValue seq)for(int i=seq.values().size()-1;i>=0;i--)pending.push(seq.values().get(i));
     }return List.copyOf(out);}
-    private static final class Services {
-        static final Map<String,Map<String,Object>> ROWS=rows();
-        private static Map<String,Map<String,Object>> rows(){Map<String,Map<String,Object>> out=new HashMap<>();for(Map<String,Object> row:R8Product.current().linesAsset("DP10_FinalServiceRegistry.jsonl"))out.put(Json.text(row.get("service_id")),row);return Map.copyOf(out);}
-    }
-    private static Map<String,Set<String>> effects(Graph graph,Map<String,BoundFunction> functions,Set<FlowGuard> guards,Checkpoint checkpoint){
+    private static Map<String,Set<String>> effects(Graph graph,Map<String,BoundFunction> functions,Set<FlowGuard> guards,Checkpoint checkpoint,EffectResolver resolver){
         Map<String,Set<String>> effects=new LinkedHashMap<>(),calls=new LinkedHashMap<>();for(BoundFunction f:functions.values()){
             Set<String> set=new LinkedHashSet<>(),direct=new LinkedHashSet<>();effects.put(f.function().id(),set);calls.put(f.function().id(),direct);
             for(BoundNode bound:f.nodes()){
-                checkpoint.check();Node node=bound.node();set.addAll(localEffects(graph,f.function(),bound,guards));
+                checkpoint.check();Node node=bound.node();set.addAll(localEffects(graph,f.function(),bound,guards,checkpoint,resolver));
                 if(Set.of("call.direct","call.indirect","call.foreign","invoke").contains(node.opId())){
                     RecordValue callee=record(node.operands().get(0));String kind=text(callee,"kind"),id=text(callee,"id");
                     if(kind.equals("FUNCTION")&&graph.functions().containsKey(id))direct.add(id);
@@ -277,23 +279,14 @@ final class R8CoreFlow {
     private static Signature resolvedSignature(Graph graph,Function function,RecordValue ref){String id=text(ref,"id");return switch(text(ref,"kind")){
         case "FUNCTION"->R8ForeignBinding.internalSignature(graph,id);case "IMPORT"->{Decl d=graph.imports().get(id);yield d==null?null:d.signature();}
         case "VALUE"->{ValueDef d=function.values().get(id);yield d!=null&&d.type().kind()==TypeKind.FUNCTION_REF?graph.signatures().get(d.type().field("signature")):null;}default->null;};}
-    private static Set<String> localEffects(Graph graph,Function function,BoundNode bound,Set<FlowGuard> guards){
-        Node n=bound.node();String op=n.opId(),service=op;Set<String> out=new LinkedHashSet<>();if(op.equals("service.call"))service=text(record(n.operands().get(0)),"id");
-        Map<String,Object> row=Services.ROWS.get(service);if(row!=null){
-            Map<String,Object> contract=Json.object(row.get("canonical_effect_contract"));out.addAll(Json.array(contract.get("admission_base")).stream().map(Json::text).toList());
-            if(Set.of("vector.load","vector.store","vector.masked_load","vector.masked_store").contains(op)&&text(n.attributes(),"boundary_mode").equals("MANAGED"))out.remove("FOREIGN");
-            switch(service){
-                case "io.file.open"->{String tag=op.equals("io.file.open")?knownModeTag(graph,function,n.operands().get(2)):null;if(tag==null||tag.equals("3")||tag.equals("5"))out.add("WRITE");}
-                case "io.handle.close"->{Type handle=op.equals("io.handle.close")?operandType(function,n.operands().get(0)):null;if(handle==null||handle.kind()==TypeKind.CAPABILITY_HANDLE&&Set.of("FILE","STREAM").contains(handle.field("kind_id")))out.add("WRITE");}
-                case "os.process.wait","thread.detach"->out.add("RELEASE");
-                case "os.process.spawn"->throw error("E_ENFORCEMENT_UNAVAILABLE","CHILD_EFFECT_SCOPE_UNRESOLVED",n,n.syntax(),"Exact approved child effect scope and transitive bound must be supplied by the actual DI10 domain owner");
-                case "tls.address","tls.load","tls.store"->{Value declared=n.attributes().field("effects");if(declared==null||record(declared).field("effect_kinds")==null)throw error("E_ENFORCEMENT_UNAVAILABLE","TLS_EFFECT_SCOPE_UNRESOLVED",n,n.syntax(),"Exact TLS conditional effect declaration unavailable");}
-                default->{ }
-            }
-            for(String field:List.of("effect_set","effects")){
-                Value raw=n.attributes()==null?null:n.attributes().field(field);if(raw==null)continue;Value actual=R8SymbolCodec.content(raw);
-                if(actual instanceof RecordValue r&&r.field("effect_kinds")!=null)out.addAll(set(r,"effect_kinds"));
-                else if(actual instanceof SequenceValue seq)for(Value effect:seq.values())out.add(text(effect));
+    private static Set<String> localEffects(Graph graph,Function function,BoundNode bound,Set<FlowGuard> guards,Checkpoint checkpoint,EffectResolver resolver){
+        Node n=bound.node();String op=n.opId(),service=R8ServiceRegistry.selected(n);Set<String> out=new LinkedHashSet<>();
+        if(service!=null){
+            if(R8ServiceRegistry.managedVector(n))out.add(op.endsWith("load")?"READ":"WRITE");
+            else{
+                Set<String> actual=resolver.resolve(graph,function,bound,checkpoint);
+                if(actual==null)throw error("E_ENFORCEMENT_UNAVAILABLE","SERVICE_EFFECT_SCOPE_UNRESOLVED",n,n.syntax(),"Actual registered service effect plan unavailable");
+                out.addAll(actual);
             }
         }else if(bound.row().get("effects") instanceof Map<?,?> raw){
             Map<String,Object> effects=Json.object(raw);if(effects.get("possible_declared_effects")!=null)out.addAll(Json.array(effects.get("possible_declared_effects")).stream().map(Json::text).toList());
@@ -306,11 +299,4 @@ final class R8CoreFlow {
         if(!DECLARED_EFFECTS.containsAll(out))throw error("E_TYPE","EFFECT_KIND",n,n.syntax(),"Actual effect closure contains unknown kind");return out;
     }
     private static Type operandType(Function function,Value operand){List<String> refs=references(operand);if(refs.size()!=1)return null;ValueDef def=function.values().get(refs.get(0));return def==null?null:def.type();}
-    private static String knownModeTag(Graph graph,Function function,Value raw){
-        List<String> refs=references(raw);if(refs.size()!=1)return null;Node n=function.nodes().get(refs.get(0));if(n==null)return null;
-        if(n.opId().equals("variant.construct"))return text(record(n.attributes().field("tag")),"value");
-        if(n.opId().equals("const.value")){Decl c=graph.constants().get(text(record(n.operands().get(0)),"id"));if(c!=null){RecordValue value=record(c.syntax().field("value"));if(text(value,"kind").equals("LITERAL")){
-            RecordValue literal=record(value.field("literal"));if(text(literal,"kind").equals("VARIANT"))return text(record(literal.field("value")),"tag");
-        }}}return null;
-    }
 }

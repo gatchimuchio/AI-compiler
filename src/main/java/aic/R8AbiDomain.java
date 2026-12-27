@@ -352,6 +352,10 @@ final class R8AbiDomain implements R8SemanticValidation.DomainVerifier,R8ResultT
         if(remaining==null)throw blocked("Actual module/concurrency flow verifier unavailable");
         return remaining.verifyFlow(graph,bound,checkpoint);
     }
+    @Override public Set<String> effectClosure(Graph graph,Function function,R8OpcodeValidator.BoundNode node,R8SymbolJson.Checkpoint checkpoint){
+        if(remaining==null)throw blocked("Actual service effect closure verifier unavailable");
+        return remaining.effectClosure(graph,function,node,checkpoint);
+    }
     R8ForeignBinding.Verified foreignBinding(R8SemanticValidation.Accepted accepted,String function,String node){
         R8ForeignBinding.Verified binding=calls.get(List.of(function,node));
         if(binding==null||binding.request().graph()!=accepted.graph())throw invalid("Actual accepted foreign binding unavailable");
@@ -363,7 +367,11 @@ final class R8AbiDomain implements R8SemanticValidation.DomainVerifier,R8ResultT
             R8ForeignBinding.Verified binding=calls.get(List.of(function.id(),node.id()));
             if(binding==null||binding.request().graph()!=graph)throw blocked("Actual foreign resolved result binding unavailable");
             String t=binding.resultType(),e=R8ResultTypes.helperId("ForeignError",List.of()),p=binding.partialType(),d=binding.effectDomain();
-            return new BoundaryBinding(R8ResultTypes.helperId("EffectOutcome",List.of(t,e,p,d)),Map.of("T",t,"E",e,"P",p,"D",d),binding.ref().artifactId());
+            Map<String,String> parameters=Map.of("T",t,"E",e,"P",p,"D",d);String result=R8ResultTypes.helperId("EffectOutcome",List.of(t,e,p,d));
+            if(remainingResults==null)throw blocked("Actual D10 foreign service binding unavailable");
+            BoundaryBinding service=remainingResults.resolve(actual,kind,rule);
+            if(service==null||!service.parameters().equals(parameters)||!service.typeId().equals(result))throw invalid("D09 foreign binding and actual D10 service result differ");
+            return service;
         }
         if(kind.equals("CleanupOutcomeTyped")&&node.opId().equals("cleanup.execute")){
             Signature signature=cleanupSignature(graph,node,store::checkpointGuarded);List<String> args=cleanupOutcome(graph,signature);

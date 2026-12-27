@@ -73,6 +73,12 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
     /** Trusted actual runtime actor, path/cleanup, HB and external-region authority. */
     interface Authority {
         ContentRef scope(Step step,Scope scope);
+        default ContentRef entryScope(R8ManagedMeter.Actor actor,R8ManagedMeter.Site site,Scope scope){
+            throw unavailable("Actual trusted entry scope proof unavailable");
+        }
+        default ContentRef handoffScope(Step source,Scope recipient,ContentRef actualHandoffPlan){
+            throw unavailable("Actual admitted recipient handoff scope proof unavailable");
+        }
         ContentRef access(Step step,Scope scope,ReferenceSnapshot reference,Extent extent,AccessRequest request);
         ContentRef store(Step step,Scope scope,ReferenceSnapshot reference,Extent extent,List<CellValue> values);
         ContentRef retire(Step step,Scope scope,AllocationSnapshot allocation);
@@ -180,14 +186,32 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
     private final Map<Long,ProtectedIdentity> pendingDelegated=new LinkedHashMap<>();
     ProtectedIssue reserveProtectedIdentity(Step step,Scope scope,Type type,boolean cleanupEntry){
         checkScope(step,scope);actual(graph,type);
+        long metadata=protectedMetadata(type,cleanupEntry);
+        return protectedIssue(step,scope,type,metadata,reserve(step,metadata));
+    }
+    ProtectedIssue reserveEntryProtectedIdentity(R8ManagedMeter.Actor actor,R8ManagedMeter.Site site,Scope scope,Type type){
+        Objects.requireNonNull(actor);if(scope==null||!scope.actor().equals(actor))throw invalid("Trusted entry actor/scope mismatch");
+        checkpoint.check();actual(graph,type);proof(authority.entryScope(actor,site,scope));
+        long metadata=protectedMetadata(type,false);
+        return protectedIssue(null,scope,type,metadata,meter.reserveEntryMetadata(actor,site,metadata));
+    }
+    ProtectedIssue reserveHandoffProtectedIdentity(Step source,Scope recipient,Type type,ContentRef actualHandoffPlan){
+        Objects.requireNonNull(source);Objects.requireNonNull(recipient);checkpoint.check();actual(graph,type);
+        proof(actualHandoffPlan);proof(authority.handoffScope(source,recipient,actualHandoffPlan));
+        long metadata=protectedMetadata(type,false);
+        return protectedIssue(source,recipient,type,metadata,reserve(source,metadata));
+    }
+    private long protectedMetadata(Type type,boolean cleanupEntry){
         String payload=switch(type.kind()){
             case FUNCTION_REF->"FunctionRefPayload";case TASK,THREAD->"ActorHandlePayload";
             case CAPABILITY_HANDLE->"CapabilityPayload";case EFFECT_TOKEN->"EffectTokenPayload";
             default->throw invalid("Delegated issuer requires an exact protected non-memory kind");
         };
         if(cleanupEntry&&type.kind()!=TypeKind.CAPABILITY_HANDLE)throw invalid("Cleanup identity requires exact capability handle kind");
-        long metadata=add(meta("DescriptorHeader"),meta(payload),meta("IdentityRecord"),meta("SliceDescriptor"),cleanupEntry?add(meta("CleanupResourceRecord"),meta("CleanupReservationRecord")):0);
-        R8ManagedMeter.Reservation reservation=reserve(step,metadata);long identity;
+        return add(meta("DescriptorHeader"),meta(payload),meta("IdentityRecord"),meta("SliceDescriptor"),cleanupEntry?add(meta("CleanupResourceRecord"),meta("CleanupReservationRecord")):0);
+    }
+    private ProtectedIssue protectedIssue(Step step,Scope scope,Type type,long metadata,R8ManagedMeter.Reservation reservation){
+        long identity;
         synchronized(lock){open();identity=id();}return new ProtectedIssue(this,identity,metadata,step,scope,type,reservation);
     }
     Protected publishProtectedIdentity(ProtectedIssue issue,ProtectedIdentity identity,IdentityAuthority registry,ContentRef actualRegistration){
@@ -554,6 +578,7 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         private final Step step;private final Scope scope;private final List<AccessPlan> plans;
         private final R8ManagedMeter.Reservation initialReservation;private final long initialScratch;
         private final Map<Integer,Staged> writes=new LinkedHashMap<>();private final Set<Integer> moves=new LinkedHashSet<>();
+        private final Set<Integer> prefixDestinations=new LinkedHashSet<>();
         private final Set<Allocation> retirements=new LinkedHashSet<>();private final Set<Long> retireDynamicIds=new LinkedHashSet<>();
         private final Set<Allocation> attachedPins=new LinkedHashSet<>();private final List<Hold> holds=new ArrayList<>();
         private ContentRef preflight,terminal;private boolean closed,committed;private DynamicChange dynamic;private Protected dynamicResult;
@@ -608,6 +633,22 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             AccessPlan p=plan(index);if(p.request.mode()!=AccessMode.WRITE||p.request.type()!=null||slice.bytes.length!=bytes(p.extent.length()))throw invalid("Exact byte write guard required");
             proof(authority.store(step,scope,p.descriptor.snapshot(),p.extent,List.of()));
             if(writes.putIfAbsent(index,new Staged(slice,List.of(),false))!=null)throw invalid("Duplicate staged memory write");
+        }
+        /** Preflight the whole maximum destination before starting an external receive. */
+        void requireSafeBytePrefixDestination(int index){
+            AccessPlan p=plan(index);if(p.request.mode()!=AccessMode.WRITE||p.request.type()!=null)throw invalid("Exact guarded byte receive destination required");
+            synchronized(lock){open();for(TypedCell cell:p.descriptor.allocation.cells.values())
+                if(cell.state()==CellState.VALID&&cell.type().linear()&&p.extent.overlaps(cell.extent()))throw trap("RESOURCE_OR_MEMORY_GUARD","Receive destination would overwrite an actual live owner");}
+            proof(authority.store(step,scope,p.descriptor.snapshot(),p.extent,List.of()));
+            prefixDestinations.add(index);
+        }
+        void stageObservedBytePrefix(int index,byte[] confirmed,ContentRef actualObservation){
+            AccessPlan p=plan(index);proof(actualObservation);
+            if(!prefixDestinations.remove(index)||p.request.mode()!=AccessMode.WRITE||p.request.type()!=null||confirmed==null||BigInteger.valueOf(confirmed.length).compareTo(p.extent.length())>0)throw invalid("Actual confirmed receive prefix exceeds its fully guarded destination or was not admitted before the effect");
+            if(confirmed.length==0)return;
+            Extent actual=new Extent(p.extent.lower(),p.extent.lower().add(BigInteger.valueOf(confirmed.length)));
+            proof(authority.store(step,scope,p.descriptor.snapshot(),actual,List.of()));
+            if(writes.putIfAbsent(index,new Staged(ByteSlice.initialized(confirmed),List.of(),false))!=null)throw invalid("Duplicate staged receive prefix");
         }
         void stageTyped(int index,byte[] encoded,List<CellValue> values){
             AccessPlan p=plan(index);if(p.request.mode()==AccessMode.READ||p.request.type()==null||encoded.length!=bytes(p.extent.length()))throw invalid("Exact typed write guard required");
@@ -690,14 +731,19 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             return plan.extent.overlaps(cell.extent())||typed&&(prefix(plan.path,cell.path())||prefix(cell.path(),plan.path))
                     &&(plan.extent.encloses(cell.extent())||cell.extent().encloses(plan.extent));
         }
+        private boolean affectedWrite(AccessPlan plan,TypedCell cell,Staged staged){
+            if(staged.typed)return affected(plan,cell,true);
+            Extent actual=new Extent(plan.extent.lower(),plan.extent.lower().add(BigInteger.valueOf(staged.bytes.bytes.length)));
+            return actual.overlaps(cell.extent());
+        }
         private void preflightWrites(){
             for(var entry:writes.entrySet()){
                 AccessPlan p=plans.get(entry.getKey());Staged staged=entry.getValue();
                 for(TypedCell old:p.descriptor.allocation.cells.values()){
-                    if(old.state()==CellState.VALID&&old.type().linear()&&affected(p,old,staged.typed)
+                    if(old.state()==CellState.VALID&&old.type().linear()&&affectedWrite(p,old,staged)
                             &&!selectedByMove(p.descriptor.allocation,old)&&(!staged.typed||!prefix(old.path(),p.path())))
                         throw trap("REFERENCE_OWNERSHIP_FAILURE","Typed/raw overwrite would discard a live owner");
-                    if(old.state()==CellState.VALID&&old.type().linear()&&affected(p,old,staged.typed)
+                    if(old.state()==CellState.VALID&&old.type().linear()&&affectedWrite(p,old,staged)
                             &&old.path().equals(p.path)&&!selectedByMove(p.descriptor.allocation,old))
                         throw trap("REFERENCE_OWNERSHIP_FAILURE","Whole live owner overwrite requires explicit move or managed retirement");
                 }
@@ -712,7 +758,7 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             for(var entry:writes.entrySet()){
                 AccessPlan p=plans.get(entry.getKey());Staged staged=entry.getValue();Allocation a=p.descriptor.allocation;
                 Map<Long,TypedCell> cells=updated.computeIfAbsent(a,key->new LinkedHashMap<>(key.cells));
-                cells.replaceAll((id,old)->old.state()==CellState.VALID&&affected(p,old,staged.typed)?changed(old,CellState.INVALIDATED):old);
+                cells.replaceAll((id,old)->old.state()==CellState.VALID&&affectedWrite(p,old,staged)?changed(old,CellState.INVALIDATED):old);
                 for(CellValue value:staged.values){
                     BigInteger from=p.extent.lower().add(value.relativeOffset());long id=id();
                     TypedCell actual=new TypedCell(id,a.id,a.generation,value.type(),append(p.path,value.path()),new Extent(from,from.add(value.length())),
