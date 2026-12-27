@@ -13,10 +13,10 @@
       "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
     },
     "PresentRef": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/PresentRef"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
     },
     "ProfileRef": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
     },
     "Diagnostic": {
       "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"

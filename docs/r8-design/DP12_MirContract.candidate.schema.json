@@ -24,7 +24,7 @@
       "pattern": "^(0|-?[1-9][0-9]*)$"
     },
     "ProfileRef": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
     },
     "ContentRef": {
       "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"

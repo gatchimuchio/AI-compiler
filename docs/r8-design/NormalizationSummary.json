@@ -21,7 +21,7 @@
   "semantic_state_counts": {
     "DOMAIN_CONTRACT_INTEGRATION": 95,
     "CORE_CONTRACT_CONCRETE": 186,
-    "FP_NORMATIVE_TEXT_UNKNOWN": 68
+    "R8_FP_SEMANTIC_DEFINED": 68
   },
   "main": "dfefc93849acbdfd5edaa9e63b25603ae22b3e0c",
   "R8_SHA256SUMS": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
@@ -44,22 +44,27 @@
     }
   ],
   "status": "DESIGN_TABLE_CONCRETE_NOT_FULL_HANDOFF",
-  "unbound": "DP08..11 dependent exact domain schema and all target lowering/actual validators; FP normative source still unavailable",
+  "unbound": "DP08..11 dependent exact domain schema and all target lowering/actual validators; FP R8 meaning defined, target helper/ABI integration remains.",
   "type_kind_count": 20,
   "core_rule_records": 12,
   "artifact_digests": {
     "OpcodeSourceMapping.jsonl": "a97074efa76e595cc199a98e736e023559d862759f4e0c16b7d0867fe6335e7a",
-    "OpcodeSchema.normalized.jsonl": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
-    "TypeSchema.concrete.jsonl": "abc8eea0b02c753d47802ac4b5a09cf4df81e33965f8a37bdffbc94ce3dc9785",
-    "CoreContracts.concrete.jsonl": "a5ebb921e562c38ca176a2063e49e030eaef27180955119372cb64b813769d49"
+    "OpcodeSchema.normalized.jsonl": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096",
+    "TypeSchema.concrete.jsonl": "7146b2bce4fd8ff69b1303fc962e669841e2dc1fd6bb3c4d959fefa46b76b40a",
+    "CoreContracts.concrete.jsonl": "048c6728f81aeebd2032c59a283627be81a61bec3e97047e743c956065d3bf86",
+    "DP06_R8FloatingIntegration.jsonl": "e59df6a1d8485305e3325c601a9b7512b0cca46d40c0a03297fb97fa02809934",
+    "DP05_AggregateProjectionIntegration.jsonl": "f39a68faed02bda0cc2d0b731b551f145a6f1f0668ad5131234468df344ab457",
+    "DP08_EffectTokenIntegration.jsonl": "31ba7739d44efe669fbcc1ec6a24197b62f7f0dffe4c7a6ca0be5f76abd95d5e",
+    "DP07_ResultBindingIntegration.jsonl": "1082ced03cf62f59569f1175c369f4d5f1cd42543f42e40696a7b00e4549aa80"
   },
   "remaining_design_conditions": [
-    "IEEE754 normative text",
     "DP08..11 exact dependent domain service/memory/call/type/effect integration",
     "DP01/DP12..15 precise target/layout/lowering",
-    "Concrete D05 entry/unreachable policy proposed within allowed alternatives; check exact Owner decision"
+    "Concrete D05 entry/unreachable policy proposed within allowed alternatives; check exact Owner decision",
+    "FP R8 exact helper layout/ABI/resource implementation binding"
   ],
   "opcode_wire_surface_eligible_count": 339,
   "currently_accepted_count": 0,
-  "addendum_C09": "explicit lane_order, ascending default, no reassociation"
+  "addendum_C09": "explicit lane_order, ascending default, no reassociation",
+  "current_amendment": "R8-AMEND-FP"
 }

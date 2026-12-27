@@ -1,0 +1,113 @@
+{
+  "id": "DP04-FINAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_LOCAL_CODEC_DESIGN_CONTRACT",
+  "scope": "D04/D04.candidate exact structural representation, writer/reader, typed mapping, source map and card generation; R04 five clauses and three future assertions. Design unit only, no DP24/DI/QP/Owner final adoption.",
+  "basis_main": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+  "formal_dependencies": [
+    {
+      "id": "DP01",
+      "artifact": "DP01_ProfileRegistry.json",
+      "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP02",
+      "artifact": "DP02_FinalDesignClosure.json",
+      "sha256": "85c36c03b73b0a5beb62937a579844460c7bb5f712348f27fdb3a49bec8d5daa",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP19",
+      "artifact": "DP19_LocalDesignClosure.json",
+      "sha256": "a835090ad05ce720eeef1e9d921b0e1c80f53650cf10deba4683d724d47a07c1",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP20",
+      "artifact": "DP20_LocalDesignClosure.json",
+      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "state": "COMPLETED"
+    }
+  ],
+  "adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "assets": [
+    {
+      "path": "DP04_FinalCodecContract.jsonl",
+      "sha256": "a2bb691750d8b02eff3e5c7dce1990e724548dfb7c4519397efbadeef03c8e1e"
+    },
+    {
+      "path": "DP04_FinalProjectionAudit.json",
+      "sha256": "6b6a5779e20e7cf737ce7baeb09072188b90094a59165e3165be1d0c9fd26fa5"
+    },
+    {
+      "path": "DP04_FinalSourceMap.schema.json",
+      "sha256": "28b11867f7c9fa047ec793c775695b13e309ea09be07895ccd87f7a2372cac2d"
+    },
+    {
+      "path": "DP04_FinalClauseCoverage.jsonl",
+      "sha256": "e77e9180c3bc7949a8818320d2e362574b51965ddb813dd3667e9d7041692290"
+    }
+  ],
+  "coverage": {
+    "D04_rules": 6,
+    "D04_candidate_rules": 4,
+    "R04_clauses": 5,
+    "R04_assertions": 3,
+    "design_records": 12,
+    "schema_defs": 468,
+    "both_schema_projection_pairs": 936,
+    "union_occurrences_each_format": 441,
+    "branch_pairs_each_format": 78819,
+    "normalized_slot_card_rows": 349,
+    "type_kinds": 20,
+    "wire_instructions": 330,
+    "wire_terminators": 9,
+    "declaration_semantic_surfaces_and_phi_const": 10,
+    "transfer_attrs_integrated": 5,
+    "effect_token_operands_integrated": 6,
+    "process_info_digest_bindings": 6
+  },
+  "review": {
+    "design_schema_meta_validation": "3/3 including SourceMap format; all SourceMap refs resolved",
+    "structural_equivalence": "936/936 exact both schemas from common descriptor after empty tuple prefixItems omission, no unproved branch pair, no slot/card/record mismatch",
+    "digest_revalidation": "all recorded source SHA matched current bytes",
+    "old_unresolved_records": "Historical DP04 preparation/unresolved flags superseded only where current 468 definition and latest domain rows close structural grammar; old absence of actual execution evidence remains",
+    "local_decisions": "Exact all-C0 lowercase-hex escaping, STRICT_RAW versus CANONICAL_ONLY, scoped IDs and typed literals, SourceMap source-versus-wire selector, closed metadata execution hash projection, candidate common semantic_version AIC.semantic.r8.1, metric definitions without changing adopted ceilings. D03 deterministic authorized capability closure/render, exact full asset hashes and full index preserved, preflight limit retained."
+  },
+  "downstream_binding": [
+    {
+      "owner": "DP05–DP11",
+      "needed": "SemanticProfile exact content and digest, definitive typed reference/semantic/range/ownership/effect/CFG/FP/ABI contracts, D04 uses same common version AIC.semantic.r8.1; structural admission not semantic success."
+    },
+    {
+      "owner": "DP03",
+      "needed": "PreparedPrompt exact full registry asset refs and full availability index plus deterministic authorized capability dependency render; actual token preflight and no implicit capability reduction."
+    },
+    {
+      "owner": "DP17",
+      "needed": "Exact D17 entity/path resolver and immutable base comparison with SourceMap; logical selector never grants edit by itself."
+    },
+    {
+      "owner": "DP19/DP20",
+      "needed": "Exact source/canonical artifact identity and storage/authority/resource/enforcement, source map type and semantic hash only on validated core; unknown actual host evidence remains external condition."
+    },
+    {
+      "owner": "DP22",
+      "needed": "Legacy adapter resource bytes/hash and old reader semantics; no implicit elevation."
+    },
+    {
+      "owner": "DP24",
+      "needed": "Final exact runtime semantic/format/profile/card/schema/resource manifest references. Candidate adoption and any publication only through Owner/D21/D24. No fabricated provider/host capability."
+    }
+  ],
+  "local_closure_scope": "Formal predecessor contracts resolved. D04 structural representation and bidirectional map closed as design. Downstream dependency on semantics/assembly/ABI/guard is explicitly supplied by their contract owners under DAG, to be reconciled at DP24; no runtime support inferred.",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "DesignHandoff": "NOT_CREATED",
+  "asset_class": "Four design files plus this closure retained for parent central integration/commit; no generated product/evidence/secret/temp artifacts.",
+  "subsequent_consistency_delta": "Atomic fence required declaration brought into exact agreement with existing mandatory codec; no wire structural change."
+}

@@ -1,0 +1,134 @@
+{
+  "id": "DP05-FINAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT",
+  "scope": "D05/D05.opcode common typed immutable semantic IR, CFG/SSA, per-row static validator and interpreter dispatch, lifecycle and evidence. Downstream domain meaning realization remains their contract ownership; DP24 all-profile handoff remains open.",
+  "basis_main": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+  "owner_adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "formal_dependencies": [
+    {
+      "id": "DP04",
+      "path": "DP04_FinalDesignClosure.json",
+      "sha256": "7b0afe30d76f8db42b45cc4dcaa54db067f102e2364859e03fab0edcbb885567",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP19",
+      "path": "DP19_LocalDesignClosure.json",
+      "sha256": "a835090ad05ce720eeef1e9d921b0e1c80f53650cf10deba4683d724d47a07c1",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP20",
+      "path": "DP20_LocalDesignClosure.json",
+      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "state": "COMPLETED"
+    }
+  ],
+  "assets": [
+    {
+      "path": "DP05_FinalSemanticCoreContract.jsonl",
+      "sha256": "81b09d7b523b4c8d3944ab68ddeab2e87469dbdfc70e25b050b2535c870b1394"
+    },
+    {
+      "path": "DP05_FinalTypeLifecycleRows.jsonl",
+      "sha256": "dc64b8a2290a80b414b722c46151681cdea8920628542e8c85adfb9c13d346b5"
+    },
+    {
+      "path": "DP05_FinalRolePredicateCatalog.jsonl",
+      "sha256": "a4c0369e31d6860a734c104457cee731df291e740c7cb4ed9e578473a0be3383"
+    },
+    {
+      "path": "DP05_FinalOpcodeValidationRows.jsonl",
+      "sha256": "b1b90f04d74243688cab111977884d933bc57f40ef4094919a04ba723bfe9a50"
+    },
+    {
+      "path": "DP05_FinalValidationArtifacts.schema.json",
+      "sha256": "ba93edc635a702ed0db704d34dfe55f7de284ad2ded2f1c17263290375ef2d07"
+    },
+    {
+      "path": "DP05_FinalClauseCoverage.jsonl",
+      "sha256": "c134f0f1965817f10ab5a81ae0934546f817809dcbc75c36ddd37314530dc52e"
+    },
+    {
+      "path": "DP05_FinalDesignAudit.json",
+      "sha256": "6f140565297da58c5361d04980e3289f39dbbed36df4a31c1b7434e6c5c55f01"
+    },
+    {
+      "path": "DP05_FinalSemanticProfile.json",
+      "sha256": "1074e7ee056030992ebfcd5d0478fa907649ab2cbcbe588de4d684f356c1b375"
+    }
+  ],
+  "coverage": {
+    "D05": 7,
+    "D05.opcode": 5,
+    "R05_clauses": 5,
+    "R05_assertions": 2,
+    "core_contract_records": 11,
+    "types": 20,
+    "canonical_rows": 349,
+    "operand_roles": 612,
+    "required_attrs": 493,
+    "row_predicates": 869,
+    "predicate_classifications": {
+      "STATIC_AND_RUNTIME_TRANSITION": 227,
+      "STATIC": 487,
+      "TRANSITION_INVARIANT": 155
+    },
+    "role_predicate_catalog_terms": 113,
+    "trap_bindings": 496,
+    "target_routes": 2443,
+    "semantic_rule_refs": 1360,
+    "source_line_refs": 4130,
+    "trace_records": 33
+  },
+  "design_review": {
+    "source_ref_match": "all 4130 exact current row refs; 11 parallel C16 atomics refreshed, zero stale",
+    "schema": "Draft2020-12 valid, 67 external/local refs resolved",
+    "control": "actual EdgeId and typed payload, source-SCC unreachable dominance proof, parallel Phi transfers, single EXCEPTION landing_pad direct approved; linear multi-edge Phi; no virtual wire edge",
+    "ownership": "approved DP05-PROJECTION-02 linear constructor uses explicit value.move result with one designated consume; five COPY/MOVE extracts, select copyable only and linear cond_br+phi, STACK local actual alloc Id/frame/gen.",
+    "normalization": "all 349 rows exact current Slot/Card/result/target; atomic.fence required capability ref corrected by parent and all digest consumers aligned. Four FP conversion trap wording entries recognized by DP06 guard exact rule despite older crosswalk wording."
+  },
+  "forward_conditions": [
+    {
+      "owner": "DP06",
+      "condition": "Finalize exact integer/FP/vector meanings and first trap/lane rule, full checked-invalid FP conversion trap crosswalk(4 row pairs). Existing revised FP row/algorithm refs used; formal DP06 closure and DP24 final digest must retain all semantics."
+    },
+    {
+      "owner": "DP07",
+      "condition": "Exact helper result and aggregate/lifecycle/layout concrete TypeDecl, constructor/insert explicit value.move one designated consume; DP07 local predicate/domain closure and runtime materialization."
+    },
+    {
+      "owner": "DP08",
+      "condition": "Exact pre-effect allocation/ownership/borrow/reference/memory and current live STACK alloc generation binding, six external token/effect carriers; mandatory runtime guard realization."
+    },
+    {
+      "owner": "DP09",
+      "condition": "Exact signature/pass/variadic/return/unwind invoke error payload and cleanup lifecycle; landing_pad single actual exceptional incoming and all other multi-edge Phi; ABI/profile and external bridge binding unresolved as downstream. No fake result."
+    },
+    {
+      "owner": "DP10/DP11",
+      "condition": "All typed input role names (such as PathBytes/OpenMode/Deadline/SeekOrigin/network endpoint/clock selector/args-environment) resolve exact existing-kind TypeDecl/TypeRef plus rights/class/domain; ProcessInfo exact bound already, remaining named input helpers not closed. Exact service/concurrent/atomic/HB/guard contracts. If missing input role TypeRef or registry binding block prior to acceptance. No claim concrete service input type closure in DP05."
+    },
+    {
+      "owner": "DP12–DP15",
+      "condition": "Actual target-specific legalize/encoder/runtime ABI and guard path bound by 349×7 route contracts; unsupported mandatory capability remains deficiency, no actual support evidence."
+    },
+    {
+      "owner": "DP16/DP17/DP19/DP20",
+      "condition": "Reference/native independent oracle and validated receipt semantic identity; D17 exact stable base, D19 ValidationRecord/TypedIR artifact role+schema and source refs, DP20 domain guard and ledger evidence. No product materialization now."
+    },
+    {
+      "owner": "DP24",
+      "condition": "Final common SemanticProfile id AIC.semantic.r8/version AIC.semantic.r8.1; DP05_FinalSemanticProfile current source manifest candidate. Rebind all finalized domain and target-independent semantic rule digests, connect exact D04 FormatProfile source and DP19 artifact refs; refresh if any row changed. All domain closure gates and Owner format selection/actual environment boundaries remain."
+    }
+  ],
+  "closure_boundary": "Formal DP04/19/20 predecessors completed. All local D05 common validator/value/CFG/interpreter/receipt rules and row-level domain ports fixed. No forward typing or execution capability marked successful when unresolved; DP06–11 detail contracts must close before DP24. Product construction/quality/real model absent.",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "DesignHandoff": "NOT_CREATED",
+  "asset_class": "Eight DP05_Final design assets plus local closure retained for parent central integration; no product, secret, test execution, external contact, or temporary artifact."
+}

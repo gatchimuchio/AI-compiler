@@ -1,0 +1,130 @@
+{
+  "id": "DP20-LOCAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_COMMON_DESIGN_CONTRACT",
+  "scope": "DP20/D20 and R20 common resource/permission/guard contract under revised Owner language; local DP closure, no DP24 DesignHandoff.",
+  "dependencies": [
+    "DP00",
+    "DP01"
+  ],
+  "owner_amendment": {
+    "path": "docs/r8/R8_Design_Amendment_20261227.jsonl",
+    "sha256": "79f9817d48f4be142d99ef9679a013d45808981b254c93dae571243be85cf7b6"
+  },
+  "coverage": {
+    "D20_regulations": 9,
+    "R20_clauses": 5,
+    "R20_assertions": 2,
+    "resource_fields": 52,
+    "stages": 14,
+    "host_profiles": 3,
+    "target_profiles": 7,
+    "protocol_commands": 21
+  },
+  "assets": [
+    {
+      "path": "docs/r8-design/DP20_Revised52FieldCoverage.jsonl",
+      "sha256": "22d1777884bc45987b897d25d41ef56f74663a318ebac05f7bb920f684ea3039"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedGuardProtocol.schema.json",
+      "sha256": "2e9ae1df394458c90c54c7db4ae21745ea6e1ba17f110d93120f49f6b3a7df10"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedLinuxGuard.jsonl",
+      "sha256": "7453868c703ce94cc856cd159d62daa5f402c0ad2a97cf101f4a69727d646016"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedMacOSGuard.jsonl",
+      "sha256": "fd69c59e390f7279a8457d904707e453bb0b6866b9553e362b4c122ade73a920"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderCallGraph.jsonl",
+      "sha256": "a4077cbe7e1d7c49ed5b8b33ee2679b3c9856d0bd71596301c91bd3ae5608709"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderContract.jsonl",
+      "sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderCoverage.jsonl",
+      "sha256": "d9f68f145fe84c771b236d39d2112f8dbd92ae0a4d38e55e7a0d43ca871d983c"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderHostSupply.jsonl",
+      "sha256": "9153300a2a2de6cfb24119c966f7c12f7ac59d6e33a4ab94b9269b516c6b5ebb"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderJavaConstruction.jsonl",
+      "sha256": "b5265c76d555e49bcb5496a635077441a6871cc6e3fa6f86b28662fbfa1e37b4"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderProtocol.schema.json",
+      "sha256": "a5339b3d6dbd220d69303332ddba1f18a4ff04f5d4791d89ca765cf06431c950"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedResourceContract.jsonl",
+      "sha256": "21124cb5eebf98350f9c12835c3ddfb297e85eff4de260d42112f65c9a07dc82"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedSourceReview.jsonl",
+      "sha256": "ddca8f84e46a0f2b6e037adf6191accdf15f47949ecb41dcd092d96c953e7aaf"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedSupersession.jsonl",
+      "sha256": "d9e764dc663f8e29dff652cb2e9bd3ed0f3204800ee3b318b1509762bd16c2c1"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedWindowsGuard.jsonl",
+      "sha256": "708794ddd3e189c60e5ae23652ece241c27199e78bbc003ac31cb652b70c731e"
+    },
+    {
+      "path": "docs/r8-design/DP20_TrustBoundary.md",
+      "sha256": "990be293168ca7324176999fe36fea2bdae77b832b3cf27bbfafd16bad7e9b17"
+    },
+    {
+      "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
+      "sha256": "98db11445b630722c665569f1a1100d0d47952d1e0cf210553e6938da7d080d1"
+    },
+    {
+      "path": "docs/r8-design/DP20_ReferenceResourceContract.jsonl",
+      "sha256": "cccf769ff0f9ea1e8ca52e9a626931a165c44a88dbd02b405bf4938cae899095"
+    },
+    {
+      "path": "docs/r8-design/DP20_AuthorizationResource.draft.schema.json",
+      "sha256": "ecbb2ee3716e16f10de2e7ea4dfe258193f0422912e5a3d8c5e1b0cf4c98f1db"
+    },
+    {
+      "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
+      "sha256": "a79640752c438e99c2fcca3776e10e9038a0d7455e3e2886aebe8ae0152bbd95"
+    },
+    {
+      "path": "docs/r8-design/DP01_ProfileRegistry.json",
+      "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a"
+    },
+    {
+      "path": "docs/r8-design/DP19_RevisedResourcePublication.jsonl",
+      "sha256": "ee9dfdeaa26f3de238966d8c4738da9b0a69e81b5369321059141e30db1800da"
+    },
+    {
+      "path": "docs/r8-design/DP19_RevisedResourcePublication.schema.json",
+      "sha256": "99ea04fcb19ff9ecbb676bda2a85b9bdc74ce4c493afb0b0bd89d10e2e687b00"
+    },
+    {
+      "path": "docs/r8-design/DP20_ControlPlaneAccounting.jsonl",
+      "sha256": "213f9b4077bee5ec2ed7d572cfe0b3686c566e7d59eedf5eeed37eb851caf5a5"
+    }
+  ],
+  "design_review": "All 9 D20 regulations, five clauses/two assertions, 52 adopted fields and 14 stages mapped; managed preconsume and OS measurable protocol, typed provider commands and current DP19 guard/failure gate integrated. Pure Java17 same-JAR supervisor/worker construction defined with correct C ABI checks; non-FFM Linux systemd/cgroup path and Windows ARM64 control-plane compatibility conditional on actual preflight. No custom protocol implementation delegated to Owner.",
+  "downstream_contracts": [
+    "DI20 Java supervisor/worker, meter/ledger, actual host OS APIs and safe controls implementation",
+    "DP08/09/10/11/12/15 exact operation/target/service/ABI bindings consume required GuardBinding/2 and resource/effect protocol, return if contract contradicts",
+    "DI18 exact JDK17/incubator module build and packaging",
+    "QP/QI independent actual controls, actual native target host proof, failure/unknown/stop and bounds verification"
+  ],
+  "external_conditions": "Actual compatible JDK17, target SDK/tools, approved isolation/monitoring/stop, OS capabilities, rights and provider preflight remain per-operation requirements. Runtime unavailable => BLOCKED; post-start missing required evidence => UNKNOWN.",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "DesignHandoff": "NOT_CREATED",
+  "shared_wire_binding": "DP02_FinalRequestEnvelope ProfileRef/PresentRef/Hash/Text definitions exactly equal prior shared primitive shapes; current local schema $ref uses current source without changing common resource contract."
+}

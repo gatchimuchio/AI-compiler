@@ -1,0 +1,740 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AICompiler R8 trusted semantic validation artifact design",
+  "description": "Serialization of checked immutable semantic core and record; schema validity never mints internal validation receipt. Revalidate stored bytes and compare exact context.",
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+    },
+    "Text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\u0000]+$"
+    },
+    "Hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "HashValue": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/HashValue"
+    },
+    "RunIdentity": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+    },
+    "Diagnostic": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+    },
+    "EntityRef": {
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/EntityRef"
+    },
+    "Phase": {
+      "type": "string",
+      "enum": [
+        "P01_PROFILE_RESOURCE",
+        "P02_DECLARATION_TYPE",
+        "P03_ROW_SHAPE",
+        "P04_CFG",
+        "P05_SSA_TYPE",
+        "P06_DOMAIN_STATIC",
+        "P07_FLOW",
+        "P08_RECEIPT"
+      ]
+    },
+    "TableRef": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "DESCRIPTOR",
+            "TYPE_SCHEMA",
+            "OPCODE_SCHEMA",
+            "RESULT_REGISTRY",
+            "VALIDATOR",
+            "TRANSITION",
+            "TARGET_ROUTE",
+            "GUARD",
+            "SEMANTIC_RULES",
+            "LIFECYCLE",
+            "EFFECTS"
+          ]
+        },
+        "identity": {
+          "$ref": "#/$defs/Text"
+        },
+        "content": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "role",
+        "identity",
+        "content"
+      ],
+      "additionalProperties": false
+    },
+    "GuardObligation": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "validator_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "transition_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "guard_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "contract_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "ARITHMETIC",
+            "FP",
+            "LAYOUT",
+            "BOUNDS",
+            "LIFETIME",
+            "OWNERSHIP",
+            "RESOURCE",
+            "ABI",
+            "EFFECT",
+            "CONTROL",
+            "CONCURRENCY"
+          ]
+        },
+        "precedes": {
+          "type": "string",
+          "enum": [
+            "BEFORE_SEMANTIC_OPERATION",
+            "BEFORE_MANAGED_EFFECT",
+            "BEFORE_EXTERNAL_START",
+            "BEFORE_OWNERSHIP_COMMIT"
+          ]
+        },
+        "failure_class": {
+          "type": "string",
+          "enum": [
+            "TYPED_TRAP",
+            "TYPED_RESULT",
+            "BLOCKED_OR_DENIED",
+            "LIMIT_OR_TIMEOUT",
+            "OBSERVED_EFFECT_UNKNOWN"
+          ]
+        }
+      },
+      "required": [
+        "node",
+        "validator_id",
+        "transition_id",
+        "guard_id",
+        "contract_ref",
+        "domain",
+        "precedes",
+        "failure_class"
+      ],
+      "additionalProperties": false
+    },
+    "ResolvedType": {
+      "type": "object",
+      "properties": {
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "declaration_scope": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "void",
+            "bool",
+            "int",
+            "float",
+            "vector",
+            "array",
+            "record",
+            "tuple",
+            "union",
+            "variant",
+            "bytes",
+            "string",
+            "dynamic_array",
+            "reference",
+            "raw_ptr",
+            "function_ref",
+            "task",
+            "thread",
+            "capability_handle",
+            "effect_token"
+          ]
+        },
+        "definition_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "definition_sha256": {
+          "$ref": "#/$defs/Hash"
+        }
+      },
+      "required": [
+        "type_id",
+        "declaration_scope",
+        "kind",
+        "definition_ref",
+        "definition_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "ValueDef": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "node_ordinal": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "entity",
+        "type_id",
+        "node_ordinal"
+      ],
+      "additionalProperties": false
+    },
+    "EdgePayload": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "NONE"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SOME"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "payload_kind": {
+                  "type": "string",
+                  "enum": [
+                    "NORMAL",
+                    "EXCEPTION",
+                    "RETURN_ERROR",
+                    "ERROR_OUTCOME"
+                  ]
+                },
+                "type_id": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "payload_kind",
+                "type_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "EdgeContract": {
+      "type": "object",
+      "properties": {
+        "function_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "edge_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_block_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "terminator_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "target_block_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "UNCONDITIONAL",
+            "TRUE",
+            "FALSE",
+            "CASE",
+            "DEFAULT",
+            "INVOKE_SUCCESS",
+            "INVOKE_ERROR"
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/EdgePayload"
+        }
+      },
+      "required": [
+        "function_id",
+        "edge_id",
+        "source_block_id",
+        "terminator_id",
+        "target_block_id",
+        "role",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    "NodeBinding": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "op_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "validator_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "transition_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "result_type": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "entity",
+        "op_id",
+        "validator_id",
+        "transition_id",
+        "result_type"
+      ],
+      "additionalProperties": false
+    },
+    "PhaseObservation": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "$ref": "#/$defs/Phase"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "REJECTED",
+            "UNSUPPORTED",
+            "BLOCKED",
+            "FAIL",
+            "TIMEOUT",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "phase",
+        "status",
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    },
+    "TypedIR": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.R8.TypedIR/1"
+        },
+        "semantic_version": {
+          "$ref": "#/$defs/Id"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "canonical_source": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "source_map": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "semantic_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "module": {
+          "$ref": "AIC_1_0.strict.candidate.schema.json#/$defs/Module"
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableRef"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "resolved_types": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResolvedType"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "value_definitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ValueDef"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "edge_contracts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EdgeContract"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "node_bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeBinding"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "guard_obligations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GuardObligation"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema",
+        "semantic_version",
+        "semantic_profile",
+        "target_profile",
+        "canonical_source",
+        "source_map",
+        "semantic_hash",
+        "module",
+        "tables",
+        "resolved_types",
+        "value_definitions",
+        "edge_contracts",
+        "node_bindings",
+        "guard_obligations"
+      ],
+      "additionalProperties": false
+    },
+    "ValidationRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.R8.ValidationRecord/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "candidate_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "format_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "raw_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "canonical_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "source_map_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "typed_ir_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "semantic_hash": {
+          "$ref": "#/$defs/HashValue"
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TableRef"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "checked_capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "guard_obligations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GuardObligation"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "resource_ledger_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "phases": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/PhaseObservation"
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "REJECTED",
+            "UNSUPPORTED",
+            "BLOCKED",
+            "FAIL",
+            "TIMEOUT",
+            "UNKNOWN"
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "attempt_id",
+        "operation_id",
+        "candidate_id",
+        "format_profile",
+        "semantic_profile",
+        "target_profile",
+        "raw_ref",
+        "canonical_ref",
+        "source_map_ref",
+        "typed_ir_ref",
+        "semantic_hash",
+        "tables",
+        "checked_capabilities",
+        "guard_obligations",
+        "resource_ledger_ref",
+        "phases",
+        "status",
+        "diagnostics"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "PASS"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "source_map_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "typed_ir_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "PRESENT"
+                  }
+                }
+              },
+              "semantic_hash": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
+              },
+              "phases": {
+                "items": {
+                  "properties": {
+                    "status": {
+                      "const": "PASS"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "typed_ir_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              },
+              "semantic_hash": {
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "NOT_APPLICABLE",
+                      "UNKNOWN"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/TypedIR"
+    },
+    {
+      "$ref": "#/$defs/ValidationRecord"
+    }
+  ]
+}

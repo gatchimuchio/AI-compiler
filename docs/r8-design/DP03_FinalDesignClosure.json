@@ -1,0 +1,231 @@
+{
+  "subject": "AICompiler",
+  "scope": "DP03 D03 adapter contract, raw INTAKE, complete meaning card, model phases, provider authority/budget/pricing, actual response, repair/UNKNOWN/late observation",
+  "basis_main": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+  "adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "formal_dependencies": [
+    {
+      "id": "DP02",
+      "path": "docs/r8-design/DP02_FinalDesignClosure.json",
+      "sha256": "85c36c03b73b0a5beb62937a579844460c7bb5f712348f27fdb3a49bec8d5daa"
+    },
+    {
+      "id": "DP04",
+      "path": "docs/r8-design/DP04_FinalDesignClosure.json",
+      "sha256": "7b0afe30d76f8db42b45cc4dcaa54db067f102e2364859e03fab0edcbb885567"
+    },
+    {
+      "id": "DP19",
+      "path": "docs/r8-design/DP19_LocalDesignClosure.json",
+      "sha256": "a835090ad05ce720eeef1e9d921b0e1c80f53650cf10deba4683d724d47a07c1"
+    },
+    {
+      "id": "DP20",
+      "path": "docs/r8-design/DP20_LocalDesignClosure.json",
+      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f"
+    }
+  ],
+  "additional_source_refs": [
+    {
+      "path": "docs/r8-design/DP03_ModelContracts.candidate.schema.json",
+      "sha256": "d0f5893fad6971e749efb4bd93dfa0dafeeea99fea415c2abcfe6bd3f6e4c117"
+    },
+    {
+      "path": "docs/r8-design/DP03_ExtractionProviderPreflight.jsonl",
+      "sha256": "753bf1575322f5ef48f20a69109b7c4b0521b6e2a2a041176346b01e681c62ac"
+    },
+    {
+      "path": "docs/r8-design/DP02_DP03_ProducerConsumerContract.jsonl",
+      "sha256": "6849b26c0bbb88ba093f1fbe85e05c8db570614cd6186cff4e7c82b92fb99fdc"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalOpenAiContract.jsonl",
+      "sha256": "b22d1265a81a7b22a94dd5042fb292deb26e62ff1c8ba2a313a407c8cd2b3087"
+    },
+    {
+      "path": "docs/r8-design/DP17_InvalidBaseRepairContract.jsonl",
+      "sha256": "5cb918924ef4cdc407c1a222fe8f978e59cd69609ed98973bb53428890161798"
+    },
+    {
+      "path": "docs/r8-design/DP17_EditContract.candidate.schema.json",
+      "sha256": "cb8a145e8f65938202a6a1fea10a46ca95508c616745bdccf832f05a793933d1"
+    },
+    {
+      "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+      "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderContract.jsonl",
+      "sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b"
+    },
+    {
+      "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+      "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+    },
+    {
+      "path": "docs/r8-design/DP04_FinalCodecContract.jsonl",
+      "sha256": "a2bb691750d8b02eff3e5c7dce1990e724548dfb7c4519397efbadeef03c8e1e"
+    }
+  ],
+  "files": [
+    {
+      "path": "docs/r8-design/DP03_FinalClauseAudit.jsonl",
+      "sha256": "8ca7fb59e3d0bd35e729b57b1450ad0e63c0c950a8a51096e1c343d1ac16a1c8",
+      "byte_size": 20824,
+      "rows": 46
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalDiagnosticMatrix.jsonl",
+      "sha256": "769e81a509d0afa6580a8e7779d268714f40ab28b9d9e899baee40616b1dbb12",
+      "byte_size": 8099,
+      "rows": 24
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalMeaningCardEncoding.jsonl",
+      "sha256": "a812df7b4a8ad5fcd176cf139efc9cf97833646baa192ba38da78ae3a97255e8",
+      "byte_size": 5469,
+      "rows": 3
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+      "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe",
+      "byte_size": 104937,
+      "rows": null
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalOpenAiContract.jsonl",
+      "sha256": "b22d1265a81a7b22a94dd5042fb292deb26e62ff1c8ba2a313a407c8cd2b3087",
+      "byte_size": 8684,
+      "rows": 4
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalProducerConsumer.jsonl",
+      "sha256": "2eb97c3242c280fb074c50ac8fab15539e61fd477557e0f0492bc842533bfe64",
+      "byte_size": 5750,
+      "rows": 15
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalSemanticContract.jsonl",
+      "sha256": "fe1b3a60f0961a42c63c5d8fb7cc36f35c087b7fa45cc7f0e81e4a53c48247f0",
+      "byte_size": 17010,
+      "rows": 10
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalStateMachine.jsonl",
+      "sha256": "32c691435b49126ff0bea7f2e4b2429dac17e42f7c295f983ff6b502f762edf4",
+      "byte_size": 3483,
+      "rows": 5
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalRoleBindings.jsonl",
+      "sha256": "8a9bd5f9f83892ef8f3e93fba2ad29221453d6e0cdfddda7f2a4348fae37efc8",
+      "byte_size": 2309,
+      "rows": 5
+    }
+  ],
+  "schema_delta": {
+    "new_definitions": [
+      "ActualModelObservation",
+      "AdapterDescriptor",
+      "CapabilityIndexRow",
+      "CapabilityTargetAvailability",
+      "CompleteMeaningRender",
+      "CountObservation",
+      "OracleMethodScope",
+      "PromptCapabilityIndex",
+      "PromptClosureItem",
+      "PromptProjection",
+      "UsageCategoryObservation"
+    ],
+    "changed_existing_definitions": [
+      "Invocation",
+      "LateModelResponseLink",
+      "ModelRequest",
+      "PhysicalDispatch",
+      "PreparedPrompt",
+      "ProviderPreflight",
+      "RawResponse",
+      "RepairPlan",
+      "Usage"
+    ]
+  },
+  "design_checks": {
+    "D03_regulations": 9,
+    "R03_mandatory_clauses": 5,
+    "R03_assertions": 3,
+    "trace_rows": 46,
+    "semantic_contract_rows": 10,
+    "defs": 80,
+    "offline_refs_resolved": 404,
+    "draft202012_metaschema": "PASS",
+    "producer_consumer_rows": 15,
+    "diagnostics_rows": 24,
+    "state_machine_records": 5,
+    "complete_meaning_card_contract": "ALL 349 semantic rows + 20 type kinds + all shared semantic refs in same prompt, lossless reconstruct requirement; extra wire/shape/base closure separate",
+    "actual_prompt_token_fit": "UNKNOWN_NOT_TESTED; if complete mandatory render exceeds 16384 cumulative input cap, E_LIMIT/BLOCKED and return design feasibility issue; no semantic deletion or limit increase"
+  },
+  "integration": [
+    "Parent canonical binding of DP03_FinalModelContracts.schema.json and D19 role/slot/consumer refs; DP03 candidate schema old path is previous draft, not parallel acceptance schema. Rebind downstream consumer relative refs to final exact D02/19 contracts and DP03 final schema.",
+    "DP04 complete semantic projection renderer is specified and DI03 constructs actual lossless artifacts, actual count/fit not tested. Completion of local contract does not imply runtime capacity feasibility.",
+    "DP17_InvalidBaseRepairContract exact AbsentPathWitness for explicit repair malformed base, final strict validator; no product code here.",
+    "Actual provider availability/credential/billing/rate/token-count success/hidden model revision and real native comparison remain future authorized runtime/quality evidence. No API call or provider probe."
+  ],
+  "status": "COMPLETED_LOCAL_MODEL_ADAPTER_DESIGN_CONTRACT",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "asset_class": "Git design assets retained for parent integration; no extra temporary artifacts or source-byte downloads; no deletion",
+  "prior_review_source_refs": [
+    {
+      "path": "docs/r8-design/DP03_ModelContracts.candidate.schema.json",
+      "sha256": "d0f5893fad6971e749efb4bd93dfa0dafeeea99fea415c2abcfe6bd3f6e4c117"
+    },
+    {
+      "path": "docs/r8-design/DP03_ExtractionProviderPreflight.jsonl",
+      "sha256": "753bf1575322f5ef48f20a69109b7c4b0521b6e2a2a041176346b01e681c62ac"
+    },
+    {
+      "path": "docs/r8-design/DP02_DP03_ProducerConsumerContract.jsonl",
+      "sha256": "46921739c7e81b36749c0e87b5b15beef6b12b62bedc2d86c57c1ee502ebfd8c"
+    },
+    {
+      "path": "docs/r8-design/DP03_FinalOpenAiContract.jsonl",
+      "sha256": "b22d1265a81a7b22a94dd5042fb292deb26e62ff1c8ba2a313a407c8cd2b3087"
+    },
+    {
+      "path": "docs/r8-design/DP17_InvalidBaseRepairContract.jsonl",
+      "sha256": "5cb918924ef4cdc407c1a222fe8f978e59cd69609ed98973bb53428890161798"
+    },
+    {
+      "path": "docs/r8-design/DP17_EditContract.candidate.schema.json",
+      "sha256": "cb8a145e8f65938202a6a1fea10a46ca95508c616745bdccf832f05a793933d1"
+    },
+    {
+      "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+      "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderContract.jsonl",
+      "sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b"
+    },
+    {
+      "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+      "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+    },
+    {
+      "path": "docs/r8-design/DP04_FinalCodecContract.jsonl",
+      "sha256": "a2bb691750d8b02eff3e5c7dce1990e724548dfb7c4519397efbadeef03c8e1e"
+    }
+  ],
+  "current_schema": {
+    "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+    "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+  },
+  "current_roles": {
+    "path": "docs/r8-design/DP03_FinalRoleBindings.jsonl",
+    "sha256": "8a9bd5f9f83892ef8f3e93fba2ad29221453d6e0cdfddda7f2a4348fae37efc8"
+  },
+  "actual_capacity_feasibility": "UNKNOWN_NOT_TESTED; R8 complete semantic card mandatory; if required card exceeds cap, design return with E_LIMIT/BLOCKED; no partial card accepted."
+}

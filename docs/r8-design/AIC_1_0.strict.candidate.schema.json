@@ -5035,8 +5035,17 @@
         },
         "attrs": {
           "type": "object",
-          "properties": {},
-          "required": [],
+          "properties": {
+            "transfer": {
+              "enum": [
+                "COPY",
+                "MOVE"
+              ]
+            }
+          },
+          "required": [
+            "transfer"
+          ],
           "additionalProperties": false
         }
       },
@@ -8984,10 +8993,13 @@
         },
         "operands": {
           "type": "array",
-          "minItems": 4,
-          "maxItems": 4,
+          "minItems": 5,
+          "maxItems": 5,
           "items": false,
           "prefixItems": [
+            {
+              "$ref": "#/$defs/Ref_VALUE"
+            },
             {
               "$ref": "#/$defs/Ref_VALUE"
             },
@@ -9090,18 +9102,6 @@
               "type": "object",
               "properties": {
                 "kind": {
-                  "const": "NONE"
-                }
-              },
-              "required": [
-                "kind"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "kind": {
                   "const": "SOME"
                 },
                 "value": {
@@ -9118,10 +9118,13 @@
         },
         "operands": {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 3,
+          "maxItems": 3,
           "items": false,
           "prefixItems": [
+            {
+              "$ref": "#/$defs/Ref_VALUE"
+            },
             {
               "$ref": "#/$defs/Ref_VALUE"
             },
@@ -14283,10 +14286,13 @@
         },
         "operands": {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 3,
+          "maxItems": 3,
           "items": false,
           "prefixItems": [
+            {
+              "$ref": "#/$defs/Ref_VALUE"
+            },
             {
               "$ref": "#/$defs/Ref_VALUE"
             },
@@ -15902,10 +15908,13 @@
         },
         "operands": {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 3,
+          "maxItems": 3,
           "items": false,
           "prefixItems": [
+            {
+              "$ref": "#/$defs/Ref_VALUE"
+            },
             {
               "$ref": "#/$defs/Ref_VALUE"
             },
@@ -16019,18 +16028,6 @@
               "type": "object",
               "properties": {
                 "kind": {
-                  "const": "NONE"
-                }
-              },
-              "required": [
-                "kind"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "kind": {
                   "const": "SOME"
                 },
                 "value": {
@@ -16047,10 +16044,13 @@
         },
         "operands": {
           "type": "array",
-          "minItems": 3,
-          "maxItems": 3,
+          "minItems": 4,
+          "maxItems": 4,
           "items": false,
           "prefixItems": [
+            {
+              "$ref": "#/$defs/Ref_VALUE"
+            },
             {
               "$ref": "#/$defs/Ref_VALUE"
             },
@@ -16395,8 +16395,17 @@
         },
         "attrs": {
           "type": "object",
-          "properties": {},
-          "required": [],
+          "properties": {
+            "transfer": {
+              "enum": [
+                "COPY",
+                "MOVE"
+              ]
+            }
+          },
+          "required": [
+            "transfer"
+          ],
           "additionalProperties": false
         }
       },
@@ -18539,18 +18548,6 @@
               "type": "object",
               "properties": {
                 "kind": {
-                  "const": "NONE"
-                }
-              },
-              "required": [
-                "kind"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "kind": {
                   "const": "SOME"
                 },
                 "value": {
@@ -18567,10 +18564,13 @@
         },
         "operands": {
           "type": "array",
-          "minItems": 3,
-          "maxItems": 3,
+          "minItems": 4,
+          "maxItems": 4,
           "items": false,
           "prefixItems": [
+            {
+              "$ref": "#/$defs/Ref_VALUE"
+            },
             {
               "$ref": "#/$defs/Ref_VALUE"
             },
@@ -21180,8 +21180,17 @@
         },
         "attrs": {
           "type": "object",
-          "properties": {},
-          "required": [],
+          "properties": {
+            "transfer": {
+              "enum": [
+                "COPY",
+                "MOVE"
+              ]
+            }
+          },
+          "required": [
+            "transfer"
+          ],
           "additionalProperties": false
         }
       },
@@ -21478,10 +21487,17 @@
           "properties": {
             "member": {
               "$ref": "#/$defs/Id"
+            },
+            "transfer": {
+              "enum": [
+                "COPY",
+                "MOVE"
+              ]
             }
           },
           "required": [
-            "member"
+            "member",
+            "transfer"
           ],
           "additionalProperties": false
         }
@@ -21935,10 +21951,17 @@
           "properties": {
             "tag": {
               "$ref": "#/$defs/TypedTag"
+            },
+            "transfer": {
+              "enum": [
+                "COPY",
+                "MOVE"
+              ]
             }
           },
           "required": [
-            "tag"
+            "tag",
+            "transfer"
           ],
           "additionalProperties": false
         }

@@ -1235,7 +1235,7 @@
         "capability_id": "scalar.convert.float_to_int",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1255,7 +1255,7 @@
         "capability_id": "scalar.convert.float_to_int.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1275,7 +1275,7 @@
         "capability_id": "scalar.fp.abs",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1295,7 +1295,7 @@
         "capability_id": "scalar.fp.abs.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1315,7 +1315,7 @@
         "capability_id": "scalar.fp.add",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1335,7 +1335,7 @@
         "capability_id": "scalar.fp.add.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1355,7 +1355,7 @@
         "capability_id": "scalar.fp.compare",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1375,7 +1375,7 @@
         "capability_id": "scalar.fp.compare.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1395,7 +1395,7 @@
         "capability_id": "scalar.convert.fp.convert",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1415,7 +1415,7 @@
         "capability_id": "scalar.convert.fp.convert.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1435,7 +1435,7 @@
         "capability_id": "scalar.fp.div",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1455,7 +1455,7 @@
         "capability_id": "scalar.fp.div.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1475,7 +1475,7 @@
         "capability_id": "scalar.fp.fma",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1495,7 +1495,7 @@
         "capability_id": "scalar.fp.fma.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1515,7 +1515,7 @@
         "capability_id": "scalar.fp.max",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1535,7 +1535,7 @@
         "capability_id": "scalar.fp.max.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1555,7 +1555,7 @@
         "capability_id": "scalar.fp.min",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1575,7 +1575,7 @@
         "capability_id": "scalar.fp.min.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1595,7 +1595,7 @@
         "capability_id": "scalar.fp.mul",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1615,7 +1615,7 @@
         "capability_id": "scalar.fp.mul.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1635,7 +1635,7 @@
         "capability_id": "scalar.fp.neg",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1655,7 +1655,7 @@
         "capability_id": "scalar.fp.neg.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1675,7 +1675,7 @@
         "capability_id": "scalar.fp.sqrt",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1695,7 +1695,7 @@
         "capability_id": "scalar.fp.sqrt.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1715,7 +1715,7 @@
         "capability_id": "scalar.fp.sub",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -1735,7 +1735,7 @@
         "capability_id": "scalar.fp.sub.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -2423,7 +2423,7 @@
         "capability_id": "scalar.convert.int_to_float",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -2443,7 +2443,7 @@
         "capability_id": "scalar.convert.int_to_float.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5075,7 +5075,7 @@
         "capability_id": "vector.lanewise.float_to_int",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5096,7 +5096,7 @@
         "capability_id": "vector.lanewise.float_to_int.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5117,7 +5117,7 @@
         "capability_id": "vector.lanewise.fp.abs",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5138,7 +5138,7 @@
         "capability_id": "vector.lanewise.fp.abs.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5159,7 +5159,7 @@
         "capability_id": "vector.lanewise.fp.add",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5180,7 +5180,7 @@
         "capability_id": "vector.lanewise.fp.add.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5201,7 +5201,7 @@
         "capability_id": "vector.lanewise.fp.cmp",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5222,7 +5222,7 @@
         "capability_id": "vector.lanewise.fp.cmp.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5243,7 +5243,7 @@
         "capability_id": "vector.lanewise.fp.convert",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5264,7 +5264,7 @@
         "capability_id": "vector.lanewise.fp.convert.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5285,7 +5285,7 @@
         "capability_id": "vector.lanewise.fp.div",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5306,7 +5306,7 @@
         "capability_id": "vector.lanewise.fp.div.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5327,7 +5327,7 @@
         "capability_id": "vector.lanewise.fp.fma",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5348,7 +5348,7 @@
         "capability_id": "vector.lanewise.fp.fma.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5369,7 +5369,7 @@
         "capability_id": "vector.lanewise.fp.max",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5390,7 +5390,7 @@
         "capability_id": "vector.lanewise.fp.max.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5411,7 +5411,7 @@
         "capability_id": "vector.lanewise.fp.min",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5432,7 +5432,7 @@
         "capability_id": "vector.lanewise.fp.min.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5453,7 +5453,7 @@
         "capability_id": "vector.lanewise.fp.mul",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5474,7 +5474,7 @@
         "capability_id": "vector.lanewise.fp.mul.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5495,7 +5495,7 @@
         "capability_id": "vector.lanewise.fp.neg",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5516,7 +5516,7 @@
         "capability_id": "vector.lanewise.fp.neg.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5537,7 +5537,7 @@
         "capability_id": "vector.lanewise.fp.sqrt",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5558,7 +5558,7 @@
         "capability_id": "vector.lanewise.fp.sqrt.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5579,7 +5579,7 @@
         "capability_id": "vector.lanewise.fp.sub",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -5600,7 +5600,7 @@
         "capability_id": "vector.lanewise.fp.sub.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6186,7 +6186,7 @@
         "capability_id": "vector.lanewise.int_to_float",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6207,7 +6207,7 @@
         "capability_id": "vector.lanewise.int_to_float.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6363,7 +6363,7 @@
         "capability_id": "vector.reduce.fp.add",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6384,7 +6384,7 @@
         "capability_id": "vector.reduce.fp.add.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6405,7 +6405,7 @@
         "capability_id": "vector.reduce.fp.div",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6426,7 +6426,7 @@
         "capability_id": "vector.reduce.fp.div.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6447,7 +6447,7 @@
         "capability_id": "vector.reduce.fp.max",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6468,7 +6468,7 @@
         "capability_id": "vector.reduce.fp.max.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6489,7 +6489,7 @@
         "capability_id": "vector.reduce.fp.min",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6510,7 +6510,7 @@
         "capability_id": "vector.reduce.fp.min.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6531,7 +6531,7 @@
         "capability_id": "vector.reduce.fp.mul",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6552,7 +6552,7 @@
         "capability_id": "vector.reduce.fp.mul.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6573,7 +6573,7 @@
         "capability_id": "vector.reduce.fp.sub",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6594,7 +6594,7 @@
         "capability_id": "vector.reduce.fp.sub.flags",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "FP_NORMATIVE_TEXT_UNKNOWN",
+        "design_state": "R8_FP_SEMANTIC_DEFINED",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -7630,7 +7630,7 @@
   ],
   "expansion": "Each index line expands exactly 16 unique keys by appending boundary_index; status=boundary_policy[boundary_index]. Do not materialize duplicate vectors; full finite index incl NA, not test cases or quality mother population. Applicable only per row predicate; concrete QP independent cases after design/implementation handoff.",
   "artifact_specific_NA": "compile object/static-lib internal writer/archive, no required LINK or external tool; corresponding link/external-effect boundaries NA; run/verify actual native consumer separately. Linked output conditional auth/tool/guard.",
-  "source_scope": "Type void applies in return-only positions; declaration/lifecycle kinds apply via dedicated surface, not executable op; FP unknown still included. Optional masked memory rows conditional. Format candidate comparison separately same declared meaning, both formats; legacy /1 independent.",
+  "source_scope": "Type void applies in return-only positions; declaration/lifecycle kinds apply via dedicated surface, not executable op; R8 FP exact meaning included for all 68 rows; full-profile realization/quality pending. Optional masked memory rows conditional. Format candidate comparison separately same declared meaning, both formats; legacy /1 independent.",
   "host_scope": "DP01 witness matrix exact 21 cross-object +28 native artifact; object producer all 3 hosts; native consumer target-specific. No cross-host artifact success inference.",
   "base_rows": 41328,
   "potential_boundary_keys": 661248,

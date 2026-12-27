@@ -3,46 +3,46 @@
   "title": "DP03 integration candidate: exact profile, preflight pricing and dispatch evidence; local dependency schema registry",
   "$defs": {
     "D02_Text": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/Text"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Text"
     },
     "D02_Dec": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/Dec"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Dec"
     },
     "D02_PDec": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/PDec"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PDec"
     },
     "D02_Hash": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/Hash"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Hash"
     },
     "D02_ProfileRef": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
     },
     "D02_PresentRef": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/PresentRef"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
     },
     "D02_Span": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/Span"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Span"
     },
     "D02_Meaning": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/Meaning"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Meaning"
     },
     "D02_Clause": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/Clause"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Clause"
     },
     "D02_Oracle": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/Oracle"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Oracle"
     },
     "D02_Verification": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/Verification"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Verification"
     },
     "D02_RequestEnvelope": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/RequestEnvelope"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RequestEnvelope"
     },
     "D02_RawInput": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/RawInput"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RawInput"
     },
     "D02_RunInput": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/RunInput"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RunInput"
     },
     "D19_Text": {
       "$ref": "DP19_Evidence.draft.schema.json#/$defs/Text"
@@ -1494,19 +1494,19 @@
       "additionalProperties": false
     },
     "D02_RawContext": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/RawContext"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RawContext"
     },
     "D02_ClauseMap": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ClauseMap"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ClauseMap"
     },
     "D02_ClauseAction": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ClauseAction"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ClauseAction"
     },
     "D02_IntentPlan": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/IntentPlan"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/IntentPlan"
     },
     "D02_OracleSet": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/OracleSet"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/OracleSet"
     },
     "ProviderSettings": {
       "type": "object",

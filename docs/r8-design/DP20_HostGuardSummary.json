@@ -10,7 +10,8 @@
     },
     {
       "path": "docs/r8-design/DP20_ReferenceResourceContract.jsonl",
-      "sha256": "11752b00c782d9dbd918855ddfe8c9ff8763e6f8dcb840a664830e4d6bbbabee"
+      "sha256": "11752b00c782d9dbd918855ddfe8c9ff8763e6f8dcb840a664830e4d6bbbabee",
+      "basis_commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f"
     },
     {
       "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
@@ -20,5 +21,6 @@
   "resource_field_count": 52,
   "control_records": 24,
   "current_runtime_capabilities": "UNKNOWN_NOT_RETESTED; prior read-only Linux guard research observed no writable cgroup control, Windows/macOS applicability unknown",
-  "decision": "Compiler-managed logical controls can be designed under existing contract; Windows/Linux/macOS hard CPU/RSS tree guarantees are not established. Native heap/stack/step instrumentation requires exact charged unit and every path; external/FFI bypass must be denied or mediated. No platform can be represented as guard-ready from the cited source records alone. Required unverified enforcement means BLOCKED before effect. DP20 is not DESIGN_FROZEN."
+  "decision": "Compiler-managed logical controls can be designed under existing contract; Windows/Linux/macOS hard CPU/RSS tree guarantees are not established. Native heap/stack/step instrumentation requires exact charged unit and every path; external/FFI bypass must be denied or mediated. No platform can be represented as guard-ready from the cited source records alone. Required unverified enforcement means BLOCKED before effect. DP20 is not DESIGN_FROZEN.",
+  "current_control": "R8-AMEND-RESOURCE; DP20_RevisedSupersession.jsonl"
 }

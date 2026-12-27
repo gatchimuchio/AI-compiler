@@ -5,7 +5,7 @@
   "main": "dfefc93849acbdfd5edaa9e63b25603ae22b3e0c",
   "adoption": "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
   "addendum_sha256": "e57ff31a67c4e3bd08017377b7920fef738ec8fb3a4685ed970f07d6b2d1930f",
-  "normalized_table_sha256": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
+  "normalized_table_sha256": "96df9199d1e665325ca84762b77876a7d0afe74fbfbd787ed9f223cbf952e386",
   "R8_SHA256SUMS": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
   "scope": "Supplement row4 and rows11..64; all 55 normalized IDs 1:1, no new opcode. D08 alloc/free and sync references integrated via DP08. Additional 7 registered service IDs proposed for existing service.call.",
   "typed_ref_domains": {
@@ -266,5 +266,10 @@
       "sha256": "b06a96054bfe82e41b89dde3db9b7ec02dc03adbf7089eab6fb7f76784fd9f76",
       "bytes": 11044
     }
+  },
+  "previous_normalized_table_sha256": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
+  "current_result_bindings": {
+    "path": "docs/r8-design/DP07_ResultBindingIntegration.jsonl",
+    "sha256": "4e0b834c5ccdde16f3992adcde0619409e89bf7abce7c0bea1413b58f59b0174"
   }
 }

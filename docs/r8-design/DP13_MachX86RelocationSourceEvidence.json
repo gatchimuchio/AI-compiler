@@ -1,0 +1,74 @@
+{
+  "kind": "DP13-14_MachX86RelocationSourceEvidence",
+  "target": "T-MX",
+  "status": "DESIGN_SOURCE_REVIEW",
+  "source_evidence": [
+    {
+      "id": "APPLE_CCTOOLS_X86_RELOC",
+      "tag": "cctools-1030.6.3",
+      "commit": "920a2b45080fb9badf31bf675f03b19973f0dd4f",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/cctools/920a2b45080fb9badf31bf675f03b19973f0dd4f/include/mach-o/x86_64/reloc.h",
+      "bytes": 8450,
+      "sha256": "36b36fcf4e3ad747d890ac93b4b6518c711f02b604143a67520842b99f448ba1",
+      "lines": ["41-49: implicit addend and signed displacement", "58-88: symbol-index RIP data with trailing immediate", "113-132: local section-index RIP data with trailing immediate", "179-187: relocation type codes"],
+      "scope": "採用済みApple x86-64 relocation一次資料"
+    },
+    {
+      "id": "APPLE_CCTOOLS_RELOC_INFO",
+      "tag": "cctools-1030.6.3",
+      "commit": "920a2b45080fb9badf31bf675f03b19973f0dd4f",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/cctools/920a2b45080fb9badf31bf675f03b19973f0dd4f/include/mach-o/reloc.h",
+      "bytes": 10506,
+      "sha256": "2c011c2a5266c4f3966a3eed80fb3348e0c0dc3a545bff36319a8b46d984f327",
+      "lines": ["64-74: relocation_info fields, section ordinal and R_ABS"],
+      "scope": "固定32-bit little-endian relocation words"
+    },
+    {
+      "id": "APPLE_CCTOOLS_NLIST",
+      "tag": "cctools-1030.6.3",
+      "commit": "920a2b45080fb9badf31bf675f03b19973f0dd4f",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/cctools/920a2b45080fb9badf31bf675f03b19973f0dd4f/include/mach-o/nlist.h",
+      "bytes": 13986,
+      "sha256": "7614a0c4f918b19b5a95cdf6202140b668c9a34e0ebaa9583645614061990d25",
+      "lines": ["117-135: n_type flags, N_EXT and N_SECT"],
+      "scope": "r_externはnlist symbol index指定、nlist.N_EXTとは独立"
+    },
+    {
+      "id": "APPLE_LD64_PARSER",
+      "tag": "ld64-957.1",
+      "tag_object": "3fcfe7c9e7153a3ff77e6063bef26425374e07ed",
+      "commit": "f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/ld64/f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c/src/ld/parsers/macho_relocatable_file.cpp",
+      "bytes": 364396,
+      "sha256": "b732e30e751ad37b78258c2ecb14da05457e9124195532a962f43255129f6363",
+      "lines": ["3176-3236: section ordinal and address to target atom/offset", "6903-6915: pc-relative type bias", "6927-6948: source address and sign-extended field", "6958-6979: external symbol binding versus local target reconstruction", "7016-7043: SIGNED variants and external suffix addend normalization"],
+      "scope": "公開ld64読み取り及びatom解決の実装根拠"
+    },
+    {
+      "id": "APPLE_LD64_PATCH",
+      "tag": "ld64-957.1",
+      "commit": "f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/ld64/f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c/src/ld/OutputFile.cpp",
+      "bytes": 318825,
+      "sha256": "2aa17386d5334d297d1f27aa7a6b072ac44f8e075a238b98eadb352c0ab7d953",
+      "lines": ["1474-1508: final patch and content-addend-only patch per type"],
+      "scope": "signed-32 displacement、最終atomの位置とfixup offset、再配置可能出力のfield"
+    },
+    {
+      "id": "APPLE_LD64_RELOC_WRITER",
+      "tag": "ld64-957.1",
+      "commit": "f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/ld64/f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c/src/ld/LinkEditClassic.hpp",
+      "bytes": 92302,
+      "sha256": "2aa6ee0104a381252770e423562bb07d53030d375e13ac19cc86494529c91391",
+      "lines": ["1193-1195: section-relative relocation address and target index", "1228-1267: encoding of all four SIGNED variants"],
+      "scope": "公開ld64再配置レコード生成"
+    }
+  ],
+  "evidence_boundary": {
+    "observed": "6公式source fileの実bytes/hashと対象条項を照合",
+    "unknown": "T-MX採用floorの実native Apple linker binaryのversion、当該source commitとの一致、native現物によるfixture挙動",
+    "quality": "NOT_RUN",
+    "storage": "公開sourceは読取り時メモリ上のみ。Gitに第三者source原本を複製していない。"
+  }
+}

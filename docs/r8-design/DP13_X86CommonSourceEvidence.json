@@ -1,0 +1,266 @@
+{
+  "id": "DP13-X86-COMMON-SOURCE",
+  "status": "FIXED_INTEL093_AND_AMD411_CURRENT_SOURCE_CROSS_REVIEW",
+  "basis": "R8-AMEND-AMD and existing 88 x86 forms",
+  "intel_sources": [
+    {
+      "document": "253665-093US",
+      "edition": "September 2026",
+      "url": "https://cdrdv2-public.intel.com/929351/253665-093-sdm-vol-1.pdf",
+      "bytes": 3656572,
+      "sha256": "f6ffc430dfa2dada4f791b1ecb462810e59827befe9a9c23f9160941eea642f9",
+      "pdf_pages": 600,
+      "retrieved_utc": "2026-12-26T23:02:58.431504+00:00",
+      "cover_order_date": [
+        "Order Number: 253665-093US",
+        "September 2026"
+      ]
+    },
+    {
+      "document": "325383-093US",
+      "edition": "September 2026",
+      "url": "https://cdrdv2-public.intel.com/929352/325383-093-sdm-vol-2abcd.pdf",
+      "bytes": 11294447,
+      "sha256": "d137a7887787bbb06c1a8b8bafd51958d8d2e16b4dff987a03226c845cca1516",
+      "pdf_pages": 2574,
+      "retrieved_utc": "2026-12-26T23:03:14.579632+00:00",
+      "cover_order_date": [
+        "Order Number:  325383-093US",
+        "September 2026"
+      ]
+    },
+    {
+      "document": "253668-093US",
+      "edition": "September 2026",
+      "url": "https://cdrdv2-public.intel.com/929359/253668-093-sdm-vol-3a.pdf",
+      "bytes": 3365377,
+      "sha256": "310c6a64513e8095abfc32b6a158539560f499d53444050343022f7dda240211",
+      "pdf_pages": 528,
+      "retrieved_utc": "2026-12-26T23:03:00.615597+00:00",
+      "cover_order_date": [
+        "Order Number:  253668-093US",
+        "September 2026"
+      ]
+    }
+  ],
+  "amd_source": {
+    "source_evidence": "DP13_AMD411_SourceEvidence.json",
+    "source_evidence_sha256": "ce213a4af0985e407e1ea96584027c206268a56eb73de235aa22319e9576f3e4",
+    "pdf_sha256": "8512b8fd936fe2908658d29b5519b5bf489294359e28b177cbd114bbf30c0ea0",
+    "old_4_09_comparison": "NOT_RUN"
+  },
+  "current_catalog_sha256": "a31bcd401ebbb1c714221c90230ff82f19902e118e04cf46f20716513e562290",
+  "source_sections": {
+    "Intel Vol2": [
+      {
+        "section": "2.1.1-2.1.5 Prefix/opcode/ModRM/SIB/displacements",
+        "physical_pdf_pages": [
+          31,
+          36
+        ]
+      },
+      {
+        "section": "2.2-2.2.1 IA32e REX and extended encodings",
+        "physical_pdf_pages": [
+          37,
+          41
+        ]
+      }
+    ],
+    "Intel Vol1": [
+      {
+        "section": "3.4.1,3.5.1,3.6.1 registers/RIP/operand/address size",
+        "physical_pdf_pages": [
+          75,
+          83
+        ]
+      },
+      {
+        "section": "6.4 near call/return",
+        "physical_pdf_pages": [
+          160,
+          175
+        ]
+      },
+      {
+        "section": "10.2.3 MXCSR, chapters10-11 SSE/SSE2, OS/FP state",
+        "physical_pdf_pages": [
+          255,
+          295
+        ]
+      }
+    ],
+    "Intel Vol3A": [
+      {
+        "section": "11.1,11.1.1,11.1.2 locked/guaranteed atomic operations",
+        "physical_pdf_pages": [
+          315,
+          319
+        ]
+      },
+      {
+        "section": "11.2 memory ordering",
+        "physical_pdf_pages": [
+          320,
+          324
+        ]
+      },
+      {
+        "section": "12.6 SSE/OS initialization",
+        "physical_pdf_pages": [
+          380,
+          381
+        ]
+      }
+    ],
+    "AMD Vol3": [
+      1330,
+      1334,
+      1340,
+      1343,
+      1346,
+      1348,
+      1354,
+      1355,
+      1356,
+      1947,
+      1953,
+      2009
+    ],
+    "AMD Vol2": [
+      648,
+      653,
+      659,
+      660,
+      663,
+      808,
+      824
+    ]
+  },
+  "operand_conflicts": [
+    {
+      "encoding_id": "sse.add.f32",
+      "amd_conflict": {
+        "p": 2103,
+        "table": 2104,
+        "support": [
+          237
+        ],
+        "issue": "Introductory prose describes a wider memory operand than the scalar opcode table. Use source m32/low 32-bit scalar."
+      },
+      "intel_vol2_pdf_pages": [
+        142,
+        143
+      ],
+      "intel_observation": "Intel description page142 itself wrongly suggests double-precision result and m64; table and legacy Operation agree m32/f32.",
+      "scope": "legacy SSE selected form, no wider VEX/EVEX lane",
+      "decision": "m32; low31:0 = old dest + src; high bits unchanged",
+      "reason": "AMD per-instruction opcode table + AMD Vol1 scalar arithmetic summary + same Intel current opcode table and legacy Operation bit widths/order coincide. Contradictory prose is retained as evidence, no silent width widening or reversal.",
+      "result": "SELECTED_LEGACY_OPERAND_RESOLVED_BY_TABLE_AND_OPERATION; R8 FP native equivalence remains separate"
+    },
+    {
+      "encoding_id": "sse.add.f64",
+      "amd_conflict": {
+        "p": 2099,
+        "table": 2100,
+        "support": [
+          237,
+          238
+        ],
+        "issue": "Introductory prose conflicts with scalar double width (both memory and result lane). Use opcode table m64/low 64-bit scalar, Vol1 scalar description."
+      },
+      "intel_vol2_pdf_pages": [
+        140,
+        141
+      ],
+      "intel_observation": "Intel table and operation agree scalar f64.",
+      "scope": "legacy SSE selected form, no wider VEX/EVEX lane",
+      "decision": "m64; low63:0 = old dest + src; high bits unchanged",
+      "reason": "AMD per-instruction opcode table + AMD Vol1 scalar arithmetic summary + same Intel current opcode table and legacy Operation bit widths/order coincide. Contradictory prose is retained as evidence, no silent width widening or reversal.",
+      "result": "SELECTED_LEGACY_OPERAND_RESOLVED_BY_TABLE_AND_OPERATION; R8 FP native equivalence remains separate"
+    },
+    {
+      "encoding_id": "sse.mul.f32",
+      "amd_conflict": {
+        "p": 2433,
+        "table": 2434,
+        "support": [
+          241,
+          242
+        ],
+        "issue": "Introductory prose mentions a wider memory operand than opcode table m32. Use exact scalar source width."
+      },
+      "intel_vol2_pdf_pages": [
+        853,
+        854
+      ],
+      "intel_observation": "Intel table and operation agree scalar f32.",
+      "scope": "legacy SSE selected form, no wider VEX/EVEX lane",
+      "decision": "m32; low31:0 = old dest * src; high bits unchanged",
+      "reason": "AMD per-instruction opcode table + AMD Vol1 scalar arithmetic summary + same Intel current opcode table and legacy Operation bit widths/order coincide. Contradictory prose is retained as evidence, no silent width widening or reversal.",
+      "result": "SELECTED_LEGACY_OPERAND_RESOLVED_BY_TABLE_AND_OPERATION; R8 FP native equivalence remains separate"
+    },
+    {
+      "encoding_id": "sse.mul.f64",
+      "amd_conflict": {
+        "p": 2430,
+        "table": 2431,
+        "support": [
+          241,
+          242
+        ],
+        "issue": "Introductory prose mentions a wider memory operand than opcode table m64. Use exact scalar source width."
+      },
+      "intel_vol2_pdf_pages": [
+        851,
+        852
+      ],
+      "intel_observation": "Intel table and operation agree scalar f64.",
+      "scope": "legacy SSE selected form, no wider VEX/EVEX lane",
+      "decision": "m64; low63:0 = old dest * src; high bits unchanged",
+      "reason": "AMD per-instruction opcode table + AMD Vol1 scalar arithmetic summary + same Intel current opcode table and legacy Operation bit widths/order coincide. Contradictory prose is retained as evidence, no silent width widening or reversal.",
+      "result": "SELECTED_LEGACY_OPERAND_RESOLVED_BY_TABLE_AND_OPERATION; R8 FP native equivalence remains separate"
+    },
+    {
+      "encoding_id": "sse.sub.f32",
+      "amd_conflict": {
+        "p": 2857,
+        "table": 2857,
+        "support": [
+          239
+        ],
+        "issue": "Introductory lane width wording conflicts with scalar f32 data size and opcode table. Use 32-bit lane."
+      },
+      "intel_vol2_pdf_pages": [
+        1398,
+        1399
+      ],
+      "intel_observation": "Intel page1398 prose wrongly calls result double precision; table and Operation show single-precision low32.",
+      "scope": "legacy SSE selected form, no wider VEX/EVEX lane",
+      "decision": "m32; low31:0 = old dest - src; high bits unchanged",
+      "reason": "AMD per-instruction opcode table + AMD Vol1 scalar arithmetic summary + same Intel current opcode table and legacy Operation bit widths/order coincide. Contradictory prose is retained as evidence, no silent width widening or reversal.",
+      "result": "SELECTED_LEGACY_OPERAND_RESOLVED_BY_TABLE_AND_OPERATION; R8 FP native equivalence remains separate"
+    },
+    {
+      "encoding_id": "sse.sub.f64",
+      "amd_conflict": {
+        "p": 2855,
+        "table": 2855,
+        "support": [
+          239
+        ],
+        "issue": "Introductory prose conflicts with scalar f64 lane/memory width and subtraction source order. Use opcode table m64 and Vol1 src1 minus src2, low 64-bit result."
+      },
+      "intel_vol2_pdf_pages": [
+        1396,
+        1397
+      ],
+      "intel_observation": "Intel source table and explicit operation resolve AMD prose width and source ordering conflict.",
+      "scope": "legacy SSE selected form, no wider VEX/EVEX lane",
+      "decision": "m64; low63:0 = old dest - src; high bits unchanged",
+      "reason": "AMD per-instruction opcode table + AMD Vol1 scalar arithmetic summary + same Intel current opcode table and legacy Operation bit widths/order coincide. Contradictory prose is retained as evidence, no silent width widening or reversal.",
+      "result": "SELECTED_LEGACY_OPERAND_RESOLVED_BY_TABLE_AND_OPERATION; R8 FP native equivalence remains separate"
+    }
+  ],
+  "scope_comparison": "Current AMD4.11 vs Intel093 within selected 88 legacy x86 forms, 258 matching numeric subpatterns expanded. No 4.09 old/new comparison, no nonselected VEX/EVEX/privileged feature adoption. Verified Intel combined Vol2 hash pinned (rather than duplicating separately published Vol2A..D). Numeric and typed operand design checks only; no native execution/implementation or QI. Source pdf retained non-Git."
+}

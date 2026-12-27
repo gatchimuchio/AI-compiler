@@ -1,0 +1,75 @@
+{
+  "subject": "AICompiler",
+  "owner_adoption": "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03",
+  "amendment_ref": {
+    "path": "docs/r8/R8_Design_Amendment_20261227.jsonl",
+    "sha256": "79f9817d48f4be142d99ef9679a013d45808981b254c93dae571243be85cf7b6",
+    "record_id": "R8-AMEND-FP"
+  },
+  "main_basis": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+  "r8_original_manifest_sha256": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+  "scope": {
+    "rules": 17,
+    "algorithm_records": 11,
+    "opcode_rows": 68,
+    "by_group": {
+      "SCALAR": 28,
+      "LANE": 28,
+      "REDUCE": 12
+    },
+    "flagged_rows": 34,
+    "target_route_cells": 476,
+    "public_primary_reference_records": 12,
+    "verification_design_records": 5
+  },
+  "status": "DP06_FP_R8_MATHEMATICAL_MEANING_AND_TARGET_RUNTIME_ALGORITHMS_DEFINED",
+  "formal_IEEE754_2019_conformance": "OUTSIDE_R8_REQUIRED_COMPLETION_PER_OWNER_AMENDMENT_NOT_CLAIMED",
+  "design_integrity_checks": {
+    "source_row_sha_all_match": 68,
+    "source_op_id_and_attr_slots_preserved": 68,
+    "semantic_rule_ref_complete": true,
+    "algorithm_ref_complete": true,
+    "7target_routes_each": true,
+    "comparison_truth_table_cells": 56,
+    "public_reference_bodies_hashed": 8,
+    "implementation": "NOT_STARTED",
+    "quality": "NOT_RUN"
+  },
+  "integration_required": [
+    "Central normalized OpcodeSchema 68 FP_NORMATIVE_TEXT_UNKNOWN rows must bind this exact semantic table; sign-only neg/abs override old canonical-NaN arithmetic text; preserve IDs/attrs/arity and DP06 result shape. Add R8 rule IDs, remove only prior licensed-IEEE-body blocker. D20 budget/DP07 FPFlagResult/vector layout and D12 optimization connect.",
+    "C16 per-target routes bind ALG-FP-TARGET-ABI/ALG-FP-LIMBS exact helper or proved sign integer lowering; runtime realization/encoder forms/ABI/guards remain DI/other DP design obligations, no hardware direct claim. Optional hardware route needs exact full semantics proof.",
+    "QP/QI independent expected values and SoftFloat/TestFloat external version/hash/license/scope evidence, actual native result/flags and all target witness/quality gates remain. No fixture population/test execution or performance claims in this task."
+  ],
+  "artifacts": [
+    {
+      "path": "docs/r8-design/DP06_R8FloatingAlgorithms.jsonl",
+      "sha256": "f11f91657fb91b023ff76f7c082c73176b68c92008f8573e620ca91cdbc7f457",
+      "row_count": 11,
+      "bytes": 15147
+    },
+    {
+      "path": "docs/r8-design/DP06_R8FloatingOpcodeBindings.jsonl",
+      "sha256": "744602624e092871f4162e7a7f83eb6ad9ee496e891d858c8a08b73488c1393d",
+      "row_count": 68,
+      "bytes": 285268
+    },
+    {
+      "path": "docs/r8-design/DP06_R8FloatingSemantics.jsonl",
+      "sha256": "be06d82371d70d6d85a018687939c9b5c025a88c9d8fa800a6b0d13ed3df925e",
+      "row_count": 17,
+      "bytes": 16330
+    },
+    {
+      "path": "docs/r8-design/DP06_R8FloatingSources.jsonl",
+      "sha256": "190980e788fbfb550093508aa7be7b98f11c1d620959743769c178e927d00a80",
+      "row_count": 12,
+      "bytes": 7340
+    },
+    {
+      "path": "docs/r8-design/DP06_R8FloatingVerificationDesign.jsonl",
+      "sha256": "d043b4c01414bd90c331e75de0481c4e4aa06573ab9a4690a531c45dbbfeaee1",
+      "row_count": 5,
+      "bytes": 8692
+    }
+  ]
+}

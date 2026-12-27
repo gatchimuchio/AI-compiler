@@ -1,0 +1,910 @@
+{
+  "id": "DP13-AMD411-SOURCE",
+  "subject": "AICompiler",
+  "adoption": "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03/R8-AMEND-AMD",
+  "basis_main": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+  "amendment_sha256": "79f9817d48f4be142d99ef9679a013d45808981b254c93dae571243be85cf7b6",
+  "state": "CURRENT_ORIGINAL_VERIFIED_AND_FORM_REVIEWED",
+  "publisher": "AMD",
+  "document": "40332 AMD64 Architecture Programmer Manual Volumes 1-5",
+  "owner_adopted": {
+    "revision": "4.11",
+    "release_date": "2026-10-29",
+    "bytes": 27645192,
+    "page_count": 4355,
+    "sha256": "8512b8fd936fe2908658d29b5519b5bf489294359e28b177cbd114bbf30c0ea0"
+  },
+  "observed": {
+    "revision": "4.11 (visual cover)",
+    "cover_date": "October 2026",
+    "publisher_metadata_release_date": "2026-10-29",
+    "metadata_revision": "4.11 English",
+    "metadata_isSecure": "false",
+    "filename": "40332_4.11_APM_Vol1-5.pdf",
+    "actual_bytes": 27645192,
+    "actual_sha256": "8512b8fd936fe2908658d29b5519b5bf489294359e28b177cbd114bbf30c0ea0",
+    "actual_page_count": 4355,
+    "retrieval_completed_utc": "2026-12-26T22:40:28.048776+00:00",
+    "pdf_file_identification": "PDF1.7",
+    "official_url": "https://docs.amd.com/v/u/en-US/40332_4.11_APM_Vol1-5",
+    "official_metadata_url": "https://docs.amd.com/api/khub/documents/SLs_hsYJwsu9rrIjE0rGxA",
+    "actual_download_url": "https://docs.amd.com/api/khub/documents/SLs_hsYJwsu9rrIjE0rGxA/content?Ft-Calling-App=ft%2Fturnkey-portal&Ft-Calling-App-Version=5.4.43",
+    "content_basis": "official AMD public download, actual file hash and size match Owner adopted values, rendered cover visual review. PDF not stored in repo."
+  },
+  "source_page_convention": "physical PDF page number 1-based; printed per-volume page number may differ. Source evidence references page ranges and numeric instruction facts; no entire manual copied/published. Page text hashes use PyMuPDF 1.26.5 get_text() default and UTF8; document SHA is authoritative.",
+  "volume_revision_history": [
+    {
+      "volume": 1,
+      "publication": 24592,
+      "current_revision": "3.25",
+      "current_date": "2026-05",
+      "pdf_cover_page": 3,
+      "pdf_volume_span": [
+        3,
+        398
+      ],
+      "revision_history_pdf_span": [
+        19,
+        22
+      ],
+      "history_entries_observed": [
+        {
+          "date": "May 2026",
+          "revision": "3.25",
+          "pdf_page": 19
+        },
+        {
+          "date": "September 2024",
+          "revision": "3.24",
+          "pdf_page": 19
+        },
+        {
+          "date": "October 2020",
+          "revision": "3.23",
+          "pdf_page": 19
+        },
+        {
+          "date": "December 2017",
+          "revision": "3.22",
+          "pdf_page": 20
+        },
+        {
+          "date": "October 2013",
+          "revision": "3.21",
+          "pdf_page": 20
+        },
+        {
+          "date": "May 2013",
+          "revision": "3.20",
+          "pdf_page": 20
+        },
+        {
+          "date": "March 2012",
+          "revision": "3.19",
+          "pdf_page": 20
+        },
+        {
+          "date": "December 2011",
+          "revision": "3.18",
+          "pdf_page": 20
+        },
+        {
+          "date": "September 2011",
+          "revision": "3.17",
+          "pdf_page": 20
+        },
+        {
+          "date": "May 2011",
+          "revision": "3.16",
+          "pdf_page": 20
+        },
+        {
+          "date": "November 2009",
+          "revision": "3.15",
+          "pdf_page": 20
+        },
+        {
+          "date": "September 2007",
+          "revision": "3.14",
+          "pdf_page": 20
+        },
+        {
+          "date": "July 2007",
+          "revision": "3.13",
+          "pdf_page": 20
+        },
+        {
+          "date": "September 2006",
+          "revision": "3.12",
+          "pdf_page": 20
+        },
+        {
+          "date": "December 2005",
+          "revision": "3.11",
+          "pdf_page": 20
+        },
+        {
+          "date": "February 2005",
+          "revision": "3.10",
+          "pdf_page": 21
+        },
+        {
+          "date": "September 2003",
+          "revision": "3.09",
+          "pdf_page": 21
+        },
+        {
+          "date": "September 2002",
+          "revision": "3.07",
+          "pdf_page": 21
+        }
+      ],
+      "history_page_text_sha256": {
+        "19": "56961e27000e718dd900025995a87d9fcdc5fd07380cef952b51a6fe748b5662",
+        "20": "6c9a39bbfa75385071af6e466380a2747213c60c1557e08cbdb7dca75285b2b7",
+        "21": "65a09ab0eed446b650404133c874bd112b157b983ef535a5b1cacf214f13cdd8",
+        "22": "b4dad3e723a2f0e848ab5012cf0075fed5509784a155e953a1aee2e7f90e1433"
+      },
+      "impact_review": "Application programming; 3.25 adds half precision and corrections throughout scalar/vector data and instruction summaries. Legacy SSE/SSE2 f32/f64 subset remains selected; FP16/AVX not added by this audit. 3.24 expanded AVX512, removed portions of parameter-passing guidance; platform psABI remains normative."
+    },
+    {
+      "volume": 2,
+      "publication": 24593,
+      "current_revision": "3.46",
+      "current_date": "2026-10",
+      "pdf_cover_page": 399,
+      "pdf_volume_span": [
+        399,
+        1289
+      ],
+      "revision_history_pdf_span": [
+        434,
+        447
+      ],
+      "history_entries_observed": [
+        {
+          "date": "October 2026",
+          "revision": "3.46",
+          "pdf_page": 434
+        },
+        {
+          "date": "July 2026",
+          "revision": "3.45",
+          "pdf_page": 435
+        },
+        {
+          "date": "March 2026",
+          "revision": "3.44",
+          "pdf_page": 435
+        },
+        {
+          "date": "June 2025",
+          "revision": "3.43",
+          "pdf_page": 436
+        },
+        {
+          "date": "March 2024",
+          "revision": "3.42",
+          "pdf_page": 436
+        },
+        {
+          "date": "June 2023",
+          "revision": "3.41",
+          "pdf_page": 437
+        },
+        {
+          "date": "January 2023",
+          "revision": "3.40",
+          "pdf_page": 437
+        },
+        {
+          "date": "November 2022",
+          "revision": "3.39",
+          "pdf_page": 438
+        },
+        {
+          "date": "November 2021",
+          "revision": "3.38",
+          "pdf_page": 438
+        },
+        {
+          "date": "March 2021",
+          "revision": "3.37",
+          "pdf_page": 439
+        },
+        {
+          "date": "August 2020",
+          "revision": "3.36",
+          "pdf_page": 439
+        },
+        {
+          "date": "May 2020",
+          "revision": "3.35",
+          "pdf_page": 439
+        },
+        {
+          "date": "April 2020",
+          "revision": "3.34",
+          "pdf_page": 440
+        },
+        {
+          "date": "April 2020",
+          "revision": "3.33",
+          "pdf_page": 441
+        },
+        {
+          "date": "October 2019",
+          "revision": "3.32",
+          "pdf_page": 441
+        },
+        {
+          "date": "July 2019",
+          "revision": "3.31",
+          "pdf_page": 441
+        },
+        {
+          "date": "September 2018",
+          "revision": "3.30",
+          "pdf_page": 441
+        },
+        {
+          "date": "December 2017",
+          "revision": "3.29",
+          "pdf_page": 441
+        },
+        {
+          "date": "March 2017",
+          "revision": "3.28",
+          "pdf_page": 442
+        },
+        {
+          "date": "December 2016",
+          "revision": "3.27",
+          "pdf_page": 442
+        },
+        {
+          "date": "April 2016",
+          "revision": "3.26",
+          "pdf_page": 443
+        },
+        {
+          "date": "June 2015",
+          "revision": "3.25",
+          "pdf_page": 443
+        },
+        {
+          "date": "October 2013",
+          "revision": "3.24",
+          "pdf_page": 443
+        },
+        {
+          "date": "May 2013",
+          "revision": "3.23",
+          "pdf_page": 443
+        },
+        {
+          "date": "September 2012",
+          "revision": "3.22",
+          "pdf_page": 443
+        },
+        {
+          "date": "March 2012",
+          "revision": "3.21",
+          "pdf_page": 444
+        },
+        {
+          "date": "December 2011",
+          "revision": "3.20",
+          "pdf_page": 444
+        },
+        {
+          "date": "September 2011",
+          "revision": "3.19",
+          "pdf_page": 444
+        },
+        {
+          "date": "May 2011",
+          "revision": "3.18",
+          "pdf_page": 444
+        },
+        {
+          "date": "June 2010",
+          "revision": "3.17",
+          "pdf_page": 444
+        },
+        {
+          "date": "June 2010",
+          "revision": "3.16",
+          "pdf_page": 445
+        },
+        {
+          "date": "November 2009",
+          "revision": "3.15",
+          "pdf_page": 445
+        },
+        {
+          "date": "September 2007",
+          "revision": "3.14",
+          "pdf_page": 446
+        },
+        {
+          "date": "July 2007",
+          "revision": "3.13",
+          "pdf_page": 446
+        },
+        {
+          "date": "September 2006",
+          "revision": "3.12",
+          "pdf_page": 446
+        },
+        {
+          "date": "December 2005",
+          "revision": "3.11",
+          "pdf_page": 446
+        },
+        {
+          "date": "February 2005",
+          "revision": "3.10",
+          "pdf_page": 446
+        },
+        {
+          "date": "September 2003",
+          "revision": "3.09",
+          "pdf_page": 446
+        },
+        {
+          "date": "April 2003",
+          "revision": "3.08",
+          "pdf_page": 447
+        },
+        {
+          "date": "September 2002",
+          "revision": "3.07",
+          "pdf_page": 447
+        }
+      ],
+      "history_page_text_sha256": {
+        "434": "127039babe09937ff4025eee61899beb72528597444e48e53df4c165de3949e9",
+        "435": "19d2b517044221b8c20f9d1aef5751aa2e06830ba0909be1d62ad67ee8d04a5e",
+        "436": "01765d9a516d6a34129103fc6cadf78bfcb007b7d9a8763436b01d773d8df93b",
+        "437": "dd7db71dfa5500fa08690e7ce4165b90339f1bbf4647f3d3b2712062e2691018",
+        "438": "cbc857ac591377950e26d9f2bf97752c9a2c56ee24f3720f46eb3c99ce3a74b3",
+        "439": "be4ce4eca7ae3305d0e83b006f9583da55c670216a51a23f1c93431541ba487e",
+        "440": "f22a4bb317bbeb75ff9a7aaae4d8ff96023d62b98d3e72b191c4f2d15e4a6c86",
+        "441": "34cf9433e7ad19841c58ad325a393763dad4e3c50ad2bf6a73a1ba71f722c11d",
+        "442": "c9c8d44fd74e428ecfcf9462392807fce016950b3610f0cbe925364855c33736",
+        "443": "bb743a378922ab48ce9ddbf6bec6ecd11c1b48f7464d0ffaffbfae2a31971bba",
+        "444": "7ed702911ac1001ae5b067ea7fe236d28d3ff55eae3785acc87997ab2bff5b2d",
+        "445": "97b347e42219953cd1c07367db56827c2032d6aba2765b114baa5cc0220f40fc",
+        "446": "b5c4b08198c5bc28ab2935d943cc87f574a53870aab65ebba95a041cd7db95d7",
+        "447": "ebb255eb6532b71dc3853f1da1b168dd7e4d5f3bd99cd9aecdd00955d9563ee1"
+      },
+      "impact_review": "System programming; 3.46 updates virtualization, paging, SMT/security, QoS and FP width-reporting controls. 3.45 includes additional shadow-stack validation and XSAVE-family correction. No privileged/guest/optional instructions enter selected common baseline; actual OS SSE state, CPUID access, memory ordering and shadow-stack policy matter."
+    },
+    {
+      "volume": 3,
+      "publication": 24594,
+      "current_revision": "3.39",
+      "current_date": "2026-10",
+      "pdf_cover_page": 1290,
+      "pdf_volume_span": [
+        1290,
+        2014
+      ],
+      "revision_history_pdf_span": [
+        1305,
+        1313
+      ],
+      "history_entries_observed": [
+        {
+          "date": "October 2026",
+          "revision": "3.39",
+          "pdf_page": 1305
+        },
+        {
+          "date": "July 2026",
+          "revision": "3.38",
+          "pdf_page": 1306
+        },
+        {
+          "date": "June 2025",
+          "revision": "3.37",
+          "pdf_page": 1306
+        },
+        {
+          "date": "March 2024",
+          "revision": "3.36",
+          "pdf_page": 1307
+        },
+        {
+          "date": "June 2023",
+          "revision": "3.35",
+          "pdf_page": 1307
+        },
+        {
+          "date": "November 2022",
+          "revision": "3.34",
+          "pdf_page": 1307
+        },
+        {
+          "date": "November 2021",
+          "revision": "3.33",
+          "pdf_page": 1308
+        },
+        {
+          "date": "March 2021",
+          "revision": "3.32",
+          "pdf_page": 1308
+        },
+        {
+          "date": "October 2020",
+          "revision": "3.31",
+          "pdf_page": 1309
+        },
+        {
+          "date": "April 2020",
+          "revision": "3.30",
+          "pdf_page": 1309
+        },
+        {
+          "date": "April 2020",
+          "revision": "3.29",
+          "pdf_page": 1309
+        },
+        {
+          "date": "September 2019",
+          "revision": "3.28",
+          "pdf_page": 1309
+        },
+        {
+          "date": "July 2019",
+          "revision": "3.27",
+          "pdf_page": 1309
+        },
+        {
+          "date": "May 2018",
+          "revision": "3.26",
+          "pdf_page": 1310
+        },
+        {
+          "date": "December 2017",
+          "revision": "3.25",
+          "pdf_page": 1310
+        },
+        {
+          "date": "November 2017",
+          "revision": "3.24",
+          "pdf_page": 1310
+        },
+        {
+          "date": "March 2017",
+          "revision": "3.23",
+          "pdf_page": 1310
+        },
+        {
+          "date": "June 2015",
+          "revision": "3.22",
+          "pdf_page": 1310
+        },
+        {
+          "date": "October 2013",
+          "revision": "3.21",
+          "pdf_page": 1311
+        },
+        {
+          "date": "May 2013",
+          "revision": "3.20",
+          "pdf_page": 1311
+        },
+        {
+          "date": "September 2012",
+          "revision": "3.19",
+          "pdf_page": 1311
+        },
+        {
+          "date": "March 2012",
+          "revision": "3.18",
+          "pdf_page": 1311
+        },
+        {
+          "date": "December 2011",
+          "revision": "3.17",
+          "pdf_page": 1311
+        },
+        {
+          "date": "September 2011",
+          "revision": "3.16",
+          "pdf_page": 1312
+        },
+        {
+          "date": "November 2009",
+          "revision": "3.15",
+          "pdf_page": 1312
+        },
+        {
+          "date": "September 2007",
+          "revision": "3.14",
+          "pdf_page": 1312
+        },
+        {
+          "date": "July 2007",
+          "revision": "3.13",
+          "pdf_page": 1312
+        },
+        {
+          "date": "September 2006",
+          "revision": "3.12",
+          "pdf_page": 1312
+        },
+        {
+          "date": "December 2005",
+          "revision": "3.11",
+          "pdf_page": 1312
+        },
+        {
+          "date": "January 2005",
+          "revision": "3.10",
+          "pdf_page": 1312
+        },
+        {
+          "date": "September 2003",
+          "revision": "3.09",
+          "pdf_page": 1312
+        },
+        {
+          "date": "April 2003",
+          "revision": "3.08",
+          "pdf_page": 1313
+        }
+      ],
+      "history_page_text_sha256": {
+        "1305": "59d95771b8140ae4bf63d925bf017cb626cc00148361fc296d79729e9d1cc985",
+        "1306": "eab6653f176f34fe619f8571ca1ac5992ac656df8539fa4c259270f153c1cf26",
+        "1307": "55793aea00f63d91dc554df9b3f9a7b568c155f5aa17f94796a32a675b145879",
+        "1308": "6f72d162387b1acfbe411fb34e1728fdfe6cc656d767c147e40419ba96d5c5fd",
+        "1309": "6967856f3408619229e4f5af100745b729139faabae438c0afa86fc0855c72f1",
+        "1310": "bd98542571490fd15fb7697e4fdd15d802673931271b403b222eafafa983f64c",
+        "1311": "69526a0b4a3fadd3ae0b6cd77a07f223d820a1b13fc2456f1253e5cd26dc142f",
+        "1312": "2bef087e07eb3ebabeeeb902e3208a7db56639cf41aa0963ab5dd4b9c7d16f8d",
+        "1313": "aabd2ddeb246704b7fa44914f76ae9fde71e347435123e597e9dc54bb0aec9b6"
+      },
+      "impact_review": "General-purpose and system instructions; 3.39 corrects optional MOVDIRI/MOVDIR64B opcodes, exception conditions for RMP/shadow-stack operations and vendor CPUID information. 3.38 adds optional EVEX maps for FP16 and system/feature updates. Selected legacy general forms rechecked; no new VEX/EVEX/privileged feature assumed."
+    },
+    {
+      "volume": 4,
+      "publication": 26568,
+      "current_revision": "3.27",
+      "current_date": "2026-07",
+      "pdf_cover_page": 2015,
+      "pdf_volume_span": [
+        2015,
+        3987
+      ],
+      "revision_history_pdf_span": [
+        2047,
+        2050
+      ],
+      "history_entries_observed": [
+        {
+          "date": "July 2026",
+          "revision": "3.27",
+          "pdf_page": 2047
+        },
+        {
+          "date": "January 2026",
+          "revision": "3.26",
+          "pdf_page": 2047
+        },
+        {
+          "date": "November 2021",
+          "revision": "3.25",
+          "pdf_page": 2047
+        },
+        {
+          "date": "May 2020",
+          "revision": "3.24",
+          "pdf_page": 2047
+        },
+        {
+          "date": "January 2019",
+          "revision": "3.23",
+          "pdf_page": 2047
+        },
+        {
+          "date": "May 2018",
+          "revision": "3.22",
+          "pdf_page": 2047
+        },
+        {
+          "date": "December 2017",
+          "revision": "3.21",
+          "pdf_page": 2047
+        },
+        {
+          "date": "March 2017",
+          "revision": "3.20",
+          "pdf_page": 2048
+        },
+        {
+          "date": "June 2015",
+          "revision": "3.19",
+          "pdf_page": 2048
+        },
+        {
+          "date": "October 2013",
+          "revision": "3.18",
+          "pdf_page": 2048
+        },
+        {
+          "date": "May 2013",
+          "revision": "3.17",
+          "pdf_page": 2048
+        },
+        {
+          "date": "September 2012",
+          "revision": "3.16",
+          "pdf_page": 2048
+        },
+        {
+          "date": "March 2012",
+          "revision": "3.15",
+          "pdf_page": 2048
+        },
+        {
+          "date": "December 2011",
+          "revision": "3.14",
+          "pdf_page": 2048
+        },
+        {
+          "date": "September 2011",
+          "revision": "3.13",
+          "pdf_page": 2049
+        },
+        {
+          "date": "May 2011",
+          "revision": "3.12",
+          "pdf_page": 2049
+        },
+        {
+          "date": "December 2010",
+          "revision": "3.11",
+          "pdf_page": 2049
+        },
+        {
+          "date": "September 2007",
+          "revision": "3.10",
+          "pdf_page": 2049
+        },
+        {
+          "date": "July 2007",
+          "revision": "3.09",
+          "pdf_page": 2049
+        },
+        {
+          "date": "September 2006",
+          "revision": "3.08",
+          "pdf_page": 2049
+        },
+        {
+          "date": "December 2005",
+          "revision": "3.07",
+          "pdf_page": 2049
+        },
+        {
+          "date": "January 2005",
+          "revision": "3.06",
+          "pdf_page": 2049
+        },
+        {
+          "date": "September 2003",
+          "revision": "3.05",
+          "pdf_page": 2049
+        },
+        {
+          "date": "April 2003",
+          "revision": "3.04",
+          "pdf_page": 2049
+        }
+      ],
+      "history_page_text_sha256": {
+        "2047": "1786fdf1062cdb7073adde56cdbef8e75df0366d4ad0c1967af5396ce67578d3",
+        "2048": "c4d26e3bb1359d1293dce40801e41d038bb2d6776d1950d1aaf5981a76473b70",
+        "2049": "3449c24cb7f29e0226035396c095e45d17c173095eac696f7765492967546de0",
+        "2050": "3ce30d3ac976f2fe6b00452352c496a6c52262bc27260ba36d2bd4f263c94260"
+      },
+      "impact_review": "Media instructions; latest revision adds several AVX/AVX512 features including FP16 and editorial corrections. Selected legacy scalar and packed 128-bit forms rechecked against numeric tables and flag diagrams; identified prose inconsistencies on scalar memory width, lane width and subtraction order. No optional SIMD extension admitted implicitly."
+    },
+    {
+      "volume": 5,
+      "publication": 26569,
+      "current_revision": "3.16",
+      "current_date": "2021-11",
+      "pdf_cover_page": 3988,
+      "pdf_volume_span": [
+        3988,
+        4355
+      ],
+      "revision_history_pdf_span": [
+        4000,
+        4001
+      ],
+      "history_entries_observed": [
+        {
+          "date": "November 2021",
+          "revision": "3.16",
+          "pdf_page": 4000
+        },
+        {
+          "date": "May 2018",
+          "revision": "3.15",
+          "pdf_page": 4000
+        },
+        {
+          "date": "September 2016",
+          "revision": "3.14",
+          "pdf_page": 4000
+        },
+        {
+          "date": "May 2013",
+          "revision": "3.13",
+          "pdf_page": 4000
+        },
+        {
+          "date": "March 2012",
+          "revision": "3.12",
+          "pdf_page": 4000
+        },
+        {
+          "date": "December 2009",
+          "revision": "3.11",
+          "pdf_page": 4000
+        },
+        {
+          "date": "April 2009",
+          "revision": "3.10",
+          "pdf_page": 4000
+        },
+        {
+          "date": "September 2007",
+          "revision": "3.09",
+          "pdf_page": 4000
+        },
+        {
+          "date": "July 2007",
+          "revision": "3.08",
+          "pdf_page": 4000
+        },
+        {
+          "date": "September 2006",
+          "revision": "3.07",
+          "pdf_page": 4000
+        },
+        {
+          "date": "December 2005",
+          "revision": "3.06",
+          "pdf_page": 4000
+        },
+        {
+          "date": "December 2004",
+          "revision": "3.05",
+          "pdf_page": 4001
+        },
+        {
+          "date": "September 2003",
+          "revision": "3.04",
+          "pdf_page": 4001
+        },
+        {
+          "date": "April 2003",
+          "revision": "3.03",
+          "pdf_page": 4001
+        }
+      ],
+      "history_page_text_sha256": {
+        "4000": "6a16ad70b67af6683c6470c4555b59400190b8298a8bdaf9838367e9d265b294",
+        "4001": "4030861b1268f79b4ff2e59e9039dd114a205bd71a3cd59cee280378d179141e"
+      },
+      "impact_review": "64-bit media/x87. 3.16 clarifies FXSAVE/FXRSTOR alignment exceptions; earlier revisions include x87 exception and obsolete media corrections. Neither MMX/x87/FXSAVE/FXRSTOR belongs to 88 selected forms. If runtime FP environment save/restore expands, add independently justified forms and guard."
+    }
+  ],
+  "old_4_09": {
+    "state": "ORIGINAL_BYTES_NOT_ACQUIRED",
+    "prior_observation": "Prior official indexed 40332 rev4.09 portal and old content-ID metadata observed, exact old body endpoint HTTP404 in anonymous official route and exact filename filter0; current official public document is 4.11. No old bytes/hash available.",
+    "old_new_comparison": "NOT_RUN; current 4.11 review only, no difference-by-difference claim from revision history metadata."
+  },
+  "common_application_refs": [
+    {
+      "volume": 1,
+      "pdf_pages": [
+        63,
+        83,
+        112,
+        116,
+        119,
+        120,
+        121,
+        131
+      ],
+      "topic": "GPR width, prefix, control/frame/address/alignment"
+    },
+    {
+      "volume": 1,
+      "pdf_pages": [
+        151,
+        153,
+        155,
+        160,
+        223,
+        237,
+        238,
+        239,
+        241,
+        259,
+        263,
+        265,
+        269
+      ],
+      "topic": "SSE lane, MXCSR, scalar arithmetic/flags, ABI guidance"
+    },
+    {
+      "volume": 2,
+      "pdf_pages": [
+        648,
+        659,
+        660,
+        663,
+        664,
+        706,
+        718,
+        722,
+        808,
+        809,
+        824,
+        1172
+      ],
+      "topic": "memory ordering, locks, exception/system state, OS enabled SSE, shadow stacks"
+    },
+    {
+      "volume": 3,
+      "pdf_pages": [
+        1330,
+        1334,
+        1336,
+        1338,
+        1340,
+        1343,
+        1346,
+        1348,
+        1354,
+        1355,
+        1356,
+        1944,
+        1947,
+        1953,
+        2009
+      ],
+      "topic": "instruction/prefix/ModRM/SIB/REX/feature/flags"
+    },
+    {
+      "volume": 4,
+      "pdf_pages": [
+        2069,
+        2071,
+        2080,
+        3853,
+        3854,
+        3855,
+        3856,
+        3858,
+        3860
+      ],
+      "topic": "legacy/extended media encoding, OS activation, instruction feature table"
+    }
+  ],
+  "boundary": [
+    "Intel/AMD common x86-64-v1 selected user-mode legacy subset remains unchanged; AMD optional/vendor fields are separately gated. Numeric opcode current-source matches are design evidence, not semantic or native support PASS. Different target vendor native witnesses independent: actual Intel/AMD CPU, features/OS state and artifact+consumer identity; T-LX/T-WX vendor evidence separate, Mac Intel native scope and AMD Mac not inferred.",
+    "AMD instructions are ISA behavior sources. SysV AMD64 and Microsoft x64/Darwin ABI classifications, stack/hidden return/home area, TLS/unwind and FFI ownership still selected official profile contracts.",
+    "R8-AMEND-FP uses adopted R8 floating semantics independent mathematics and public primary sources; AMD hardware flags/rounding/NaN behavior does not itself prove exact R8 FP helper/fast-path equivalence. IEEE full-conformance claim not made; prior formal-text acquisition requirement superseded.",
+    "No build, product QC, API, native artifact, or full C16 mapping completion asserted."
+  ]
+}

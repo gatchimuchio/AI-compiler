@@ -1,0 +1,58 @@
+{
+  "kind": "DP13_RV64CommonSourceEvidence",
+  "subject": "AICompiler",
+  "target": "T-LR",
+  "primary": [
+    {
+      "id": "RISCV-ISA-20240411",
+      "edition": "RISC-V Unprivileged ISA 20240411 release",
+      "url": "https://github.com/riscv/riscv-isa-manual/releases/download/20240411/unpriv-isa-asciidoc.pdf",
+      "bytes": 4667447,
+      "sha256": "82f88088f1a159062f0dee6b8fc1f43afb9c889d6eea69083c21f1e79f55d83d",
+      "pdf_pages": 670,
+      "retrieval": "ACTUAL_BYTES_RETRIEVED_AND_MATCHED_DP01_PIN",
+      "sections": ["ch2 p40-57 RV32I inherited base forms", "ch4 p58-61 RV64I additions", "ch6 p63 Zifencei, ch7 p65-67 Zicsr", "ch13 p84-85 M", "ch14 p87-94 A/Zaamo/Zalrsc", "ch17 p103-108 RVWMO", "ch20 p130-137 F", "ch21 p139-142 D", "ch26 p157-170 C", "ch34 p572-583 G listings and CSR table"],
+      "scope": "selected 140 source named instruction variant references exist in pinned PDF Chapter34, typed architectural semantics by corresponding detailed clauses. PDF listing page numbers are one-based physical PDF page indices. 固定bitの全数機械照合は下記公式HTML tableを使用し、PDF図の独立画像解析は未実施。"
+    },
+    {
+      "id": "RISCV-G-LISTING-20240411",
+      "edition": "Version 20240411 RV32/64G Instruction Set Listings",
+      "url": "https://docs.riscv.org/reference/isa/v20240411/unpriv/rv-32-64g.html",
+      "bytes": 255377,
+      "sha256": "4b85742aacab5825d9bad969c886c963187a1f4178368f9ebb92391613880b13",
+      "retrieval": "ACTUAL_BYTES_RETRIEVED_AND_MATCHED_DP01_PIN",
+      "scope": "公式HTML tableのRV32I・RV64I、Zicsr、M、A、F、D、CSR address map。HTML内最新version通知を採用変更とせず、固定versionの本文とbytesで照合。",
+      "indices": "0-based HTML table/row indices、table subsection、named mnemonic、fixed mask/value、variable slicesを123 form rowsに個別保持",
+      "csr_table": {"table_index":26,"0x001":"fflags","0x002":"frm","0x003":"fcsr"}
+    },
+    {
+      "id": "RISCV-PSABI-1.0",
+      "edition": "RISC-V ABI ratified v1.0",
+      "url": "https://github.com/riscv-non-isa/riscv-elf-psabi-doc/releases/download/v1.0/riscv-abi.pdf",
+      "bytes": 273939,
+      "sha256": "a8d06bdcaa82a6a4567a1904dc27ef1ca1043ebaa1f523558c927a9d72bc23d9",
+      "pdf_pages": 56,
+      "retrieval": "ACTUAL_BYTES_RETRIEVED_AND_MATCHED_DP09_PIN",
+      "sections": ["ch1 register conventions p9-10", "ch2 calling conventions p11-14", "ELF header flags p26-27", "8.4 relocations p28-34", "procedure call p35-36", "PC-relative addressing p36-37", "attributes p42-43", "linker relaxation p46 onwards"],
+      "scope": "LP64D register/save/argument policies, ELF C-ABI and float flags, explicit canonical ISA attribute, relocation group/HI-LO/PLT binding and relaxation restrictions."
+    }
+  ],
+  "derivation": {
+    "candidate": "DP13_EncodingRows.candidate.jsonl",
+    "candidate_observed_sha256": "9a4d8f9f3ce248b105da01d1a36d903750c7507af2d87f6ab642f5732dfbf065",
+    "population": "isa=riscv64 AND kind=EncodingRow",
+    "candidate_forms": 123,
+    "excluded_metadata_rows": 2,
+    "named_source_variants": 140,
+    "source_variant_detail": "4 generic FCVT.integer form IDs expand to 16 exact integer-selector source variants, FP CSR generic form expands to 6 named operation variants, NOP maps to fixed ADDI alias; other form IDs each map to one selected source row.",
+    "consistent_form_rows": 123,
+    "uncovered_admitted_variants": 0,
+    "method": "公式G listingの各命令行のfixed binary literalsとoperand label widths/slicesからsource mask/valueを再構成し、既存候補opcode/funct7/funct6/funct5/funct3とformat別field map、選択型制約から得たcandidate mask/valueを照合。FCVT selector、CSR funct3各variant、LR/FSQRT/FMVs fixed rs2、FENCE selected fm/rs1/rd、NOP fixed ADDI fieldsを明示検査。参照named mnemonicが固定PDFの対応listing pageにも存在することを確認。",
+    "scope_limit": "123現行formのsource/型付き設計整合。製品machine-code生成、逆assemble、実機実行、全R8 routeの網羅性、native ABI/OS適用性、品質合格の実証は未実施。"
+  },
+  "storage": {
+    "disposition": "公式原本3件と派生source-audit中間1件をprivate WSL設計資材として保持。Gitには第三者原本を複製せず、数値field・規格参照・独自の設計契約だけ保存。"
+  },
+  "native_witness": "UNKNOWN",
+  "quality": "NOT_RUN"
+}

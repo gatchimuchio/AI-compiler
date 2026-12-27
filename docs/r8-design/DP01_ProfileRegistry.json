@@ -458,6 +458,13 @@
           "ref": "WINDOWS:INTEL-V3A",
           "sha256": "310c6a64513e8095abfc32b6a158539560f499d53444050343022f7dda240211",
           "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "AMD:40332-4.11",
+          "sha256": "8512b8fd936fe2908658d29b5519b5bf489294359e28b177cbd114bbf30c0ea0",
+          "role": "PINNED_CURRENT_PRIMARY_ISA_REFERENCE",
+          "source_evidence": "docs/r8-design/DP13_AMD411_SourceEvidence.json",
+          "official_url": "https://docs.amd.com/v/u/en-US/40332_4.11_APM_Vol1-5"
         }
       ],
       "supplemental_source_refs": [
@@ -467,7 +474,7 @@
             "state": "UNKNOWN",
             "reason": "direct retrieval 404; official indexed PDF content observed via web open"
           },
-          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         },
         {
           "ref": "SHARED_AMD_APM:AMD-APM-3",
@@ -475,7 +482,7 @@
             "state": "UNKNOWN",
             "reason": "direct retrieval 404; official indexed PDF content observed via web open"
           },
-          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         },
         {
           "ref": "SHARED_AMD_APM:AMD-APM-ALL",
@@ -483,7 +490,7 @@
             "state": "UNKNOWN",
             "reason": "direct retrieval 404; official indexed PDF content observed via web open"
           },
-          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         }
       ],
       "native_witness": {
@@ -1767,18 +1774,25 @@
           "ref": "WINDOWS:INTEL-V3A",
           "sha256": "310c6a64513e8095abfc32b6a158539560f499d53444050343022f7dda240211",
           "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "AMD:40332-4.11",
+          "sha256": "8512b8fd936fe2908658d29b5519b5bf489294359e28b177cbd114bbf30c0ea0",
+          "role": "PINNED_CURRENT_PRIMARY_ISA_REFERENCE",
+          "source_evidence": "docs/r8-design/DP13_AMD411_SourceEvidence.json",
+          "official_url": "https://docs.amd.com/v/u/en-US/40332_4.11_APM_Vol1-5"
         }
       ],
       "supplemental_source_refs": [
         {
           "ref": "WINDOWS:AMD-APM-3",
           "sha256": null,
-          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         },
         {
           "ref": "WINDOWS:AMD-APM-4",
           "sha256": null,
-          "role": "HISTORICAL_OR_SUPPLEMENTAL_NOT_NORMATIVE"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         },
         {
           "ref": "SHARED_AMD_APM:AMD-APM-1",
@@ -1786,7 +1800,7 @@
             "state": "UNKNOWN",
             "reason": "direct retrieval 404; official indexed PDF content observed via web open"
           },
-          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         },
         {
           "ref": "SHARED_AMD_APM:AMD-APM-3",
@@ -1794,7 +1808,7 @@
             "state": "UNKNOWN",
             "reason": "direct retrieval 404; official indexed PDF content observed via web open"
           },
-          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         },
         {
           "ref": "SHARED_AMD_APM:AMD-APM-ALL",
@@ -1802,7 +1816,7 @@
             "state": "UNKNOWN",
             "reason": "direct retrieval 404; official indexed PDF content observed via web open"
           },
-          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         }
       ],
       "native_witness": {
@@ -2735,6 +2749,13 @@
           "ref": "WINDOWS:INTEL-V3A",
           "sha256": "310c6a64513e8095abfc32b6a158539560f499d53444050343022f7dda240211",
           "role": "PINNED_PRIMARY_OR_PLATFORM_REFERENCE"
+        },
+        {
+          "ref": "AMD:40332-4.11",
+          "sha256": "8512b8fd936fe2908658d29b5519b5bf489294359e28b177cbd114bbf30c0ea0",
+          "role": "PINNED_CURRENT_PRIMARY_ISA_REFERENCE",
+          "source_evidence": "docs/r8-design/DP13_AMD411_SourceEvidence.json",
+          "official_url": "https://docs.amd.com/v/u/en-US/40332_4.11_APM_Vol1-5"
         }
       ],
       "supplemental_source_refs": [
@@ -2749,7 +2770,7 @@
             "state": "UNKNOWN",
             "reason": "direct retrieval 404; official indexed PDF content observed via web open"
           },
-          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         },
         {
           "ref": "SHARED_AMD_APM:AMD-APM-3",
@@ -2757,7 +2778,7 @@
             "state": "UNKNOWN",
             "reason": "direct retrieval 404; official indexed PDF content observed via web open"
           },
-          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         },
         {
           "ref": "SHARED_AMD_APM:AMD-APM-ALL",
@@ -2765,7 +2786,7 @@
             "state": "UNKNOWN",
             "reason": "direct retrieval 404; official indexed PDF content observed via web open"
           },
-          "role": "SUPPLEMENTAL_UNVERIFIED_BYTES"
+          "role": "HISTORICAL_SOURCE_RETRIEVAL_RECORD"
         }
       ],
       "native_witness": {
@@ -3487,9 +3508,28 @@
   "source_resolution_remaining": [
     {
       "id": "AMD_APM",
-      "state": "UNKNOWN_ORIGINAL_BYTES",
-      "required_for": "DP13 AMD-specific/form-difference verification if selected; exact form compatibility proof pending",
-      "evidence": "Official portal 40332 revision 4.09 web record observed. Windows Invoke-WebRequest official portal HTTP200 HTML only; official content endpoint and legacy AMD PDF path HTTP404. Prior WSL retrieval failure. Do not substitute another edition/hash. Use pinned Intel SDM093 and AMD64 psABI common baseline at DP01; no assertion of complete AMD instruction coverage.",
+      "state": "CURRENT_4_11_BYTES_AND_SELECTED_FORMS_VERIFIED",
+      "required_for": "DP13 exact typed common Intel/AMD operand binding and independent native witness.",
+      "adopted_source": {
+        "effective_target_ids": [
+          "T-LX",
+          "T-WX",
+          "T-MX"
+        ],
+        "role": "PINNED_CURRENT_PRIMARY_ISA_REFERENCE",
+        "document": "40332",
+        "revision": "4.11",
+        "published": "2026-10-29",
+        "bytes": 27645192,
+        "page_count": 4355,
+        "sha256": "8512b8fd936fe2908658d29b5519b5bf489294359e28b177cbd114bbf30c0ea0",
+        "official_url": "https://docs.amd.com/v/u/en-US/40332_4.11_APM_Vol1-5",
+        "source_evidence": "docs/r8-design/DP13_AMD411_SourceEvidence.json",
+        "form_audit": "docs/r8-design/DP13_AMD411_FormAudit.jsonl",
+        "adoption": "R8-AMEND-AMD"
+      },
+      "evidence": "Exact source 4.11 PDF acquired and digest verified. 88 candidate forms and 258 numeric subpatterns reviewed, zero missing. Prior 4.09 comparison NOT_RUN. Six source prose conflicts and remaining exact typed common form binding tracked in DP13. Earlier AMD references in supplemental_source_refs are historical, as of R8-AMEND-AMD.",
+      "historical_retrieval_state": "Revision 4.09 original unavailable; official portal HTML and prior 404 endpoints preserved below.",
       "primary_official_urls": [
         "https://docs.amd.com/v/u/en-US/40332_4.09_APM_PUB",
         "https://docs.amd.com/v/u/en-US/24594_3.37",
@@ -3503,8 +3543,8 @@
     },
     {
       "id": "DEBIAN_RISCV_PORT",
-      "state": "OFFICIAL_WEB_TEXT_ONLY_UNHASHED",
-      "evidence": "Debian13 release/hardware official pages have observed hash. Debian project wiki hardware baseline confirms RV64GC and lp64d in web-read text; direct Windows action=raw returns HTML without baseline, prior WSL challenges. RISC-V ISA20240411 + LP64D psABI v1.0 pinned. Debian OS eligibility and extensions/SDK to check actual runtime. Future GCC16 forky baseline not imported into Debian13.",
+      "state": "OFFICIAL_SOURCE_PACKAGE_DSC_HASH_CONFIRMED",
+      "evidence": "Debian13 GCC package source hash verified in DP01_SourceSupplement.jsonl record DP01-SOURCE-DEBIAN13-RV64GC. RISC-V ISA20240411 + LP64D psABI v1.0 pinned. Debian OS eligibility, actual SDK and native witness remain preflight/quality obligations. Future GCC16 forky baseline not imported into Debian13.",
       "primary_official_urls": [
         "https://wiki.debian.org/RISC-V/",
         "https://lists.debian.org/debian-riscv/2026/06/msg00010.html"
@@ -3516,12 +3556,22 @@
       "evidence": "Documented profile floor and toolchain family selected. Exact installed SDK tools, version/hash/licensing/permissions and actual native witness not observed; affected runtime/link effects BLOCKED until evidence and authorization."
     }
   ],
+  "current_resource_contract": {
+    "adoption": "R8-AMEND-RESOURCE",
+    "schema": "docs/r8-design/DP20_RevisedGuardProtocol.schema.json",
+    "host_contracts": {
+      "H-WINDOWS-JDK17": "docs/r8-design/DP20_RevisedWindowsGuard.jsonl",
+      "H-LINUX-JDK17": "docs/r8-design/DP20_RevisedLinuxGuard.jsonl",
+      "H-MACOS-JDK17": "docs/r8-design/DP20_RevisedMacOSGuard.jsonl"
+    },
+    "effective_for": "Every host process_and_resource_enforcement declaration. Managed preconsume strict; OS enforcement and defined measurement; isolation and stop after actual violation; missing control prestart BLOCKED; missing required execution evidence UNKNOWN. Actual guard availability unverified."
+  },
   "closure_assessment": {
     "DP01_profile_boundary": "FROZEN_PROFILE_BOUNDARY",
     "dp01_product_boundary_consumer_table": "DP01_ProductBoundary and this fixed profile interface registry; downstream versioned table bindings remain required before DP24.",
     "dp24_design_complete": "NO",
     "code_or_quality": "NOT_STARTED/NOT_RUN",
-    "conditional_blocker": "Intel SDM093, AMD64 psABI, ARM ARM and RISC-V ISA/psABI plus target family references pin the DP01 design boundary. AMD-specific exact form proof and Debian port supplementary detail remain open in DP13/DP15; actual tools and native witness remain unknown. No omitted target or reduced capability accepted."
+    "conditional_blocker": "Intel SDM093, AMD 40332 Rev4.11, AMD64 psABI, ARM ARM and RISC-V ISA/psABI plus target family references pin the DP01 design boundary. Downstream exact typed common forms and ABI, actual guard providers, SDKs and independent native witness remain. All profile rows and capabilities retained."
   },
   "decision_ref": {
     "path": "docs/r8-design/DecisionRecords.jsonl",

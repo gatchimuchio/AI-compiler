@@ -1,0 +1,115 @@
+{
+  "subject": "AICompiler",
+  "scope": "DP05 design artifact consistency only (no product QC)",
+  "row_count": 349,
+  "type_count": 20,
+  "predicate_catalog_terms": 113,
+  "role_count": 612,
+  "attr_count": 493,
+  "row_predicate_count": 869,
+  "predicate_classifications": {
+    "STATIC_AND_RUNTIME_TRANSITION": 227,
+    "STATIC": 487,
+    "TRANSITION_INVARIANT": 155
+  },
+  "trap_count": 496,
+  "trap_crosswalk_followup": [],
+  "target_bindings": 2443,
+  "semantic_rule_refs": 1360,
+  "source_line_refs_checked": 4130,
+  "stale_refs": [],
+  "schema_metaschema": "Draft 2020-12 valid",
+  "schema_ref_count": 67,
+  "trace_count": 33,
+  "special_integration": [
+    {
+      "integration": "DP05_AggregateProjectionIntegration.jsonl",
+      "op_id": "array.extract",
+      "match": true
+    },
+    {
+      "integration": "DP05_AggregateProjectionIntegration.jsonl",
+      "op_id": "record.extract",
+      "match": true
+    },
+    {
+      "integration": "DP05_AggregateProjectionIntegration.jsonl",
+      "op_id": "tuple.extract",
+      "match": true
+    },
+    {
+      "integration": "DP05_AggregateProjectionIntegration.jsonl",
+      "op_id": "union.extract",
+      "match": true
+    },
+    {
+      "integration": "DP05_AggregateProjectionIntegration.jsonl",
+      "op_id": "variant.extract",
+      "match": true
+    },
+    {
+      "integration": "DP08_EffectTokenIntegration.jsonl",
+      "op_id": "extern.region.register",
+      "match": true
+    },
+    {
+      "integration": "DP08_EffectTokenIntegration.jsonl",
+      "op_id": "extern.region.release",
+      "match": true
+    },
+    {
+      "integration": "DP08_EffectTokenIntegration.jsonl",
+      "op_id": "load.volatile",
+      "match": true
+    },
+    {
+      "integration": "DP08_EffectTokenIntegration.jsonl",
+      "op_id": "raw.load",
+      "match": true
+    },
+    {
+      "integration": "DP08_EffectTokenIntegration.jsonl",
+      "op_id": "raw.store",
+      "match": true
+    },
+    {
+      "integration": "DP08_EffectTokenIntegration.jsonl",
+      "op_id": "store.volatile",
+      "match": true
+    },
+    {
+      "integration": "DP11_FenceCapabilityIntegration.jsonl",
+      "op_id": "atomic.fence",
+      "verification": "binding current refs preserved in joined row audit; inspect specific integration per parent"
+    },
+    {
+      "integration": "DP10_ProcessInfoIntegration.jsonl",
+      "op_id": "os.process.info",
+      "verification": "binding current refs preserved in joined row audit; inspect specific integration per parent"
+    }
+  ],
+  "upstream_sha256": {
+    "C16_OpcodeTargetRoutes.candidate.jsonl": "d67a98f049a858793de69e4925ceb0040807d4024fe39127b6a6b48ee15e460d",
+    "CoreContracts.concrete.jsonl": "048c6728f81aeebd2032c59a283627be81a61bec3e97047e743c956065d3bf86",
+    "DP04_CardProjection.design.jsonl": "a85e7d560c62642e56d711a7e6f7562d370f22dbe3b54d4365bdaabbf90b46be",
+    "DP04_OpcodeSlots.jsonl": "a84f3911bc2e6fab2c7082e4f6510ec8724cf069bbf15fee67feba5539a5e7e4",
+    "DP04_TrapConditionCrosswalk.jsonl": "54d89215a89e4a0964a1abc20598f19f1d76c810e2a7c570c69c70e5ab3ae424",
+    "DP05_AggregateOwnershipProjection.jsonl": "18930636b9563476ed4f1951d04497000fc9eab944df059cc1e45a6b475e12e0",
+    "DP06_R8FloatingOpcodeBindings.jsonl": "744602624e092871f4162e7a7f83eb6ad9ee496e891d858c8a08b73488c1393d",
+    "DP06_R8FloatingSemantics.jsonl": "be06d82371d70d6d85a018687939c9b5c025a88c9d8fa800a6b0d13ed3df925e",
+    "DP07_ResultBindingIntegration.jsonl": "1082ced03cf62f59569f1175c369f4d5f1cd42543f42e40696a7b00e4549aa80",
+    "DP07_ResultMemoryEffectDelta.jsonl": "e8aefe15c76b59c62dba4ae1e52fe97a2e1e898437c3017f40361039bb25eb00",
+    "DP07_ResultOpcodeBindings.jsonl": "b14354dcd095ec88a01f3936e04c7f00ded2a94198e39a07993ff35a51c6f2f2",
+    "DP08_MemoryTransitionTable.jsonl": "0f9f333cecd70945d8a037c1661b773e468ab55cbd5f37f11dccb62593018abf",
+    "DP10_ModuleLifecycleRows.jsonl": "bca2d3374e28d45c1efaa9e91e580f6888b6af0c77d16d6c9b74c8bd222a06a4",
+    "DP10_ProcessInfoContract.jsonl": "c2a514c157b6f01176917c65241dde6ce675382ef6e49e3eef4b03234e20257a",
+    "DP10_ServiceTableRows.jsonl": "9590305e728672b4c63dae8346c658a35fa5fdc6a5e9cdb09f57ec5680d00656",
+    "DP10_ServiceTokenModuleContract.jsonl": "8fa20f06f1eabc96d3d552ef3523abb3c144808d1ade0b80cbc20713f8dabebb",
+    "DP11_AtomicRows.jsonl": "38c7764ef4870ee85c86d1a195ef1f4d7922274d89e92a37b68f2e4c0e03a56e",
+    "DP11_ConcurrentServiceRows.jsonl": "775b554963430a181a24b547aa99f22eb92cf0fcc6c10b14c6fcecd9a2662f84",
+    "OpcodeSchema.normalized.jsonl": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096",
+    "TypeSchema.concrete.jsonl": "7146b2bce4fd8ff69b1303fc962e669841e2dc1fd6bb3c4d959fefa46b76b40a"
+  },
+  "quality": "NOT_RUN",
+  "audit_recheck": "Initial C16 11 rows changed by authorized parallel owner; re-read exact current row, same op canonical source identity and target count, refreshed route refs, repeated all source-line digests."
+}

@@ -1,6 +1,6 @@
 {
   "kind": "C16CoverageSummary",
-  "canonical_sha256": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
+  "canonical_sha256": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096",
   "canonical_rows": 349,
   "targets": [
     "T-LX",
@@ -15,44 +15,44 @@
   "candidate_routes": {
     "T-LX": {
       "DIRECT": 5,
-      "LOWERED": 178,
-      "RUNTIME": 166,
+      "LOWERED": 141,
+      "RUNTIME": 203,
       "UNSUPPORTED": 0
     },
     "T-LA": {
       "DIRECT": 5,
-      "LOWERED": 178,
-      "RUNTIME": 166,
+      "LOWERED": 141,
+      "RUNTIME": 203,
       "UNSUPPORTED": 0
     },
     "T-LR": {
       "DIRECT": 5,
-      "LOWERED": 178,
-      "RUNTIME": 166,
+      "LOWERED": 141,
+      "RUNTIME": 203,
       "UNSUPPORTED": 0
     },
     "T-WX": {
       "DIRECT": 5,
-      "LOWERED": 178,
-      "RUNTIME": 166,
+      "LOWERED": 141,
+      "RUNTIME": 203,
       "UNSUPPORTED": 0
     },
     "T-WA": {
       "DIRECT": 5,
-      "LOWERED": 178,
-      "RUNTIME": 166,
+      "LOWERED": 141,
+      "RUNTIME": 203,
       "UNSUPPORTED": 0
     },
     "T-MX": {
       "DIRECT": 5,
-      "LOWERED": 178,
-      "RUNTIME": 166,
+      "LOWERED": 141,
+      "RUNTIME": 203,
       "UNSUPPORTED": 0
     },
     "T-MA": {
       "DIRECT": 5,
-      "LOWERED": 178,
-      "RUNTIME": 166,
+      "LOWERED": 141,
+      "RUNTIME": 203,
       "UNSUPPORTED": 0
     }
   },
@@ -62,28 +62,76 @@
   "whole_domain_UNKNOWN_cells": 2443,
   "implementation_quality": "NOT_STARTED / NOT_RUN / native UNKNOWN",
   "source_dependencies": {
-    "OpcodeSchema.normalized.jsonl": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
-    "DP08_MemoryTransitionTable.jsonl": "8cb848d4c7403ed67aa9dc1ce8651351365185b83b30ac1a96e958924bd9494b",
+    "OpcodeSchema.normalized.jsonl": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096",
+    "DP08_MemoryTransitionTable.jsonl": "0f9f333cecd70945d8a037c1661b773e468ab55cbd5f37f11dccb62593018abf",
     "DP12_IntegerLoweringRecipes.jsonl": "37d20f6571cab3ee68ecdca3641d16f396e9ee7798b01b20d58a1989a218768e",
     "DP12_LoweringPassContract.jsonl": "ca4f98e8109d50b2331059299892b92a2bdf6439358378916b3f8f157e1460ba",
-    "C16_IntegerPrimitiveBindings.jsonl": "dc649a820f99e9f0083b1be4a703e41091bf168aaa3b7715654ed8f2395dec10",
-    "C16_RuntimeAndCompositeRecipes.jsonl": "08ca72e43134ba3eb44fc34dda839edd0453ef8e30f84c77522b64469d5dd98a",
-    "DP13_EncodingRows.candidate.jsonl": "f129aa2778e84bf10475cd1ada331c2120108b7badb71c81217cebb8e88c5862",
-    "DP13_DP14_RelocationMap.candidate.jsonl": "703e3981c7c3818829ec7c611bfb6127b7cdbb3243f7bc41fe1097391d2c2114",
+    "C16_IntegerPrimitiveBindings.jsonl": "d98f827475730da5c11d818404c800a3252fc361726008db07b12a38f5bfcde9",
+    "C16_RuntimeAndCompositeRecipes.jsonl": "bc6976bc317e09e69fbe43fab5ae992f49695de03f703ef99edaeb08f654b75c",
+    "DP13_EncodingRows.candidate.jsonl": "5431b52752d25b094acbd3fa6f0f55935f947ce9e1c6daf5a33fd4209dbb8809",
+    "DP13_DP14_RelocationMap.candidate.jsonl": "716eb07fe4f765cb9614759ad1e18990d5b97724b01f44eda47e2b2db9542d85",
     "DP09_C11_C13_AbiAlgorithm.jsonl": "98969be8f5b8d4bde04e5760210f0346557ba221377a5c27d52cabd61f07f18d",
-    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "cfea5dbd634acf6fe69a8d54c881a0284b81915b838a672564f1f422d56e8688",
-    "DP10_DP11_ServiceBackendBindings.jsonl": "c25e7773ecc13c1e90606877dc0d5169ff6e677eb5fdc449ea995cb735ee09ec",
-    "DP10_ServiceTableRows.jsonl": "0b2e48892993c063cfb66d6a71ca4082658b838992661030430d5dd8b7121ca6",
+    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "8ceb67ec78b7c15b8d9b999cd972914adaef79ecd2d9982aaa52f29ea9432f41",
+    "DP10_DP11_ServiceBackendBindings.jsonl": "2b4578cb5c333ed40e03fd8c99d1dc2a470c102801a3a8c8dfa221926766dff6",
+    "DP10_ServiceTableRows.jsonl": "9590305e728672b4c63dae8346c658a35fa5fdc6a5e9cdb09f57ec5680d00656",
     "DP11_ConcurrentServiceRows.jsonl": "775b554963430a181a24b547aa99f22eb92cf0fcc6c10b14c6fcecd9a2662f84",
-    "DP11_AtomicRows.jsonl": "cde647c6c6d542ade9be7ad531e3d411ed3c6b6dde2cb4eb462e3290b96fe10e",
-    "DP10_ModuleLifecycleRows.jsonl": "bca2d3374e28d45c1efaa9e91e580f6888b6af0c77d16d6c9b74c8bd222a06a4"
+    "DP11_AtomicRows.jsonl": "38c7764ef4870ee85c86d1a195ef1f4d7922274d89e92a37b68f2e4c0e03a56e",
+    "DP10_ModuleLifecycleRows.jsonl": "bca2d3374e28d45c1efaa9e91e580f6888b6af0c77d16d6c9b74c8bd222a06a4",
+    "DP06_R8FloatingOpcodeBindings.jsonl": "744602624e092871f4162e7a7f83eb6ad9ee496e891d858c8a08b73488c1393d",
+    "DP06_R8FloatingAlgorithms.jsonl": "f11f91657fb91b023ff76f7c082c73176b68c92008f8573e620ca91cdbc7f457",
+    "DP06_R8FloatingSemantics.jsonl": "be06d82371d70d6d85a018687939c9b5c025a88c9d8fa800a6b0d13ed3df925e",
+    "DP05_AggregateOwnershipProjection.jsonl": "18930636b9563476ed4f1951d04497000fc9eab944df059cc1e45a6b475e12e0",
+    "DP07_ResultMemoryEffectDelta.jsonl": "e8aefe15c76b59c62dba4ae1e52fe97a2e1e898437c3017f40361039bb25eb00",
+    "DP07_ResultBindingIntegration.jsonl": "1082ced03cf62f59569f1175c369f4d5f1cd42543f42e40696a7b00e4549aa80",
+    "DP13_X86CommonForms.jsonl": "af6a0e3c347f45780a7a513f26c73bb5c9fc9fee49f6e17e21a9ea6d0eababc2",
+    "DP13_X86CommonPackingContract.jsonl": "a95ca6f9b95af7239093513b16a1b9b626ec377ec2e407129eaa451b24e5a5cb",
+    "DP13_X86CommonAtomicFpBinding.jsonl": "b6db023d305feee9be859959347e1bf4d2b2185c35eb763877ccdb135952ece3",
+    "DP13_MachX86RelocationContract.jsonl": "648eb70fdd6fa03d07cee906019a5c2841822ebc986021388c65987ef607bbd5",
+    "DP13_MachX86RelocationIntegration.jsonl": "8af8556b8751fc136772d8c8754bf01bc57900ef30799e150295dfe46cecb2d8",
+    "DP10_ProcessInfoTargetBindings.jsonl": "e49e4e68445f0af58681959df96302c9de3ce7c5138167d96b769d3849114b79",
+    "DP20_LocalDesignClosure.json": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f"
   },
-  "route_artifact_sha256": "058c1b903fba1ebdb8ea490898b75c4503fd2c4cb51fc5dd889b12e702805b15",
-  "route_artifact_bytes": 4666708,
-  "native_forms_reference_validation": "All listed form ids exist in candidate catalog for selected ISA; reloc ids in target candidate catalog. This is design reference check only.",
+  "route_artifact_sha256": "d67a98f049a858793de69e4925ceb0040807d4024fe39127b6a6b48ee15e460d",
+  "route_artifact_bytes": 4514286,
+  "native_forms_reference_validation": "300 selected form rows have primary-source field/packing/typed binding; full mandatory domain and native witnesses remain open.",
   "mandatory_gate": "DP12/13/15 remain OPEN. No cell marked product support/complete design. Required unknown shape/feature/effect/runtime body and exact source/ABI dependencies remain tracked; unsupported current implementation is not hidden.",
   "source_candidate_original_digest": {
     "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "14affa94295521e12c836b0b6c43f41dd8bc487e4dbb6cecec506e070cfd8904"
   },
-  "digest_integration_note": "Only private source-storage path text was replaced by a descriptive authorized-local-source reference; original technical claims retained."
+  "digest_integration_note": "Only private source-storage path text was replaced by a descriptive authorized-local-source reference; original technical claims retained.",
+  "fp_current_semantic_route_cells": 476,
+  "x86_common_typed_form_variants": 325,
+  "mach_x86_signed_forms_defined": 4,
+  "selected_ISA_typed_forms": {
+    "x86-64": 88,
+    "AArch64": 89,
+    "RV64GC": 123,
+    "total": 300,
+    "artifact_refs": [
+      {
+        "path": "docs/r8-design/DP13_X86CommonForms.jsonl",
+        "sha256": "af6a0e3c347f45780a7a513f26c73bb5c9fc9fee49f6e17e21a9ea6d0eababc2"
+      },
+      {
+        "path": "docs/r8-design/DP13_X86CommonPackingContract.jsonl",
+        "sha256": "a95ca6f9b95af7239093513b16a1b9b626ec377ec2e407129eaa451b24e5a5cb"
+      },
+      {
+        "path": "docs/r8-design/DP13_A64CommonForms.jsonl",
+        "sha256": "e95d2a855f86015d5ee6728829ac255197e2dbbe032be1fb4ba21c2ad448a2f4"
+      },
+      {
+        "path": "docs/r8-design/DP13_A64CommonPackingContract.jsonl",
+        "sha256": "6c8a9de96d614b714816d98a1bc5e6ee5bbb125f2155e1742d8094a99d27aded"
+      },
+      {
+        "path": "docs/r8-design/DP13_RV64CommonForms.jsonl",
+        "sha256": "41961f42156403d38cda0fd71b5ade06cd6a67b387ca4bf46e7eb9ada0f6606e"
+      },
+      {
+        "path": "docs/r8-design/DP13_RV64CommonPackingContract.jsonl",
+        "sha256": "f70145ba9837ced3174e2fc76db8659098d90b38387a1ba3dce4b45eae2f4480"
+      }
+    ]
+  }
 }

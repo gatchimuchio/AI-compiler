@@ -1,0 +1,77 @@
+{
+  "subject": "AICompiler",
+  "scope": "DP10 os.process.info closed typed observation only",
+  "basis_commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+  "adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "selector_tags": [
+    [
+      "IDENTITY",
+      "0"
+    ],
+    [
+      "LIFECYCLE",
+      "1"
+    ],
+    [
+      "CPU_TIME",
+      "2"
+    ],
+    [
+      "RESIDENT_MEMORY",
+      "3"
+    ]
+  ],
+  "exact_type_refs": {
+    "ProcessInfoSelector": "r8.h.510847ceb1d923f65cd63fd409cea699df164ad44491a6f56688c5577c1ae2cf",
+    "ProcessInfoObservation": "r8.h.1507fa252031fd55cdc03ffbdb28107f736aaf20e58e972166f39b1987b9452e",
+    "ProcessInfoPartial": "r8.h.9cb8be8119c7b813d2cdf0616aab91d6a87da5b366e9373ec9f11c9576a0290b"
+  },
+  "error_type_ref": "r8.h.0efeae1b75d8dead9a0f482050b6da58b2de7edde33db210dc136345488129ef",
+  "effect_result_resolution": "EffectOutcome generated from ordered typed args [exact T, exact E, exact P, adopted real input effect domain D]; use central registry canonical parameter encoding. D deliberately not invented.",
+  "design_check": {
+    "concrete_type_decls": 19,
+    "selector_count": 4,
+    "targets": 7,
+    "selector_target_pairs": 28,
+    "same_tag_map": true,
+    "all_internal_type_refs_resolved": true,
+    "implementation": "NOT_STARTED",
+    "quality": "NOT_RUN"
+  },
+  "files": [
+    {
+      "path": "docs/r8-design/DP10_ProcessInfoConcreteTypeDecls.jsonl",
+      "records": 19,
+      "sha256": "8a71b72fcfceced1e382846639ce13063e2b03157f96c1fa6f89a04e945d5c53"
+    },
+    {
+      "path": "docs/r8-design/DP10_ProcessInfoContract.jsonl",
+      "records": 8,
+      "sha256": "c2a514c157b6f01176917c65241dde6ce675382ef6e49e3eef4b03234e20257a"
+    },
+    {
+      "path": "docs/r8-design/DP10_ProcessInfoSources.jsonl",
+      "records": 3,
+      "sha256": "cc1a0f7f7bba5a5ab948685d5fc38750d054da7e3d71e7edcd9a336a388a5454"
+    },
+    {
+      "path": "docs/r8-design/DP10_ProcessInfoTargetBindings.jsonl",
+      "records": 10,
+      "sha256": "e49e4e68445f0af58681959df96302c9de3ce7c5138167d96b769d3849114b79"
+    },
+    {
+      "path": "docs/r8-design/DP10_ProcessInfoTypeRegistry.jsonl",
+      "records": 19,
+      "sha256": "f0e56a5cb9c379d910fefed0fa0880e306af084feb994b3c3c1955d9d6de776e"
+    }
+  ],
+  "integration": [
+    "Parent replaces os.process.info result binding with exact T/P and registry selector TypeRef, same 3 slots and attrs; bind authorized process observation source, registered ServiceError codes, continuation and D20 evidence to DP04/DP07/DP10/DP12 tables.",
+    "DP20 and actual SDK/permission/identity continuity required before admitted execution. macOS self/broker-owned direct child route defined; outside-broker arbitrary PID identity not guaranteed, needs strong stable witness. No product implementation or runtime tests performed."
+  ],
+  "asset_class": "All new files Git design assets retained for parent integration; no copied external source bytes, no temporary files, no deletion",
+  "status": "DESIGN_ARTIFACTS_READY_FOR_CENTRAL_INTEGRATION"
+}

@@ -20,10 +20,10 @@
       "pattern": "^[a-f0-9]{64}$"
     },
     "PresentRef": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/PresentRef"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
     },
     "ProfileRef": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
     },
     "EntityRef": {
       "type": "object",
@@ -662,6 +662,9 @@
                 "reason"
               ],
               "additionalProperties": false
+            },
+            {
+              "$ref": "#/$defs/AbsentValue"
             }
           ]
         },
@@ -837,7 +840,10 @@
               "expected_old_value": {
                 "properties": {
                   "state": {
-                    "const": "KNOWN"
+                    "enum": [
+                      "KNOWN",
+                      "ABSENT"
+                    ]
                   }
                 }
               },
@@ -948,7 +954,10 @@
               "expected_old_value": {
                 "properties": {
                   "state": {
-                    "const": "KNOWN"
+                    "enum": [
+                      "KNOWN",
+                      "ABSENT"
+                    ]
                   }
                 }
               },
@@ -1055,6 +1064,9 @@
                 "reason"
               ],
               "additionalProperties": false
+            },
+            {
+              "$ref": "#/$defs/AbsentValue"
             }
           ]
         },
@@ -1265,6 +1277,82 @@
         "block_id"
       ],
       "additionalProperties": false
+    },
+    "AbsentValue": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "const": "ABSENT"
+        },
+        "witness_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "state",
+        "witness_ref"
+      ],
+      "additionalProperties": false
+    },
+    "AbsentPathWitness": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.AbsentPathWitness/1"
+        },
+        "witness_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "base_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "base_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "entity": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "field_path": {
+          "$ref": "#/$defs/FieldPath"
+        },
+        "schema_descriptor_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "absence_kind": {
+          "enum": [
+            "OBJECT_FIELD",
+            "UNIQUE_ORDERED_SLOT",
+            "PHI_INCOMING_EDGE"
+          ]
+        },
+        "observed_parent_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "neighbor_identity_ref": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+        },
+        "diagnostic_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "witness_id",
+        "base_ref",
+        "base_hash",
+        "entity",
+        "field_path",
+        "schema_descriptor_hash",
+        "absence_kind",
+        "observed_parent_ref",
+        "neighbor_identity_ref",
+        "diagnostic_ref",
+        "authorization_ref"
+      ],
+      "additionalProperties": false
     }
   },
   "oneOf": [
@@ -1276,6 +1364,9 @@
     },
     {
       "$ref": "#/$defs/EditObservation"
+    },
+    {
+      "$ref": "#/$defs/AbsentPathWitness"
     }
   ]
 }

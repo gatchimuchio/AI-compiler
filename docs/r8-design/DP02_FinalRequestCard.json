@@ -1,0 +1,590 @@
+{
+  "schema": "AIC.RequestCard/2",
+  "subject": "AICompiler",
+  "source_schema": {
+    "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+    "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+  },
+  "phase_contract": "Request card documents exact producer/consumer shapes; only model INTAKE candidate schema subset transferred, trusted fields never output by model.",
+  "definitions": [
+    {
+      "definition": "RunInput",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RunInput",
+      "required_order": [],
+      "alternatives": 2,
+      "closed": true
+    },
+    {
+      "definition": "RawContext",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RawContext",
+      "required_order": [
+        "schema",
+        "project_inputs",
+        "operation",
+        "base_symbol",
+        "edit_contract",
+        "target_profile",
+        "format_profile",
+        "semantic_profile",
+        "execution_profile",
+        "model_profile",
+        "resource_profile",
+        "verification",
+        "required_effects_ref",
+        "authorization_ref",
+        "explicit_context_ref",
+        "explicit_capability_claims"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "SourceAcquisition",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/SourceAcquisition",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "acquisition_kind",
+        "source_ref",
+        "stored_original_ref",
+        "source_identity_evidence_ref",
+        "acquired_at",
+        "acquisition_event_seq",
+        "origin_actor_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "Meaning",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Meaning",
+      "required_order": [
+        "meaning",
+        "provenance",
+        "span",
+        "evidence",
+        "resolution",
+        "source_kind"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "Clause",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Clause",
+      "required_order": [
+        "clause_id",
+        "kind",
+        "required",
+        "meaning",
+        "actor",
+        "target",
+        "condition",
+        "expected_state",
+        "relations"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "ClauseRelation",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ClauseRelation",
+      "required_order": [
+        "relation_kind",
+        "related_clause_id"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "CapabilityClaim",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/CapabilityClaim",
+      "required_order": [
+        "clause_id",
+        "catalog_kind",
+        "catalog_id",
+        "catalog_ref",
+        "affected_operation_ids",
+        "claim_id",
+        "source_ref",
+        "required"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "RawCapabilityClaim",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RawCapabilityClaim",
+      "required_order": [
+        "claim_id",
+        "catalog_kind",
+        "catalog_id",
+        "catalog_ref",
+        "source_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "RequestEnvelope",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RequestEnvelope",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "original_request",
+        "origin",
+        "subject",
+        "goal",
+        "clauses",
+        "operation",
+        "base_symbol",
+        "edit_contract",
+        "target_profile",
+        "format_profile",
+        "semantic_profile",
+        "execution_profile",
+        "model_profile",
+        "verification",
+        "authorization",
+        "capability_claims",
+        "resource_profile",
+        "required_effects_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "ClauseMap",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ClauseMap",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "original_request",
+        "context_ref",
+        "subject",
+        "goal",
+        "clauses",
+        "confirmation_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "ClauseAction",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ClauseAction",
+      "required_order": [
+        "clause_id",
+        "resolution",
+        "required",
+        "related_clause_ids",
+        "affected_operation_ids",
+        "condition",
+        "disposition",
+        "capability_claim_ids"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "IntentOperationNode",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/IntentOperationNode",
+      "required_order": [
+        "operation_id",
+        "operation_kind",
+        "required_clause_ids",
+        "dependencies",
+        "condition_ref",
+        "authorization_ref",
+        "resource_profile",
+        "disposition",
+        "requires_primary_goal",
+        "required_effects_ref",
+        "scope_evidence_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "IntentOperationGraph",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/IntentOperationGraph",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "request_ref",
+        "clause_map_ref",
+        "operations",
+        "dependency_policy"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "IntentPlan",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/IntentPlan",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "request_ref",
+        "clause_map_ref",
+        "target_profile",
+        "format_profile",
+        "semantic_profile",
+        "operation",
+        "clause_actions",
+        "verification",
+        "authorization_ref",
+        "operation_graph_ref",
+        "resource_profile",
+        "capability_claims",
+        "required_effects_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "Verification",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Verification",
+      "required_order": [
+        "oracle_set_ref",
+        "independent_expected_refs",
+        "effect_scope",
+        "mode",
+        "input_bank_ref",
+        "symbol_reference_plan_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "RawVerification",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RawVerification",
+      "required_order": [
+        "oracle_set_ref",
+        "independent_expected_refs",
+        "effect_scope",
+        "mode",
+        "input_bank_ref",
+        "symbol_reference_plan_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "InputBank",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/InputBank",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "source_request_ref",
+        "domain_ref",
+        "entries"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "InputBankEntry",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/InputBankEntry",
+      "required_order": [
+        "input_id",
+        "entry_id",
+        "signature_ref",
+        "arguments",
+        "initial_state_ref",
+        "origin_kind",
+        "origin_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "InputPartition",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/InputPartition",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "source_request_ref",
+        "partition_id",
+        "input_bank_ref",
+        "domain_ref",
+        "domain_kind",
+        "input_ids",
+        "boundary_input_ids",
+        "validity_conditions",
+        "coverage_scope"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "SymbolReferencePlan",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/SymbolReferencePlan",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "source_request_ref",
+        "input_bank_ref",
+        "semantic_profile",
+        "interpreter_contract_ref",
+        "comparison_policy",
+        "effect_model_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "Oracle",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/Oracle",
+      "required_order": [
+        "oracle_id",
+        "oracle_kind",
+        "source_ref",
+        "origin",
+        "independent_of",
+        "applies_to_clauses",
+        "input_partition",
+        "expected",
+        "comparison_policy",
+        "precision_scope",
+        "validity_conditions",
+        "applies_to_primary_goal",
+        "origin_record_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "OracleSet",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/OracleSet",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "oracles",
+        "source_request_ref",
+        "fixed_evidence_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "OracleExpectation",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/OracleExpectation",
+      "required_order": [],
+      "alternatives": 6,
+      "closed": true
+    },
+    {
+      "definition": "OracleOriginRecord",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/OracleOriginRecord",
+      "required_order": [
+        "schema",
+        "origin_id",
+        "oracle_id",
+        "task_id",
+        "request_revision",
+        "origin_kind",
+        "source_author",
+        "actual_source_refs",
+        "independent_of_ids",
+        "independence_evidence_refs",
+        "expected_ref",
+        "input_partition_ref",
+        "comparison_policy",
+        "fixed_at",
+        "independence_state",
+        "source_request_ref",
+        "independence_event_seq",
+        "fixed_before_observation_evidence_ref",
+        "validity_scope_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "IntakeConfirmation",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/IntakeConfirmation",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "raw_ref",
+        "context_ref",
+        "candidate_ref",
+        "confirmation_actor_ref",
+        "confirmation_source_refs",
+        "confirmed_subject_goal_ref",
+        "confirmed_clause_ids",
+        "unresolved_clause_ids",
+        "state",
+        "confirmed_at",
+        "confirmation_event_seq",
+        "conflicting_clause_ids",
+        "confirmation_kind"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "MaterialQuestion",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/MaterialQuestion",
+      "required_order": [
+        "question_id",
+        "reason_kind",
+        "question",
+        "clause_ids",
+        "blocked_operation_ids",
+        "basis_ref",
+        "span",
+        "answer_contract",
+        "impact"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "IntakeDecisionRecord",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/IntakeDecisionRecord",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "raw_ref",
+        "context_ref",
+        "candidate_ref",
+        "confirmation_ref",
+        "clause_map_ref",
+        "request_envelope_ref",
+        "operation_graph_ref",
+        "intent_plan_ref",
+        "diagnostics_ref",
+        "state",
+        "questions",
+        "acquisition_ref"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "ConfirmedMeaningPair",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ConfirmedMeaningPair",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "source_request_ref",
+        "subject",
+        "goal"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "ScopeBindingRecord",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ScopeBindingRecord",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "phase",
+        "raw_ref",
+        "context_ref",
+        "request_ref",
+        "authority_approval_ref",
+        "authorization_ref",
+        "scope_fingerprint",
+        "resource_profile",
+        "target_profile",
+        "model_profile",
+        "guard_binding_ref",
+        "state",
+        "observed_at"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "ClauseRealizationTrace",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ClauseRealizationTrace",
+      "required_order": [
+        "schema",
+        "task_id",
+        "request_revision",
+        "request_ref",
+        "clause_map_ref",
+        "run_id",
+        "attempt_id",
+        "actual_symbol_ref",
+        "source_map_ref",
+        "rows"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "RealizationTraceRow",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RealizationTraceRow",
+      "required_order": [
+        "target",
+        "required",
+        "original_span",
+        "model_claim_ref",
+        "actual_entity_ids",
+        "relation_state",
+        "residual",
+        "verdict_refs"
+      ],
+      "alternatives": 0,
+      "closed": true
+    },
+    {
+      "definition": "RealizationTarget",
+      "ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/RealizationTarget",
+      "required_order": [],
+      "alternatives": 2,
+      "closed": true
+    }
+  ],
+  "intake_candidate": {
+    "schema": "AIC.IntakeCandidate/1",
+    "exact_fields": [
+      "schema",
+      "subject",
+      "goal",
+      "clauses",
+      "operation",
+      "unresolved_questions"
+    ],
+    "source_model_schema": "DP03_FinalModelContracts.schema.json",
+    "source_model_sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe",
+    "semantic_type_rebind": {
+      "D02_Meaning": "DP02_FinalRequestEnvelope.schema.json#/$defs/Meaning",
+      "D02_Clause": "DP02_FinalRequestEnvelope.schema.json#/$defs/Clause"
+    },
+    "prohibited_model_authority": [
+      "task_id",
+      "request_revision",
+      "approval/authorization",
+      "accepted profiles",
+      "actual Independent Oracle",
+      "verified requirement status"
+    ],
+    "input_policy": "Only original raw/explicitly approved context and relevant approved format/capability/schema/meaning contract; no independent expected answer or private test values or credentials. PreparedPrompt and accepted role are D03.",
+    "prior_model_schema": {
+      "path": "DP03_ModelContracts.candidate.schema.json",
+      "sha256": "99a3b04c2e85d3d69ba98e892e59c8e4aefb1136dfd3d245b6918f6942779444"
+    }
+  },
+  "semantic_rules": "DP02_FinalSemanticContract.jsonl",
+  "diagnostics": "DP02_FinalDiagnosticMatrix.jsonl",
+  "ordinary_route": "DP18 RunRequest /2 raw_source_ref+context_ref XOR advanced request_envelope_ref; no manual RequestEnvelope prerequisite",
+  "compatibility": "R7 exact /1 reader isolated"
+}

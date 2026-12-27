@@ -1,0 +1,471 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DP19_RevisedResourcePublication.schema.json",
+  "title": "AICompiler R8 resource publication and separate failure evidence",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Gate"
+    },
+    {
+      "$ref": "#/$defs/FailureEvidence"
+    }
+  ],
+  "$defs": {
+    "Segment": {
+      "type": "object",
+      "properties": {
+        "operation_id": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/Text"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "COMPILE",
+            "NATIVE",
+            "RESULT_COMMIT"
+          ]
+        },
+        "applicability": {
+          "type": "string",
+          "enum": [
+            "APPLICABLE",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "start": {
+          "type": "string",
+          "enum": [
+            "STARTED",
+            "NOT_STARTED",
+            "UNKNOWN"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "WITHIN_LIMIT",
+            "LIMIT_EXCEEDED",
+            "EVIDENCE_UNKNOWN",
+            "BLOCKED",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "guard_evidence_ref": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "operation_id",
+        "phase",
+        "applicability",
+        "start",
+        "state",
+        "guard_evidence_ref",
+        "diagnostics"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "WITHIN_LIMIT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "applicability": {
+                "const": "APPLICABLE"
+              },
+              "start": {
+                "const": "STARTED"
+              },
+              "guard_evidence_ref": {
+                "allOf": [
+                  {
+                    "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "availability": {
+                        "const": "PRESENT"
+                      }
+                    },
+                    "required": [
+                      "availability"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "LIMIT_EXCEEDED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "applicability": {
+                "const": "APPLICABLE"
+              },
+              "start": {
+                "const": "STARTED"
+              },
+              "guard_evidence_ref": {
+                "allOf": [
+                  {
+                    "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "availability": {
+                        "const": "PRESENT"
+                      }
+                    },
+                    "required": [
+                      "availability"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "NOT_APPLICABLE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "applicability": {
+                "const": "NOT_APPLICABLE"
+              },
+              "start": {
+                "const": "NOT_STARTED"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "BLOCKED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "applicability": {
+                "const": "APPLICABLE"
+              },
+              "start": {
+                "const": "NOT_STARTED"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Gate": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ResourcePublicationGate/1"
+        },
+        "identity": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+        },
+        "resource_profile_ref": {
+          "allOf": [
+            {
+              "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "availability": {
+                  "const": "PRESENT"
+                }
+              },
+              "required": [
+                "availability"
+              ]
+            }
+          ]
+        },
+        "host_guard_protocol_ref": {
+          "allOf": [
+            {
+              "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "availability": {
+                  "const": "PRESENT"
+                }
+              },
+              "required": [
+                "availability"
+              ]
+            }
+          ]
+        },
+        "required_operation_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "DP19_Evidence.draft.schema.json#/$defs/Text"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Segment"
+          },
+          "minItems": 1
+        },
+        "whole_run_evidence_ref": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+        },
+        "resource_violation_observed": {
+          "type": "boolean"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "ALLOW_NORMAL_COMMIT",
+            "DENY_RESOURCE_LIMIT",
+            "DENY_EVIDENCE_UNKNOWN",
+            "DENY_PRESTART_BLOCKED"
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+          },
+          "minItems": 0
+        },
+        "observed_at": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/TimeValue"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "resource_profile_ref",
+        "host_guard_protocol_ref",
+        "required_operation_ids",
+        "segments",
+        "whole_run_evidence_ref",
+        "resource_violation_observed",
+        "decision",
+        "diagnostics",
+        "observed_at"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "decision": {
+                "const": "ALLOW_NORMAL_COMMIT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "segments": {
+                "items": {
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "WITHIN_LIMIT",
+                        "NOT_APPLICABLE"
+                      ]
+                    }
+                  }
+                }
+              },
+              "whole_run_evidence_ref": {
+                "allOf": [
+                  {
+                    "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "availability": {
+                        "const": "PRESENT"
+                      }
+                    },
+                    "required": [
+                      "availability"
+                    ]
+                  }
+                ]
+              },
+              "resource_violation_observed": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "decision": {
+                "const": "DENY_RESOURCE_LIMIT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "resource_violation_observed": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    "FailureEvidence": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ResourceFailureEvidence/1"
+        },
+        "identity": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+        },
+        "gate_ref": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "FAILED_BUILD",
+            "FAILED_EXECUTION",
+            "BLOCKED",
+            "UNKNOWN"
+          ]
+        },
+        "observed_resource_violation": {
+          "type": "boolean"
+        },
+        "last_event_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+          },
+          "minItems": 0
+        },
+        "diagnostic_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+          },
+          "minItems": 0
+        },
+        "partial_output_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+          },
+          "minItems": 0
+        },
+        "guard_evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+          },
+          "minItems": 0
+        },
+        "previous_result_ref": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+        },
+        "result_ref": {
+          "allOf": [
+            {
+              "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "availability": {
+                  "const": "NOT_CREATED"
+                }
+              },
+              "required": [
+                "availability"
+              ]
+            }
+          ]
+        },
+        "observed_at": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/TimeValue"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "gate_ref",
+        "status",
+        "observed_resource_violation",
+        "last_event_refs",
+        "diagnostic_refs",
+        "partial_output_refs",
+        "guard_evidence_refs",
+        "previous_result_ref",
+        "result_ref",
+        "observed_at"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "FAILED_BUILD",
+                  "FAILED_EXECUTION"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "observed_resource_violation": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

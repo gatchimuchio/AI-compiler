@@ -1,0 +1,377 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AICompiler R8 exact source/canonical provenance map design",
+  "description": "Logical selector is authorization-neutral. D04 validates spans, exact refs and mapping semantics; D17 edit scope independent.",
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\u0000]+$"
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "Hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "EntityRef": {
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/EntityRef"
+    },
+    "FieldPath": {
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/FieldPath"
+    },
+    "Span": {
+      "type": "object",
+      "properties": {
+        "start_byte": {
+          "$ref": "#/$defs/UDec"
+        },
+        "end_byte": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "start_byte",
+        "end_byte"
+      ],
+      "additionalProperties": false
+    },
+    "WireStep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "FIELD"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "INDEX"
+            },
+            "index": {
+              "$ref": "#/$defs/UDec"
+            }
+          },
+          "required": [
+            "kind",
+            "index"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "WirePath": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/WireStep"
+      },
+      "minItems": 0
+    },
+    "LogicalSelector": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "field_path": {
+          "$ref": "#/$defs/FieldPath"
+        }
+      },
+      "required": [
+        "entity",
+        "field_path"
+      ],
+      "additionalProperties": false
+    },
+    "OriginSpan": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/WirePath"
+        },
+        "value_span": {
+          "$ref": "#/$defs/Span"
+        },
+        "key_span": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Span"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "value_span",
+        "key_span"
+      ],
+      "additionalProperties": false
+    },
+    "Origin": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SOURCE"
+            },
+            "value": {
+              "$ref": "#/$defs/OriginSpan"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "GENERATED"
+            },
+            "lineage_ref": {
+              "$ref": "#/$defs/ContentRef"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "kind",
+            "lineage_ref",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "MappingRow": {
+      "type": "object",
+      "properties": {
+        "raw_origin": {
+          "$ref": "#/$defs/Origin"
+        },
+        "canonical": {
+          "$ref": "#/$defs/OriginSpan"
+        },
+        "logical_selector": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/LogicalSelector"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "nearest_entity": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/EntityRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "raw_origin",
+        "canonical",
+        "logical_selector",
+        "nearest_entity"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "AIC.SourceMap/1"
+    },
+    "format_profile": {
+      "$ref": "#/$defs/ProfileRef"
+    },
+    "semantic_profile": {
+      "$ref": "#/$defs/ProfileRef"
+    },
+    "raw_ref": {
+      "$ref": "#/$defs/ContentRef"
+    },
+    "canonical_ref": {
+      "$ref": "#/$defs/ContentRef"
+    },
+    "writer_policy": {
+      "const": "ALL_C0_LOWER_HEX"
+    },
+    "mappings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MappingRow"
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "schema",
+    "format_profile",
+    "semantic_profile",
+    "raw_ref",
+    "canonical_ref",
+    "writer_policy",
+    "mappings"
+  ],
+  "additionalProperties": false
+}

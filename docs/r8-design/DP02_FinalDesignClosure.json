@@ -1,0 +1,280 @@
+{
+  "subject": "AICompiler",
+  "scope": "DP02 local D02/D02.oracle RequestEnvelope/2, intake, independent expectation and diagnostic contracts",
+  "basis_main": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+  "adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "formal_dependencies": [
+    {
+      "id": "DP01",
+      "artifact": "DP01_ProfileRegistry.json",
+      "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP19",
+      "artifact": "DP19_LocalDesignClosure.json",
+      "sha256": "a835090ad05ce720eeef1e9d921b0e1c80f53650cf10deba4683d724d47a07c1",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP20",
+      "artifact": "DP20_LocalDesignClosure.json",
+      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    }
+  ],
+  "source_basis": [
+    {
+      "path": "DP02_RequestEnvelope.draft.schema.json",
+      "sha256": "0832577e69d19c69b106ad2bb11417c423ae0ee99a8147c5c49019953c3a267b"
+    },
+    {
+      "path": "DP02_DP03_ProducerConsumerContract.jsonl",
+      "sha256": "46921739c7e81b36749c0e87b5b15beef6b12b62bedc2d86c57c1ee502ebfd8c"
+    },
+    {
+      "path": "DP02_DP03_DP19_ClosureReview.jsonl",
+      "sha256": "23dc72f6903f75e3c731d69357e3567df3a7ae61c23a2d3778c297f9f3d61419"
+    },
+    {
+      "path": "DP19_Evidence.draft.schema.json",
+      "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+    },
+    {
+      "path": "DP20_AuthorizationResource.draft.schema.json",
+      "sha256": "a52a2c60049556106b0781b3b2947ddafaaf4d27552b61fba33911ff61517c15"
+    },
+    {
+      "path": "DP20_RevisedProviderContract.jsonl",
+      "sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b"
+    },
+    {
+      "path": "DP19_RevisedResourcePublication.jsonl",
+      "sha256": "ee9dfdeaa26f3de238966d8c4738da9b0a69e81b5369321059141e30db1800da"
+    },
+    {
+      "path": "DP16_VerdictSemantics.jsonl",
+      "sha256": "4b94eccda0cb81a52444f18e981fc96df372b2e889747dc0ed29410903f407a5"
+    },
+    {
+      "path": "DP18_PublicContracts.candidate.schema.json",
+      "sha256": "9ec1695bea70b42d0d70acc2e724a4e60262ed128fdc6c8f9e4c95af6915177a"
+    },
+    {
+      "path": "DP03_ModelContracts.candidate.schema.json",
+      "sha256": "99a3b04c2e85d3d69ba98e892e59c8e4aefb1136dfd3d245b6918f6942779444"
+    }
+  ],
+  "files": [
+    {
+      "path": "docs/r8-design/DP02_FinalClauseAudit.jsonl",
+      "sha256": "1f792e5998d80a965a0e43c86294d1a9d2283beb45a5e2cc6d3067bde9997080",
+      "byte_size": 18385
+    },
+    {
+      "path": "docs/r8-design/DP02_FinalDiagnosticMatrix.jsonl",
+      "sha256": "b705db6927cb73621a41fc54b665fb4de51e6346ffc3a9e58a9e75ab5a08c1d2",
+      "byte_size": 8973
+    },
+    {
+      "path": "docs/r8-design/DP02_FinalProducerConsumer.jsonl",
+      "sha256": "4e19be15264465b4c7eb1ef3aad797372c682278763818562d6d2deca674c82e",
+      "byte_size": 6778
+    },
+    {
+      "path": "docs/r8-design/DP02_FinalRequestCard.json",
+      "sha256": "70baecd9546d44fec8ad1165a5e58e9096c5fd8ed86d9a514c6e3d7b1f15bcb0",
+      "byte_size": 15835
+    },
+    {
+      "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+      "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080",
+      "byte_size": 143557
+    },
+    {
+      "path": "docs/r8-design/DP02_FinalSemanticContract.jsonl",
+      "sha256": "aada7e6fc26ac872fe95267eafd42adad51ee451d33f9a6be6766e79a8965b3d",
+      "byte_size": 23307
+    }
+  ],
+  "schema_delta": {
+    "added_defs": [
+      "CapabilityClaim",
+      "ClauseRealizationTrace",
+      "ClauseRelation",
+      "ConfirmedMeaningPair",
+      "ContentRef",
+      "InputBank",
+      "InputBankEntry",
+      "InputPartition",
+      "MaterialQuestion",
+      "OracleExpectation",
+      "RawCapabilityClaim",
+      "RawVerification",
+      "RealizationTarget",
+      "RealizationTraceRow",
+      "ScopeBindingRecord",
+      "SourceAcquisition",
+      "SymbolReferencePlan",
+      "TypedInputArgument"
+    ],
+    "modified_existing_defs": [
+      {
+        "definition": "Meaning",
+        "added_fields": [
+          "source_kind"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "Clause",
+        "added_fields": [],
+        "definition_changed": true
+      },
+      {
+        "definition": "Oracle",
+        "added_fields": [
+          "applies_to_primary_goal",
+          "origin_record_ref"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "Verification",
+        "added_fields": [
+          "input_bank_ref",
+          "mode",
+          "symbol_reference_plan_ref"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "RequestEnvelope",
+        "added_fields": [
+          "capability_claims",
+          "required_effects_ref",
+          "resource_profile"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "RawContext",
+        "added_fields": [
+          "explicit_capability_claims"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "ClauseMap",
+        "added_fields": [
+          "confirmation_ref"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "ClauseAction",
+        "added_fields": [
+          "capability_claim_ids"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "IntentPlan",
+        "added_fields": [
+          "capability_claims",
+          "required_effects_ref",
+          "resource_profile"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "OracleSet",
+        "added_fields": [
+          "fixed_evidence_ref",
+          "source_request_ref"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "OracleOriginRecord",
+        "added_fields": [
+          "fixed_before_observation_evidence_ref",
+          "independence_event_seq",
+          "source_request_ref",
+          "validity_scope_ref"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "IntakeConfirmation",
+        "added_fields": [
+          "confirmation_event_seq",
+          "confirmation_kind",
+          "confirmed_at",
+          "conflicting_clause_ids"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "IntentOperationNode",
+        "added_fields": [
+          "required_effects_ref",
+          "requires_primary_goal",
+          "scope_evidence_ref"
+        ],
+        "definition_changed": true
+      },
+      {
+        "definition": "IntakeDecisionRecord",
+        "added_fields": [
+          "acquisition_ref",
+          "questions"
+        ],
+        "definition_changed": true
+      }
+    ]
+  },
+  "design_review": {
+    "D02_regulations": 7,
+    "D02.oracle_regulations": 4,
+    "R02_clauses": 5,
+    "R02_assertions": 3,
+    "DI02_design_actions": 5,
+    "Q02_required_quality_items": 3,
+    "QI02_steps": 5,
+    "ordinary_raw_specific_assertions": 3,
+    "meta_schema": "PASS",
+    "offline_refs_resolved": 395,
+    "structure_defs": 42,
+    "semantic_contracts": 12,
+    "design_dependency_status": "ALL_THREE_COMPLETED"
+  },
+  "integration": [
+    "Parent central schema authority must pin final schema file and rebind DP03 D02_Meaning/D02_Clause, DP18 RunInput, DP20 ProfileRef (unchanged contract), DP19 role-slot producer/consumer for SourceAcquisition, ScopeBindingRecord, ConfirmedMeaningPair, IntentOperationGraph, OracleOrigin/Expectation/InputPartition and ClauseRealizationTrace. No new stage or public operation.",
+    "D16 final comparison registry and downstream exact D04/05 typed values, D17 patch and DP03 real intake/schema must bind final refs in their own finite design units. DP02 local defines input shape/independence/resolution without claiming downstream implementation.",
+    "Ledger currently records prior closure ref hashes for DP19/20 during parent integration; actual closure docs pinned above, parent owns ledger and digest rebinding."
+  ],
+  "status": "COMPLETED_LOCAL_DESIGN_CONTRACT",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "asset_class": "Git design assets retained; parent owns commit/push; no extra local temporary assets or deletion.",
+  "current_consumer_refs": [
+    {
+      "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+      "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+    },
+    {
+      "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
+      "sha256": "88eb6a2e06be2a294ea881efc1f94c98a94b753f94a1db5252afba60b6aac4a1"
+    },
+    {
+      "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",
+      "sha256": "be3eeda18b5356225212d61fec3732ae9da27e111555b93a61100d0af869260b"
+    }
+  ],
+  "source_basis_note": "Source basis captures prior inputs examined during design. Active consumer refs are separate current interfaces.",
+  "central_integration": "Final DP03 schema, DP18 RunInput and D19 producer/consumer slots bound. Downstream actual protocol/format/oracle and implementation/quality remain separate."
+}

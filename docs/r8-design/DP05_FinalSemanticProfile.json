@@ -1,0 +1,138 @@
+{
+  "schema": "AIC.R8.SemanticProfile/1",
+  "id": "AIC.semantic.r8",
+  "version": "AIC.semantic.r8.1",
+  "state": "DESIGN_COMMON_SEMANTIC_PROFILE_TO_REBIND_AT_DP24",
+  "effect_domain": "Common closed semantics; explicit TargetProfile parameter for ABI/layout/OS services; format-neutral rule identity. No claim actual runtime capability, no actual target performance or Owner format adoption.",
+  "subject": "AICompiler",
+  "owner_adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "semantic_projection": {
+    "policy_id": "AIC.semantic.projection.1",
+    "source": "DP04_FinalCodecContract.jsonl",
+    "line": 8,
+    "sha256_no_lf": "397070d44d7d9ef8e4f00fec4f8f8c5165363d250c0e83abb8f30123ec906d47"
+  },
+  "rule_refs": [
+    {
+      "path": "OpcodeSchema.normalized.jsonl",
+      "sha256": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096"
+    },
+    {
+      "path": "TypeSchema.concrete.jsonl",
+      "sha256": "7146b2bce4fd8ff69b1303fc962e669841e2dc1fd6bb3c4d959fefa46b76b40a"
+    },
+    {
+      "path": "CoreContracts.concrete.jsonl",
+      "sha256": "048c6728f81aeebd2032c59a283627be81a61bec3e97047e743c956065d3bf86"
+    },
+    {
+      "path": "DP05_FinalSemanticCoreContract.jsonl",
+      "sha256": "81b09d7b523b4c8d3944ab68ddeab2e87469dbdfc70e25b050b2535c870b1394"
+    },
+    {
+      "path": "DP05_FinalRolePredicateCatalog.jsonl",
+      "sha256": "a4c0369e31d6860a734c104457cee731df291e740c7cb4ed9e578473a0be3383"
+    },
+    {
+      "path": "DP05_FinalTypeLifecycleRows.jsonl",
+      "sha256": "dc64b8a2290a80b414b722c46151681cdea8920628542e8c85adfb9c13d346b5"
+    },
+    {
+      "path": "DP05_AggregateOwnershipProjection.jsonl",
+      "sha256": "18930636b9563476ed4f1951d04497000fc9eab944df059cc1e45a6b475e12e0"
+    },
+    {
+      "path": "DP06_R8FloatingSemantics.jsonl",
+      "sha256": "be06d82371d70d6d85a018687939c9b5c025a88c9d8fa800a6b0d13ed3df925e"
+    },
+    {
+      "path": "DP06_R8FloatingAlgorithms.jsonl",
+      "sha256": "f11f91657fb91b023ff76f7c082c73176b68c92008f8573e620ca91cdbc7f457"
+    },
+    {
+      "path": "DP06_R8FloatingOpcodeBindings.jsonl",
+      "sha256": "744602624e092871f4162e7a7f83eb6ad9ee496e891d858c8a08b73488c1393d"
+    },
+    {
+      "path": "DP07_ResultTypeRegistry.jsonl",
+      "sha256": "fffe7c21d98340308053902689665e12e02047d932f3c428d9ccb4fc685a3f06"
+    },
+    {
+      "path": "DP07_ResultBindingIntegration.jsonl",
+      "sha256": "1082ced03cf62f59569f1175c369f4d5f1cd42543f42e40696a7b00e4549aa80"
+    },
+    {
+      "path": "DP07_ResultLayoutProjection.jsonl",
+      "sha256": "7da093d74bbc7525f2addb24a1201dcaab3192a3150848471643ca29119fe561"
+    },
+    {
+      "path": "DP08_MemorySemantics.jsonl",
+      "sha256": "b0cb39c67f7822c3794f8db4a24ef824eb821fb436e90c0988904726e73935bd"
+    },
+    {
+      "path": "DP08_MemoryTransitionTable.jsonl",
+      "sha256": "0f9f333cecd70945d8a037c1661b773e468ab55cbd5f37f11dccb62593018abf"
+    },
+    {
+      "path": "DP09_CallABIContractCandidate.jsonl",
+      "sha256": "c59b1500c802f7b2cab10b7b9450a57a64234da23aecc7ac4c944c0a9ddd9e7b"
+    },
+    {
+      "path": "DP09_CleanupEntryContract.jsonl",
+      "sha256": "4d7028d7880712589c574032efbc167ed88ae1b6163fc3cdfe6bff934847e99e"
+    },
+    {
+      "path": "DP09_C11_C13_AbiAlgorithm.jsonl",
+      "sha256": "98969be8f5b8d4bde04e5760210f0346557ba221377a5c27d52cabd61f07f18d"
+    },
+    {
+      "path": "DP10_ServiceTokenModuleContract.jsonl",
+      "sha256": "8fa20f06f1eabc96d3d552ef3523abb3c144808d1ade0b80cbc20713f8dabebb"
+    },
+    {
+      "path": "DP10_ServiceTableRows.jsonl",
+      "sha256": "9590305e728672b4c63dae8346c658a35fa5fdc6a5e9cdb09f57ec5680d00656"
+    },
+    {
+      "path": "DP10_ModuleLifecycleRows.jsonl",
+      "sha256": "bca2d3374e28d45c1efaa9e91e580f6888b6af0c77d16d6c9b74c8bd222a06a4"
+    },
+    {
+      "path": "DP10_ProcessInfoContract.jsonl",
+      "sha256": "c2a514c157b6f01176917c65241dde6ce675382ef6e49e3eef4b03234e20257a"
+    },
+    {
+      "path": "DP10_ProcessInfoConcreteTypeDecls.jsonl",
+      "sha256": "8a71b72fcfceced1e382846639ce13063e2b03157f96c1fa6f89a04e945d5c53"
+    },
+    {
+      "path": "DP11_AtomicRows.jsonl",
+      "sha256": "38c7764ef4870ee85c86d1a195ef1f4d7922274d89e92a37b68f2e4c0e03a56e"
+    },
+    {
+      "path": "DP11_ConcurrentServiceRows.jsonl",
+      "sha256": "775b554963430a181a24b547aa99f22eb92cf0fcc6c10b14c6fcecd9a2662f84"
+    },
+    {
+      "path": "DP11_MemoryModelContract.jsonl",
+      "sha256": "b06a96054bfe82e41b89dde3db9b7ec02dc03adbf7089eab6fb7f76784fd9f76"
+    },
+    {
+      "path": "DP20_NativeAccountingContract.jsonl",
+      "sha256": "a79640752c438e99c2fcca3776e10e9038a0d7455e3e2886aebe8ae0152bbd95"
+    },
+    {
+      "path": "DP20_RevisedResourceContract.jsonl",
+      "sha256": "21124cb5eebf98350f9c12835c3ddfb297e85eff4de260d42112f65c9a07dc82"
+    }
+  ],
+  "freeze_rules": [
+    "Common semantic profile must bind all final DP05–11/20 definitions and validator/transition/result registry after local design closure and every cross-dependency update. Exact common profile digest computed over final immutable bytes; do not treat this interim digest as final.",
+    "No self-reference or candidate format-specific schema/card/profile hash in this semantic profile. DP04 FormatProfile refs this profile by id/version/digest after final profile freeze; DP24 manifest refs both. D04 semantic identity comparison same semantic profile digest for both forms.",
+    "Any changed meaning or acceptance semantics must alter version or digest and invalidate prior derived card/profile/IR receipts. Remaining concrete D10/11 input type registry and DP09–DP11 closure must be included before final digest; mandatory runtime realization and actual profile guards only via respective design/implementation evidence."
+  ],
+  "quality": "NOT_RUN"
+}

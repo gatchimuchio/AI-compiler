@@ -1,0 +1,74 @@
+{
+  "subject": "AICompiler",
+  "purpose": "DP05/DP07 result TypeDecl identity and deterministic logical carrier layout, typed projection/continuation",
+  "adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "basis_commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+  "normalized_basis_parent_report_sha256": "c06319013f5165c374e32861cd1f35d1ff09c2525ea68660aa8e84c1928dd2d7",
+  "source_binding": "Per-row source hash recorded at observation; parent concurrently integrating normalized schema and will rebind current versions. Historical source hashes not overwritten.",
+  "document_files": [
+    {
+      "path": "docs/r8-design/DP07_ResultLayoutProjection.jsonl",
+      "rows": 6,
+      "sha256": "7da093d74bbc7525f2addb24a1201dcaab3192a3150848471643ca29119fe561"
+    },
+    {
+      "path": "docs/r8-design/DP07_ResultMemoryEffectDelta.jsonl",
+      "rows": 6,
+      "sha256": "e8aefe15c76b59c62dba4ae1e52fe97a2e1e898437c3017f40361039bb25eb00"
+    },
+    {
+      "path": "docs/r8-design/DP07_ResultOpcodeBindings.jsonl",
+      "rows": 349,
+      "sha256": "b14354dcd095ec88a01f3936e04c7f00ded2a94198e39a07993ff35a51c6f2f2"
+    },
+    {
+      "path": "docs/r8-design/DP07_ResultServiceRegistry.jsonl",
+      "rows": 46,
+      "sha256": "bf487c65dd85ef133faf87bc701cd323bfc7c9ccb51017d7ac360b58c42cf427"
+    },
+    {
+      "path": "docs/r8-design/DP07_ResultTypeRegistry.jsonl",
+      "rows": 56,
+      "sha256": "fffe7c21d98340308053902689665e12e02047d932f3c428d9ccb4fc685a3f06"
+    }
+  ],
+  "design_check": {
+    "op_id_coverage": 349,
+    "service_binding": 46,
+    "flagged_scalar_or_reduce": 20,
+    "flagged_lane_vector": 14,
+    "memory_operand_deltas": 6,
+    "layout_projection_records": 6,
+    "new_type_kind": 0,
+    "product_qc": "NOT_RUN"
+  },
+  "integration_pending": [
+    {
+      "id": "G01",
+      "item": "6 external memory token operand/typed outcome delta; central schema/card/validator/native route integration by parent."
+    },
+    {
+      "id": "G02",
+      "item": "ProcessInfoSelector closed selector and exact result/partial TypeRefs absent in current row; DP10 registry resolution required."
+    },
+    {
+      "id": "G03",
+      "item": "Foreign/generic service result P and D derived from selected registered contract; partial unsupported without explicit exact P."
+    },
+    {
+      "id": "G04",
+      "item": "CleanupOutcomeTyped exact E/X from D09; CLEANUP_ENTRY qualifier registry and central result resolver connection."
+    },
+    {
+      "id": "G05",
+      "item": "Reference qualifiers, service capability rights, primitive TypeRefs resolved to canonical TypeDecl via central DP05 registry; exact helper definitions and paths bind to codec/card/lowering."
+    }
+  ],
+  "status": "DESIGN_ARTIFACTS_CURRENTLY_BOUND_TO_CENTRAL_RESULT_INDEX",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "asset_class": "Git design assets, keep; parent owns git integration; no temporary external source files created"
+}

@@ -791,10 +791,10 @@
       "additionalProperties": false
     },
     "ProfileRef": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/ProfileRef"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
     },
     "PresentRef": {
-      "$ref": "DP02_RequestEnvelope.draft.schema.json#/$defs/PresentRef"
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
     }
   }
 }

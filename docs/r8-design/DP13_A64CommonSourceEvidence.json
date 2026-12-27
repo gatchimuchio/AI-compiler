@@ -1,0 +1,62 @@
+{
+  "kind": "DP13_A64CommonSourceEvidence",
+  "subject": "AICompiler",
+  "targets": ["T-LA", "T-MA", "T-WA"],
+  "primary": [
+    {
+      "id": "ARM-DDI0487-MC",
+      "edition": "ARM DDI 0487 M.c, 30 June 2026 EAC",
+      "url": "https://documentation-service.arm.com/static/6a43ea3a072af726f8ef38c0?token=",
+      "bytes": 125757212,
+      "sha256": "b5f9daa7ec0446777c8f848aa6431c99e5ab6554e5aa171b28b9016771494f8c",
+      "pdf_pages": 17145,
+      "retrieval": "ACTUAL_BYTES_RETRIEVED_AND_MATCHED_DP01_PIN",
+      "scope": "C6/C7の対象個別命令section、B2 memory model、C5.2.8 FPCR/C5.2.10 FPSR、C6.1.3 SP、D1.2 register",
+      "alignment": "全89行を名称・型付き機械語formと該当PDF section/pageへ対応。PDF該当section本文からoperand、例外、意味、適用featureを照合。PDF bit diagram全行を独立画像解析した検証ではない。固定bit全数の機械照合は下記公式XMLによる。"
+    },
+    {
+      "id": "ARM-A64-XML-2026-12",
+      "edition": "A64 ISA XML A-profile official 2026-12",
+      "url": "https://developer.arm.com/-/cdn-downloads/permalink/Exploration-Tools-A64-ISA/ISA_A64/ISA_A64_xml_A_profile-2026-12.tar.gz",
+      "bytes": 40914171,
+      "sha256": "930466f26b7558be8a6d64798f0892c076c22f0a8a381ca1a059431b0ba28946",
+      "retrieval": "ACTUAL_BYTES_RETRIEVED_AND_MATCHED_DP01_PIN",
+      "root": "ISA_A64_xml_A_profile-2026-12/",
+      "root_members": 5261,
+      "verified_member_metadata": [
+        {"member":"notice.xml","bytes":5212,"sha256":"9c2cc480e9706819e0d295329cf7f94f9256c610dfa9bc8f055a05389f74704a"},
+        {"member":"index.xml","bytes":68041,"sha256":"7d257f17ee9fb863b0ff189edcd4bde23f4f332aa959b49c9cebe4888ed9cccb"},
+        {"member":"encodingindex.xml","bytes":4475030,"sha256":"76eb84205e37de2eb2b259e1867611565a30e6a4114da781f9cc9869cf49a4cf"},
+        {"member":"fpsimdindex.xml","bytes":68079,"sha256":"5ac533f8feb5487fb6bf6d76dd9aece229974dee251199bc97e62e96a2af2177"},
+        {"member":"shared_pseudocode.xml","bytes":3483866,"sha256":"33d9296cb29adc4fd50a2e09bb98acb1bb243ee162a79c72242916a1d4911897"}
+      ],
+      "shared_refs": [
+        "aarch64/functions/bitmasks/DecodeBitMasks",
+        "shared/functions/float/fpmerge/IsMerging",
+        "shared/functions/registers/V"
+      ],
+      "scope": "83個の命令XML member、149件の該当named variantsのregdiagram/encoding/bitdiffsを検査。個別memberのSHA256とsize、named encoding、mask/valueはform行に保存。",
+      "version_boundary": "2026-12内部rootのみ。別版tree、URL labelと内部版が不一致の2026-06/03資料を混ぜない。M.cから後日のXMLに含まれる新機能を採用しない。"
+    }
+  ],
+  "derivation": {
+    "candidate": "DP13_EncodingRows.candidate.jsonl",
+    "candidate_sha256": "c69fa08702be40b45c137522973751b71d505a4d70d82f4b6d9c31839079eb8b",
+    "population": "isa=aarch64 AND kind=EncodingRow",
+    "candidate_forms": 89,
+    "metadata_rows_excluded": 2,
+    "source_member_count": 83,
+    "matched_named_variants": 149,
+    "consistent_form_rows": 89,
+    "uncovered_admitted_source_control_words": 0,
+    "excluded_invalid_examples": "MOVN/MOVZ/MOVKのW-width hw[1]=1は命令規則によって拒否。DMB各optionおよびCLREX canonical immediate15は原典内可変fieldから明示値に固定。",
+    "method": "元候補のfixed_valueから可変field maskを作り、XML regdiagramの各box position/width/fixed bitとnamed encodingのvariant条件を適用。候補固定maskとの共通bit一致、sourceによる固定化が掛かる可変control bitの許される組合せの包含を照合。選択条件のうちwidth-dependent constraints、architectural overlap、typed logical preconditionsは個別formおよびPackingContractで明示。",
+    "scope_limit": "機械照合はselected form encoding/affordanceの設計整合。すべてのoperand値のnative execution、全規格の独立再導出、採用profileの実環境実測、全R8 routeの網羅性の合格証拠ではない。"
+  },
+  "storage": {
+    "disposition": "原本2件と派生中間1件は設計・後続証拠照合に必要なprivate WSL領域へ保持。Gitには原本を複製しない。",
+    "rights_boundary": "公式XML noticeを確認。原本、pseudocode本文、図表を転載・再配布せず、選択された機械命令の数値field、出典hash、独自設計契約のみ保存。"
+  },
+  "native_witness": "UNKNOWN",
+  "quality": "NOT_RUN"
+}
