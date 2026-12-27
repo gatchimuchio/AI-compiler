@@ -19,14 +19,14 @@ final class R8SemanticValidation {
     interface DomainVerifier {
         Check verify(Graph graph,Function function,R8OpcodeValidator.BoundNode node,R8OpcodeValidator.DomainRequirement requirement,R8SymbolJson.Checkpoint checkpoint);
         Check verifyConstant(Graph graph,ConstantGraph constant,R8OpcodeValidator.BoundNode node,R8OpcodeValidator.DomainRequirement requirement,R8SymbolJson.Checkpoint checkpoint);
-        Check verifyDeclarations(Graph graph,R8SymbolJson.Checkpoint checkpoint);
+        Check verifyDeclarations(Graph graph,List<R8NumericDomain.Binding> numeric,R8SymbolJson.Checkpoint checkpoint);
         Check verifyFlow(Graph graph,R8OpcodeValidator.BoundGraph bound,R8SymbolJson.Checkpoint checkpoint);
     }
     static final class Accepted {
-        private final Graph graph;private final R8OpcodeValidator.BoundGraph bound;private final R8CoreFlow.FlowResult flow;private final String semanticHash;
+        private final Graph graph;private final R8OpcodeValidator.BoundGraph bound;private final R8CoreFlow.FlowResult flow;private final List<R8NumericDomain.Binding> numeric;private final String semanticHash;
         private final ContentRef typed,report;
-        private Accepted(Graph graph,R8OpcodeValidator.BoundGraph bound,R8CoreFlow.FlowResult flow,String semanticHash,ContentRef typed,ContentRef report){this.graph=graph;this.bound=bound;this.flow=flow;this.semanticHash=semanticHash;this.typed=typed;this.report=report;}
-        Graph graph(){return graph;}R8OpcodeValidator.BoundGraph bound(){return bound;}R8CoreFlow.FlowResult flow(){return flow;}String semanticHash(){return semanticHash;}ContentRef typedRef(){return typed;}ContentRef reportRef(){return report;}
+        private Accepted(Graph graph,R8OpcodeValidator.BoundGraph bound,R8CoreFlow.FlowResult flow,List<R8NumericDomain.Binding> numeric,String semanticHash,ContentRef typed,ContentRef report){this.graph=graph;this.bound=bound;this.flow=flow;this.numeric=List.copyOf(numeric);this.semanticHash=semanticHash;this.typed=typed;this.report=report;}
+        Graph graph(){return graph;}R8OpcodeValidator.BoundGraph bound(){return bound;}R8CoreFlow.FlowResult flow(){return flow;}List<R8NumericDomain.Binding> numeric(){return numeric;}String semanticHash(){return semanticHash;}ContentRef typedRef(){return typed;}ContentRef reportRef(){return report;}
     }
     record Result(R8StageJournal.Status status,Accepted accepted,ContentRef report,List<R8StageJournal.Diagnostic> diagnostics){Result{diagnostics=List.copyOf(diagnostics);}}
     private final R8EvidenceStore store;private final R8StageJournal journal;private final R8FormatCodec codec;
@@ -55,17 +55,24 @@ final class R8SemanticValidation {
             for(R8Product.Capability capability:R8Product.current().capabilities().values())if(declaredKinds.contains(capability.typeKind()))checked.add(capability.id());
             List<Map<String,Object>> declarations=new ArrayList<>();declarationBindings(graph,declarations);
             for(Map<String,Object> declaration:declarations){String opcode=Json.text(declaration.get("op_id"));R8Product.current().declaredRoute(opcode,graph.target());checked.add(Json.text(R8OpcodeValidator.exactRow(opcode).get("capability_id")));}
-            addGuards(guards,domains.verifyDeclarations(graph,store::checkpointGuarded));
+            R8NumericDomain numericDomain=new R8NumericDomain(store,prefix);List<R8NumericDomain.Binding> numeric=new ArrayList<>();
             for(R8OpcodeValidator.BoundFunction function:bound.functions())for(R8OpcodeValidator.BoundNode node:function.nodes()){
                 store.checkpointGuarded();R8Product.current().declaredRoute(node.node().opId(),graph.target());checked.add(Json.text(node.row().get("capability_id")));
+                R8NumericDomain.Binding number=null;if(R8NumericDomain.supports(node.node().opId())){number=numericDomain.bind(graph,function.function(),node);numeric.add(number);addGuards(guards,new Check(number.guards()));}
                 for(R8OpcodeValidator.DomainRequirement requirement:node.domainRequirements()){
-                    store.checkpointGuarded();addGuards(guards,domains.verify(graph,function.function(),node,requirement,store::checkpointGuarded));
+                    store.checkpointGuarded();if(number!=null&&!number.memory()&&requirement.owners().equals(List.of("DP06")))continue;
+                    addGuards(guards,domains.verify(graph,function.function(),node,requirement,store::checkpointGuarded));
                 }
             }
             for(R8OpcodeValidator.BoundConstant constant:bound.constants())for(R8OpcodeValidator.BoundNode node:constant.nodes()){
                 store.checkpointGuarded();R8Product.current().declaredRoute(node.node().opId(),graph.target());checked.add(Json.text(node.row().get("capability_id")));
-                for(R8OpcodeValidator.DomainRequirement requirement:node.domainRequirements())addGuards(guards,domains.verifyConstant(graph,constant.constant(),node,requirement,store::checkpointGuarded));
+                R8NumericDomain.Binding number=null;if(R8NumericDomain.supports(node.node().opId())){number=numericDomain.bindConstant(graph,constant.constant(),node);numeric.add(number);}
+                for(R8OpcodeValidator.DomainRequirement requirement:node.domainRequirements()){
+                    if(number!=null&&!number.memory()&&requirement.owners().equals(List.of("DP06")))continue;
+                    addGuards(guards,domains.verifyConstant(graph,constant.constant(),node,requirement,store::checkpointGuarded));
+                }
             }
+            addGuards(guards,domains.verifyDeclarations(graph,numeric,store::checkpointGuarded));
             phase.pass("P06_DOMAIN_STATIC");R8CoreFlow.FlowResult flow=R8CoreFlow.validate(graph,bound,store::checkpointGuarded);
             addGuards(guards,domains.verifyFlow(graph,bound,store::checkpointGuarded));phase.pass("P07_FLOW");
             tables=retainTables(prefix);retainFlow(prefix,graph,flow,tables,guards,grant.profile());R8FormatCodec.IdentityMaterial material=codec.executionIdentityMaterial(candidate);
@@ -78,7 +85,7 @@ final class R8SemanticValidation {
             ContentRef typed=retainTyped(prefix,candidate,target,graph,bound,guards,tables,hash,grant.profile());
             journal.bind(op,R8StageJournal.Role.IR,"TYPED_IR",typed,distinct(candidate.raw(),candidate.canonical(),candidate.sourceMap(),resourceLedger),profiles);
             phase.pass("P08_RECEIPT");ContentRef report=retainReport(op,candidate,target,resourceLedger,profiles,prefix,phase,guards,tables,checked,R8StageJournal.Status.PASS,List.of(),typed,R8StageJournal.known(hash));
-            return new Result(R8StageJournal.Status.PASS,new Accepted(graph,bound,flow,hash,typed,report),report,List.of());
+            return new Result(R8StageJournal.Status.PASS,new Accepted(graph,bound,flow,numeric,hash,typed,report),report,List.of());
         }catch(R8TypedCore.Fault fault){
             R8StageJournal.Diagnostic diagnostic=diagnostic(candidate,fault.code(),fault.reason(),fault.getMessage(),fault.nodeId(),fault.span());
             return fault(op,candidate,target,resourceLedger,profiles,prefix,phase,guards,tables,checked,diagnostic);
@@ -106,6 +113,8 @@ final class R8SemanticValidation {
         String[][] bindings={{"DESCRIPTOR","DP04_CodecDefinitionTable.jsonl"},{"TYPE_SCHEMA","TypeSchema.concrete.jsonl"},
                 {"OPCODE_SCHEMA","OpcodeSchema.normalized.jsonl"},{"RESULT_REGISTRY","DP07_ResultTypeRegistry.jsonl"},
                 {"VALIDATOR","DP05_FinalOpcodeValidationRows.jsonl"},{"TRANSITION","DP05_FinalOpcodeValidationRows.jsonl"},
+                {"TRANSITION","DP06_FinalNumericOpcodeBindings.jsonl"},{"SEMANTIC_RULES","DP06_FinalNumericSemantics.jsonl"},
+                {"SEMANTIC_RULES","DP06_R8FloatingSemantics.jsonl"},{"SEMANTIC_RULES","DP06_R8FloatingAlgorithms.jsonl"},
                 {"TARGET_ROUTE","C16_OpcodeTargetRoutes.candidate.jsonl"},{"GUARD","DP20_ReferenceResourceProfile.json"},
                 {"SEMANTIC_RULES","DP05_FinalSemanticProfile.json"},{"LIFECYCLE","DP05_FinalTypeLifecycleRows.jsonl"},{"EFFECTS","DP10_FinalServiceRegistry.jsonl"}};
         Map<String,ContentRef> retained=new LinkedHashMap<>();List<Map<String,Object>> result=new ArrayList<>();
