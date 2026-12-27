@@ -71,6 +71,10 @@
     "DP13_DP14_RelocationMap.candidate.jsonl": "d718ca93ab06ef82af0f8be171ade3c38c61339303eb971e6ebeb0831c00d7dd",
     "DP12_BooleanDirectLowering.jsonl": "660e4fdd106aac5a1722237a4b02af0ec549e1c5a3bc0c9601c1a03f84ecd2bd"
   },
-  "ledger_sha256": "dceef62a2dd9bed6afc1bf01dc23306bcb00606fe640578aeb3b612350c4f939",
-  "quality": "NOT_RUN"
+  "ledger_sha256": "5189257f35bfd5e1c3659cb3e675d377d369428e5227c5a21d0f9c57fbe2c570",
+  "quality": "NOT_RUN",
+  "construction_ops": 273,
+  "construction_cells": 1911,
+  "remaining_control_and_native_boundary_ops": 76,
+  "snapshot_note": "Central DP10/11 integration may change row digests and results; ledger references its exact pre-integration snapshot and must be rebound after final parent central updates, not silently treated current."
 }

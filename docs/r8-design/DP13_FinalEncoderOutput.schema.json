@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DP13 encoded materialized section handoff design candidate",
+  "$ref": "#/$defs/MachineByteSections",
+  "$defs": {
+    "Id": {"$ref":"DP12_MirContract.candidate.schema.json#/$defs/Id"},
+    "UDec": {"$ref":"DP12_MirContract.candidate.schema.json#/$defs/UDec"},
+    "PDec": {"$ref":"DP12_MirContract.candidate.schema.json#/$defs/PDec"},
+    "SDec": {"$ref":"DP12_MirContract.candidate.schema.json#/$defs/SDec"},
+    "ContentRef": {"$ref":"DP12_MirContract.candidate.schema.json#/$defs/ContentRef"},
+    "ProfileRef": {"$ref":"DP12_MirContract.candidate.schema.json#/$defs/ProfileRef"},
+    "SHA256": {"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "SectionPayload": {
+      "oneOf": [
+        {"type":"object","properties":{"kind":{"const":"RAW_BYTES"},"content_ref":{"$ref":"#/$defs/ContentRef"},"file_length_bytes":{"$ref":"#/$defs/UDec"}},"required":["kind","content_ref","file_length_bytes"],"additionalProperties":false},
+        {"type":"object","properties":{"kind":{"const":"ZERO_FILL"},"file_length_bytes":{"const":"0"}},"required":["kind","file_length_bytes"],"additionalProperties":false}
+      ]
+    },
+    "CodeDataRange": {"type":"object","properties":{"kind":{"enum":["INSTRUCTION_BYTES","LITERAL_DATA","OTHER_DATA","PADDING"]},"offset":{"$ref":"#/$defs/UDec"},"length":{"$ref":"#/$defs/PDec"},"source_ids":{"type":"array","items":{"$ref":"#/$defs/Id"}}},"required":["kind","offset","length","source_ids"],"additionalProperties":false},
+    "EncodedSection": {"type":"object","properties":{"id":{"$ref":"#/$defs/Id"},"kind":{"$ref":"#/$defs/Id"},"alignment_bytes":{"$ref":"#/$defs/PDec"},"logical_size_bytes":{"$ref":"#/$defs/UDec"},"permissions_ref":{"$ref":"#/$defs/ContentRef"},"payload":{"$ref":"#/$defs/SectionPayload"},"ranges":{"type":"array","items":{"$ref":"#/$defs/CodeDataRange"}}},"required":["id","kind","alignment_bytes","logical_size_bytes","permissions_ref","payload","ranges"],"additionalProperties":false},
+    "InstructionSlice": {"type":"object","properties":{"mir_id":{"$ref":"#/$defs/Id"},"section_id":{"$ref":"#/$defs/Id"},"offset":{"$ref":"#/$defs/UDec"},"length":{"$ref":"#/$defs/PDec"},"opcode_id":{"type":"string","minLength":1},"source_ids":{"type":"array","items":{"$ref":"#/$defs/Id"}},"actual_slice_sha256":{"$ref":"#/$defs/SHA256"}},"required":["mir_id","section_id","offset","length","opcode_id","source_ids","actual_slice_sha256"],"additionalProperties":false},
+    "LabelOffset": {"type":"object","properties":{"label_id":{"$ref":"#/$defs/Id"},"section_id":{"$ref":"#/$defs/Id"},"offset":{"$ref":"#/$defs/UDec"}},"required":["label_id","section_id","offset"],"additionalProperties":false},
+    "RelocPatchRecord": {"type":"object","properties":{"intent_id":{"$ref":"#/$defs/Id"},"target_label_id":{"$ref":"#/$defs/Id"},"section_id":{"$ref":"#/$defs/Id"},"offset":{"$ref":"#/$defs/UDec"},"span_bytes":{"$ref":"#/$defs/PDec"},"original_slice_sha256":{"$ref":"#/$defs/SHA256"},"patched_slice_sha256":{"$ref":"#/$defs/SHA256"},"calculated_value":{"$ref":"#/$defs/SDec"},"patch_rule_ref":{"$ref":"#/$defs/ContentRef"},"validation_record_ref":{"$ref":"#/$defs/ContentRef"}},"required":["intent_id","target_label_id","section_id","offset","span_bytes","original_slice_sha256","patched_slice_sha256","calculated_value","patch_rule_ref","validation_record_ref"],"additionalProperties":false},
+    "MachineByteSections": {
+      "type":"object",
+      "properties": {
+        "schema":{"const":"AIC.MachineByteSections/1"},
+        "mir_ref":{"$ref":"#/$defs/ContentRef"},
+        "target_profile":{"$ref":"#/$defs/ProfileRef"},
+        "encoding_table_ref":{"$ref":"#/$defs/ContentRef"},
+        "byte_sections":{"type":"array","items":{"$ref":"#/$defs/EncodedSection"}},
+        "instruction_slices":{"type":"array","items":{"$ref":"#/$defs/InstructionSlice"}},
+        "label_offsets":{"type":"array","items":{"$ref":"#/$defs/LabelOffset"}},
+        "layout_record_ref":{"$ref":"#/$defs/ContentRef"},
+        "local_fixups":{"type":"array","items":{"$ref":"#/$defs/RelocPatchRecord"}},
+        "unresolved_relocations":{"type":"array","items":{"$ref":"DP12_MirContract.candidate.schema.json#/$defs/RelocationIntent"}},
+        "encoder_build_identity_ref":{"$ref":"#/$defs/ContentRef"},
+        "resource_ledger_ref":{"$ref":"#/$defs/ContentRef"}
+      },
+      "required":["schema","mir_ref","target_profile","encoding_table_ref","byte_sections","instruction_slices","label_offsets","layout_record_ref","local_fixups","unresolved_relocations","encoder_build_identity_ref","resource_ledger_ref"],
+      "additionalProperties":false
+    }
+  },
+  "$comment":"Cross-record exact byte extent, alignment power2, disjoint ranges, source slice SHA, payload identities, local and unresolved patch conflicts, section order, layout and resource admission require semantic checks. Existing AIC.EncoderOutput/1 machine_bytes_ref identifies this manifest schema. No quality or runtime claim."
+}

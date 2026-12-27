@@ -12,13 +12,13 @@
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "5bd6a209ed48ce87cfec3b05e4b7f96e7cd418430d3d10785d3041cf9eef4579",
+      "sha256": "393e5bfb38f8e019097bf76d996985ecfc78f0f16272e8c0a5a33a0ecc4ebefe",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP07",
       "path": "DP07_FinalDesignClosure.json",
-      "sha256": "70dcf58cbb5f6c1c5f21cc5b1f79587107bfbe0b3bc46741d01f9b1159b1f153",
+      "sha256": "c935a7b54c49db943d6b467c6935cf0663efa5ef0aeb769213b3c5abe3cab3c2",
       "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
@@ -31,15 +31,15 @@
   "assets": [
     {
       "path": "DP08_FinalMemoryContract.jsonl",
-      "sha256": "217cec160fc49a56dc6e363ac2023ff0f1c04f87516c7e231213d299b8be6507"
+      "sha256": "15ef7df0c0ecbab9b99e5f67b5e4b19f69307e808766bd7299e572470686ece3"
     },
     {
       "path": "DP08_FinalNativeRuntimeContract.jsonl",
-      "sha256": "e86c5f3142b78dea0c2350921847acab1efb6b9e285a92d329d4f96141d8dc23"
+      "sha256": "0613169d81d0d3e6a66098774dd02cc996ed3c4d98eeaf51e9fb6bf4124a92f9"
     },
     {
       "path": "DP08_FinalMemoryArtifacts.schema.json",
-      "sha256": "12b867a49a42f88f0290f8a597714d1899d49e0e199a7eaff9ce5675c5d44250"
+      "sha256": "2fbfa844d1e0c7cdf94d84840b06da5eed3398c2d874bd531e1227a4f5d63c81"
     },
     {
       "path": "DP08_FinalLoadTransferDelta.jsonl",
@@ -47,7 +47,7 @@
     },
     {
       "path": "DP08_FinalOperationRows.jsonl",
-      "sha256": "cdee96211a25d651e55b4b7c9993901ce546d081ac982063695e7953d95f05d2"
+      "sha256": "de473ce05d189a787713325390dc2927a0969bab238bca55393eb070981d9460"
     },
     {
       "path": "DP08_FinalClauseCoverage.jsonl",
@@ -55,7 +55,7 @@
     },
     {
       "path": "DP08_FinalDesignAudit.json",
-      "sha256": "fb314bfdb1919fb0ed54536204d495fd292d22b06a7b03d675321be40504738e"
+      "sha256": "c0cd98ce829c9ce09a616d885cd3a3a2b67cd5d7ef965ce814fca5fca36e145d"
     }
   ],
   "coverage": {
@@ -108,8 +108,14 @@
   "DesignHandoff": "NOT_CREATED",
   "asset_class": "Seven named design artifacts plus closure retained for parent Git integration, no product/QC/temp files.",
   "DP09_cleanup_reservation_rebind": {
-    "memory_schema_sha256": "12b867a49a42f88f0290f8a597714d1899d49e0e199a7eaff9ce5675c5d44250",
+    "memory_schema_sha256": "2fbfa844d1e0c7cdf94d84840b06da5eed3398c2d874bd531e1227a4f5d63c81",
     "guard": "exclusive original owner reservation + exact entry state, no implicit transfer on register/disarm, actual cleanup move at start; UNKNOWN retains evidence.",
-    "operation_rows_sha256": "cdee96211a25d651e55b4b7c9993901ce546d081ac982063695e7953d95f05d2"
+    "operation_rows_sha256": "de473ce05d189a787713325390dc2927a0969bab238bca55393eb070981d9460"
+  },
+  "DP10_DP11_adopted_integration": {
+    "basis_commit": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+    "meaning": "Four existing normalized op semantics and exact service/result/ownership registry adoption; downstream actual implementation and quality not run.",
+    "semantic_rows": 4,
+    "wire_changes": 0
   }
 }

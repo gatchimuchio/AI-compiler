@@ -1,10 +1,10 @@
 {
   "subject": "AICompiler",
   "scope": "DP10/11 current ordered service input binding and D08 owner/boundary authority preparation",
-  "state": "CONCRETE_DESIGN_PENDING_FORMAL_DP09_DP10_DP11",
+  "state": "DESIGN_CONTRACT",
   "canonical_basis": {
     "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
-    "sha256": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16"
+    "sha256": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26"
   },
   "prior_reference_metadata_basis": {
     "path": "docs/r8-design/DP10_DP11_RefTypesAndCoverage.json",
@@ -12,18 +12,24 @@
   },
   "prior_basis_note": "Prior reference metadata/table is preserved source snapshot; current ordered input refs and canonical row identities are in DP10_ServiceInputBindings. Exact central final metadata/authorization and downstream DP09/DP11/DP15 bindings remain open.",
   "counts": {
-    "existing_service_ids": 46,
+    "existing_service_ids": 49,
     "named_input_and_owner_families": 16,
     "concrete_helper_and_dependency_type_decls": 20,
     "region_authority_rows": 16,
-    "producer_contracts": 7
+    "producer_contracts": 7,
+    "registered_entries": 59,
+    "actual_services": 58,
+    "dispatcher": 1,
+    "concrete_producer_signatures": 4,
+    "parametric_producer_cases": 2,
+    "capability_classes": 413
   },
   "design_audit": {
-    "service_slot_canonical_exact": "46/46 PASS",
+    "service_slot_canonical_exact": "49 bindings exact (46 prior + 3 adopted generic producer signature cases); 59 registry entries incl 10 dedicated external boundaries.",
     "generated_nominal_type_id_ref_checks": "20/20 PASS, no duplicate conflicting ProcessInfo identity",
     "TypeDecl_Draft2020_12_projection": "20/20 PASS",
     "actual_runtime_authority": "UNKNOWN",
-    "post_DP09_input_slot_revalidation": "46/46 exact, 0 source digest updates, final foreign service and DP10/11 registry pending"
+    "post_DP09_input_slot_revalidation": "Current binding hashes exact; DP10/11 approved producer integration completed."
   },
   "assets": [
     {
@@ -36,11 +42,11 @@
     },
     {
       "path": "docs/r8-design/DP10_ServiceInputBindings.jsonl",
-      "sha256": "41bdecd43f2a17838a7704e1861a4dae7abb93c650f96279413f854d024d5414"
+      "sha256": "49acf2033e406aea874755050cf1bfb056d8acbc009017572856bd098251bafc"
     },
     {
       "path": "docs/r8-design/DP10_ServiceInputProducerContract.jsonl",
-      "sha256": "f044eb57227c51831691bc70b3adcc8064cb81112bf6ed53c8595a8fd0039ac2"
+      "sha256": "53d1d1c158ad98212e535f6c86fcece18fc433d14ec948c1be4f812ddde7af4a"
     },
     {
       "path": "docs/r8-design/DP10_RegionBoundaryAuthorityDesign.jsonl",
@@ -48,10 +54,7 @@
     }
   ],
   "remaining": [
-    "Owner/CurrentThread trusted ordinary producer via DP09/11 and exact capability/right/reference policy registry",
-    "Exact target OS service native implementation design, effects/observations/limits and per-profile host availability",
-    "DP05 common validator final domain registry binding and DP07 final helper sizes/ownership",
-    "DP10 and DP11 formal prerequisite closure, D24 complete domain audit"
+    "Target implementation, actual runtime authority/guard, native witness and independent quality remain unverified; DP24 final full domain handoff."
   ],
   "quality": "NOT_RUN",
   "implementation": "NOT_STARTED",

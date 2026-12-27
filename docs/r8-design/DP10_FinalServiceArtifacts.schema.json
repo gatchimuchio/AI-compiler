@@ -1,0 +1,979 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DP10_FinalServiceArtifacts",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ServiceBinding"
+    },
+    {
+      "$ref": "#/$defs/ServiceObservation"
+    },
+    {
+      "$ref": "#/$defs/ModuleGraph"
+    },
+    {
+      "$ref": "#/$defs/InitObservation"
+    }
+  ],
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "RunIdentity": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+    },
+    "Diagnostic": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+    },
+    "OwnerScope": {
+      "$ref": "DP08_FinalMemoryArtifacts.schema.json#/$defs/OwnerScope"
+    },
+    "Target": {
+      "enum": [
+        "T-LX",
+        "T-LA",
+        "T-LR",
+        "T-WX",
+        "T-WA",
+        "T-MX",
+        "T-MA"
+      ]
+    },
+    "TokenIdentity": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "actor_generation": {
+          "$ref": "#/$defs/UDec"
+        },
+        "domain": {
+          "$ref": "#/$defs/Id"
+        },
+        "token_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "sequence": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "run",
+        "actor_id",
+        "actor_generation",
+        "domain",
+        "token_id",
+        "sequence"
+      ],
+      "additionalProperties": false
+    },
+    "ServiceBinding": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "ServiceBinding"
+        },
+        "service_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "registry": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "signature": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "abi": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "resource": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "authorization": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "capability_kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "rights_class": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_policy": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "owner_policy": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "lifetime_policy": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "effect_domain": {
+          "$ref": "#/$defs/Id"
+        },
+        "effect_order": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "effect_set": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "READ",
+              "WRITE",
+              "ALLOCATE",
+              "RELEASE",
+              "NETWORK",
+              "SUBPROCESS",
+              "TIME",
+              "RANDOM",
+              "THREAD",
+              "SYNC",
+              "FOREIGN"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "argument_type_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "normal_type": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "error_type": {
+          "$ref": "#/$defs/Id"
+        },
+        "partial_type": {
+          "$ref": "#/$defs/Id"
+        },
+        "result_type": {
+          "$ref": "#/$defs/Id"
+        },
+        "observability": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "idempotency": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "native_route": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "kind",
+        "service_id",
+        "target",
+        "registry",
+        "signature",
+        "abi",
+        "resource",
+        "authorization",
+        "capability_kind",
+        "rights_class",
+        "scope_policy",
+        "owner_policy",
+        "lifetime_policy",
+        "effect_domain",
+        "effect_order",
+        "effect_set",
+        "argument_type_ids",
+        "normal_type",
+        "error_type",
+        "partial_type",
+        "result_type",
+        "observability",
+        "idempotency",
+        "native_route"
+      ],
+      "additionalProperties": false
+    },
+    "ServiceObservation": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "ServiceObservation"
+        },
+        "run": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "actor_generation": {
+          "$ref": "#/$defs/UDec"
+        },
+        "site": {
+          "$ref": "#/$defs/Id"
+        },
+        "effect_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "service_binding": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "input_token": {
+          "$ref": "#/$defs/TokenIdentity"
+        },
+        "input_values": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "authority_evidence": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "reservation_evidence": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "start": {
+          "enum": [
+            "NOT_STARTED",
+            "STARTED",
+            "UNKNOWN"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "NOT_STARTED",
+            "COMPLETED",
+            "KNOWN_ERROR",
+            "PARTIAL",
+            "UNKNOWN"
+          ]
+        },
+        "actual_result": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "native_diagnostic": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Diagnostic"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "actual_effects": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "actual_resource": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "continuation": {
+          "enum": [
+            "ORIGINAL",
+            "SUCCESSOR",
+            "CLOSED"
+          ]
+        },
+        "token_out": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/TokenIdentity"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "predecessor_event": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "observation_evidence": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "kind",
+        "run",
+        "actor_id",
+        "actor_generation",
+        "site",
+        "effect_id",
+        "service_binding",
+        "input_token",
+        "input_values",
+        "authority_evidence",
+        "reservation_evidence",
+        "start",
+        "outcome",
+        "actual_result",
+        "native_diagnostic",
+        "actual_effects",
+        "actual_resource",
+        "continuation",
+        "token_out",
+        "predecessor_event",
+        "observation_evidence"
+      ],
+      "additionalProperties": false
+    },
+    "ModuleBinding": {
+      "type": "object",
+      "properties": {
+        "module_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "semantic_version": {
+          "$ref": "#/$defs/Id"
+        },
+        "source": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "module_content": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "dependency_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "global_storage_plan": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        }
+      },
+      "required": [
+        "module_id",
+        "semantic_version",
+        "source",
+        "module_content",
+        "dependency_ids",
+        "global_storage_plan",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "DependencyBinding": {
+      "type": "object",
+      "properties": {
+        "dependency_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "enum": [
+            "STATIC",
+            "SHARED",
+            "OBJECT",
+            "OS_SERVICE"
+          ]
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "content": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "abi": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "required_symbol_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "license_evidence": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "authorization": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "lock_record": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "dependency_id",
+        "kind",
+        "target",
+        "content",
+        "abi",
+        "required_symbol_ids",
+        "license_evidence",
+        "authorization",
+        "lock_record"
+      ],
+      "additionalProperties": false
+    },
+    "SymbolBinding": {
+      "type": "object",
+      "properties": {
+        "internal_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "module_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "external_name": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "linkage": {
+          "enum": [
+            "LOCAL",
+            "GLOBAL",
+            "WEAK",
+            "IMPORT"
+          ]
+        },
+        "visibility": {
+          "$ref": "#/$defs/Id"
+        },
+        "type_or_signature": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "definition": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/ContentRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "dependency_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "section": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "alignment": {
+          "$ref": "#/$defs/UDec"
+        },
+        "abi": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "internal_id",
+        "module_id",
+        "external_name",
+        "linkage",
+        "visibility",
+        "type_or_signature",
+        "definition",
+        "dependency_id",
+        "section",
+        "alignment",
+        "abi"
+      ],
+      "additionalProperties": false
+    },
+    "ModuleGraph": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "ResolvedModuleGraph"
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "module_bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModuleBinding"
+          }
+        },
+        "dependency_bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DependencyBinding"
+          }
+        },
+        "symbol_table": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolBinding"
+          }
+        },
+        "stable_init_order": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "stable_fini_order": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "native_link_plan": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "effect_plan": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "init_plan": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "module_bindings",
+        "dependency_bindings",
+        "symbol_table",
+        "stable_init_order",
+        "stable_fini_order",
+        "native_link_plan",
+        "effect_plan",
+        "init_plan"
+      ],
+      "additionalProperties": false
+    },
+    "InitObservation": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "InitObservation"
+        },
+        "run": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "module_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "initializer_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "phase": {
+          "enum": [
+            "INIT",
+            "FINI"
+          ]
+        },
+        "actual_sequence": {
+          "$ref": "#/$defs/UDec"
+        },
+        "state": {
+          "enum": [
+            "NOT_STARTED",
+            "STARTED",
+            "COMPLETED",
+            "FAILED",
+            "UNKNOWN"
+          ]
+        },
+        "actual_effect_trace": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "predecessor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "kind",
+        "run",
+        "module_id",
+        "initializer_id",
+        "phase",
+        "actual_sequence",
+        "state",
+        "actual_effect_trace",
+        "predecessor_ids"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

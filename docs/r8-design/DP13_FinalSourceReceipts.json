@@ -1,0 +1,170 @@
+{
+  "subject": "AICompiler",
+  "source_receipts": [
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/intel093-original-qagpKnYg/intel-vol1.pdf",
+      "file_name": "intel-vol1.pdf",
+      "bytes": 3656572,
+      "sha256": "f6ffc430dfa2dada4f791b1ecb462810e59827befe9a9c23f9160941eea642f9",
+      "pin_match": "MATCH",
+      "scope": "253665-093US",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/intel093-original-qagpKnYg/intel-vol2-abcd.pdf",
+      "file_name": "intel-vol2-abcd.pdf",
+      "bytes": 11294447,
+      "sha256": "d137a7887787bbb06c1a8b8bafd51958d8d2e16b4dff987a03226c845cca1516",
+      "pin_match": "MATCH",
+      "scope": "325383-093US",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/intel093-original-qagpKnYg/intel-vol3a.pdf",
+      "file_name": "intel-vol3a.pdf",
+      "bytes": 3365377,
+      "sha256": "310c6a64513e8095abfc32b6a158539560f499d53444050343022f7dda240211",
+      "pin_match": "MATCH",
+      "scope": "253668-093US",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/amd411-original-OpA8LWqm/40332_4.11_APM_Vol1-5.pdf",
+      "file_name": "40332_4.11_APM_Vol1-5.pdf",
+      "bytes": 27645192,
+      "sha256": "8512b8fd936fe2908658d29b5519b5bf489294359e28b177cbd114bbf30c0ea0",
+      "pin_match": "MATCH",
+      "scope": "AMD40332 Rev4.11 current adopted",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/arm-mc-xml-original-ox0szx71/ARM_DDI0487_Mc.pdf",
+      "file_name": "ARM_DDI0487_Mc.pdf",
+      "bytes": 125757212,
+      "sha256": "b5f9daa7ec0446777c8f848aa6431c99e5ab6554e5aa171b28b9016771494f8c",
+      "pin_match": "MATCH",
+      "scope": "ARM-DDI0487-MC",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/arm-mc-xml-original-ox0szx71/ISA_A64_xml_A_profile-2026-12.tar.gz",
+      "file_name": "ISA_A64_xml_A_profile-2026-12.tar.gz",
+      "bytes": 40914171,
+      "sha256": "930466f26b7558be8a6d64798f0892c076c22f0a8a381ca1a059431b0ba28946",
+      "pin_match": "MATCH",
+      "scope": "ARM-A64-XML-2026-12",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/rv64-20240411-original-f8dwb7fr/unpriv-isa-asciidoc.pdf",
+      "file_name": "unpriv-isa-asciidoc.pdf",
+      "bytes": 4667447,
+      "sha256": "82f88088f1a159062f0dee6b8fc1f43afb9c889d6eea69083c21f1e79f55d83d",
+      "pin_match": "MATCH",
+      "scope": "RISCV-ISA-20240411",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/rv64-20240411-original-f8dwb7fr/rv-32-64g.html",
+      "file_name": "rv-32-64g.html",
+      "bytes": 255377,
+      "sha256": "4b85742aacab5825d9bad969c886c963187a1f4178368f9ebb92391613880b13",
+      "pin_match": "MATCH",
+      "scope": "RISCV-G-LISTING-20240411",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/rv64-20240411-original-f8dwb7fr/riscv-abi-v1.0.pdf",
+      "file_name": "riscv-abi-v1.0.pdf",
+      "bytes": 273939,
+      "sha256": "a8d06bdcaa82a6a4567a1904dc27ef1ca1043ebaa1f523558c927a9d72bc23d9",
+      "pin_match": "MATCH",
+      "scope": "RISCV-PSABI-1.0",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/pe-format.md",
+      "file_name": "pe-format.md",
+      "bytes": 335441,
+      "sha256": "b17271a341f9b6e3204cf3f04ed905c25c03fd4cadb7a57bd4aaf38cf56a2fe0",
+      "pin_match": "MATCH",
+      "scope": "COFF header, section table, reloc overflow, sym/aux/string/COMDAT, TLS and exception",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/reloc.h",
+      "file_name": "reloc.h",
+      "bytes": 10506,
+      "sha256": "2c011c2a5266c4f3966a3eed80fb3348e0c0dc3a545bff36319a8b46d984f327",
+      "pin_match": "MATCH",
+      "scope": "XNU 11417.121.6 Mach-O native record definitions",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/object-files.tex",
+      "file_name": "object-files.tex",
+      "bytes": 31587,
+      "sha256": "8fb53776818ea60e1f242e18ee9f360499223c63ae33808e92cd9d8b60363c1a",
+      "pin_match": "MATCH",
+      "scope": "AMD64 ELF .eh_frame type+records, TLS reloc/FS semantics",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/aaelf64.rst",
+      "file_name": "aaelf64.rst",
+      "bytes": 149177,
+      "sha256": "6ffa88bcaf204f7443dceb2c1d0aace377f2c33e91c248473b0d6640e788657b",
+      "pin_match": "MATCH",
+      "scope": "A64 ELF mapping symbols, TLS GD codes 513/514, ABI object fields",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/dp14-writer-original-ebtgaclu/ld64-parser.cpp",
+      "file_name": "ld64-parser.cpp",
+      "bytes": 364396,
+      "sha256": "b732e30e751ad37b78258c2ecb14da05457e9124195532a962f43255129f6363",
+      "pin_match": "MATCH",
+      "scope": "Apple CFI SUBTRACTOR pair and compact/TLV/atom parsing",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": false
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/dp13-final-reloc-primary-qykb0l8t/x86_64-reloc.h",
+      "file_name": "x86_64-reloc.h",
+      "bytes": 8450,
+      "sha256": "36b36fcf4e3ad747d890ac93b4b6518c711f02b604143a67520842b99f448ba1",
+      "pin_match": "MATCH",
+      "scope": "Apple cctools exact pin 920a2b45080fb9badf31bf675f03b19973f0dd4f",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": true
+    },
+    {
+      "private_source_path": "/home/ohira/.local/state/aic-r8-design/dp13-final-reloc-primary-qykb0l8t/arm64-reloc.h",
+      "file_name": "arm64-reloc.h",
+      "bytes": 11629,
+      "sha256": "76d1ba5e3cde0526e2dfb38a5458db3f0405319ed5b65c8bc470d021e6467a6e",
+      "pin_match": "MATCH",
+      "scope": "Apple cctools exact pin 920a2b45080fb9badf31bf675f03b19973f0dd4f",
+      "disposition": "RETAINED_PRIVATE_DESIGN_EVIDENCE",
+      "newly_retrieved_this_unit": true
+    }
+  ],
+  "current_source_scope": "Original byte identity rechecked on preserved private files, all 100 relocation enum/table numeric rows reread, 300 previously exact-source reviewed form row digests plus four private TLS form row receipts verified; additional A64 literal/testbranch source-backed candidate field diagram extraction from official XML. No product compiler or native instruction execution.",
+  "AMD4_09": "historical original unacquired; no old-new comparison performed; current 4.11 selected source review preserved",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "asset_disposition": "Two newly retrieved Apple official headers retained private WSL for later source/evidence verification. No other new local source copies, no third-party original in Git, no cloud action, no deletion."
+}

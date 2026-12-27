@@ -1,0 +1,1007 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DP21 design candidate metric and comparison evidence binding",
+  "$ref": "#/$defs/ComparisonArtifacts",
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "NonNegativeDecimal": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "PositiveDecimal": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "SignedDecimal": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$"
+    },
+    "SHA256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+    },
+    "PresentRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "Status": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "BLOCKED",
+        "NOT_RUN",
+        "UNKNOWN",
+        "INCONCLUSIVE",
+        "OUT_OF_SCOPE"
+      ]
+    },
+    "MetricId": {
+      "enum": [
+        "compile_wall",
+        "compile_cpu",
+        "peak_rss",
+        "managed_heap",
+        "allocated_bytes",
+        "artifact_bytes",
+        "native_latency",
+        "native_throughput",
+        "native_cpu_memory",
+        "instruction_count",
+        "resource_activity",
+        "model_bytes",
+        "model_tokens",
+        "model_calls",
+        "model_cost",
+        "model_wall",
+        "generation_fidelity",
+        "reproducibility"
+      ]
+    },
+    "ObservationValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "kind": {
+              "const": "RATIONAL"
+            },
+            "numerator": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "denominator": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "unit": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "state",
+            "kind",
+            "numerator",
+            "denominator",
+            "unit"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "kind": {
+              "const": "IDENTITY"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "comparison_basis_ref": {
+              "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "state",
+            "kind",
+            "sha256",
+            "comparison_basis_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "kind": {
+              "const": "COUNT_RATIO"
+            },
+            "total": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "numerator": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "count_kind": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "state",
+            "kind",
+            "total",
+            "numerator",
+            "count_kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "UNKNOWN"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "NOT_APPLICABLE"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToolBinding": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool_identity_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "executable_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 0
+        },
+        "environment_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "dependencies_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "optimization_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+        },
+        "feature_floor_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "abi_profile_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "role",
+        "tool_identity_ref",
+        "executable_sha256",
+        "version",
+        "argv",
+        "environment_ref",
+        "dependencies_ref",
+        "optimization_id",
+        "feature_floor_ref",
+        "abi_profile_ref"
+      ],
+      "additionalProperties": false
+    },
+    "RunControl": {
+      "type": "object",
+      "properties": {
+        "host_profile_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "target_profile_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "cpu_os_fingerprint_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "jvm_build_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "power_affinity_and_load_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "guard_contract_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "cache_policy_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "toolchain": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolBinding"
+          },
+          "minItems": 1
+        },
+        "consumer_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "resource_profile_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "host_profile_ref",
+        "target_profile_ref",
+        "cpu_os_fingerprint_ref",
+        "jvm_build_ref",
+        "power_affinity_and_load_ref",
+        "guard_contract_ref",
+        "cache_policy_ref",
+        "toolchain",
+        "consumer_ref",
+        "resource_profile_ref"
+      ],
+      "additionalProperties": false
+    },
+    "MetricBinding": {
+      "type": "object",
+      "properties": {
+        "metric_id": {
+          "$ref": "#/$defs/MetricId"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "comparison_direction": {
+          "enum": [
+            "LOWER",
+            "HIGHER",
+            "EQUALITY",
+            "DESCRIPTIVE"
+          ]
+        },
+        "source_definition_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "measurement_boundary_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "absolute_ceiling_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "regression": {
+          "enum": [
+            "TIME_PEAK_MEMORY_10_PERCENT",
+            "EXACT_NO_TOLERANCE",
+            "DESCRIPTIVE_NO_RANK"
+          ]
+        },
+        "baseline_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "uncertainty_criterion_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "metric_id",
+        "unit",
+        "comparison_direction",
+        "source_definition_ref",
+        "measurement_boundary_ref",
+        "absolute_ceiling_ref",
+        "regression",
+        "baseline_ref",
+        "uncertainty_criterion_ref"
+      ],
+      "additionalProperties": false
+    },
+    "PerformanceProfile": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.PerformanceProfile/2"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "product_commit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compiler_binary_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "semantic_profile_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "format_profiles": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+          },
+          "minItems": 1
+        },
+        "control": {
+          "$ref": "#/$defs/RunControl"
+        },
+        "case_manifest_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "input_partition_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "expected_assertion_manifest_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "metric_bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MetricBinding"
+          },
+          "minItems": 1
+        },
+        "repetitions": {
+          "type": "object",
+          "properties": {
+            "warmup": {
+              "const": "3"
+            },
+            "measured": {
+              "const": "10"
+            },
+            "cold_warm_order_ref": {
+              "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+            },
+            "sample_id_manifest_ref": {
+              "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+            },
+            "aggregate_rule": {
+              "const": "ALL_RAW_MEDIAN_MIN_MAX_VARIANCE"
+            },
+            "model_paid_repetition_rule": {
+              "const": "FIXED_INITIAL_REPAIR_INTAKE_ONLY"
+            }
+          },
+          "required": [
+            "warmup",
+            "measured",
+            "cold_warm_order_ref",
+            "sample_id_manifest_ref",
+            "aggregate_rule",
+            "model_paid_repetition_rule"
+          ],
+          "additionalProperties": false
+        },
+        "timeout_profile_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "comparison_rule_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "model_profile_binding": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+                },
+                "price_ref": {
+                  "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+                },
+                "cohort_budget_ref": {
+                  "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value",
+                "price_ref",
+                "cohort_budget_ref"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "approval_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "version",
+        "product_commit",
+        "compiler_binary_ref",
+        "semantic_profile_ref",
+        "format_profiles",
+        "control",
+        "case_manifest_ref",
+        "input_partition_ref",
+        "expected_assertion_manifest_ref",
+        "metric_bindings",
+        "repetitions",
+        "timeout_profile_ref",
+        "comparison_rule_ref",
+        "model_profile_binding",
+        "approval_ref"
+      ],
+      "additionalProperties": false
+    },
+    "MetricRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.MetricRecord/2"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+        },
+        "performance_profile_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "case_manifest_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "route_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sample_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stratum": {
+          "enum": [
+            "COLD",
+            "WARM",
+            "DETERMINISTIC",
+            "MODEL_INITIAL",
+            "MODEL_INTAKE",
+            "MODEL_REPAIR"
+          ]
+        },
+        "sample_kind": {
+          "enum": [
+            "WARMUP",
+            "MEASURED",
+            "DETERMINISTIC",
+            "MODEL_TRIAL"
+          ]
+        },
+        "ordinal": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "metric_id": {
+          "$ref": "#/$defs/MetricId"
+        },
+        "scope_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "host_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "target_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "raw_evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "value": {
+          "$ref": "#/$defs/ObservationValue"
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "diagnostic_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "performance_profile_ref",
+        "case_manifest_ref",
+        "case_id",
+        "route_id",
+        "sample_id",
+        "stratum",
+        "sample_kind",
+        "ordinal",
+        "metric_id",
+        "scope_ref",
+        "host_ref",
+        "target_ref",
+        "run_id",
+        "stage",
+        "raw_evidence_refs",
+        "value",
+        "status",
+        "diagnostic_refs"
+      ],
+      "additionalProperties": false
+    },
+    "MetricSummary": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.MetricSummary/2"
+        },
+        "profile_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "route_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metric_id": {
+          "$ref": "#/$defs/MetricId"
+        },
+        "stratum": {
+          "enum": [
+            "COLD",
+            "WARM",
+            "DETERMINISTIC",
+            "MODEL_INITIAL",
+            "MODEL_INTAKE",
+            "MODEL_REPAIR"
+          ]
+        },
+        "planned_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "observed_metric_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "warmup_metric_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "median": {
+          "$ref": "#/$defs/ObservationValue"
+        },
+        "minimum": {
+          "$ref": "#/$defs/ObservationValue"
+        },
+        "maximum": {
+          "$ref": "#/$defs/ObservationValue"
+        },
+        "dispersion": {
+          "$ref": "#/$defs/ObservationValue"
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "failure_evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "schema",
+        "profile_ref",
+        "case_id",
+        "route_id",
+        "metric_id",
+        "stratum",
+        "planned_ids",
+        "observed_metric_refs",
+        "warmup_metric_refs",
+        "median",
+        "minimum",
+        "maximum",
+        "dispersion",
+        "status",
+        "failure_evidence_refs"
+      ],
+      "additionalProperties": false
+    },
+    "ReproducibilityRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ReproducibilityRecord/2"
+        },
+        "case_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+        },
+        "input_identity_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "first_artifact_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "second_artifact_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "dependency_lock_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "build_options_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "first_raw_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "second_raw_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "canonical_sections_comparison_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "permitted_metadata_exception_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "semantic_observation_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        }
+      },
+      "required": [
+        "schema",
+        "case_id",
+        "profile_ref",
+        "input_identity_ref",
+        "first_artifact_ref",
+        "second_artifact_ref",
+        "dependency_lock_ref",
+        "build_options_ref",
+        "first_raw_sha256",
+        "second_raw_sha256",
+        "canonical_sections_comparison_ref",
+        "permitted_metadata_exception_refs",
+        "semantic_observation_refs",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonDecision": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ComparisonDecision/2"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+        },
+        "performance_profiles": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+          },
+          "minItems": 1
+        },
+        "case_manifest_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "population_identity_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "predeclared_rule_ref": {
+          "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+        },
+        "raw_metric_summary_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "assertion_outcome_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "budget_outcome_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+          },
+          "minItems": 0
+        },
+        "quality_status": {
+          "$ref": "#/$defs/Status"
+        },
+        "selection": {
+          "enum": [
+            "CANDIDATE_SUPPORTED",
+            "BASELINE_RETAINED",
+            "NO_SELECTION",
+            "NOT_COMPARABLE",
+            "INCOMPLETE"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "owner_adoption_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "performance_profiles",
+        "case_manifest_ref",
+        "population_identity_ref",
+        "predeclared_rule_ref",
+        "raw_metric_summary_refs",
+        "assertion_outcome_refs",
+        "budget_outcome_refs",
+        "quality_status",
+        "selection",
+        "reason",
+        "owner_adoption_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ComparisonArtifacts": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PerformanceProfile"
+        },
+        {
+          "$ref": "#/$defs/MetricRecord"
+        },
+        {
+          "$ref": "#/$defs/MetricSummary"
+        },
+        {
+          "$ref": "#/$defs/ReproducibilityRecord"
+        },
+        {
+          "$ref": "#/$defs/ComparisonDecision"
+        }
+      ]
+    }
+  },
+  "$comment": "Closed record shapes are candidate integration design. Cross-record exact plan identity, sample coverage (3/10), guard and scope equivalence, baseline thresholds, budgets, availability and authority are mandatory semantic checks from DP21_FinalMeasurementControl and DP21_FinalMetricContract. A populated schema alone certifies no observation or quality/selection."
+}

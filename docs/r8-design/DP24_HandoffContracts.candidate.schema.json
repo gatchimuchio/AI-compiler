@@ -1,0 +1,683 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aic:r8:handoff-contracts:1",
+  "title": "AICompiler R8 design and implementation handoff contracts",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/DesignHandoff"
+    },
+    {
+      "$ref": "#/$defs/RequirementDesignTrace"
+    },
+    {
+      "$ref": "#/$defs/DesignRuleCoverage"
+    },
+    {
+      "$ref": "#/$defs/ImplementationHandoff"
+    }
+  ],
+  "$defs": {
+    "Hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "RepoRef": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(?!/|[A-Za-z]:|.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Hash"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "RecordRef": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "record_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "row_sha256_no_lf": {
+          "$ref": "#/$defs/Hash"
+        }
+      },
+      "required": [
+        "asset",
+        "record_id",
+        "line",
+        "row_sha256_no_lf"
+      ],
+      "additionalProperties": false
+    },
+    "DesignStep": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^DP(?:0[0-9]|1[0-9]|2[0-4])$"
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^DP(?:0[0-9]|1[0-9]|2[0-4])$"
+          },
+          "uniqueItems": true
+        },
+        "state": {
+          "const": "COMPLETED"
+        },
+        "closure_ref": {
+          "$ref": "#/$defs/RepoRef"
+        }
+      },
+      "required": [
+        "id",
+        "dependencies",
+        "state",
+        "closure_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ImplementationStep": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^DI(?:0[0-9]|1[0-9]|2[0-4])$"
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^DI(?:0[0-9]|1[0-9]|2[0-4])$"
+          },
+          "uniqueItems": true
+        },
+        "design_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "entry_condition_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordRef"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "dependencies",
+        "design_ref",
+        "entry_condition_refs"
+      ],
+      "additionalProperties": false
+    },
+    "GapClosure": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^C(?:0[1-9]|1[0-7])$"
+        },
+        "state": {
+          "const": "RESOLVED"
+        },
+        "authority_ref": {
+          "$ref": "#/$defs/RecordRef"
+        },
+        "concrete_contract_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordRef"
+          },
+          "minItems": 1
+        },
+        "affected_requirement_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "closure_review_ref": {
+          "$ref": "#/$defs/RepoRef"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "authority_ref",
+        "concrete_contract_refs",
+        "affected_requirement_ids",
+        "closure_review_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ExternalEntryCondition": {
+      "type": "object",
+      "properties": {
+        "condition_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile_scope": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "action_scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contract_ref": {
+          "$ref": "#/$defs/RecordRef"
+        },
+        "required_actual_evidence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "failure_status": {
+          "enum": [
+            "BLOCKED",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        },
+        "stage": {
+          "enum": [
+            "IMPLEMENTATION",
+            "QUALITY",
+            "AUTHORIZED_EXTERNAL_ACTION",
+            "OWNER_RELEASE"
+          ]
+        }
+      },
+      "required": [
+        "condition_id",
+        "profile_scope",
+        "action_scope",
+        "contract_ref",
+        "required_actual_evidence",
+        "failure_status",
+        "stage"
+      ],
+      "additionalProperties": false
+    },
+    "DesignHandoff": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.DesignHandoff/1"
+        },
+        "subject": {
+          "const": "AICompiler"
+        },
+        "state": {
+          "const": "DESIGN_FROZEN"
+        },
+        "adoption_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "canonical_manifest_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "basis_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "target_registry_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "host_registry_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "capability_table_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "type_schema_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "opcode_schema_hash": {
+          "$ref": "#/$defs/Hash"
+        },
+        "format_schema_and_card_hashes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "operation_and_effect_contract_hashes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "ABI_and_runtime_registry_hashes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "ISA_form_and_reloc_map_hashes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "object_writer_and_link_contract_hashes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "resource_performance_profiles_and_approval_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "definition_of_complete": {
+          "$ref": "#/$defs/RecordRef"
+        },
+        "design_DAG": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DesignStep"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        },
+        "implementation_DAG": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImplementationStep"
+          },
+          "minItems": 25,
+          "maxItems": 25
+        },
+        "requirement_trace_sha256": {
+          "$ref": "#/$defs/Hash"
+        },
+        "design_asset_manifest": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "design_ledger_sha256": {
+          "$ref": "#/$defs/Hash"
+        },
+        "unresolved_decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "maxItems": 0
+        },
+        "implementation_entry_conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExternalEntryCondition"
+          }
+        },
+        "adopted_design_addendum_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "C01_C17_closure_trace": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GapClosure"
+          },
+          "minItems": 17,
+          "maxItems": 17
+        },
+        "semantic_step_and_host_guard_proofs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordRef"
+          },
+          "minItems": 1
+        },
+        "normative_source_manifest": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "profile_native_witness_requirements": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "current_owner_amendment_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "contract_coverage_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "full_mandatory_target_binding_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "design_audit_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "implementation": {
+          "const": "NOT_STARTED"
+        },
+        "quality": {
+          "const": "NOT_RUN"
+        }
+      },
+      "required": [
+        "schema",
+        "subject",
+        "state",
+        "adoption_id",
+        "canonical_manifest_hash",
+        "basis_commit",
+        "target_registry_hash",
+        "host_registry_hash",
+        "capability_table_hash",
+        "type_schema_hash",
+        "opcode_schema_hash",
+        "format_schema_and_card_hashes",
+        "operation_and_effect_contract_hashes",
+        "ABI_and_runtime_registry_hashes",
+        "ISA_form_and_reloc_map_hashes",
+        "object_writer_and_link_contract_hashes",
+        "resource_performance_profiles_and_approval_refs",
+        "definition_of_complete",
+        "design_DAG",
+        "implementation_DAG",
+        "requirement_trace_sha256",
+        "design_asset_manifest",
+        "design_ledger_sha256",
+        "unresolved_decisions",
+        "implementation_entry_conditions",
+        "adopted_design_addendum_ref",
+        "C01_C17_closure_trace",
+        "semantic_step_and_host_guard_proofs",
+        "normative_source_manifest",
+        "profile_native_witness_requirements",
+        "current_owner_amendment_ref",
+        "contract_coverage_ref",
+        "full_mandatory_target_binding_ref",
+        "design_audit_ref",
+        "implementation",
+        "quality"
+      ],
+      "additionalProperties": false
+    },
+    "RequirementDesignTrace": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^R(?:0[1-9]|1[0-9]|2[0-4])-[CA][0-9]{2}$"
+        },
+        "kind": {
+          "enum": [
+            "REQUIREMENT_CLAUSE",
+            "ACCEPTANCE_ASSERTION"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/RecordRef"
+        },
+        "acceptance_condition_digest": {
+          "$ref": "#/$defs/Hash"
+        },
+        "design_contract_records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordRef"
+          },
+          "minItems": 1
+        },
+        "design_phase": {
+          "type": "string",
+          "minLength": 1
+        },
+        "implementation_phase": {
+          "type": "string",
+          "minLength": 1
+        },
+        "component_binding_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordRef"
+          },
+          "minItems": 1
+        },
+        "owner_scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile_scope": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "quality_contract_records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordRef"
+          },
+          "minItems": 1
+        },
+        "state": {
+          "const": "DESIGN_BOUND"
+        },
+        "implementation": {
+          "const": "NOT_STARTED"
+        },
+        "quality": {
+          "const": "NOT_RUN"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "source",
+        "acceptance_condition_digest",
+        "design_contract_records",
+        "design_phase",
+        "implementation_phase",
+        "component_binding_refs",
+        "owner_scope",
+        "profile_scope",
+        "quality_contract_records",
+        "state",
+        "implementation",
+        "quality"
+      ],
+      "additionalProperties": false
+    },
+    "DesignRuleCoverage": {
+      "type": "object",
+      "properties": {
+        "design_record_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rule_ordinal": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source": {
+          "$ref": "#/$defs/RecordRef"
+        },
+        "design_phase": {
+          "type": "string",
+          "minLength": 1
+        },
+        "concrete_contract_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RecordRef"
+          },
+          "minItems": 1
+        },
+        "requirement_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "scope_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "review": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "state": {
+          "const": "DESIGN_BOUND"
+        }
+      },
+      "required": [
+        "design_record_id",
+        "rule_ordinal",
+        "source",
+        "design_phase",
+        "concrete_contract_refs",
+        "requirement_ids",
+        "scope_refs",
+        "review",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "ImplementationHandoff": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ImplementationHandoff/1"
+        },
+        "subject": {
+          "const": "AICompiler"
+        },
+        "state": {
+          "const": "IMPLEMENTATION_HANDED_OFF"
+        },
+        "design_handoff_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "implementation_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "java17_source_manifest": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "build_package_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "profile_runtime_assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "api_cli_user_guide_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepoRef"
+          },
+          "minItems": 1
+        },
+        "build_provenance": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "implementation_trace_ref": {
+          "$ref": "#/$defs/RepoRef"
+        },
+        "implemented_DI_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 25,
+          "maxItems": 25,
+          "uniqueItems": true
+        },
+        "mandatory_unimplemented_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 0
+        },
+        "external_quality_entry_conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExternalEntryCondition"
+          }
+        },
+        "quality": {
+          "const": "NOT_RUN"
+        },
+        "release": {
+          "const": "NOT_RELEASED"
+        }
+      },
+      "required": [
+        "schema",
+        "subject",
+        "state",
+        "design_handoff_ref",
+        "implementation_commit",
+        "java17_source_manifest",
+        "build_package_refs",
+        "profile_runtime_assets",
+        "api_cli_user_guide_refs",
+        "build_provenance",
+        "implementation_trace_ref",
+        "implemented_DI_ids",
+        "mandatory_unimplemented_ids",
+        "external_quality_entry_conditions",
+        "quality",
+        "release"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

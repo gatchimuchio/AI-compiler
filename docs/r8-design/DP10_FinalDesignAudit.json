@@ -1,0 +1,99 @@
+{
+  "subject": "AICompiler",
+  "scope": "Design structure/identity/source linkage; product execution and quality excluded",
+  "counts": {
+    "registered_entries": 59,
+    "actual_services": 58,
+    "dispatcher": 1,
+    "entry_kinds": {
+      "DIRECT_SERVICE": 38,
+      "DISPATCHER": 1,
+      "REGISTERED_GENERIC_SERVICE": 7,
+      "DEDICATED_EXTERNAL_BOUNDARY": 10,
+      "REGISTERED_GENERIC_PRODUCER": 3
+    },
+    "target_cells": 413,
+    "actual_service_target_cells": 406,
+    "kind_count": 23,
+    "exact_rights_classes": 413,
+    "multi_rights_ids_recomputed": 351,
+    "existing_input_typedecls_verified": 20,
+    "opened_file_typedecl_verified": 1,
+    "concrete_signatures_verified": 4,
+    "parametric_signature_cases": 2,
+    "resource_fields_valid": 20,
+    "error_codes": 20,
+    "metadata_ref_resolvers": 17
+  },
+  "source_ref_check": [
+    {
+      "path": "DP10_FinalCapabilityRegistry.jsonl",
+      "checked": 0,
+      "mismatches": []
+    },
+    {
+      "path": "DP10_FinalClauseAudit.jsonl",
+      "checked": 21,
+      "mismatches": []
+    },
+    {
+      "path": "DP10_FinalMetadataResolver.jsonl",
+      "checked": 17,
+      "mismatches": []
+    },
+    {
+      "path": "DP10_FinalOpenedFileResult.jsonl",
+      "checked": 0,
+      "mismatches": []
+    },
+    {
+      "path": "DP10_FinalProducerServices.jsonl",
+      "checked": 0,
+      "mismatches": []
+    },
+    {
+      "path": "DP10_FinalServiceContract.jsonl",
+      "checked": 0,
+      "mismatches": []
+    },
+    {
+      "path": "DP10_FinalServiceErrorRegistry.jsonl",
+      "checked": 0,
+      "mismatches": []
+    },
+    {
+      "path": "DP10_FinalServiceRegistry.jsonl",
+      "checked": 338,
+      "mismatches": []
+    },
+    {
+      "path": "DP10_FinalSourceReview.jsonl",
+      "checked": 0,
+      "mismatches": []
+    }
+  ],
+  "schema_check": {
+    "schema": "DP10_FinalServiceArtifacts.schema.json",
+    "metaschema": "VALID",
+    "resolved_refs": 110
+  },
+  "design_clause_rows": 21,
+  "formal_state": "COMPLETED_LOCAL_DESIGN_CONTRACT",
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "asset_class": "GIT_DESIGN_PENDING_PARENT",
+  "central_integration": {
+    "normalized_slots_cards_validator_routes_exact": 349,
+    "type_kinds": 20,
+    "mandatory_route_cells": 2443,
+    "service_input_result_bindings": 49,
+    "service_registry_entries": 59,
+    "backend_rows": 70,
+    "shared_lease_control_reference_type": "EXISTING_SHAPE",
+    "wire_projection_changes": 0,
+    "implemented": "NOT_RUN",
+    "quality": "NOT_RUN",
+    "native_witness": "UNKNOWN"
+  }
+}

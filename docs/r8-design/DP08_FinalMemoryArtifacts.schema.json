@@ -771,6 +771,38 @@
         },
         "pin_count": {
           "$ref": "#/$defs/UDec"
+        },
+        "shared_scope": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/SharedScopeState"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "required": [
@@ -781,7 +813,8 @@
         "access",
         "parent_lease",
         "state",
-        "pin_count"
+        "pin_count",
+        "shared_scope"
       ],
       "additionalProperties": false
     },
@@ -1371,6 +1404,69 @@
         "control_token_live",
         "actual_owner_state",
         "observation_ref"
+      ],
+      "additionalProperties": false
+    },
+    "SharedScopeState": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "ATOMIC_ONLY",
+            "MUTEX_PROTECTED"
+          ]
+        },
+        "original_owner": {
+          "$ref": "#/$defs/OwnerScope"
+        },
+        "scope_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "dependent_view_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PosDec"
+          },
+          "uniqueItems": true
+        },
+        "dependent_actor_scopes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OwnerScope"
+          },
+          "uniqueItems": true
+        },
+        "atomic_location_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "quiescence": {
+          "enum": [
+            "ACTIVE",
+            "QUIESCENT",
+            "UNKNOWN"
+          ]
+        },
+        "hb_event_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "mode",
+        "original_owner",
+        "scope_id",
+        "dependent_view_ids",
+        "dependent_actor_scopes",
+        "atomic_location_ids",
+        "quiescence",
+        "hb_event_ids"
       ],
       "additionalProperties": false
     }

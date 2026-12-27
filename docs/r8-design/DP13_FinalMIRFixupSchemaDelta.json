@@ -1,0 +1,258 @@
+{
+  "schema_candidate_source": "DP12_MirContract.candidate.schema.json",
+  "source_sha256": "e8990b52aa8f87578d5401755346a814619e8d4d3cdc5d9759708f1f9929da56",
+  "add_defs": {
+    "SymbolicFixupPlan": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "origin": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "INSTRUCTION"
+                },
+                "mir_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "opcode_id": {
+                  "$ref": "#/$defs/Text"
+                },
+                "operand_role": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "kind",
+                "mir_id",
+                "opcode_id",
+                "operand_role"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "DATA"
+                },
+                "section_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "data_field_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "field_role": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "kind",
+                "section_id",
+                "data_field_id",
+                "field_role"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "target_symbol_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "logical_addend": {
+          "$ref": "#/$defs/SDec"
+        },
+        "pc_anchor_kind": {
+          "enum": [
+            "FIELD_SITE",
+            "INSTRUCTION_START",
+            "NEXT_INSTRUCTION",
+            "PAIRED_ANCHOR",
+            "SECTION_BASE",
+            "ABSOLUTE"
+          ]
+        },
+        "pair_group": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "relaxation_allowed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "origin",
+        "kind",
+        "target_symbol_id",
+        "logical_addend",
+        "pc_anchor_kind",
+        "pair_group",
+        "relaxation_allowed"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "replace_defs": {
+    "MIRModule": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.MIR/1"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "VIRTUAL",
+            "PHYSICAL",
+            "PLACED_READY"
+          ]
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineFunction"
+          }
+        },
+        "globals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "exception_frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "sourcemap": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "relocation_intents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RelocationIntent"
+          }
+        },
+        "pass_records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "symbolic_fixups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolicFixupPlan"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "target_profile",
+        "source_ref",
+        "semantic_profile",
+        "stage",
+        "sections",
+        "functions",
+        "globals",
+        "imports",
+        "exception_frames",
+        "sourcemap",
+        "relocation_intents",
+        "pass_records",
+        "symbolic_fixups"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "stage": {
+                "enum": [
+                  "VIRTUAL",
+                  "PHYSICAL"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "relocation_intents": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "binding_rules": [
+    "VIRTUAL and PHYSICAL MIR carry SymbolicFixupPlan ID and precise source role/field, logical addend/anchor kind, target_symbol_id, pair group; no final section offset/bit segment or guessed preplacement offset. MachineOperand SYMBOL.reloc_intent_id resolves same planned fixup id; MEMORY symbolic reference is bound by exact mir_id+typed role to SymbolicFixupPlan, MEMORY still preserves width, flags, region/address shape, no second undocumented operand or hidden symbol. For direct local LABEL reference retain label_id and section without symbolic fixup when same-section layout may resolve.",
+    "PLACED_READY has retained symbolic fixup plans plus concrete RelocationIntent for each still-unresolved symbolic field, id equals fixup plan id; local resolved fixups record exact source map/actual placed target and need not emit relocation. Section/data field identity, actual field offsets/slices/range/alignment/bias from exact form and layout. Enforce one-to-one except explicit compound group, data origin field extent and typed pair shape.",
+    "Actual fields in VIRTUAL/PHYSICAL have no RelocationIntent with fake offset or unknown width. Validation rejects wrong source/form/role/target/pair/relocation and any unresolved symbolic fixup lacking concrete placed proof before Encoding. DP13 EncoderOutput references concrete unresolved intents only; DP14 expands exact ABI record pairs/ADDEND/metadata. Existing width0 annotation reserved for R_X86_64_TLSDESC_CALL, not generic no-op patch.",
+    "Cross-record role ownership and planned/placed relation semantic checks required. No changes to existing MachineOperand/RelocationIntent concrete field definitions. Parent/DP12 integration review and schema digest regeneration required before formal DP13 closure."
+  ],
+  "quality": "NOT_RUN"
+}

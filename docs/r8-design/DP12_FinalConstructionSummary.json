@@ -1,0 +1,68 @@
+{
+  "subject": "AICompiler",
+  "scope": "DP12 independent exact word/lane/managed bulk lowering construction, candidate route gap audit; pre-dependency formal closure",
+  "state": "CONCRETE_PREPARATION_PENDING_DP10_DP11_FINAL_INTEGRATION",
+  "assets": [
+    {
+      "path": "DP12_FinalRouteMissingLedger.jsonl",
+      "sha256": "5189257f35bfd5e1c3659cb3e675d377d369428e5227c5a21d0f9c57fbe2c570",
+      "rows": 2443
+    },
+    {
+      "path": "DP12_FinalRouteMissingSummary.json",
+      "sha256": "4f997c8258a3814ca01efb1a6b18c452207513eda834dd15e68ea21478f5c66b",
+      "rows": 1
+    },
+    {
+      "path": "DP12_FinalWordMIRConstruction.jsonl",
+      "sha256": "b0ad82c89983006df3a54b3da84d9af2da7928e3b1ecd540c97a8ad65ba1004a",
+      "rows": 61
+    },
+    {
+      "path": "DP12_FinalIntegerHelperConstruction.jsonl",
+      "sha256": "86eda7dfd022de0eed95cda703a66654dc5b8d4e9dda01cd2c1cf7ed5ab9ea00",
+      "rows": 47
+    },
+    {
+      "path": "DP12_FinalFloatingVectorHelperConstruction.jsonl",
+      "sha256": "ee22b1bf3d5b826ca8d5335687a6b6c5978c601357bdaf5717dd9a35c058944f",
+      "rows": 134
+    },
+    {
+      "path": "DP12_FinalManagedHelperConstruction.jsonl",
+      "sha256": "17b83ef916c16d20742f6e7551ecd3bea78106516cf2ef0497db6ded041876fd",
+      "rows": 112
+    }
+  ],
+  "basis": {
+    "OpcodeSchema.normalized.jsonl": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16",
+    "C16_OpcodeTargetRoutes.candidate.jsonl": "bc643472ce1e7a3a27d3d20cdfaedb74d64496b773215672549f4b0881f872fb",
+    "DP13_EncodingRows.candidate.jsonl": "adfbd03b3b21976f83c5d948cf8608ad1b59191df60f43c20da7eac5d9e5b602",
+    "DP13_DP14_RelocationMap.candidate.jsonl": "d718ca93ab06ef82af0f8be171ade3c38c61339303eb971e6ebeb0831c00d7dd",
+    "DP12_BooleanDirectLowering.jsonl": "660e4fdd106aac5a1722237a4b02af0ec549e1c5a3bc0c9601c1a03f84ecd2bd"
+  },
+  "verified_design_consistency": {
+    "candidate_routes": 2443,
+    "unique_op_targets": 2443,
+    "catalog_missing_cells": 0,
+    "typed_forms_missing_cells": 0,
+    "relocation_missing_cells": 0,
+    "word_primitive_isa_rows": 60,
+    "concrete_construction_ops": 273,
+    "concrete_construction_target_cells": 1911,
+    "other_ops_by_family": {
+      "ATOMIC_PROFILE_CANDIDATES": 11,
+      "ABI_CONTROL_LOWERING": 27,
+      "D10_D11_SERVICE": 38
+    }
+  },
+  "remaining": [
+    "Resource agent central DP10/11 normalized result/service/lease updates in progress; all 2443 source row and final result bindings must rebind after final central snapshot.",
+    "Actual MIR generation per target from finite construction templates and DP13 typed variants, exact guard/source/charge/ABI integration with DP12 existing pass schema and DP14/15; helper state/body closure deferred until current deps.",
+    "27 ABI control rows use completed DP09 plus existing DP12 register/branch plans; exact selected MIR relocation/frame/prolog/epilog binding per admitted typed instance remains. 38 service and 11 atomic op rows depend on final DP10/11 provider, lock and progress contract; no assumption of actual host capability.",
+    "No DP12 formal completion until DP10/11 dependencies accepted and design integration checked. No native implementation/QC."
+  ],
+  "quality": "NOT_RUN",
+  "implementation": "NOT_STARTED",
+  "native_witness": "UNKNOWN"
+}

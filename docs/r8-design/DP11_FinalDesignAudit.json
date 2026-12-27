@@ -1,0 +1,67 @@
+{
+  "subject": "AICompiler",
+  "scope": "Design structure/identity/source linkage; product execution and quality excluded",
+  "counts": {
+    "atomic_ops": 11,
+    "concurrent_ops": 21,
+    "baseline_atomic_scalar_order_cases_per_target": 631,
+    "baseline_atomic_scalar_order_cases_7_targets": 4417,
+    "share_release_delta_ops": 2
+  },
+  "source_ref_check": [
+    {
+      "path": "DP11_FinalAtomicMatrix.jsonl",
+      "checked": 55,
+      "mismatches": []
+    },
+    {
+      "path": "DP11_FinalClauseAudit.jsonl",
+      "checked": 19,
+      "mismatches": []
+    },
+    {
+      "path": "DP11_FinalConcurrencyContract.jsonl",
+      "checked": 0,
+      "mismatches": []
+    },
+    {
+      "path": "DP11_FinalOperationBindings.jsonl",
+      "checked": 126,
+      "mismatches": []
+    },
+    {
+      "path": "DP11_FinalShareReleaseDelta.jsonl",
+      "checked": 16,
+      "mismatches": []
+    },
+    {
+      "path": "DP11_FinalSourceReview.jsonl",
+      "checked": 0,
+      "mismatches": []
+    }
+  ],
+  "schema_check": {
+    "schema": "DP11_FinalConcurrencyArtifacts.schema.json",
+    "metaschema": "VALID",
+    "resolved_refs": 72
+  },
+  "design_clause_rows": 19,
+  "formal_state": "COMPLETED_LOCAL_DESIGN_CONTRACT",
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "asset_class": "GIT_DESIGN_PENDING_PARENT",
+  "central_integration": {
+    "normalized_slots_cards_validator_routes_exact": 349,
+    "type_kinds": 20,
+    "mandatory_route_cells": 2443,
+    "service_input_result_bindings": 49,
+    "service_registry_entries": 59,
+    "backend_rows": 70,
+    "shared_lease_control_reference_type": "EXISTING_SHAPE",
+    "wire_projection_changes": 0,
+    "implemented": "NOT_RUN",
+    "quality": "NOT_RUN",
+    "native_witness": "UNKNOWN"
+  }
+}

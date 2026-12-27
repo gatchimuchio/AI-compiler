@@ -1,0 +1,177 @@
+{
+  "id": "DP11-FINAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_LOCAL_CONCURRENCY_ATOMIC_TLS_DESIGN_CONTRACT",
+  "basis_main": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+  "scope": "D11 exact actor/task/sync/TLS/shared lease/atomic/actual memory relations contract",
+  "owner_adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "formal_dependencies": [
+    {
+      "id": "DP05",
+      "path": "DP05_FinalDesignClosure.json",
+      "sha256": "393e5bfb38f8e019097bf76d996985ecfc78f0f16272e8c0a5a33a0ecc4ebefe",
+      "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP07",
+      "path": "DP07_FinalDesignClosure.json",
+      "sha256": "c935a7b54c49db943d6b467c6935cf0663efa5ef0aeb769213b3c5abe3cab3c2",
+      "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP08",
+      "path": "DP08_FinalDesignClosure.json",
+      "sha256": "4ef91ee20d1a53eaeb90948bf71026b3523a18300f560ccd6dc545c3add8745c",
+      "state": "COMPLETED_LOCAL_MEMORY_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP09",
+      "path": "DP09_FinalDesignClosure.json",
+      "sha256": "1eed2a6ca9477f052535c50c0f175acfefd85aafc67e2b5eb3fbd9e97730437c",
+      "state": "COMPLETED_LOCAL_CALL_ABI_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP20",
+      "path": "DP20_LocalDesignClosure.json",
+      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP10",
+      "path": "DP10_FinalDesignClosure.json",
+      "sha256": "cf8ed57410681a8c7e9d072a325ee91513cce4cb2a9c6d118afcf6e920fdd636",
+      "state": "COMPLETED_LOCAL_SERVICE_MODULE_EFFECT_DESIGN_CONTRACT"
+    }
+  ],
+  "assets": [
+    {
+      "path": "DP11_FinalAtomicMatrix.jsonl",
+      "sha256": "9d24e2f98a9cdc3f6e82a6f9a29262df98afd274456565c6c6098f4abf655359"
+    },
+    {
+      "path": "DP11_FinalClauseAudit.jsonl",
+      "sha256": "59e9bae393ea0ac77d965709f119679d5fb56d4fa2c12cf286e4a40a7b1ff4bd"
+    },
+    {
+      "path": "DP11_FinalConcurrencyArtifacts.schema.json",
+      "sha256": "cfee96f398ce26d79b553bff619b7b6f5a4a1c3ef31b8fb24ab243787787ed00"
+    },
+    {
+      "path": "DP11_FinalConcurrencyContract.jsonl",
+      "sha256": "f481aaebeacb779fac092ea9eb69cf8fbd14a9334d2e023439d99efb2eeb592c"
+    },
+    {
+      "path": "DP11_FinalDesignAudit.json",
+      "sha256": "891f02dacbfe05bcd452fc1ca367e157c2e3abf04ea0af2b27aaf9f215f24de0"
+    },
+    {
+      "path": "DP11_FinalOperationBindings.jsonl",
+      "sha256": "3c03920e8e04785b6ab5fbcef17341b13321791618a30c3a2541bd86a7a91acb"
+    },
+    {
+      "path": "DP11_FinalShareReleaseDelta.jsonl",
+      "sha256": "7ad9147c99e44142bca8aac0423cf5e33c925fb7cd827b1b3caea80794cc06cc"
+    },
+    {
+      "path": "DP11_FinalSourceReview.jsonl",
+      "sha256": "2bbd1dd463829ce987ead405da8a1e7a1f9731eea52d2e87a23b40b1df4eab62"
+    }
+  ],
+  "central_bindings": [
+    {
+      "path": "OpcodeSchema.normalized.jsonl",
+      "sha256": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26"
+    },
+    {
+      "path": "DP04_OpcodeSlots.jsonl",
+      "sha256": "70223be0c54a4246fd92225ddbd9391ea4dcd02add64b13e7eea7ff0f21cff54"
+    },
+    {
+      "path": "DP04_CardProjection.design.jsonl",
+      "sha256": "e3a4edbb34d1c2f34402962b3cb295c920d9b2435778e38cdfca6c903f44114a"
+    },
+    {
+      "path": "DP05_FinalOpcodeValidationRows.jsonl",
+      "sha256": "709552bc250cd9243389a6f6323b0a30e4bff04a3de1e884d296eee5a274240b"
+    },
+    {
+      "path": "DP07_ResultTypeRegistry.jsonl",
+      "sha256": "0631844adef9da39955288f766a994ea70c9fb60a731dc46ab5a8c7d86fdbf85"
+    },
+    {
+      "path": "DP07_ResultBindingIntegration.jsonl",
+      "sha256": "a75c7f73fb0964816e21f7dc8a44735448084d30a9f090ae7318e9b716841782"
+    },
+    {
+      "path": "DP07_ResultServiceRegistry.jsonl",
+      "sha256": "845be2c20d0d0d57e8616af31382a4ed8e8acd1c6fcee64d778f1ce19b3c54ed"
+    },
+    {
+      "path": "DP08_FinalMemoryContract.jsonl",
+      "sha256": "15ef7df0c0ecbab9b99e5f67b5e4b19f69307e808766bd7299e572470686ece3"
+    },
+    {
+      "path": "DP08_FinalMemoryArtifacts.schema.json",
+      "sha256": "2fbfa844d1e0c7cdf94d84840b06da5eed3398c2d874bd531e1227a4f5d63c81"
+    },
+    {
+      "path": "DP10_ServiceInputBindings.jsonl",
+      "sha256": "49acf2033e406aea874755050cf1bfb056d8acbc009017572856bd098251bafc"
+    },
+    {
+      "path": "DP10_ServiceTokenModuleContract.jsonl",
+      "sha256": "507a4d60f6917c9b792f3844a4c3b1aeab3970f9d3db35466c5ebe860b7a0b1b"
+    },
+    {
+      "path": "DP10_DP11_ServiceBackendBindings.jsonl",
+      "sha256": "3ea47566805d9967a55b0785e25bedffea3e7ad48b4097f5aa8659caef186624"
+    },
+    {
+      "path": "DP10_ServiceTableRows.jsonl",
+      "sha256": "f6130dd21b455f921d82b8eac95cd3999a09beebcd696a3b2833d8d00f52a3ca"
+    },
+    {
+      "path": "DP10_ModuleLifecycleRows.jsonl",
+      "sha256": "02e4eff024f00e0ba943911e198e3b4c7fa5204186246f798a94076b23f240eb"
+    },
+    {
+      "path": "DP11_AtomicRows.jsonl",
+      "sha256": "4f5fbaac8edd02ad90411be5ef0495e043dd8b657dc8ddc3970d7efbff6a4e50"
+    },
+    {
+      "path": "DP11_ConcurrentServiceRows.jsonl",
+      "sha256": "031c2907546d4c988d554573131e1165b728283334b672eea656e0846ee3b09f"
+    },
+    {
+      "path": "C16_OpcodeTargetRoutes.candidate.jsonl",
+      "sha256": "1201c32a0818b99efcd8cefa5c9d4f729128ea6d1aee1254b9fdbb364508be18"
+    },
+    {
+      "path": "DP05_FinalSemanticProfile.json",
+      "sha256": "ff23946d44573d3049dd64ded3d947f40828b99e6156c179c2cb583c17d36dd6"
+    }
+  ],
+  "coverage": {
+    "atomic_ops": 11,
+    "concurrent_ops": 21,
+    "baseline_atomic_scalar_order_cases_per_target": 631,
+    "baseline_atomic_scalar_order_cases_7_targets": 4417,
+    "share_release_delta_ops": 2
+  },
+  "design_review": [
+    "Exact required source provisions, clause/acceptance allocation, typed nominal identities, internal artifact schemas, current source/target route references verified; no mandatory population shrink.",
+    "Central op/card/slot/DP05 validator and result/guard integration exact. Actual host/provider/progress proof is a required target/implementation boundary."
+  ],
+  "forward_conditions": [
+    "DP12/13/14/15 exact lowering, ABI/SDK/native runtime and publication for all admitted target cases. Actual authorization/guard and evidence required; unavailable before start BLOCKED, unknown after actual start UNKNOWN, ordinary publish prohibited.",
+    "DP24 final full DesignHandoff and separate DI/QP/QI. All quality cases retained, including effect/rights/unknown, seven profiles, atomic widths/orders, non-deterministic allowed set, actor/TLS and sharing release."
+  ],
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "DesignHandoff": "NOT_ESTABLISHED",
+  "asset_class": "GIT_DESIGN_PENDING_PARENT"
+}

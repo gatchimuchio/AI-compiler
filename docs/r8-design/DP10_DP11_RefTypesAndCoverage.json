@@ -1,11 +1,11 @@
 {
   "id": "DP10-DP11-C14-C15-REF-TYPES-COVERAGE",
   "subject": "AICompiler",
-  "state": "DESIGN_CANDIDATE",
+  "state": "DESIGN_CONTRACT",
   "main": "dfefc93849acbdfd5edaa9e63b25603ae22b3e0c",
   "adoption": "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
   "addendum_sha256": "e57ff31a67c4e3bd08017377b7920fef738ec8fb3a4685ed970f07d6b2d1930f",
-  "normalized_table_sha256": "96df9199d1e665325ca84762b77876a7d0afe74fbfbd787ed9f223cbf952e386",
+  "normalized_table_sha256": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26",
   "R8_SHA256SUMS": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
   "scope": "Supplement row4 and rows11..64; all 55 normalized IDs 1:1, no new opcode. D08 alloc/free and sync references integrated via DP08. Additional 7 registered service IDs proposed for existing service.call.",
   "typed_ref_domains": {
@@ -229,8 +229,12 @@
       "tls.store"
     ],
     "all_named_resource_fields_in_52": true,
-    "backend_candidate_rows": 57,
-    "additional_service_ids": 7
+    "backend_candidate_rows": 70,
+    "additional_service_ids": 10,
+    "actual_services": 58,
+    "dispatcher": 1,
+    "dedicated_external_boundaries": 10,
+    "registered_total_entries": 59
   },
   "unresolved": [
     "Exact per-target native bindings, SDK/ISA/ABI/guard/progress evidence; current unknown not omitted.",
@@ -259,17 +263,43 @@
       "bytes": 44099
     },
     "DP11_ConcurrentServiceRows.jsonl": {
-      "sha256": "775b554963430a181a24b547aa99f22eb92cf0fcc6c10b14c6fcecd9a2662f84",
+      "sha256": "031c2907546d4c988d554573131e1165b728283334b672eea656e0846ee3b09f",
       "bytes": 79714
     },
     "DP11_MemoryModelContract.jsonl": {
-      "sha256": "b06a96054bfe82e41b89dde3db9b7ec02dc03adbf7089eab6fb7f76784fd9f76",
+      "sha256": "4b7250cf734d829d9fb78597625d4d7024084f45ff88d5d974e725aca19c2da8",
       "bytes": 11044
     }
   },
   "previous_normalized_table_sha256": "897a82a067f8b48bc305f07da787d6c0a15bc647359d17873572974fda8392af",
   "current_result_bindings": {
     "path": "docs/r8-design/DP07_ResultBindingIntegration.jsonl",
-    "sha256": "4e0b834c5ccdde16f3992adcde0619409e89bf7abce7c0bea1413b58f59b0174"
-  }
+    "sha256": "a75c7f73fb0964816e21f7dc8a44735448084d30a9f090ae7318e9b716841782"
+  },
+  "final_registry_refs": [
+    {
+      "path": "DP10_FinalServiceRegistry.jsonl",
+      "sha256": "67dddee33bc415bc0e54690b2045c0b899da3209a9f45c5395fb1a49bfd7df2e"
+    },
+    {
+      "path": "DP10_FinalMetadataResolver.jsonl",
+      "sha256": "6e1c3df03fc75672c28d92971d4b1493eef218ded597bee00695973537eead5a"
+    },
+    {
+      "path": "DP10_FinalCapabilityRegistry.jsonl",
+      "sha256": "e19eb625fe307d4f28fb04374af7eeef0bb1ba5aa2d93fc79881da173f7701e2"
+    },
+    {
+      "path": "DP10_FinalProducerServices.jsonl",
+      "sha256": "ca74794e0f04ffe3cfee05cde28e9d56df6f6e4c583b06fa4d98c94dafd51180"
+    },
+    {
+      "path": "DP11_FinalConcurrencyContract.jsonl",
+      "sha256": "f481aaebeacb779fac092ea9eb69cf8fbd14a9334d2e023439d99efb2eeb592c"
+    },
+    {
+      "path": "DP11_FinalAtomicMatrix.jsonl",
+      "sha256": "9d24e2f98a9cdc3f6e82a6f9a29262df98afd274456565c6c6098f4abf655359"
+    }
+  ]
 }

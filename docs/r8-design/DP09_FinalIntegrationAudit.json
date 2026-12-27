@@ -24,9 +24,9 @@
         "OpcodeSchema.normalized.jsonl": "bb6bb9b795134fcb23ba221ac0cc2bc4c051c17d3307442e697f38633c1cf790",
         "DP04_OpcodeSlots.jsonl": "a11afbbf29d0338c0e26c6cac75c5a99177df047e34a3199bd7140fb377e2f0e",
         "DP04_CardProjection.design.jsonl": "2d3507fa942a1bb1fbffd1f6aac00746a132fe81eb91764360d539930d609577",
-        "DP05_FinalOpcodeValidationRows.jsonl": "eedfa52137a5a3601d2375f0b60ee29be80fb84711836a10eaa0199a1b8aabea",
+        "DP05_FinalOpcodeValidationRows.jsonl": "e441523b7a88373d3a8de87972d0f83ce0bb257ce45f9352b3ba85a40f256263",
         "DP07_ResultBindingIntegration.jsonl": "d28dc8ca3e7e83d4db47394337a59ac7afbd4418c2544ac1725a5c9207d8dfbc",
-        "C16_OpcodeTargetRoutes.candidate.jsonl": "f4b33c8379c5da72a5f6650153e9f46cda60b749e01c30eb4033a839b22a5e1d"
+        "C16_OpcodeTargetRoutes.candidate.jsonl": "c052e5d552cee5b561d600e34b1c19c78b45a3e6e23a331fa55c3b4016f6fb80"
       },
       "wire_unchanged": true
     },
@@ -216,21 +216,26 @@
       "meta_schema": "CHECKED"
     },
     "DP08_FinalMemoryArtifacts.schema.json": {
-      "definitions": 26,
+      "definitions": 27,
       "refs": 106,
       "meta_schema": "CHECKED"
     }
   },
   "artifact_hashes": {
-    "OpcodeSchema.normalized.jsonl": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16",
-    "DP04_OpcodeSlots.jsonl": "d4cd504c60279ec23691e4cc3e12a16ca1250237ff5cf71f906179cca1d5f87c",
-    "DP04_CardProjection.design.jsonl": "3535b769e68eaa01abfe74e8424951db84660958816501261ff665a82889142e",
-    "DP05_FinalOpcodeValidationRows.jsonl": "009f804781b256da4462b688c771ddc2d97d9f7beaef61cdfd14f9e6798a4fb6",
-    "DP07_ResultBindingIntegration.jsonl": "de2b27c34d65392992d2002b873faa2527e90b009226aba5bb786638e879cbdf",
-    "C16_OpcodeTargetRoutes.candidate.jsonl": "bc643472ce1e7a3a27d3d20cdfaedb74d64496b773215672549f4b0881f872fb",
-    "DP07_ResultServiceRegistry.jsonl": "132a88441fdf8204fffe0099c32fba4f907a02e0a324cd3646c68795748c1eb3",
-    "DP08_FinalMemoryArtifacts.schema.json": "12b867a49a42f88f0290f8a597714d1899d49e0e199a7eaff9ce5675c5d44250",
-    "DP10_ServiceTableRows.jsonl": "5b66d031cdb2a208224dac698f9aaade69c44e418015a24bf301ca11f76e446d"
+    "OpcodeSchema.normalized.jsonl": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26",
+    "DP04_OpcodeSlots.jsonl": "70223be0c54a4246fd92225ddbd9391ea4dcd02add64b13e7eea7ff0f21cff54",
+    "DP04_CardProjection.design.jsonl": "e3a4edbb34d1c2f34402962b3cb295c920d9b2435778e38cdfca6c903f44114a",
+    "DP05_FinalOpcodeValidationRows.jsonl": "709552bc250cd9243389a6f6323b0a30e4bff04a3de1e884d296eee5a274240b",
+    "DP07_ResultBindingIntegration.jsonl": "a75c7f73fb0964816e21f7dc8a44735448084d30a9f090ae7318e9b716841782",
+    "C16_OpcodeTargetRoutes.candidate.jsonl": "1201c32a0818b99efcd8cefa5c9d4f729128ea6d1aee1254b9fdbb364508be18",
+    "DP07_ResultServiceRegistry.jsonl": "845be2c20d0d0d57e8616af31382a4ed8e8acd1c6fcee64d778f1ce19b3c54ed",
+    "DP08_FinalMemoryArtifacts.schema.json": "2fbfa844d1e0c7cdf94d84840b06da5eed3398c2d874bd531e1227a4f5d63c81",
+    "DP10_ServiceTableRows.jsonl": "f6130dd21b455f921d82b8eac95cd3999a09beebcd696a3b2833d8d00f52a3ca"
   },
-  "amd_condition_rebind": "807 target cells in 269 opcode routes updated to AMD40332 Rev4.11 / Intel093 selected common-form source audit; no native witness; FP PASS01 dependency current exact math/helper/ABI."
+  "amd_condition_rebind": "807 target cells in 269 opcode routes updated to AMD40332 Rev4.11 / Intel093 selected common-form source audit; no native witness; FP PASS01 dependency current exact math/helper/ABI.",
+  "DP10_DP11_semantic_integration": {
+    "DP09_call_ABI_semantics_changed": false,
+    "current_central_hash_rebind": true,
+    "quality": "NOT_RUN"
+  }
 }

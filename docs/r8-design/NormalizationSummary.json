@@ -50,13 +50,13 @@
   "core_rule_records": 12,
   "artifact_digests": {
     "OpcodeSourceMapping.jsonl": "a97074efa76e595cc199a98e736e023559d862759f4e0c16b7d0867fe6335e7a",
-    "OpcodeSchema.normalized.jsonl": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16",
+    "OpcodeSchema.normalized.jsonl": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26",
     "TypeSchema.concrete.jsonl": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc",
     "CoreContracts.concrete.jsonl": "1a2ee788709cd21b711f4449a68b8d001ad4416cf25bd2d3f4a3a2d2dc6989c0",
     "DP06_R8FloatingIntegration.jsonl": "e59df6a1d8485305e3325c601a9b7512b0cca46d40c0a03297fb97fa02809934",
     "DP05_AggregateProjectionIntegration.jsonl": "f39a68faed02bda0cc2d0b731b551f145a6f1f0668ad5131234468df344ab457",
     "DP08_EffectTokenIntegration.jsonl": "31ba7739d44efe669fbcc1ec6a24197b62f7f0dffe4c7a6ca0be5f76abd95d5e",
-    "DP07_ResultBindingIntegration.jsonl": "de2b27c34d65392992d2002b873faa2527e90b009226aba5bb786638e879cbdf"
+    "DP07_ResultBindingIntegration.jsonl": "a75c7f73fb0964816e21f7dc8a44735448084d30a9f090ae7318e9b716841782"
   },
   "remaining_design_conditions": "DP06/07/08/09 local design contracts completed; DP10/11 trusted service/atomic authority and all mandatory target/helper/ABI/reloc/writer/guard bindings remain open.",
   "opcode_wire_surface_eligible_count": 339,

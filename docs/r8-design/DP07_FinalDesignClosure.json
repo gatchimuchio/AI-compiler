@@ -8,13 +8,13 @@
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "5bd6a209ed48ce87cfec3b05e4b7f96e7cd418430d3d10785d3041cf9eef4579",
+      "sha256": "393e5bfb38f8e019097bf76d996985ecfc78f0f16272e8c0a5a33a0ecc4ebefe",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP06",
       "path": "DP06_FinalDesignClosure.json",
-      "sha256": "24d69e57a6d62903e11779c1278b1bbe4fc6c593b15a99f90136ec4ad6dc5935",
+      "sha256": "9bdc38d7175556b13b0b7efbe07f88fd66f855880304b24e2e4844a234786330",
       "state": "COMPLETED_LOCAL_NUMERIC_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     }
   ],
@@ -25,7 +25,7 @@
   "assets": [
     {
       "path": "DP07_FinalAggregateContract.jsonl",
-      "sha256": "876ac320dd03f2206f78bde6d3a5443cc077fbfb459d2035237e8dc63e3c4c98"
+      "sha256": "5cfbf83a484c572f60f5991659795421c1d1d6b25550464e5f03dbac7cf7ea9a"
     },
     {
       "path": "DP07_FinalLayoutKinds.jsonl",
@@ -45,7 +45,7 @@
     },
     {
       "path": "DP07_FinalDesignAudit.json",
-      "sha256": "b7aa373878d3f6916a51d63fe268f2f3ed035c336b5751a19a17885dec69b9a7"
+      "sha256": "a95ac7e43d712f81f25018ed66b74d37807d3cbc2c4e54d69619deb92a770c9c"
     }
   ],
   "coverage": {
@@ -100,7 +100,13 @@
   "central_memory_integration": "Parent-adopted managed load COPY|MOVE and store ownership transition integrated, global.read explicit COPY and global.write explicit move; per-op source refs current.",
   "DP09_cleanup_projection_rebind": {
     "result_and_lifecycle": "Exact CleanupOutcomeTyped/E/X and foreign EffectOutcome<T,ForeignError,P,D>, aggregate owner-path reservation precheck.",
-    "result_registry_sha256": "097810d34f3ee87ce49008b087ae5eefeb9e039553312ce0a8cefd3b6b537e09",
-    "foreign_registry_sha256": "132a88441fdf8204fffe0099c32fba4f907a02e0a324cd3646c68795748c1eb3"
+    "result_registry_sha256": "0631844adef9da39955288f766a994ea70c9fb60a731dc46ab5a8c7d86fdbf85",
+    "foreign_registry_sha256": "845be2c20d0d0d57e8616af31382a4ed8e8acd1c6fcee64d778f1ce19b3c54ed"
+  },
+  "DP10_DP11_adopted_integration": {
+    "basis_commit": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+    "meaning": "Four existing normalized op semantics and exact service/result/ownership registry adoption; downstream actual implementation and quality not run.",
+    "semantic_rows": 4,
+    "wire_changes": 0
   }
 }

@@ -1,0 +1,1054 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "R8 trusted DP17 revision, structure, relation, repair evidence records",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/RevisionState"
+    },
+    {
+      "$ref": "#/$defs/StructureMap"
+    },
+    {
+      "$ref": "#/$defs/MissingPositionProof"
+    }
+  ],
+  "$defs": {
+    "Text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "Id": {
+      "$ref": "DP17_FinalEditContract.schema.json#/$defs/Id"
+    },
+    "UDec": {
+      "$ref": "DP17_FinalEditContract.schema.json#/$defs/UDec"
+    },
+    "Hash": {
+      "$ref": "DP17_FinalEditContract.schema.json#/$defs/Hash"
+    },
+    "PresentRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "EntityRef": {
+      "$ref": "DP17_FinalEditContract.schema.json#/$defs/EntityRef"
+    },
+    "FieldPath": {
+      "$ref": "DP17_FinalEditContract.schema.json#/$defs/FieldPath"
+    },
+    "PositionRef": {
+      "$ref": "DP17_FinalEditContract.schema.json#/$defs/PositionRef"
+    },
+    "FieldSelector": {
+      "$ref": "DP17_FinalEditContract.schema.json#/$defs/FieldSelector"
+    },
+    "IdentitySelector": {
+      "type": "object",
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "declaration_path": {
+          "$ref": "#/$defs/FieldPath"
+        },
+        "namespace_identity": {
+          "$ref": "#/$defs/Text"
+        },
+        "declared_kind": {
+          "$ref": "#/$defs/Text"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "entity",
+        "declaration_path",
+        "namespace_identity",
+        "declared_kind",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "IdentityMapEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "RETAINED",
+            "MOVED",
+            "RENAMED",
+            "ADDED",
+            "DELETED"
+          ]
+        },
+        "before": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/IdentitySelector"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "after": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/IdentitySelector"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "before_location": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PositionRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "after_location": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/PositionRef"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "old_source_span": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "DP19_Evidence.draft.schema.json#/$defs/Span"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "new_source_span": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "DP19_Evidence.draft.schema.json#/$defs/Span"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "kind",
+        "before",
+        "after",
+        "before_location",
+        "after_location",
+        "old_source_span",
+        "new_source_span",
+        "authorization_ref"
+      ],
+      "additionalProperties": false
+    },
+    "TypedRelation": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "DEFINITION_USE",
+            "CONTROL_EDGE",
+            "PHI_INCOMING",
+            "OPERAND_ROLE",
+            "TYPE_REFERENCE",
+            "CALL_SIGNATURE",
+            "CLAUSE_RELATION",
+            "EFFECT_ORDER",
+            "ABI_REFERENCE"
+          ]
+        },
+        "producer": {
+          "$ref": "#/$defs/FieldSelector"
+        },
+        "consumer": {
+          "$ref": "#/$defs/FieldSelector"
+        },
+        "binding_contract_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "relation_value_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "proof_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "kind",
+        "producer",
+        "consumer",
+        "binding_contract_ref",
+        "relation_value_ref",
+        "proof_ref"
+      ],
+      "additionalProperties": false
+    },
+    "RelationDifference": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/TypedRelation"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "after": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "KNOWN"
+                },
+                "value": {
+                  "$ref": "#/$defs/TypedRelation"
+                }
+              },
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "NOT_APPLICABLE"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "const": "UNKNOWN"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Text"
+                }
+              },
+              "required": [
+                "state",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "classification": {
+          "enum": [
+            "UNCHANGED",
+            "PERMITTED_EXPLICIT",
+            "PERMITTED_RENAME_CLOSURE",
+            "REQUIRES_AUTHORIZATION",
+            "FORBIDDEN",
+            "UNKNOWN"
+          ]
+        },
+        "permission_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "reason": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "before",
+        "after",
+        "classification",
+        "permission_ref",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "RequiredPermission": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "$ref": "#/$defs/FieldSelector"
+        },
+        "kind": {
+          "enum": [
+            "FIELD_EXACT",
+            "FIELD_SUBTREE",
+            "ADD",
+            "DELETE",
+            "MOVE",
+            "RENAME",
+            "REFERENCE_CLOSURE",
+            "DEPENDENCY_ABI_EFFECT_APPROVAL"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/Text"
+        },
+        "affected_relation_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "expected_scope_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "selector",
+        "kind",
+        "reason",
+        "affected_relation_ref",
+        "expected_scope_ref"
+      ],
+      "additionalProperties": false
+    },
+    "StructureMap": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.StructureMap/1"
+        },
+        "identity": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "original_base_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "candidate_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "descriptor_sha256": {
+          "$ref": "#/$defs/Hash"
+        },
+        "identity_entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IdentityMapEntry"
+          }
+        },
+        "original_relation_graph_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "candidate_relation_graph_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "original_to_candidate_relation_differences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RelationDifference"
+          }
+        },
+        "required_permissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RequiredPermission"
+          }
+        },
+        "structural_comparison_state": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "BLOCKED",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "attempt_id",
+        "original_base_ref",
+        "candidate_ref",
+        "descriptor_sha256",
+        "identity_entries",
+        "original_relation_graph_ref",
+        "candidate_relation_graph_ref",
+        "original_to_candidate_relation_differences",
+        "required_permissions",
+        "structural_comparison_state"
+      ],
+      "additionalProperties": false
+    },
+    "OperationTrace": {
+      "type": "object",
+      "properties": {
+        "ordinal": {
+          "$ref": "#/$defs/UDec"
+        },
+        "patch_operation_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "original_selector": {
+          "$ref": "#/$defs/FieldSelector"
+        },
+        "actual_current_selector": {
+          "$ref": "#/$defs/FieldSelector"
+        },
+        "actual_old_fragment_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "actual_new_fragment_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "permission_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "related_difference_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "precondition_state": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "BLOCKED",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        },
+        "permission_state": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "REJECTED",
+            "BLOCKED",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        },
+        "private_apply_state": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "REJECTED",
+            "BLOCKED",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        },
+        "diagnostic_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        }
+      },
+      "required": [
+        "ordinal",
+        "patch_operation_ref",
+        "original_selector",
+        "actual_current_selector",
+        "actual_old_fragment_ref",
+        "actual_new_fragment_ref",
+        "permission_ref",
+        "related_difference_ref",
+        "precondition_state",
+        "permission_state",
+        "private_apply_state",
+        "diagnostic_refs"
+      ],
+      "additionalProperties": false
+    },
+    "MissingPositionProof": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "OBJECT_FIELD"
+            },
+            "field_name": {
+              "$ref": "#/$defs/Id"
+            },
+            "actual_descriptor_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "actual_parent_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "missing_required_field_proof_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "field_name",
+            "actual_descriptor_ref",
+            "actual_parent_ref",
+            "missing_required_field_proof_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "UNIQUE_ORDERED_SLOT"
+            },
+            "slot_index": {
+              "$ref": "#/$defs/UDec"
+            },
+            "expected_arity": {
+              "$ref": "#/$defs/UDec"
+            },
+            "observed_arity": {
+              "$ref": "#/$defs/UDec"
+            },
+            "actual_descriptor_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "actual_parent_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "neighbor_identity_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "unique_alignment_proof_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "slot_index",
+            "expected_arity",
+            "observed_arity",
+            "actual_descriptor_ref",
+            "actual_parent_ref",
+            "neighbor_identity_ref",
+            "unique_alignment_proof_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "PHI_INCOMING_EDGE"
+            },
+            "actual_edge_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "actual_predecessor_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "missing_incoming_proof_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "position": {
+              "$ref": "#/$defs/PositionRef"
+            },
+            "position_authorization_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "preserved_neighbor_identity_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "actual_edge_id",
+            "actual_predecessor_ref",
+            "missing_incoming_proof_ref",
+            "position",
+            "position_authorization_ref",
+            "preserved_neighbor_identity_ref"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RevisionState": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.EditRevisionState/1"
+        },
+        "identity": {
+          "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "operation": {
+          "enum": [
+            "EDIT",
+            "REPAIR",
+            "GENERATE_REPAIR_ATTEMPT"
+          ]
+        },
+        "request_envelope_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "original_request_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "intent_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "resource_profile_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "format_profile_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "semantic_profile_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "original_base_class": {
+          "enum": [
+            "VALIDATED_IR",
+            "UNIQUE_PARSEABLE_DEFECT",
+            "GENERATED_ATTEMPT_NO_APPROVED_BASE",
+            "AMBIGUOUS_OR_UNREADABLE"
+          ]
+        },
+        "original_base_raw_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "original_base_structure_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "original_base_semantic_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "parent_revision_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "edit_contract_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "repair_cause_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "patch_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "candidate_raw_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "candidate_semantic_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "structure_map_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "edit_observation_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "operation_trace": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OperationTrace"
+          }
+        },
+        "structure_verdict": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "REJECTED",
+            "BLOCKED",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        },
+        "independent_verification_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "$ref": "DP19_Evidence.draft.schema.json#/$defs/StageRecord"
+          }
+        },
+        "result_manifest_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "commit_observation_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "actual_revision_state": {
+          "enum": [
+            "ADMITTED",
+            "PRIVATE_CANDIDATE",
+            "VALIDATION_FAILED",
+            "EDIT_FAILED",
+            "READY_FOR_AUTHORIZED_DOWNSTREAM",
+            "COMMITTED",
+            "COMMIT_UNKNOWN",
+            "REJECTED",
+            "BLOCKED",
+            "FAILED"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "attempt_id",
+        "operation",
+        "request_envelope_ref",
+        "original_request_ref",
+        "intent_plan_ref",
+        "authorization_ref",
+        "resource_profile_ref",
+        "format_profile_ref",
+        "semantic_profile_ref",
+        "target_profile_ref",
+        "original_base_class",
+        "original_base_raw_ref",
+        "original_base_structure_ref",
+        "original_base_semantic_ref",
+        "parent_revision_ref",
+        "edit_contract_ref",
+        "repair_cause_ref",
+        "patch_ref",
+        "candidate_raw_ref",
+        "candidate_semantic_ref",
+        "structure_map_ref",
+        "edit_observation_ref",
+        "operation_trace",
+        "structure_verdict",
+        "independent_verification_ref",
+        "stages",
+        "result_manifest_ref",
+        "commit_observation_ref",
+        "actual_revision_state"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

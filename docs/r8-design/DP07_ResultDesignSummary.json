@@ -22,51 +22,33 @@
     {
       "path": "docs/r8-design/DP07_ResultOpcodeBindings.jsonl",
       "rows": 349,
-      "sha256": "c6f601d732bc801773e0e7659dbaa3c65a1bc26ce507c8f009e06f0e1d066f30"
+      "sha256": "3b6ac091cdaa6fdc36f351760a58e735399713ed7257453462fab4708184e6f3"
     },
     {
       "path": "docs/r8-design/DP07_ResultServiceRegistry.jsonl",
       "rows": 46,
-      "sha256": "132a88441fdf8204fffe0099c32fba4f907a02e0a324cd3646c68795748c1eb3"
+      "sha256": "845be2c20d0d0d57e8616af31382a4ed8e8acd1c6fcee64d778f1ce19b3c54ed"
     },
     {
       "path": "docs/r8-design/DP07_ResultTypeRegistry.jsonl",
       "rows": 59,
-      "sha256": "097810d34f3ee87ce49008b087ae5eefeb9e039553312ce0a8cefd3b6b537e09"
+      "sha256": "0631844adef9da39955288f766a994ea70c9fb60a731dc46ab5a8c7d86fdbf85"
     }
   ],
   "design_check": {
     "op_id_coverage": 349,
-    "service_binding": 46,
+    "service_binding": 49,
     "flagged_scalar_or_reduce": 20,
     "flagged_lane_vector": 14,
     "memory_operand_deltas": 6,
     "layout_projection_records": 6,
     "new_type_kind": 0,
-    "product_qc": "NOT_RUN"
+    "product_qc": "NOT_RUN",
+    "actual_services": 58,
+    "dispatcher": 1,
+    "helper_family_count": 61
   },
-  "integration_pending": [
-    {
-      "id": "G01",
-      "item": "6 external memory token operand/typed outcome delta; central schema/card/validator/native route integration by parent."
-    },
-    {
-      "id": "G02",
-      "item": "ProcessInfoSelector closed selector and exact result/partial TypeRefs absent in current row; DP10 registry resolution required."
-    },
-    {
-      "id": "G03",
-      "item": "Foreign/generic service result P and D derived from selected registered contract; partial unsupported without explicit exact P."
-    },
-    {
-      "id": "G04",
-      "item": "CleanupOutcomeTyped exact E/X from D09; CLEANUP_ENTRY qualifier registry and central result resolver connection."
-    },
-    {
-      "id": "G05",
-      "item": "Reference qualifiers, service capability rights, primitive TypeRefs resolved to canonical TypeDecl via central DP05 registry; exact helper definitions and paths bind to codec/card/lowering."
-    }
-  ],
+  "integration_pending": "DP10/DP11 result/ownership helper design integrated; actual runtime and target ABI realizations and quality remain separate.",
   "status": "DESIGN_ARTIFACTS_CURRENTLY_BOUND_TO_CENTRAL_RESULT_INDEX",
   "implementation": "NOT_STARTED",
   "quality": "NOT_RUN",

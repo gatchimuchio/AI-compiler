@@ -1,0 +1,157 @@
+{
+  "subject": "AICompiler",
+  "id": "DP17",
+  "objective": "R8 immutable-baseline typed Edit/Patch/Rename/Repair, exact full semantic and structural preservation, independent requirement oracle, transaction and revision publication",
+  "state": "CONCRETE_DESIGN_PREPARED_PENDING_DP10_DP11_AND_CENTRAL_REBIND",
+  "basis_main": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+  "dependencies": [
+    {
+      "id": "DP02",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP04",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP05",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP06",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP07",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP08",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP09",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP10",
+      "state": "NOT_STARTED"
+    },
+    {
+      "id": "DP11",
+      "state": "NOT_STARTED"
+    },
+    {
+      "id": "DP19",
+      "state": "COMPLETED"
+    },
+    {
+      "id": "DP20",
+      "state": "COMPLETED"
+    }
+  ],
+  "assets": [
+    {
+      "path": "DP17_FinalClauseAudit.jsonl",
+      "sha256": "5a9c496f03e0d509ae18f335c25b1564ad0fc07e28c0fb00dcabeae5d5228463",
+      "records": 26
+    },
+    {
+      "path": "DP17_FinalDesignAudit.json",
+      "sha256": "ec346ea8cc3b533ed7d5f01d2292c808c6696db2fbdb1a766288d26d93c7fbbf",
+      "records": 1
+    },
+    {
+      "path": "DP17_FinalDiagnosticMatrix.jsonl",
+      "sha256": "b8074e6f1912ed3fa701f5c62e51ed32a8baff7edf393fe5bc27b70ad3230af4",
+      "records": 21
+    },
+    {
+      "path": "DP17_FinalEditContract.schema.json",
+      "sha256": "3d9afc26dbdc67bb36547482e3f15f3770e2e23861451c3b0334bdcc863c10ac",
+      "records": 1
+    },
+    {
+      "path": "DP17_FinalEntityOperations.jsonl",
+      "sha256": "539b8d9922a612d5e770a1e028c238046ed1550cd24a4360dcc7a8c63a0f0463",
+      "records": 14
+    },
+    {
+      "path": "DP17_FinalOpcodeResolverCoverage.jsonl",
+      "sha256": "1cbca6d6d299131e5e7ca53a96c2e7bd2b3bff804ab6f49cc93c432f1a5593a4",
+      "records": 349
+    },
+    {
+      "path": "DP17_FinalPatchTransactionContract.jsonl",
+      "sha256": "02fd67ab611ad7a4da8600466bc00f98c6596fb890b201c9dde750fbede89d8c",
+      "records": 7
+    },
+    {
+      "path": "DP17_FinalPathRenameContract.jsonl",
+      "sha256": "19bb5409881dd9138406ec8bf9492092dc13190f7a9f4c8bb417575053ec4329",
+      "records": 18
+    },
+    {
+      "path": "DP17_FinalProducerConsumer.jsonl",
+      "sha256": "66d6fcbe6d1fb11f5d54767dc7b73e7022234bd3cbbc2390558fda47dc1006c4",
+      "records": 9
+    },
+    {
+      "path": "DP17_FinalRelationPreservation.jsonl",
+      "sha256": "a38135a70a714d253f7d02010791213e416d99bcd2a136b27dde649e8165c4c0",
+      "records": 9
+    },
+    {
+      "path": "DP17_FinalRenameSchemaDelta.json",
+      "sha256": "c103ac9ea43181a54e7023cdc7c86016b2aa201da8aaed7885c8b27e64cefb8c",
+      "records": 1
+    },
+    {
+      "path": "DP17_FinalRevisionArtifacts.schema.json",
+      "sha256": "faf203f9e16d084c537e86aeb7cc86c3c0b4b4f6440ad0919b3b78ba90e40a50",
+      "records": 1
+    },
+    {
+      "path": "DP17_FinalTypeEditCoverage.jsonl",
+      "sha256": "fdd4c89f56fb045a3a52764028ab002e73c043216ecf95e505ba5c0e2cde45eb",
+      "records": 20
+    }
+  ],
+  "coverage": {
+    "subject": "AICompiler",
+    "scope": "DP17 design schema/source identity and exact coverage, no product execution",
+    "source_basis_commit": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+    "opcode_rows": 349,
+    "opcode_line_ref_matches": 698,
+    "type_rows": 20,
+    "entity_kinds": 14,
+    "entity_op_policy_cells": 84,
+    "path_steps": 5,
+    "nested_rename_scopes": 12,
+    "relation_kinds": 9,
+    "clause_trace_rows": 26,
+    "producer_consumer_rows": 9,
+    "diagnostic_rows": 21,
+    "strict_schema_metaschema_checked": 2,
+    "resolved_schema_reference_count": 212,
+    "wire_schema_delta_defs": [
+      "Rename",
+      "PatchOperation"
+    ],
+    "assertion_scope": "All explicit source row hashes compared against committed coherent basis. Current dirty DP10/11 central updates require final rebind before DP17 formal design closure.",
+    "quality": "NOT_RUN",
+    "native_witness": "UNKNOWN"
+  },
+  "owner_decisions_applied": [
+    "Parent adopted singleton terminator explicit position FIRST under private vacancy and exact single final terminator, compatible explicit opcode discriminator change including add→sub and controlled typed transient relation closure.",
+    "Nested named ID rename explicitly supported via typed FieldPath with old parent scope and exact old/new ID, no generic REPLACE or new opcode; central schema delta to current R8 candidate only. R7 reader/diagnostic compatibility isolated."
+  ],
+  "remaining_before_formal_DP17": [
+    "Accept DP10/DP11 final closure and current central normalized/slots/type and relation registry revisions; rebind all 349 and20 exact source rows, current dependency closure hashes.",
+    "Integrate DP17_FinalEditContract.schema.json two-definition delta into sole canonical DP17_EditContract.candidate.schema.json, require Rename.field_path explicit root [] or nested exact path; rebind D04 resolver path/fragment/op discriminator/singleton/typed nested selectors and D03 prompt/patch export, DP02 edit contract ref and DP19 evidence consumer. No parallel divergent public schema.",
+    "Resolve actual producer and consumer semantics of new RevisionState/StructureMap/MissingPositionProof artifact (existing role/slot contract EDIT_DIFF/PRESERVATION_REPORT, DP19 staged result, AbsentPathWitness.neighbor_identity_ref). Verify strict nested identity references across DP04/05/07/08/09/10/11 and existing profile/authorization; externally hashed dependency change requires explicit authorization, never inferred.",
+    "Complete local semantic audit on latest central snapshot, then DP17 formal closure. Actual quality cases only after DI24, no product/QC/API run."
+  ],
+  "quality": "NOT_RUN",
+  "implementation": "NOT_STARTED"
+}

@@ -12,7 +12,7 @@
     {
       "id": "DP04",
       "path": "DP04_FinalDesignClosure.json",
-      "sha256": "a0ff3fa12f9f33c7cc0267f2347928e724fabe4dded00fb71f123139f5007e49",
+      "sha256": "eca12705ad1bc68356af40ab29ffa98bd0d5180ac1108aafdca1f7c3f8e816ff",
       "state": "COMPLETED"
     },
     {
@@ -31,11 +31,11 @@
   "assets": [
     {
       "path": "DP05_FinalSemanticCoreContract.jsonl",
-      "sha256": "6dd861ab26c785d303e16270611f3467d36f1c239e8b9d6c213866da02f38d37"
+      "sha256": "7401aa7326425e8d0a5655d824201ae8dab21eed374eb85783a10c073750b26a"
     },
     {
       "path": "DP05_FinalTypeLifecycleRows.jsonl",
-      "sha256": "7f7c00e4168d966e00ea59c1ac3b8b73818ec39166b56bc74e3f92670877d6f2"
+      "sha256": "a22286c5c3036a35039a54a2475b2049c1f65bb3a9194741690ebc0fbf1f0c71"
     },
     {
       "path": "DP05_FinalRolePredicateCatalog.jsonl",
@@ -43,7 +43,7 @@
     },
     {
       "path": "DP05_FinalOpcodeValidationRows.jsonl",
-      "sha256": "009f804781b256da4462b688c771ddc2d97d9f7beaef61cdfd14f9e6798a4fb6"
+      "sha256": "709552bc250cd9243389a6f6323b0a30e4bff04a3de1e884d296eee5a274240b"
     },
     {
       "path": "DP05_FinalValidationArtifacts.schema.json",
@@ -55,11 +55,11 @@
     },
     {
       "path": "DP05_FinalDesignAudit.json",
-      "sha256": "3eeb410e359b4b5892dd3ec4f947b09bd31bb7541960ecfa7a5d31e17ea356c4"
+      "sha256": "c4947ab39915d264c831add62d24e7c9256f57b6ed41322faf936ef5a97e2be7"
     },
     {
       "path": "DP05_FinalSemanticProfile.json",
-      "sha256": "66227b55850dc549e812e5cdb8cccab87e6195a374190f2681dc974b93c29a66"
+      "sha256": "ff23946d44573d3049dd64ded3d947f40828b99e6156c179c2cb583c17d36dd6"
     }
   ],
   "coverage": {
@@ -136,5 +136,11 @@
   "DP09_semantic_integration": {
     "exact_rows": 15,
     "closure_boundary": "DP09 local design adds no TypeKind/op/operand/attr shape changes. Reservation checked by DP05/08 lifecycle and exact call semantics. Actual DP10 linkage/guard and DP12+ emission remain downstream."
+  },
+  "DP10_DP11_adopted_integration": {
+    "basis_commit": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+    "meaning": "Four existing normalized op semantics and exact service/result/ownership registry adoption; downstream actual implementation and quality not run.",
+    "semantic_rows": 4,
+    "wire_changes": 0
   }
 }

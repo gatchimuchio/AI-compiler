@@ -15,7 +15,7 @@
     {
       "id": "DP04",
       "path": "docs/r8-design/DP04_FinalDesignClosure.json",
-      "sha256": "a0ff3fa12f9f33c7cc0267f2347928e724fabe4dded00fb71f123139f5007e49"
+      "sha256": "eca12705ad1bc68356af40ab29ffa98bd0d5180ac1108aafdca1f7c3f8e816ff"
     },
     {
       "id": "DP19",
@@ -231,6 +231,13 @@
   "DP09_card_downstream_rebind": {
     "rule": "Complete semantic card includes DP09 exact reference_rule and row_predicates; existing deterministic lossless renderer includes same semantic domain references; no budget or format contract relaxation.",
     "DP04_closure_sha256": "423bedf2b39f56a780c0f332984e6eb035356b3bc592d67f4f0acc678136574b",
+    "quality": "NOT_RUN"
+  },
+  "DP10_DP11_card_downstream_rebind": {
+    "rule": "Complete fixed semantic card includes updated explicit service/rights domain, OpenedFile result, shared sync lease/typed view and actual source privileges. Same full lossless contract; actual token fit remains UNKNOWN until approved preflight.",
+    "DP04_closure_sha256": "eca12705ad1bc68356af40ab29ffa98bd0d5180ac1108aafdca1f7c3f8e816ff",
+    "DP10_closure_sha256": "cf8ed57410681a8c7e9d072a325ee91513cce4cb2a9c6d118afcf6e920fdd636",
+    "DP11_closure_sha256": "99625e8befa255c6d569edb88d9a0b48816c2f36a447b3bcbf12d8a418a17965",
     "quality": "NOT_RUN"
   }
 }

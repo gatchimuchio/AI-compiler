@@ -1,0 +1,21 @@
+{
+  "subject": "AICompiler",
+  "state": "ADOPTED_DESIGN_DELTA_PENDING_CENTRAL_D04_DP17_CONSUMER_REBIND",
+  "source": "DP17_EditContract.candidate.schema.json",
+  "source_sha256": "cb8a145e8f65938202a6a1fea10a46ca95508c616745bdccf832f05a793933d1",
+  "changes": [
+    {
+      "path": "$defs/Rename/properties/field_path",
+      "action": "ADD_REQUIRED_TYPED_FIELD_PATH",
+      "rule": "[] root EntityRef ID, nonempty exact nested declaration path ending at uniquely identifiable declaration record. No SUBTREE or generic Id field replacement permission."
+    },
+    {
+      "path": "$defs/PatchOperation/allOf[RENAME]/then/properties/field_path",
+      "action": "REMOVE_MAXITEMS_0",
+      "rule": "RENAME may target explicit nonempty nested FieldPath; all old/new Id and position NOT_APPLICABLE conditions unchanged."
+    }
+  ],
+  "no_other_wire_changes": true,
+  "compatibility": "R8 candidate EditContract/2 and Patch/1 shape refined before final freeze. Existing R7 contracts separately preserved; no silent legacy adaptation. R8 root rename must carry explicit []; no default. DP02/03 card/render, DP04 path resolver, DP19 EditObservation schema refs must bind same final descriptor.",
+  "quality": "NOT_RUN"
+}

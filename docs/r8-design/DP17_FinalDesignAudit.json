@@ -1,0 +1,25 @@
+{
+  "subject": "AICompiler",
+  "scope": "DP17 design schema/source identity and exact coverage, no product execution",
+  "source_basis_commit": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+  "opcode_rows": 349,
+  "opcode_line_ref_matches": 698,
+  "type_rows": 20,
+  "entity_kinds": 14,
+  "entity_op_policy_cells": 84,
+  "path_steps": 5,
+  "nested_rename_scopes": 12,
+  "relation_kinds": 9,
+  "clause_trace_rows": 26,
+  "producer_consumer_rows": 9,
+  "diagnostic_rows": 21,
+  "strict_schema_metaschema_checked": 2,
+  "resolved_schema_reference_count": 212,
+  "wire_schema_delta_defs": [
+    "Rename",
+    "PatchOperation"
+  ],
+  "assertion_scope": "All explicit source row hashes compared against committed coherent basis. Current dirty DP10/11 central updates require final rebind before DP17 formal design closure.",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN"
+}

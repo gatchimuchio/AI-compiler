@@ -1,0 +1,125 @@
+{
+  "subject": "AICompiler",
+  "state": "DP13_INDEPENDENT_PREPARATION_PENDING_DP12_AND_FINAL_INTEGRATION",
+  "head_observed": "ac8c72ff2e6757b59b9f7da98626bebe6263b172",
+  "source_bindings": {
+    "OpcodeSchema.normalized.jsonl": "9714bd283d2971ebca0f072e7c9bf15816e4f094924baedcf189de312bb79f26",
+    "C16_OpcodeTargetRoutes.candidate.jsonl": "1201c32a0818b99efcd8cefa5c9d4f729128ea6d1aee1254b9fdbb364508be18",
+    "DP12_FinalRouteMissingLedger.jsonl": "5189257f35bfd5e1c3659cb3e675d377d369428e5227c5a21d0f9c57fbe2c570",
+    "DP12_FinalWordMIRConstruction.jsonl": "b0ad82c89983006df3a54b3da84d9af2da7928e3b1ecd540c97a8ad65ba1004a",
+    "DP13_EncodingRows.candidate.jsonl": "adfbd03b3b21976f83c5d948cf8608ad1b59191df60f43c20da7eac5d9e5b602",
+    "DP13_DP14_RelocationMap.candidate.jsonl": "d718ca93ab06ef82af0f8be171ade3c38c61339303eb971e6ebeb0831c00d7dd",
+    "DP01_ProfileRegistry.json": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a",
+    "DP12_MirContract.candidate.schema.json": "e8990b52aa8f87578d5401755346a814619e8d4d3cdc5d9759708f1f9929da56"
+  },
+  "assets": [
+    {
+      "path": "DP13_FinalA64MissingProducers.jsonl",
+      "sha256": "1517f4c386c76730f983b9d5efc53b7e621aeff024e9652a71d502fd0c4a9c20",
+      "rows": 6
+    },
+    {
+      "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+      "sha256": "5c57f56c3f0274bb861e7da49324b71283fa0018739b4327f5f483549b09d5bf",
+      "rows": 6
+    },
+    {
+      "path": "DP13_FinalEncoderOutput.schema.json",
+      "sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a",
+      "rows": 1
+    },
+    {
+      "path": "DP13_FinalFormRegistry.jsonl",
+      "sha256": "de013b3ba3531821bc94818a33d1099dc7555f0a437d4fd60d6b6cbf305d734c",
+      "rows": 304
+    },
+    {
+      "path": "DP13_FinalMIRFixupSchemaDelta.json",
+      "sha256": "45923ab6f9f755678f6b2ab86d02513c6aa608ad00567712b96a95decefe349c",
+      "rows": 1
+    },
+    {
+      "path": "DP13_FinalMIRRouteAudit.jsonl",
+      "sha256": "751e9099fa5763c7d4199805f6671883a3e85732ea411adb29e74a6a76f6f738",
+      "rows": 2443
+    },
+    {
+      "path": "DP13_FinalRelocationPrimaryAudit.jsonl",
+      "sha256": "33817a75cc5734cc3bb446ee18491f52eff6b601bc1f19008abde0d4ab4d0811",
+      "rows": 100
+    },
+    {
+      "path": "DP13_FinalRelocationRegistry.jsonl",
+      "sha256": "ecf82a9da50f8f9845dfb9e724c768f928c2e0b8c1654a004dac90143dc71673",
+      "rows": 100
+    },
+    {
+      "path": "DP13_FinalSourceCorrections.jsonl",
+      "sha256": "407a97fea22d0dba365978acbe25a5e46d509ede8dba62b99e4e1cd0558cee31",
+      "rows": 4
+    },
+    {
+      "path": "DP13_FinalSourceReceipts.json",
+      "sha256": "ff34d17b2d26eea46915d90c8efeb98b75ae5f6011367ebac3751cf731d4c6a5",
+      "rows": 1
+    },
+    {
+      "path": "DP13_FinalTargetProfileBindings.jsonl",
+      "sha256": "0387b275440712d37947d94c3ab4ec6420b2b2a614cc7d7b3c00bdf66ea2742c",
+      "rows": 7
+    },
+    {
+      "path": "DP13_FinalWordMIRBindings.jsonl",
+      "sha256": "9de187710a52501b1fe19fe69b2949ac73b15deb8d28b55cd4a30de78465f14a",
+      "rows": 60
+    }
+  ],
+  "verified_design_consistency": {
+    "forms": 304,
+    "unique_baseline_forms": 300,
+    "specialized_tls_forms": 4,
+    "object_transition_only_forms": 2,
+    "x86_typed_variants": 325,
+    "A64_and_RV_32bit_masks_checked": 212,
+    "relocations": 100,
+    "primary_numeric_matches": 100,
+    "relocation_counts_by_target": {
+      "T-LX": 16,
+      "T-LA": 21,
+      "T-LR": 17,
+      "T-WX": 11,
+      "T-WA": 13,
+      "T-MX": 10,
+      "T-MA": 12
+    },
+    "route_cells": 2443,
+    "unique_op_targets": 2443,
+    "route_stale_cells": 623,
+    "route_stale_ops": 89,
+    "missing_catalog_references_old_ledger": 0,
+    "missing_catalog_references_current_C16": 0,
+    "construction_plan_digest_mismatches": 0,
+    "word_MIR_macros": 60,
+    "relocation_availability_states": {
+      "TYPED_WRITER_OR_FORM_CANDIDATE": 86,
+      "RECOGNIZED_TLS_MODEL_NOT_SELECTED_BY_DEFAULT_TLSDESC": 6,
+      "OBJECT_TRANSITION_ONLY_WITH_LINK_RELAXATION": 1,
+      "MISSING_SELECTED_LITERAL_LOAD_PRODUCER": 1,
+      "MISSING_SELECTED_TESTBRANCH_PRODUCER": 2,
+      "NOT_EMITTED_FIXED_NO_RELAX_PROFILE": 2,
+      "WRITER_SYNTHESIZED_PAIR_RECORD_NOT_MIR_ZERO_WIDTH_PATCH": 1,
+      "RECOGNIZED_UNADOPTED_FEATURE_NOT_EMITTED": 1
+    }
+  },
+  "remaining": [
+    "DP12 formal dependency and every mandatory typed domain physical sequence/guard/native service/frame/call binding. Existing ledger prior central digests stale on recorded cells, current C16 references match catalog but do not prove sequence legality. Rebind after central freeze.",
+    "Three selected relocation rows lack admitted A64 literal/testbranch producers. Exact official source-backed additions and finite default fallback/pool policy supplied as independent candidates; parent explicitly integrates additions or proves no required route selects them. Do not silently alter 304 form catalog.",
+    "ARM64 Mach SUBTRACTOR order correction, RV branch immediate description correction and FP optional constraints integrate. Alternate TLS models and RISC-V relax/arm64e recognized but not selected; no automatic new capability.",
+    "MIR pre-placement symbolic fixup versus placed relocation shape delta, ordered section manifest and EncoderOutput/DP14 consumer binding need parent review. Exact ABI/feature/reg/flags/liveness per actual typed instance and DP20 authorization before native use.",
+    "All product/actual native Intel and AMD separate and other real target witness remain UNKNOWN; quality after handoff NOT_RUN."
+  ],
+  "asset_disposition": "All generated DP13_Final design files retained in repo for parent integration. Two new official Apple header sources retained private WSL, no original PDF or headers in Git, no cleanup deletion.",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN"
+}
