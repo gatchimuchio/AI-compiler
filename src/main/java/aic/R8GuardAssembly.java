@@ -189,7 +189,22 @@ public final class R8GuardAssembly {
         require(grant.target()!=null,"Guarded worker needs an actual admitted target profile");
         R8Product.TargetProfile selectedTarget=R8Product.current().target(grant.target());require(selectedTarget!=null,"Actual selected target definition unavailable");
         R8GuardChannel.Ref targets=storeJson(stage,pre,"target-profile",Json.obj("target_id",grant.target().id,"version",selectedTarget.version(),"definition",selectedTarget.definition(),"design_binding",selectedTarget.designBinding()));
-        R8GuardChannel.Ref providerProfile=storeJson(stage,pre,"provider-profile",host.providerProfile());
+        R8HostProviders.ProviderEvidence retained=new R8HostProviders.ProviderEvidence(){
+            @Override public Map<String,Object> asset(String asset,String id){
+                return store(stage,pre,id,R8Product.current().asset(asset),
+                        asset.endsWith(".jsonl")?"application/x-ndjson":"application/json",true).wire();
+            }
+            @Override public Map<String,Object> pin(R8HostProviders.PinnedFile pin,String id){
+                return storePin(stage,pre,budget,pin,id).wire();
+            }
+            @Override public Map<String,Object> metadata(String id,Object value){
+                return storeJson(stage,pre,id,value).wire();
+            }
+            @Override public Map<String,Object> approval(String id,byte[] actualBytes){
+                return store(stage,pre,id,actualBytes,"application/octet-stream",false).wire();
+            }
+        };
+        R8GuardChannel.Ref providerProfile=storeJson(stage,pre,"provider-profile",host.providerProfile(retained));
         R8GuardChannel.Ref reservationEvidence=store(stage,pre,"control-reservation",ledger.readProtectedRef(boot.controlAdmission().reservation()),"application/json",true);
         R8GuardChannel.Ref domainEvidence=store(stage,pre,"control-domain",ledger.readProtectedRef(boot.controlAdmission().actualDomain()),"application/json",true);
         R8GuardChannel.Ref measurementEvidence=store(stage,pre,"control-measurement",ledger.readProtectedRef(boot.controlAdmission().measurement()),"application/json",true);
@@ -200,7 +215,7 @@ public final class R8GuardAssembly {
                 "control_reservation_ref",reservationEvidence.wire(),"control_domain_ref",domainEvidence.wire(),"control_measurement_ref",measurementEvidence.wire(),"control_stop_ref",stop.wire()));
         R8GuardChannel.Ref privateRoot=storeJson(stage,pre,"private-stage-root",Json.obj("run_id",request.runId(),"path",stage.directory().toString(),"identity",R8FileIdentity.identity(stage.directory())));
         R8GuardChannel.Ref scopeRef=storeJson(stage,pre,"private-controller-scope",Json.obj("identity",request.identity(),"channel_identity",channel,"peer_ref",actualProvider.wire()));
-        R8GuardChannel.Ref privilege=store(stage,pre,"privilege-scope",R8GuardLauncher.readPinnedMetadata(prepared.install.proofFiles().get(R8HostProviders.ProofRole.PRIVILEGE_SCOPE)),"application/octet-stream",false);
+        R8GuardChannel.Ref privilege=storePin(stage,pre,budget,prepared.install.proofFiles().get(R8HostProviders.ProofRole.PRIVILEGE_SCOPE),"host-proof-PRIVILEGE_SCOPE");
         Map<String,Object> approval=Json.object(Json.object(Json.parse(auth)).get("approval_ref"));
         R8Policy.ApprovalKey ownerKey=new R8Policy.ApprovalKey(str(approval,"record_id"),str(approval,"sha256"),str(approval,"authority"),str(approval,"purpose"));
         R8GuardChannel.Ref ownerApproval=store(stage,pre,"owner-approval",verified.resolver().resolve(ownerKey,auth,"AUTHORIZATION").bytes(),"application/octet-stream",false);
@@ -220,8 +235,10 @@ public final class R8GuardAssembly {
             };
         }else{
             RequiredControlScope required=runtime.requiredScope(verified,grant);inventory.requireScope(required.fields(),required.stages());
-            R8GuardEvidence.BindingInputs inputs=new R8GuardEvidence.BindingInputs(pinRef(request.workerLaunch().executable(),"actual-worker-java"),pinRef(boot.installation().supervisorJar(),"actual-compiler-jar"),targets,ownerApproval,privilege,
-                    pinRef(boot.installation().supervisorJar(),"same-jar-guard"),actualProvider,isolation,stop,privateRoot,scopeRef,runtime.meterMap(),runtime.runtime(),prepared.install.facts().actualOsBuild(),prepared.install.facts().nativeArchitecture().name(),attempt);
+            R8GuardChannel.Ref actualJava=storePin(stage,pre,budget,request.workerLaunch().executable(),"actual-worker-java");
+            R8GuardChannel.Ref actualJar=storePin(stage,pre,budget,boot.installation().supervisorJar(),"supervisor-jar");
+            R8GuardEvidence.BindingInputs inputs=new R8GuardEvidence.BindingInputs(actualJava,actualJar,targets,ownerApproval,privilege,
+                    actualJar,actualProvider,isolation,stop,privateRoot,scopeRef,runtime.meterMap(),runtime.runtime(),prepared.install.facts().actualOsBuild(),prepared.install.facts().nativeArchitecture().name(),attempt);
             admission=new R8GuardEvidence.Admission(provider,grant,scope,inputs,inventory.bindScope(spec.operationId(),required.fields(),required.stages(),d->runtime.control(d,spec,grant,retain)),retain,runtime::stop);
         }
         R8GuardSupervisor supervisor=new R8GuardSupervisor(scope,grant,budget,stage,provider,spec,admission,binding->new R8EffectBroker(request.identity(),binding,authorization,profile,grant,budget,runtime.effectProvider(grant,budget)));
@@ -247,9 +264,28 @@ public final class R8GuardAssembly {
             if(!server.ended())server.close();
         }
     }
-    private static R8GuardChannel.Ref pinRef(R8HostProviders.PinnedFile pin,String id){return R8GuardChannel.Ref.read(pin.ref(id));}
+    private static R8GuardChannel.Ref storePin(R8PrivateStage stage,List<Stored> pre,R8Budget budget,R8HostProviders.PinnedFile pin,String id){
+        if(pin==null)throw blocked("Actual approved bootstrap pin unavailable");
+        if(pin.sizeBytes()>budget.profile().cap("artifact_bytes"))
+            throw new AicException("E_LIMIT","Actual approved bootstrap pin exceeds adopted artifact extent");
+        for(Stored existing:pre)if(existing.ref().artifactId().equals(id)){
+            require(existing.ref().sha256().equals(pin.sha256())&&existing.ref().sizeBytes()==pin.sizeBytes()
+                    &&existing.ref().mediaType().equals("application/octet-stream"),"Actual approved bootstrap pin identity differs");
+            return existing.ref();
+        }
+        byte[] bytes=R8FileIdentity.read(pin.path(),pin.sizeBytes());
+        require(bytes.length==pin.sizeBytes()&&Archive.sha256(bytes).equals(pin.sha256()),"Actual approved bootstrap pin bytes differ");
+        return store(stage,pre,id,bytes,"application/octet-stream",false);
+    }
     private static R8GuardChannel.Ref storeJson(R8PrivateStage stage,List<Stored> pre,String id,Object data){return store(stage,pre,id,Json.bytes(data),"application/json",true);}
     private static R8GuardChannel.Ref store(R8PrivateStage stage,List<Stored> pre,String id,byte[] bytes,String media,boolean metadata){
-        R8PrivateStage.Prepared item=stage.write("bootstrap-"+id+".data",bytes);R8GuardChannel.Ref reference=R8GuardChannel.Ref.read(stage.guardRef(item,id,media));pre.add(new Stored(item,reference,metadata));return reference;
+        String digest=Archive.sha256(bytes);
+        for(Stored existing:pre)if(existing.ref().artifactId().equals(id)){
+            require(existing.ref().sha256().equals(digest)&&existing.ref().sizeBytes()==bytes.length
+                    &&existing.ref().mediaType().equals(media)&&existing.metadata()==metadata,"Conflicting bootstrap artifact identity");
+            return existing.ref();
+        }
+        R8PrivateStage.Prepared item=stage.write("bootstrap-"+UUID.randomUUID()+".data",bytes);
+        R8GuardChannel.Ref reference=R8GuardChannel.Ref.read(stage.guardRef(item,id,media));pre.add(new Stored(item,reference,metadata));return reference;
     }
 }

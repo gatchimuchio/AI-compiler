@@ -161,6 +161,11 @@ final class R8Policy {
         }
 
         Path requireRoot(RootAccess access,Path absolute,boolean existing) {
+            approvedRoot(access,absolute,existing);
+            return absolute;
+        }
+
+        Root approvedRoot(RootAccess access,Path absolute,boolean existing) {
             requireCurrent();
             if (!absolute.isAbsolute() || !absolute.equals(absolute.normalize()))
                 throw new AicException("E_PERMISSION","Absolute approved path required");
@@ -170,7 +175,8 @@ final class R8Policy {
                         && (selected==null || root.path().getNameCount()>selected.path().getNameCount())) selected=root;
             }
             if (selected==null) throw new AicException("E_PERMISSION","Requested path outside granted root");
-            return selected.resolve(selected.path().relativize(absolute),existing);
+            selected.resolve(selected.path().relativize(absolute),existing);
+            return selected;
         }
         Set<String> coveringRootIdentities(RootAccess access,Path absolute,boolean existing) {
             requireRoot(access,absolute,existing);

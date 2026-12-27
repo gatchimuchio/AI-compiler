@@ -48,6 +48,8 @@ final class R8PrivateStage {
     }
 
     record Imported(Prepared source, Prepared relay, Prepared workerReceipt) {}
+    record ProducedPayload(Prepared payload,Prepared receipt,R8GuardChannel.Ref declared) {}
+    record ObservedMetadata(Prepared item,R8GuardChannel.Ref ref) {}
 
     private final R8Policy.Grant grant;
     private final R8Budget budget;
@@ -64,6 +66,8 @@ final class R8PrivateStage {
     private final int fileLimit;
     private final Map<String,Reservation> pending = new LinkedHashMap<>();
     private final Map<String,Prepared> prepared = new LinkedHashMap<>();
+    private final Set<String> measuredWorkerDigests=new java.util.HashSet<>();
+    private final Map<Publication,Prepared> observedPublications = new java.util.IdentityHashMap<>();
     private final Map<String,SlotBudget> reservations = new LinkedHashMap<>();
     private long reserved;
     private long stored;
@@ -169,6 +173,13 @@ final class R8PrivateStage {
     synchronized List<Prepared> artifacts() { return List.copyOf(prepared.values()); }
     synchronized long storedBytes() { return stored; }
 
+    /** Revalidate the actual retained producer identity without hashing useful
+     * payload in the controller after its measured worker observation. */
+    synchronized void verifyPreparedIdentity(Prepared item) {
+        if(item==null||prepared.get(item.slot)!=item)throw new AicException("E_ARTIFACT_CONFLICT","Unregistered actual prepared item");
+        requireOwnedDirectory();verifyIdentity(item);
+    }
+
     synchronized Map<String,Object> contentRef(Prepared artifact, String artifactId, String mediaType) {
         if (artifact == null || prepared.get(artifact.slot) != artifact || artifactId == null || artifactId.isBlank()
                 || mediaType == null || mediaType.isBlank()) {
@@ -180,8 +191,17 @@ final class R8PrivateStage {
     }
 
     synchronized Map<String,Object> guardRef(Prepared artifact, String artifactId, String mediaType) {
+        return guardRef(artifact,artifactId,mediaType,directory);
+    }
+
+    /** Guard and D19 references share one exact stable run-bundle location. */
+    synchronized Map<String,Object> guardRef(Prepared artifact,String artifactId,String mediaType,Path bundleRoot) {
         Map<String,Object> ref = new LinkedHashMap<>(contentRef(artifact,artifactId,mediaType));
         ref.remove("availability");
+        Path root=grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,bundleRoot,true);
+        if(!artifact.path.startsWith(root)||artifact.path.equals(root))throw new AicException("E_ARTIFACT_CONFLICT","Guard reference outside actual run bundle");
+        String relative=root.relativize(artifact.path).toString().replace('\\','/');
+        ref.put("location",relative);
         return Map.copyOf(ref);
     }
 
@@ -325,29 +345,127 @@ final class R8PrivateStage {
     /** Actual bounded control metadata emitted by the admitted internal worker. */
     synchronized Prepared acceptWorkerMetadata(Reservation reservation,R8GuardChannel.Ref ref,
                                                 R8ExecutionGuard.WorkerPipe pipe,R8ExecutionGuard.Sample current) {
+        if(ref==null||reservation==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual worker metadata reference unavailable");
+        R8GuardWorker.MetadataSlot permit=new R8GuardWorker.MetadataSlot(reservation.slot,ref.artifactId(),ref.mediaType(),reservation.maximumBytes);
+        return acceptObservedWorkerMetadata(reservation,permit,ref,pipe,current).item();
+    }
+    synchronized ObservedMetadata acceptObservedWorkerMetadata(Reservation reservation,R8GuardWorker.MetadataSlot permit,R8GuardChannel.Ref expected,
+                                                               R8ExecutionGuard.WorkerPipe pipe,R8ExecutionGuard.Sample current){
         requireWorkerOpen();
-        if(reservation==null || pending.get(reservation.slot)!=reservation || ref==null
-                || !reservation.slot.equals(ref.location()) || ref.sizeBytes()>reservation.maximumBytes
-                || ref.sizeBytes()>reservation.maximumWriteBytes || pipe==null || current==null || !current.complete()
+        if(reservation==null || pending.get(reservation.slot)!=reservation || permit==null||!reservation.slot.equals(permit.slot())||reservation.maximumBytes!=permit.maxBytes()
+                || !"application/json".equals(permit.mediaType()) || pipe==null || current==null || !current.complete()
                 || !current.processIds().contains(pipe.pid()))
             throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual reserved control metadata or worker membership unavailable");
         try {
             requirePrivateFile(reservation.path);
             BasicFileAttributes before=Archive.fileAttributes(reservation.path);
             String fileIdentity=R8FileIdentity.identity(reservation.path);
-            if(before.size()!=ref.sizeBytes())throw new AicException("E_ARTIFACT_CONFLICT","Worker metadata extent differs");
+            if(before.size()>reservation.maximumBytes||before.size()>reservation.maximumWriteBytes)throw new AicException("E_LIMIT","Actual worker metadata exceeds its reservation");
             byte[] bytes=R8FileIdentity.read(reservation.path,reservation.maximumBytes);
             BasicFileAttributes after=Archive.fileAttributes(reservation.path);
-            if(bytes.length!=ref.sizeBytes() || !ref.sha256().equals(Archive.sha256(bytes))
-                    || !fileIdentity.equals(R8FileIdentity.identity(reservation.path)) || before.size()!=after.size()
-                    || !before.lastModifiedTime().equals(after.lastModifiedTime()))
+            R8GuardChannel.Ref actual=new R8GuardChannel.Ref(permit.artifactId(),Archive.sha256(bytes),bytes.length,permit.mediaType(),permit.slot());
+            if(expected!=null&&!expected.equals(actual)||bytes.length!=before.size()||!fileIdentity.equals(R8FileIdentity.identity(reservation.path))||!sameFileAttributes(before,after))
                 throw new AicException("E_ARTIFACT_HASH","Actual worker metadata differs from its reference");
+            Json.parse(bytes); // Bounded control metadata is actual complete strict JSON, not a partial raw body.
             recordObservedUsage(reservation,bytes.length,bytes.length,1);
-            return finishPrepared(reservation,bytes,after);
-        } catch(AicException failure) {
-            if(reservations.containsKey(reservation.slot))holdUnknown(reservation);
+            Prepared item=finishPrepared(reservation,bytes,after);if(!fileIdentity.equals(item.fileKey()))throw new AicException("E_ARTIFACT_CONFLICT","Actual worker metadata identity changed during sealing");
+            return new ObservedMetadata(item,actual);
+        } catch(RuntimeException failure) {
+            retainPartialObserved(reservation);poisoned=true;
             throw failure;
         }
+    }
+
+    /** A physical absence observation is usable only once the actual worker is quiescent. */
+    synchronized boolean payloadFilesAbsent(Reservation payload,Reservation receipt){
+        requireOwnedDirectory();requirePayloadReservations(payload,receipt);
+        return Files.notExists(payload.path,NOFOLLOW)&&Files.notExists(receipt.path,NOFOLLOW);
+    }
+    synchronized boolean workerSlotAbsent(Reservation reservation){
+        requireOwnedDirectory();if(reservation==null||pending.get(reservation.slot)!=reservation)throw new AicException("E_ARTIFACT_CONFLICT","Missing exact worker metadata reservation");
+        return Files.notExists(reservation.path,NOFOLLOW);
+    }
+    /** Finalize an unreferenced metadata slot after actual worker quiescence. */
+    synchronized boolean cancelUncreatedWorkerSlot(Reservation reservation){
+        try{
+            requireOwnedDirectory();if(reservation==null||pending.get(reservation.slot)!=reservation||!reservations.containsKey(reservation.slot)){poisoned=true;return false;}
+            if(!Files.notExists(reservation.path,NOFOLLOW)){retainPartialObserved(reservation);poisoned=true;return false;}
+            settleUncreated(reservation);return true;
+        }catch(RuntimeException unavailable){retainUnresolvedWorkerSlot(reservation);return false;}
+    }
+    synchronized void retainUnresolvedWorkerSlot(Reservation reservation){retainPartialObserved(reservation);poisoned=true;}
+    /** Controller validates actual worker receipt metadata and file identity only; payload hash comes from measured worker reread. */
+    synchronized ProducedPayload acceptWorkerPayload(Reservation payload,Reservation receipt,R8GuardWorker.PayloadSlot permit,
+                                                       R8GuardChannel.Ref expected,R8ExecutionGuard.WorkerPipe pipe,R8ExecutionGuard.Sample current,
+                                                       Map<String,Object> identity,R8GuardChannel.Ref binding){
+        requireWorkerOpen();requirePayloadReservations(payload,receipt);
+        if(!payload.slot.equals(permit.slot())||!receipt.slot.equals(permit.receiptSlot())||payload.maximumBytes!=permit.maxBytes()
+                ||receipt.maximumBytes!=permit.receiptMaxBytes()||pipe==null||current==null||!current.complete()||!current.processIds().contains(pipe.pid())
+                ||!runId.equals(identity.get("run_id"))||binding==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual worker payload slot or member unavailable");
+        try{
+            requirePrivateFile(receipt.path);BasicFileAttributes receiptBefore=Archive.fileAttributes(receipt.path);String receiptIdentity=R8FileIdentity.identity(receipt.path);
+            byte[] proof=R8FileIdentity.read(receipt.path,receipt.maximumBytes);BasicFileAttributes receiptAfter=Archive.fileAttributes(receipt.path);
+            if(!receiptIdentity.equals(R8FileIdentity.identity(receipt.path))||!sameFileAttributes(receiptBefore,receiptAfter)||proof.length!=receiptAfter.size())throw new AicException("E_ARTIFACT_CONFLICT","Actual worker payload receipt changed");
+            Map<String,Object> m=Json.object(Json.parse(proof));
+            if(!m.keySet().equals(Set.of("schema","run_identity","binding_ref","payload_ref","receipt_slot","receipt_artifact_id","worker_pid","worker_local_pid","worker_generation","written_bytes","write_operations","reread_bytes","created_entries","created_at","modified_at","worker_file_key"))
+                    ||!"AIC.GuardedPayloadReceipt/1".equals(m.get("schema"))||!identity.equals(m.get("run_identity"))||!binding.wire().equals(m.get("binding_ref"))
+                    ||!permit.receiptSlot().equals(m.get("receipt_slot"))||!permit.receiptArtifactId().equals(m.get("receipt_artifact_id"))
+                    ||!Long.toString(pipe.pid()).equals(m.get("worker_pid"))||!String.valueOf(pipe.evidence().get("localPid")).equals(m.get("worker_local_pid"))||!pipe.processGeneration().equals(m.get("worker_generation")))
+                throw new AicException("E_ARTIFACT_CONFLICT","Actual payload receipt identity differs");
+            R8GuardChannel.Ref declared=R8GuardChannel.Ref.read(m.get("payload_ref"));long written=R8Budget.unsigned(m.get("written_bytes")),operations=R8Budget.unsigned(m.get("write_operations")),reread=R8Budget.unsigned(m.get("reread_bytes")),entries=R8Budget.unsigned(m.get("created_entries"));
+            if(expected!=null&&!expected.equals(declared)||!permit.artifactId().equals(declared.artifactId())||!permit.mediaType().equals(declared.mediaType())||!permit.slot().equals(declared.location())
+                    ||written!=declared.sizeBytes()||reread!=written||entries!=1||operations>written||written>0&&operations==0)
+                throw new AicException("E_ARTIFACT_CONFLICT","Actual payload receipt extent, media or write observation differs");
+            requirePrivateFile(payload.path);BasicFileAttributes before=Archive.fileAttributes(payload.path);String actualIdentity=R8FileIdentity.identity(payload.path);
+            Map<String,Object> key=Json.object(m.get("worker_file_key"));
+            if("KNOWN".equals(key.get("state"))){if(!key.keySet().equals(Set.of("state","value"))||Json.text(key.get("value")).isBlank()||before.fileKey()!=null&&!before.fileKey().toString().equals(key.get("value")))throw new AicException("E_ARTIFACT_CONFLICT","Actual worker payload file key differs");}
+            else if(!"NOT_APPLICABLE".equals(key.get("state"))||!key.keySet().equals(Set.of("state","reason"))||Json.text(key.get("reason")).isBlank())throw new AicException("E_ARTIFACT_CONFLICT","Actual worker NIO file-key observation differs");
+            BasicFileAttributes after=Archive.fileAttributes(payload.path);
+            if(before.size()!=written||!sameFileAttributes(before,after)||!actualIdentity.equals(R8FileIdentity.identity(payload.path))
+                    ||!before.creationTime().toInstant().toString().equals(m.get("created_at"))||!before.lastModifiedTime().toInstant().toString().equals(m.get("modified_at")))
+                throw new AicException("E_ARTIFACT_CONFLICT","Actual payload identity, extent or generation differs from worker reread");
+            recordObservedUsage(payload,written,written,entries);Prepared item=finishObserved(payload,written,declared.sha256(),after);
+            if(!actualIdentity.equals(item.fileKey()))throw new AicException("E_ARTIFACT_CONFLICT","Actual payload identity changed while sealing");
+            recordObservedUsage(receipt,proof.length,proof.length,1);Prepared evidence=finishPrepared(receipt,proof,receiptAfter);
+            if(!receiptIdentity.equals(evidence.fileKey()))throw new AicException("E_ARTIFACT_CONFLICT","Actual payload receipt identity changed while sealing");
+            return new ProducedPayload(item,evidence,declared);
+        }catch(RuntimeException failure){
+            retainUnresolvedPayload(payload,receipt);throw failure;
+        }
+    }
+    /** Actual quiescence must be supplied by the caller; partial file/receipt never releases a hold. */
+    synchronized boolean cancelUncreatedPayload(Reservation payload,Reservation receipt){
+        try{
+            requireOwnedDirectory();
+            if(payload==null||receipt==null||payload==receipt)throw new AicException("E_ARTIFACT_CONFLICT","Missing exact two-file payload reservation");
+            if(pending.get(payload.slot)!=payload||pending.get(receipt.slot)!=receipt||!reservations.containsKey(payload.slot)||!reservations.containsKey(receipt.slot)
+                    ||!Files.notExists(payload.path,NOFOLLOW)||!Files.notExists(receipt.path,NOFOLLOW)){retainUnresolvedPayload(payload,receipt);return false;}
+            settleUncreated(payload);settleUncreated(receipt);return true;
+        }catch(RuntimeException unavailable){retainUnresolvedPayload(payload,receipt);return false;}
+    }
+    synchronized void retainUnresolvedPayload(Reservation payload,Reservation receipt){
+        retainPartialObserved(payload);retainPartialObserved(receipt);
+        poisoned=true;
+    }
+    private void retainPartialObserved(Reservation reservation){
+        if(reservation==null||pending.get(reservation.slot)!=reservation||!reservations.containsKey(reservation.slot))return;
+        SlotBudget charges=reservations.get(reservation.slot);
+        try{
+            requireOwnedDirectory();
+            if(Files.isRegularFile(reservation.path,NOFOLLOW)){
+                requirePrivateFile(reservation.path);BasicFileAttributes actual=Archive.fileAttributes(reservation.path);
+                // Current file extent and one existing entry are observed lower bounds. Cumulative writes remain unresolved.
+                try{budget.observeConsumption(charges.bytes,"total_artifact_bytes",actual.size());}catch(AicException knownLimit){/* Actual violation retained in budget. */}
+                try{budget.consumeFileEntries(charges.entries,1);}catch(AicException knownLimit){/* Actual violation retained in budget. */}
+            }
+        }catch(RuntimeException unavailable){/* No synthetic size or entry charge. */}
+        finally{holdUnknown(reservation);}
+    }
+    private void requirePayloadReservations(Reservation payload,Reservation receipt){
+        if(payload==null||receipt==null||payload==receipt||pending.get(payload.slot)!=payload||pending.get(receipt.slot)!=receipt)throw new AicException("E_ARTIFACT_CONFLICT","Missing exact two-file payload reservation");
+    }
+    private static boolean sameFileAttributes(BasicFileAttributes a,BasicFileAttributes b){
+        return b.isRegularFile()&&a.size()==b.size()&&a.creationTime().equals(b.creationTime())&&a.lastModifiedTime().equals(b.lastModifiedTime())&&java.util.Objects.equals(a.fileKey(),b.fileKey());
     }
 
     /** Accept the physical worker's immutable import receipt. Controller
@@ -407,6 +525,7 @@ final class R8PrivateStage {
                 R8FileIdentity.identity(reservation.path),completed.lastModifiedTime());
         pending.remove(reservation.slot); reserved-=reservation.maximumBytes; stored+=bytes;
         prepared.put(item.slot,item);
+        measuredWorkerDigests.add(item.slot);
         return item;
     }
 
@@ -586,6 +705,7 @@ final class R8PrivateStage {
         }
         for (Prepared item : prepared.values()) {
             verifyIdentity(item);
+            if(measuredWorkerDigests.contains(item.slot))continue; // Actual guarded worker already reread and digested these payload bytes.
             byte[] bytes = R8FileIdentity.read(item.path, item.bytes);
             if (bytes.length != item.bytes || !Archive.sha256(bytes).equals(item.sha256)) {
                 throw new AicException("E_ARTIFACT_HASH", "Staged content changed before sealing");
@@ -630,6 +750,28 @@ final class R8PrivateStage {
 
     /** Minimal publisher action after actual guarded-worker completion. */
     synchronized Publication publish(Prepared item, Path destination,
+                                     R8ExecutionGuard.PublicationProof proof) {
+        Publication actual=publishOnce(item,destination,proof);
+        if(actual.state()==PublicationState.COMMITTED)observedPublications.put(actual,item);
+        return actual;
+    }
+
+    synchronized void requireObservedPublication(Prepared item,Publication actual){
+        if(actual==null||observedPublications.get(actual)!=item||actual.state()!=PublicationState.COMMITTED)
+            throw new AicException("E_RESULT_COMMIT","Actual committed marker occurrence unavailable");
+        if(item==null||prepared.get(item.slot)!=item)throw new AicException("E_RESULT_COMMIT","Actual registered prepared marker unavailable");
+    }
+    synchronized void verifyPublishedIdentity(Prepared item,Publication actual) {
+        requireObservedPublication(item,actual);
+        verifyPreparedIdentity(item);
+        Path target=grant.requireRoot(R8Policy.RootAccess.COMMIT_DESTINATION,actual.destination(),true);
+        BasicFileAttributes current=Archive.fileAttributes(target);
+        if(!item.fileKey.equals(R8FileIdentity.identity(target))||current.size()!=item.bytes
+                ||!item.modified.equals(current.lastModifiedTime())||!item.sha256.equals(actual.sha256()))
+            throw new AicException("E_ARTIFACT_CONFLICT","Current committed marker identity differs");
+    }
+
+    private Publication publishOnce(Prepared item, Path destination,
                                      R8ExecutionGuard.PublicationProof proof) {
         if (!sealed || item == null || prepared.get(item.slot) != item) {
             throw new AicException("E_RESULT_COMMIT", "Publication requires verified sealed staging");

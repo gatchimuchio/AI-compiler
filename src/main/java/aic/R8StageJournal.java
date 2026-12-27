@@ -1,0 +1,616 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8EvidenceStore.RunIdentity;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+/** DP19 immutable occurrence and causal journal. A saved stage never changes. */
+final class R8StageJournal {
+    private static final String SCHEMA="DP19_Evidence.draft.schema.json";
+    enum Status { NOT_APPLICABLE,NOT_RUN,READY,RUNNING,PASS,FAIL,REJECTED,UNSUPPORTED,BLOCKED,TIMEOUT,UNKNOWN,CONFLICT,INCONCLUSIVE,CANCELLED;
+        boolean terminal(){return this!=NOT_RUN&&this!=READY&&this!=RUNNING;}
+    }
+    enum EventKind { STAGE_TRANSITION,ARTIFACT_OBSERVED,RESOURCE_RESERVED,RESOURCE_CONSUMED,RESOURCE_RELEASED,EFFECT_STARTED,EFFECT_OBSERVED,CACHE_DECISION,COMMIT_STARTED,COMMIT_OBSERVED,RECONCILIATION }
+    enum Role { RAW_REQUEST,CONTEXT,CLAUSES,PROFILE,FORMAT_CARD,PROMPT,RAW_RESPONSE,EXTRACTED,SYMBOL,EDIT_DIFF,VALIDATION,IR,MIR,MACHINE_BYTES,
+        OBJECT,RELOCATION,SOURCE_MAP,LINK_INPUT,LINK_OUTPUT,RUNTIME,CONSUMER_INPUT,STDOUT,STDERR,EXIT,EFFECTS,ORACLE,VERDICT,DIAGNOSTIC,RESOURCE_LEDGER,AUTHORIZATION,BUILD_RECORD,RESULT }
+    enum AttemptKind { DIRECT,INTAKE,GENERATE,EDIT,REPAIR,VERIFY }
+    enum DependencyUse { PRIOR_STAGE,RUN_LEVEL,CONFIRMED_INTAKE,REPAIR_CAUSE,ORIGINAL_BASE,SELECTED_ATTEMPT,TERMINAL_RESULT }
+    enum Severity { INFO,WARNING,ERROR,FATAL }
+    enum Effects { NOT_APPLICABLE,NO_EFFECT,STARTED,OBSERVED,PARTIAL,UNKNOWN }
+
+    record Attempt(String id,AttemptKind kind,ContentRef source,String previousAttempt,ContentRef cause,String phaseOperationId){
+        Attempt{required(id);Objects.requireNonNull(kind);Objects.requireNonNull(source);Objects.requireNonNull(cause);
+            if(kind!=AttemptKind.DIRECT&&kind!=AttemptKind.VERIFY)required(phaseOperationId);
+        }
+    }
+    record Operation(String id,String attemptId,R8Product.Stage stage){
+        Operation{required(id);if(attemptId!=null)required(attemptId);Objects.requireNonNull(stage);}
+        String operationId(){return id;}
+    }
+    record Dependency(Operation predecessor,DependencyUse use,ContentRef justification){
+        Dependency{Objects.requireNonNull(predecessor);Objects.requireNonNull(use);Objects.requireNonNull(justification);}
+    }
+    record ArtifactOutput(Role role,String slotId,ContentRef content,List<ContentRef> parents,List<ContentRef> profiles){
+        ArtifactOutput{Objects.requireNonNull(role);required(slotId);Objects.requireNonNull(content);parents=List.copyOf(parents);profiles=List.copyOf(profiles);}
+    }
+    record Diagnostic(String code,String category,R8Product.Stage stage,Severity severity,Map<String,Object> sourceSpan,
+                      Map<String,Object> semanticNode,Map<String,Object> profile,Map<String,Object> expected,Map<String,Object> actual,
+                      Map<String,Object> nativeCode,String message,ContentRef cause,Effects effects,Map<String,Object> recoveryCondition){
+        Diagnostic{
+            required(code);required(category);required(message);Objects.requireNonNull(stage);Objects.requireNonNull(severity);Objects.requireNonNull(cause);Objects.requireNonNull(effects);
+            sourceSpan=immutable(sourceSpan);semanticNode=immutable(semanticNode);profile=immutable(profile);expected=immutable(expected);actual=immutable(actual);nativeCode=immutable(nativeCode);recoveryCondition=immutable(recoveryCondition);
+            R8Schema.ofAsset(SCHEMA).validate("Diagnostic",wire(code,category,stage,severity,sourceSpan,semanticNode,profile,expected,actual,nativeCode,message,cause,effects,recoveryCondition));
+        }
+        Map<String,Object> wire(){return wire(code,category,stage,severity,sourceSpan,semanticNode,profile,expected,actual,nativeCode,message,cause,effects,recoveryCondition);}
+        private static Map<String,Object> wire(String code,String category,R8Product.Stage stage,Severity severity,Map<String,Object> sourceSpan,
+                      Map<String,Object> semanticNode,Map<String,Object> profile,Map<String,Object> expected,Map<String,Object> actual,
+                      Map<String,Object> nativeCode,String message,ContentRef cause,Effects effects,Map<String,Object> recoveryCondition){
+            return Json.obj("code",code,"category",category,"stage",stage.name(),"severity",severity.name(),"source_span",sourceSpan,"semantic_node",semanticNode,
+                    "profile",profile,"expected",expected,"actual",actual,"native_code",nativeCode,"message",message,"causal_ref",cause.wire(),"effects_state",effects.name(),"recovery_condition",recoveryCondition);
+        }
+        static Diagnostic simple(R8Product.Stage stage,String code,String category,Severity severity,String message,ContentRef cause,Effects effects){
+            return new Diagnostic(code,category,stage,severity,na("No source span for this diagnostic"),na("No semantic node identified"),na("No profile field identified"),
+                    unknown("No typed expected observation supplied"),unknown("No typed observed value supplied"),na("No native error code"),message,cause,effects,unknown("Recovery condition not established"));
+        }
+    }
+    record StageView(Operation operation,Status status,ContentRef latestStageRef,List<ContentRef> inputRefs,List<ContentRef> outputRefs,List<Diagnostic> diagnostics){
+        StageView{inputRefs=List.copyOf(inputRefs);outputRefs=List.copyOf(outputRefs);diagnostics=List.copyOf(diagnostics);}
+    }
+    record JournalSnapshot(RunIdentity identity,List<ContentRef> stageRefs,List<ContentRef> eventRefs,List<ContentRef> bindingRefs,List<ContentRef> artifactRefs,List<StageView> stages,boolean complete,boolean poisoned){
+        JournalSnapshot{stageRefs=List.copyOf(stageRefs);eventRefs=List.copyOf(eventRefs);bindingRefs=List.copyOf(bindingRefs);artifactRefs=List.copyOf(artifactRefs);stages=List.copyOf(stages);}
+    }
+    private record Slot(Role role,String id){}
+    private record Binding(ArtifactOutput output,ContentRef ref){}
+    private static final class State {
+        final Operation operation;final List<Dependency> dependencies;
+        final LinkedHashMap<Slot,Binding> bindings=new LinkedHashMap<>();
+        final LinkedHashSet<ContentRef> outputs=new LinkedHashSet<>();
+        Status status=Status.NOT_RUN;ContentRef latest,resource=ContentRef.notCreated("No resource ledger observed");
+        List<ContentRef> inputs;List<Diagnostic> diagnostics=List.of();Instant started,completed;
+        boolean closed,externalStart,commitObserved;StageView persisted;
+        State(Operation op,List<ContentRef> inputs,List<Dependency> predecessors){operation=op;this.inputs=List.copyOf(inputs);dependencies=List.copyOf(predecessors);}
+    }
+    private final R8EvidenceStore store;private final RunIdentity identity;
+    private final Map<String,Attempt> attempts=new LinkedHashMap<>();private final Map<String,State> operations=new LinkedHashMap<>();
+    private final Map<ContentRef,Set<Operation>> producers=new HashMap<>();
+    private final List<ContentRef> stageRefs=new ArrayList<>(),eventRefs=new ArrayList<>(),bindingRefs=new ArrayList<>();
+    private final LinkedHashSet<ContentRef> artifacts=new LinkedHashSet<>();
+    private long nextEvent=1;private boolean poisoned,publicationOnly;private Operation publicationOperation;
+
+    R8StageJournal(R8EvidenceStore store,RunIdentity identity){this.store=Objects.requireNonNull(store);this.identity=Objects.requireNonNull(identity);same(identity,store.identity(),"Journal run identity");}
+    R8StageJournal(R8EvidenceStore store){this(store,store.identity());}
+    static Map<String,Object> known(Object value){return Json.obj("state","KNOWN","value",Objects.requireNonNull(value));}
+    static Map<String,Object> unknown(String reason){required(reason);return Json.obj("state","UNKNOWN","reason",reason);}
+    static Map<String,Object> na(String reason){required(reason);return Json.obj("state","NOT_APPLICABLE","reason",reason);}
+    private static Map<String,Object> immutable(Map<String,Object> value){return Json.object(freeze(Json.parse(Json.bytes(Objects.requireNonNull(value)))));}
+    private static Object freeze(Object value){
+        if(value instanceof Map<?,?> map){Map<String,Object> copy=new LinkedHashMap<>();for(var e:map.entrySet())copy.put((String)e.getKey(),freeze(e.getValue()));return java.util.Collections.unmodifiableMap(copy);}
+        if(value instanceof List<?> list)return java.util.Collections.unmodifiableList(list.stream().map(R8StageJournal::freeze).toList());return value;
+    }
+    private static AicException invalid(String reason){return new AicException("E_ARTIFACT_CONFLICT",reason);}
+    private static void required(String s){if(s==null||s.isBlank())throw invalid("Missing immutable journal identity");}
+    private static void same(Object a,Object b,String reason){if(!Objects.equals(a,b))throw invalid(reason+" differs");}
+    private void usable(){if(poisoned)throw invalid("Journal has incomplete observed persistence; no continuation or publication");}
+    private State state(Operation operation){State s=operations.get(operation.id());if(s==null||s.operation!=operation)throw invalid("Unregistered or aliased stage occurrence");return s;}
+    private static Map<String,Object> attemptValue(Operation operation){return operation.attemptId()==null?na("Run-level occurrence"):known(operation.attemptId());}
+
+    synchronized Attempt declareAttempt(String id,AttemptKind kind,ContentRef source,String previousAttempt,ContentRef cause){
+        return declareAttempt(id,kind,source,previousAttempt,cause,null);
+    }
+    synchronized Attempt declareAttempt(String id,AttemptKind kind,ContentRef source,String previousAttempt,ContentRef cause,String phaseOperationId){
+        usable();if(publicationOnly)throw invalid("Publication continuation cannot declare attempts");Attempt a=new Attempt(id,kind,source,previousAttempt,cause,phaseOperationId);present(source);
+        if(attempts.containsKey(id))throw invalid("Attempt identity already declared");
+        if(kind==AttemptKind.REPAIR){
+            if(previousAttempt==null||!attempts.containsKey(previousAttempt)||!cause.present())throw invalid("Repair attempt requires an actual prior attempt and known cause");present(cause);
+            Attempt prior=attempts.get(previousAttempt);
+            if(prior.kind()==AttemptKind.INTAKE||prior.kind()==AttemptKind.VERIFY||prior.kind()==AttemptKind.DIRECT)throw invalid("Repair of a non-model candidate attempt");
+        }else if(previousAttempt!=null){
+            Attempt prior=attempts.get(previousAttempt);
+            if(prior==null||prior.kind()!=AttemptKind.INTAKE||(kind!=AttemptKind.GENERATE&&kind!=AttemptKind.EDIT)||!cause.present())throw invalid("Invalid distinct attempt ancestry");present(cause);
+        }else if(cause.present())present(cause);
+        attempts.put(id,a);return a;
+    }
+    synchronized Dependency dependency(Operation predecessor,DependencyUse use,ContentRef justification){
+        usable();state(predecessor);Dependency d=new Dependency(predecessor,use,justification);
+        if(use!=DependencyUse.PRIOR_STAGE&&use!=DependencyUse.RUN_LEVEL)present(justification);else checked(justification);return d;
+    }
+    synchronized Operation open(R8Product.Stage stage,String attemptId,String operationId,List<ContentRef> inputs,List<Dependency> predecessors){
+        usable();if(publicationOnly)throw invalid("Publication continuation cannot open worker stages");Operation operation=new Operation(operationId,attemptId,stage);
+        if(operations.containsKey(operation.id()))throw invalid("Operation identity already used");
+        if(attemptId!=null&&!attempts.containsKey(attemptId))throw invalid("Unknown stage attempt");
+        if(isModel(stage)&&(attemptId==null||!Set.of(AttemptKind.INTAKE,AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(attempts.get(attemptId).kind())))throw invalid("Model occurrence requires an actual declared model attempt");
+        if(attemptId!=null&&(isModel(stage)||stage==R8Product.Stage.PARSE_VALIDATE||stage==R8Product.Stage.EDIT_CHECK)&&operations.values().stream().anyMatch(s->stage==s.operation.stage()&&attemptId.equals(s.operation.attemptId())))throw invalid("Repeated candidate/model stage needs a distinct attempt");
+        List<Dependency> dependencies=List.copyOf(predecessors);Set<String> unique=new HashSet<>();
+        for(Dependency d:dependencies){state(d.predecessor());if(!unique.add(d.predecessor().id()))throw invalid("Duplicate predecessor occurrence");validateDependency(operation,d,false);}
+        List<ContentRef> admitted=checkedInputs(operation,dependencies,inputs,false);
+        State s=new State(operation,withPredecessors(admitted,dependencies),dependencies);operations.put(operation.id(),s);
+        persistTransition(s,ContentRef.notCreated("Initial occurrence declaration"));return operation;
+    }
+    synchronized void ready(Operation operation,List<ContentRef> inputs,ContentRef resource){
+        usable();State s=state(operation);same(Status.NOT_RUN,s.status,"READY predecessor state");requireOpen(s);checked(resource);
+        for(Dependency d:s.dependencies)validateDependency(operation,d,true);
+        requireStageChain(s);List<ContentRef> admitted=checkedInputs(operation,s.dependencies,inputs,true);
+        // A later READY snapshot may add acquired prerequisite evidence but may not silently drop original inputs.
+        Set<ContentRef> all=new LinkedHashSet<>(s.inputs);all.addAll(withPredecessors(admitted,s.dependencies));
+        for(ContentRef r:all)if(r.present())present(r);
+        s.inputs=List.copyOf(all);s.resource=resource;s.status=Status.READY;persistTransition(s,resource);
+    }
+    private static boolean isModel(R8Product.Stage stage){return stage==R8Product.Stage.MODEL_PREPARE||stage==R8Product.Stage.MODEL_INVOKE||stage==R8Product.Stage.EXTRACT;}
+    private static boolean isExternal(R8Product.Stage stage){return stage==R8Product.Stage.MODEL_INVOKE||stage==R8Product.Stage.LINK||stage==R8Product.Stage.EXECUTE||stage==R8Product.Stage.RESULT_COMMIT;}
+    private void requireOpen(State s){if(s.closed)throw invalid("Stage occurrence has closed");writable(s);}
+    private void writable(State s){if(publicationOnly&&s.operation!=publicationOperation)throw invalid("Publication continuation cannot edit prior worker occurrence");}
+    private void validateDependency(Operation op,Dependency d,boolean ready){
+        State p=state(d.predecessor());Operation prior=p.operation;checked(d.justification());
+        switch(d.use()){
+            case PRIOR_STAGE->{same(op.attemptId(),prior.attemptId(),"Attempt identity across stage chain");if(prior.stage().ordinal()>=op.stage().ordinal())throw invalid("Stage chain is not ordered");}
+            case RUN_LEVEL->{if(op.attemptId()!=null&&prior.attemptId()!=null||prior.stage().ordinal()>=op.stage().ordinal())throw invalid("Invalid run-level predecessor");}
+            case CONFIRMED_INTAKE->{
+                present(d.justification());Attempt source=attempts.get(prior.attemptId());
+                if(prior.stage()!=R8Product.Stage.EXTRACT||op.stage()!=R8Product.Stage.REQUEST_CHECK||source==null||source.kind()!=AttemptKind.INTAKE)throw invalid("Invalid intake confirmation chain");
+            }
+            case REPAIR_CAUSE->{
+                present(d.justification());Attempt next=attempts.get(op.attemptId());
+                if(next==null||next.kind()!=AttemptKind.REPAIR||!Objects.equals(next.previousAttempt(),prior.attemptId())||op.stage()!=R8Product.Stage.MODEL_PREPARE||!next.cause().equals(d.justification()))throw invalid("Repair occurrence lacks exact prior cause");
+                if(ready&&p.status!=Status.FAIL&&p.status!=Status.REJECTED)throw invalid("Repair cause is not an actual known failed candidate");
+                if(ready&&p.diagnostics.stream().anyMatch(x->Set.of("E_PERMISSION","E_PRESERVATION_MISMATCH","E_LIMIT","E_DEADLINE").contains(x.code())||x.effects()==Effects.UNKNOWN))throw invalid("Repair cannot extend authority or unknown effect");
+                return;
+            }
+            case ORIGINAL_BASE->{
+                present(d.justification());Attempt next=attempts.get(op.attemptId());
+                if(next==null||next.kind()!=AttemptKind.EDIT&&next.kind()!=AttemptKind.REPAIR||!Set.of(R8Product.Stage.MODEL_PREPARE,R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK).contains(op.stage()))throw invalid("Invalid original-base predecessor");
+            }
+            case SELECTED_ATTEMPT->{present(d.justification());if(op.stage()!=R8Product.Stage.VERIFY&&op.stage()!=R8Product.Stage.RESULT_COMMIT||prior.stage().ordinal()>=op.stage().ordinal())throw invalid("Invalid selected attempt predecessor");}
+            case TERMINAL_RESULT->{present(d.justification());if(op.stage()!=R8Product.Stage.RESULT_COMMIT||prior.stage()==R8Product.Stage.RESULT_COMMIT)throw invalid("Invalid terminal result predecessor");if(ready&&!p.closed)throw invalid("Result has unresolved predecessor");return;}
+        }
+        if(ready&&p.status!=Status.PASS&&p.status!=Status.NOT_APPLICABLE)throw invalid("Required predecessor has no successful actual result");
+    }
+    private void requireStageChain(State s){
+        Set<R8Product.Stage> direct=new HashSet<>();for(Dependency d:s.dependencies)if(state(d.predecessor()).status==Status.PASS)direct.add(d.predecessor().stage());
+        R8Product.Stage stage=s.operation.stage();Attempt attempt=attempts.get(s.operation.attemptId());
+        Set<R8Product.Stage> necessary=switch(stage){
+            case REQUEST_CHECK,RESULT_COMMIT->Set.of();case AUTHORIZATION->Set.of(R8Product.Stage.REQUEST_CHECK);
+            case MODEL_PREPARE->Set.of(R8Product.Stage.AUTHORIZATION);case MODEL_INVOKE->Set.of(R8Product.Stage.MODEL_PREPARE);case EXTRACT->Set.of(R8Product.Stage.MODEL_INVOKE);
+            case PARSE_VALIDATE->attempt!=null&&attempt.kind()!=AttemptKind.DIRECT&&attempt.kind()!=AttemptKind.VERIFY?Set.of(R8Product.Stage.EXTRACT):Set.of(R8Product.Stage.AUTHORIZATION);
+            case EDIT_CHECK->Set.of(R8Product.Stage.PARSE_VALIDATE);
+            case LOWER->attempt!=null&&(attempt.kind()==AttemptKind.EDIT||attempt.kind()==AttemptKind.REPAIR)?Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK):Set.of(R8Product.Stage.PARSE_VALIDATE);
+            case ENCODE->Set.of(R8Product.Stage.LOWER);case OBJECT_WRITE->Set.of(R8Product.Stage.ENCODE);
+            case LINK->attempt!=null&&attempt.kind()==AttemptKind.VERIFY?Set.of(R8Product.Stage.AUTHORIZATION):Set.of(R8Product.Stage.OBJECT_WRITE);
+            case EXECUTE->attempt!=null&&attempt.kind()==AttemptKind.VERIFY?Set.of(R8Product.Stage.AUTHORIZATION):Set.of(R8Product.Stage.LINK);
+            case VERIFY->Set.of(R8Product.Stage.EXECUTE);
+        };
+        if(!direct.containsAll(necessary))throw invalid("Stage lacks required direct predecessor evidence: "+stage);
+        if(stage==R8Product.Stage.RESULT_COMMIT&&s.dependencies.isEmpty())throw invalid("Result publication requires actual predecessor records");
+    }
+    private void present(ContentRef ref){Objects.requireNonNull(ref);if(!ref.present())throw invalid("Required prior content is unavailable");store.verifyPresent(ref);artifacts.add(ref);}
+    private void checked(ContentRef ref){Objects.requireNonNull(ref);if(ref.present())present(ref);}
+    private List<ContentRef> checkedInputs(Operation op,List<Dependency> dependencies,List<ContentRef> supplied,boolean ready){
+        Set<Operation> ancestors=ancestors(dependencies);LinkedHashSet<ContentRef> inputs=new LinkedHashSet<>();
+        for(ContentRef ref:supplied){
+            checked(ref);if(!inputs.add(ref))throw invalid("Duplicate input content reference");
+            Set<Operation> source=producers.get(ref);
+            if(source!=null&&!source.isEmpty()&&!source.contains(op)&&source.stream().noneMatch(ancestors::contains))throw invalid("Input belongs to an unselected occurrence/attempt");
+        }
+        if(ready&&op.stage()==R8Product.Stage.MODEL_INVOKE){
+            for(String slot:List.of("SEMANTIC_ROOT_PROOF","SEMANTIC_CLOSURE_PROOF","SCOPED_MEANING_RENDER"))requireInput(ancestors,inputs,Role.FORMAT_CARD,slot,op.attemptId());
+            for(String slot:List.of("PREPARED_PROMPT","PROMPT_BYTES","MODEL_REQUEST"))requireInput(ancestors,inputs,Role.PROMPT,slot,op.attemptId());
+            requireBranchFacts(ancestors,inputs,op.attemptId());
+        }
+        if(ready&&op.stage()==R8Product.Stage.PARSE_VALIDATE&&op.attemptId()!=null&&Set.of(AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(attempts.get(op.attemptId()).kind())){
+            for(String slot:List.of("SEMANTIC_ROOT_PROOF","SEMANTIC_CLOSURE_PROOF","SCOPED_MEANING_RENDER"))requireInput(ancestors,inputs,Role.FORMAT_CARD,slot,op.attemptId());
+            requireBranchFacts(ancestors,inputs,op.attemptId());
+        }
+        return List.copyOf(inputs);
+    }
+    private void requireInput(Set<Operation> ancestors,Set<ContentRef> inputs,Role role,String id,String attempt){
+        boolean found=false;for(Operation p:ancestors){
+            if(!Objects.equals(attempt,p.attemptId()))continue;State s=state(p);Binding b=s.bindings.get(new Slot(role,id));
+            if(s.status==Status.PASS&&b!=null&&b.output.content().present()&&inputs.contains(b.output.content()))found=true;
+        }
+        if(!found)throw invalid("Missing same-attempt actual required input "+role+":"+id);
+    }
+    private void requireBranchFacts(Set<Operation> ancestors,Set<ContentRef> inputs,String attempt){
+        for(Operation p:ancestors)if(Objects.equals(attempt,p.attemptId())&&p.stage()==R8Product.Stage.MODEL_PREPARE){
+            State s=state(p);if(s.status!=Status.PASS)throw invalid("Scoped candidate lacks successful prepared scope");
+            for(var e:s.bindings.entrySet())if(e.getKey().role==Role.FORMAT_CARD&&e.getKey().id.startsWith("SEMANTIC_BRANCH_FACT/")){
+                ContentRef ref=e.getValue().output.content();if(!ref.present()||!inputs.contains(ref))throw invalid("Missing same-attempt actual branch fact occurrence");present(ref);
+            }
+        }
+    }
+    private Set<Operation> ancestors(List<Dependency> dependencies){
+        Set<Operation> out=new HashSet<>();List<Operation> remaining=new ArrayList<>();for(Dependency d:dependencies)remaining.add(d.predecessor());
+        while(!remaining.isEmpty()){
+            Operation op=remaining.remove(remaining.size()-1);if(out.add(op))for(Dependency d:state(op).dependencies)remaining.add(d.predecessor());
+        }return out;
+    }
+    private List<ContentRef> withPredecessors(List<ContentRef> inputs,List<Dependency> predecessors){
+        Set<ContentRef> refs=new LinkedHashSet<>(inputs);for(Dependency d:predecessors){refs.add(state(d.predecessor()).latest);if(d.justification().present())refs.add(d.justification());}return List.copyOf(refs);
+    }
+    synchronized void startLocal(Operation operation,ContentRef resource){
+        usable();State s=state(operation);if(isExternal(operation.stage()))throw invalid("External stage needs actual observed start evidence");
+        start(s,null,resource);
+    }
+    synchronized void startExternal(Operation operation,ContentRef actualStart,ContentRef resource){
+        startExternal(operation,actualStart,null,resource);
+    }
+    synchronized void startExternal(Operation operation,ContentRef actualStart,Instant observedStart,ContentRef resource){
+        usable();State s=state(operation);if(!isExternal(operation.stage()))throw invalid("Unexpected external start for local stage");present(actualStart);start(s,actualStart,resource,observedStart);
+    }
+    private void start(State s,ContentRef actualStart,ContentRef resource){
+        start(s,actualStart,resource,Instant.now());
+    }
+    private void start(State s,ContentRef actualStart,ContentRef resource,Instant observedStart){
+        requireOpen(s);same(Status.READY,s.status,"RUNNING predecessor state");checked(resource);
+        if(s.operation.stage()==R8Product.Stage.RESULT_COMMIT){
+            authorizeCommitStart(s.operation);
+        }
+        s.started=observedStart;s.status=Status.RUNNING;s.resource=resource;s.externalStart=actualStart!=null;
+        persistTransition(s,actualStart==null?resource:actualStart);
+        if(actualStart!=null)persistEvent(s,s.operation.stage()==R8Product.Stage.RESULT_COMMIT?EventKind.COMMIT_STARTED:EventKind.EFFECT_STARTED,actualStart);
+    }
+    synchronized ContentRef authorizeCommitStart(Operation operation){
+        usable();State s=state(operation);same(R8Product.Stage.RESULT_COMMIT,operation.stage(),"Publication stage");same(Status.READY,s.status,"Publication prestart state");requireOpen(s);
+        Binding gate=s.bindings.get(new Slot(Role.RESOURCE_LEDGER,"PUBLICATION_GATE"));if(gate==null)throw invalid("Actual publication gate not bound");present(gate.output.content());
+        Map<String,Object> actual=store.readJson(gate.output.content());R8Schema.ofAsset("DP19_RevisedResourcePublication.schema.json").validate("Gate",actual);
+        same(identity.wire(),actual.get("identity"),"Publication gate run identity");
+        if(!"ALLOW_NORMAL_COMMIT".equals(actual.get("decision"))||!Boolean.FALSE.equals(actual.get("resource_violation_observed")))throw invalid("Actual resource gate denies ordinary publication");
+        return gate.output.content();
+    }
+    private void persistTransition(State s,ContentRef causal){
+        try{
+            long seq=nextEvent;Map<String,Object> wire=Json.obj("identity",identity.wire(),"attempt_id",attemptValue(s.operation),"operation_id",s.operation.id(),"stage",s.operation.stage().name(),"status",s.status.name(),
+                    "input_refs",wires(s.inputs),"output_refs",wires(List.copyOf(s.outputs)),"started_at",s.started!=null?known(s.started.toString()):s.externalStart?unknown("Actual external start observed; exact start timestamp unavailable"):na("No actual operation start"),
+                    "completed_observed_at",s.completed==null?na("No terminal operation observation"):known(s.completed.toString()),"diagnostics",s.diagnostics.stream().map(Diagnostic::wire).toList(),"resource_ledger_ref",s.resource.wire());
+            ContentRef ref=store.putJson("journal-stage-"+seq,SCHEMA,"StageRecord",wire);store.verifyPresent(ref);s.latest=ref;stageRefs.add(ref);
+            s.persisted=new StageView(s.operation,s.status,ref,s.inputs,List.copyOf(s.outputs),s.diagnostics);
+            persistEvent(s,EventKind.STAGE_TRANSITION,causal);
+        }catch(RuntimeException e){poisoned=true;throw e;}
+    }
+    private void persistEvent(State s,EventKind kind,ContentRef cause){
+        try{
+            checked(cause);if(s.latest==null)throw invalid("Event cannot reference future stage record");store.verifyPresent(s.latest);
+            ContentRef causal=cause.present()?cause:eventRefs.isEmpty()?cause:eventRefs.get(eventRefs.size()-1);
+            long seq=nextEvent;nextEvent=Math.addExact(nextEvent,1);
+            Map<String,Object> wire=Json.obj("identity",identity.wire(),"attempt_id",attemptValue(s.operation),"event_seq",Long.toString(seq),"observed_at",known(Instant.now().toString()),
+                    "event_kind",kind.name(),"stage",s.operation.stage().name(),"stage_ref",s.latest.wire(),"causal_ref",causal.wire(),"operation_id",s.operation.id());
+            ContentRef ref=store.putJson("journal-event-"+seq,SCHEMA,"EventRecord",wire);store.verifyPresent(ref);eventRefs.add(ref);
+        }catch(RuntimeException e){poisoned=true;throw e;}
+    }
+    private static List<Map<String,Object>> wires(List<ContentRef> refs){return refs.stream().map(ContentRef::wire).toList();}
+    synchronized ContentRef event(Operation operation,EventKind kind,ContentRef actualCause){
+        usable();State s=state(operation);writable(s);Objects.requireNonNull(kind);present(actualCause);
+        if(Set.of(EventKind.STAGE_TRANSITION,EventKind.ARTIFACT_OBSERVED,EventKind.COMMIT_STARTED,EventKind.EFFECT_STARTED).contains(kind))throw invalid("Internal event must originate from actual stage or binding lifecycle");
+        if(kind==EventKind.RECONCILIATION){if(!s.closed)throw invalid("Reconciliation requires prior closed observation");}
+        else{
+            requireOpen(s);if(s.status!=Status.READY&&s.status!=Status.RUNNING)throw invalid("Event outside admitted stage");
+            if(kind==EventKind.COMMIT_OBSERVED){if(operation.stage()!=R8Product.Stage.RESULT_COMMIT||s.status!=Status.RUNNING||!s.externalStart||s.commitObserved)throw invalid("Commit observation without distinct actual start");s.commitObserved=true;}
+        }
+        persistEvent(s,kind,actualCause);return eventRefs.get(eventRefs.size()-1);
+    }
+    synchronized ContentRef bind(Operation operation,Role role,String slotId,ContentRef content,List<ContentRef> parents,List<ContentRef> profiles){
+        usable();State s=state(operation);writable(s);ArtifactOutput out=new ArtifactOutput(role,slotId,content,parents,profiles);
+        validateOutput(s,out);
+        if(s.status==Status.READY){
+            if(s.operation.stage()!=R8Product.Stage.RESULT_COMMIT||!READY_COMMIT.contains(new Slot(role,slotId)))throw invalid("READY artifact binding is restricted to actual publication preparation");
+        }else if(s.status!=Status.RUNNING&&!s.closed)throw invalid("Artifact has no actual producing stage snapshot");
+        else if(s.closed&&!s.outputs.contains(content))throw invalid("Closed stage cannot acquire new output content");
+        return persistBinding(s,out);
+    }
+    private ContentRef persistBinding(State s,ArtifactOutput out){
+        try{
+            if(s.latest==null)throw invalid("Artifact binding requires immutable prior stage snapshot");store.verifyPresent(s.latest);
+            Map<String,Object> wire=Json.obj("schema","AIC.ArtifactBinding/2","identity",identity.wire(),"attempt_id",attemptValue(s.operation),"operation_id",s.operation.id(),"role",out.role().name(),"slot_id",out.slotId(),
+                    "content",out.content().wire(),"producer_stage_ref",s.latest.wire(),"parent_refs",wires(out.parents()),"profile_refs",wires(out.profiles()),"observed_at",known(Instant.now().toString()));
+            ContentRef ref=store.putJson("journal-binding-"+(bindingRefs.size()+1),SCHEMA,"ArtifactBinding",wire);store.verifyPresent(ref);
+            s.bindings.put(new Slot(out.role(),out.slotId()),new Binding(out,ref));s.outputs.add(out.content());bindingRefs.add(ref);
+            if(out.content().present())producers.computeIfAbsent(out.content(),k->new HashSet<>()).add(s.operation);
+            persistEvent(s,EventKind.ARTIFACT_OBSERVED,ref);return ref;
+        }catch(RuntimeException e){poisoned=true;throw e;}
+    }
+    private void validateOutput(State s,ArtifactOutput out){
+        Slot slot=new Slot(out.role(),out.slotId());if(!allowedSlot(s.operation.stage(),slot))throw invalid("Role/slot does not belong to producing stage: "+slot);
+        if(s.bindings.containsKey(slot))throw invalid("Duplicate actual role/slot occurrence");
+        checked(out.content());Set<ContentRef> seen=new HashSet<>();Set<Operation> ancestors=ancestors(s.dependencies);ancestors.add(s.operation);
+        for(ContentRef p:out.parents()){
+            present(p);if(!seen.add(p)||p.equals(out.content()))throw invalid("Duplicate or self-referential artifact parent");
+            Set<Operation> source=producers.get(p);if(!publicationOnly&&source!=null&&source.stream().noneMatch(ancestors::contains))throw invalid("Artifact parent belongs to another unselected attempt");
+        }
+        Set<ContentRef> admittedProfiles=new HashSet<>(s.inputs);
+        for(Operation op:ancestors)admittedProfiles.addAll(state(op).inputs);
+        if(publicationOnly)for(State prior:operations.values()){
+            admittedProfiles.addAll(prior.inputs);for(Binding b:prior.bindings.values())admittedProfiles.addAll(b.output.profiles());
+        }
+        seen.clear();for(ContentRef p:out.profiles()){
+            present(p);if(!seen.add(p)||p.equals(out.content()))throw invalid("Duplicate or self-referential profile reference");
+            if(!admittedProfiles.contains(p))throw invalid("Artifact profile was not an admitted occurrence or predecessor profile");
+        }
+        if(out.content().present())validateRoleContent(s,out);
+    }
+    private void validateRoleContent(State s,ArtifactOutput out){
+        String slot=out.slotId(),def=null,asset="DP03_FinalModelContracts.schema.json";
+        if(out.role()==Role.FORMAT_CARD){
+            if(slot.equals("SEMANTIC_ROOT_PROOF"))def="ScopeRootProof";
+            else if(slot.equals("SEMANTIC_CLOSURE_PROOF"))def="ScopeClosureProof";
+            else if(slot.equals("SCOPED_MEANING_RENDER"))def="ScopedMeaningRender";
+            else if(slot.equals("PROMPT_CAPABILITY_INDEX"))def="PromptCapabilityIndex";
+            else if(slot.equals("PROMPT_PROJECTION"))def="PromptProjection";
+            else if(slot.startsWith("SEMANTIC_BRANCH_FACT/"))def="ScopeBranchFact";
+        }else if(out.role()==Role.VALIDATION&&slot.equals("MODEL_SCOPE_CONTAINMENT"))def="ScopeContainmentRecord";
+        else if(out.role()==Role.PROMPT&&slot.equals("PREPARED_PROMPT"))def="PreparedPrompt";
+        else if(out.role()==Role.PROMPT&&slot.equals("MODEL_REQUEST"))def="ModelRequest";
+        else if(out.role()==Role.CLAUSES&&slot.equals("INTAKE_CANDIDATE"))def="IntakeCandidate";
+        else if(out.role()==Role.RAW_RESPONSE&&slot.equals("RAW_METADATA"))def="RawResponse";
+        else if(out.role()==Role.RAW_RESPONSE&&slot.equals("ACTUAL_MODEL_OBSERVATION"))def="ActualModelObservation";
+        else if(out.role()==Role.RESOURCE_LEDGER&&slot.equals("MODEL_INVOCATION"))def="Invocation";
+        else if(out.role()==Role.RESOURCE_LEDGER&&slot.equals("MODEL_USAGE"))def="Usage";
+        else if(out.role()==Role.RESOURCE_LEDGER&&slot.equals("MODEL_PREFLIGHT"))def="ProviderPreflight";
+        else if(out.role()==Role.RESOURCE_LEDGER&&slot.equals("MODEL_COUNT_OBSERVATION"))def="CountObservation";
+        else if(out.role()==Role.CLAUSES&&slot.equals("REPAIR_PLAN"))def="RepairPlan";
+        if(def==null){
+            asset="DP02_FinalRequestEnvelope.schema.json";
+            def=switch(out.role().name()+":"+slot){
+                case "RAW_REQUEST:SOURCE_ACQUISITION"->"SourceAcquisition";case "CLAUSES:CONFIRMED_CLAUSE_MAP"->"ClauseMap";case "CLAUSES:REQUEST_ENVELOPE"->"RequestEnvelope";
+                case "CLAUSES:INTENT_PLAN"->"IntentPlan";case "CLAUSES:INTAKE_CONFIRMATION"->"IntakeConfirmation";case "CLAUSES:INTAKE_DECISION"->"IntakeDecisionRecord";
+                case "CLAUSES:INTENT_OPERATION_GRAPH"->"IntentOperationGraph";case "ORACLE:FIXED_INPUT_BANK"->"InputBank";case "ORACLE:SCOPE_BINDING_RECORD"->"ScopeBindingRecord";
+                case "CLAUSES:REALIZATION_TRACE"->"ClauseRealizationTrace";default->null;
+            };
+        }
+        if(def==null&&out.role()==Role.IR&&slot.equals("TYPED_IR")){asset="DP05_FinalValidationArtifacts.schema.json";def="TypedIR";}
+        if(def==null&&out.role()==Role.VALIDATION&&slot.equals("SEMANTIC_REPORT")){asset="DP05_FinalValidationArtifacts.schema.json";def="ValidationRecord";}
+        if(def==null&&out.role()==Role.BUILD_RECORD&&slot.equals("ACTUAL_PROVENANCE")){asset=SCHEMA;def="BuildRecord";}
+        if(def!=null){
+            Map<String,Object> actual=store.readJson(out.content());R8Schema.ofAsset(asset).validate(def,actual);
+            Map<String,Object> runIdentity=identity.wire();for(String key:runIdentity.keySet())if(actual.containsKey(key))same(runIdentity.get(key),actual.get(key),"Artifact run field "+key);
+            Object run=actual.get("identity");if(run instanceof Map<?,?>)validateActualIdentity(s,Json.object(run));
+            if(s.operation.attemptId()!=null&&actual.containsKey("attempt_id")){
+                Object attempt=actual.get("attempt_id");if(attempt instanceof String) same(s.operation.attemptId(),attempt,"Artifact stage attempt");
+                else if(attempt instanceof Map<?,?> m&&"KNOWN".equals(m.get("state")))same(s.operation.attemptId(),m.get("value"),"Artifact stage attempt");
+            }
+            if(def.equals("ValidationRecord"))same(s.operation.id(),actual.get("operation_id"),"Actual typed validation stage operation");
+        }
+        if(out.role()==Role.RESOURCE_LEDGER&&slot.equals("PUBLICATION_GATE")){
+            Map<String,Object> gate=store.readJson(out.content());R8Schema.ofAsset("DP19_RevisedResourcePublication.schema.json").validate("Gate",gate);same(identity.wire(),gate.get("identity"),"Publication gate identity");
+        }
+    }
+    private void validateActualIdentity(State s,Map<String,Object> actual){
+        Map<String,Object> expected=identity.wire();
+        if(actual.get("identity") instanceof Map<?,?>){
+            same(expected,actual.get("identity"),"Artifact run identity");Attempt a=attempts.get(s.operation.attemptId());
+            if(a==null||a.phaseOperationId()==null)throw invalid("Actual model artifact lacks declared attempt/phase operation");
+            same(a.id(),actual.get("attempt_id"),"Artifact attempt identity");same(a.kind().name(),actual.get("phase"),"Artifact model phase");same(a.phaseOperationId(),actual.get("operation_id"),"Artifact phase operation identity");
+        }else for(String key:expected.keySet())if(actual.containsKey(key))same(expected.get(key),actual.get(key),"Artifact "+key);
+    }
+    synchronized ContentRef requireOutput(Operation operation,Role role,String slot){
+        usable();State s=state(operation);same(Status.PASS,s.status,"Output producer status");Binding b=s.bindings.get(new Slot(role,slot));
+        if(b==null)throw invalid("Actual producer role/slot missing");present(b.output.content());return b.output.content();
+    }
+    synchronized ContentRef finishWithBindings(Operation operation,Status status,List<ArtifactOutput> outputs,List<Diagnostic> diagnostics,ContentRef resource){
+        usable();State s=state(operation);requireOpen(s);same(Status.RUNNING,s.status,"Terminal predecessor state");
+        Set<Slot> unique=new HashSet<>();for(ArtifactOutput out:outputs){validateOutput(s,out);if(!unique.add(new Slot(out.role(),out.slotId())))throw invalid("Duplicate terminal output slot");}
+        for(ArtifactOutput out:outputs)persistBinding(s,out);
+        return finish(operation,status,List.copyOf(s.outputs),diagnostics,resource);
+    }
+    synchronized ContentRef finish(Operation operation,Status status,List<ContentRef> outputs,List<Diagnostic> diagnostics,ContentRef resource){
+        usable();State s=state(operation);requireOpen(s);same(Status.RUNNING,s.status,"Terminal predecessor state");
+        if(!status.terminal()||status==Status.NOT_APPLICABLE)throw invalid("Invalid started-stage terminal state");
+        List<ContentRef> listed=List.copyOf(outputs);Set<ContentRef> unique=new LinkedHashSet<>(listed);if(unique.size()!=listed.size()||!unique.equals(s.outputs))throw invalid("Terminal outputs must be actual role-bound content");
+        checked(resource);validateDiagnostics(s,status,diagnostics,true);
+        if(status==Status.PASS){requirePassOutputs(s);if(operation.stage()==R8Product.Stage.RESULT_COMMIT&&!s.commitObserved)throw invalid("Commit PASS requires actual distinct commit observation");}
+        s.diagnostics=List.copyOf(diagnostics);s.resource=resource;s.status=status;s.completed=Instant.now();s.closed=true;persistTransition(s,resource);return s.latest;
+    }
+    synchronized ContentRef refuse(Operation operation,Status terminal,List<Diagnostic> diagnostics,ContentRef resource){
+        usable();State s=state(operation);requireOpen(s);if(s.status!=Status.NOT_RUN&&s.status!=Status.READY)throw invalid("Prestart refusal after actual work began");
+        if(!terminal.terminal()||terminal==Status.PASS||terminal==Status.NOT_APPLICABLE)throw invalid("Invalid prestart refusal classification");
+        checked(resource);validateDiagnostics(s,terminal,diagnostics,false);s.diagnostics=List.copyOf(diagnostics);s.resource=resource;s.status=terminal;s.completed=Instant.now();s.closed=true;persistTransition(s,resource);return s.latest;
+    }
+    synchronized ContentRef skip(Operation operation,ContentRef actualScopeProof,String reason){
+        usable();State s=state(operation);same(Status.NOT_RUN,s.status,"Nonapplicable predecessor state");requireOpen(s);present(actualScopeProof);required(reason);
+        s.status=Status.NOT_APPLICABLE;s.closed=true;s.diagnostics=List.of(Diagnostic.simple(operation.stage(),"NOT_APPLICABLE","APPLICABILITY",Severity.INFO,reason,actualScopeProof,Effects.NOT_APPLICABLE));
+        persistTransition(s,actualScopeProof);return s.latest;
+    }
+    synchronized ContentRef leaveNotRun(Operation operation,ContentRef dependencyFailure,String reason){
+        usable();State s=state(operation);same(Status.NOT_RUN,s.status,"Dependent NOT_RUN predecessor state");requireOpen(s);present(dependencyFailure);required(reason);
+        if(s.dependencies.stream().map(d->state(d.predecessor())).noneMatch(p->p.closed&&p.status!=Status.PASS&&p.status!=Status.NOT_APPLICABLE&&p.latest.equals(dependencyFailure)))
+            throw invalid("Dependent NOT_RUN requires actual earlier closed non-success stage snapshot");
+        s.closed=true;s.diagnostics=List.of(Diagnostic.simple(operation.stage(),"NOT_RUN","DEPENDENCY",Severity.INFO,reason,dependencyFailure,Effects.NO_EFFECT));persistTransition(s,dependencyFailure);return s.latest;
+    }
+    private void validateDiagnostics(State s,Status status,List<Diagnostic> diagnostics,boolean started){
+        if(status!=Status.PASS&&diagnostics.isEmpty())throw invalid("Terminal refusal lacks actual diagnostic");
+        for(Diagnostic d:diagnostics){
+            same(s.operation.stage(),d.stage(),"Diagnostic stage");checked(d.cause());
+            if(status==Status.PASS&&(d.severity()==Severity.ERROR||d.severity()==Severity.FATAL))throw invalid("Successful stage carries a terminal error diagnostic");
+            if(!started&&status!=Status.UNKNOWN&&d.effects()!=Effects.NO_EFFECT&&d.effects()!=Effects.NOT_APPLICABLE)throw invalid("Prestart refusal misstates actual effects");
+            for(Map<String,Object> value:List.of(d.expected(),d.actual()))if("KNOWN".equals(value.get("state"))&&value.get("value") instanceof Map<?,?> m&&"CONTENT_REF".equals(m.get("kind")))checked(ContentRef.read(m.get("value")));
+        }
+        if(status==Status.UNKNOWN&&s.externalStart&&diagnostics.stream().noneMatch(d->d.effects()==Effects.UNKNOWN||d.effects()==Effects.PARTIAL))throw invalid("Unknown actual external outcome lacks unresolved effect diagnostic");
+    }
+    private static final Set<Slot> READY_COMMIT=Set.of(new Slot(Role.RESOURCE_LEDGER,"PUBLICATION_GATE"),new Slot(Role.RESOURCE_LEDGER,"DEADLINE_CHECK"),new Slot(Role.RESOURCE_LEDGER,"FINAL_RESOURCE_EVIDENCE"),
+            new Slot(Role.RESULT,"STAGED_RUN_RESULT"),new Slot(Role.BUILD_RECORD,"ACTUAL_PROVENANCE"),new Slot(Role.AUTHORIZATION,"COMMIT_GRANT"),new Slot(Role.RESULT,"RUN_RESULT"));
+    private static final Map<R8Product.Stage,Set<String>> SLOTS=Map.ofEntries(
+            Map.entry(R8Product.Stage.REQUEST_CHECK,Set.of("RAW_REQUEST:STORED_ORIGINAL","RAW_REQUEST:SOURCE_ACQUISITION","CLAUSES:INTAKE_CANDIDATE","CLAUSES:CONFIRMED_CLAUSE_MAP","CLAUSES:REQUEST_ENVELOPE","CLAUSES:INTENT_PLAN","CLAUSES:INTAKE_CONFIRMATION","CLAUSES:INTAKE_DECISION","CLAUSES:INTENT_OPERATION_GRAPH","ORACLE:ORIGIN_RECORDS","ORACLE:FIXED_INPUT_BANK","ORACLE:SCOPE_BINDING_RECORD")),
+            Map.entry(R8Product.Stage.AUTHORIZATION,Set.of("AUTHORIZATION:ACCEPTED_GRANT","RESOURCE_LEDGER:ADMISSION_SNAPSHOT","RESOURCE_LEDGER:GUARD_BINDING_AND_MEASUREMENT_PLAN")),
+            Map.entry(R8Product.Stage.MODEL_PREPARE,Set.of("PROMPT:MODEL_REQUEST","PROMPT:MODEL_TEMPLATE","PROMPT:PREPARED_PROMPT","PROMPT:PROMPT_BYTES","FORMAT_CARD:SEMANTIC_ROOT_PROOF","FORMAT_CARD:SEMANTIC_CLOSURE_PROOF","FORMAT_CARD:SCOPED_MEANING_RENDER","FORMAT_CARD:SEMANTIC_BRANCH_FACT","FORMAT_CARD:PROMPT_CAPABILITY_INDEX","FORMAT_CARD:PROMPT_PROJECTION")),
+            Map.entry(R8Product.Stage.MODEL_INVOKE,Set.of("PROMPT:DISPATCH.REQUEST_BYTES/count","PROMPT:DISPATCH.REQUEST_BYTES/generate","RAW_RESPONSE:DISPATCH.RESPONSE_BYTES/count","RAW_RESPONSE:DISPATCH.RESPONSE_BYTES/generate","RAW_RESPONSE:RAW_METADATA","RESOURCE_LEDGER:MODEL_INVOCATION","RESOURCE_LEDGER:MODEL_USAGE","RESOURCE_LEDGER:MODEL_PREFLIGHT","RESOURCE_LEDGER:MODEL_COUNT_OBSERVATION","RAW_RESPONSE:WIRE_BYTES","RAW_RESPONSE:ACTUAL_MODEL_OBSERVATION","RESULT:ATTEMPT_GENERATION_RECORD")),
+            Map.entry(R8Product.Stage.EXTRACT,Set.of("EXTRACTED:PAYLOAD_BYTES","EXTRACTED:MODEL_CLAIMS","CLAUSES:INTAKE_CANDIDATE","EXTRACTED:PATCH_WRAPPER","EXTRACTED:SYMBOL_OR_PATCH_BYTES","CLAUSES:MODEL_RELATION_CLAIMS","RESULT:ATTEMPT_GENERATION_RECORD")),
+            Map.entry(R8Product.Stage.PARSE_VALIDATE,Set.of("SYMBOL:CANONICAL_CANDIDATE","VALIDATION:SEMANTIC_REPORT","IR:TYPED_IR","SOURCE_MAP:CANONICAL_IDS","CLAUSES:REALIZATION_TRACE","VALIDATION:MODEL_SCOPE_CONTAINMENT","VALIDATION:RESULT","CLAUSES:REPAIR_PLAN","VALIDATION:ABSENT_PATH_WITNESS","EDIT_DIFF:PRESERVATION","RESULT:ATTEMPT_GENERATION_RECORD")),
+            Map.entry(R8Product.Stage.EDIT_CHECK,Set.of("EDIT_DIFF:FULL_SEMANTIC_DIFF","VALIDATION:PRESERVATION_REPORT","EDIT_DIFF:PRESERVATION","VALIDATION:RESULT","CLAUSES:REPAIR_PLAN","VALIDATION:ABSENT_PATH_WITNESS","RESULT:ATTEMPT_GENERATION_RECORD")),
+            Map.entry(R8Product.Stage.LOWER,Set.of("MIR:LEGALIZED_IR","SOURCE_MAP:METER_AND_NODE_MAP","RELOCATION:SYMBOLIC_RELOCS","BUILD_RECORD:ACTUAL_PROVENANCE")),
+            Map.entry(R8Product.Stage.ENCODE,Set.of("MACHINE_BYTES:ENCODED_SECTIONS","RELOCATION:TARGET_RELOCS","SOURCE_MAP:PC_MAP","BUILD_RECORD:ACTUAL_PROVENANCE")),
+            Map.entry(R8Product.Stage.OBJECT_WRITE,Set.of("OBJECT:ACTUAL_OBJECT_BYTES","RELOCATION:OBJECT_RECORDS","SOURCE_MAP:OBJECT_MAP","BUILD_RECORD:ACTUAL_PROVENANCE")),
+            Map.entry(R8Product.Stage.LINK,Set.of("LINK_OUTPUT:ACTUAL_EXE_STATIC_SHARED","LINK_OUTPUT:TOOL_STDOUT_STDERR_STATUS","BUILD_RECORD:ACTUAL_PROVENANCE")),
+            Map.entry(R8Product.Stage.EXECUTE,Set.of("STDOUT:ACTUAL_BYTES","STDERR:ACTUAL_BYTES","EXIT:CODE_SIGNAL_UNKNOWN","EFFECTS:ACTUAL_GUARD_TRACE","RESOURCE_LEDGER:EXECUTION_GUARD_OBSERVATION","RESOURCE_LEDGER:FINAL_RESOURCE_EVIDENCE")),
+            Map.entry(R8Product.Stage.VERIFY,Set.of("ORACLE:SYMBOL_REFERENCE_REPORT","ORACLE:INDEPENDENT_REQUEST_REPORT","VERDICT:DOMAIN_OBLIGATIONS_AND_VERDICT_SET","VERDICT:CLAUSE_REALIZATION_TRACE_WITH_VERDICTS","RESULT:ATTEMPT_GENERATION_RECORD")),
+            Map.entry(R8Product.Stage.RESULT_COMMIT,Set.of("RESULT:COMMITTED_MANIFEST","RESULT:POST_COMMIT_OBSERVATION","RESULT:RESOURCE_FAILURE_EVIDENCE","RESULT:ATTEMPT_GENERATION_RECORD")));
+    private static boolean allowedSlot(R8Product.Stage stage,Slot slot){
+        if(slot.role==Role.DIAGNOSTIC)return slot.id.equals(stage.name())||slot.id.matches(stage.name()+"/(0|[1-9][0-9]*)")||stage==R8Product.Stage.EXTRACT&&slot.id.equals("MODEL_DIAGNOSTIC_CLAIMS")
+                ||(stage==R8Product.Stage.PARSE_VALIDATE||stage==R8Product.Stage.EDIT_CHECK)&&slot.id.equals("ACTUAL_CAUSE");
+        if(stage==R8Product.Stage.RESULT_COMMIT&&READY_COMMIT.contains(slot))return true;
+        String key=slot.role.name()+":"+slot.id;
+        if(key.equals("FORMAT_CARD:SEMANTIC_BRANCH_FACT"))return false;
+        if(SLOTS.get(stage).contains(key))return true;
+        return stage==R8Product.Stage.MODEL_PREPARE&&slot.role==Role.FORMAT_CARD&&slot.id.matches("SEMANTIC_BRANCH_FACT/(0|[1-9][0-9]*)");
+    }
+    private ContentRef output(State s,Role role,String id){Binding b=s.bindings.get(new Slot(role,id));if(b==null||!b.output.content().present())throw invalid("PASS lacks actual output "+role+":"+id);present(b.output.content());return b.output.content();}
+    private void requirePassOutputs(State s){
+        Attempt a=attempts.get(s.operation.attemptId());
+        switch(s.operation.stage()){
+            case REQUEST_CHECK->output(s,Role.RAW_REQUEST,"STORED_ORIGINAL");
+            case AUTHORIZATION->{output(s,Role.AUTHORIZATION,"ACCEPTED_GRANT");output(s,Role.RESOURCE_LEDGER,"ADMISSION_SNAPSHOT");}
+            case MODEL_PREPARE->validatePreparedProofs(s);
+            case MODEL_INVOKE->{output(s,Role.RAW_RESPONSE,"RAW_METADATA");output(s,Role.RESOURCE_LEDGER,"MODEL_INVOCATION");output(s,Role.RESOURCE_LEDGER,"MODEL_USAGE");}
+            case EXTRACT->{output(s,Role.EXTRACTED,"PAYLOAD_BYTES");if(a!=null&&a.kind()==AttemptKind.INTAKE)output(s,Role.CLAUSES,"INTAKE_CANDIDATE");if(a!=null&&(a.kind()==AttemptKind.EDIT||a.kind()==AttemptKind.REPAIR))output(s,Role.EXTRACTED,"PATCH_WRAPPER");}
+            case PARSE_VALIDATE->{output(s,Role.SYMBOL,"CANONICAL_CANDIDATE");output(s,Role.VALIDATION,"SEMANTIC_REPORT");output(s,Role.IR,"TYPED_IR");output(s,Role.SOURCE_MAP,"CANONICAL_IDS");
+                if(a!=null&&Set.of(AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(a.kind())){Map<String,Object> proof=store.readJson(output(s,Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT"));same("PASS",proof.get("status"),"Actual contextual containment");}}
+            case EDIT_CHECK->{output(s,Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF");output(s,Role.VALIDATION,"PRESERVATION_REPORT");}
+            case LOWER->{output(s,Role.MIR,"LEGALIZED_IR");output(s,Role.SOURCE_MAP,"METER_AND_NODE_MAP");output(s,Role.RELOCATION,"SYMBOLIC_RELOCS");}
+            case ENCODE->{output(s,Role.MACHINE_BYTES,"ENCODED_SECTIONS");output(s,Role.RELOCATION,"TARGET_RELOCS");output(s,Role.SOURCE_MAP,"PC_MAP");}
+            case OBJECT_WRITE->{output(s,Role.OBJECT,"ACTUAL_OBJECT_BYTES");output(s,Role.RELOCATION,"OBJECT_RECORDS");output(s,Role.SOURCE_MAP,"OBJECT_MAP");}
+            case LINK->{output(s,Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED");output(s,Role.LINK_OUTPUT,"TOOL_STDOUT_STDERR_STATUS");}
+            case EXECUTE->{output(s,Role.STDOUT,"ACTUAL_BYTES");output(s,Role.STDERR,"ACTUAL_BYTES");output(s,Role.EXIT,"CODE_SIGNAL_UNKNOWN");output(s,Role.EFFECTS,"ACTUAL_GUARD_TRACE");output(s,Role.RESOURCE_LEDGER,"EXECUTION_GUARD_OBSERVATION");}
+            case VERIFY->{output(s,Role.ORACLE,"SYMBOL_REFERENCE_REPORT");output(s,Role.ORACLE,"INDEPENDENT_REQUEST_REPORT");output(s,Role.VERDICT,"DOMAIN_OBLIGATIONS_AND_VERDICT_SET");}
+            case RESULT_COMMIT->{output(s,Role.RESULT,"COMMITTED_MANIFEST");output(s,Role.RESULT,"POST_COMMIT_OBSERVATION");}
+        }
+    }
+    private void validatePreparedProofs(State s){
+        ContentRef request=output(s,Role.PROMPT,"MODEL_REQUEST");ContentRef template=output(s,Role.PROMPT,"MODEL_TEMPLATE"),prepared=output(s,Role.PROMPT,"PREPARED_PROMPT"),bytes=output(s,Role.PROMPT,"PROMPT_BYTES");
+        ContentRef index=output(s,Role.FORMAT_CARD,"PROMPT_CAPABILITY_INDEX"),projection=output(s,Role.FORMAT_CARD,"PROMPT_PROJECTION");
+        ContentRef root=output(s,Role.FORMAT_CARD,"SEMANTIC_ROOT_PROOF"),closure=output(s,Role.FORMAT_CARD,"SEMANTIC_CLOSURE_PROOF"),render=output(s,Role.FORMAT_CARD,"SCOPED_MEANING_RENDER");
+        Map<String,Object> roots=store.readJson(root),closed=store.readJson(closure),rendered=store.readJson(render),prompt=store.readJson(prepared);
+        same("READY",roots.get("status"),"Actual model scope root state");same("EXACT_CLOSED",closed.get("verification_state"),"Actual model scope closure state");same("COMPLETE_WITH_SCOPE",rendered.get("state"),"Actual scoped render state");
+        same(root.wire(),closed.get("root_proof_ref"),"Actual scope closure root reference");same(root.wire(),rendered.get("root_proof_ref"),"Actual render root reference");same(closure.wire(),rendered.get("closure_proof_ref"),"Actual render closure reference");
+        same(render.wire(),prompt.get("scoped_meaning_render_ref"),"Actual prepared prompt render reference");same(request.wire(),prompt.get("request_ref"),"Actual prepared model request reference");same(bytes.wire(),prompt.get("prompt_ref"),"Actual prepared prompt bytes reference");
+        same(template.wire(),prompt.get("template_ref"),"Actual prepared model template reference");same(index.wire(),prompt.get("capability_list_ref"),"Actual full capability index reference");same(projection.wire(),prompt.get("prompt_projection_ref"),"Actual model prompt projection reference");
+        Map<String,Object> projected=store.readJson(projection);same(request.wire(),projected.get("request_ref"),"Actual projection model request reference");same(index.wire(),projected.get("complete_capability_index_ref"),"Actual projection capability index reference");same(render.wire(),projected.get("scoped_meaning_render_ref"),"Actual projection scoped render reference");
+        Map<Long,ContentRef> indexed=new java.util.TreeMap<>();Set<List<Object>> identities=new HashSet<>();
+        for(var e:s.bindings.entrySet())if(e.getKey().role==Role.FORMAT_CARD&&e.getKey().id.startsWith("SEMANTIC_BRANCH_FACT/")){
+            long ordinal=R8Budget.unsigned(e.getKey().id.substring("SEMANTIC_BRANCH_FACT/".length()));ContentRef ref=e.getValue().output.content();present(ref);
+            Map<String,Object> fact=store.readJson(ref);if(!identities.add(List.of(fact.get("selector_kind"),fact.get("selector_key"))))throw invalid("Duplicate canonical branch fact identity");
+            indexed.put(ordinal,ref);
+        }
+        List<ContentRef> facts=new ArrayList<>();long next=0;for(var e:indexed.entrySet()){if(e.getKey()!=next++)throw invalid("Branch fact ordinal gap");facts.add(e.getValue());}
+        same(wires(facts),roots.get("branch_fact_refs"),"Actual root branch fact occurrences");same(wires(facts),closed.get("branch_fact_refs"),"Actual closure branch fact occurrences");
+    }
+    synchronized StageView view(Operation operation){State s=state(operation);if(s.persisted==null)throw invalid("Stage occurrence has no actual persisted snapshot");return s.persisted;}
+    synchronized Operation publicationOperation(){if(publicationOperation==null)throw invalid("No publication-only continuation occurrence");return publicationOperation;}
+    /** Continue only actual RESULT_COMMIT metadata after the measured worker has quiesced. */
+    static R8StageJournal resumePublication(R8EvidenceStore controller,JournalSnapshot prefix){
+        Objects.requireNonNull(prefix);if(prefix.poisoned()||!prefix.complete())throw invalid("Incomplete worker journal cannot enter publication");
+        R8StageJournal j=new R8StageJournal(controller,prefix.identity());j.readPublicationPrefix(prefix);return j;
+    }
+    private void readPublicationPrefix(JournalSnapshot prefix){
+        Set<ContentRef> stageSet=unique(prefix.stageRefs()),eventSet=unique(prefix.eventRefs()),bindingSet=unique(prefix.bindingRefs());
+        if(!java.util.Collections.disjoint(stageSet,eventSet)||!java.util.Collections.disjoint(stageSet,bindingSet)||!java.util.Collections.disjoint(eventSet,bindingSet))throw invalid("Journal record references alias different record kinds");
+        Set<ContentRef> knownStages=new HashSet<>(),knownEvents=new HashSet<>(),knownBindings=new HashSet<>();Set<String> externalStarts=new HashSet<>();
+        for(ContentRef ref:prefix.artifactRefs()){present(ref);artifacts.add(ref);}
+        Map<ContentRef,State> stageOwners=new HashMap<>();
+        int nextStageIndex=0,nextBindingIndex=0;long seq=1;
+        for(ContentRef eventRef:prefix.eventRefs()){
+            Map<String,Object> event=actualRecord(eventRef,"EventRecord");same(identity.wire(),event.get("identity"),"Event run identity");same(Long.toString(seq++),event.get("event_seq"),"Contiguous event sequence");
+            EventKind kind=EventKind.valueOf(Json.text(event.get("event_kind")));ContentRef stageRef=ContentRef.read(event.get("stage_ref")),cause=ContentRef.read(event.get("causal_ref"));
+            if(kind==EventKind.STAGE_TRANSITION){
+                if(nextStageIndex>=prefix.stageRefs().size()||!prefix.stageRefs().get(nextStageIndex++).equals(stageRef)||!knownStages.add(stageRef))throw invalid("Missing or reordered actual stage transition reference");
+                Map<String,Object> stage=actualRecord(stageRef,"StageRecord");State owner=readStage(stageRef,stage,stageSet,eventSet,bindingSet,knownStages,knownEvents,knownBindings);
+                stageOwners.put(stageRef,owner);stageRefs.add(stageRef);
+            }
+            State owner=stageOwners.get(stageRef);if(owner==null||!stageRef.equals(owner.latest))throw invalid("Event references a future or superseded stage snapshot");
+            same(owner.operation.id(),event.get("operation_id"),"Event producing occurrence");same(owner.operation.stage().name(),event.get("stage"),"Event stage");same(attemptValue(owner.operation),event.get("attempt_id"),"Event attempt");
+            if(kind==EventKind.ARTIFACT_OBSERVED){
+                if(nextBindingIndex>=prefix.bindingRefs().size()||!prefix.bindingRefs().get(nextBindingIndex++).equals(cause)||!knownBindings.add(cause))throw invalid("Missing or reordered actual artifact binding event");
+                Map<String,Object> b=actualRecord(cause,"ArtifactBinding");readBinding(owner,stageRef,b,cause,stageSet,eventSet,bindingSet,knownStages,knownEvents,knownBindings);bindingRefs.add(cause);
+            }
+            if(kind==EventKind.COMMIT_STARTED||kind==EventKind.COMMIT_OBSERVED)throw invalid("Worker prefix already contains actual commit execution");
+            if(kind==EventKind.EFFECT_STARTED){if(!cause.present()||owner.status!=Status.RUNNING||!owner.externalStart||!externalStarts.add(owner.operation.id()))throw invalid("Actual external start event missing or duplicates a stage start");}
+            if(kind!=EventKind.STAGE_TRANSITION&&kind!=EventKind.ARTIFACT_OBSERVED){
+                if(kind==EventKind.RECONCILIATION){if(!owner.closed)throw invalid("Reconciliation precedes actual terminal state");}
+                else if(owner.status!=Status.READY&&owner.status!=Status.RUNNING)throw invalid("Non-transition event outside actual admitted stage");
+            }
+            checkPrior(cause,stageSet,eventSet,bindingSet,knownStages,knownEvents,knownBindings);knownEvents.add(eventRef);eventRefs.add(eventRef);
+        }
+        if(nextStageIndex!=prefix.stageRefs().size()||nextBindingIndex!=prefix.bindingRefs().size())throw invalid("Worker prefix has records without contiguous causal events");
+        nextEvent=seq;List<StageView> actualViews=new ArrayList<>();int ready=0;
+        for(State s:operations.values()){
+            actualViews.add(s.persisted);
+            if(s.operation.stage()==R8Product.Stage.RESULT_COMMIT&&s.status==Status.READY){publicationOperation=s.operation;ready++;}
+            else if(!s.closed)throw invalid("Worker prefix has an unfinished nonpublication occurrence");
+            if(s.externalStart&&!externalStarts.contains(s.operation.id()))throw invalid("Actual external stage has no start observation in journal prefix");
+            if(s.closed)for(Binding b:s.bindings.values())if(!s.persisted.outputRefs().contains(b.output.content()))throw invalid("Closed occurrence omits actual artifact binding content");
+        }
+        if(ready!=1||!actualViews.equals(prefix.stages()))throw invalid("Actual saved worker stage views differ or publication READY is absent");
+        // Verification does not silently add prior stage/event records to the worker's artifact inventory.
+        Set<ContentRef> actualInventory=new HashSet<>(artifacts);actualInventory.removeAll(stageSet);actualInventory.removeAll(eventSet);actualInventory.removeAll(bindingSet);
+        if(!Set.copyOf(prefix.artifactRefs()).containsAll(actualInventory))throw invalid("Worker prefix omits actual referenced content from artifact inventory");
+        artifacts.clear();artifacts.addAll(prefix.artifactRefs());
+        publicationOnly=true;if(!snapshot().complete())throw invalid("Worker prefix does not cover all stage occurrences");
+    }
+    private static Set<ContentRef> unique(List<ContentRef> refs){Set<ContentRef> result=new HashSet<>();for(ContentRef ref:refs)if(!ref.present()||!result.add(ref))throw invalid("Duplicate or unavailable immutable journal record reference");return result;}
+    private Map<String,Object> actualRecord(ContentRef ref,String type){present(ref);Map<String,Object> value=store.readJson(ref);R8Schema.ofAsset(SCHEMA).validate(type,value);return value;}
+    private void checkPrior(ContentRef ref,Set<ContentRef> allStages,Set<ContentRef> allEvents,Set<ContentRef> allBindings,Set<ContentRef> stages,Set<ContentRef> events,Set<ContentRef> bindings){
+        checked(ref);if(allStages.contains(ref)&&!stages.contains(ref)||allEvents.contains(ref)&&!events.contains(ref)||allBindings.contains(ref)&&!bindings.contains(ref))throw invalid("Journal record points to future content");
+    }
+    private static List<ContentRef> readRefs(Object value){return Json.array(value).stream().map(ContentRef::read).toList();}
+    private static String readAttempt(Object value){Map<String,Object> m=Json.object(value);String state=Json.text(m.get("state"));if(state.equals("KNOWN"))return Json.text(m.get("value"));if(state.equals("NOT_APPLICABLE"))return null;throw invalid("Unknown attempt identity in actual publication prefix");}
+    private static Instant readTime(Object value){Map<String,Object> m=Json.object(value);return "KNOWN".equals(m.get("state"))?Instant.parse(Json.text(m.get("value"))):null;}
+    private State readStage(ContentRef ref,Map<String,Object> wire,Set<ContentRef> allStages,Set<ContentRef> allEvents,Set<ContentRef> allBindings,Set<ContentRef> stages,Set<ContentRef> events,Set<ContentRef> bindings){
+        same(identity.wire(),wire.get("identity"),"Stage run identity");String id=Json.text(wire.get("operation_id"));
+        Operation op=new Operation(id,readAttempt(wire.get("attempt_id")),R8Product.Stage.valueOf(Json.text(wire.get("stage"))));Status next=Status.valueOf(Json.text(wire.get("status")));
+        List<ContentRef> inputs=readRefs(wire.get("input_refs")),outputs=readRefs(wire.get("output_refs"));
+        for(ContentRef content:inputs){if(content.equals(ref))throw invalid("Stage input points to itself");checkPrior(content,allStages,allEvents,allBindings,stages,events,bindings);}
+        for(ContentRef content:outputs){if(content.equals(ref))throw invalid("Stage output points to itself");checkPrior(content,allStages,allEvents,allBindings,stages,events,bindings);}
+        ContentRef resource=ContentRef.read(wire.get("resource_ledger_ref"));checkPrior(resource,allStages,allEvents,allBindings,stages,events,bindings);
+        List<Diagnostic> diagnostics=new ArrayList<>();for(Object value:Json.array(wire.get("diagnostics"))){Diagnostic d=readDiagnostic(value);same(op.stage(),d.stage(),"Stage diagnostic identity");checkPrior(d.cause(),allStages,allEvents,allBindings,stages,events,bindings);diagnostics.add(d);}
+        State s=operations.get(id);Instant started=readTime(wire.get("started_at")),completed=readTime(wire.get("completed_observed_at"));
+        if(s==null){
+            if(next!=Status.NOT_RUN||started!=null||completed!=null||!outputs.isEmpty()||!diagnostics.isEmpty())throw invalid("Actual journal occurrence lacks exact initial NOT_RUN snapshot");
+            s=new State(op,inputs,List.of());operations.put(id,s);
+        }else{
+            same(s.operation,op,"Stage occurrence identity across snapshots");if(s.closed)throw invalid("Prior terminal stage was overwritten");Status old=s.status;
+            boolean valid=old==Status.NOT_RUN&&(next==Status.READY||next.terminal()&&next!=Status.PASS||next==Status.NOT_RUN&&diagnostics.stream().anyMatch(d->d.code().equals("NOT_RUN")))
+                    ||old==Status.READY&&(next==Status.RUNNING||next.terminal()&&next!=Status.PASS&&next!=Status.NOT_APPLICABLE)
+                    ||old==Status.RUNNING&&next.terminal()&&next!=Status.NOT_APPLICABLE;
+            if(!valid)throw invalid("Illegal actual stage transition in worker prefix");
+            if(!inputs.containsAll(s.inputs)||!outputs.containsAll(s.outputs))throw invalid("Existing actual stage input or output reference disappeared");
+            if(old==Status.RUNNING){same(s.started,started,"Stage start observation changed");}
+            if(next==Status.RUNNING)s.externalStart=isExternal(op.stage());
+            if(old!=Status.RUNNING&&next!=Status.RUNNING&&started!=null)throw invalid("Unstarted actual stage declares start time");
+            if(!next.terminal()&&completed!=null)throw invalid("Nonterminal actual stage declares completion");
+            if(next==Status.NOT_RUN)s.closed=true;
+        }
+        if(s.operation.stage()==R8Product.Stage.RESULT_COMMIT&&next!=Status.NOT_RUN&&next!=Status.READY)throw invalid("Publication continuation prefix already started or closed commit");
+        s.status=next;s.inputs=List.copyOf(inputs);s.outputs.addAll(outputs);s.resource=resource;s.started=started;s.completed=completed;s.diagnostics=List.copyOf(diagnostics);s.closed|=next.terminal();s.latest=ref;
+        if(next!=Status.NOT_RUN&&next!=Status.READY&&next!=Status.RUNNING&&next!=Status.NOT_APPLICABLE&&completed==null)throw invalid("Actual terminal stage completion observation missing");
+        s.persisted=new StageView(s.operation,next,ref,inputs,outputs,diagnostics);return s;
+    }
+    private static Diagnostic readDiagnostic(Object value){Map<String,Object> d=Json.object(value);return new Diagnostic(Json.text(d.get("code")),Json.text(d.get("category")),R8Product.Stage.valueOf(Json.text(d.get("stage"))),Severity.valueOf(Json.text(d.get("severity"))),
+            Json.object(d.get("source_span")),Json.object(d.get("semantic_node")),Json.object(d.get("profile")),Json.object(d.get("expected")),Json.object(d.get("actual")),Json.object(d.get("native_code")),Json.text(d.get("message")),ContentRef.read(d.get("causal_ref")),Effects.valueOf(Json.text(d.get("effects_state"))),Json.object(d.get("recovery_condition")));}
+    private void readBinding(State owner,ContentRef stage,Map<String,Object> wire,ContentRef ref,Set<ContentRef> allStages,Set<ContentRef> allEvents,Set<ContentRef> allBindings,Set<ContentRef> stages,Set<ContentRef> events,Set<ContentRef> bindings){
+        same(identity.wire(),wire.get("identity"),"Artifact binding run identity");same(owner.operation.id(),wire.get("operation_id"),"Artifact producer occurrence");same(attemptValue(owner.operation),wire.get("attempt_id"),"Artifact producer attempt");same(stage,ContentRef.read(wire.get("producer_stage_ref")),"Actual binding prior stage snapshot");
+        ArtifactOutput output=new ArtifactOutput(Role.valueOf(Json.text(wire.get("role"))),Json.text(wire.get("slot_id")),ContentRef.read(wire.get("content")),readRefs(wire.get("parent_refs")),readRefs(wire.get("profile_refs")));
+        Slot key=new Slot(output.role(),output.slotId());if(!allowedSlot(owner.operation.stage(),key)||owner.bindings.containsKey(key))throw invalid("Duplicate or invalid actual producer slot");
+        if(owner.status==Status.READY&&(owner.operation.stage()!=R8Product.Stage.RESULT_COMMIT||!READY_COMMIT.contains(key))||owner.status==Status.NOT_RUN&&!owner.closed)throw invalid("Actual binding lacks a producing occurrence state");
+        if(owner.closed&&!owner.outputs.contains(output.content()))throw invalid("Actual closed-stage artifact content absent from its snapshot");
+        checkPrior(output.content(),allStages,allEvents,allBindings,stages,events,bindings);
+        for(ContentRef p:output.parents()){if(!p.present()||p.equals(output.content()))throw invalid("Invalid actual artifact parent content");checkPrior(p,allStages,allEvents,allBindings,stages,events,bindings);}
+        for(ContentRef p:output.profiles()){if(!p.present()||p.equals(output.content()))throw invalid("Invalid actual artifact profile content");checkPrior(p,allStages,allEvents,allBindings,stages,events,bindings);}
+        owner.bindings.put(key,new Binding(output,ref));owner.outputs.add(output.content());if(output.content().present())producers.computeIfAbsent(output.content(),k->new HashSet<>()).add(owner.operation);
+    }
+    synchronized JournalSnapshot snapshot(){
+        List<StageView> views=new ArrayList<>();Set<R8Product.Stage> covered=java.util.EnumSet.noneOf(R8Product.Stage.class);boolean complete=!poisoned&&!operations.isEmpty();int readyPublication=0;
+        for(State s:operations.values()){
+            if(s.persisted==null){complete=false;continue;}
+            views.add(s.persisted);covered.add(s.operation.stage());
+            if(!s.closed){if(s.status==Status.READY&&s.operation.stage()==R8Product.Stage.RESULT_COMMIT){readyPublication++;}else complete=false;}
+        }
+        if(readyPublication>1||covered.size()!=R8Product.Stage.values().length)complete=false;
+        return new JournalSnapshot(identity,stageRefs,eventRefs,bindingRefs,List.copyOf(artifacts),views,complete,poisoned);
+    }
+}

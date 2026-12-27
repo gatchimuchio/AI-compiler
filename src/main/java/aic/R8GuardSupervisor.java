@@ -44,6 +44,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     interface BrokerFactory { R8EffectBroker create(R8GuardChannel.Ref binding); }
     private record Entry(R8PrivateStage stage, R8PrivateStage.Prepared item, boolean metadata) {}
     private record WorkerSlot(R8GuardWorker.MetadataSlot metadata,R8PrivateStage.Reservation reservation) {}
+    private record WorkerPayloadSlot(R8GuardWorker.PayloadSlot permit,R8PrivateStage.Reservation payload,R8PrivateStage.Reservation receipt) {}
     private record Peer(R8GuardChannel.Scope scope, R8GuardChannel.PeerBinding binding, VerifiedPeer verified) {}
     private record Deadline(long expires, Set<R8GuardChannel.Command> commands) {}
     private record Reply(R8GuardChannel.HandlerReply wire,R8GuardChannel.ReplyProof proof) {}
@@ -71,6 +72,8 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private final BrokerFactory brokerFactory;
     private final Map<R8GuardChannel.Ref,Entry> entries=new HashMap<>();
     private final Map<String,WorkerSlot> workerSlots=new LinkedHashMap<>();
+    private final Map<String,WorkerPayloadSlot> workerPayloadSlots=new LinkedHashMap<>();
+    private final Map<R8GuardChannel.Ref,R8GuardChannel.Ref> workerPayloadReceipts=new LinkedHashMap<>();
     private final IdentityHashMap<R8GuardChannel.Transport,Peer> peers=new IdentityHashMap<>();
     private final Map<String,Peer> channelIds=new HashMap<>();
     private final Map<R8GuardChannel.Ref,Deadline> deadlines=new HashMap<>();
@@ -166,11 +169,57 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     synchronized R8GuardChannel.Ref register(R8PrivateStage stage,R8PrivateStage.Prepared item,
                                              String artifactId,String mediaType,boolean metadata) {
         same(spec.runId(),stage.runId(),"artifact run");
-        R8GuardChannel.Ref r=R8GuardChannel.Ref.read(stage.guardRef(item,artifactId,mediaType));
+        Path bundle=stage==restrictedEvidence?stage.directory():evidence.directory();
+        R8GuardChannel.Ref r=R8GuardChannel.Ref.read(stage.guardRef(item,artifactId,mediaType,bundle));
         Entry previous=entries.putIfAbsent(r,new Entry(stage,item,metadata));
         if (previous!=null && (previous.item()!=item || previous.metadata()!=metadata))
             throw rejected("Reference aliases another prepared item");
         return r;
+    }
+    /** Transfer only actual registered, retained ordinary run evidence after
+     * independent worker quiescence. The reference is never reconstructed
+     * from a worker-supplied location. */
+    synchronized R8EvidenceStore.ContentRef transferEvidenceTo(R8EvidenceStore destination,
+                                                                R8GuardChannel.Ref source,
+                                                                R8EvidenceStore.TypedSchema typedSchema) {
+        if(!finalEligible||publicationProof==null)throw blocked("Actual terminal worker evidence unavailable");
+        same(evidence.directory(),destination.bundleRoot(),"ordinary evidence bundle");
+        Entry actual=entries.get(source);
+        if(actual==null||actual.stage()==restrictedEvidence)throw rejected("Unregistered ordinary evidence occurrence");
+        verifyReference(source,controller);
+        R8GuardChannel.Ref receipt=workerPayloadReceipts.get(source);
+        if(receipt!=null){
+            verifyReference(receipt,controller);Entry proof=entries.get(receipt);
+            R8EvidenceStore.ContentRef knownReceipt=destination.references().stream().filter(r->receipt.artifactId().equals(r.artifactId())).findFirst().orElse(null);
+            if(knownReceipt==null)knownReceipt=destination.acceptPrepared(proof.stage(),proof.item(),receipt.artifactId(),receipt.mediaType(),true,null);
+            destination.verifyPresent(knownReceipt);same(receipt,destination.guardRef(knownReceipt),"Retained actual worker payload receipt");
+        }
+        R8EvidenceStore.ContentRef retained=destination.acceptPrepared(actual.stage(),actual.item(),source.artifactId(),
+                source.mediaType(),actual.metadata(),typedSchema);
+        same(source,destination.guardRef(retained),"transferred actual evidence occurrence");
+        return retained;
+    }
+    /** Transfer all actual registered ordinary occurrences, including transitive provider and worker receipts. */
+    synchronized List<R8EvidenceStore.ContentRef> transferAllOrdinaryEvidence(R8EvidenceStore destination,Map<R8GuardChannel.Ref,R8EvidenceStore.TypedSchema> actualTyped){
+        if(!finalEligible||publicationProof==null)throw blocked("Actual terminal worker evidence unavailable");
+        same(evidence.directory(),destination.bundleRoot(),"ordinary evidence bundle");
+        Objects.requireNonNull(actualTyped);Map<R8GuardChannel.Ref,Entry> ordinary=new LinkedHashMap<>();
+        for(var e:entries.entrySet())if(e.getValue().stage()!=restrictedEvidence)ordinary.put(e.getKey(),e.getValue());
+        for(var e:actualTyped.entrySet())if(!ordinary.containsKey(e.getKey())||!ordinary.get(e.getKey()).metadata()||e.getValue()==null)throw rejected("Typed transfer declaration is not actual ordinary control metadata");
+        List<R8GuardChannel.Ref> canonical=ordinary.keySet().stream().sorted(Comparator.comparing(R8GuardChannel.Ref::artifactId).thenComparing(R8GuardChannel.Ref::location).thenComparing(R8GuardChannel.Ref::sha256)).toList();
+        Set<String> ids=new HashSet<>(),paths=new HashSet<>();for(R8GuardChannel.Ref ref:canonical)if(!ids.add(ref.artifactId())||!paths.add(ref.location()))throw rejected("Ordinary evidence registry contains ambiguous IDs or locations");
+        List<R8EvidenceStore.ContentRef> retained=new ArrayList<>();
+        for(R8GuardChannel.Ref ref:canonical){
+            verifyReference(ref,controller);R8EvidenceStore.TypedSchema typed=actualTyped.get(ref);
+            R8EvidenceStore.ContentRef existing=destination.references().stream().filter(r->ref.artifactId().equals(r.artifactId())).findFirst().orElse(null);
+            if(existing==null){existing=transferEvidenceTo(destination,ref,typed);}
+            else{
+                destination.verifyPresent(existing);same(ref,destination.guardRef(existing),"Actual previously transferred ordinary occurrence");
+                if(typed!=null)destination.attachActualType(existing,typed);
+            }
+            retained.add(existing);
+        }
+        return List.copyOf(retained);
     }
     synchronized R8GuardChannel.Ref retainMetadata(String name,Object value) {
         return retain(name,Json.boundedBytes(value,budget.profile().cap("per_file_bytes")),"application/json",true);
@@ -192,20 +241,65 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private synchronized Entry requireEntry(R8GuardChannel.Ref r) {
         Entry e=entries.get(r);
         if(e==null){
+            WorkerPayloadSlot payload=workerPayloadSlots.get(r.location());
+            if(payload!=null){
+                if(!payload.permit().artifactId().equals(r.artifactId())||!payload.permit().mediaType().equals(r.mediaType())||r.sizeBytes()>payload.permit().maxBytes())throw rejected("Actual reserved payload reference differs");
+                R8GuardChannel.Ref actual=acceptProducedWorkerPayload(payload,r);same(r,actual,"actual reserved worker payload");return entries.get(actual);
+            }
             WorkerSlot slot=workerSlots.get(r.location());
             if(slot==null||!slot.metadata().artifactId().equals(r.artifactId())||!slot.metadata().mediaType().equals(r.mediaType())
                     ||r.sizeBytes()>slot.metadata().maxBytes()||workerPipe==null||terminal.isDone())
                 throw rejected("Unregistered guard evidence reference");
-            R8PrivateStage.Prepared actual=evidence.acceptWorkerMetadata(slot.reservation(),r,workerPipe,current().sample());
-            same(r,register(evidence,actual,r.artifactId(),r.mediaType(),true),"actual reserved worker metadata");
-            workerSlots.remove(r.location());e=entries.get(r);
+            R8GuardChannel.Ref actual=acceptObservedWorkerMetadata(slot,r);same(r,actual,"actual reserved worker metadata");e=entries.get(r);
         }
         return e;
     }
     synchronized void reserveWorkerSlot(R8GuardWorker.MetadataSlot slot) {
         if(monitor!=null||workerSlots.containsKey(slot.slot()))throw rejected("Worker slot already used or launch begun");
         if(!slot.mediaType().equals("application/json"))throw rejected("Only bounded control metadata in worker slot");
+        requireWorkerArtifactIdAvailable(slot.artifactId());
         workerSlots.put(slot.slot(),new WorkerSlot(slot,evidence.reserve(slot.slot(),slot.maxBytes())));
+    }
+    /** Exact bounded payload and immutable receipt reservation; no unguarded payload writer. */
+    synchronized void reserveWorkerPayloadSlot(R8GuardWorker.PayloadSlot slot){
+        Objects.requireNonNull(slot);if(monitor!=null||workerPayloadSlots.containsKey(slot.slot()))throw rejected("Worker payload slot used or launch begun");
+        if(slot.receiptMaxBytes()>budget.profile().cap("per_file_bytes"))throw new AicException("E_LIMIT","Worker receipt metadata exceeds actual per-file cap");
+        requireWorkerArtifactIdAvailable(slot.artifactId());requireWorkerArtifactIdAvailable(slot.receiptArtifactId());
+        R8PrivateStage.Reservation payload=evidence.reserve(slot.slot(),slot.maxBytes());
+        try{
+            R8PrivateStage.Reservation receipt=evidence.reserve(slot.receiptSlot(),slot.receiptMaxBytes());
+            workerPayloadSlots.put(slot.slot(),new WorkerPayloadSlot(slot,payload,receipt));
+        }catch(RuntimeException failure){try{evidence.cancelNotCreated(payload);}catch(RuntimeException cancelFailure){failure.addSuppressed(cancelFailure);}throw failure;}
+    }
+    private void requireWorkerArtifactIdAvailable(String id){
+        if(entries.keySet().stream().anyMatch(r->r.artifactId().equals(id))||workerSlots.values().stream().anyMatch(s->s.metadata().artifactId().equals(id))
+                ||workerPayloadSlots.values().stream().anyMatch(s->s.permit().artifactId().equals(id)||s.permit().receiptArtifactId().equals(id)))throw rejected("Worker artifact identity already registered or reserved");
+    }
+    private synchronized R8GuardChannel.Ref acceptProducedWorkerPayload(WorkerPayloadSlot slot,R8GuardChannel.Ref expected){
+        if(workerPipe==null||terminal.isDone())throw blocked("Actual live guarded worker payload observation unavailable");
+        R8PrivateStage.ProducedPayload actual=evidence.acceptWorkerPayload(slot.payload(),slot.receipt(),slot.permit(),expected,workerPipe,current().sample(),controller.identity(),binding);
+        R8GuardChannel.Ref payload=register(evidence,actual.payload(),slot.permit().artifactId(),slot.permit().mediaType(),false);
+        same(actual.declared(),payload,"Actual worker payload descriptor");
+        R8GuardChannel.Ref receipt=register(evidence,actual.receipt(),slot.permit().receiptArtifactId(),"application/json",true);
+        workerPayloadReceipts.put(payload,receipt);
+        workerPayloadSlots.remove(slot.permit().slot());return payload;
+    }
+    private synchronized void acceptWorkerPayloadOutputs(){
+        for(WorkerPayloadSlot slot:new ArrayList<>(workerPayloadSlots.values())){
+            if(!evidence.payloadFilesAbsent(slot.payload(),slot.receipt()))acceptProducedWorkerPayload(slot,null);
+        }
+    }
+    private synchronized R8GuardChannel.Ref acceptObservedWorkerMetadata(WorkerSlot slot,R8GuardChannel.Ref expected){
+        if(workerPipe==null||terminal.isDone())throw blocked("Actual live guarded worker metadata observation unavailable");
+        R8PrivateStage.ObservedMetadata observed=evidence.acceptObservedWorkerMetadata(slot.reservation(),slot.metadata(),expected,workerPipe,current().sample());
+        R8GuardChannel.Ref actual=register(evidence,observed.item(),slot.metadata().artifactId(),slot.metadata().mediaType(),true);
+        same(observed.ref(),actual,"Actual worker control metadata descriptor");workerSlots.remove(slot.metadata().slot());return actual;
+    }
+    private synchronized void acceptWorkerControlOutputs(){
+        for(WorkerSlot slot:new ArrayList<>(workerSlots.values()))if(!evidence.workerSlotAbsent(slot.reservation()))acceptObservedWorkerMetadata(slot,null);
+    }
+    synchronized R8GuardChannel.Ref payloadReceipt(R8GuardChannel.Ref actualPayload){
+        R8GuardChannel.Ref ref=workerPayloadReceipts.get(actualPayload);if(ref==null)throw rejected("Actual worker payload receipt not registered");return ref;
     }
     @Override public byte[] readVerifiedMetadata(R8GuardChannel.Ref r,long max,R8GuardChannel.Scope s) {
         checkScope(s); Entry e=requireEntry(r);
@@ -371,7 +465,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             },maxRequests,maxIn,maxOut);
             R8GuardWorker.writeBootstrap(pipe.transport(),new R8GuardWorker.Bootstrap(s,launchPlan,providerIdentity,
                     channelIdentity,localPid,pipe.pid(),pipe.processGeneration(),evidence.directory(),owner,
-                    maxRequests,maxIn,maxOut,bootstrapExpiry,importSlots,workerSlots.values().stream().map(WorkerSlot::metadata).toList(),
+                    maxRequests,maxIn,maxOut,bootstrapExpiry,importSlots,workerSlots.values().stream().map(WorkerSlot::metadata).toList(),workerPayloadSlots.values().stream().map(WorkerPayloadSlot::permit).toList(),
                     new R8GuardWorker.ApplicationOutput(spec.approvedRoot(),spec.stdout(),Math.min(spec.outputLimit(),budget.profile().cap("stdout_bytes")),
                             java.nio.file.Files.exists(spec.stdout(),java.nio.file.LinkOption.NOFOLLOW_LINKS))));
             return server;
@@ -850,6 +944,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private Reply workerDone(R8GuardChannel.Request q) {
         if(!imports.isEmpty()||!stages.isEmpty()||!broker.allSettled())
             throw blocked("Terminal worker has unresolved operations");
+        try{acceptWorkerControlOutputs();acceptWorkerPayloadOutputs();}catch(RuntimeException failure){protectiveStop("Actual worker output receipt or storage settlement incomplete");throw failure;}
         workerTerminal=optionalRef(q.body().get("worker_terminal_payload_ref"));
         managedLedger=optionalRef(q.body().get("managed_ledger_ref"));
         if(workerTerminal==null)throw blocked("Actual worker terminal payload unavailable");
@@ -917,7 +1012,13 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         if(finalResource!=null||monitor==null)throw blocked("Guard terminal observation unavailable");
         R8ExecutionGuard.Outcome result=await(terminal,deadline);
         if(result.stop()!=null&&result.stop().complete()&&result.stop().quiescent()){
-            for(WorkerSlot unused:workerSlots.values())evidence.cancelNotCreated(unused.reservation());workerSlots.clear();
+            for(WorkerSlot unused:workerSlots.values())if(!evidence.cancelUncreatedWorkerSlot(unused.reservation()))stopRequested=true;workerSlots.clear();
+            for(WorkerPayloadSlot unused:workerPayloadSlots.values())if(!evidence.cancelUncreatedPayload(unused.payload(),unused.receipt()))stopRequested=true;
+            workerPayloadSlots.clear();
+        }else if(!workerPayloadSlots.isEmpty()||!workerSlots.isEmpty()){
+            for(WorkerPayloadSlot unused:workerPayloadSlots.values())evidence.retainUnresolvedPayload(unused.payload(),unused.receipt());
+            for(WorkerSlot unused:workerSlots.values())evidence.retainUnresolvedWorkerSlot(unused.reservation());
+            workerPayloadSlots.clear();workerSlots.clear();stopRequested=true;
         }
         R8GuardChannel.Ref declared=optionalRef(q.body().get("worker_terminal_payload_ref"));
         if(workerTerminal!=null)same(workerTerminal,declared,"terminal worker payload");
@@ -936,6 +1037,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                 binding,measurement,budget,broker,actualStageSamples(),all,publicationProof,workerTerminal,managedLedger,
                 actorLifecycle,actors.reference(),actors.complete(),actors.violation(),admissionEvents,firstTrap,stopRequested);
         finalResource=actual.resourceRef();finalEligible=actual.eligible();
+        if(finalEligible)evidence.retireSharedAccess(publicationProof);
         return ack(q,Json.obj("execution_guard_observation_ref",actual.observationRef().wire(),"final_resource_evidence_ref",finalResource.wire()),finalResource);
     }
 

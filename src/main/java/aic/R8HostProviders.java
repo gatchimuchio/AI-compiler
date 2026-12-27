@@ -150,15 +150,11 @@ final class R8HostProviders {
         return product.linesAsset(SUPPLY).stream().filter(r->host.id.equals(r.get("host_profile"))&&record.equals(r.get("id")))
                 .map(r->Json.text(r.get("provider_profile_id"))).findFirst().orElseThrow(()->blocked("Adopted host provider absent"));
     }
-    private static Map<String,Object> assetRef(String asset,String id){
-        byte[] b=R8Product.current().asset(asset);
-        return Json.obj("artifact_id",id,"sha256",sha(b),"size_bytes",Integer.toString(b.length),
-                "media_type",asset.endsWith(".jsonl")?"application/x-ndjson":"application/json","location","docs/r8-design/"+asset);
-    }
-    private static Map<String,Object> memoryRef(String id,Object value){
-        byte[] b=Json.bytes(value);
-        return Json.obj("artifact_id",id,"sha256",sha(b),"size_bytes",Integer.toString(b.length),
-                "media_type","application/json","location","supervisor-memory:"+id);
+    interface ProviderEvidence {
+        Map<String,Object> asset(String asset,String id);
+        Map<String,Object> pin(PinnedFile pin,String id);
+        Map<String,Object> metadata(String id,Object value);
+        Map<String,Object> approval(String id,byte[] actualBytes);
     }
     private static Path sandboxFile(LinuxFacilities l,Path inside){
         exactPath(inside);
@@ -281,16 +277,17 @@ final class R8HostProviders {
         verifyBound(i.supervisorJava());verifyBound(i.supervisorJar());verifyBound(i.workerJava());
         verifyBound(i.workerJdkRelease());i.proofFiles().values().forEach(R8HostProviders::verifyBound);
         i.approvedPrograms().forEach(program->verifyBound(program.file()));
-        return new Prepared(s,i,provider,authDigest,configDigest,actual.sourceIdentity(),
-                memoryRef(key.recordId(),Json.obj("approvalSha256",key.digest(),"authority",key.authority(),"scopeRole",role,
-                        "purpose",key.purpose(),"sourceIdentity",actual.sourceIdentity(),"authorizationSha256",authDigest)));
+        return new Prepared(s,i,provider,authDigest,configDigest,actual.sourceIdentity(),actual.bytes(),
+                Json.obj("approvalRecordId",key.recordId(),"approvalSha256",key.digest(),"authority",key.authority(),"scopeRole",role,
+                        "purpose",key.purpose(),"sourceIdentity",actual.sourceIdentity(),"authorizationSha256",authDigest));
     }
     static final class Prepared{
         final Selection selection;final Installation install;
         final String providerId,authDigest,configDigest,approvalSource;
-        final Map<String,Object> approvalRef;
-        private Prepared(Selection s,Installation i,String provider,String auth,String config,String source,Map<String,Object> ref){
-            selection=s;install=i;providerId=provider;authDigest=auth;configDigest=config;approvalSource=source;approvalRef=Map.copyOf(ref);
+        final Map<String,Object> approvalRecord;
+        private final byte[] approvalBytes;
+        private Prepared(Selection s,Installation i,String provider,String auth,String config,String source,byte[] approvalBytes,Map<String,Object> ref){
+            selection=s;install=i;providerId=provider;authDigest=auth;configDigest=config;approvalSource=source;approvalRecord=Map.copyOf(ref);this.approvalBytes=approvalBytes.clone();
         }
         String authorizationDigest(){return authDigest;}
         String installationDigest(){return configDigest;}
@@ -313,17 +310,17 @@ final class R8HostProviders {
         }
         R8ExecutionGuard.Provider provider(){return provider;}
         String providerId(){return prepared.providerId;}
-        Map<String,Object> providerProfile(){
+        Map<String,Object> providerProfile(ProviderEvidence retained){
             Installation i=prepared.install;HostFacts f=i.facts();boolean nio=f.controlArchitecture()==Architecture.RISCV64;
             List<Map<String,Object>> sources=new ArrayList<>();
-            sources.add(assetRef(SUPPLY,prepared.providerId));
-            sources.add(assetRef("DP20_RevisedProviderJavaConstruction.jsonl","SAME_JAR_JDK17"));
-            i.proofFiles().forEach((role,pin)->sources.add(pin.ref(role.name())));
+            sources.add(retained.asset(SUPPLY,prepared.providerId));
+            sources.add(retained.asset("DP20_RevisedProviderJavaConstruction.jsonl","same-jar-construction-design"));
+            i.proofFiles().forEach((role,pin)->sources.add(retained.pin(pin,"host-proof-"+role.name())));
             Map<String,Object> existing=i.facilities() instanceof LinuxFacilities l
-                    ?Json.obj("state","KNOWN","value",l.systemdRun().ref("systemd-run"))
+                    ?Json.obj("state","KNOWN","value",retained.pin(l.systemdRun(),"systemd-run"))
                     :Json.obj("state","NOT_APPLICABLE","reason","Product same-JAR native OS adapter");
             Map<String,Object> peer=i.proofFiles().containsKey(ProofRole.SERVICE_PEER)
-                    ?Json.obj("state","KNOWN","value",i.proofFiles().get(ProofRole.SERVICE_PEER).ref("service-peer"))
+                    ?Json.obj("state","KNOWN","value",retained.pin(i.proofFiles().get(ProofRole.SERVICE_PEER),"host-proof-SERVICE_PEER"))
                     :Json.obj("state","UNKNOWN","reason","Actual local channel peer verified at HELLO");
             List<String> argv=new ArrayList<>(List.of(i.supervisorJava().path().toString()));
             if(!nio)argv.addAll(List.of("--add-modules","jdk.incubator.foreign","--enable-native-access=ALL-UNNAMED"));
@@ -333,23 +330,25 @@ final class R8HostProviders {
                 case LINUX->nio?"Linux RV64 NIO/systemd":f.controlArchitecture()==Architecture.AARCH64?"Linux AArch64":"System V AMD64";
                 case MACOS->f.controlArchitecture()==Architecture.AARCH64?"Darwin arm64":"Darwin x86-64";
             };
+            Map<String,Object> approval=new LinkedHashMap<>(prepared.approvalRecord);
+            approval.put("actual_approval_ref",retained.approval("scoped-host-control-approval-original",prepared.approvalBytes.clone()));
             Map<String,Object> profile=Json.obj("schema","AIC.GuardProviderProfile/1","provider_id",prepared.providerId,"version","1",
                     "host_id",grant.host().id,"actual_os_build",f.actualOsBuild(),"architecture",f.nativeArchitecture().name(),
-                    "protocol","AIC.GuardChannel/1","host_profile_ref",assetRef("DP01_ProfileRegistry.json",grant.host().id),
-                    "target_registry_ref",assetRef("DP24_FinalTargetRegistry.jsonl","R8-TARGET-REGISTRY"),
-                    "host_registry_ref",assetRef("DP24_FinalHostRegistry.jsonl","R8-HOST-REGISTRY"),
-                    "provider_executable_ref",i.supervisorJava().ref("supervisor-java"),"service_peer_identity_ref",peer,
-                    "approved_control_effect_ref",prepared.approvalRef,
-                    "privilege_scope_ref",i.proofFiles().get(ProofRole.PRIVILEGE_SCOPE).ref("privilege-scope"),
-                    "launch_argv_ref",memoryRef("supervisor-launch-argv",argv),
-                    "environment_policy_ref",memoryRef("environment-policy",scope(prepared.selection,i,prepared.providerId).get("environmentHashes")),
-                    "working_root_ref",memoryRef("working-root",Json.obj("path",i.workingRoot().toString(),
+                    "protocol","AIC.GuardChannel/1","host_profile_ref",retained.asset("DP01_ProfileRegistry.json","host-profile"),
+                    "target_registry_ref",retained.asset("DP24_FinalTargetRegistry.jsonl","R8-TARGET-REGISTRY"),
+                    "host_registry_ref",retained.asset("DP24_FinalHostRegistry.jsonl","R8-HOST-REGISTRY"),
+                    "provider_executable_ref",retained.pin(i.supervisorJava(),"supervisor-java"),"service_peer_identity_ref",peer,
+                    "approved_control_effect_ref",retained.metadata("scoped-host-control-approval",approval),
+                    "privilege_scope_ref",retained.pin(i.proofFiles().get(ProofRole.PRIVILEGE_SCOPE),"host-proof-PRIVILEGE_SCOPE"),
+                    "launch_argv_ref",retained.metadata("supervisor-launch-argv",argv),
+                    "environment_policy_ref",retained.metadata("environment-policy",scope(prepared.selection,i,prepared.providerId).get("environmentHashes")),
+                    "working_root_ref",retained.metadata("working-root",Json.obj("path",i.workingRoot().toString(),
                             "identity",R8FileIdentity.identity(i.workingRoot()))),"source_evidence_refs",sources,
                     "state","PROVISIONED_UNVERIFIED","implementation_kind",nio?"SAME_JAR_NIO_SYSTEM_MANAGER":"SAME_JAR_JDK17_FFM",
-                    "supervisor_jar_ref",i.supervisorJar().ref("supervisor-jar"),"supervisor_entrypoint",ENTRY,
-                    "jdk17_identity_ref",memoryRef("actual-jdk17",Json.obj("vendor",f.supervisorVendor(),"version",f.supervisorVersion(),
+                    "supervisor_jar_ref",retained.pin(i.supervisorJar(),"supervisor-jar"),"supervisor_entrypoint",ENTRY,
+                    "jdk17_identity_ref",retained.metadata("actual-jdk17",Json.obj("vendor",f.supervisorVendor(),"version",f.supervisorVersion(),
                             "fileSha256",i.supervisorJava().sha256())),"supervisor_abi",abi,
-                    "os_control_adapter_ref",assetRef("DP20_RevisedProviderJavaConstruction.jsonl",prepared.providerId),
+                    "os_control_adapter_ref",retained.asset("DP20_RevisedProviderJavaConstruction.jsonl","same-jar-construction-design"),
                     "existing_os_service_ref",existing);
             R8Schema.ofAsset("DP20_RevisedProviderProtocol.schema.json").validate("ProviderProfile",profile);
             return profile;

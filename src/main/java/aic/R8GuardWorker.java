@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Private worker-side transport assigned by the actual host provider. */
 final class R8GuardWorker {
-    private static final String BOOTSTRAP_SCHEMA = "AIC.InternalWorkerBootstrap/1";
+    private static final String BOOTSTRAP_SCHEMA = "AIC.InternalWorkerBootstrap/2";
     private static final int MAX_BOOTSTRAP_BYTES = 1_048_576;
     private static final long MAX_IMAGE_BYTES = 268_435_456L;
     private static final LinkOption NOFOLLOW = LinkOption.NOFOLLOW_LINKS;
@@ -52,6 +52,21 @@ final class R8GuardWorker {
             Map<String,Object> m=Json.object(value);
             if(!m.keySet().equals(Set.of("slot","artifact_id","media_type","max_bytes")))throw invalid("Unknown metadata slot field");
             return new MetadataSlot(Json.text(m.get("slot")),Json.text(m.get("artifact_id")),Json.text(m.get("media_type")),decimal(m,"max_bytes"));
+        }
+    }
+
+    /** Exact two-file reservation supplied by the actual supervisor before worker launch. */
+    record PayloadSlot(String slot,String receiptSlot,String artifactId,String receiptArtifactId,String mediaType,long maxBytes,long receiptMaxBytes){
+        PayloadSlot{
+            relativeSlot(slot);relativeSlot(receiptSlot);
+            if(slot.equals(receiptSlot)||artifactId==null||artifactId.isBlank()||receiptArtifactId==null||receiptArtifactId.isBlank()||artifactId.equals(receiptArtifactId)
+                    ||mediaType==null||mediaType.isBlank()||maxBytes<0||receiptMaxBytes<=0)throw invalid("Invalid exact worker payload and receipt slot reservation");
+        }
+        Map<String,Object> wire(){return Json.obj("slot",slot,"receipt_slot",receiptSlot,"artifact_id",artifactId,"receipt_artifact_id",receiptArtifactId,"media_type",mediaType,
+                "max_bytes",Long.toString(maxBytes),"receipt_max_bytes",Long.toString(receiptMaxBytes));}
+        static PayloadSlot read(Object value){
+            Map<String,Object> m=Json.object(value);if(!m.keySet().equals(Set.of("slot","receipt_slot","artifact_id","receipt_artifact_id","media_type","max_bytes","receipt_max_bytes")))throw invalid("Unknown payload reservation field");
+            return new PayloadSlot(Json.text(m.get("slot")),Json.text(m.get("receipt_slot")),Json.text(m.get("artifact_id")),Json.text(m.get("receipt_artifact_id")),Json.text(m.get("media_type")),decimal(m,"max_bytes"),decimal(m,"receipt_max_bytes"));
         }
     }
 
@@ -111,7 +126,7 @@ final class R8GuardWorker {
                      long workerLocalPid, long workerPhysicalPid, String workerGeneration,
                      Path metadataRoot, String metadataOwner,
                      long maximumRequests, long maximumInboundBytes, long maximumOutboundBytes,
-                     long admissionDeadlineEpochMs, List<String> importSlots,List<MetadataSlot> controlSlots,
+                     long admissionDeadlineEpochMs, List<String> importSlots,List<MetadataSlot> controlSlots,List<PayloadSlot> payloadSlots,
                      ApplicationOutput applicationOutput) {
         Bootstrap {
             Objects.requireNonNull(scope); Objects.requireNonNull(launchPlan);
@@ -119,6 +134,7 @@ final class R8GuardWorker {
             Objects.requireNonNull(workerGeneration); Objects.requireNonNull(metadataOwner);
             importSlots = List.copyOf(importSlots);
             controlSlots = List.copyOf(controlSlots);
+            payloadSlots=List.copyOf(payloadSlots);
             Objects.requireNonNull(applicationOutput);
             if (scope.kind() != R8GuardChannel.Kind.WORKER || channelIdentity.isBlank()
                     || workerLocalPid <= 0 || workerPhysicalPid <= 0 || workerGeneration.isBlank() || metadataOwner.isBlank()
@@ -131,11 +147,21 @@ final class R8GuardWorker {
                 relativeSlot(derived);
                 if(!reserved.add(derived))throw invalid("Conflicting worker import slots");
             }
-            for(MetadataSlot slot:controlSlots)if(!reserved.add(slot.slot()))throw invalid("Duplicate worker control slot");
+            var identifiers=new java.util.HashSet<String>();
+            for(MetadataSlot slot:controlSlots)if(!reserved.add(slot.slot())||!identifiers.add(slot.artifactId()))throw invalid("Duplicate worker control slot or artifact ID");
+            for(PayloadSlot slot:payloadSlots)if(!reserved.add(slot.slot())||!reserved.add(slot.receiptSlot())||!identifiers.add(slot.artifactId())||!identifiers.add(slot.receiptArtifactId()))throw invalid("Conflicting payload/receipt reservation identity");
             if(applicationOutput.path().getParent().equals(metadataRoot)&&reserved.contains(applicationOutput.path().getFileName().toString()))
                 throw invalid("Application output conflicts with reserved worker slot");
             new R8GuardChannel.PeerBinding(providerIdentity, channelIdentity, maximumRequests,
                     maximumInboundBytes, maximumOutboundBytes);
+        }
+
+        Bootstrap(R8GuardChannel.Scope scope,R8GuardChannel.Ref launchPlan,R8GuardChannel.Ref providerIdentity,String channelIdentity,
+                  long workerLocalPid,long workerPhysicalPid,String workerGeneration,Path metadataRoot,String metadataOwner,
+                  long maximumRequests,long maximumInboundBytes,long maximumOutboundBytes,long admissionDeadlineEpochMs,List<String> importSlots,List<MetadataSlot> controlSlots,
+                  ApplicationOutput applicationOutput){
+            this(scope,launchPlan,providerIdentity,channelIdentity,workerLocalPid,workerPhysicalPid,workerGeneration,metadataRoot,metadataOwner,
+                    maximumRequests,maximumInboundBytes,maximumOutboundBytes,admissionDeadlineEpochMs,importSlots,controlSlots,List.of(),applicationOutput);
         }
 
         Map<String,Object> wire() {
@@ -150,7 +176,7 @@ final class R8GuardWorker {
                     "maximum_requests", Long.toString(maximumRequests), "maximum_inbound_bytes", Long.toString(maximumInboundBytes),
                     "maximum_outbound_bytes", Long.toString(maximumOutboundBytes),
                     "admission_deadline_epoch_ms", Long.toString(admissionDeadlineEpochMs), "import_slots", importSlots,
-                    "control_slots",controlSlots.stream().map(MetadataSlot::wire).toList(),"application_output",applicationOutput.wire());
+                    "control_slots",controlSlots.stream().map(MetadataSlot::wire).toList(),"payload_slots",payloadSlots.stream().map(PayloadSlot::wire).toList(),"application_output",applicationOutput.wire());
         }
 
         static Bootstrap read(Object value) {
@@ -159,7 +185,7 @@ final class R8GuardWorker {
                     "resource_profile_ref", "host_profile_ref", "worker_binding_ref", "launch_plan_ref",
                     "provider_identity_ref", "private_channel_identity", "worker_local_pid", "worker_physical_pid", "worker_process_generation",
                     "metadata_root", "metadata_owner", "maximum_requests", "maximum_inbound_bytes",
-                    "maximum_outbound_bytes", "admission_deadline_epoch_ms", "import_slots","control_slots","application_output")) || !BOOTSTRAP_SCHEMA.equals(m.get("schema")))
+                    "maximum_outbound_bytes", "admission_deadline_epoch_ms", "import_slots","control_slots","payload_slots","application_output")) || !BOOTSTRAP_SCHEMA.equals(m.get("schema")))
                 throw invalid("Unknown private worker bootstrap fields");
             var scope = new R8GuardChannel.Scope(Json.object(m.get("identity")), R8GuardChannel.Kind.WORKER,
                     ref(m,"provider_profile_ref"), ref(m,"authorization_ref"), ref(m,"resource_profile_ref"),
@@ -170,7 +196,7 @@ final class R8GuardWorker {
                     Json.text(m.get("metadata_owner")), decimal(m,"maximum_requests"), decimal(m,"maximum_inbound_bytes"),
                     decimal(m,"maximum_outbound_bytes"), decimal(m,"admission_deadline_epoch_ms"),
                     Json.array(m.get("import_slots")).stream().map(Json::text).toList(),
-                    Json.array(m.get("control_slots")).stream().map(MetadataSlot::read).toList(),ApplicationOutput.read(m.get("application_output")));
+                    Json.array(m.get("control_slots")).stream().map(MetadataSlot::read).toList(),Json.array(m.get("payload_slots")).stream().map(PayloadSlot::read).toList(),ApplicationOutput.read(m.get("application_output")));
         }
     }
 
@@ -237,6 +263,8 @@ final class R8GuardWorker {
         private final Map<String,Object> launchPlan;
         private final long deadline;
         private final Set<String> producedControlSlots=new java.util.HashSet<>();
+        private final Set<String> producedPayloadSlots=new java.util.HashSet<>();
+        private final Set<String> completedControlSlots=new java.util.HashSet<>(),completedPayloadSlots=new java.util.HashSet<>();
         private PrintStream applicationOutput;
         private boolean done;
 
@@ -294,8 +322,8 @@ final class R8GuardWorker {
             requireActive(); authority.requireRoot();
             MetadataSlot permit=boot.controlSlots().stream().filter(candidate->candidate.slot().equals(slot)).findFirst()
                     .orElseThrow(()->invalid("Control metadata slot was not pre-reserved"));
-            if(!producedControlSlots.add(slot))throw invalid("Worker control metadata slot already used");
             byte[] content=Json.boundedBytes(value,permit.maxBytes());
+            if(!producedControlSlots.add(slot))throw invalid("Worker control metadata slot already used");
             Path target=metadataRoot().resolve(relativeSlot(slot));
             try(FileChannel output=createPrivate(target)) {
                 Channels.newOutputStream(output).write(content);output.force(true);
@@ -303,7 +331,49 @@ final class R8GuardWorker {
             requireContained(metadataRoot(),target,false);
             byte[] observed=readExact(target,content.length);
             if(!java.util.Arrays.equals(content,observed))throw invalid("Actual worker metadata changed during write");
-            return new R8GuardChannel.Ref(permit.artifactId(),Archive.sha256(observed),observed.length,permit.mediaType(),slot);
+            R8GuardChannel.Ref actual=new R8GuardChannel.Ref(permit.artifactId(),Archive.sha256(observed),observed.length,permit.mediaType(),slot);
+            completedControlSlots.add(slot);return actual;
+        }
+
+        /** Ordinary payload bytes are written and independently read back inside the measured worker. */
+        synchronized R8GuardChannel.Ref producePayload(String artifactId,String mediaType,byte[] exact)throws IOException{
+            requireActive();authority.requireRoot();Objects.requireNonNull(exact);
+            PayloadSlot permit=boot.payloadSlots().stream().filter(p->p.artifactId().equals(artifactId)&&p.mediaType().equals(mediaType)).findFirst()
+                    .orElseThrow(()->invalid("Actual payload slot and media type were not pre-reserved"));
+            if(exact.length>permit.maxBytes())throw new AicException("E_LIMIT","Worker payload exceeds actual pre-reservation");
+            if(!producedPayloadSlots.add(permit.slot()))throw invalid("Actual payload slot was already used");
+            Path target=metadataRoot().resolve(permit.slot()),receipt=metadataRoot().resolve(permit.receiptSlot());
+            String expected=Archive.sha256(exact);long written=0,operations=0;
+            try(FileChannel output=createPrivate(target)){
+                java.nio.ByteBuffer bytes=java.nio.ByteBuffer.wrap(exact);
+                while(bytes.hasRemaining()){
+                    requireActive();int count=output.write(bytes);if(count<=0)throw new IOException("Worker payload write made no progress");
+                    written=Math.addExact(written,count);operations=Math.addExact(operations,1);
+                }
+                output.force(true);
+            }
+            requireContained(metadataRoot(),target,false);BasicFileAttributes before=Files.readAttributes(target,BasicFileAttributes.class,NOFOLLOW);
+            if(!before.isRegularFile()||before.size()!=written||written!=exact.length)throw invalid("Actual payload write extent differs");
+            MessageDigest reread=sha();long observed=0;
+            try(InputStream input=Files.newInputStream(target,StandardOpenOption.READ,NOFOLLOW)){
+                byte[] chunk=new byte[65536];int count;
+                while((count=input.read(chunk))!=-1){
+                    requireActive();if(count<=0||count>written-observed)throw invalid("Actual worker payload reread exceeded extent");
+                    reread.update(chunk,0,count);observed+=count;
+                }
+            }
+            BasicFileAttributes after=Files.readAttributes(target,BasicFileAttributes.class,NOFOLLOW);requireContained(metadataRoot(),target,false);
+            String digest=HexFormat.of().formatHex(reread.digest());
+            if(observed!=written||!expected.equals(digest)||!sameAttributes(before,after)||!before.creationTime().equals(after.creationTime()))throw invalid("Actual independent payload reread differs");
+            R8GuardChannel.Ref actual=new R8GuardChannel.Ref(permit.artifactId(),digest,observed,permit.mediaType(),permit.slot());
+            byte[] proof=Json.boundedBytes(Json.obj("schema","AIC.GuardedPayloadReceipt/1","run_identity",scope().identity(),"binding_ref",scope().workerBinding().wire(),"payload_ref",actual.wire(),
+                    "receipt_slot",permit.receiptSlot(),"receipt_artifact_id",permit.receiptArtifactId(),"worker_pid",Long.toString(boot.workerPhysicalPid()),"worker_local_pid",Long.toString(ProcessHandle.current().pid()),"worker_generation",boot.workerGeneration(),
+                    "written_bytes",Long.toString(written),"write_operations",Long.toString(operations),"reread_bytes",Long.toString(observed),"created_entries","1","created_at",after.creationTime().toInstant().toString(),"modified_at",after.lastModifiedTime().toInstant().toString(),
+                    "worker_file_key",after.fileKey()==null?R8GuardChannel.na("Worker NIO does not expose stable file key; supervisor verifies native file identity"):R8GuardChannel.known(after.fileKey().toString())),permit.receiptMaxBytes());
+            requireActive();authority.requireRoot();try(FileChannel output=createPrivate(receipt)){
+                java.nio.ByteBuffer bytes=java.nio.ByteBuffer.wrap(proof);while(bytes.hasRemaining()){requireActive();if(output.write(bytes)<=0)throw new IOException("Worker payload receipt write stalled");}output.force(true);
+            }
+            requireContained(metadataRoot(),receipt,false);completedPayloadSlots.add(permit.slot());return actual;
         }
 
         R8GuardChannel.Response request(R8GuardChannel.Command command, Map<String,Object> body, long commandDeadline) {
@@ -323,9 +393,14 @@ final class R8GuardWorker {
         }
 
         /** Completion ACK is not quiescence; the worker must then exit. */
-        void done(R8GuardChannel.Ref terminalPayload, R8GuardChannel.Ref managedLedger,
+        synchronized void done(R8GuardChannel.Ref terminalPayload, R8GuardChannel.Ref managedLedger,
                   List<R8GuardChannel.Ref> terminalStages) {
             requireActive();
+            authority.requireRoot();
+            for(String slot:producedControlSlots)if(!completedControlSlots.contains(slot)&&!Files.notExists(metadataRoot().resolve(slot),NOFOLLOW))throw invalid("Actual incomplete control metadata remains in an attempted worker slot");
+            for(PayloadSlot slot:boot.payloadSlots())if(producedPayloadSlots.contains(slot.slot())&&!completedPayloadSlots.contains(slot.slot())
+                    &&(!Files.notExists(metadataRoot().resolve(slot.slot()),NOFOLLOW)||!Files.notExists(metadataRoot().resolve(slot.receiptSlot()),NOFOLLOW)))
+                throw invalid("Actual incomplete payload or receipt remains in an attempted worker slot");
             if(applicationOutput!=null){applicationOutput.flush();if(applicationOutput.checkError())throw invalid("Actual application stdout settlement failed");}
             authority.verifyReference(Objects.requireNonNull(terminalPayload), boot.scope());
             if (managedLedger != null) authority.verifyReference(managedLedger, boot.scope());
