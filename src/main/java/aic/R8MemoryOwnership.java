@@ -32,6 +32,7 @@ final class R8MemoryOwnership {
         ContentRef transfer(Step step,Scope scope,Value selected,List<PathStep> path);
         ContentRef cleanup(Step step,Scope scope,Value selected,List<PathStep> path,ContentRef obligation,boolean disarm);
         ContentRef cleanupSettlement(Step step,Scope scope,Value selected,ContentRef obligation,ContentRef actualSettlement,boolean knownRetired);
+        ContentRef externalParcelSettlement(Scope recipient,Value value,ContentRef actualSettlement);
     }
     private record Key(Scope scope,String valueId){}
     private record LeafId(String runId,BigInteger descriptorId){}
@@ -113,7 +114,7 @@ final class R8MemoryOwnership {
     private void checkAvailable(List<Leaf> ids,Set<Slot> allowed){admitResult(ids,ZERO,BigInteger.valueOf(allowed.size()));for(Leaf leaf:ids){Slot prior=owners.get(leaf.id());if(prior!=null&&!allowed.contains(prior))throw fault("Descriptor already has a different live SSA owner");}}
     private Slot publish(Key key,Step step,Value value,List<Leaf> ids,String designated){Slot slot=new Slot(this,key,step.occurrenceSequence,value,ids,designated);active.put(key,slot);for(Leaf leaf:ids)owners.put(leaf.id(),slot);return slot;}
     private void live(Slot slot,List<PathStep> path){
-        if(slot==null||slot.owner!=this||active.get(slot.key)!=slot||slot.unknown)throw fault("SSA occurrence is no longer current");
+        if(slot==null||slot.owner!=this||active.get(slot.key)!=slot||slot.unknown||suspendedLoans.contains(slot))throw fault("SSA occurrence is no longer current");
         for(List<PathStep> moved:slot.moved)if(overlap(path,moved))throw fault("Selected ownership path contains or lies inside a moved path");
     }
     private void unreserved(Slot slot,List<PathStep> path){for(CleanupReservation item:cleanup)if(item.active&&item.slot==slot&&overlap(item.path,path))throw fault("Active cleanup reservation blocks owner-invalidating transition");}
@@ -246,7 +247,7 @@ final class R8MemoryOwnership {
         Key key=new Key(scope,id);preflightDestination(key,prepared.moved());checkAvailable(ids,prepared.moved());for(Slot slot:prepared.moved())consume(slot,List.of());return publish(key,step,value,ids,null);
     }
     synchronized CleanupReservation reserveCleanup(Step step,Slot slot,List<PathStep> path,ContentRef obligation){
-        scope(step,slot.scope());Value value=at(slot,path);if(value==null||!value.type().linear())throw fault("Cleanup requires selected actual live owner");unreserved(slot,path);store.verifyPresent(obligation);store.verifyPresent(authority.cleanup(step,slot.scope(),value,path,obligation,false));
+        scope(step,slot.scope());Value value=at(slot,path);if(value==null)throw fault("Cleanup requires selected actual live resource");unreserved(slot,path);store.verifyPresent(obligation);store.verifyPresent(authority.cleanup(step,slot.scope(),value,path,obligation,false));
         admitOwnerState(ONE,BigInteger.valueOf(path.size()));CleanupReservation reservation=new CleanupReservation(this,slot,path,obligation);cleanup.add(reservation);return reservation;
     }
     synchronized void disarm(Step step,CleanupReservation entry){
@@ -268,6 +269,83 @@ final class R8MemoryOwnership {
         }
         for(CleanupReservation entry:cleanup)if(entry.active&&entry.slot.scope().equals(scope))throw fault("Still-active cleanup obligation at scope retirement");
         active.entrySet().removeIf(e->e.getKey().scope().equals(scope));
+    }
+    enum BoundaryMode { COPY,MOVE,LOAN }
+    record BoundaryInput(Slot source,Value actual,BoundaryMode mode){
+        BoundaryInput {Objects.requireNonNull(actual);Objects.requireNonNull(mode);if(mode!=BoundaryMode.COPY&&source==null)throw fault("Linear or loaned call argument needs actual source occurrence");}
+    }
+    static final class CallParcel {
+        private final R8MemoryOwnership producer;private final Scope recipient;private final Slot source;private final Value value;private final BoundaryMode mode;
+        private final ContentRef started;private Slot bound;private boolean closed;
+        private CallParcel(R8MemoryOwnership producer,Scope recipient,Slot source,Value value,BoundaryMode mode,ContentRef started){this.producer=producer;this.recipient=recipient;this.source=source;this.value=value;this.mode=mode;this.started=started;}
+        Value value(){return value;}BoundaryMode mode(){return mode;}ContentRef evidence(){return started;}R8MemoryOwnership producer(){return producer;}Slot boundSlot(){return bound;}
+    }
+    static final class BoundaryBatch {
+        private final R8MemoryOwnership owner;private final Step step;private final Scope from,to;private final List<BoundaryInput> inputs;
+        private boolean consumed;
+        private BoundaryBatch(R8MemoryOwnership owner,Step step,Scope from,Scope to,List<BoundaryInput> inputs){this.owner=owner;this.step=step;this.from=from;this.to=to;this.inputs=List.copyOf(inputs);}
+    }
+    private final Set<Slot> suspendedLoans=new LinkedHashSet<>();
+    synchronized BoundaryBatch prepareBoundary(Step step,Scope from,Scope to,List<BoundaryInput> inputs){
+        scope(step,from);if(!from.actor().equals(to.actor()))throw fault("Private call must preserve actual actor identity");
+        Set<Slot> consumed=new LinkedHashSet<>();BigInteger count=BigInteger.valueOf(inputs.size());admitOwnerState(count,ZERO);
+        for(BoundaryInput input:inputs){checkpoint.check();Value value=input.actual();R8LogicalValue.actual(graph,value.type());leaves(value);
+            if(input.source()!=null&&(!input.source().scope().equals(from)||at(input.source(),List.of())!=value))throw fault("Call operand differs from actual live SSA source");
+            if(input.mode()==BoundaryMode.COPY){if(!value.type().copyable())throw fault("Call COPY cannot duplicate linear value");}
+            else{if(!consumed.add(input.source()))throw fault("Private call duplicates MOVE/LOAN source");preflightTransfer(step,input.source(),List.of(),value);}
+        }return new BoundaryBatch(this,step,from,to,inputs);
+    }
+    synchronized List<CallParcel> startBoundary(BoundaryBatch batch,ContentRef actualStart){
+        if(batch==null||batch.owner!=this||batch.consumed)throw fault("Call ownership batch absent or already started");scope(batch.step,batch.from);store.verifyPresent(actualStart);
+        for(BoundaryInput input:batch.inputs)if(input.source()!=null){live(input.source(),List.of());if(input.mode()!=BoundaryMode.COPY)unreserved(input.source(),List.of());}
+        List<CallParcel> parcels=new ArrayList<>();for(BoundaryInput input:batch.inputs)parcels.add(new CallParcel(this,batch.to,input.source(),input.actual(),input.mode(),actualStart));
+        for(CallParcel p:parcels){if(p.mode==BoundaryMode.MOVE)consume(p.source,List.of());else if(p.mode==BoundaryMode.LOAN){suspendedLoans.add(p.source);for(Leaf leaf:p.source.leaves)owners.remove(leaf.id(),p.source);}}
+        batch.consumed=true;return List.copyOf(parcels);
+    }
+    synchronized Slot bindParcel(Step step,Scope recipient,String valueId,CallParcel parcel){
+        scope(step,recipient);if(parcel==null||parcel.closed||parcel.bound!=null||!recipient.equals(parcel.recipient))throw fault("Call/return parcel absent, stale or wrong frame");store.verifyPresent(parcel.started);
+        result(step,valueId,parcel.value);List<Leaf> ids=leaves(parcel.value);Key key=new Key(recipient,valueId);preflightDestination(key,Set.of());checkAvailable(ids,Set.of());store.verifyPresent(authority.introduce(step,recipient,valueId,parcel.value));
+        Slot slot=publish(key,step,parcel.value,ids,null);parcel.bound=slot;return slot;
+    }
+    synchronized CallParcel forwardParcel(CallParcel parcel,Scope destination,ContentRef actualTransfer){
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.mode==BoundaryMode.LOAN||!parcel.recipient.actor().equals(destination.actor()))throw fault("Actual unbound private return transfer required");store.verifyPresent(actualTransfer);store.verifyPresent(authority.externalParcelSettlement(parcel.recipient,parcel.value,actualTransfer));parcel.closed=true;return new CallParcel(this,destination,parcel.source,parcel.value,parcel.mode,actualTransfer);
+    }
+    synchronized CallParcel reshapeParcel(CallParcel parcel,Value exact,ContentRef actualTransform){
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.mode==BoundaryMode.LOAN)throw fault("Unbound MOVE/COPY parcel required");store.verifyPresent(actualTransform);
+        Set<LeafId> a=new LinkedHashSet<>(),b=new LinkedHashSet<>();for(Leaf leaf:leaves(parcel.value))a.add(leaf.id());for(Leaf leaf:leaves(exact))b.add(leaf.id());if(!a.equals(b))throw fault("Typed parcel projection would drop or duplicate a live owner");
+        parcel.closed=true;return new CallParcel(this,parcel.recipient,parcel.source,exact,parcel.mode,actualTransform);
+    }
+    synchronized void settleExternalParcel(CallParcel parcel,ContentRef actualSettlement){
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.mode==BoundaryMode.LOAN)throw fault("Actual unbound transfer required");store.verifyPresent(actualSettlement);store.verifyPresent(authority.externalParcelSettlement(parcel.recipient,parcel.value,actualSettlement));parcel.closed=true;
+    }
+    synchronized CallParcel returnLoan(Step step,CallParcel parcel,Scope recipient,ContentRef actualSettlement,boolean originalLeaseRemainsLive){
+        if(parcel==null||parcel.mode!=BoundaryMode.LOAN||parcel.closed||parcel.bound==null||parcel.bound.owner!=this)throw fault("Actual bound call loan required for a returning lease");
+        scope(step,parcel.bound.scope());store.verifyPresent(actualSettlement);Value selected=at(parcel.bound,List.of());if(!selected.type().copyable()&&originalLeaseRemainsLive)throw fault("Returning an exclusive loan cannot preserve a second owner");
+        preflightTransfer(step,parcel.bound,List.of(),selected);consume(parcel.bound,List.of());parcel.closed=true;parcel.producer.restoreLoan(parcel,originalLeaseRemainsLive);
+        return new CallParcel(this,recipient,parcel.bound,selected,selected.type().copyable()?BoundaryMode.COPY:BoundaryMode.MOVE,actualSettlement);
+    }
+    synchronized void closeBorrowedParcel(CallParcel parcel,ContentRef actualSettlement,boolean originalLeaseRemainsLive){
+        if(parcel==null||parcel.mode!=BoundaryMode.LOAN||parcel.closed||parcel.producer==null)throw fault("Actual pending loan parcel required");store.verifyPresent(actualSettlement);
+        if(parcel.bound!=null){if(parcel.bound.owner!=this)throw fault("Loan must settle in actual callee owner table");if(active.get(parcel.bound.key)==parcel.bound){unreserved(parcel.bound,List.of());consume(parcel.bound,List.of());}}
+        parcel.closed=true;parcel.producer.restoreLoan(parcel,originalLeaseRemainsLive);
+    }
+    private synchronized void restoreLoan(CallParcel parcel,boolean liveAfter){
+        if(parcel.producer!=this||!suspendedLoans.remove(parcel.source))throw fault("Original loan occurrence is not suspended");
+        if(liveAfter){for(Leaf leaf:parcel.source.leaves){if(owners.putIfAbsent(leaf.id(),parcel.source)!=null)throw fault("Unexpected live owner after call loan");}}
+        else consume(parcel.source,List.of());
+    }
+    synchronized void consumeProtectedControl(Step step,Scope scope,Protected control,ContentRef actual){
+        scope(step,scope);store.verifyPresent(actual);LeafId key=new LeafId(control.identity().runId(),control.identity().descriptorId());Slot owner=owners.get(key);if(owner==null||!owner.scope().equals(scope))throw fault("No actual live scoped control-token owner");
+        List<PathStep> path=null;for(Leaf leaf:owner.leaves)if(leaf.id().equals(key)){path=leaf.path();break;}if(path==null||at(owner,path)!=control)throw fault("Actual scoped control-token path differs");preflightTransfer(step,owner,path,control);consume(owner,path);
+    }
+    synchronized CallParcel startReservedCleanup(Step step,CleanupReservation entry,Scope recipient,BoundaryMode mode,ContentRef actualStart){
+        requireCleanup(entry);scope(step,entry.slot.scope());store.verifyPresent(actualStart);Value value=at(entry.slot,entry.path);
+        if(mode==BoundaryMode.COPY&&!value.type().copyable()||mode==BoundaryMode.LOAN&&!entry.path.isEmpty())throw fault("Cleanup resource transfer mode differs");
+        store.verifyPresent(authority.cleanup(step,entry.slot.scope(),value,entry.path,entry.obligation,false));admitOwnerState(ONE,BigInteger.valueOf(entry.path.size()));
+        CallParcel parcel=new CallParcel(this,recipient,entry.slot,value,mode,actualStart);
+        if(mode==BoundaryMode.MOVE){consume(entry.slot,entry.path);entry.active=false;cleanup.remove(entry);}
+        else if(mode==BoundaryMode.LOAN){suspendedLoans.add(entry.slot);for(Leaf leaf:entry.slot.leaves)owners.remove(leaf.id(),entry.slot);}
+        return parcel;
     }
     private static int index(BigInteger i,BigInteger upper){if(i==null||i.signum()<0||i.compareTo(upper)>=0)throw trap("INDEX_RANGE_OR_EMPTY","Index outside actual selected logical extent");try{return i.intValueExact();}catch(ArithmeticException ex){throw new AicException("E_LIMIT","Actual logical index exceeds Java materialization");}}
     private static AicException fault(String message){return new AicException("E_MEMORY",message);}

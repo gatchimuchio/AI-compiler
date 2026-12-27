@@ -432,12 +432,16 @@ final class R8ManagedMeter {
 
     /** Initial root/native worker entry is a mechanical frame operation with no semantic step. */
     synchronized Reservation reserveEntryFrame(Actor actor, Site entrySite) {
+        return reserveEntryFrame(actor,entrySite,0);
+    }
+    synchronized Reservation reserveEntryFrame(Actor actor,Site entrySite,long referenceFrameBytes) {
         requireActor(actor); Objects.requireNonNull(entrySite); ensureOpen();
+        if(referenceFrameBytes<0)throw invalid("Negative reference frame reservation");
         WorkerKey worker = actor.worker();
         if (worker.entryFrameAdmitted || worker.occurrenceSequence != 0 || worker.depth.used != 0
                 || worker.depth.reserved != 0 || worker.depth.unknown != 0)
             throw invalid("Worker entry frame is already admitted or reserved");
-        Reservation receipt = reserveChecked(actor, entrySite, Demand.frames(worker, 1));
+        Reservation receipt = reserveChecked(actor, entrySite, referenceFrameBytes==0?Demand.frames(worker,1):new Demand(Map.of(runKey(Metric.NATIVE_HEAP),referenceFrameBytes),Map.of(worker,1L),List.of(),List.of()));
         worker.entryFrameAdmitted = true;
         return receipt;
     }

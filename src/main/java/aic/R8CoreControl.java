@@ -153,7 +153,7 @@ final class R8CoreControl {
         RecordValue callee=record(term.operands().get(0));String kind=text(callee,"kind"),id=text(callee,"id");Signature called=switch(kind){
             case "FUNCTION"->functions.get(id);case "IMPORT"->{Decl d=imports.get(id);yield d!=null&&text(d.syntax(),"kind").equals("FUNCTION")?d.signature():null;}
             case "VALUE"->{Type t=valueType(values,callee);yield t.kind()==TypeKind.FUNCTION_REF?signatures.get(t.field("signature")):null;}default->null;};
-        if(called==null||!called.id().equals(text(term.attributes(),"signature"))||called.abi().equals("AIC.service.logical.1"))throw error("E_ABI","INVOKE_SIGNATURE",term,callee,"invoke callee must resolve declared AIC-compatible exact signature");
+        if(called==null||!called.id().equals(text(term.attributes(),"signature"))||!called.abi().equals("DP09-PRIVATE-CALL"))throw error("E_ABI","INVOKE_SIGNATURE",term,callee,"invoke callee must resolve declared AIC-compatible exact private signature");
         List<Value> args=seq(term.operands().get(1));validateArguments(called,args,values,term);
         RecordValue errorPolicy=record(record(called.syntax().field("unwind_policy")).field("invoke_error_payload"));String policy=text(errorPolicy,"kind");
         PayloadKind payload=switch(policy){case "RETURN_ERROR"->PayloadKind.RETURN_ERROR;case "TYPED_EXCEPTION"->PayloadKind.EXCEPTION;case "TAGGED_OUTCOME"->PayloadKind.ERROR_OUTCOME;default->throw error("E_TYPE","INVOKE_NO_ERROR",term,errorPolicy,"invoke requires actual declared error outcome");};
@@ -226,7 +226,7 @@ final class R8CoreControl {
             }
             if(definition.equals("Ref_VALUE")){requireAvailable(f,rec,node.blockId(),node.ordinal(),node);continue;}
             if(definition.startsWith("Ref_")){
-                String id=text(rec,"id");boolean exists=switch(definition){case "Ref_CONSTANT"->constants.containsKey(id);case "Ref_GLOBAL"->globals.containsKey(id);case "Ref_FUNCTION"->functions.containsKey(id);case "Ref_IMPORT"->imports.containsKey(id);case "Ref_DEPENDENCY"->dependencies.containsKey(id);case "Ref_SIGNATURE"->signatures.containsKey(id);case "Ref_TYPE"->types.containsKey(id);
+                String id=text(rec,"id");boolean exists=switch(definition){case "Ref_CONSTANT"->constants.containsKey(id);case "Ref_GLOBAL"->globals.containsKey(id);case "Ref_FUNCTION"->functions.containsKey(id)||node.opId().equals("call.direct")&&R8ForeignBinding.internalImport(imports,dependencies,id);case "Ref_IMPORT"->imports.containsKey(id);case "Ref_DEPENDENCY"->dependencies.containsKey(id);case "Ref_SIGNATURE"->signatures.containsKey(id);case "Ref_TYPE"->types.containsKey(id);
                     case "Ref_TLS"->globals.containsKey(id)&&text(globals.get(id).syntax(),"storage").equals("TLS");case "Ref_SYMBOL"->(globals.containsKey(id)?1:0)+(functions.containsKey(id)?1:0)+(imports.containsKey(id)?1:0)==1;
                     case "Ref_SERVICE"->serviceIds().contains(id);case "Ref_MODULE"->id.equals(moduleId)||dependencies.values().stream().anyMatch(d->{RecordValue identity=record(d.syntax().field("identity"));return text(identity,"kind").equals("AIC_MODULE")&&text(identity,"module_id").equals(id);});
                     case "Ref_FIELD","Ref_POSITION"->true;default->throw error("E_TYPE","UNKNOWN_REFERENCE_KIND",node,rec,"Unknown frozen reference definition "+definition);};

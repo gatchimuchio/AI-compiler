@@ -14,7 +14,10 @@ import java.util.Set;
 final class R8SemanticValidation {
     private static final String SCHEMA="DP05_FinalValidationArtifacts.schema.json";
     private static final List<String> PHASES=List.of("P01_PROFILE_RESOURCE","P02_DECLARATION_TYPE","P03_ROW_SHAPE","P04_CFG","P05_SSA_TYPE","P06_DOMAIN_STATIC","P07_FLOW","P08_RECEIPT");
-    record DomainArtifact(String kind,String identity,ContentRef ref){DomainArtifact{Objects.requireNonNull(kind);Objects.requireNonNull(identity);Objects.requireNonNull(ref);}}
+    record DomainArtifact(String kind,String identity,ContentRef ref,List<ContentRef> parents){
+        DomainArtifact{Objects.requireNonNull(kind);Objects.requireNonNull(identity);Objects.requireNonNull(ref);parents=List.copyOf(parents);}
+        DomainArtifact(String kind,String identity,ContentRef ref){this(kind,identity,ref,List.of());}
+    }
     record Check(List<Map<String,Object>> guards,List<DomainArtifact> artifacts,R8TypedCore.Fault failure){
         Check{guards=List.copyOf(guards);artifacts=List.copyOf(artifacts);}
         Check(List<Map<String,Object>> guards){this(guards,List.of(),null);}
@@ -131,12 +134,16 @@ final class R8SemanticValidation {
             }else if(artifact.kind().equals("CONSTANT_EVALUATION")){
                 R8Schema.ofAsset("DP07_FinalLayoutArtifacts.r2.schema.json").validate("ConstantEvaluation",body);
                 actualIdentity=Json.text(body.get("constant_id"));
+            }else if(artifact.kind().equals("FOREIGN_BINDING")){
+                R8Schema.ofAsset("DP09_FinalForeignBinding.schema.json").validate("ForeignBinding",body);
+                actualIdentity=Json.text(body.get("foreign_import_id"));
             }else throw new AicException("E_ARTIFACT_CONFLICT","Undeclared domain artifact kind");
             if(!artifact.identity().equals(actualIdentity)||!identities.add(List.of(artifact.kind(),actualIdentity)))
                 throw new AicException("E_ARTIFACT_CONFLICT","Domain artifact identity differs or is duplicated");
             int ordinal=ordinals.getOrDefault(artifact.kind(),0);ordinals.put(artifact.kind(),ordinal+1);
-            journal.bind(op,R8StageJournal.Role.VALIDATION,artifact.kind()+"/"+ordinal,artifact.ref(),
-                    distinct(candidate.raw(),candidate.canonical(),candidate.sourceMap(),resource),profiles);
+            Set<ContentRef> parents=new LinkedHashSet<>(distinct(candidate.raw(),candidate.canonical(),candidate.sourceMap(),resource));
+            for(ContentRef ref:artifact.parents()){store.verifyPresent(ref);parents.add(ref);}
+            journal.bind(op,R8StageJournal.Role.VALIDATION,artifact.kind()+"/"+ordinal,artifact.ref(),List.copyOf(parents),profiles);
             tables.add(table("LIFECYCLE",artifact.kind()+"/"+actualIdentity,artifact.ref()));
         }
     }

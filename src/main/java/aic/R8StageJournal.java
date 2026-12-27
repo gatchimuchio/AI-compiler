@@ -418,10 +418,13 @@ final class R8StageJournal {
         if(def==null&&out.role()==Role.VALIDATION&&slot.equals("SEMANTIC_REPORT")){asset="DP05_FinalValidationArtifacts.schema.json";def="ValidationRecord";}
         if(def==null&&out.role()==Role.VALIDATION&&slot.matches("LAYOUT_RECORD/(0|[1-9][0-9]*)")){asset="DP07_FinalLayoutArtifacts.schema.json";def="LayoutRecord";}
         if(def==null&&out.role()==Role.VALIDATION&&slot.matches("CONSTANT_EVALUATION/(0|[1-9][0-9]*)")){asset="DP07_FinalLayoutArtifacts.r2.schema.json";def="ConstantEvaluation";}
+        if(def==null&&out.role()==Role.VALIDATION&&slot.matches("FOREIGN_BINDING/(0|[1-9][0-9]*)")){asset="DP09_FinalForeignBinding.schema.json";def="ForeignBinding";}
         if(def==null&&out.role()==Role.IR&&slot.equals("STATIC_DATA_PLAN")){asset="DP07_FinalLayoutArtifacts.r2.schema.json";def="StaticDataPlan";}
         if(def==null&&out.role()==Role.EFFECTS&&slot.matches("MEMORY_(STATE|TRANSITION)/(0|[1-9][0-9]*)")){
             asset="DP08_FinalMemoryArtifacts.schema.json";def=slot.startsWith("MEMORY_STATE/")?"MemoryState":"MemoryTransition";
         }
+        if(def==null&&out.role()==Role.RUNTIME&&slot.matches("FRAME_RECORD/(0|[1-9][0-9]*)")){asset=R8AbiEvidence.SCHEMA;def="FrameRecord";}
+        if(def==null&&out.role()==Role.MIR&&slot.matches("CALL_PLAN/(0|[1-9][0-9]*)")){asset=R8AbiEvidence.SCHEMA;def="CallPlan";}
         if(def==null&&out.role()==Role.BUILD_RECORD&&slot.equals("ACTUAL_PROVENANCE")){asset=SCHEMA;def="BuildRecord";}
         if(def!=null){
             Map<String,Object> actual=store.readJson(out.content());R8Schema.ofAsset(asset).validate(def,actual);
@@ -432,6 +435,8 @@ final class R8StageJournal {
                 else if(attempt instanceof Map<?,?> m&&"KNOWN".equals(m.get("state")))same(s.operation.attemptId(),m.get("value"),"Artifact stage attempt");
             }
             if(def.equals("ValidationRecord"))same(s.operation.id(),actual.get("operation_id"),"Actual typed validation stage operation");
+            if(def.equals("ForeignBinding"))R8ForeignBinding.verifyEvidenceParents(actual,out.parents());
+            if(Set.of("FrameRecord","CallPlan").contains(def))R8AbiEvidence.verifyEvidenceParents(def,actual,out.parents());
             if(def.equals("MemoryState"))same(s.operation.stage()==R8Product.Stage.EXECUTE?"NATIVE_OBSERVATION":"REFERENCE",actual.get("origin"),"Actual stage memory observation origin");
             if(def.equals("MemoryTransition")){
                 same(s.operation.id(),actual.get("operation_id"),"Actual memory transition stage operation");
@@ -528,8 +533,9 @@ final class R8StageJournal {
         String key=slot.role.name()+":"+slot.id;
         if(key.equals("FORMAT_CARD:SEMANTIC_BRANCH_FACT"))return false;
         if(SLOTS.get(stage).contains(key))return true;
-        if(stage==R8Product.Stage.PARSE_VALIDATE&&slot.role==Role.VALIDATION&&slot.id.matches("(LAYOUT_RECORD|CONSTANT_EVALUATION)/(0|[1-9][0-9]*)"))return true;
+        if(stage==R8Product.Stage.PARSE_VALIDATE&&slot.role==Role.VALIDATION&&slot.id.matches("(LAYOUT_RECORD|CONSTANT_EVALUATION|FOREIGN_BINDING)/(0|[1-9][0-9]*)"))return true;
         if((stage==R8Product.Stage.EXECUTE||stage==R8Product.Stage.VERIFY)&&slot.role==Role.EFFECTS&&slot.id.matches("MEMORY_(STATE|TRANSITION)/(0|[1-9][0-9]*)"))return true;
+        if(stage==R8Product.Stage.ENCODE&&(slot.role==Role.RUNTIME&&slot.id.matches("FRAME_RECORD/(0|[1-9][0-9]*)")||slot.role==Role.MIR&&slot.id.matches("CALL_PLAN/(0|[1-9][0-9]*)")))return true;
         return stage==R8Product.Stage.MODEL_PREPARE&&slot.role==Role.FORMAT_CARD&&slot.id.matches("SEMANTIC_BRANCH_FACT/(0|[1-9][0-9]*)");
     }
     private ContentRef output(State s,Role role,String id){Binding b=s.bindings.get(new Slot(role,id));if(b==null||!b.output.content().present())throw invalid("PASS lacks actual output "+role+":"+id);present(b.output.content());return b.output.content();}
@@ -557,20 +563,28 @@ final class R8StageJournal {
         Map<String,Object> ir=store.readJson(typed),module=Json.object(ir.get("module"));Set<String> types=new LinkedHashSet<>(),constants=new LinkedHashSet<>();
         for(Object raw:Json.array(module.get("types"))){Map<String,Object> type=Json.object(raw);if(!"void".equals(type.get("kind")))types.add(Json.text(type.get("id")));}
         for(Object raw:Json.array(module.get("constants")))constants.add(Json.text(Json.object(raw).get("id")));
-        Set<String> observedTypes=new LinkedHashSet<>(),observedConstants=new LinkedHashSet<>();Set<ContentRef> tables=new HashSet<>();
+        Set<String> foreignImports=new LinkedHashSet<>();
+        for(Object rawFunction:Json.array(module.get("functions")))for(Object rawBlock:Json.array(Json.object(rawFunction).get("blocks")))
+            for(Object rawNode:Json.array(Json.object(rawBlock).get("instructions"))){
+                Map<String,Object> node=Json.object(rawNode);if("call.foreign".equals(node.get("op")))foreignImports.add(Json.text(Json.object(Json.array(node.get("operands")).get(0)).get("id")));
+            }
+        Set<String> observedTypes=new LinkedHashSet<>(),observedConstants=new LinkedHashSet<>(),observedForeign=new LinkedHashSet<>();Set<ContentRef> tables=new HashSet<>();
         for(Object raw:Json.array(ir.get("tables")))tables.add(ContentRef.read(Json.object(raw).get("content")));
         for(Binding binding:s.bindings.values()){
             ArtifactOutput out=binding.output();if(out.role()!=Role.VALIDATION)continue;
-            if(!out.slotId().startsWith("LAYOUT_RECORD/")&&!out.slotId().startsWith("CONSTANT_EVALUATION/"))continue;
+            if(!out.slotId().startsWith("LAYOUT_RECORD/")&&!out.slotId().startsWith("CONSTANT_EVALUATION/")&&!out.slotId().startsWith("FOREIGN_BINDING/"))continue;
             present(out.content());if(!tables.contains(out.content()))throw invalid("Typed IR lacks actual domain evidence reference");Map<String,Object> body=store.readJson(out.content());
             if(out.slotId().startsWith("LAYOUT_RECORD/")){
                 same(module.get("id"),body.get("module_id"),"Actual layout module");String id=Json.text(body.get("type_id"));
                 if(!types.contains(id)||"logical".equals(body.get("layout_mode"))&&!observedTypes.add(id))throw invalid("Unexpected or duplicate actual logical layout occurrence");
-            }else{
+            }else if(out.slotId().startsWith("CONSTANT_EVALUATION/")){
                 String id=Json.text(body.get("constant_id"));if(!constants.contains(id)||!observedConstants.add(id)||!"PASS".equals(body.get("status")))throw invalid("Actual required constant evaluation missing or failed");
+            }else{
+                same(module.get("id"),body.get("module_id"),"Actual foreign binding module");String id=Json.text(body.get("foreign_import_id"));
+                if(!foreignImports.contains(id)||!observedForeign.add(id))throw invalid("Unexpected or duplicate actual foreign binding occurrence");
             }
         }
-        same(types,observedTypes,"Actual sized-type logical layout population");same(constants,observedConstants,"Actual constant evaluation population");
+        same(types,observedTypes,"Actual sized-type logical layout population");same(constants,observedConstants,"Actual constant evaluation population");same(foreignImports,observedForeign,"Actual foreign binding population");
     }
     private void validatePreparedProofs(State s){
         ContentRef request=output(s,Role.PROMPT,"MODEL_REQUEST");ContentRef template=output(s,Role.PROMPT,"MODEL_TEMPLATE"),prepared=output(s,Role.PROMPT,"PREPARED_PROMPT"),bytes=output(s,Role.PROMPT,"PROMPT_BYTES");

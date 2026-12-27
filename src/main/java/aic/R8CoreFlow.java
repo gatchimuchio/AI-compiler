@@ -176,7 +176,7 @@ final class R8CoreFlow {
             }
         }
         private Signature callee(Node n){RecordValue ref=record(n.operands().get(0));String id=text(ref,"id");return switch(text(ref,"kind")){
-            case "FUNCTION"->{Function target=graph.functions().get(id);yield target==null?null:target.signature();}case "IMPORT"->{Decl target=graph.imports().get(id);yield target==null?null:target.signature();}
+            case "FUNCTION"->R8ForeignBinding.internalSignature(graph,id);case "IMPORT"->{Decl target=graph.imports().get(id);yield target==null?null:target.signature();}
             case "VALUE"->{ValueDef d=function.values().get(id);yield d!=null&&d.type().kind()==TypeKind.FUNCTION_REF?graph.signatures().get(d.type().field("signature")):null;}default->null;};}
         private void callTransfers(Node n,State state,Map<String,List<String>> slots,Set<String> consumed,boolean report){
             Signature signature=callee(n);List<String> args=slots.getOrDefault("args",List.of());if(signature==null){if(report)throw error("E_ENFORCEMENT_UNAVAILABLE","CALL_TRANSFER_SIGNATURE",n,n.syntax(),"Exact call ownership signature is unavailable");return;}
@@ -275,7 +275,7 @@ final class R8CoreFlow {
         if(actual==null||explicit!=null&&!actual.id().equals(explicit.id()))return null;return actual;
     }
     private static Signature resolvedSignature(Graph graph,Function function,RecordValue ref){String id=text(ref,"id");return switch(text(ref,"kind")){
-        case "FUNCTION"->{Function f=graph.functions().get(id);yield f==null?null:f.signature();}case "IMPORT"->{Decl d=graph.imports().get(id);yield d==null?null:d.signature();}
+        case "FUNCTION"->R8ForeignBinding.internalSignature(graph,id);case "IMPORT"->{Decl d=graph.imports().get(id);yield d==null?null:d.signature();}
         case "VALUE"->{ValueDef d=function.values().get(id);yield d!=null&&d.type().kind()==TypeKind.FUNCTION_REF?graph.signatures().get(d.type().field("signature")):null;}default->null;};}
     private static Set<String> localEffects(Graph graph,Function function,BoundNode bound,Set<FlowGuard> guards){
         Node n=bound.node();String op=n.opId(),service=op;Set<String> out=new LinkedHashSet<>();if(op.equals("service.call"))service=text(record(n.operands().get(0)),"id");

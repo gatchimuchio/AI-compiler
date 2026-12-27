@@ -168,6 +168,48 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         this.checkpoint=Objects.requireNonNull(checkpoint);this.prefix=Objects.requireNonNull(prefix);
     }
     private long id(){if(nextId==Long.MAX_VALUE)throw new AicException("E_LIMIT","Protected memory identity exhausted");return nextId++;}
+    /** Shared run-wide identity reservation for actual D09/D10/D11 protected producers. */
+    static final class ProtectedIssue {
+        private final R8MemoryState owner;private final long id,metadata;private final Step step;private final Scope scope;private final Type type;
+        private final R8ManagedMeter.Reservation reservation;private boolean settled;
+        private ProtectedIssue(R8MemoryState owner,long id,long metadata,Step step,Scope scope,Type type,R8ManagedMeter.Reservation reservation){this.owner=owner;this.id=id;this.metadata=metadata;this.step=step;this.scope=scope;this.type=type;this.reservation=reservation;}
+        long id(){return id;}Type type(){return type;}
+    }
+    private record DelegatedDescriptor(Protected value,IdentityAuthority registry,R8ManagedMeter.Charge charge){}
+    private final Map<Long,DelegatedDescriptor> delegatedDescriptors=new LinkedHashMap<>();
+    private final Map<Long,ProtectedIdentity> pendingDelegated=new LinkedHashMap<>();
+    ProtectedIssue reserveProtectedIdentity(Step step,Scope scope,Type type,boolean cleanupEntry){
+        checkScope(step,scope);actual(graph,type);
+        String payload=switch(type.kind()){
+            case FUNCTION_REF->"FunctionRefPayload";case TASK,THREAD->"ActorHandlePayload";
+            case CAPABILITY_HANDLE->"CapabilityPayload";case EFFECT_TOKEN->"EffectTokenPayload";
+            default->throw invalid("Delegated issuer requires an exact protected non-memory kind");
+        };
+        if(cleanupEntry&&type.kind()!=TypeKind.CAPABILITY_HANDLE)throw invalid("Cleanup identity requires exact capability handle kind");
+        long metadata=add(meta("DescriptorHeader"),meta(payload),meta("IdentityRecord"),meta("SliceDescriptor"),cleanupEntry?add(meta("CleanupResourceRecord"),meta("CleanupReservationRecord")):0);
+        R8ManagedMeter.Reservation reservation=reserve(step,metadata);long identity;
+        synchronized(lock){open();identity=id();}return new ProtectedIssue(this,identity,metadata,step,scope,type,reservation);
+    }
+    Protected publishProtectedIdentity(ProtectedIssue issue,ProtectedIdentity identity,IdentityAuthority registry,ContentRef actualRegistration){
+        requireProtectedIssue(issue);proof(actualRegistration);Objects.requireNonNull(registry);
+        if(!identity.descriptorId().equals(BigInteger.valueOf(issue.id))||!identity.runId().equals(store.identity().runId())||!identity.actorIdentity().equals(Long.toString(issue.scope.actor().actorId()))||!identity.evidence().equals(actualRegistration))throw invalid("Delegated protected identity differs from actual issuance");
+        registry.verifyCurrent(issue.type,identity);
+        R8ManagedMeter.Charge paid=null;
+        try{
+            paid=charge(issue.reservation,issue.metadata,actualRegistration);finish(issue.reservation,actualRegistration);
+            Protected value;synchronized(lock){open();pendingDelegated.put(issue.id,identity);try{value=protectedValue(issue.type,identity,this);delegatedDescriptors.put(issue.id,new DelegatedDescriptor(value,registry,paid));}finally{pendingDelegated.remove(issue.id);}issue.settled=true;}
+            return value;
+        }catch(RuntimeException|OutOfMemoryError failure){issue.settled=true;unknown(issue.reservation,"delegated_protected_identity_unresolved");if(paid!=null)meter.holdReleaseUnknown(paid,actualRegistration.artifactId());throw failure;}
+    }
+    void cancelProtectedIssue(ProtectedIssue issue,ContentRef actualNotStarted){requireProtectedIssue(issue);proof(actualNotStarted);finish(issue.reservation,actualNotStarted);issue.settled=true;}
+    void unknownProtectedIssue(ProtectedIssue issue,String reason){requireProtectedIssue(issue);issue.settled=true;unknown(issue.reservation,reason);}
+    private void requireProtectedIssue(ProtectedIssue issue){if(issue==null||issue.owner!=this||issue.settled)throw invalid("Missing or already settled protected identity reservation");}
+    void retireDelegatedIdentity(Protected actual,IdentityAuthority registry,ContentRef observed){
+        proof(observed);long key=actual.identity().descriptorId().longValueExact();DelegatedDescriptor descriptor;
+        synchronized(lock){open();descriptor=delegatedDescriptors.get(key);if(descriptor==null||descriptor.value()!=actual||descriptor.registry()!=registry)throw invalid("Exact owning delegated descriptor registry required");delegatedDescriptors.remove(key);}
+        try{meter.releaseConfirmed(descriptor.charge(),observed.artifactId());}catch(RuntimeException failure){meter.holdReleaseUnknown(descriptor.charge(),observed.artifactId());throw failure;}
+    }
+
     private void open(){if(poisoned)throw unavailable("Actual reference memory evidence unresolved");}
     private void checkScope(Step step,Scope scope){
         checkpoint.check();if(step==null||scope==null||!step.actor.equals(scope.actor()))throw invalid("Actual original semantic step and scope required");
@@ -253,6 +295,7 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
     ReferenceSnapshot snapshotReference(Protected value){synchronized(lock){open();return descriptor(value).snapshot();}}
     ReferenceSnapshot snapshotReference(BackingHandle value){synchronized(lock){open();return descriptor(value).snapshot();}}
     @Override public void verifyCurrent(Type type,ProtectedIdentity identity){
+        DelegatedDescriptor delegated;
         synchronized(lock){
             open();long id=identity.descriptorId().longValueExact();Descriptor d=descriptors.get(id);
             if(d!=null&&!d.internal){
@@ -266,8 +309,11 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             DynamicEntry dynamic=dynamicById.get(id);
             if(dynamic!=null){descriptor(dynamic.backing());if(dynamic.descriptor().type().equals(type)&&dynamic.descriptor().identity().equals(identity))return;}
             if(type.kind()==TypeKind.DYNAMIC_ARRAY&&identity.equals(pendingDynamic.get(id)))return;
-            throw trap("INVALID_DESCRIPTOR","Unregistered actual protected identity");
+            if(identity.equals(pendingDelegated.get(id)))return;
+            delegated=delegatedDescriptors.get(id);
+            if(delegated==null||!delegated.value().type().equals(type)||!delegated.value().identity().equals(identity))throw trap("INVALID_DESCRIPTOR","Unregistered actual protected identity");
         }
+        delegated.registry().verifyCurrent(type,identity);
     }
     private void validateAlloc(Type reference,BigInteger size,BigInteger alignment,AllocationKind kind){
         actual(graph,reference);if(reference.kind()!=TypeKind.REFERENCE||!reference.field("ownership").equals("OWNER")||R8TypedCore.bool(reference.definition(),"nullable")||!writable(rights(reference))
@@ -1044,7 +1090,7 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             if(ref!=null&&!ref.internal)value=ref.value;
             else if(dynamic!=null)value=dynamic.descriptor();
             else if(immutable!=null)value=immutable.value();
-            else throw trap("INVALID_DESCRIPTOR","No actual registered logical descriptor");
+            else {DelegatedDescriptor delegated=delegatedDescriptors.get(id);if(delegated==null)throw trap("INVALID_DESCRIPTOR","No actual registered logical descriptor");value=delegated.value();}
         }
         if(value==null||!value.type().equals(type))throw trap("INVALID_DESCRIPTOR","Actual nominal descriptor type differs");
         verify(value,data);return value;

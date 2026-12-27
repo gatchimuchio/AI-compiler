@@ -527,8 +527,8 @@ final class R8ResultTypes {
         String selector=string(binding,"source");String id=attrId(c,selector);Signature signature=graph.signatures().get(id);
         if(signature==null)throw missing("Exact operation signature absent");
         if(c.node().node().opId().equals("call.direct")){
-            Function target=graph.functions().get(roleId(c,"function"));
-            if(target==null||!target.signature().id().equals(signature.id()))throw missing("Direct call signature differs from actual declaration");
+            Signature target=R8ForeignBinding.internalSignature(graph,roleId(c,"function"));
+            if(target==null||!target.id().equals(signature.id()))throw missing("Direct call signature differs from actual AIC declaration or import");
         }else{
             Type target=requireKind(one(c,"callee"),"function_ref");
             if(!target.field("signature").equals(signature.id())||!target.field("abi").equals(signature.abi()))throw missing("Indirect call signature/ABI differs");

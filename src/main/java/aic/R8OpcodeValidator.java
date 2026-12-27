@@ -237,7 +237,7 @@ final class R8OpcodeValidator {
             if(source.equals("TYPED_ID_REF")){
                 RecordValue reference=R8TypedCore.record(value);String kind=R8TypedCore.text(reference,"kind"),id=R8TypedCore.text(reference,"id");
                 switch(kind){
-                    case "FUNCTION"->check(graph.functions().containsKey(id),"UNKNOWN_FUNCTION",value,"Unresolved exact FunctionId "+id);
+                    case "FUNCTION"->check(graph.functions().containsKey(id)||node.opId().equals("call.direct")&&R8ForeignBinding.internalImport(graph.imports(),graph.dependencies(),id),"UNKNOWN_FUNCTION",value,"Unresolved exact FunctionId "+id);
                     case "IMPORT"->check(graph.imports().containsKey(id),"UNKNOWN_IMPORT",value,"Unresolved exact ImportId "+id);
                     case "CONSTANT"->{Decl declaration=graph.constants().get(id);check(declaration!=null,"UNKNOWN_CONSTANT",value,"Unresolved ConstantId "+id);bindType("T",declaration.type(),value);}
                     case "GLOBAL"->{Decl declaration=graph.globals().get(id);check(declaration!=null,"UNKNOWN_GLOBAL",value,"Unresolved GlobalId "+id);bindType("T",declaration.type(),value);}

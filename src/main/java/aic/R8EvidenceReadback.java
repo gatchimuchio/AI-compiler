@@ -257,6 +257,17 @@ final class R8EvidenceReadback {
                 String asset=version.endsWith("/2")?"DP07_FinalLayoutArtifacts.r2.schema.json":"DP07_FinalLayoutArtifacts.schema.json";
                 schemaEdges(b.content(),asset,definition,typed(b.content(),asset,definition));return;
             }
+            if(role.matches("VALIDATION:FOREIGN_BINDING/(0|[1-9][0-9]*)")){
+                String asset="DP09_FinalForeignBinding.schema.json";Map<String,Object> body=typed(b.content(),asset,"ForeignBinding");
+                schemaEdges(b.content(),asset,"ForeignBinding",body);
+                R8ForeignBinding.verifyEvidenceParents(body,refs(b.record(),"parent_refs"));return;
+            }
+            if(role.matches("RUNTIME:FRAME_RECORD/(0|[1-9][0-9]*)")||role.matches("MIR:CALL_PLAN/(0|[1-9][0-9]*)")){
+                String definition=role.startsWith("RUNTIME:")?"FrameRecord":"CallPlan";
+                Map<String,Object> body=typed(b.content(),R8AbiEvidence.SCHEMA,definition);
+                schemaEdges(b.content(),R8AbiEvidence.SCHEMA,definition,body);
+                R8AbiEvidence.verifyEvidenceParents(definition,body,refs(b.record(),"parent_refs"));return;
+            }
             if(role.matches("EFFECTS:MEMORY_(STATE|TRANSITION)/(0|[1-9][0-9]*)")){
                 String asset="DP08_FinalMemoryArtifacts.schema.json",definition=role.startsWith("EFFECTS:MEMORY_STATE/")?"MemoryState":"MemoryTransition";
                 Map<String,Object> body=typed(b.content(),asset,definition);
