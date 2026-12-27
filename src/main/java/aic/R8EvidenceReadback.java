@@ -247,7 +247,15 @@ final class R8EvidenceReadback {
                     List<ContentRef> typed=population.stream().filter(b->b.role().equals("IR")&&b.slot().equals("TYPED_IR")).map(Binding::content).toList();
                     require(typed.size()==1,"E_ARTIFACT_CONFLICT","Actual selected TypedIR producer population differs");
                     R8ServiceEvidence.staticScope(typed.get(0),typed(typed.get(0),"DP05_FinalValidationArtifacts.schema.json","TypedIR"),actual,this::metadata);
-                }else if(Set.of("EXECUTE","VERIFY").contains(stage.stage()))R8ServiceEvidence.verifyHistory(actual,this::metadata,this::typedIrParent,true);
+                    List<R8ServiceEvidence.Slot> atomics=population.stream().filter(b->R8ConcurrencyEvidence.atomicSlot(b.role(),b.slot())).map(b->new R8ServiceEvidence.Slot(b.slot(),b.content(),refs(b.record(),"parent_refs"))).toList();
+                    R8ConcurrencyEvidence.atomicStatic(typed(typed.get(0),"DP05_FinalValidationArtifacts.schema.json","TypedIR"),atomics,this::read);
+                }else if(Set.of("EXECUTE","VERIFY").contains(stage.stage())){
+                    R8ServiceEvidence.verifyHistory(actual,this::metadata,this::typedIrParent,true);
+                    List<R8ServiceEvidence.Slot> concurrency=population.stream().filter(b->R8ConcurrencyEvidence.definition(b.role(),b.slot())!=null).map(b->new R8ServiceEvidence.Slot(b.slot(),b.content(),refs(b.record(),"parent_refs"))).toList();
+                    Map<String,Object> attempt=Json.object(stage.attempt());String acceptedAttempt="KNOWN".equals(attempt.get("state"))?Json.text(attempt.get("value")):null;
+                    if(concurrency.isEmpty())require(!R8ConcurrencyEvidence.requiredByAcceptedGraph(stage.inputs(),this::typedIrParent,p->{Stage found=stages.get(p);return found==null?List.of():R8ConcurrencyEvidence.stageRefs(found.record(),acceptedAttempt);},this::metadata),"E_ARTIFACT_CONFLICT","Accepted concurrency obligations lack an actual witness");
+                    R8ConcurrencyEvidence.knownSlots(concurrency,this::metadata);
+                }
             }
         }
         private void knownTyped(Binding b){
@@ -271,6 +279,16 @@ final class R8EvidenceReadback {
                 String asset="DP09_FinalForeignBinding.schema.json";Map<String,Object> body=typed(b.content(),asset,"ForeignBinding");
                 schemaEdges(b.content(),asset,"ForeignBinding",body);
                 R8ForeignBinding.verifyEvidenceParents(body,refs(b.record(),"parent_refs"));return;
+            }
+            if(R8ConcurrencyEvidence.atomicSlot(b.role(),b.slot())){
+                require("PARSE_VALIDATE".equals(b.producer().stage()),"E_ARTIFACT_CONFLICT","Unexpected atomic selection producer stage");
+                List<ContentRef> parents=refs(b.record(),"parent_refs");R8ConcurrencyEvidence.verifyAtomic(metadata(b.content()),parents,this::read);edges(b.content(),parents);return;
+            }
+            if(R8ConcurrencyEvidence.definition(b.role(),b.slot())!=null){
+                Map<String,Object> witness=typed(b.content(),R8ConcurrencyEvidence.ASSET,"ConcurrencyWitness");schemaEdges(b.content(),R8ConcurrencyEvidence.ASSET,"ConcurrencyWitness",witness);
+                List<ContentRef> parents=refs(b.record(),"parent_refs");R8ConcurrencyEvidence.typedParent(witness,parents,this::typedIrParent,this::metadata);
+                require(Set.of("EXECUTE","VERIFY").contains(b.producer().stage()),"E_ARTIFACT_CONFLICT","Unexpected concurrency witness producer");
+                R8ConcurrencyEvidence.verify(witness,identity,b.producer().stage(),parents,this::read,this::requireRoot);edges(b.content(),parents);return;
             }
             String serviceDefinition=R8ServiceEvidence.definition(b.role(),b.slot());
             if(serviceDefinition!=null){

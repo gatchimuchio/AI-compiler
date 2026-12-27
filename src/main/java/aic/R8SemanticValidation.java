@@ -146,6 +146,12 @@ final class R8SemanticValidation {
             }else if(artifact.kind().equals("MODULE_GRAPH")){
                 R8Schema.ofAsset(R8ServiceDomain.SCHEMA).validate("ModuleGraph",body);
                 actualIdentity=graph.moduleId();
+            }else if(artifact.kind().equals("ATOMIC_BINDING")){
+                actualIdentity=R8ConcurrencyEvidence.atomicIdentity(Json.text(body.get("module_id")),Json.text(body.get("function_id")),Json.text(body.get("node_id")),Json.text(body.get("op_id")));
+                if(!graph.moduleId().equals(body.get("module_id"))||graph.functions().get(body.get("function_id"))==null||
+                   graph.functions().get(body.get("function_id")).nodes().get(body.get("node_id"))==null||
+                   !graph.functions().get(body.get("function_id")).nodes().get(body.get("node_id")).opId().equals(body.get("op_id")))
+                    throw new AicException("E_ARTIFACT_CONFLICT","Atomic binding does not resolve original graph node");
             }else throw new AicException("E_ARTIFACT_CONFLICT","Undeclared domain artifact kind");
             if(!artifact.identity().equals(actualIdentity)||!identities.add(List.of(artifact.kind(),actualIdentity)))
                 throw new AicException("E_ARTIFACT_CONFLICT","Domain artifact identity differs or is duplicated");

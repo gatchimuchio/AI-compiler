@@ -682,6 +682,7 @@ final class R8EvidenceManifest {
         if(Set.of("DP07_FinalLayoutArtifacts.schema.json","DP07_FinalLayoutArtifacts.r2.schema.json").contains(type.asset()))return Set.of("LayoutRecord","ConstantEvaluation","StaticDataPlan").contains(type.def());
         if(type.asset().equals("DP08_FinalMemoryArtifacts.schema.json"))return Set.of("MemoryState","MemoryTransition").contains(type.def());
         if(type.asset().equals(R8ServiceEvidence.ASSET))return Set.of("ServiceBinding","ModuleGraph","ServiceObservation","InitObservation").contains(type.def());
+        if(type.asset().equals(R8ConcurrencyEvidence.ASSET))return type.def().equals("ConcurrencyWitness");
         if(type.asset().equals(D19))return Set.of("ArtifactBinding","StageRecord","EventRecord","BuildRecord","CacheRecord",
                 "ObservationRecord","ToolInvocation","Manifest").contains(type.def());
         return type.asset().equals(RESOURCE)&&type.def().equals("Gate")||type.asset().equals(PUBLIC)
@@ -740,7 +741,7 @@ final class R8EvidenceManifest {
             priorEvents.add(r);
         }
         Set<String> bindingIds=new HashSet<>();List<ContentRef> profiles=new ArrayList<>();int gates=0;
-        Map<String,List<R8ServiceEvidence.Slot>> serviceSlots=new LinkedHashMap<>();Map<String,ContentRef> typedIrByOperation=new LinkedHashMap<>();
+        Map<String,List<R8ServiceEvidence.Slot>> serviceSlots=new LinkedHashMap<>(),atomicSlots=new LinkedHashMap<>(),concurrencySlots=new LinkedHashMap<>();Map<String,ContentRef> typedIrByOperation=new LinkedHashMap<>();
         for(ContentRef r:unique(journal.bindingRefs())){
             Map<String,Object>b=read(store,r,D19,"ArtifactBinding");sameRun(store,b);
             require(bindingIds.add(occurrence(b)+"\n"+text(b,"role")+"\n"+text(b,"slot_id")),"Duplicate actual artifact binding");
@@ -751,6 +752,19 @@ final class R8EvidenceManifest {
             for(ContentRef p:contentRefs(b.get("profile_refs")))if(!profiles.contains(p))profiles.add(p);
             ContentRef actualContent=ref(b.get("content"));String role=text(b,"role"),slot=text(b,"slot_id"),definition=R8ServiceEvidence.definition(role,slot),operation=text(b,"operation_id");
             if(role.equals("IR")&&slot.equals("TYPED_IR")&&actualContent.present())typedIrByOperation.put(operation,actualContent);
+            if(R8ConcurrencyEvidence.atomicSlot(role,slot)&&actualContent.present()){
+                same("PARSE_VALIDATE",text(s,"stage"),"Actual atomic static selection stage differs");List<ContentRef> parents=contentRefs(b.get("parent_refs"));
+                R8ConcurrencyEvidence.verifyAtomic(store.readJson(actualContent),parents,store::readVerified);
+                atomicSlots.computeIfAbsent(operation,key->new ArrayList<>()).add(new R8ServiceEvidence.Slot(slot,actualContent,parents));
+            }
+            if(R8ConcurrencyEvidence.definition(role,slot)!=null&&actualContent.present()){
+                List<ContentRef> parents=contentRefs(b.get("parent_refs"));Map<String,Object> witness=read(store,actualContent,R8ConcurrencyEvidence.ASSET,"ConcurrencyWitness");
+                store.attachActualType(actualContent,new R8EvidenceStore.TypedSchema(R8ConcurrencyEvidence.ASSET,"ConcurrencyWitness"));
+                R8ConcurrencyEvidence.typedParent(witness,parents,p->{R8EvidenceStore.TypedSchema type=store.typedSchema(p);return type!=null&&"DP05_FinalValidationArtifacts.schema.json".equals(type.asset())&&"TypedIR".equals(type.def());},store::readJson);
+                require(Set.of("EXECUTE","VERIFY").contains(text(s,"stage")),"Actual concurrency witness producer stage differs");
+                R8ConcurrencyEvidence.verify(witness,store.identity(),text(s,"stage"),parents,store::readVerified,store::checkpointGuarded);
+                concurrencySlots.computeIfAbsent(operation,key->new ArrayList<>()).add(new R8ServiceEvidence.Slot(slot,actualContent,parents));
+            }
             if(definition!=null&&actualContent.present()){
                 List<ContentRef> parents=contentRefs(b.get("parent_refs"));Map<String,Object> body=read(store,actualContent,R8ServiceEvidence.ASSET,definition);
                 store.attachActualType(actualContent,new R8EvidenceStore.TypedSchema(R8ServiceEvidence.ASSET,definition));
@@ -779,10 +793,16 @@ final class R8EvidenceManifest {
             String operation=stage.operation().operationId();List<R8ServiceEvidence.Slot> actual=serviceSlots.getOrDefault(operation,List.of());
             if(stage.operation().stage()==R8Product.Stage.PARSE_VALIDATE){
                 ContentRef ir=typedIrByOperation.get(operation);verify(store,ir);R8ServiceEvidence.staticScope(ir,store.readJson(ir),actual,store::readJson);
+                R8ConcurrencyEvidence.atomicStatic(store.readJson(ir),atomicSlots.getOrDefault(operation,List.of()),store::readVerified);
             }else if(Set.of(R8Product.Stage.EXECUTE,R8Product.Stage.VERIFY).contains(stage.operation().stage()))R8ServiceEvidence.verifyHistory(actual,store::readJson,p->{
                 R8EvidenceStore.TypedSchema type=store.typedSchema(p);
                 return type!=null&&"DP05_FinalValidationArtifacts.schema.json".equals(type.asset())&&"TypedIR".equals(type.def());
             },true);
+            if(Set.of(R8Product.Stage.EXECUTE,R8Product.Stage.VERIFY).contains(stage.operation().stage())){
+                List<R8ServiceEvidence.Slot> observations=concurrencySlots.getOrDefault(operation,List.of());
+                if(observations.isEmpty())require(!R8ConcurrencyEvidence.requiredByAcceptedGraph(stage.inputRefs(),p->{R8EvidenceStore.TypedSchema type=store.typedSchema(p);return type!=null&&"DP05_FinalValidationArtifacts.schema.json".equals(type.asset())&&"TypedIR".equals(type.def());},p->R8ConcurrencyEvidence.stageRefs(stageByRef.get(p),stage.operation().attemptId()),store::readJson),"Accepted concurrency obligations lack actual witness");
+                R8ConcurrencyEvidence.knownSlots(observations,store::readJson);
+            }
         }
         same(1,gates,"Manifest must include one actual positive publication gate");
         return List.copyOf(profiles);

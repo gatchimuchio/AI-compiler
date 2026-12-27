@@ -113,7 +113,7 @@ final class R8CoreFlow {
         }
         private void requireUnreserved(State state,Node n,String id,boolean report){if(!report)return;Set<String> controls=state.reservations.getOrDefault(id,Set.of());for(String control:controls){int status=state.get(control);if(status==LIVE)throw error("E_MEMORY","LIVE_CLEANUP_OR_LEASE",n,n.syntax(),"Owner "+id+" is reserved by live scope obligation "+control);if((status&(USABLE|UNKNOWN))!=0)guard(n,id,"Require no active cleanup/borrow/share reservation before owner transfer",true);}}
         private void transition(Node n,State state,boolean report){
-            String op=n.opId();Map<String,List<String>> slots=slots(n);Set<String> consumed=new HashSet<>();
+            String op=n.opId(),service=R8ServiceRegistry.selected(n);Map<String,List<String>> slots=slots(n);Set<String> consumed=new HashSet<>();
             for(var slot:slots.entrySet())for(String id:slot.getValue()){
                 boolean projection=AGGREGATE_EXTRACT.contains(op)&&slot.getKey().equals("value"),replacement=AGGREGATE_INSERT.contains(op)&&slot.getKey().equals("value");
                 boolean query=Set.of("union.active","variant.active").contains(op);requireLive(state,n,id,!(projection||replacement||query),projection?componentPath(n):null,report);
@@ -127,6 +127,12 @@ final class R8CoreFlow {
                 String role=switch(op){case "thread.join","thread.detach"->"thread";case "task.await"->"task";case "mutex.destroy"->"mutex";case "io.handle.close"->"handle";default->"base";};
                 for(String id:slots.getOrDefault(role,List.of()))if(linear(id)){consume(state,n,id,LIVE|CLOSED|UNKNOWN,consumed,report);guard(n,id,"Conditional close or transfer settles actual ownership only on observed outcome",report);}
             }
+            if(op.equals("service.call")&&service!=null){
+                if(Set.of("io.handle.close","mutex.destroy","sync.once.destroy","sync.condition.destroy","sync.semaphore.destroy","process.handle.close").contains(service))
+                    for(String id:slots.getOrDefault("capability",List.of()))if(linear(id)){consume(state,n,id,LIVE|CLOSED|UNKNOWN,consumed,report);guard(n,id,"Generic service close settles exact actual owning handle only after observation",report);}
+                if(service.equals("memory.release"))for(String id:slots.getOrDefault("args",List.of()))if(linear(id)){consume(state,n,id,LIVE|CLOSED|UNKNOWN,consumed,report);guard(n,id,"Generic memory release requires actual owning allocation retirement",report);}
+            }
+            if("thread.spawn".equals(service)||"task.spawn".equals(service))actorTransfers(n,state,slots,consumed,report);
             if(op.equals("ref.borrow.release"))for(String id:slots.getOrDefault("borrow",List.of())){
                 Type t=function.values().get(id).type();boolean sync=t.kind()==TypeKind.REFERENCE&&t.field("ownership").equals("SHARED_SYNC");consume(state,n,id,sync?LIVE|CLOSED|UNKNOWN:CLOSED,consumed,report);
                 if(sync)guard(n,id,"Synchronized lease release restores owner only after observed quiescence",report);else state.release(id);
@@ -191,6 +197,21 @@ final class R8CoreFlow {
                 ParamSpec spec=signature.parameters().get(i);if(spec.passMode().equals("MOVE"))consume(state,n,id,n.opId().equals("call.foreign")?LIVE|MOVED|UNKNOWN:MOVED,consumed,report);
                 else if(spec.passMode().equals("COPY")&&function.values().get(id).type().linear()&&report)throw error("E_MEMORY","LINEAR_CALL_COPY",n,n.syntax(),"Call COPY would duplicate linear operand");
                 else if(Set.of("BORROW","SHARE_SYNC").contains(spec.passMode()))guard(n,id,"Exact scoped lease and call/return lifetime",report);
+            }
+        }
+        private void actorTransfers(Node n,State state,Map<String,List<String>> slots,Set<String> consumed,boolean report){
+            List<String> args=slots.getOrDefault("args",List.of());List<String> entry=slots.getOrDefault("entry",List.of());
+            if(n.opId().equals("service.call")&&!args.isEmpty()){entry=List.of(args.get(0));args=args.subList(1,args.size());}
+            Type entryType=entry.size()==1?function.values().get(entry.get(0)).type():null;
+            Signature signature=entryType!=null&&entryType.kind()==TypeKind.FUNCTION_REF?graph.signatures().get(entryType.field("signature")):null;
+            if(signature==null){if(report)throw error("E_ENFORCEMENT_UNAVAILABLE","ACTOR_TRANSFER_SIGNATURE",n,n.syntax(),"Exact actor entry ownership signature unavailable");return;}
+            for(int i=0;i<args.size();i++){
+                String id=args.get(i);if(!linear(id))continue;
+                if(i>=signature.parameters().size()){guard(n,id,"Require actual bounded actor variadic ownership admission",report);continue;}
+                String pass=signature.parameters().get(i).passMode();
+                if(pass.equals("MOVE")){consume(state,n,id,LIVE|MOVED|UNKNOWN,consumed,report);guard(n,id,"Move only on actual actor start and retain unknown ownership on interruption",report);}
+                else if(pass.equals("COPY")&&report)throw error("E_MEMORY","ACTOR_LINEAR_COPY",n,n.syntax(),"Actor COPY would duplicate linear argument");
+                else if(Set.of("BORROW","SHARE_SYNC").contains(pass))guard(n,id,"Require exact approved cross-actor loan or shared scope and observed quiescence",report);
             }
         }
         private void finishTransfer(Node n,State state,Map<String,List<String>> slots,Set<String> consumed,boolean report){

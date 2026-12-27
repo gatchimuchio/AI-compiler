@@ -209,7 +209,7 @@ final class R8ServiceRuntime {
             case NETWORK->{BigInteger n=BigInteger.valueOf(bytes(R8ServiceValues.field(value,"received")).byteLength());if(!n.equals(R8ServiceValues.unsigned(R8ServiceValues.field(value,"actual_len")))||payload.observation().actualCount()!=null&&!n.equals(payload.observation().actualCount()))throw failure("Network response bytes/count differ from actual observation");bounded(n,"network_in_bytes");}
             case PROCESS_SPAWN->{if(completed&&!capabilities.snapshot(protectedValue(value)).rights().kind().equals("PROCESS"))throw failure("Actual process spawn result is not registered process owner");}
             case MANAGED_ALLOC->{if(completed){var actual=memory.snapshotReference(protectedValue(value));if(actual.offset().signum()!=0||actual.bounds().lower().signum()!=0||!actual.bounds().upper().equals(plan.requested())||!actual.live())throw failure("Actual managed allocation extent/base differs");}}
-            case THREAD_IDENTITY->{if(completed&&(!textString(R8ServiceValues.field(value,"run_id")).equals(store.identity().runId())||!textString(R8ServiceValues.field(value,"actor_id")).equals(Long.toString(scope.actor().actorId()))||!R8ServiceValues.unsigned(R8ServiceValues.field(value,"generation")).equals(BigInteger.valueOf(scope.actor().generation()))))throw failure("Actual current thread identity differs from protected executing actor");}
+            case THREAD_IDENTITY->{if(completed&&(!textString(R8ServiceValues.field(value,"run_id")).equals(store.identity().runId())||!textString(R8ServiceValues.field(value,"actor_id")).matches("[1-9][0-9]*")||R8ServiceValues.unsigned(R8ServiceValues.field(value,"generation")).signum()<=0))throw failure("Actual native worker identity is invalid");}
             case OWNER_RECIPIENT->{if(completed&&(!textString(R8ServiceValues.field(value,"run_id")).equals(store.identity().runId())||R8ServiceValues.unsigned(R8ServiceValues.field(value,"generation")).signum()==0))throw failure("Owner recipient identity differs from actual run generation");}
             default->{ }
         }
@@ -247,11 +247,15 @@ final class R8ServiceRuntime {
                 else if(started.effect()==R8GuardChannel.Effect.UNKNOWN)throw unavailable("Actual broker start state unresolved");
                 else observed=provider.invoke(invocation,actualStart->{if(exactEffect.started())throw failure("Service endpoint started more than once");effects.report(exactEffect,proof(actualStart),R8GuardChannel.Effect.START_OBSERVED,deadline);});
             }else if(admission.channel()==Channel.GUARDED_MANAGED){
-                proof(provider.managedStart(invocation));
+                ContentRef managedStart=proof(provider.managedStart(invocation));
                 try{Value logical=null;if(plan.route()==Route.MANAGED_ALLOC){BigInteger alignment=R8ServiceValues.unsigned(plan.list("args").get(1));logical=memory.allocate(step,scope,plan.shape().complete(),plan.requested(),alignment,R8MemoryState.AllocationKind.HEAP,false);}else memory.free(step,scope,protectedValue(plan.list("args").get(0)));
                     ContentRef terminal=memory.directReceipt(step).terminal();observed=provider.managedTerminal(invocation,logical,terminal);
                 }catch(RuntimeException known){observed=provider.managedFailure(invocation,known);if(observed==null)throw known;}
-            }else observed=provider.invoke(invocation,actualStart->{throw failure("Dedicated actual boundary owns its existing effect start/settlement route");});
+                if(observed.terminal().start()==R8EffectRuntime.Start.STARTED)effects.observeDedicatedStart(effect,managedStart);
+            }else{
+                R8EffectRuntime.Transaction exactEffect=effect;
+                observed=provider.invoke(invocation,actualStart->effects.observeDedicatedStart(exactEffect,proof(actualStart)));
+            }
             if(observed==null)throw unavailable("Actual service terminal is not available");provider.verifyObserved(invocation,observed);verifyPayload(step,scope,plan,observed);settleIssues(invocation,observed);
             if(bufferTx!=null){if(plan.buffer().readInto()&&observed.receivePrefix()!=null)bufferTx.stageObservedBytePrefix(0,observed.receivePrefix(),proof(observed.receiveEvidence()));bufferTransition=bufferTx.commit().terminal();}
             R8EffectRuntime.Outcome outcome;if(admission.channel()==Channel.GUARDED_BROKER){

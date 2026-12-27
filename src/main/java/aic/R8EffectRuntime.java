@@ -57,6 +57,7 @@ final class R8EffectRuntime implements R8LogicalValue.IdentityAuthority {
     interface Authority {
         ContentRef authorizeEntry(Actor actor,R8ManagedMeter.Site entry,Scope scope,Type tokenType,ContentRef actualAuthorization);
         ContentRef authorizeUse(Request request,TokenSnapshot token);
+        ContentRef confirmDedicatedStart(Request request,TokenSnapshot token,ContentRef actualStart);
         Decision decide(Request request,TokenSnapshot input,Terminal actual,ContentRef settlement);
         ContentRef proveUnstarted(Request request,Throwable knownLocalFailure);
         ContentRef observeUnknown(Request request,Throwable failure,ContentRef latestActualEvidence);
@@ -159,6 +160,7 @@ final class R8EffectRuntime implements R8LogicalValue.IdentityAuthority {
         private final R8EffectRuntime owner;private final Request request;private final Token input;private final ProtectedIssue successor;
         private final ContentRef authorization;private final TokenSnapshot before;
         private BrokerSession broker;private volatile BrokerLease lease;private volatile BrokerEvent latest;private volatile boolean started,finished;
+        private ContentRef dedicatedStart;
         private final List<ChildIssue> children=new ArrayList<>();
         private Transaction(R8EffectRuntime owner,Request request,Token input,ProtectedIssue successor,ContentRef authorization){
             this.owner=owner;this.request=request;this.input=input;this.successor=successor;this.authorization=authorization;this.before=input.snapshot();
@@ -171,10 +173,22 @@ final class R8EffectRuntime implements R8LogicalValue.IdentityAuthority {
         private boolean settled;
         private ChildIssue(R8EffectRuntime owner,Transaction parent,Scope child,ProtectedIssue issue,ContentRef admission){this.owner=owner;this.parent=parent;this.child=child;this.issue=issue;this.admission=admission;}
     }
+    /** One protected, pre-reserved internal semantic fence transition. */
+    static final class InternalPermit {
+        private final R8EffectRuntime owner;private final Step step;private final Scope scope;private final Token input;private final TokenSnapshot before;
+        private final ProtectedIssue successor;private final ContentRef selection,admission;private final String order;
+        private ContentRef transition;private boolean finished;
+        private InternalPermit(R8EffectRuntime owner,Step step,Scope scope,Token input,ProtectedIssue successor,ContentRef selection,ContentRef admission,String order){
+            this.owner=owner;this.step=step;this.scope=scope;this.input=input;before=input.snapshot();this.successor=successor;this.selection=selection;this.admission=admission;this.order=order;
+        }
+        ContentRef admissionEvidence(){return admission;}
+        ContentRef transitionEvidence(){if(transition==null)throw blocked("Actual terminal internal fence evidence unavailable");return transition;}
+    }
     private final Graph graph;private final R8MemoryState memory;private final R8CapabilityRuntime capabilities;private final R8EvidenceStore store;
     private final R8Policy.Grant grant;private final Authority authority;private final Map<Long,Token> tokens=new LinkedHashMap<>();
     private final Map<String,Token> chains=new LinkedHashMap<>();private final Map<Long,ProtectedIdentity> pending=new HashMap<>();
     private final Map<String,Long> occurrences=new HashMap<>();
+    private final List<ContentRef> internalTransitions=new ArrayList<>();
     R8EffectRuntime(Graph graph,R8MemoryState memory,R8CapabilityRuntime capabilities,R8EvidenceStore store,R8Policy.Grant grant,Authority authority){
         this.graph=Objects.requireNonNull(graph);this.memory=Objects.requireNonNull(memory);this.capabilities=Objects.requireNonNull(capabilities);
         this.store=Objects.requireNonNull(store);this.grant=Objects.requireNonNull(grant);this.authority=Objects.requireNonNull(authority);
@@ -189,6 +203,48 @@ final class R8EffectRuntime implements R8LogicalValue.IdentityAuthority {
         return publish(issue,scope,0,null,actual).value;
     }
     synchronized TokenSnapshot snapshot(Protected token){return token(token,true).snapshot();}
+    synchronized List<ContentRef> internalTransitions(){return List.copyOf(internalTransitions);}
+    synchronized InternalPermit beginInternal(Step step,Scope scope,Protected actualToken,String operation,ContentRef selection){
+        grant.require(R8Policy.Action.EXECUTE);Token input=token(actualToken,true);proof(selection);
+        if(!"atomic.fence".equals(operation)||step==null||scope==null||!step.actor.equals(scope.actor())||!input.scope.equals(scope)||!step.site.module().equals(graph.moduleId()))throw denied("Internal fence source actor, site or domain differs");
+        var function=graph.functions().get(step.site.function());var node=function==null?null:function.nodes().get(step.site.node());
+        Map<String,Object> binding=store.readJson(selection);
+        if(node==null||!operation.equals(node.opId())||!input.type.equals(node.resultType())||!"AtomicRouteSelection".equals(binding.get("kind"))||!operation.equals(binding.get("op_id"))||!step.site.module().equals(binding.get("module_id"))||!step.site.function().equals(binding.get("function_id"))||!step.site.block().equals(binding.get("block_id"))||!step.site.node().equals(binding.get("node_id"))||!grant.target().id.equals(Json.object(binding.get("target_profile")).get("id")))throw denied("Internal fence lacks exact accepted static selection");
+        String order=R8TypedCore.text(node.attributes(),"ordering");if(!order.equals(binding.get("order"))||!Set.of("ACQUIRE","RELEASE","ACQ_REL","SEQ_CST").contains(order))throw denied("Internal fence order differs from adopted static selection");
+        String key=chain(scope,input.type);Long previous=occurrences.get(key);if(previous!=null&&previous>=step.admissionOrdinal)throw denied("Original internal effect occurrence already used");
+        Map<String,Object> data=Json.obj("kind","InternalFenceAdmission","run",store.identity().wire(),"step",Long.toString(step.admissionOrdinal),"site",fenceSite(step),"actor",Long.toString(scope.actor().actorId()),"generation",Long.toString(scope.actor().generation()),"input_token",input.snapshot().wire(store.identity()),"selection",selection.wire(),"order",order);
+        ContentRef admission=store.putBytes("internal-fence-admission-"+step.admissionOrdinal,"application/json",Json.canonicalBytes(data,grant.profile().cap("per_file_bytes")));
+        ProtectedIssue successor=memory.reserveProtectedIdentity(step,scope,input.type,false);occurrences.put(key,step.admissionOrdinal);
+        InternalPermit permit=new InternalPermit(this,step,scope,input,successor,selection,admission,order);input.state=State.IN_FLIGHT;return permit;
+    }
+    private static String fenceSite(Step step){var site=step.site;return site.module()+"/"+site.function()+"/"+site.block()+"/"+site.node()+(site.edge()==null?"":"/"+site.edge());}
+    private void active(InternalPermit permit){if(permit==null||permit.owner!=this||permit.finished||permit.input.state!=State.IN_FLIGHT)throw invalid("Missing or settled internal fence reservation");}
+    private String transitionId(InternalPermit p){return "internal-fence-transition-"+p.step.admissionOrdinal;}
+    private ContentRef retainInternal(InternalPermit p,String state,ContentRef observed,Object event,Protected output){
+        Map<String,Object> data=Json.obj("kind","InternalFenceTransition","run",store.identity().wire(),"site",fenceSite(p.step),"step",Long.toString(p.step.admissionOrdinal),"order",p.order,
+                "admission",p.admission.wire(),"selection",p.selection.wire(),"state",state,"input_token",p.before.wire(store.identity()),"token_out",output==null?none("Chain closed"):known(token(output,true).snapshot().wire(store.identity())),
+                "predecessor_event",p.before.predecessorEvent()==null?none("Authorized chain entry"):known(p.before.predecessorEvent()),"actual_event",event,"actual_evidence",observed.wire());
+        ContentRef actual=store.putBytes(transitionId(p),"application/json",Json.canonicalBytes(data,grant.profile().cap("per_file_bytes")));internalTransitions.add(actual);return actual;
+    }
+    synchronized Protected completeInternal(InternalPermit p,R8ConcurrencyLedger.Event event){
+        active(p);Objects.requireNonNull(event);ContentRef observed=proof(event.evidence());Map<String,Object> actual=event.wire(store.identity());
+        if(event.step()!=p.step||!p.scope.actor().equals(event.actor())||event.kind()!=R8ConcurrencyLedger.SemanticEvent.FENCE||!"atomic.fence".equals(event.operation())||event.order()==null||!p.order.equals(event.order().name())||!"KNOWN".equals(actual.get("observation"))||!fenceSite(p.step).equals(actual.get("site")))throw denied("Actual fence event does not settle the exact original internal permit");
+        Token next=null;
+        try{
+            next=publish(p.successor,p.scope,Math.addExact(p.input.sequence,1),transitionId(p),observed);
+            p.input.state=State.RETIRED;memory.retireDelegatedIdentity(p.input.value,this,observed);
+            p.transition=retainInternal(p,"SUCCESSOR",observed,actual,next.value);p.finished=true;return next.value;
+        }catch(RuntimeException|OutOfMemoryError failure){p.input.state=State.UNKNOWN;if(next!=null)next.state=State.UNKNOWN;p.finished=true;if(!p.successor.settled())memory.unknownProtectedIssue(p.successor,observed.artifactId());throw failure;}
+    }
+    synchronized void abandonInternal(InternalPermit p,ContentRef actualUnstarted){
+        active(p);proof(actualUnstarted);memory.cancelProtectedIssue(p.successor,actualUnstarted);p.input.state=State.LIVE;p.finished=true;
+        try{p.transition=retainInternal(p,"ORIGINAL",actualUnstarted,null,p.input.value);}catch(RuntimeException|OutOfMemoryError failure){p.input.state=State.UNKNOWN;throw failure;}
+    }
+    synchronized void unknownInternal(InternalPermit p,ContentRef actualUnknown){
+        if(p!=null&&p.owner==this&&p.finished&&p.input.state==State.UNKNOWN)return;
+        active(p);proof(actualUnknown);p.input.state=State.UNKNOWN;p.finished=true;if(!p.successor.settled())memory.unknownProtectedIssue(p.successor,actualUnknown.artifactId());
+        p.transition=retainInternal(p,"CLOSED",actualUnknown,null,null);
+    }
     synchronized Transaction begin(Request request){
         grant.require(R8Policy.Action.EXECUTE);Token input=token(request.token(),true);requireRequest(request,input);
         ContentRef actual=proof(authority.authorizeUse(request,input.snapshot()));
@@ -200,6 +256,11 @@ final class R8EffectRuntime implements R8LogicalValue.IdentityAuthority {
         try{successor=memory.reserveProtectedIdentity(request.step(),request.scope(),input.type,false);}
         catch(RuntimeException failure){if(previous==null)occurrences.remove(chain);else occurrences.put(chain,previous);throw failure;}
         Transaction tx=new Transaction(this,request,input,successor,actual);input.state=State.IN_FLIGHT;return tx;
+    }
+    /** The existing guarded boundary owns the physical action; this receipt binds its actual start to the linear chain. */
+    synchronized void observeDedicatedStart(Transaction tx,ContentRef actualStart){
+        active(tx);if(tx.broker!=null||tx.lease!=null||tx.latest!=null||tx.started||tx.dedicatedStart!=null)throw denied("Duplicate or incompatible dedicated boundary start");
+        proof(actualStart);ContentRef observed=proof(authority.confirmDedicatedStart(tx.request,tx.before,actualStart));tx.dedicatedStart=observed;tx.started=true;
     }
     private void requireRequest(Request r,Token input){
         if(!r.step().actor.equals(r.scope().actor())||!input.scope.equals(r.scope()))throw denied("Effect token actor/lifetime differs from original operation");
@@ -264,6 +325,7 @@ final class R8EffectRuntime implements R8LogicalValue.IdentityAuthority {
     synchronized Outcome finishObserved(Transaction tx,Terminal actual,ContentRef actualSettlement){
         active(tx);if(tx.broker!=null||tx.lease!=null)throw invalid("Cannot settle the same external ledger through a second route");
         proof(actualSettlement);
+        if(actual.start()==Start.STARTED&&(!tx.started||tx.dedicatedStart==null)||actual.start()==Start.NOT_STARTED&&tx.started)throw denied("Dedicated terminal contradicts its actual start proof");
         return finalizeActual(tx,actual,actualSettlement,actual.actualResource());
     }
     synchronized Outcome abortBeforeStart(Transaction tx,Throwable failure){
@@ -276,7 +338,7 @@ final class R8EffectRuntime implements R8LogicalValue.IdentityAuthority {
         return finalizeActual(tx,result,actual,actual);
     }
     synchronized Outcome unknown(Transaction tx,Throwable failure){
-        active(tx);ContentRef latest=tx.latest==null?tx.authorization:tx.latest.observation();
+        active(tx);ContentRef latest=tx.latest==null?(tx.dedicatedStart==null?tx.authorization:tx.dedicatedStart):tx.latest.observation();
         ContentRef observed=proof(authority.observeUnknown(tx.request,failure,latest));
         return closeUnknown(tx,observed,latest);
     }

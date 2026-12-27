@@ -33,6 +33,8 @@ final class R8MemoryOwnership {
         ContentRef cleanup(Step step,Scope scope,Value selected,List<PathStep> path,ContentRef obligation,boolean disarm);
         ContentRef cleanupSettlement(Step step,Scope scope,Value selected,ContentRef obligation,ContentRef actualSettlement,boolean knownRetired);
         ContentRef externalParcelSettlement(Scope recipient,Value value,ContentRef actualSettlement);
+        ContentRef authorizeActorHandoff(Step step,Scope source,Scope recipient,List<BoundaryInput> inputs,ContentRef actualPlan);
+        ContentRef confirmActorHandoff(Step step,Scope source,Scope recipient,List<BoundaryInput> inputs,List<Value> received,ContentRef actualTransition);
     }
     private record Key(Scope scope,String valueId){}
     private record LeafId(String runId,BigInteger descriptorId){}
@@ -278,7 +280,7 @@ final class R8MemoryOwnership {
         private final R8MemoryOwnership producer;private final Scope recipient;private final Slot source;private final Value value;private final BoundaryMode mode;
         private final ContentRef started;private Slot bound;private boolean closed;
         private CallParcel(R8MemoryOwnership producer,Scope recipient,Slot source,Value value,BoundaryMode mode,ContentRef started){this.producer=producer;this.recipient=recipient;this.source=source;this.value=value;this.mode=mode;this.started=started;}
-        Value value(){return value;}BoundaryMode mode(){return mode;}ContentRef evidence(){return started;}R8MemoryOwnership producer(){return producer;}Slot boundSlot(){return bound;}
+        Value value(){return value;}BoundaryMode mode(){return mode;}ContentRef evidence(){return started;}R8MemoryOwnership producer(){return producer;}Slot boundSlot(){return bound;}Scope recipient(){return recipient;}
     }
     static final class BoundaryBatch {
         private final R8MemoryOwnership owner;private final Step step;private final Scope from,to;private final List<BoundaryInput> inputs;
@@ -294,6 +296,25 @@ final class R8MemoryOwnership {
             if(input.mode()==BoundaryMode.COPY){if(!value.type().copyable())throw fault("Call COPY cannot duplicate linear value");}
             else{if(!consumed.add(input.source()))throw fault("Private call duplicates MOVE/LOAN source");preflightTransfer(step,input.source(),List.of(),value);}
         }return new BoundaryBatch(this,step,from,to,inputs);
+    }
+    synchronized BoundaryBatch prepareStoreBoundary(Step step,Scope scope,Slot exactMove,Value value){
+        if(exactMove==null||!Objects.equals(exactMove.designatedConsumer,step.site.node())||at(exactMove,List.of())!=value)throw fault("Store requires actual unique designated value.move source");return prepareBoundary(step,scope,scope,List.of(new BoundaryInput(exactMove,value,BoundaryMode.MOVE)));
+    }
+    synchronized BoundaryBatch prepareActorBoundary(Step step,Scope from,Scope to,List<BoundaryInput> inputs,ContentRef actualPlan){
+        scope(step,from);if(from.actor().equals(to.actor()))throw fault("Cross-actor handoff requires distinct actual actor identity");store.verifyPresent(actualPlan);
+        Set<Slot> moved=new LinkedHashSet<>();admitOwnerState(BigInteger.valueOf(inputs.size()),ZERO);
+        for(BoundaryInput input:inputs){Value value=input.actual();R8LogicalValue.actual(graph,value.type());leaves(value);if(input.source()!=null&&(!from.equals(input.source().scope())||at(input.source(),List.of())!=value))throw fault("Actual cross-actor argument source differs");
+            if(input.mode()==BoundaryMode.COPY){if(!value.type().copyable())throw fault("Cross-actor copy would duplicate linear owner");}
+            else{if(!moved.add(input.source()))throw fault("Cross-actor handoff duplicates owned source");preflightTransfer(step,input.source(),List.of(),value);}}
+        store.verifyPresent(authority.authorizeActorHandoff(step,from,to,inputs,actualPlan));return new BoundaryBatch(this,step,from,to,inputs);
+    }
+    synchronized List<CallParcel> startActorBoundary(BoundaryBatch batch,List<Value> received,ContentRef actualTransition){
+        if(batch==null||batch.owner!=this||batch.consumed||batch.from.actor().equals(batch.to.actor())||received.size()!=batch.inputs.size())throw fault("Exact pending cross-actor ownership handoff required");scope(batch.step,batch.from);store.verifyPresent(actualTransition);
+        for(int i=0;i<received.size();i++){BoundaryInput input=batch.inputs.get(i);Value value=received.get(i);if(!input.actual().type().equals(value.type()))throw fault("Cross-actor handoff changed exact TypeId");leaves(value);if(input.source()!=null){live(input.source(),List.of());if(input.mode()!=BoundaryMode.COPY)unreserved(input.source(),List.of());}}
+        store.verifyPresent(authority.confirmActorHandoff(batch.step,batch.from,batch.to,batch.inputs,received,actualTransition));List<CallParcel> parcels=new ArrayList<>();
+        for(int i=0;i<received.size();i++){BoundaryInput input=batch.inputs.get(i);Value value=received.get(i);if(input.mode()==BoundaryMode.MOVE)consume(input.source(),List.of());else if(input.mode()==BoundaryMode.LOAN&&!input.source().type().copyable()){suspendedLoans.add(input.source());for(Leaf leaf:input.source().leaves)owners.remove(leaf.id(),input.source());}
+            parcels.add(new CallParcel(this,batch.to,input.source(),value,input.mode(),actualTransition));}
+        batch.consumed=true;return List.copyOf(parcels);
     }
     synchronized List<CallParcel> startBoundary(BoundaryBatch batch,ContentRef actualStart){
         if(batch==null||batch.owner!=this||batch.consumed)throw fault("Call ownership batch absent or already started");scope(batch.step,batch.from);store.verifyPresent(actualStart);
@@ -330,7 +351,8 @@ final class R8MemoryOwnership {
         parcel.closed=true;parcel.producer.restoreLoan(parcel,originalLeaseRemainsLive);
     }
     private synchronized void restoreLoan(CallParcel parcel,boolean liveAfter){
-        if(parcel.producer!=this||!suspendedLoans.remove(parcel.source))throw fault("Original loan occurrence is not suspended");
+        if(parcel.producer!=this)throw fault("Actual original loan producer differs");
+        if(!suspendedLoans.remove(parcel.source)){if(!parcel.source.type().copyable())throw fault("Original exclusive loan occurrence is not suspended");if(!liveAfter)consume(parcel.source,List.of());return;}
         if(liveAfter){for(Leaf leaf:parcel.source.leaves){if(owners.putIfAbsent(leaf.id(),parcel.source)!=null)throw fault("Unexpected live owner after call loan");}}
         else consume(parcel.source,List.of());
     }
@@ -448,7 +470,7 @@ final class R8MemoryOwnership {
     private void writeDynamic(R8MemoryState.Transaction tx,int request,Value value,R8MemoryState state,R8LogicalLayout.Layouts layouts){
         R8MemoryValues.Image image=R8MemoryValues.encode(graph,layouts,value,state,tx.capacity(),checkpoint);tx.stageTyped(request,image.bytes(),image.cells());
     }
-    private void registerImmutables(R8MemoryState state,Step step,Scope scope,Value root){
+    void registerImmutables(R8MemoryState state,Step step,Scope scope,Value root){
         ArrayDeque<Value> pending=new ArrayDeque<>();pending.push(root);
         while(!pending.isEmpty()){
             checkpoint.check();Value v=pending.pop();if(v instanceof R8LogicalValue.Bytes||v instanceof R8LogicalValue.Text)state.registerImmutable(step,scope,v);

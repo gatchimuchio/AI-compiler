@@ -387,6 +387,7 @@ final class R8StageJournal {
             }
         }
         String slot=out.slotId(),def=null,asset="DP03_FinalModelContracts.schema.json";
+        if(R8ConcurrencyEvidence.atomicSlot(out.role().name(),slot))R8ConcurrencyEvidence.verifyAtomic(store.readJson(out.content()),out.parents(),store::readVerified);
         if(out.role()==Role.FORMAT_CARD){
             if(slot.equals("SEMANTIC_ROOT_PROOF"))def="ScopeRootProof";
             else if(slot.equals("SEMANTIC_CLOSURE_PROOF"))def="ScopeClosureProof";
@@ -420,6 +421,7 @@ final class R8StageJournal {
         if(def==null&&out.role()==Role.VALIDATION&&slot.matches("CONSTANT_EVALUATION/(0|[1-9][0-9]*)")){asset="DP07_FinalLayoutArtifacts.r2.schema.json";def="ConstantEvaluation";}
         if(def==null&&out.role()==Role.VALIDATION&&slot.matches("FOREIGN_BINDING/(0|[1-9][0-9]*)")){asset="DP09_FinalForeignBinding.schema.json";def="ForeignBinding";}
         if(def==null){def=R8ServiceEvidence.definition(out.role().name(),slot);if(def!=null)asset=R8ServiceEvidence.ASSET;}
+        if(def==null){def=R8ConcurrencyEvidence.definition(out.role().name(),slot);if(def!=null)asset=R8ConcurrencyEvidence.ASSET;}
         if(def==null&&out.role()==Role.IR&&slot.equals("STATIC_DATA_PLAN")){asset="DP07_FinalLayoutArtifacts.r2.schema.json";def="StaticDataPlan";}
         if(def==null&&out.role()==Role.EFFECTS&&slot.matches("MEMORY_(STATE|TRANSITION)/(0|[1-9][0-9]*)")){
             asset="DP08_FinalMemoryArtifacts.schema.json";def=slot.startsWith("MEMORY_STATE/")?"MemoryState":"MemoryTransition";
@@ -447,6 +449,11 @@ final class R8StageJournal {
                     if(def.equals("ServiceObservation"))R8ServiceEvidence.verifyServiceObservation(actual,identity,typed,store.readJson(typed),out.parents(),store::readJson);
                     else R8ServiceEvidence.verifyInitObservation(actual,identity,typed,store.readJson(typed),out.parents(),store::readJson);
                 }
+            }
+            if(asset.equals(R8ConcurrencyEvidence.ASSET)){
+                store.attachActualType(out.content(),new R8EvidenceStore.TypedSchema(asset,def));
+                R8ConcurrencyEvidence.typedParent(actual,out.parents(),this::typedIrParent,store::readJson);
+                R8ConcurrencyEvidence.verify(actual,identity,s.operation.stage().name(),out.parents(),store::readVerified,store::checkpointGuarded);
             }
             if(Set.of("FrameRecord","CallPlan").contains(def))R8AbiEvidence.verifyEvidenceParents(def,actual,out.parents());
             if(def.equals("MemoryState"))same(s.operation.stage()==R8Product.Stage.EXECUTE?"NATIVE_OBSERVATION":"REFERENCE",actual.get("origin"),"Actual stage memory observation origin");
@@ -545,8 +552,8 @@ final class R8StageJournal {
         String key=slot.role.name()+":"+slot.id;
         if(key.equals("FORMAT_CARD:SEMANTIC_BRANCH_FACT"))return false;
         if(SLOTS.get(stage).contains(key))return true;
-        if(stage==R8Product.Stage.PARSE_VALIDATE&&slot.role==Role.VALIDATION&&slot.id.matches("(LAYOUT_RECORD|CONSTANT_EVALUATION|FOREIGN_BINDING|SERVICE_BINDING|MODULE_GRAPH)/(0|[1-9][0-9]*)"))return true;
-        if((stage==R8Product.Stage.EXECUTE||stage==R8Product.Stage.VERIFY)&&slot.role==Role.EFFECTS&&slot.id.matches("(MEMORY_(STATE|TRANSITION)|SERVICE_OBSERVATION|INIT_OBSERVATION)/(0|[1-9][0-9]*)"))return true;
+        if(stage==R8Product.Stage.PARSE_VALIDATE&&slot.role==Role.VALIDATION&&slot.id.matches("(LAYOUT_RECORD|CONSTANT_EVALUATION|FOREIGN_BINDING|SERVICE_BINDING|MODULE_GRAPH|ATOMIC_BINDING)/(0|[1-9][0-9]*)"))return true;
+        if((stage==R8Product.Stage.EXECUTE||stage==R8Product.Stage.VERIFY)&&slot.role==Role.EFFECTS&&slot.id.matches("(MEMORY_(STATE|TRANSITION)|SERVICE_OBSERVATION|INIT_OBSERVATION|CONCURRENCY_WITNESS)/(0|[1-9][0-9]*)"))return true;
         if(stage==R8Product.Stage.ENCODE&&(slot.role==Role.RUNTIME&&slot.id.matches("FRAME_RECORD/(0|[1-9][0-9]*)")||slot.role==Role.MIR&&slot.id.matches("CALL_PLAN/(0|[1-9][0-9]*)")))return true;
         return stage==R8Product.Stage.MODEL_PREPARE&&slot.role==Role.FORMAT_CARD&&slot.id.matches("SEMANTIC_BRANCH_FACT/(0|[1-9][0-9]*)");
     }
@@ -561,14 +568,15 @@ final class R8StageJournal {
             case EXTRACT->{output(s,Role.EXTRACTED,"PAYLOAD_BYTES");if(a!=null&&a.kind()==AttemptKind.INTAKE)output(s,Role.CLAUSES,"INTAKE_CANDIDATE");if(a!=null&&(a.kind()==AttemptKind.EDIT||a.kind()==AttemptKind.REPAIR))output(s,Role.EXTRACTED,"PATCH_WRAPPER");}
             case PARSE_VALIDATE->{output(s,Role.SYMBOL,"CANONICAL_CANDIDATE");output(s,Role.VALIDATION,"SEMANTIC_REPORT");ContentRef typed=output(s,Role.IR,"TYPED_IR");output(s,Role.SOURCE_MAP,"CANONICAL_IDS");validateLayoutProofs(s,typed);
                 R8ServiceEvidence.staticScope(typed,store.readJson(typed),serviceSlots(s),store::readJson);
+                R8ConcurrencyEvidence.atomicStatic(store.readJson(typed),atomicSlots(s),store::readVerified);
                 if(a!=null&&Set.of(AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(a.kind())){Map<String,Object> proof=store.readJson(output(s,Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT"));same("PASS",proof.get("status"),"Actual contextual containment");}}
             case EDIT_CHECK->{output(s,Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF");output(s,Role.VALIDATION,"PRESERVATION_REPORT");}
             case LOWER->{output(s,Role.MIR,"LEGALIZED_IR");output(s,Role.SOURCE_MAP,"METER_AND_NODE_MAP");output(s,Role.RELOCATION,"SYMBOLIC_RELOCS");output(s,Role.IR,"STATIC_DATA_PLAN");}
             case ENCODE->{output(s,Role.MACHINE_BYTES,"ENCODED_SECTIONS");output(s,Role.RELOCATION,"TARGET_RELOCS");output(s,Role.SOURCE_MAP,"PC_MAP");}
             case OBJECT_WRITE->{output(s,Role.OBJECT,"ACTUAL_OBJECT_BYTES");output(s,Role.RELOCATION,"OBJECT_RECORDS");output(s,Role.SOURCE_MAP,"OBJECT_MAP");}
             case LINK->{output(s,Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED");output(s,Role.LINK_OUTPUT,"TOOL_STDOUT_STDERR_STATUS");}
-            case EXECUTE->{output(s,Role.STDOUT,"ACTUAL_BYTES");output(s,Role.STDERR,"ACTUAL_BYTES");output(s,Role.EXIT,"CODE_SIGNAL_UNKNOWN");output(s,Role.EFFECTS,"ACTUAL_GUARD_TRACE");output(s,Role.RESOURCE_LEDGER,"EXECUTION_GUARD_OBSERVATION");R8ServiceEvidence.verifyHistory(serviceSlots(s),store::readJson,this::typedIrParent,true);}
-            case VERIFY->{output(s,Role.ORACLE,"SYMBOL_REFERENCE_REPORT");output(s,Role.ORACLE,"INDEPENDENT_REQUEST_REPORT");output(s,Role.VERDICT,"DOMAIN_OBLIGATIONS_AND_VERDICT_SET");R8ServiceEvidence.verifyHistory(serviceSlots(s),store::readJson,this::typedIrParent,true);}
+            case EXECUTE->{output(s,Role.STDOUT,"ACTUAL_BYTES");output(s,Role.STDERR,"ACTUAL_BYTES");output(s,Role.EXIT,"CODE_SIGNAL_UNKNOWN");output(s,Role.EFFECTS,"ACTUAL_GUARD_TRACE");output(s,Role.RESOURCE_LEDGER,"EXECUTION_GUARD_OBSERVATION");R8ServiceEvidence.verifyHistory(serviceSlots(s),store::readJson,this::typedIrParent,true);requireKnownConcurrency(s);}
+            case VERIFY->{output(s,Role.ORACLE,"SYMBOL_REFERENCE_REPORT");output(s,Role.ORACLE,"INDEPENDENT_REQUEST_REPORT");output(s,Role.VERDICT,"DOMAIN_OBLIGATIONS_AND_VERDICT_SET");R8ServiceEvidence.verifyHistory(serviceSlots(s),store::readJson,this::typedIrParent,true);requireKnownConcurrency(s);}
             case RESULT_COMMIT->{output(s,Role.RESULT,"COMMITTED_MANIFEST");output(s,Role.RESULT,"POST_COMMIT_OBSERVATION");}
         }
     }
@@ -576,6 +584,15 @@ final class R8StageJournal {
     private List<R8ServiceEvidence.Slot> serviceSlots(State s){
         return s.bindings.values().stream().map(Binding::output).filter(out->R8ServiceEvidence.definition(out.role().name(),out.slotId())!=null)
                 .map(out->new R8ServiceEvidence.Slot(out.slotId(),out.content(),out.parents())).toList();
+    }
+    private List<R8ServiceEvidence.Slot> atomicSlots(State s){return s.bindings.values().stream().map(Binding::output).filter(out->R8ConcurrencyEvidence.atomicSlot(out.role().name(),out.slotId())).map(out->new R8ServiceEvidence.Slot(out.slotId(),out.content(),out.parents())).toList();}
+    private void requireKnownConcurrency(State s){
+        List<R8ServiceEvidence.Slot> observations=s.bindings.values().stream().map(Binding::output).filter(out->R8ConcurrencyEvidence.definition(out.role().name(),out.slotId())!=null)
+                .map(out->new R8ServiceEvidence.Slot(out.slotId(),out.content(),out.parents())).toList();
+        if(observations.isEmpty()&&R8ConcurrencyEvidence.requiredByAcceptedGraph(s.inputs,this::typedIrParent,ref->{
+            R8EvidenceStore.TypedSchema type=store.typedSchema(ref);return type!=null&&SCHEMA.equals(type.asset())&&"StageRecord".equals(type.def())?R8ConcurrencyEvidence.stageRefs(store.readJson(ref),s.operation.attemptId()):List.of();
+        },store::readJson))throw invalid("Actual admitted concurrency obligations have no witness");
+        R8ConcurrencyEvidence.knownSlots(observations,store::readJson);
     }
     private void validateLayoutProofs(State s,ContentRef typed){
         Map<String,Object> ir=store.readJson(typed),module=Json.object(ir.get("module"));Set<String> types=new LinkedHashSet<>(),constants=new LinkedHashSet<>();
