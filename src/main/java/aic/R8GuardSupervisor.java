@@ -1,0 +1,1044 @@
+package aic;
+
+import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Trusted same-JAR run control plane. No public request can construct its authority. */
+final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChannel.Handler, AutoCloseable {
+    private static final String PROTOCOL = "DP20_RevisedProviderProtocol.schema.json";
+    private static final String GUARD = "DP20_RevisedGuardProtocol.schema.json";
+
+    interface PeerVerifier {
+        VerifiedPeer authenticate(R8GuardChannel.Transport transport, R8GuardChannel.Scope scope,
+                                  R8ExecutionGuard.Sample latestWorkerSample);
+    }
+    record VerifiedPeer(String privateChannelIdentity, R8GuardChannel.Ref actualProviderIdentity,
+                        long processId, String processGeneration, Map<String,Object> evidence) {
+        VerifiedPeer {
+            if (privateChannelIdentity == null || privateChannelIdentity.isBlank()
+                    || actualProviderIdentity == null || processId <= 0 || processGeneration == null
+                    || processGeneration.isBlank() || evidence == null || evidence.isEmpty())
+                throw blocked("Private peer identity not established");
+            evidence = Map.copyOf(evidence);
+        }
+    }
+    /** Actual pre-resume setup/readback. A feasibility probe alone cannot establish ARMED. */
+    interface AdmissionControl {
+        Probe probe(R8ExecutionGuard.Spec spec, Set<String> requiredIds, long deadline);
+        Armed arm(R8ExecutionGuard.Spec spec, R8ExecutionGuard.Pending pending, Map<String,Object> exactArmRequest, long deadline);
+        void protectiveStop(String reason);
+    }
+    record Probe(R8GuardChannel.Ref hostIdentity, Set<String> availableControls,
+                 List<R8GuardChannel.Ref> actualControlProofs, R8GuardChannel.Ref measurement,
+                 R8GuardChannel.Ref isolation, R8GuardChannel.Ref stop) {
+        Probe { availableControls=Set.copyOf(availableControls); actualControlProofs=List.copyOf(actualControlProofs); }
+    }
+    record Armed(Map<String,Object> binding, Map<String,Object> measurement,
+                 R8GuardChannel.Ref privateRoot, R8GuardChannel.Ref sessionScope) {
+        Armed { binding=Map.copyOf(binding); measurement=Map.copyOf(measurement); }
+    }
+    interface BrokerFactory { R8EffectBroker create(R8GuardChannel.Ref binding); }
+    private record Entry(R8PrivateStage stage, R8PrivateStage.Prepared item, boolean metadata) {}
+    private record WorkerSlot(R8GuardWorker.MetadataSlot metadata,R8PrivateStage.Reservation reservation) {}
+    private record Peer(R8GuardChannel.Scope scope, R8GuardChannel.PeerBinding binding, VerifiedPeer verified) {}
+    private record Deadline(long expires, Set<R8GuardChannel.Command> commands) {}
+    private record Reply(R8GuardChannel.HandlerReply wire,R8GuardChannel.ReplyProof proof) {}
+    private record PublishPlan(R8PrivateStage stage,R8PrivateStage.Prepared manifest,Path destination,
+                               R8GuardChannel.Ref manifestRef,R8GuardChannel.Ref gateRef) {}
+    private record FailurePlan(R8Policy.Grant retention,R8Budget retentionBudget,R8GuardChannel.Ref evidenceRef,Path destination) {}
+    private record ReconciliationPlan(R8Policy.Grant observation,R8GuardChannel.Ref expected,String priorRequestId,Path destination) {}
+    private record Stage(R8Budget.StageTicket ticket,R8Product.Stage stage,SamplePoint before) {}
+    private record SamplePoint(R8ExecutionGuard.Sample sample,long received) {}
+    record StageSample(R8ExecutionGuard.Sample sample,String stageId,Map<String,Long> baselineCpuNs,R8ExecutionGuard.Sample baselineSample) {
+        StageSample { baselineCpuNs=Map.copyOf(baselineCpuNs); }
+    }
+    private record StageContext(String stageId,Map<String,Long> baselineCpuNs,R8ExecutionGuard.Sample baselineSample) {}
+
+    private final R8GuardChannel.Scope controller;
+    private final R8GuardChannel.RunState run;
+    private final R8Policy.Grant grant;
+    private final R8Budget budget;
+    private final R8PrivateStage evidence;
+    private R8PrivateStage restrictedEvidence;
+    private R8Policy.Grant restrictedGrant;
+    private final R8ExecutionGuard.Provider provider;
+    private final R8ExecutionGuard.Spec spec;
+    private final AdmissionControl admission;
+    private final BrokerFactory brokerFactory;
+    private final Map<R8GuardChannel.Ref,Entry> entries=new HashMap<>();
+    private final Map<String,WorkerSlot> workerSlots=new LinkedHashMap<>();
+    private final IdentityHashMap<R8GuardChannel.Transport,Peer> peers=new IdentityHashMap<>();
+    private final Map<String,Peer> channelIds=new HashMap<>();
+    private final Map<R8GuardChannel.Ref,Deadline> deadlines=new HashMap<>();
+    private final Map<String,Reply> replies=new HashMap<>();
+    private final Map<R8GuardChannel.Ref,PublishPlan> publications=new HashMap<>();
+    private final Map<R8GuardChannel.Ref,FailurePlan> failurePlans=new HashMap<>();
+    private final Map<R8GuardChannel.Ref,ReconciliationPlan> reconciliationPlans=new HashMap<>();
+    private final Map<String,PublishPlan> attemptedPublications=new HashMap<>();
+    private final Map<String,R8PrivateStage.Publication> publicationObservations=new HashMap<>();
+    private final Map<String,Import> imports=new ConcurrentHashMap<>();
+    private final Map<String,Stage> stages=new ConcurrentHashMap<>();
+    private final CompletableFuture<SamplePoint> first=new CompletableFuture<>();
+    private final CompletableFuture<R8ExecutionGuard.Outcome> terminal=new CompletableFuture<>();
+    private volatile SamplePoint latest;
+    private volatile StageContext stageContext;
+    private final List<StageSample> stageSamples=java.util.Collections.synchronizedList(new ArrayList<>());
+    private volatile boolean stopRequested;
+    private volatile String stopReason;
+    private volatile long workerDeadlineNanos;
+    private Thread monitor;
+    private R8ExecutionGuard.Pending pending;
+    private volatile R8ExecutionGuard.WorkerPipe workerPipe;
+    private R8GuardChannel.Ref providerIdentity,capability,binding,measurement,launchPlan,workerTerminal,managedLedger;
+    private R8EffectBroker broker;
+    private R8ExecutionGuard.PublicationProof publicationProof;
+    private R8GuardChannel.Ref finalResource;
+    private R8GuardChannel.Ref actorLifecycle;
+    private final List<Map<String,Object>> admissionEvents=new ArrayList<>();
+    private Map<String,Object> firstTrap=unknown("Actual trap observation not established");
+    private boolean finalEligible;
+    private long admissionSequence;
+    private boolean closed;
+    private long serial;
+
+    R8GuardSupervisor(R8GuardChannel.Scope controller,R8Policy.Grant grant,R8Budget budget,
+                      R8PrivateStage evidence,R8ExecutionGuard.Provider provider,
+                      R8ExecutionGuard.Spec spec,AdmissionControl admission,BrokerFactory brokerFactory) {
+        this.controller=Objects.requireNonNull(controller); this.grant=Objects.requireNonNull(grant);
+        this.budget=Objects.requireNonNull(budget); this.evidence=Objects.requireNonNull(evidence);
+        this.provider=Objects.requireNonNull(provider); this.spec=Objects.requireNonNull(spec);
+        this.admission=Objects.requireNonNull(admission); this.brokerFactory=Objects.requireNonNull(brokerFactory);
+        if (controller.kind()!=R8GuardChannel.Kind.CONTROLLER || controller.workerBinding()!=null
+                || !controller.authorization().sha256().equals(grant.authorizationDigest())
+                || !spec.runId().equals(controller.identity().get("run_id"))
+                || !spec.runId().equals(evidence.runId()) || !grant.taskId().equals(controller.identity().get("task_id"))
+                || !Long.toString(grant.revision()).equals(controller.identity().get("request_revision"))
+                || budget.profile()!=grant.profile())
+            throw blocked("Actual grant, budget, domain and controller identity disagree");
+        grant.require(R8Policy.Action.WRITE_STAGING);
+        grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,evidence.directory(),true);
+        this.run=new R8GuardChannel.RunState(controller);
+        this.importRelay=new StageImportRelay();
+    }
+
+    private static AicException blocked(String reason) { return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason); }
+    private static AicException rejected(String reason) { return new AicException("E_PERMISSION",reason); }
+    private static String now() { return Instant.now().toString(); }
+    private static String id() { return UUID.randomUUID().toString(); }
+    private static String text(Map<String,Object> x,String key) { return Json.text(x.get(key)); }
+    private static R8GuardChannel.Ref ref(Map<String,Object> x,String key) { return R8GuardChannel.Ref.read(x.get(key)); }
+    private static long dec(Map<String,Object> x,String key) { return Long.parseLong(text(x,key)); }
+    private static Map<String,Object> known(R8GuardChannel.Ref ref) { return R8GuardChannel.known(ref.wire()); }
+    private static Map<String,Object> na(String reason) { return R8GuardChannel.na(reason); }
+    private static Map<String,Object> unknown(String reason) { return R8GuardChannel.unknown(reason); }
+    private static R8GuardChannel.Ref optionalRef(Object value) {
+        Map<String,Object> v=Json.object(value);
+        return "KNOWN".equals(v.get("state"))? R8GuardChannel.Ref.read(v.get("value")) : null;
+    }
+    private static void same(Object a,Object b,String what) {
+        if (!Objects.equals(a,b)) throw rejected("Guard identity differs: "+what);
+    }
+    private static void before(long deadline) {
+        if (System.nanoTime()-deadline>=0) throw new AicException("E_DEADLINE","Guard action deadline expired");
+    }
+    private static void schema(String asset,String type,Object object) {
+        R8Schema.ofAsset(asset).validate(type,object);
+    }
+
+    // Only actual prepared private files are accepted into the trusted reference index.
+    synchronized R8GuardChannel.Ref register(R8PrivateStage stage,R8PrivateStage.Prepared item,
+                                             String artifactId,String mediaType,boolean metadata) {
+        same(spec.runId(),stage.runId(),"artifact run");
+        R8GuardChannel.Ref r=R8GuardChannel.Ref.read(stage.guardRef(item,artifactId,mediaType));
+        Entry previous=entries.putIfAbsent(r,new Entry(stage,item,metadata));
+        if (previous!=null && (previous.item()!=item || previous.metadata()!=metadata))
+            throw rejected("Reference aliases another prepared item");
+        return r;
+    }
+    synchronized R8GuardChannel.Ref retainMetadata(String name,Object value) {
+        return retain(name,Json.boundedBytes(value,budget.profile().cap("per_file_bytes")),"application/json",true);
+    }
+    synchronized void bindRestrictedEvidenceStage(R8PrivateStage restricted,R8Policy.Grant retention,R8Budget retentionBudget) {
+        if(monitor!=null||restrictedEvidence!=null||retention==grant||retentionBudget==budget||retention.profile()!=retentionBudget.profile())
+            throw rejected("Actual separate restricted evidence stage required before work");
+        same(spec.runId(),restricted.runId(),"failure evidence run");
+        retention.require(R8Policy.Action.WRITE_STAGING);retention.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,restricted.directory(),true);
+        restrictedEvidence=restricted;restrictedGrant=retention;
+    }
+    private synchronized R8GuardChannel.Ref retain(String name,byte[] bytes,String media,boolean metadata) {
+        if (closed) throw blocked("Guard supervisor closed");
+        String slot="guard-"+(++serial)+"-"+id()+".data";
+        R8PrivateStage target=(budget.limitViolated()||stopRequested||!Instant.now().isBefore(grant.expiry()))&&restrictedEvidence!=null
+                ?restrictedEvidence:evidence;
+        return register(target,target.write(slot,bytes),name+"-"+serial,media,metadata);
+    }
+    private synchronized Entry requireEntry(R8GuardChannel.Ref r) {
+        Entry e=entries.get(r);
+        if(e==null){
+            WorkerSlot slot=workerSlots.get(r.location());
+            if(slot==null||!slot.metadata().artifactId().equals(r.artifactId())||!slot.metadata().mediaType().equals(r.mediaType())
+                    ||r.sizeBytes()>slot.metadata().maxBytes()||workerPipe==null||terminal.isDone())
+                throw rejected("Unregistered guard evidence reference");
+            R8PrivateStage.Prepared actual=evidence.acceptWorkerMetadata(slot.reservation(),r,workerPipe,current().sample());
+            same(r,register(evidence,actual,r.artifactId(),r.mediaType(),true),"actual reserved worker metadata");
+            workerSlots.remove(r.location());e=entries.get(r);
+        }
+        return e;
+    }
+    synchronized void reserveWorkerSlot(R8GuardWorker.MetadataSlot slot) {
+        if(monitor!=null||workerSlots.containsKey(slot.slot()))throw rejected("Worker slot already used or launch begun");
+        if(!slot.mediaType().equals("application/json"))throw rejected("Only bounded control metadata in worker slot");
+        workerSlots.put(slot.slot(),new WorkerSlot(slot,evidence.reserve(slot.slot(),slot.maxBytes())));
+    }
+    @Override public byte[] readVerifiedMetadata(R8GuardChannel.Ref r,long max,R8GuardChannel.Scope s) {
+        checkScope(s); Entry e=requireEntry(r);
+        if (!e.metadata() || r.sizeBytes()>max || r.sizeBytes()>budget.profile().cap("per_file_bytes"))
+            throw rejected("Reference is not within verified control metadata bound");
+        verifyReference(r,s);
+        byte[] bytes=R8FileIdentity.read(e.item().path(),r.sizeBytes());
+        if (bytes.length!=r.sizeBytes() || !Archive.sha256(bytes).equals(r.sha256()))
+            throw rejected("Control metadata changed");
+        return bytes;
+    }
+    @Override public void verifyReference(R8GuardChannel.Ref r,R8GuardChannel.Scope s) {
+        checkScope(s); Entry e=requireEntry(r);
+        R8Policy.Grant owner=e.stage()==restrictedEvidence?restrictedGrant:grant;
+        owner.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,e.item().path(),true);
+        same(R8FileIdentity.identity(e.item().path()),e.item().fileKey(),"prepared file identity");
+        same(Archive.fileAttributes(e.item().path()).size(),r.sizeBytes(),"prepared file length");
+        same(Archive.fileAttributes(e.item().path()).lastModifiedTime(),e.item().modified(),"prepared file generation");
+    }
+    private synchronized void checkScope(R8GuardChannel.Scope s) {
+        same(controller.identity(),s.identity(),"run"); same(controller.authorization(),s.authorization(),"grant");
+        same(controller.resourceProfile(),s.resourceProfile(),"resources");
+        same(controller.hostProfile(),s.hostProfile(),"host"); same(controller.providerProfile(),s.providerProfile(),"provider");
+        if (s.kind()==R8GuardChannel.Kind.WORKER) same(binding,s.workerBinding(),"worker binding");
+    }
+    private Map<String,Object> metadata(R8GuardChannel.Ref r,String asset,String type) {
+        Map<String,Object> v=Json.object(Json.parse(readVerifiedMetadata(r,budget.profile().cap("per_file_bytes"),controller)));
+        if (asset!=null) schema(asset,type,v);
+        return v;
+    }
+    synchronized R8GuardChannel.Ref authorizeDeadline(Set<R8GuardChannel.Command> commands,long expiresNanos) {
+        grant.require(R8Policy.Action.WRITE_STAGING); before(expiresNanos);
+        if (commands.isEmpty()) throw rejected("Empty deadline scope");
+        long permitted=Math.min(expiresNanos-System.nanoTime(),
+                java.time.Duration.between(Instant.now(),grant.expiry()).toNanos());
+        if(permitted<=0)throw rejected("Deadline scope expired");
+        long until=System.nanoTime()+permitted;
+        R8GuardChannel.Ref r=retainMetadata("deadline",Json.obj("run_identity",controller.identity(),
+                "commands",commands.stream().map(Enum::name).sorted().toList(),
+                "deadline_monotonic_ns",Long.toString(until),"authorization_ref",controller.authorization().wire()));
+        deadlines.put(r,new Deadline(until,Set.copyOf(commands))); return r;
+    }
+    synchronized R8GuardChannel.Server attachController(R8GuardChannel.Transport transport,R8GuardChannel.Scope scope,
+                  PeerVerifier verifier,long maxRequests,long maxIn,long maxOut) {
+        same(scope.kind(),R8GuardChannel.Kind.CONTROLLER,"controller role");
+        return attach(transport,scope,verifier,maxRequests,maxIn,maxOut);
+    }
+    synchronized R8GuardChannel.Server attachWorker(R8GuardChannel.Transport transport,R8GuardChannel.Scope scope,
+                  PeerVerifier verifier,long maxRequests,long maxIn,long maxOut) {
+        same(scope.kind(),R8GuardChannel.Kind.WORKER,"worker role");
+        if(workerPipe==null || workerPipe.transport()!=transport || latest==null
+                || !latest.sample().processIds().contains(workerPipe.pid()) || terminal.isDone())
+            throw blocked("Actual guarded worker pipe/membership unavailable");
+        return attach(transport,scope,verifier,maxRequests,maxIn,maxOut);
+    }
+    private R8GuardChannel.Server attach(R8GuardChannel.Transport t,R8GuardChannel.Scope s,PeerVerifier v,
+                                        long maximum,long in,long out) {
+        checkScope(s);
+        if(peers.containsKey(t))throw rejected("Private transport already attached");
+        VerifiedPeer observed=v.authenticate(t,s,latest==null?null:latest.sample());
+        verifyReference(observed.actualProviderIdentity(),s);
+        if(s.kind()==R8GuardChannel.Kind.WORKER) {
+            same(workerPipe.pid(),observed.processId(),"worker PID");
+            same(workerPipe.processGeneration(),observed.processGeneration(),"worker incarnation");
+        } else if(observed.processId()!=ProcessHandle.current().pid()){
+            ProcessHandle parent=ProcessHandle.current().parent().orElseThrow(()->blocked("Actual inherited controller PID unavailable"));
+            same(parent.pid(),observed.processId(),"actual inherited controller parent PID");
+            same(parent.info().startInstant().orElseThrow(()->blocked("Actual parent incarnation unavailable")).toString(),
+                    observed.processGeneration(),"actual inherited controller incarnation");
+        }
+        if(providerIdentity==null)providerIdentity=observed.actualProviderIdentity();
+        same(providerIdentity,observed.actualProviderIdentity(),"supervisor provider identity");
+        if(channelIds.containsKey(observed.privateChannelIdentity()))throw rejected("Private channel identity reused");
+        if(maximum>budget.profile().cap("record_count")||in>budget.profile().aggregate("memory_bytes")
+                ||out>budget.profile().aggregate("memory_bytes"))throw rejected("Private channel bound exceeds run budget");
+        R8GuardChannel.PeerBinding p=new R8GuardChannel.PeerBinding(providerIdentity,observed.privateChannelIdentity(),maximum,in,out);
+        Peer peer=new Peer(s,p,observed);peers.put(t,peer);channelIds.put(p.privateChannelIdentity(),peer);
+        retainMetadata("authenticated-peer",observed.evidence());
+        return new R8GuardChannel.Server(t,s,this,run,this);
+    }
+    R8ExecutionGuard.WorkerPipe workerPipe(){return workerPipe;}
+    R8GuardChannel.Server serveInheritedController(R8GuardChannel.Transport transport,VerifiedPeer actual,
+                                                    long maxRequests,long maxIn,long maxOut,long deadline){
+        R8GuardChannel.Server server=attachController(transport,controller,(t,s,sample)->{
+            same(transport,t,"inherited private transport");return actual;
+        },maxRequests,maxIn,maxOut);
+        serve(server,deadline);return server;
+    }
+    /** Same-process controller acquires both pipe ends here, outside public input handling. */
+    synchronized R8GuardChannel.Client openController(R8GuardChannel.Ref identity,long maxRequests,long maxIn,long maxOut,long deadline) {
+        verifyReference(identity,controller);
+        try {
+            java.io.PipedInputStream serverIn=new java.io.PipedInputStream(65536),clientIn=new java.io.PipedInputStream(65536);
+            java.io.PipedOutputStream clientOut=new java.io.PipedOutputStream(serverIn),serverOut=new java.io.PipedOutputStream(clientIn);
+            R8GuardChannel.Transport serverTransport=new R8GuardChannel.Transport(serverIn,serverOut,()->{serverIn.close();serverOut.close();});
+            R8GuardChannel.Transport clientTransport=new R8GuardChannel.Transport(clientIn,clientOut,()->{clientIn.close();clientOut.close();});
+            ProcessHandle self=ProcessHandle.current();String generation=self.info().startInstant().orElseThrow(()->blocked("Actual controller incarnation unavailable")).toString();
+            R8GuardChannel.Server server=attachController(serverTransport,controller,(transport,scope,sample)->
+                    new VerifiedPeer(id(),identity,self.pid(),generation,Json.obj("kind","SAME_JAR_PRIVATE_IN_PROCESS_PIPE",
+                            "pid",Long.toString(self.pid()),"generation",generation)),maxRequests,maxIn,maxOut);
+            peers.put(clientTransport,peers.get(serverTransport));
+            R8GuardChannel.Client client=new R8GuardChannel.Client(clientTransport,controller,this,new R8GuardChannel.RunState(controller));
+            serve(server,deadline);return client;
+        }catch(java.io.IOException e){throw blocked("Private controller transport unavailable");}
+    }
+    void serve(R8GuardChannel.Server server,long deadline) {
+        java.util.concurrent.atomic.AtomicBoolean hello=new java.util.concurrent.atomic.AtomicBoolean(),finished=new java.util.concurrent.atomic.AtomicBoolean();
+        Thread heartbeat=new Thread(()->{
+            while(!finished.get()&&!server.ended()){
+                try {
+                    if(hello.get()&&first.isDone()&&!terminal.isDone()&&!run.snapshot().workerDone()){
+                        SamplePoint p=current();R8GuardChannel.Ref observed=retainSample(p.sample());
+                        server.event(known(binding),R8GuardChannel.known(spec.operationId()),"HEARTBEAT",known(observed),now(),Math.min(deadline,System.nanoTime()+250_000_000L));
+                    }
+                    Thread.sleep(250);
+                }catch(InterruptedException e){Thread.currentThread().interrupt();return;}
+                catch(RuntimeException e){protectiveStop("Authenticated heartbeat delivery unavailable");return;}
+            }
+        },"aic-guard-server-heartbeat");heartbeat.setDaemon(true);heartbeat.start();
+        Thread loop=new Thread(()->{
+            try{
+                while(!finished.get()&&!server.ended()){
+                    R8GuardChannel.Response r=server.serveNext(deadline);
+                    if(r.command()==R8GuardChannel.Command.HELLO&&r.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED)hello.set(true);
+                    if(r.command()==R8GuardChannel.Command.CLOSE || r.command()==R8GuardChannel.Command.WORKER_DONE)break;
+                }
+            }catch(RuntimeException e){if(!run.snapshot().workerDone())protectiveStop("Private guard server disconnected");}
+            finally{finished.set(true);heartbeat.interrupt();server.close();}
+        },"aic-guard-server");loop.setDaemon(true);loop.start();
+    }
+    /** Establish the worker protocol only on its actual provider-owned inherited pipe. */
+    R8GuardChannel.Server bootstrapWorker(List<String> importSlots,long maxRequests,long maxIn,long maxOut,
+                                          long deadlineEpochMs) {
+        R8ExecutionGuard.WorkerPipe pipe=workerPipe;
+        if(pipe==null||latest==null||!latest.sample().processIds().contains(pipe.pid()))
+            throw blocked("Actual worker pipe and membership absent");
+        String channelIdentity=id();
+        if(Set.copyOf(importSlots).size()!=importSlots.size())throw rejected("Duplicate worker import slots");
+        Map<String,Object> launch=metadata(launchPlan,PROTOCOL,"WorkerLaunchPlan");
+        R8GuardChannel.Ref inputPlan=optionalRef(launch.get("pending_input_plan_ref"));
+        if(inputPlan==null&&!importSlots.isEmpty())throw rejected("Missing actual pending input plan");
+        if(inputPlan!=null){
+            R8GuardWorker.PendingInputPlan plan=R8GuardWorker.PendingInputPlan.read(metadata(inputPlan,null,null));
+            same(controller.identity(),plan.identity(),"pending input plan identity");
+            same(importSlots,plan.inputs().stream().map(R8GuardWorker.InputSlot::slot).toList(),"ordered pending input slots");
+            Map<String,R8GuardWorker.InputSlot> exact=new LinkedHashMap<>();for(R8GuardWorker.InputSlot input:plan.inputs())exact.put(input.slot(),input);
+            admittedInputs=Map.copyOf(exact);
+        }
+        admittedImportSlots=Set.copyOf(importSlots);
+        R8GuardChannel.Scope s=new R8GuardChannel.Scope(controller.identity(),R8GuardChannel.Kind.WORKER,
+                controller.providerProfile(),controller.authorization(),controller.resourceProfile(),controller.hostProfile(),binding);
+        long localPid=Long.parseLong(String.valueOf(pipe.evidence().get("localPid")));
+        try {
+            long bootstrapExpiry=Math.min(Math.min(deadlineEpochMs,grant.expiry().toEpochMilli()),System.currentTimeMillis()+Math.min(600_000L,budget.remainingRunWallMs()));
+            long remainingMs=bootstrapExpiry-System.currentTimeMillis();
+            if(remainingMs<=0)throw blocked("Worker admission deadline expired");
+            workerDeadlineNanos=Math.addExact(System.nanoTime(),Math.multiplyExact(remainingMs,1_000_000L));
+            String owner=java.nio.file.Files.getOwner(evidence.directory(),java.nio.file.LinkOption.NOFOLLOW_LINKS).getName();
+            R8GuardChannel.Server server=attachWorker(pipe.transport(),s,(transport,scope,sample)->{
+                same(pipe.transport(),transport,"provider-owned pipe");
+                if(!sample.processIds().contains(pipe.pid()))throw blocked("Worker departed admitted domain");
+                return new VerifiedPeer(channelIdentity,providerIdentity,pipe.pid(),pipe.processGeneration(),pipe.evidence());
+            },maxRequests,maxIn,maxOut);
+            R8GuardWorker.writeBootstrap(pipe.transport(),new R8GuardWorker.Bootstrap(s,launchPlan,providerIdentity,
+                    channelIdentity,localPid,pipe.pid(),pipe.processGeneration(),evidence.directory(),owner,
+                    maxRequests,maxIn,maxOut,bootstrapExpiry,importSlots,workerSlots.values().stream().map(WorkerSlot::metadata).toList(),
+                    new R8GuardWorker.ApplicationOutput(spec.approvedRoot(),spec.stdout(),Math.min(spec.outputLimit(),budget.profile().cap("stdout_bytes")),
+                            java.nio.file.Files.exists(spec.stdout(),java.nio.file.LinkOption.NOFOLLOW_LINKS))));
+            return server;
+        } catch(java.io.IOException|RuntimeException e){protectiveStop("Private worker bootstrap failed");throw blocked("Actual inherited worker bootstrap unavailable");}
+    }
+    @Override public synchronized R8GuardChannel.PeerBinding authenticate(R8GuardChannel.Transport t,R8GuardChannel.Scope s) {
+        checkScope(s); Peer p=peers.get(t);
+        if(p==null || !p.scope().equals(s))throw rejected("Unregistered private channel");
+        return p.binding();
+    }
+    private synchronized Peer peer(R8GuardChannel.Scope s,R8GuardChannel.PeerBinding p) {
+        checkScope(s);Peer actual=channelIds.get(p.privateChannelIdentity());
+        if(actual==null || !actual.binding().equals(p)||!actual.scope().equals(s))throw rejected("Actual peer scope lost");
+        return actual;
+    }
+    @Override public long authorize(R8GuardChannel.Request q,R8GuardChannel.Scope s,R8GuardChannel.PeerBinding p,long deadline) {
+        peer(s,p);
+        if(q.command()==R8GuardChannel.Command.STOP) return System.nanoTime()+5_000_000_000L;
+        if(q.command()==R8GuardChannel.Command.REPORT_EFFECT || q.command()==R8GuardChannel.Command.SETTLE_ACTION
+                || q.command()==R8GuardChannel.Command.WORKER_DONE || q.command()==R8GuardChannel.Command.FINALIZE_WORKER)
+            return deadline; // settlement and actual terminal evidence never authorizes another external action
+        before(deadline); grant.require(R8Policy.Action.WRITE_STAGING);
+        if(q.command()==R8GuardChannel.Command.PUBLISH)grant.require(R8Policy.Action.COMMIT_ARTIFACT);
+        if(q.command()==R8GuardChannel.Command.IMPORT_BEGIN || q.command()==R8GuardChannel.Command.IMPORT_CHUNK
+                ||q.command()==R8GuardChannel.Command.IMPORT_END)grant.require(R8Policy.Action.READ_INPUT);
+        R8GuardChannel.Ref r=optionalRef(q.deadlineAuthorization());
+        if(r!=null){
+            if(s.kind()==R8GuardChannel.Kind.WORKER&&r.equals(controller.authorization())){
+                before(workerDeadlineNanos);verifyReference(r,s);return Math.min(deadline,workerDeadlineNanos);
+            }
+            Deadline d;
+            synchronized(this){d=deadlines.get(r);}
+            if(d==null||!d.commands().contains(q.command()))throw rejected("Unissued action/deadline scope");
+            verifyReference(r,s);before(d.expires());deadline=Math.min(deadline,d.expires());
+        }
+        return deadline;
+    }
+    @Override public synchronized R8GuardChannel.ReplyProof verifyReply(R8GuardChannel.Request q,R8GuardChannel.Response r,
+                                   R8GuardChannel.Scope s,R8GuardChannel.PeerBinding p) {
+        peer(s,p);Reply actual=replies.get(q.requestId());
+        if(actual==null||!Objects.equals(actual.wire().sessionId(),r.sessionId())
+                ||actual.wire().outcome()!=r.outcome()||!actual.wire().body().equals(r.body())
+                ||!actual.wire().receipt().equals(r.receipt()))throw rejected("Response does not match actual supervisor observation");
+        return actual.proof();
+    }
+    @Override public void retainFrame(String direction,byte[] bytes,R8GuardChannel.Scope s,R8GuardChannel.PeerBinding p) {
+        peer(s,p); retain("guard-frame-"+direction.toLowerCase(java.util.Locale.ROOT),bytes,"application/json",true);
+    }
+    @Override public void verifyEvent(R8GuardChannel.Event event,R8GuardChannel.Scope s,R8GuardChannel.PeerBinding p) {
+        peer(s,p);R8GuardChannel.Ref r=optionalRef(event.evidence());
+        if(r==null)throw rejected("Unobserved event");
+        verifyReference(r,s);
+    }
+    @Override public void requestProtectiveStop(R8GuardChannel.Scope s,R8GuardChannel.PeerBinding p,String reason) {
+        peer(s,p); protectiveStop(reason);
+    }
+    private void protectiveStop(String reason) {
+        stopReason=reason;stopRequested=true;
+        R8EffectBroker b=broker;
+        if(b!=null)try{b.closeAdmissions(reason);}catch(RuntimeException ignored){}
+        if(monitor==null&&pending!=null)try{pending.stop();}catch(Exception ignored){}
+        if(importRelay!=null)try{importRelay.stop();}catch(RuntimeException ignored){}
+        synchronized(this){for(Import i:imports.values())try{budget.settle(i.reservation(),R8Budget.Settlement.UNKNOWN,null);}catch(RuntimeException ignored){}}
+        try{admission.protectiveStop(reason);}catch(RuntimeException ignored){}
+    }
+    private Reply ack(R8GuardChannel.Request q,String session,Map<String,Object> body,
+                      R8GuardChannel.Effect effect,R8GuardChannel.Ref observation) {
+        R8GuardChannel.Ref receipt=retainMetadata("guard-command-receipt",Json.obj("schema","AIC.GuardSupervisorReceipt/1",
+                "run_identity",controller.identity(),"request_id",q.requestId(),"command",q.command().name(),
+                "effect",effect.name(),"actual_observation_ref",observation==null?na("Control receipt"):known(observation),
+                "observed_at",now()));
+        return new Reply(new R8GuardChannel.HandlerReply(session,R8GuardChannel.Outcome.ACKNOWLEDGED,known(receipt),body),
+                new R8GuardChannel.ReplyProof(effect,receipt.artifactId()));
+    }
+    private Reply ack(R8GuardChannel.Request q,Map<String,Object> body,R8GuardChannel.Ref observation) {
+        return ack(q,q.sessionId(),body,R8GuardChannel.Effect.NOT_APPLICABLE,observation);
+    }
+    private Reply failure(R8GuardChannel.Request q,R8GuardChannel.Outcome outcome,String reason,boolean uncertain) {
+        if(uncertain)protectiveStop(reason);
+        // Even if retaining failure evidence also fails the transport must fail closed.
+        R8GuardChannel.Ref diagnostic=retainMetadata("guard-command-failure",Json.obj("request_id",q.requestId(),
+                "command",q.command().name(),"reason",reason,"observed_at",now()));
+        R8GuardChannel.Effect effect=uncertain?R8GuardChannel.Effect.UNKNOWN:R8GuardChannel.Effect.PROVED_UNSTARTED;
+        R8GuardChannel.Ref receipt=retainMetadata("guard-command-receipt",Json.obj("schema","AIC.GuardSupervisorReceipt/1",
+                "run_identity",controller.identity(),"request_id",q.requestId(),"command",q.command().name(),
+                "effect",effect.name(),"actual_observation_ref",known(diagnostic),"observed_at",now()));
+        return new Reply(new R8GuardChannel.HandlerReply(q.sessionId(),outcome,known(receipt),
+                Json.obj("reason",reason,"effects_state",uncertain?"UNKNOWN":"NO_EFFECT",
+                        "evidence_refs",List.of(diagnostic.wire()),"diagnostic_refs",List.of(diagnostic.wire()),
+                        "retained_lease_refs",List.of())),
+                new R8GuardChannel.ReplyProof(effect,diagnostic.artifactId()));
+    }
+    @Override public R8GuardChannel.HandlerReply execute(R8GuardChannel.Request q,long deadline) {
+        Reply reply;
+        try { reply=dispatch(q,deadline); }
+        catch(R8EffectBroker.BrokerFailure e) {reply=failure(q,e.unknown?R8GuardChannel.Outcome.UNKNOWN:R8GuardChannel.Outcome.BLOCKED,e.getMessage(),e.unknown);}
+        catch(AicException e) {
+            boolean started=first.isDone()&&!first.isCompletedExceptionally();
+            boolean effect=q.command()==R8GuardChannel.Command.START_WORKER||q.command()==R8GuardChannel.Command.START_ACTION
+                    ||q.command()==R8GuardChannel.Command.REPORT_EFFECT||q.command()==R8GuardChannel.Command.SETTLE_ACTION
+                    ||q.command()==R8GuardChannel.Command.PUBLISH||q.command()==R8GuardChannel.Command.IMPORT_END
+                    ||q.command()==R8GuardChannel.Command.IMPORT_BEGIN||q.command()==R8GuardChannel.Command.IMPORT_CHUNK
+                    ||q.command()==R8GuardChannel.Command.STAGE_BOUNDARY||q.command()==R8GuardChannel.Command.WORKER_DONE
+                    ||q.command()==R8GuardChannel.Command.FINALIZE_WORKER||q.command()==R8GuardChannel.Command.APPEND_FAILURE_EVIDENCE;
+            boolean uncertain=started&&effect;
+            reply=failure(q,uncertain?R8GuardChannel.Outcome.UNKNOWN:
+                    e.code().equals("E_PERMISSION")||e.code().equals("E_SCHEMA")?R8GuardChannel.Outcome.REJECTED:R8GuardChannel.Outcome.BLOCKED,
+                    e.getMessage(),uncertain);
+        } catch(RuntimeException e){reply=failure(q,R8GuardChannel.Outcome.UNKNOWN,"Required control observation unavailable",true);}
+        synchronized(this){
+            if(replies.putIfAbsent(q.requestId(),reply)!=null)throw rejected("Repeated supervisor request");
+        }
+        return reply.wire();
+    }
+    private Reply dispatch(R8GuardChannel.Request q,long deadline) {
+        return switch(q.command()){
+            case HELLO -> hello(q);
+            case PROBE -> probe(q,deadline);
+            case ARM -> arm(q,deadline);
+            case START_WORKER -> start(q,deadline);
+            case IMPORT_BEGIN -> beginImport(q);
+            case IMPORT_CHUNK -> chunkImport(q);
+            case IMPORT_END -> endImport(q,deadline);
+            case STAGE_BOUNDARY -> stageBoundary(q,deadline);
+            case RESERVE_ACTION -> reserveAction(q,deadline);
+            case START_ACTION -> startAction(q,deadline);
+            case REPORT_EFFECT -> reportEffect(q);
+            case SETTLE_ACTION -> settleAction(q);
+            case OBSERVE -> observe(q);
+            case WORKER_DONE -> workerDone(q);
+            case STOP -> stop(q,deadline);
+            case FINALIZE_WORKER -> finalizeWorker(q,deadline);
+            case PUBLISH -> publish(q);
+            case HEARTBEAT -> ack(q,Json.obj("observed_mono_ns",Long.toUnsignedString(System.nanoTime())),null);
+            case CLOSE -> ack(q,Json.obj("terminal_observation_ref",finalResource==null?na("No actual worker"):known(finalResource)),finalResource);
+            case APPEND_FAILURE_EVIDENCE -> appendFailure(q);
+            case RECONCILE -> reconcile(q);
+        };
+    }
+    private Reply hello(R8GuardChannel.Request q) {
+        String session=id();
+        R8GuardChannel.Ref scope=retainMetadata("guard-session-scope",Json.obj("run_identity",controller.identity(),
+                "session_id",session,"channel_kind",q.kind().name(),"actual_provider_identity_ref",providerIdentity.wire()));
+        return ack(q,session,Json.obj("session_id",session,"server_nonce",id(),"provider_profile_ref",controller.providerProfile().wire(),
+                "actual_provider_identity_ref",providerIdentity.wire(),"session_scope_ref",scope.wire()),
+                R8GuardChannel.Effect.NOT_APPLICABLE,scope);
+    }
+    private Reply probe(R8GuardChannel.Request q,long deadline) {
+        before(deadline);
+        R8ExecutionGuard.Preflight actual=provider.preflight(spec);
+        if(!actual.ready())throw blocked(actual.reason());
+        Set<String> required=new HashSet<>();
+        for(Object v:Json.array(q.body().get("required_control_ids")))required.add(Json.text(v));
+        Probe p=admission.probe(spec,Set.copyOf(required),deadline);
+        if(p==null||!p.availableControls().containsAll(required)||p.actualControlProofs().isEmpty())
+            throw blocked("Actual required control proof unavailable");
+        List<R8GuardChannel.Ref> refs=new ArrayList<>(p.actualControlProofs());
+        refs.addAll(List.of(p.hostIdentity(),p.measurement(),p.isolation(),p.stop()));
+        for(R8GuardChannel.Ref r:refs)verifyReference(r,controller);
+        Map<String,Object> value=Json.obj("schema","AIC.GuardProviderCapabilitySnapshot/1",
+                "provider_profile_ref",controller.providerProfile().wire(),"actual_provider_identity_ref",providerIdentity.wire(),
+                "host_identity_ref",p.hostIdentity().wire(),"observed_at",now(),
+                "available_control_ids",p.availableControls().stream().sorted().toList(),
+                "actual_control_proof_refs",p.actualControlProofs().stream().map(R8GuardChannel.Ref::wire).toList(),
+                "measurement_capability_ref",known(p.measurement()),"isolation_capability_ref",known(p.isolation()),
+                "stop_capability_ref",known(p.stop()),"state","ESTABLISHED","reason",actual.reason());
+        schema(PROTOCOL,"CapabilitySnapshot",value);capability=retainMetadata("guard-capability",value);
+        return ack(q,Json.obj("capability_snapshot_ref",capability.wire()),capability);
+    }
+    private Reply arm(R8GuardChannel.Request q,long deadline) {
+        before(deadline);same(capability,ref(q.body(),"capability_snapshot_ref"),"capability");
+        try { pending=provider.arm(spec); }
+        catch(R8ExecutionGuard.GuardFailure e){
+            if(e.startedUnknown()){protectiveStop(e.getMessage());throw new IllegalStateException("Actual initial arming uncertain");}
+            throw blocked(e.getMessage());
+        }
+        try{
+            if(pending.evidence().isEmpty())throw blocked("Actual armed controls not observed");
+            Armed a=admission.arm(spec,pending,q.body(),deadline);
+            Map<String,Object> m=a.measurement();
+            schema(GUARD,"MeasurementPlan",m);same("READY",m.get("state"),"actual measurement state");
+            same(spec.runId(),m.get("run_id"),"measurement run");
+            R8GuardChannel.Ref existing=optionalRef(a.binding().get("measurement_plan_ref"));
+            if(existing==null)measurement=retainMetadata("guard-measurement",m);
+            else{same(m,metadata(existing,GUARD,"MeasurementPlan"),"already retained measurement plan");measurement=existing;}
+            Map<String,Object> b=new LinkedHashMap<>(a.binding());
+            b.put("measurement_plan_ref",known(measurement));schema(GUARD,"GuardBinding",b);
+            same("ARMED",b.get("state"),"actual guard state");
+            same(spec.runId(),b.get("run_id"),"guard run");
+            same(spec.operationId(),b.get("operation_id"),"guard operation");
+            same(controller.authorization(),ref(b,"authorization_ref"),"actual authorization");
+            same(controller.resourceProfile(),ref(b,"resource_profile_ref"),"actual profile");
+            binding=retainMetadata("guard-binding",b);
+            verifyReference(a.privateRoot(),controller);verifyReference(a.sessionScope(),controller);
+            admissionEvent("VERIFY_IDENTITY",List.of(providerIdentity,capability),null,"Actual pinned provider and authenticated controller",true);
+            admissionEvent("AUTHORIZE",List.of(controller.authorization(),controller.resourceProfile()),null,"Actual owner grant and bounded resources",true);
+            admissionEvent("CONTROL_READBACK",List.of(measurement,retainMetadata("guard-armed-control-readback",pending.evidence())),null,"Actual pre-resume control readback",true);
+            admissionEvent("ARM",List.of(binding,measurement),null,"Actual pre-resume controls armed",true);
+            broker=Objects.requireNonNull(brokerFactory.create(binding));
+            return ack(q,Json.obj("guard_binding_ref",binding.wire(),"measurement_plan_ref",measurement.wire(),
+                     "staging_root_ref",a.privateRoot().wire(),"session_scope_ref",a.sessionScope().wire()),binding);
+        }catch(RuntimeException e){protectiveStop("Guard arm evidence incomplete");throw e;}
+    }
+    synchronized void registerLaunchPlan(R8GuardChannel.Ref r) {
+        if(binding==null||launchPlan!=null||monitor!=null)throw blocked("No available armed launch scope");
+        Map<String,Object> p=metadata(r,PROTOCOL,"WorkerLaunchPlan");
+        same(binding,ref(p,"binding_ref"),"launch binding");
+        same(controller.authorization(),ref(p,"authorization_ref"),"launch grant");
+        same(controller.resourceProfile(),ref(p,"resource_profile_ref"),"launch resource profile");
+        same(spec.operationId(),p.get("operation_id"),"launch operation");same(controller.identity(),p.get("identity"),"launch run");
+        same(spec.control().get("executableSha256"),ref(p,"java_executable_ref").sha256(),"actual pinned worker executable");
+        Map<String,Object> actualProvider=metadata(controller.providerProfile(),PROTOCOL,"ProviderProfile");
+        same(ref(actualProvider,"supervisor_jar_ref").sha256(),ref(p,"compiler_jar_ref").sha256(),"actual pinned same-JAR worker");
+        same(ref(actualProvider,"supervisor_jar_ref").sizeBytes(),ref(p,"compiler_jar_ref").sizeBytes(),"same-JAR extent");
+        if(!Boolean.TRUE.equals(spec.control().get("guardWorker")))throw blocked("Actual private worker execution plan missing");
+        launchPlan=r;
+    }
+    private Reply start(R8GuardChannel.Request q,long deadline) {
+        before(deadline);same(launchPlan,ref(q.body(),"worker_launch_plan_ref"),"trusted launch plan");
+        if(pending==null||monitor!=null)throw blocked("Actual prepared worker admission unavailable");
+        monitor=new Thread(()->{
+            try{
+                R8ExecutionGuard.Outcome result=R8ExecutionGuard.execute(provider,spec,new R8ExecutionGuard.MonitorControl(){
+                    @Override public void released(R8ExecutionGuard.Session s){workerPipe=s.workerPipe();if(workerPipe==null)stopRequested=true;}
+                    @Override public void started(R8ExecutionGuard.Sample sample){
+                        SamplePoint point=new SamplePoint(sample,System.nanoTime());latest=point;first.complete(point);
+                    }
+                    @Override public void observed(R8ExecutionGuard.Sample sample){
+                        StageContext c=stageContext;
+                        stageSamples.add(new StageSample(sample,c==null?null:c.stageId(),c==null?Map.of():c.baselineCpuNs(),c==null?null:c.baselineSample()));
+                        if(stageSamples.size()>=budget.profile().cap("record_count"))stopRequested=true;
+                        latest=new SamplePoint(sample,System.nanoTime());
+                    }
+                    @Override public boolean stopRequested(){return stopRequested;}
+                },pending);
+                terminal.complete(result);
+                if(!first.isDone())first.completeExceptionally(blocked("Initial actual worker sample unavailable"));
+            }catch(RuntimeException|LinkageError e){
+                first.completeExceptionally(e);terminal.completeExceptionally(e);protectiveStop("Monitor lost");
+            }
+        },"aic-guard-monitor-"+spec.operationId());
+        monitor.setDaemon(true);monitor.start();
+        SamplePoint started=await(first,deadline);
+        if(workerPipe==null||!started.sample().processIds().contains(workerPipe.pid())){
+            protectiveStop("Actual private peer not in admitted worker membership");
+            throw new IllegalStateException("Worker start observed without verified channel");
+        }
+        R8GuardChannel.Ref identity=retainMetadata("guard-worker-identity",Json.obj("run_id",spec.runId(),"operation_id",spec.operationId(),
+                "pid",Long.toString(workerPipe.pid()),"process_generation",workerPipe.processGeneration(),"actual_pipe",workerPipe.evidence()));
+        R8GuardChannel.Ref observation=retainSample(started.sample());
+        admissionEvent("START_OBSERVED",List.of(identity,observation),Long.toString(workerPipe.pid())+"/"+workerPipe.processGeneration(),"Actual admitted worker member observed",true);
+        return ack(q,q.sessionId(),Json.obj("worker_identity_ref",identity.wire(),"start_observation_ref",observation.wire()),
+                R8GuardChannel.Effect.START_OBSERVED,observation);
+    }
+    private static <T> T await(CompletableFuture<T> f,long deadline) {
+        long remaining=deadline-System.nanoTime();
+        if(remaining<=0)throw new AicException("E_DEADLINE","Actual guard observation deadline reached");
+        try{return f.get(remaining,TimeUnit.NANOSECONDS);}
+        catch(InterruptedException e){Thread.currentThread().interrupt();throw blocked("Actual guard wait interrupted");}
+        catch(ExecutionException|TimeoutException e){throw blocked("Actual guard observation unavailable");}
+    }
+    private R8GuardChannel.Ref retainSample(R8ExecutionGuard.Sample sample) {
+        return retainMetadata("guard-sample",Json.obj("monotonic_ns",Long.toString(sample.monotonicNs()),
+                "cpu_ms",Long.toString(sample.cpuMs()),"rss_bytes",Long.toString(sample.rssBytes()),
+                "process_count",sample.processCount(),"process_ids",sample.processIds(),"complete",sample.complete(),"evidence",sample.evidence()));
+    }
+    private SamplePoint current() {
+        SamplePoint p=latest;
+        if(p==null||!p.sample().complete()||System.nanoTime()-p.received()>500_000_000L)
+            throw blocked("Actual current resource observation unavailable");
+        return p;
+    }
+    private static Map<String,Long> groupMetrics(R8ExecutionGuard.Sample sample,String field) {
+        Object raw=sample.evidence().get(field);if(!(raw instanceof Map<?,?> values))throw blocked("Actual group resource accounting unavailable: "+field);
+        Map<String,Long> result=new LinkedHashMap<>();
+        for(Map.Entry<?,?> e:values.entrySet())result.put(String.valueOf(e.getKey()),Long.parseLong(String.valueOf(e.getValue())));
+        return Map.copyOf(result);
+    }
+    List<StageSample> actualStageSamples(){synchronized(stageSamples){return List.copyOf(stageSamples);}}
+    interface ImportRelay {
+        String begin(R8GuardChannel.Request request,long exactBytes);
+        long append(String importId,long offset,byte[] bytes);
+        R8GuardChannel.Ref finish(String importId,long exactBytes,String expectedSha,long deadline);
+        void stop();
+    }
+    private record Import(String slot,long expectedBytes,String expectedSha,R8Budget.Reservation reservation,
+                          String relayId,long[] observed) {}
+    private ImportRelay importRelay;
+    private Set<String> admittedImportSlots=Set.of();
+    private Map<String,R8GuardWorker.InputSlot> admittedInputs=Map.of();
+    private record RelayState(String inputId,String slot,R8PrivateStage.ImportRelay relay,
+                              R8PrivateStage.Reservation source,R8PrivateStage.Reservation receipt) {}
+    private final class StageImportRelay implements ImportRelay {
+        private final Map<String,RelayState> active=new HashMap<>();
+        @Override public synchronized String begin(R8GuardChannel.Request q,long n){
+            String slot=text(q.body(),"private_target_slot"),input=text(q.body(),"input_id");
+            if(!admittedImportSlots.contains(slot))throw rejected("Unadmitted guarded import slot");
+            R8GuardWorker.InputSlot declared=admittedInputs.get(slot);
+            if(declared==null)throw rejected("Missing pending input declaration");
+            same(declared.inputId(),input,"pending input identity");same(declared.sizeBytes(),n,"pending input size");
+            Map<String,Object> digest=Json.object(q.body().get("expected_sha256"));
+            same(declared.expectedDigest(),"KNOWN".equals(digest.get("state"))?digest.get("value"):null,"pending input digest");
+            R8PrivateStage.Reservation relay=null,source=null,receipt=null;
+            try{
+                relay=evidence.reserve(slot+".relay",n);source=evidence.reserve(slot,n);
+                receipt=evidence.reserve(slot+".receipt.json",Math.min(1_048_576L,budget.profile().cap("per_file_bytes")));
+            }catch(RuntimeException e){
+                if(receipt!=null)evidence.cancelNotCreated(receipt);if(source!=null)evidence.cancelNotCreated(source);
+                if(relay!=null)evidence.cancelNotCreated(relay);throw e;
+            }
+            String i=id();
+            try{active.put(i,new RelayState(input,slot,evidence.beginImportRelay(relay),source,receipt));return i;}
+            catch(RuntimeException e){evidence.cancelNotCreated(source);evidence.cancelNotCreated(receipt);throw e;}
+        }
+        @Override public synchronized long append(String id,long offset,byte[] bytes){
+            RelayState r=active.get(id);if(r==null)throw rejected("No actual relay scope");
+            evidence.writeImportChunk(r.relay(),offset,bytes);return r.relay().forwarded();
+        }
+        @Override public R8GuardChannel.Ref finish(String id,long exact,String expected,long deadline){
+            RelayState r;synchronized(this){r=active.get(id);}
+            if(r==null)throw rejected("No actual relay scope");
+            evidence.finishImportRelay(r.relay());
+            evidence.write(r.slot()+".ready.json",Json.bytes(Json.obj("schema","AIC.GuardedImportReady/1",
+                    "run_id",spec.runId(),"input_id",r.inputId(),"import_id",id,"binding_ref",binding.wire(),
+                    "relay_slot",r.slot()+".relay","source_slot",r.slot(),"receipt_slot",r.slot()+".receipt.json",
+                    "size_bytes",Long.toString(exact),"expected_sha256",expected==null?na("No caller digest"):R8GuardChannel.known(expected))));
+            Path path=r.receipt().path();
+            while(true){
+                before(deadline);current();
+                try{
+                    if(java.nio.file.Files.exists(path,java.nio.file.LinkOption.NOFOLLOW_LINKS)){
+                        byte[] bytes=R8FileIdentity.read(path,r.receipt().maximumBytes());
+                        Map<String,Object> candidate=Json.object(Json.parse(bytes));
+                        if("AIC.GuardedImportReceipt/1".equals(candidate.get("schema"))&&candidate.containsKey("worker_generation"))break;
+                    }
+                }catch(AicException incomplete){/* writer may still be publishing exact receipt */}
+                try{Thread.sleep(5);}catch(InterruptedException e){Thread.currentThread().interrupt();throw blocked("Guarded import receipt interrupted");}
+            }
+            R8PrivateStage.Imported actual=evidence.acceptImportedSource(r.relay(),r.source(),r.receipt(),workerPipe,current().sample(),binding,r.inputId(),id,expected);
+            register(evidence,actual.relay(),"relay-"+id,"application/octet-stream",false);
+            register(evidence,actual.workerReceipt(),"receipt-"+id,"application/json",true);
+            synchronized(this){active.remove(id);}
+            return register(evidence,actual.source(),r.inputId(),"application/octet-stream",false);
+        }
+        @Override public synchronized void stop(){
+            for(RelayState r:active.values())evidence.abortImportRelay(r.relay(),r.source(),r.receipt());active.clear();
+        }
+    }
+    synchronized void bindImportRelay(ImportRelay relay) {
+        if(monitor!=null||importRelay!=null)throw rejected("Import relay already fixed or worker launched");
+        importRelay=Objects.requireNonNull(relay);
+    }
+    private Reply beginImport(R8GuardChannel.Request q) {
+        if(importRelay==null)throw blocked("Actual guarded import relay unavailable");
+        long n=dec(q.body(),"size_bytes");
+        if(n<0||n>budget.profile().cap("per_file_bytes"))throw rejected("Import exceeds admitted file bound");
+        R8Budget.Reservation reservation=budget.reserve(Map.of("aggregate_input_bytes",n),BigDecimal.ZERO);
+        String slot=text(q.body(),"private_target_slot");
+        Map<String,Object> value=Json.object(q.body().get("expected_sha256"));
+        String expected="KNOWN".equals(value.get("state"))?Json.text(value.get("value")):null;
+        try{
+            String relay=importRelay.begin(q,n);
+            synchronized(this){
+                if(imports.containsKey(relay))throw rejected("Import relay identity reused");
+                imports.put(relay,new Import(slot,n,expected,reservation,relay,new long[]{0}));
+            }
+            return ack(q,Json.obj("import_id",relay,"accepted_offset","0"),null);
+        }catch(RuntimeException e){budget.settle(reservation,R8Budget.Settlement.UNKNOWN,null);throw e;}
+    }
+    private Reply chunkImport(R8GuardChannel.Request q) {
+        Import i=imports.get(text(q.body(),"import_id"));
+        if(i==null)throw rejected("Unknown actual import");
+        long offset=dec(q.body(),"offset_bytes");same(i.observed()[0],offset,"import offset");
+        byte[] data=Base64.getDecoder().decode(text(q.body(),"chunk_base64"));
+        if(data.length!=dec(q.body(),"raw_size_bytes")||data.length>i.expectedBytes()-offset)
+            throw rejected("Import extent differs");
+        budget.consume(i.reservation(),"aggregate_input_bytes",data.length);
+        long observed=importRelay.append(i.relayId(),offset,data);
+        same(offset+data.length,observed,"actual accepted relay extent");i.observed()[0]=observed;
+        return ack(q,Json.obj("import_id",i.relayId(),"accepted_offset",Long.toString(observed)),null);
+    }
+    private Reply endImport(R8GuardChannel.Request q,long deadline) {
+        Import i=imports.get(text(q.body(),"import_id"));
+        if(i==null||i.observed()[0]!=i.expectedBytes())throw rejected("Import incomplete");
+        R8GuardChannel.Ref actual=importRelay.finish(i.relayId(),i.expectedBytes(),i.expectedSha(),deadline);
+        verifyReference(actual,controller);
+        same(i.expectedBytes(),actual.sizeBytes(),"actual import bytes");
+        if(i.expectedSha()!=null)same(i.expectedSha(),actual.sha256(),"actual guarded worker SHA");
+        Object claimed=Json.object(q.body().get("sha256")).get("value");
+        if(claimed!=null)same(claimed,actual.sha256(),"import terminal SHA");
+        budget.settle(i.reservation(),R8Budget.Settlement.KNOWN_COMPLETE,BigDecimal.ZERO);
+        imports.remove(i.relayId());
+        return ack(q,Json.obj("import_id",i.relayId(),"source_ref",actual.wire()),actual);
+    }
+    private Reply stageBoundary(R8GuardChannel.Request q,long deadline) {
+        before(deadline);Map<String,Object> b=q.body();String op=text(b,"operation_id");
+        R8Product.Stage stage=R8Product.Stage.valueOf(text(b,"stage"));SamplePoint p=current();
+        if("ENTER".equals(b.get("transition"))){
+            if(stages.containsKey(op))throw rejected("Stage duplicated");
+            stages.put(op,new Stage(budget.startStage(stage),stage,p));
+            stageContext=new StageContext(stage.name(),groupMetrics(p.sample(),"groupCpuNs"),p.sample());
+        }else{
+            Stage active=stages.remove(op);
+            if(active==null||active.stage()!=stage)throw rejected("No matching actual stage");
+            long at=System.nanoTime();
+            while(p.received()<at){
+                before(deadline);try{Thread.sleep(5);}catch(InterruptedException e){Thread.currentThread().interrupt();throw blocked("Stage sample interrupted");}
+                p=current();
+            }
+            String group=stage==R8Product.Stage.EXECUTE?"NATIVE":"COMPILER";
+            Map<String,Long> initial=groupMetrics(active.before().sample(),"groupCpuNs");
+            Map<String,Long> finalCpu=groupMetrics(p.sample(),"groupCpuNs");
+            Long endCpu=finalCpu.get(group);if(endCpu==null)throw blocked("Actual stage group CPU unavailable");
+            long cpu=Math.subtractExact(endCpu,initial.getOrDefault(group,0L));
+            long peak=0;
+            for(StageSample observed:actualStageSamples())if(stage.name().equals(observed.stageId()))
+                peak=Math.max(peak,groupMetrics(observed.sample(),"groupRssBytes").getOrDefault(group,0L));
+            peak=Math.max(peak,groupMetrics(p.sample(),"groupRssBytes").getOrDefault(group,0L));
+            stageContext=null;budget.finishStage(active.ticket(),Math.addExact(cpu,999999L)/1_000_000L,peak,true);
+        }
+        R8GuardChannel.Ref sample=retainSample(p.sample());
+        R8GuardChannel.Ref event=retainMetadata("guard-stage-boundary",Json.obj("operation_id",op,"stage",stage.name(),
+                "transition",text(b,"transition"),"actual_sample_ref",sample.wire(),"observed_at",now()));
+        return ack(q,Json.obj("boundary_observation_ref",event.wire(),"resource_sample_ref",sample.wire()),event);
+    }
+    private Reply reserveAction(R8GuardChannel.Request q,long deadline){
+        R8GuardChannel.Ref plan=ref(q.body(),"action_plan_ref");
+        R8EffectBroker.Reserved reserved=broker.reserve(plan,metadata(plan,PROTOCOL,"ActionPlan"),q.sessionId(),deadline);
+        R8GuardChannel.Ref reservation=retainMetadata("guard-reservation",reserved.reservationEvidence());
+        Map<String,Object> lease=broker.bindReservation(reserved.lease(),reservation);
+        R8GuardChannel.Ref lr=retainMetadata("guard-lease",lease);
+        return ack(q,Json.obj("lease_ref",lr.wire(),"reservation_ref",reservation.wire()),reservation);
+    }
+    private R8EffectBroker.Lease lease(R8GuardChannel.Request q){
+        return broker.lease(metadata(ref(q.body(),"lease_ref"),PROTOCOL,"EffectLease"));
+    }
+    private R8GuardChannel.Ref effectEvidence(R8EffectBroker.Observation o){
+        if(broker.actualObservation(o.observationId())!=o)throw rejected("Actual observation identity unavailable");
+        return retainMetadata("guard-effect",Json.obj("observation_id",o.observationId(),"run_id",o.runId(),
+                "operation_id",o.operationId(),"action_id",o.actionId(),"lease_id",o.leaseId(),
+                "actor_id",o.actorId(),"guard_identity",o.guardIdentity(),"sequence",Long.toString(o.sequence()),
+                "effect",o.effect().name(),"actual_counters",o.actualCounters(),"actual_file_entries",o.actualFileEntries(),
+                "broker_snapshot",broker.snapshot()));
+    }
+    private Reply startAction(R8GuardChannel.Request q,long deadline){
+        R8EffectBroker.Lease lease=lease(q);R8EffectBroker.Observation o=broker.start(lease,ref(q.body(),"action_plan_ref"),deadline);
+        R8GuardChannel.Ref event=effectEvidence(o);R8GuardChannel.Ref lr=retainMetadata("guard-lease-active",broker.leaseWire(lease));
+        if(o.effect()==R8GuardChannel.Effect.PROVED_UNSTARTED){
+            R8GuardChannel.Ref receipt=retainMetadata("guard-command-receipt",Json.obj("schema","AIC.GuardSupervisorReceipt/1",
+                    "run_identity",controller.identity(),"request_id",q.requestId(),"command",q.command().name(),
+                    "effect",o.effect().name(),"actual_observation_ref",known(event),"observed_at",now()));
+            return new Reply(new R8GuardChannel.HandlerReply(q.sessionId(),R8GuardChannel.Outcome.BLOCKED,known(receipt),
+                    Json.obj("reason","Actual action proved unstarted","effects_state","NO_EFFECT","evidence_refs",List.of(event.wire()),
+                            "diagnostic_refs",List.of(),"retained_lease_refs",List.of(lr.wire()))),
+                    new R8GuardChannel.ReplyProof(o.effect(),event.artifactId()));
+        }
+        return ack(q,q.sessionId(),Json.obj("lease_ref",lr.wire(),"start_or_intent_observation_ref",event.wire()),o.effect(),event);
+    }
+    private Reply reportEffect(R8GuardChannel.Request q){
+        R8EffectBroker.Observation o=broker.report(lease(q),ref(q.body(),"effect_event_ref"),
+                R8GuardChannel.Effect.valueOf(text(q.body(),"observed_kind")));
+        R8GuardChannel.Ref event=effectEvidence(o);
+        return ack(q,q.sessionId(),Json.obj("actual_observation_ref",event.wire()),o.effect(),event);
+    }
+    private Reply settleAction(R8GuardChannel.Request q){
+        R8EffectBroker.SettlementResult result=broker.settle(lease(q),ref(q.body(),"settlement_evidence_ref"));
+        R8GuardChannel.Ref event=retainMetadata("guard-effect-settlement",result.evidence());
+        return ack(q,q.sessionId(),Json.obj("settlement_ref",event.wire()),result.effect(),event);
+    }
+    private Reply observe(R8GuardChannel.Request q) {
+        same(spec.operationId(),q.body().get("operation_id"),"observation operation");
+        R8GuardChannel.Ref sample=retainSample(current().sample());
+        return ack(q,Json.obj("observation_ref",sample.wire()),sample);
+    }
+    private Reply workerDone(R8GuardChannel.Request q) {
+        if(!imports.isEmpty()||!stages.isEmpty()||!broker.allSettled())
+            throw blocked("Terminal worker has unresolved operations");
+        workerTerminal=optionalRef(q.body().get("worker_terminal_payload_ref"));
+        managedLedger=optionalRef(q.body().get("managed_ledger_ref"));
+        if(workerTerminal==null)throw blocked("Actual worker terminal payload unavailable");
+        verifyReference(workerTerminal,controller);
+        if(managedLedger!=null)verifyReference(managedLedger,controller);
+        for(Object r:Json.array(q.body().get("terminal_stage_refs")))verifyReference(R8GuardChannel.Ref.read(r),controller);
+        R8GuardChannel.Ref receipt=retainMetadata("worker-terminal-observation",Json.obj("binding_ref",binding.wire(),
+                "actual_worker_pid",Long.toString(workerPipe.pid()),"worker_generation",workerPipe.processGeneration(),
+                "worker_terminal_payload_ref",known(workerTerminal),"managed_ledger_ref",q.body().get("managed_ledger_ref"),"observed_at",now()));
+        return ack(q,Json.obj("worker_done_receipt_ref",receipt.wire()),receipt);
+    }
+    private Reply stop(R8GuardChannel.Request q,long deadline) {
+        protectiveStop("Explicit protective stop");
+        R8ExecutionGuard.Outcome result=monitor==null?null:await(terminal,deadline);
+        R8GuardChannel.Ref stopRef=retainMetadata("guard-stop",result==null
+                ?Json.obj("reason","Actual armed work stopped before observed start")
+                :Json.obj("status",result.status().name(),"stop",result.stop()==null?unknown("Stop evidence absent"):result.stop().evidence()));
+        boolean complete=result!=null&&result.stop()!=null&&result.stop().complete()&&result.stop().quiescent();
+        return ack(q,q.sessionId(),Json.obj("stop_observation_ref",stopRef.wire()),
+                complete?R8GuardChannel.Effect.COMPLETED:R8GuardChannel.Effect.UNKNOWN,stopRef);
+    }
+    private final Map<String,R8ExecutionGuard.Outcome> externalOutcomes=new ConcurrentHashMap<>();
+    private final Set<String> requiredOperations=ConcurrentHashMap.newKeySet();
+    synchronized void admitAdditionalOperation(R8ExecutionGuard.Spec child) {
+        same(spec.runId(),child.runId(),"child run");if(finalResource!=null||!requiredOperations.add(child.operationId()))
+            throw rejected("Repeated/closed additional operation");
+    }
+    R8ExecutionGuard.MonitorControl additionalMonitorControl(R8ExecutionGuard.Spec child){
+        admitAdditionalOperation(child);
+        return new R8ExecutionGuard.MonitorControl(){
+            @Override public void started(R8ExecutionGuard.Sample firstSample){/* actual child start separately recorded by broker */}
+            @Override public void observed(R8ExecutionGuard.Sample sample){
+                StageContext c=stageContext;
+                stageSamples.add(new StageSample(sample,c==null?null:c.stageId(),c==null?Map.of():c.baselineCpuNs(),c==null?null:c.baselineSample()));
+                if(stageSamples.size()>=budget.profile().cap("record_count"))stopRequested=true;
+            }
+            @Override public boolean stopRequested(){return stopRequested;}
+        };
+    }
+    synchronized void observeAdditionalOperation(R8ExecutionGuard.Outcome outcome){
+        same(spec.runId(),outcome.runId(),"child outcome run");
+        if(!requiredOperations.contains(outcome.operationId())||externalOutcomes.putIfAbsent(outcome.operationId(),outcome)!=null)
+            throw rejected("Unadmitted or repeated child outcome");
+    }
+    synchronized void retainTerminalWitness(R8GuardChannel.Ref actualLifecycle,List<Map<String,Object>> actualEvents,
+                                            Map<String,Object> actualTrap) {
+        if(finalResource!=null||actorLifecycle!=null)throw rejected("Terminal witness already fixed");
+        verifyReference(actualLifecycle,controller);
+        for(Map<String,Object> event:actualEvents){
+            schema(GUARD,"AdmissionEvent",event);Map<String,Object> exact=new LinkedHashMap<>(event);
+            exact.put("event_seq",Long.toString(++admissionSequence));admissionEvents.add(Map.copyOf(exact));
+        }
+        actorLifecycle=actualLifecycle;firstTrap=Map.copyOf(actualTrap);
+    }
+    private synchronized void admissionEvent(String kind,List<R8GuardChannel.Ref> evidenceRefs,String actor,String reason,boolean actual){
+        Map<String,Object> b=metadata(binding,GUARD,"GuardBinding");
+        Map<String,Object> event=Json.obj("event_seq",Long.toString(++admissionSequence),"binding_id",b.get("binding_id"),
+                "actor_identity",actor==null?na("Control plane"):R8GuardChannel.known(actor),
+                "domain_identity",R8GuardChannel.known(R8GuardEvidence.domainIdentity(pending.evidence())),"observed_at",R8GuardChannel.known(now()),
+                "event_kind",kind,"evidence_refs",evidenceRefs.stream().map(R8GuardChannel.Ref::wire).toList(),
+                "state",actual?"PASS":"UNKNOWN","reason",reason);
+        schema(GUARD,"AdmissionEvent",event);admissionEvents.add(Map.copyOf(event));
+    }
+    private Reply finalizeWorker(R8GuardChannel.Request q,long deadline) {
+        if(finalResource!=null||monitor==null)throw blocked("Guard terminal observation unavailable");
+        R8ExecutionGuard.Outcome result=await(terminal,deadline);
+        if(result.stop()!=null&&result.stop().complete()&&result.stop().quiescent()){
+            for(WorkerSlot unused:workerSlots.values())evidence.cancelNotCreated(unused.reservation());workerSlots.clear();
+        }
+        R8GuardChannel.Ref declared=optionalRef(q.body().get("worker_terminal_payload_ref"));
+        if(workerTerminal!=null)same(workerTerminal,declared,"terminal worker payload");
+        if(managedLedger!=null)same(managedLedger,ref(q.body(),"managed_ledger_ref"),"managed ledger");
+        List<R8ExecutionGuard.Outcome> all=new ArrayList<>(externalOutcomes.values());all.add(result);
+        Set<String> expected=new HashSet<>(requiredOperations);expected.add(spec.operationId());
+        publicationProof=R8ExecutionGuard.publicationProof(provider,spec.runId(),expected,all,
+                budget.profile().aggregate("cpu_ms"),budget.profile().aggregate("memory_bytes"));
+        if(actorLifecycle==null&&all.stream().noneMatch(x->x.domain()==R8ExecutionGuard.Domain.NATIVE))
+            actorLifecycle=R8GuardEvidence.actorLifecycleFromWhole(this::retainMetadata,publicationProof.wholeRun());
+        if(result.stop()!=null&&result.stop().complete()&&result.stop().quiescent())
+            admissionEvent("TERM_OBSERVED",List.of(retainMetadata("guard-worker-actual-stop",result.stop().evidence())),
+                    workerPipe==null?null:Long.toString(workerPipe.pid())+"/"+workerPipe.processGeneration(),"Actual guarded worker and descendants terminated",true);
+        R8GuardEvidence.Final actual=R8GuardEvidence.finish(this::retainMetadata,metadata(binding,GUARD,"GuardBinding"),
+                binding,measurement,budget,broker,actualStageSamples(),all,publicationProof,workerTerminal,managedLedger,
+                actorLifecycle,admissionEvents,firstTrap,stopRequested);
+        finalResource=actual.resourceRef();finalEligible=actual.eligible();
+        return ack(q,Json.obj("execution_guard_observation_ref",actual.observationRef().wire(),"final_resource_evidence_ref",finalResource.wire()),finalResource);
+    }
+    synchronized void registerPublication(R8GuardChannel.Ref ticket,R8PrivateStage stage,R8PrivateStage.Prepared manifest,
+                                          Path destination,R8GuardChannel.Ref finalManifest,R8GuardChannel.Ref gate) {
+        if(finalResource==null||publicationProof==null||!finalEligible)throw blocked("Actual final resource gate absent or ineligible");
+        publicationProof.requireEligible();budget.requireCommitStart();
+        verifyReference(finalManifest,controller);verifyReference(gate,controller);
+        same(requireEntry(finalManifest).item(),manifest,"staged manifest");
+        Map<String,Object> t=metadata(ticket,PROTOCOL,"CommitTicket");
+        same(finalResource,ref(t,"final_resource_evidence_ref"),"ticket resource proof");
+        same(finalManifest,ref(t,"staged_manifest_ref"),"ticket manifest");
+        same(gate,ref(t,"publication_gate_ref"),"ticket gate");
+        same(controller.authorization(),ref(t,"commit_grant_ref"),"ticket grant");
+        same(grant.expiry(),Instant.parse(text(t,"authorization_expires_at")),"ticket expiry");
+        grant.requireRoot(R8Policy.RootAccess.COMMIT_DESTINATION,destination,false);
+        Map<String,Object> root=metadata(ref(t,"destination_root_ref"),null,null);
+        Path base=Path.of(text(root,"absolute_path")).normalize();
+        same(R8FileIdentity.identity(base),text(root,"root_identity"),"actual destination root");
+        Path rel=Path.of(text(t,"destination_relative_marker"));
+        if(rel.isAbsolute()||rel.startsWith("..")||!rel.equals(rel.normalize()))throw rejected("Invalid destination marker");
+        same(base.resolve(rel),destination,"ticket destination");
+        if(publications.putIfAbsent(ticket,new PublishPlan(stage,manifest,destination,finalManifest,gate))!=null)
+            throw rejected("Publication ticket reused");
+    }
+    private Reply publish(R8GuardChannel.Request q){
+        PublishPlan p=publications.remove(ref(q.body(),"commit_ticket_ref"));
+        if(p==null)throw rejected("Unregistered trusted commit ticket");
+        budget.requireCommitStart();publicationProof.requireEligible();
+        evidence.retireSharedAccess(publicationProof);
+        attemptedPublications.put(q.requestId(),p);
+        R8PrivateStage.Publication actual=p.stage().publish(p.manifest(),p.destination(),publicationProof);
+        publicationObservations.put(q.requestId(),actual);
+        R8GuardChannel.Ref observed=retainMetadata("guard-commit-observation",Json.obj("state",actual.state().name(),
+                "destination",actual.destination().toString(),"sha256",actual.sha256(),
+                "commit_started_at",actual.startedAt()==null?na("Publication call proved unstarted"):R8GuardChannel.known(actual.startedAt().toString()),
+                "observed_at",actual.observedAt().toString(),
+                "deadline_exceeded",actual.deadlineExceeded(),"diagnostic",actual.diagnostic()));
+        R8GuardChannel.Effect effect=switch(actual.state()){
+            case COMMITTED->R8GuardChannel.Effect.COMPLETED;
+            case CONFLICT->R8GuardChannel.Effect.PROVED_UNSTARTED;
+            case FAILED,UNKNOWN->R8GuardChannel.Effect.UNKNOWN;
+        };
+        return ack(q,q.sessionId(),Json.obj("manifest_observation_ref",observed.wire(),"commit_observation_ref",known(observed)),effect,observed);
+    }
+    synchronized R8PrivateStage.Publication actualPublication(String requestId){return publicationObservations.get(requestId);}
+    /** The separate authorized failure-evidence writer may only append the identified record. */
+    synchronized void registerFailureRetention(R8GuardChannel.Ref ticket,R8Policy.Grant retention,R8Budget retentionBudget,
+                                               R8GuardChannel.Ref failureRecord,Path destination) {
+        Map<String,Object> t=metadata(ticket,PROTOCOL,"FailureEvidenceTicket");
+        same(controller.identity(),t.get("identity"),"failure evidence run");
+        same(retention.authorizationDigest(),ref(t,"retention_grant_ref").sha256(),"retention grant");
+        if(retention==grant||retentionBudget==budget||retentionBudget.profile()!=retention.profile())throw rejected("Independent restricted retention scope required");
+        retention.require(R8Policy.Action.COMMIT_ARTIFACT);retention.require(R8Policy.Action.READ_INPUT);
+        same(failureRecord,ref(t,"failure_evidence_ref"),"restricted failure record");
+        Entry source=requireEntry(failureRecord);if(!source.metadata())throw rejected("Failure append requires a verified evidence record");
+        retention.requireRoot(R8Policy.RootAccess.READ_ONLY,source.item().path(),true);
+        retention.requireRoot(R8Policy.RootAccess.COMMIT_DESTINATION,destination,false);
+        Map<String,Object> root=metadata(ref(t,"destination_evidence_root_ref"),null,null);
+        Path base=Path.of(text(root,"absolute_path"));same(R8FileIdentity.identity(base),text(root,"root_identity"),"restricted retention root");
+        Path rel=Path.of(text(t,"destination_relative_record"));if(rel.isAbsolute()||rel.startsWith("..")||!rel.equals(rel.normalize()))throw rejected("Invalid evidence marker");
+        same(base.resolve(rel),destination,"restricted retention path");
+        if(failurePlans.putIfAbsent(ticket,new FailurePlan(retention,retentionBudget,failureRecord,destination))!=null)throw rejected("Repeated failure ticket");
+    }
+    private Reply appendFailure(R8GuardChannel.Request q){
+        FailurePlan p=failurePlans.remove(ref(q.body(),"failure_evidence_ticket_ref"));
+        if(p==null)throw rejected("No independently authorized restricted evidence ticket");
+        if(finalEligible&&!run.snapshot().unknown()&&!run.snapshot().stopped())throw rejected("Restricted evidence path has no failure gate");
+        p.retention().require(R8Policy.Action.COMMIT_ARTIFACT);
+        Entry e=requireEntry(p.evidenceRef());
+        p.retention().requireRoot(R8Policy.RootAccess.READ_ONLY,e.item().path(),true);
+        Path target=p.retention().requireRoot(R8Policy.RootAccess.COMMIT_DESTINATION,p.destination(),false);
+        if(!R8FileIdentity.sameVolume(e.item().path(),target.getParent()))throw blocked("Restricted append requires same-volume atomic link");
+        same(e.item().fileKey(),R8FileIdentity.identity(e.item().path()),"restricted evidence actual source");
+        R8Budget.FileReservation hold=p.retentionBudget().reserveFileEntries(p.retention().coveringRootIdentities(R8Policy.RootAccess.COMMIT_DESTINATION,target,false),1);
+        try{java.nio.file.Files.createLink(target,e.item().path());}
+        catch(java.nio.file.FileAlreadyExistsException conflict){
+            p.retentionBudget().settleFileEntries(hold,R8Budget.Settlement.PROVEN_UNSENT);throw rejected("Restricted append destination exists");
+        }catch(java.io.IOException|UnsupportedOperationException failure){
+            p.retentionBudget().settleFileEntries(hold,R8Budget.Settlement.UNKNOWN);throw new IllegalStateException("Restricted append outcome unknown");
+        }
+        p.retentionBudget().consumeFileEntries(hold,1);p.retentionBudget().settleFileEntries(hold,R8Budget.Settlement.KNOWN_COMPLETE);
+        same(e.item().fileKey(),R8FileIdentity.identity(target),"appended restricted evidence identity");
+        R8GuardChannel.Ref stored=retainMetadata("guard-restricted-evidence-append",Json.obj("actual_source_ref",p.evidenceRef().wire(),
+                "actual_destination",target.toString(),"file_identity",e.item().fileKey(),"observed_at",now()));
+        return ack(q,q.sessionId(),Json.obj("stored_evidence_ref",stored.wire()),R8GuardChannel.Effect.COMPLETED,stored);
+    }
+    synchronized void registerReconciliation(R8GuardChannel.Ref observationGrant,R8Policy.Grant observer,String priorRequestId,
+                                             R8GuardChannel.Ref expectedIdentity,Path destination) {
+        PublishPlan attempt=attemptedPublications.get(priorRequestId);
+        if(attempt==null||!attempt.destination().equals(destination)||!attempt.manifestRef().equals(expectedIdentity))
+            throw rejected("No exact previous publication identity");
+        same(observer.authorizationDigest(),observationGrant.sha256(),"independent observation grant");
+        observer.require(R8Policy.Action.OBSERVE_EFFECT);observer.requireRoot(R8Policy.RootAccess.READ_ONLY,destination,false);
+        reconciliationPlans.put(observationGrant,new ReconciliationPlan(observer,expectedIdentity,priorRequestId,destination));
+    }
+    private Reply reconcile(R8GuardChannel.Request q){
+        ReconciliationPlan p=reconciliationPlans.remove(ref(q.body(),"observation_grant_ref"));
+        if(p==null)throw rejected("Current independent reconciliation authority absent");
+        same(p.priorRequestId(),q.body().get("prior_request_id"),"prior request");
+        same(p.expected(),ref(q.body(),"expected_identity_ref"),"expected identity");
+        p.observation().require(R8Policy.Action.OBSERVE_EFFECT);
+        Path target=p.observation().requireRoot(R8Policy.RootAccess.READ_ONLY,p.destination(),false);
+        String observed;
+        try{
+            if(java.nio.file.Files.notExists(target,java.nio.file.LinkOption.NOFOLLOW_LINKS))observed="ABSENT_OBSERVED";
+            else{
+                byte[] current=R8FileIdentity.read(target,p.expected().sizeBytes());
+                observed=current.length==p.expected().sizeBytes()&&Archive.sha256(current).equals(p.expected().sha256())?"EXACT_PRESENT_OBSERVED":"DIFFERENT_PRESENT_OBSERVED";
+            }
+        }catch(AicException e){observed="UNKNOWN";}
+        R8GuardChannel.Ref proof=retainMetadata("guard-reconciliation",Json.obj("prior_request_id",p.priorRequestId(),"expected_identity_ref",p.expected().wire(),
+                "current_observation",observed,"observed_at",now()));
+        return ack(q,q.sessionId(),Json.obj("reconciliation_observation_ref",proof.wire()),
+                "UNKNOWN".equals(observed)?R8GuardChannel.Effect.UNKNOWN:R8GuardChannel.Effect.NOT_APPLICABLE,proof);
+    }
+    @Override public void close(){
+        if(monitor!=null&&!terminal.isDone()||pending!=null&&monitor==null)protectiveStop("Supervisor closed");
+        if(importRelay!=null)importRelay.stop();
+        synchronized(this){closed=true;}
+    }
+}

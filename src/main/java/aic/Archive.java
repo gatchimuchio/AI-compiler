@@ -543,7 +543,7 @@ final class Archive {
         return path;
     }
 
-    private static BasicFileAttributes directoryAttributes(Path path) {
+    static BasicFileAttributes directoryAttributes(Path path) {
         var prefix = path.getRoot();
         var attributes = requireDirectory(prefix);
         for (Path component : path) {
@@ -567,7 +567,7 @@ final class Archive {
         }
     }
 
-    private static BasicFileAttributes fileAttributes(Path path) {
+    static BasicFileAttributes fileAttributes(Path path) {
         try {
             var attributes = Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW);
             if (!attributes.isRegularFile() || !path.toRealPath().equals(path)) {
@@ -635,7 +635,7 @@ final class Archive {
         return new AicException(code, message);
     }
 
-    private static FileAttribute<List<AclEntry>> ownerOnlyAcl(Path parent) throws IOException {
+    static FileAttribute<List<AclEntry>> ownerOnlyAcl(Path parent) throws IOException {
         if (Files.getFileAttributeView(parent, AclFileAttributeView.class, NOFOLLOW) == null) {
             throw error("E_ENFORCEMENT_UNAVAILABLE", "filesystem provides neither POSIX permissions nor an ACL");
         }
@@ -653,7 +653,7 @@ final class Archive {
         };
     }
 
-    private static boolean privateDirectory(Path directory, boolean posix) {
+    static boolean privateDirectory(Path directory, boolean posix) {
         try {
             if (posix) return OWNER_DIR.equals(Files.getPosixFilePermissions(directory, NOFOLLOW));
             var view = Files.getFileAttributeView(directory, AclFileAttributeView.class, NOFOLLOW);

@@ -1,0 +1,1009 @@
+package aic;
+
+import jdk.incubator.foreign.CLinker;
+import jdk.incubator.foreign.FunctionDescriptor;
+import jdk.incubator.foreign.MemoryAccess;
+import jdk.incubator.foreign.MemoryAddress;
+import jdk.incubator.foreign.MemoryLayout;
+import jdk.incubator.foreign.MemorySegment;
+import jdk.incubator.foreign.ResourceScope;
+import jdk.incubator.foreign.SymbolLookup;
+
+import java.io.IOException;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodType;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+/** Win64 Java 17 supervisor transport; Job containment is not an effect sandbox by itself. */
+final class R8WindowsGuard implements R8ExecutionGuard.Provider {
+    private static final String PROVIDER_ID="AIC-HOST-WINDOWS-JOB/1";
+    private static final MemoryAddress NULL = MemoryAddress.NULL;
+    private static final MemoryLayout I=CLinker.C_INT, J=CLinker.C_LONG_LONG, P=CLinker.C_POINTER, S=CLinker.C_SHORT;
+    private static final int JOB_TIME=0x4, ACTIVE_LIMIT=0x8, JOB_MEMORY=0x200, KILL_ON_CLOSE=0x2000;
+    private static final int JOB_FLAGS=JOB_TIME|ACTIVE_LIMIT|JOB_MEMORY|KILL_ON_CLOSE;
+    private static final int WAIT_OBJECT=0, WAIT_TIMEOUT=258;
+    private static final long STOP_NS=5_000_000_000L;
+
+    /** An admitted, actually implemented root/effect/endpoint isolation controller. */
+    interface IsolationVerifier {
+        IsolationAdmission verifyActual(R8ExecutionGuard.Spec spec,String verifiedAppContainerSid)
+                throws R8ExecutionGuard.GuardFailure;
+        ArmedIsolation armActual(IsolationAdmission admission,IsolationDomain domain) throws R8ExecutionGuard.GuardFailure;
+    }
+    interface ArmedIsolation {
+        void closeAdmissions() throws R8ExecutionGuard.GuardFailure;
+        IsolationSettlement settlementEvidence() throws R8ExecutionGuard.GuardFailure;
+    }
+    record IsolationAdmission(String runId,String operationId,String providerId,String sid,
+                              Set<String> effects,Map<String,Object> actualControlEvidence) {
+        IsolationAdmission { effects=Set.copyOf(effects);actualControlEvidence=Map.copyOf(actualControlEvidence); }
+        boolean exact(R8ExecutionGuard.Spec spec,String expectedSid) {
+            return spec.runId().equals(runId)&&spec.operationId().equals(operationId)
+                    && PROVIDER_ID.equals(providerId)&&expectedSid.equals(sid)
+                    && effects.equals(spec.allowedEffects())&&!actualControlEvidence.isEmpty();
+        }
+    }
+    record IsolationDomain(String runId,String operationId,String providerId,String identity,
+                           long pid,long creationTicks,String sid,Path approvedRoot) {}
+    enum SettlementState { KNOWN_COMPLETE, KNOWN_PARTIAL, UNKNOWN }
+    record IsolationSettlement(String runId,String operationId,String providerId,String guardIdentity,
+                               SettlementState state,List<String> effectObservationIds,
+                               List<R8GuardedWriteReceipt> writeReceipts,Map<String,Object> observations) {
+        IsolationSettlement {
+            effectObservationIds=List.copyOf(effectObservationIds);
+            writeReceipts=List.copyOf(writeReceipts);observations=Map.copyOf(observations);
+        }
+        boolean exact(IsolationDomain domain) {
+            if(!domain.runId().equals(runId)||!domain.operationId().equals(operationId)
+                    ||!domain.providerId().equals(providerId)||!domain.identity().equals(guardIdentity)
+                    ||state==null||effectObservationIds.isEmpty()||observations.isEmpty()
+                    ||new java.util.HashSet<>(effectObservationIds).size()!=effectObservationIds.size())return false;
+            Set<String> slots=new java.util.HashSet<>();
+            for(R8GuardedWriteReceipt r:writeReceipts)
+                if(!runId.equals(r.runId())||!operationId.equals(r.operationId())
+                        ||!guardIdentity.equals(r.producerGuardIdentity())||!r.path().startsWith(domain.approvedRoot())
+                        ||!slots.add(r.slotId()))return false;
+            return true;
+        }
+        Map<String,Object> evidence() {
+            return Map.of("runId",runId,"operationId",operationId,"providerId",providerId,
+                    "guardIdentity",guardIdentity,"state",state.name(),"effectObservationIds",effectObservationIds,
+                    "writeReceipts",writeReceipts.stream().map(R8GuardedWriteReceipt::evidence).toList(),"observations",observations);
+        }
+    }
+
+    private final Map<String,RunJob> runs=new HashMap<>();
+    private record AdmissionKey(String runId,String operationId) {}
+    private final Map<AdmissionKey,IsolationAdmission> admissions=new HashMap<>();
+    private Win api;
+    private String configuredLibraryIdentity;
+
+    private static R8ExecutionGuard.GuardFailure fail(String message,boolean unknown) {
+        return new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE",message,unknown);
+    }
+    private static R8ExecutionGuard.Preflight blocked(String message){
+        return new R8ExecutionGuard.Preflight(false,message,Map.of("reason",message));
+    }
+
+    private static final class Win {
+        private final CLinker linker=CLinker.getInstance();
+        private final Map<String,MethodHandle> calls=new HashMap<>();
+        Win(Path kernel,Path psapi,Path advapi) {
+            System.load(kernel.toString());System.load(psapi.toString());System.load(advapi.toString());
+            bind("CreateJobObjectW",P,P,P);bind("SetInformationJobObject",I,P,I,P,I);
+            bind("QueryInformationJobObject",I,P,I,P,I,P);
+            bind("AssignProcessToJobObject",I,P,P);bind("IsProcessInJob",I,P,P,P);
+            bind("TerminateJobObject",I,P,I);bind("CloseHandle",I,P);
+            bind("GetLastError",I);bind("GetActiveProcessorCount",I,S);
+            bind("OpenProcess",P,I,I,I);bind("GetProcessTimes",I,P,P,P,P,P);
+            bind("GetProcessMemoryInfo",I,P,P,I);bind("WaitForSingleObject",I,P,I);
+            bind("GetExitCodeProcess",I,P,P);bind("TerminateProcess",I,P,I);
+            bind("GetCurrentProcess",P);bind("IsWow64Process2",I,P,P,P);bind("OpenProcessToken",I,P,I,P);
+            bind("GetTokenInformation",I,P,I,P,I,P);bind("EqualSid",I,P,P);
+            bind("ConvertStringSidToSidW",I,P,P);bind("LocalFree",P,P);
+            bind("CreateFileW",P,P,I,I,P,I,I,P);
+            bind("CreatePipe",I,P,P,P,I);
+            bind("SetHandleInformation",I,P,I,I);
+            bind("ReadFile",I,P,P,I,P,P);
+            bind("WriteFile",I,P,P,I,P,P);
+            bind("InitializeProcThreadAttributeList",I,P,I,I,P);
+            bind("UpdateProcThreadAttribute",I,P,I,J,P,J,P,P);
+            bind("DeleteProcThreadAttributeList",null,P);
+            bind("CreateProcessW",I,P,P,P,P,I,I,P,P,P,P);
+            bind("ResumeThread",I,P);bind("QueryInterruptTimePrecise",null,P);
+        }
+        private static Class<?> carrier(MemoryLayout l) {
+            if (l==null)return void.class;if (l.equals(P))return MemoryAddress.class;
+            if(l.equals(J))return long.class;if(l.equals(S))return short.class;
+            return int.class;
+        }
+        private void bind(String name,MemoryLayout ret,MemoryLayout... params) {
+            MemoryAddress addr=SymbolLookup.loaderLookup().lookup(name)
+                    .or(()->CLinker.systemLookup().lookup(name)).orElseThrow(()->new IllegalStateException("Missing OS symbol "+name));
+            Class<?>[] types=Arrays.stream(params).map(Win::carrier).toArray(Class<?>[]::new);
+            FunctionDescriptor desc=ret==null?FunctionDescriptor.ofVoid(params):FunctionDescriptor.of(ret,params);
+            calls.put(name,linker.downcallHandle(addr,MethodType.methodType(carrier(ret),types),desc));
+        }
+        Object call(String name,Object... args) {
+            try {return calls.get(name).invokeWithArguments(args);}
+            catch(Throwable e){throw new IllegalStateException("Win32 invocation failed: "+name,e);}
+        }
+        int i(String name,Object... args){return (int)call(name,args);}
+        MemoryAddress p(String name,Object... args){return (MemoryAddress)call(name,args);}
+        void ok(String name,Object... args) throws R8ExecutionGuard.GuardFailure {
+            if(i(name,args)==0)throw fail(name+" Win32 error "+Integer.toUnsignedString(i("GetLastError")),false);
+        }
+        void close(MemoryAddress h){if(valid(h))i("CloseHandle",h);}
+    }
+
+    private static boolean valid(MemoryAddress h){return h!=null&&!h.equals(NULL)&&h.toRawLongValue()!=-1;}
+    private static MemorySegment mem(long n,ResourceScope s){return MemorySegment.allocateNative(n,8,s).fill((byte)0);}
+    private static MemoryAddress wstr(String value,ResourceScope scope) {
+        if(value.indexOf('\0')>=0)throw new IllegalArgumentException("NUL in Windows argument");
+        MemorySegment m=mem(Math.multiplyExact(value.length()+1L,2L),scope);
+        for(int i=0;i<value.length();i++)MemoryAccess.setShortAtOffset(m,2L*i,(short)value.charAt(i));
+        return m.address();
+    }
+    private static void setI(MemorySegment b,long off,int v){MemoryAccess.setIntAtOffset(b,off,v);}
+    private static int getI(MemorySegment b,long off){return MemoryAccess.getIntAtOffset(b,off);}
+    private static void setJ(MemorySegment b,long off,long v){MemoryAccess.setLongAtOffset(b,off,v);}
+    private static long getJ(MemorySegment b,long off){return MemoryAccess.getLongAtOffset(b,off);}
+    private static void setP(MemorySegment b,long off,MemoryAddress v){MemoryAccess.setAddressAtOffset(b,off,v);}
+    private static MemoryAddress getP(MemorySegment b,long off){return MemoryAccess.getAddressAtOffset(b,off);}
+
+    private static String hash(Path p) throws IOException {
+        try(var in=Files.newInputStream(p)) {
+            MessageDigest d=MessageDigest.getInstance("SHA-256");byte[] buf=new byte[65536];long total=0;
+            int n;while((n=in.read(buf))!=-1){total+=n;if(total>268435456)throw new IOException("Image exceeds verification bound");d.update(buf,0,n);}
+            return HexFormat.of().formatHex(d.digest());
+        }catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+    }
+    private static String domainIdentity(R8ExecutionGuard.Spec spec,long pid,long creation,String sid) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(
+                    Json.bytes(List.of(PROVIDER_ID,spec.runId(),spec.operationId(),Long.toString(pid),
+                            Long.toUnsignedString(creation),sid))));
+        } catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+    }
+    private static String text(Map<String,Object> c,String k) {
+        Object v=c.get(k);if(!(v instanceof String s)||s.isBlank())throw new IllegalArgumentException("Missing actual "+k);return s;
+    }
+    private static long number(Map<String,Object> c,String k,long max) {
+        Object v=c.get(k);long n=v instanceof Long x?x:v instanceof Integer x?x.longValue():Long.parseLong(text(c,k));
+        if(n<=0||n>max)throw new IllegalArgumentException("Invalid actual "+k);return n;
+    }
+    private Path library(Map<String,Object> c,String file) throws IOException {
+        Path system=Path.of(System.getenv("SystemRoot"),"System32").toRealPath();
+        Path p=system.resolve(file).toRealPath();
+        if(!p.startsWith(system)||!hash(p).equals(text(c,file+"Sha256")))
+            throw new IOException("Pinned Windows library identity mismatch "+file);
+        return p;
+    }
+
+    private static MemorySegment tokenInfo(Win w,MemoryAddress token,int type,ResourceScope scope)
+            throws R8ExecutionGuard.GuardFailure {
+        MemorySegment size=mem(8,scope);
+        int first=w.i("GetTokenInformation",token,type,NULL,0,size.address());
+        int n=getI(size,0);
+        if(first!=0||w.i("GetLastError")!=122||n<=0||n>65536)throw fail("Invalid token info size",false);
+        MemorySegment b=mem(n,scope);
+        w.ok("GetTokenInformation",token,type,b.address(),n,size.address());
+        if(getI(size,0)>n)throw fail("Token information overflow",false);
+        return b;
+    }
+    private static void verifyAppContainer(Win w,MemoryAddress process,String sid)
+            throws R8ExecutionGuard.GuardFailure {
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment tp=mem(8,s), sp=mem(8,s);
+            w.ok("OpenProcessToken",process,8,tp.address());
+            MemoryAddress token=getP(tp,0);
+            try{
+                w.ok("ConvertStringSidToSidW",wstr(sid,s),sp.address());
+                MemoryAddress expected=getP(sp,0);
+                try{
+                    if(getI(tokenInfo(w,token,29,s),0)!=1||getI(tokenInfo(w,token,30,s),0)!=0)
+                        throw fail("Actual restricted zero-capability AppContainer unavailable",false);
+                    MemoryAddress actual=getP(tokenInfo(w,token,31,s),0);
+                    if(!valid(actual)||w.i("EqualSid",actual,expected)==0)
+                        throw fail("Actual AppContainer identity mismatch",false);
+                }finally{w.p("LocalFree",expected);}
+            }finally{w.close(token);}
+        }
+    }
+    @Override public synchronized R8ExecutionGuard.Preflight preflight(R8ExecutionGuard.Spec spec) {
+        try {
+            if(R8Product.Host.current()!=R8Product.Host.WINDOWS
+                    || !Set.of("amd64","x86_64").contains(System.getProperty("os.arch").toLowerCase(java.util.Locale.ROOT)))
+                return blocked("Win64 JDK17 native control ABI required");
+            Map<String,Object> c=spec.control();
+            if(!(c.get("grant") instanceof R8Policy.Grant grant)
+                    || !(c.get("isolationVerifier") instanceof IsolationVerifier verifier))
+                return blocked("Actual trusted Windows confinement and effect controller unavailable");
+            grant.require(R8Policy.Action.valueOf(text(c,"action")));
+            grant.require(R8Policy.Action.WRITE_STAGING);
+            grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,spec.workingDirectory(),true);
+            grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,spec.stdout(),false);
+            grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,spec.stderr(),false);
+            if(spec.stdin()!=null)grant.requireRoot(R8Policy.RootAccess.READ_ONLY,spec.stdin(),true);
+            Path image=Path.of(spec.argv().get(0)).toRealPath();
+            if(!image.equals(Path.of(spec.argv().get(0)))||!hash(image).equals(text(c,"executableSha256")))
+                return blocked("Actual pinned image identity mismatch");
+            Path k=library(c,"kernel32.dll"),p=library(c,"psapi.dll"),a=library(c,"advapi32.dll");
+            R8FileIdentity.bindWindows(k,text(c,"kernel32.dllSha256"));
+            String id=text(c,"kernel32.dllSha256")+text(c,"psapi.dllSha256")+text(c,"advapi32.dllSha256");
+            if(api==null){api=new Win(k,p,a);configuredLibraryIdentity=id;}
+            if(!id.equals(configuredLibraryIdentity))return blocked("Controller library identity changed");
+            verifyHost(c);
+            String sid=text(c,"appContainerSid");
+            if(!sid.startsWith("S-1-15-2-"))return blocked("Approved AppContainer package SID required");
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment address=mem(8,scope);api.ok("ConvertStringSidToSidW",wstr(sid,scope),address.address());
+                MemoryAddress expected=getP(address,0);if(!valid(expected))return blocked("Actual approved AppContainer SID unavailable");
+                api.p("LocalFree",expected);
+            }
+            IsolationAdmission actual=bounded(()->verifier.verifyActual(spec,sid),5_000_000_000L);
+            if(actual==null||!actual.exact(spec,sid))return blocked("Actual confinement broker proof unavailable");
+            long wc=grant.profile().aggregate("cpu_ms"),wm=grant.profile().aggregate("memory_bytes");
+            int wp=Math.toIntExact(grant.profile().cap("process_tree_limit")),cpus=cpuCount(c);
+            MemoryAddress probe=api.p("CreateJobObjectW",NULL,NULL);
+            if(!valid(probe))return blocked("Actual Job creation unavailable");
+            Map<String,Object> probeReadback;
+            try{probeReadback=configure(probe,wc,wm,wp,cpus);}finally{api.close(probe);}
+            admissions.put(new AdmissionKey(spec.runId(),spec.operationId()),actual);
+            return new R8ExecutionGuard.Preflight(true,"Actual Job and approved AppContainer SID preflight",Map.of(
+                    "sdk_identity",text(c,"sdkIdentity"),"isolation",actual.actualControlEvidence(),"appcontainer_sid",sid,
+                    "cpu_cpus",cpus,"whole_cpu_ms",wc,"whole_rss_bytes",wm,"probe_job_readback",probeReadback));
+        }catch(Exception|LinkageError e){return blocked("Windows preflight unavailable: "+e.getClass().getSimpleName()+": "+e.getMessage());}
+    }
+
+    private int cpuCount(Map<String,Object> control) {
+        int actual=api.i("GetActiveProcessorCount",(short)0xffff);
+        if(actual<=0||number(control,"eligibleCpuCount",Integer.MAX_VALUE)!=actual)throw new IllegalStateException("Actual system CPU count unavailable");
+        return (int)number(control,"cpuQuotaCpus",actual);
+    }
+    private Map<String,Object> configure(MemoryAddress job,long cpu,long rss,int count,int cpus)
+            throws R8ExecutionGuard.GuardFailure {
+        try(ResourceScope s=ResourceScope.newConfinedScope()) {
+            MemorySegment b=mem(144,s);setJ(b,8,Math.multiplyExact(cpu,10000));
+            setI(b,16,JOB_FLAGS);setI(b,40,count);setJ(b,120,rss);
+            api.ok("SetInformationJobObject",job,9,b.address(),144);
+            MemorySegment end=mem(4,s);api.ok("SetInformationJobObject",job,6,end.address(),4);
+            int actual=api.i("GetActiveProcessorCount",(short)0xffff);
+            int rate=(int)((10000L*cpus)/actual);
+            if(rate<=0||rate>10000)throw fail("Invalid actual CPU hard cap",false);
+            MemorySegment c=mem(8,s);setI(c,0,5);setI(c,4,rate);
+            api.ok("SetInformationJobObject",job,15,c.address(),8);
+            MemorySegment got=mem(144,s), cr=mem(8,s), endRead=mem(4,s);
+            api.ok("QueryInformationJobObject",job,9,got.address(),144,NULL);
+            api.ok("QueryInformationJobObject",job,15,cr.address(),8,NULL);
+            api.ok("QueryInformationJobObject",job,6,endRead.address(),4,NULL);
+            if(getJ(got,8)!=cpu*10000||getI(got,16)!=JOB_FLAGS||getI(got,40)!=count
+                    ||getJ(got,120)!=rss||getI(cr,0)!=5||getI(cr,4)!=rate||getI(endRead,0)!=0)
+                throw fail("Actual Job control readback mismatch",false);
+            return Map.of("job_cpu_100ns",Long.toString(getJ(got,8)),"limit_flags",Integer.toUnsignedString(getI(got,16)),
+                    "active_process_limit",getI(got,40),"job_commit_limit_bytes",Long.toString(getJ(got,120)),
+                    "cpu_rate_flags",getI(cr,0),"cpu_rate_100ths_percent",getI(cr,4),"termination_action",getI(endRead,0),
+                    "measurement_clock_ns",Long.toString(timeNs()));
+        }
+    }
+    private record Accounting(long ticks,long cpuMs,int active,int total,int limitTerminated) {}
+    private Accounting accounting(MemoryAddress job) throws R8ExecutionGuard.GuardFailure {
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment b=mem(48,s);api.ok("QueryInformationJobObject",job,1,b.address(),48,NULL);
+            long ticks=Math.addExact(getJ(b,0),getJ(b,8));
+            if(ticks<0)throw fail("Invalid cumulative CPU accounting",true);
+            long ms=ticks/10000+(ticks%10000==0?0:1);
+            return new Accounting(ticks,ms,getI(b,40),getI(b,36),getI(b,44));
+        }
+    }
+    private List<Long> pids(MemoryAddress job,int max) throws R8ExecutionGuard.GuardFailure {
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            int size=8+8*max;MemorySegment b=mem(size,s);
+            api.ok("QueryInformationJobObject",job,3,b.address(),size,NULL);
+            int assigned=getI(b,0),listed=getI(b,4);
+            if(assigned!=listed||listed<0||listed>max)throw fail("Incomplete Job PID census",true);
+            List<Long> out=new ArrayList<>();
+            for(int i=0;i<listed;i++){
+                long pid=getJ(b,8L+8L*i);if(pid<=0||pid>0xffff_ffffL)throw fail("Invalid actual PID",true);
+                out.add(pid);
+            }
+            if(out.stream().distinct().count()!=listed)throw fail("Duplicate Job PID",true);
+            out.sort(Long::compare);return out;
+        }
+    }
+
+    private record ProcessIdentity(long pid,long creationTicks) {}
+    private record Resident(long bytes,List<Long> pids,List<Map<String,Object>> records,Set<ProcessIdentity> identities) {}
+    private long timeNs(){
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment b=mem(8,s);api.call("QueryInterruptTimePrecise",b.address());
+            return Math.multiplyExact(getJ(b,0),100);
+        }
+    }
+    private long processCreation(MemoryAddress process) throws R8ExecutionGuard.GuardFailure {
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment b=mem(32,s);api.ok("GetProcessTimes",process,b.address(),
+                    b.address().addOffset(8),b.address().addOffset(16),b.address().addOffset(24));
+            return getJ(b,0);
+        }
+    }
+    private boolean member(MemoryAddress process,MemoryAddress job) throws R8ExecutionGuard.GuardFailure {
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment b=mem(4,s);api.ok("IsProcessInJob",process,job,b.address());return getI(b,0)!=0;
+        }
+    }
+    private Resident resident(MemoryAddress job,int max,Map<ProcessIdentity,MemoryAddress> retained)
+            throws R8ExecutionGuard.GuardFailure {
+        List<Long> first=pids(job,max);long sum=0;
+        List<Map<String,Object>> rows=new ArrayList<>();
+        Set<ProcessIdentity> identities=new java.util.HashSet<>();
+        for(long pid:first){
+            MemoryAddress handle=api.p("OpenProcess",0x00101010,0,(int)pid);
+            if(!valid(handle))throw fail("Job member handle unavailable",true);
+            boolean retainedHere=false;
+            try(ResourceScope s=ResourceScope.newConfinedScope()){
+                long created=processCreation(handle);
+                if(!member(handle,job))throw fail("Job member escaped or changed",true);
+                MemorySegment b=mem(72,s);setI(b,0,72);
+                api.ok("GetProcessMemoryInfo",handle,b.address(),72);
+                long working=getJ(b,16);
+                if(working<0||processCreation(handle)!=created||!member(handle,job))
+                    throw fail("Unstable resident census",true);
+                sum=Math.addExact(sum,working);
+                ProcessIdentity identity=new ProcessIdentity(pid,created);
+                identities.add(identity);
+                if(!retained.containsKey(identity)){retained.put(identity,handle);retainedHere=true;}
+                rows.add(Map.of("pid",Long.toString(pid),"creation_ticks",Long.toUnsignedString(created),
+                        "working_set_bytes",Long.toString(working),"observed_ns",Long.toString(timeNs())));
+            }finally{if(!retainedHere)api.close(handle);}
+        }
+        if(!first.equals(pids(job,max)))throw fail("Job membership changed during resident sweep",true);
+        return new Resident(sum,first,rows,Set.copyOf(identities));
+    }
+    private static final class RunJob {
+        final MemoryAddress job;final long cpu,rss;final int limit,cpus;final String sid;
+        final Map<ProcessIdentity,MemoryAddress> observed=new LinkedHashMap<>();
+        final Map<R8ExecutionGuard.Domain,GroupJob> groups=new java.util.EnumMap<>(R8ExecutionGuard.Domain.class);
+        final List<Map<String,Object>> samples=new ArrayList<>();
+        Map<String,Object> controlReadback=Map.of();
+        final long recordLimit;
+        long peak,lastNs,firstObservedNs;boolean incomplete,violation;int sessions;
+        RunJob(MemoryAddress job,long cpu,long rss,int limit,int cpus,String sid,long recordLimit){
+            this.job=job;this.cpu=cpu;this.rss=rss;this.limit=limit;this.cpus=cpus;this.sid=sid;this.recordLimit=recordLimit;
+        }
+    }
+    private static final class GroupJob {
+        final MemoryAddress job;
+        final long cpu,rss;
+        final Set<ProcessIdentity> observed=new java.util.HashSet<>();
+        Map<String,Object> controlReadback=Map.of();
+        long firstObservedNs;
+        long peak;
+        GroupJob(MemoryAddress job,long cpu,long rss){this.job=job;this.cpu=cpu;this.rss=rss;}
+    }
+    private GroupJob groupFor(RunJob run,R8ExecutionGuard.Spec spec,R8Budget.Profile profile)
+            throws R8ExecutionGuard.GuardFailure {
+        boolean nativeDomain=spec.domain()==R8ExecutionGuard.Domain.NATIVE;
+        long cpu=profile.cap(nativeDomain?"native_cpu_time":"compile_cpu_time");
+        long rss=profile.cap(nativeDomain?"native_memory":"compile_peak_memory");
+        GroupJob group=run.groups.get(spec.domain());
+        if(group!=null){
+            if(group.cpu!=cpu||group.rss!=rss)throw fail("Actual per-domain aggregate scope changed",false);
+            return group;
+        }
+        MemoryAddress job=api.p("CreateJobObjectW",NULL,NULL);
+        if(!valid(job))throw fail("Actual per-domain aggregate Job unavailable",false);
+        Map<String,Object> readback;
+        try{readback=configure(job,cpu,rss,run.limit,run.cpus);}
+        catch(R8ExecutionGuard.GuardFailure|RuntimeException e){api.close(job);throw fail("Aggregate Job control unavailable",false);}
+        group=new GroupJob(job,cpu,rss);group.controlReadback=readback;group.firstObservedNs=timeNs();run.groups.put(spec.domain(),group);
+        return group;
+    }
+
+    private static String quote(List<String> argv){
+        List<String> out=new ArrayList<>();
+        for(String arg:argv){
+            StringBuilder b=new StringBuilder();
+            b.append((char)34);int slash=0;
+            for(int i=0;i<arg.length();i++){
+                char ch=arg.charAt(i);
+                if(ch==92){slash++;continue;}
+                if(ch==34){for(int j=0;j<slash*2+1;j++)b.append((char)92);b.append(ch);}
+                else {for(int j=0;j<slash;j++)b.append((char)92);b.append(ch);}
+                slash=0;
+            }
+            for(int j=0;j<slash*2;j++)b.append((char)92);
+            b.append((char)34);out.add(b.toString());
+        }
+        return String.join(" ",out);
+    }
+
+    private static MemoryAddress environment(Map<String,String> values,ResourceScope s) {
+        TreeMap<String,String> sorted=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for(Map.Entry<String,String> e:values.entrySet()){
+            if(e.getKey().isEmpty()||e.getKey().indexOf('=')>=0||e.getKey().indexOf(0)>=0
+                    ||e.getValue().indexOf(0)>=0||sorted.putIfAbsent(e.getKey(),e.getValue())!=null)
+                throw new IllegalArgumentException("Invalid explicit environment");
+        }
+        int chars=1;
+        for(var e:sorted.entrySet())chars=Math.addExact(chars,e.getKey().length()+e.getValue().length()+2);
+        MemorySegment b=mem(2L*Math.max(chars,2),s);long offset=0;
+        for(var e:sorted.entrySet()){
+            String v=e.getKey()+"="+e.getValue();
+            for(int i=0;i<v.length();i++){MemoryAccess.setShortAtOffset(b,offset,(short)v.charAt(i));offset+=2;}
+            offset+=2;
+        }
+        return b.address();
+    }
+    private MemoryAddress stdHandle(String path,boolean read,boolean create,ResourceScope s)
+            throws R8ExecutionGuard.GuardFailure {
+        MemorySegment sa=mem(24,s);setI(sa,0,24);setI(sa,16,1);
+        MemoryAddress h=api.p("CreateFileW",wstr(path,s),read?0x80000000:0x40000000,
+                read?1:0,sa.address(),create?1:3,path.equals("NUL")?0x80:0x00200080,NULL);
+        if(!valid(h))throw fail("Approved standard handle open failed",false);
+        return h;
+    }
+    private final class Pipes implements AutoCloseable {
+        final MemoryAddress read,write; final String identity=java.util.UUID.randomUUID().toString();
+        final java.util.concurrent.atomic.AtomicBoolean closed=new java.util.concurrent.atomic.AtomicBoolean();
+        final R8GuardChannel.Transport transport;
+        Pipes(MemoryAddress read,MemoryAddress write){
+            this.read=read;this.write=write;
+            transport=new R8GuardChannel.Transport(new java.io.InputStream(){
+                @Override public int read() throws IOException {byte[] b=new byte[1];return read(b,0,1)<0?-1:b[0]&255;}
+                @Override public int read(byte[] b,int off,int len) throws IOException {
+                    java.util.Objects.checkFromIndexSize(off,len,b.length);if(len==0)return 0;
+                    if(closed.get())return -1;
+                    try(ResourceScope s=ResourceScope.newConfinedScope()){
+                        int requested=Math.min(65536,len);MemorySegment data=mem(requested,s),n=mem(4,s);
+                        if(api.i("ReadFile",read,data.address(),requested,n.address(),NULL)==0){
+                            int code=api.i("GetLastError");if(code==109||code==38)return -1;
+                            throw new IOException("Private worker pipe read failed: "+code);
+                        }
+                        int got=getI(n,0);if(got<0||got>requested)throw new IOException("Invalid pipe read count");
+                        if(got==0)return -1;
+                        MemorySegment.ofArray(b).asSlice(off,got).copyFrom(data.asSlice(0,got));return got;
+                    }
+                }
+            },new java.io.OutputStream(){
+                @Override public void write(int value) throws IOException {write(new byte[]{(byte)value},0,1);}
+                @Override public void write(byte[] b,int off,int len) throws IOException {
+                    java.util.Objects.checkFromIndexSize(off,len,b.length);
+                    while(len>0){if(closed.get())throw new IOException("Private worker pipe closed");
+                        int requested=Math.min(65536,len);
+                        try(ResourceScope s=ResourceScope.newConfinedScope()){
+                            MemorySegment data=mem(requested,s),n=mem(4,s);
+                            data.copyFrom(MemorySegment.ofArray(b).asSlice(off,requested));
+                            if(api.i("WriteFile",write,data.address(),requested,n.address(),NULL)==0)
+                                throw new IOException("Private worker pipe write failed: "+api.i("GetLastError"));
+                            int sent=getI(n,0);if(sent<=0||sent>requested)throw new IOException("Invalid pipe write count");
+                            off+=sent;len-=sent;
+                        }
+                    }
+                }
+            },this);
+        }
+        @Override public void close(){if(closed.compareAndSet(false,true)){api.close(read);api.close(write);}}
+    }
+    private record Born(MemoryAddress process,MemoryAddress thread,long pid,Pipes pipes) {
+        void closePipe(){if(pipes!=null)pipes.close();}
+        R8ExecutionGuard.WorkerPipe workerPipe(long creation){
+            return pipes==null?null:new R8ExecutionGuard.WorkerPipe(pipes.transport,pid,Long.toUnsignedString(creation),
+                    Map.of("channel_id",pipes.identity,"kind","WIN32_INHERITED_ANONYMOUS_PIPES",
+                            "explicit_handle_list",true,"parent_ends_noninheritable",true,"pid",Long.toString(pid),"localPid",Long.toString(pid),
+                            "creation_ticks",Long.toUnsignedString(creation)));
+        }
+    }
+
+    private Born spawn(R8ExecutionGuard.Spec spec) throws R8ExecutionGuard.GuardFailure {
+        MemoryAddress in=NULL,out=NULL,err=NULL,parentRead=NULL,parentWrite=NULL;
+        boolean handed=false;
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            if(Boolean.TRUE.equals(spec.control().get("guardWorker"))){
+                if(spec.domain()!=R8ExecutionGuard.Domain.COMPILER || spec.stdin()!=null
+                        || !spec.argv().contains("aic.internal.guard.GuardedWorkerMain"))
+                    throw fail("Private worker pipe requires exact internal worker entry",false);
+                MemorySegment sa=mem(24,s);setI(sa,0,24);setI(sa,16,1);
+                MemorySegment a=mem(8,s),b=mem(8,s);
+                api.ok("CreatePipe",a.address(),b.address(),sa.address(),65536);
+                in=getP(a,0);parentWrite=getP(b,0);
+                api.ok("SetHandleInformation",parentWrite,1,0);
+                api.ok("CreatePipe",a.address(),b.address(),sa.address(),65536);
+                parentRead=getP(a,0);out=getP(b,0);
+                api.ok("SetHandleInformation",parentRead,1,0);
+                MemoryAddress applicationOut=stdHandle(spec.stdout().toString(),false,true,s);
+                api.close(applicationOut);
+            }else{
+                in=stdHandle(spec.stdin()==null?"NUL":spec.stdin().toString(),true,false,s);
+                out=stdHandle(spec.stdout().toString(),false,true,s);
+            }
+            err=stdHandle(spec.stderr().toString(),false,true,s);
+            MemorySegment sidPointer=mem(8,s);
+            api.ok("ConvertStringSidToSidW",wstr(text(spec.control(),"appContainerSid"),s),sidPointer.address());
+            MemoryAddress appSid=getP(sidPointer,0);
+            if(!valid(appSid))throw fail("Actual AppContainer SID conversion failed",false);
+            try {
+            MemorySegment size=mem(8,s);
+            int probe=api.i("InitializeProcThreadAttributeList",NULL,2,0,size.address());
+            long n=getJ(size,0);
+            if(probe!=0||api.i("GetLastError")!=122||n<=0||n>65536)
+                throw fail("Actual handle-list attribute size invalid",false);
+            MemorySegment attrs=mem(n,s);
+            api.ok("InitializeProcThreadAttributeList",attrs.address(),2,0,size.address());
+            try{
+                MemorySegment handles=mem(24,s);
+                setP(handles,0,in);setP(handles,8,out);setP(handles,16,err);
+                api.ok("UpdateProcThreadAttribute",attrs.address(),0,0x00020002L,handles.address(),24L,NULL,NULL);
+                // Win64 SECURITY_CAPABILITIES: SID pointer, NULL capability array, count=0, reserved=0.
+                MemorySegment security=mem(24,s);setP(security,0,appSid);setP(security,8,NULL);setI(security,16,0);setI(security,20,0);
+                api.ok("UpdateProcThreadAttribute",attrs.address(),0,0x00020009L,security.address(),24L,NULL,NULL);
+                MemorySegment startup=mem(112,s),info=mem(24,s);
+                setI(startup,0,112);setI(startup,60,256);
+                setP(startup,80,in);setP(startup,88,out);setP(startup,96,err);setP(startup,104,attrs.address());
+                api.ok("CreateProcessW",wstr(spec.argv().get(0),s),wstr(quote(spec.argv()),s),
+                        NULL,NULL,1,0x00080404,environment(spec.environment(),s),
+                        wstr(spec.workingDirectory().toString(),s),startup.address(),info.address());
+                Pipes pipes=valid(parentRead)&&valid(parentWrite)?new Pipes(parentRead,parentWrite):null;
+                handed=true;
+                return new Born(getP(info,0),getP(info,8),Integer.toUnsignedLong(getI(info,16)),pipes);
+            }finally{api.call("DeleteProcThreadAttributeList",attrs.address());}
+            }finally{api.p("LocalFree",appSid);}
+        }finally{api.close(in);api.close(out);api.close(err);if(!handed){api.close(parentRead);api.close(parentWrite);}}
+    }
+
+    private record Machine(int process,int nativeMachine) {}
+    private Machine machine(MemoryAddress process) throws R8ExecutionGuard.GuardFailure {
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment p=mem(8,s),n=mem(8,s);
+            api.ok("IsWow64Process2",process,p.address(),n.address());
+            return new Machine(Short.toUnsignedInt(MemoryAccess.getShortAtOffset(p,0)),
+                    Short.toUnsignedInt(MemoryAccess.getShortAtOffset(n,0)));
+        }
+    }
+    private int machineCode(String id) throws R8ExecutionGuard.GuardFailure {
+        return switch(id){case "AMD64"->0x8664;case "ARM64"->0xaa64;
+            default->throw fail("Unregistered machine identity",false);};
+    }
+    private Machine verifyHost(Map<String,Object> control) throws R8ExecutionGuard.GuardFailure {
+        Machine m=machine(api.p("GetCurrentProcess"));
+        int expected=machineCode(text(control,"hostNativeMachine"));
+        if(m.nativeMachine()!=expected || (m.process()==0?m.nativeMachine():m.process())!=0x8664)
+            throw fail("Actual x64 supervisor control ABI identity mismatch",false);
+        return m;
+    }
+
+    private void verifyChild(R8ExecutionGuard.Spec spec,MemoryAddress process) throws R8ExecutionGuard.GuardFailure {
+        Machine m=machine(process);int host=machineCode(text(spec.control(),"hostNativeMachine"));
+        int expected=machineCode(text(spec.control(),"expectedProcessMachine"));
+        if(m.nativeMachine()!=host || (m.process()==0?m.nativeMachine():m.process())!=expected
+                || spec.domain()==R8ExecutionGuard.Domain.NATIVE && m.process()!=0)
+            throw fail("Actual target process machine or native witness mismatch",false);
+    }
+
+    @Override public synchronized R8ExecutionGuard.Session start(R8ExecutionGuard.Spec spec)
+            throws R8ExecutionGuard.GuardFailure {
+        R8ExecutionGuard.Pending pending=arm(spec);
+        try{return pending.release();}
+        catch(R8ExecutionGuard.GuardFailure|RuntimeException e){pending.close();throw e;}
+    }
+
+    @Override public synchronized R8ExecutionGuard.Pending arm(R8ExecutionGuard.Spec spec)
+            throws R8ExecutionGuard.GuardFailure {
+        R8ExecutionGuard.Preflight prep=preflight(spec);
+        if(!prep.ready())throw fail(prep.reason(),false);
+        Map<String,Object> c=spec.control();String sid=text(c,"appContainerSid");
+        IsolationAdmission admission=admissions.remove(new AdmissionKey(spec.runId(),spec.operationId()));
+        if(admission==null||!admission.exact(spec,sid))throw fail("Actual broker admission lost",false);
+        R8Budget.Profile profile=((R8Policy.Grant)c.get("grant")).profile();
+        long wc=profile.aggregate("cpu_ms"),wm=profile.aggregate("memory_bytes");
+        int wp=Math.toIntExact(profile.cap("process_tree_limit")),cpus=cpuCount(c);
+        RunJob run=runs.get(spec.runId());boolean newRun=run==null;
+        if(newRun){
+            MemoryAddress parent=api.p("CreateJobObjectW",NULL,NULL);
+            if(!valid(parent))throw fail("Actual parent Job creation failed",false);
+            Map<String,Object> parentReadback;
+            try{parentReadback=configure(parent,wc,wm,wp,cpus);}
+            catch(R8ExecutionGuard.GuardFailure e){api.close(parent);throw e;}
+            run=new RunJob(parent,wc,wm,wp,cpus,sid,profile.cap("record_count"));run.controlReadback=parentReadback;run.firstObservedNs=timeNs();runs.put(spec.runId(),run);
+        }
+        if(run.cpu!=wc||run.rss!=wm||run.limit!=wp||run.cpus!=cpus||!run.sid.equals(sid)
+                ||run.incomplete||run.violation||spec.cpuMs()>wc||spec.rssBytes()>wm||spec.processLimit()>wp)
+            throw fail("Parent Job authority or resource scope mismatch",false);
+        GroupJob group;
+        MemoryAddress job;
+        try {
+            group=groupFor(run,spec,profile);
+            if(spec.cpuMs()>group.cpu||spec.rssBytes()>group.rss)
+                throw fail("Leaf resource bound exceeds admitted aggregate domain",false);
+            job=api.p("CreateJobObjectW",NULL,NULL);
+            if(!valid(job))throw fail("Actual domain Job creation failed",false);
+        } catch(R8ExecutionGuard.GuardFailure|RuntimeException e) {
+            if(newRun){
+                for(GroupJob g:run.groups.values())api.close(g.job);
+                api.close(run.job);runs.remove(spec.runId());
+            }
+            throw fail("Actual domain admission unavailable: "+e.getMessage(),false);
+        }
+        Born born=null;ArmedIsolation armed=null;boolean counted=false;
+        try {
+            Map<String,Object> leafReadback=configure(job,spec.cpuMs(),spec.rssBytes(),spec.processLimit(),cpus);
+            born=spawn(spec);
+            verifyChild(spec,born.process());verifyAppContainer(api,born.process(),sid);
+            api.ok("AssignProcessToJobObject",run.job,born.process());
+            api.ok("AssignProcessToJobObject",group.job,born.process());
+            api.ok("AssignProcessToJobObject",job,born.process());
+            if(!member(born.process(),run.job)||!member(born.process(),group.job)||!member(born.process(),job))
+                throw fail("Nested Job admission not established before resume",false);
+            long created=processCreation(born.process());
+            MemoryAddress duplicate=api.p("OpenProcess",0x00101010,0,(int)born.pid());
+            if(!valid(duplicate))throw fail("Actual retained parent member handle unavailable",false);
+            if(processCreation(duplicate)!=created){api.close(duplicate);throw fail("PID identity mismatch",false);}
+            if(run.observed.putIfAbsent(new ProcessIdentity(born.pid(),created),duplicate)!=null){api.close(duplicate);throw fail("Duplicate actual process generation",false);}
+
+            group.observed.add(new ProcessIdentity(born.pid(),created));
+            IsolationVerifier verifier=(IsolationVerifier)c.get("isolationVerifier");
+            IsolationDomain domain=new IsolationDomain(spec.runId(),spec.operationId(),PROVIDER_ID,
+                    domainIdentity(spec,born.pid(),created,sid),born.pid(),created,sid,spec.approvedRoot());
+            armed=bounded(()->verifier.armActual(admission,domain),5_000_000_000L);
+            if(armed==null)throw fail("Effect broker not armed for actual PID",false);
+            if(run.sessions==0)run.lastNs=timeNs();
+            parentSample(run);
+            if(run.incomplete||run.violation)throw fail("Initial suspended Job census/control proof incomplete",false);
+            run.sessions++;counted=true;
+            WindowsPending pending=new WindowsPending(spec,run,group,job,born,created,armed,domain,prep.evidence(),leafReadback);
+            pending.begin();
+            return pending;
+        }catch(Exception e){
+            boolean stopped=born==null;
+            if(armed!=null)try{ArmedIsolation losing=armed;bounded(()->{losing.closeAdmissions();return true;},50_000_000L);}catch(Exception x){run.incomplete=true;}
+            if(born!=null){
+                try{
+                    api.i("TerminateProcess",born.process(),1);
+                    stopped=api.i("WaitForSingleObject",born.process(),5000)==WAIT_OBJECT;
+                }catch(RuntimeException x){stopped=false;}
+                finally{api.close(born.thread());api.close(born.process());born.closePipe();}
+            }
+            api.close(job);
+            if(counted)run.sessions--;
+            run.incomplete |= !stopped;
+            if(newRun&&!run.incomplete&&run.sessions==0){
+                for(MemoryAddress h:run.observed.values())api.close(h);
+                for(GroupJob g:run.groups.values())api.close(g.job);
+                api.close(run.job);runs.remove(spec.runId());
+            }
+            throw fail("Windows guarded launch unavailable: "+e.getMessage(),!stopped);
+        }
+    }
+
+    private final class WindowsPending implements R8ExecutionGuard.Pending {
+        final R8ExecutionGuard.Spec spec; final RunJob run; final GroupJob group;
+        final MemoryAddress job; final Born born; final long creation;
+        final ArmedIsolation broker; final IsolationDomain domain; final Map<String,Object> readback;
+        boolean released,closed; R8ExecutionGuard.Stop stopped;
+        WindowsPending(R8ExecutionGuard.Spec spec,RunJob run,GroupJob group,MemoryAddress job,Born born,
+                       long creation,ArmedIsolation broker,IsolationDomain domain,Map<String,Object> preflight,Map<String,Object> leafReadback) {
+            this.spec=spec;this.run=run;this.group=group;this.job=job;this.born=born;
+            this.creation=creation;this.broker=broker;this.domain=domain;
+            readback=Map.ofEntries(Map.entry("preflight",preflight),Map.entry("domain_identity",domain.identity()),
+                    Map.entry("parent_job_readback",run.controlReadback),Map.entry("domain_job_readback",group.controlReadback),
+                    Map.entry("leaf_job_readback",leafReadback),Map.entry("initial_parent_sample",run.samples.get(run.samples.size()-1)),
+                    Map.entry("worker_pid",Long.toString(born.pid())),Map.entry("worker_creation_ticks",Long.toUnsignedString(creation)),
+                    Map.entry("nested_job_membership",true),Map.entry("suspended_before_resume",true),Map.entry("broker_armed",true));
+        }
+        void begin() {
+            Thread watcher=new Thread(()->{
+                while(true){
+                    synchronized(R8WindowsGuard.this){
+                        if(closed||released)return;
+                        try{parentSample(run);if(run.incomplete||run.violation){stop();return;}}
+                        catch(Exception e){run.incomplete=true;try{stop();}catch(Exception ignored){}return;}
+                    }
+                    try{Thread.sleep(250);}catch(InterruptedException e){Thread.currentThread().interrupt();close();return;}
+                }
+            },"aic-windows-pending-guard");watcher.setDaemon(true);watcher.start();
+        }
+        @Override public Map<String,Object> evidence(){return readback;}
+        @Override public R8ExecutionGuard.WorkerPipe workerPipe(){return born.workerPipe(creation);}
+        @Override public R8ExecutionGuard.Session release() throws R8ExecutionGuard.GuardFailure {
+            synchronized(R8WindowsGuard.this){
+                if(closed||released||run.incomplete||run.violation)throw fail("Actual suspended admission no longer ready",false);
+                long startNs=timeNs();
+                if(api.i("ResumeThread",born.thread())!=1){run.incomplete=true;throw fail("Actual resume outcome not established",true);}
+                released=true;api.close(born.thread());
+                return new WindowsSession(spec,run,group,job,born.process(),new ProcessIdentity(born.pid(),creation),broker,domain,startNs,born);
+            }
+        }
+        @Override public R8ExecutionGuard.Stop stop() throws R8ExecutionGuard.GuardFailure {
+            synchronized(R8WindowsGuard.this){
+                if(stopped!=null)return stopped;
+                if(released)throw fail("Pending control transferred to actual session",true);
+                closed=true;
+                WindowsSession session=new WindowsSession(spec,run,group,job,born.process(),new ProcessIdentity(born.pid(),creation),broker,domain,timeNs(),born);
+                try{stopped=session.stop();return stopped;}
+                finally{api.close(born.thread());session.close();}
+            }
+        }
+        @Override public void close(){synchronized(R8WindowsGuard.this){if(!released&&!closed)try{stop();}catch(Exception e){run.incomplete=true;}}}
+    }
+
+    private void parentSample(RunJob run) throws R8ExecutionGuard.GuardFailure {
+        if(run.samples.size()>=run.recordLimit){run.violation=true;run.incomplete=true;throw fail("Actual monitor record bound exhausted",true);}
+        long sweepStarted=timeNs();List<Long> before=pids(run.job,run.limit);
+        Accounting account=accounting(run.job);
+        Resident rss=resident(run.job,run.limit,run.observed);
+        long now=timeNs();
+        if(run.sessions!=0&&run.lastNs!=0&&now-run.lastNs>500_000_000L)run.incomplete=true;
+        run.lastNs=now;run.peak=Math.max(run.peak,rss.bytes());
+        run.violation|=account.cpuMs()>run.cpu||rss.bytes()>run.rss||rss.pids().size()>run.limit
+                ||account.limitTerminated()>0;
+        if(account.active()!=rss.pids().size())run.incomplete=true;
+        Map<String,Object> domains=new LinkedHashMap<>();
+        Map<String,Object> groupCpuNs=new LinkedHashMap<>(),groupRssBytes=new LinkedHashMap<>(),groupWall=new LinkedHashMap<>();
+        Map<String,Object> groupMembership=new LinkedHashMap<>();
+        for(Map.Entry<R8ExecutionGuard.Domain,GroupJob> entry:run.groups.entrySet()){
+            GroupJob group=entry.getValue();
+            Accounting groupCpu=accounting(group.job);
+            Resident groupRss=resident(group.job,run.limit,run.observed);
+            group.observed.addAll(groupRss.identities());
+            group.peak=Math.max(group.peak,groupRss.bytes());
+            run.violation|=groupCpu.cpuMs()>group.cpu||groupRss.bytes()>group.rss||groupCpu.limitTerminated()>0;
+            if(groupCpu.active()!=groupRss.pids().size())run.incomplete=true;
+            groupCpuNs.put(entry.getKey().name(),Long.toString(Math.multiplyExact(groupCpu.ticks(),100)));
+            groupRssBytes.put(entry.getKey().name(),Long.toString(groupRss.bytes()));
+            groupWall.put(entry.getKey().name(),Long.toString(Math.max(0,timeNs()-group.firstObservedNs)+100));
+            for(Map<String,Object> member:groupRss.records()){
+                String pid=(String)member.get("pid");Map<String,Object> identity=Map.of("group",entry.getKey().name(),"generation",member.get("creation_ticks"));
+                if(groupMembership.putIfAbsent(pid,identity)!=null)run.incomplete=true;
+            }
+            domains.put(entry.getKey().name(),Map.of("cpu_100ns_ticks",Long.toString(groupCpu.ticks()),
+                    "rss_bytes",Long.toString(groupRss.bytes()),"residents",groupRss.records(),
+                    "active",groupCpu.active(),"limit_terminations",groupCpu.limitTerminated()));
+        }
+        List<Long> after=pids(run.job,run.limit);long sweepCompleted=timeNs();
+        if(!before.equals(after)||!before.equals(rss.pids())||groupMembership.size()!=after.size())run.incomplete=true;
+        for(R8ExecutionGuard.Domain absent:R8ExecutionGuard.Domain.values())if(!run.groups.containsKey(absent)){
+            groupCpuNs.put(absent.name(),"0");groupRssBytes.put(absent.name(),"0");groupWall.put(absent.name(),"0");
+        }
+        Map<String,Object> membership=new LinkedHashMap<>();
+        for(Long pid:after){Object identity=groupMembership.get(Long.toString(pid));if(identity==null)run.incomplete=true;else membership.put(Long.toString(pid),identity);}
+        run.samples.add(Map.ofEntries(Map.entry("observed_ns",Long.toString(now)),Map.entry("cpu_100ns_ticks",Long.toString(account.ticks())),
+                Map.entry("rss_bytes",Long.toString(rss.bytes())),Map.entry("residents",rss.records()),Map.entry("active",account.active()),
+                Map.entry("limit_terminations",account.limitTerminated()),Map.entry("domains",domains),
+                Map.entry("sweepStartedNs",Long.toString(sweepStarted)),Map.entry("sweepCompletedNs",Long.toString(sweepCompleted)),
+                Map.entry("wholeRunWallNsUpper",Long.toString(Math.max(0,sweepCompleted-run.firstObservedNs)+100)),
+                Map.entry("wholeRunCpuNs",Long.toString(Math.multiplyExact(account.ticks(),100))),Map.entry("wholeRunRssBytes",Long.toString(rss.bytes())),
+                Map.entry("membershipBefore",before.equals(after)?Map.copyOf(membership):Map.of()),Map.entry("membershipAfter",Map.copyOf(membership)),
+                Map.entry("groupCpuNs",groupCpuNs),Map.entry("groupRssBytes",groupRssBytes),Map.entry("groupWallNsUpper",groupWall)));
+    }
+
+    private final class WindowsSession implements R8ExecutionGuard.Session {
+        private final R8ExecutionGuard.Spec spec;
+        private final RunJob run;
+        private final GroupJob group;
+        private final MemoryAddress job,process;
+        private final ArmedIsolation armed;
+        private final IsolationDomain domain;
+        private final long startNs;
+        private final Born born;
+        private final Map<ProcessIdentity,MemoryAddress> observed=new LinkedHashMap<>();
+        private R8ExecutionGuard.Stop result;
+        private boolean closed;
+        WindowsSession(R8ExecutionGuard.Spec spec,RunJob run,GroupJob group,MemoryAddress job,MemoryAddress process,
+                       ProcessIdentity primary,ArmedIsolation armed,IsolationDomain domain,long startNs,Born born){
+            this.spec=spec;this.run=run;this.group=group;this.job=job;this.process=process;this.armed=armed;this.domain=domain;this.startNs=startNs;this.born=born;
+            observed.put(primary,process);
+        }
+        @Override public R8ExecutionGuard.WorkerPipe workerPipe(){return born.workerPipe(domain.creationTicks());}
+
+        @Override public R8ExecutionGuard.Sample sample() throws R8ExecutionGuard.GuardFailure {
+            synchronized(R8WindowsGuard.this){
+                try{
+                    Accounting a=accounting(job);Resident r=resident(job,spec.processLimit(),observed);
+                    group.observed.addAll(r.identities());
+                    parentSample(run);
+                    long stdout=Files.size(spec.stdout()),stderr=Files.size(spec.stderr());
+                    boolean exceeded=stdout>spec.outputLimit()||stderr>spec.outputLimit()||run.violation
+                            ||a.limitTerminated()>0;
+                    Map<String,Object> evidence=new LinkedHashMap<>(run.samples.get(run.samples.size()-1));
+                    evidence.put("leaf_cpu_100ns_ticks",Long.toString(a.ticks()));evidence.put("leaf_residents",r.records());
+                    evidence.put("stdout_bytes",Long.toString(stdout));evidence.put("stderr_bytes",Long.toString(stderr));
+                    evidence.put("resource_violation",exceeded);evidence.put("wallNsUpper",Long.toString(Math.max(0,timeNs()-startNs)+100));
+                    evidence.put("measuredCpuNs",Long.toString(Math.multiplyExact(a.ticks(),100)));
+                    return new R8ExecutionGuard.Sample(timeNs(),a.cpuMs(),r.bytes(),r.pids().size(),r.pids(),
+                            a.active()==r.pids().size()&&!run.incomplete,evidence);
+                }catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure e){
+                    run.incomplete=true;throw fail("Actual Windows sample unavailable",true);
+                }
+            }
+        }
+
+        @Override public boolean exited() throws R8ExecutionGuard.GuardFailure {
+            synchronized(R8WindowsGuard.this){
+                int r=api.i("WaitForSingleObject",process,0);
+                if(r==WAIT_OBJECT)return true;
+                if(r==WAIT_TIMEOUT)return false;
+                throw fail("Native exit observation unavailable",true);
+            }
+        }
+        @Override public int exitCode() throws R8ExecutionGuard.GuardFailure {
+            synchronized(R8WindowsGuard.this){
+                if(!exited())throw fail("Actual process has not exited",true);
+                try(ResourceScope s=ResourceScope.newConfinedScope()){
+                    MemorySegment n=mem(4,s);api.ok("GetExitCodeProcess",process,n.address());return getI(n,0);
+                }
+            }
+        }
+
+        @Override public R8ExecutionGuard.Stop stop() throws R8ExecutionGuard.GuardFailure {
+            synchronized(R8WindowsGuard.this){
+                if(result!=null)return result;
+                long began=System.nanoTime(),deadline=began+STOP_NS;
+                long stopClock=timeNs();
+                Map<String,Object> evidence=new LinkedHashMap<>();
+                boolean brokerComplete=true;
+                try{bounded(()->{armed.closeAdmissions();return true;},50_000_000L);}
+                catch(Exception e){brokerComplete=false;evidence.put("broker_close","UNKNOWN");}
+                long gateClosed=timeNs();
+                Accounting before=accounting(job);
+                boolean forced=before.active()!=0;int terminate=1;
+                long requested=timeNs();String requestedUtc=java.time.Instant.now().toString();
+                if(forced)terminate=api.i("TerminateJobObject",job,1);long returned=timeNs();
+                long requestDelay=Math.max(0,timeNs()-stopClock)+100;
+                evidence.put("forced",forced);
+                evidence.put("terminate_succeeded",terminate!=0);
+                evidence.put("stop_request_delay_ns",Long.toString(requestDelay));
+                boolean waits=awaitHandles(observed,deadline);
+                Accounting last=accounting(job);
+                List<Long> remaining=pids(job,spec.processLimit());
+                boolean quiet=last.active()==0&&remaining.isEmpty()&&waits;
+                long quiescenceObserved=timeNs();
+                String terminationUtc=quiet?java.time.Instant.now().toString():"UNKNOWN";
+
+                try{
+                    IsolationSettlement settled=bounded(armed::settlementEvidence,deadline-System.nanoTime());
+                    if(settled==null||!settled.exact(domain))brokerComplete=false;
+                    else {
+                        evidence.put("effectBroker",settled.evidence());
+                        brokerComplete&=settled.state()!=SettlementState.UNKNOWN
+                                && settled.writeReceipts().stream().noneMatch(r->r.state()==R8GuardedWriteReceipt.State.UNKNOWN);
+                    }
+                }catch(Exception e){brokerComplete=false;evidence.put("broker_settlement","UNKNOWN");}
+                try{parentSample(run);}catch(Exception e){run.incomplete=true;}
+                boolean breach=last.cpuMs()>spec.cpuMs()||run.violation||last.limitTerminated()>0
+                        ||Math.max(0,timeNs()-startNs)/1000000>spec.wallMs();
+                try { breach |= Files.size(spec.stdout())>spec.outputLimit()||Files.size(spec.stderr())>spec.outputLimit(); }
+                catch(IOException e){brokerComplete=false;}
+                boolean complete=quiet&&brokerComplete&&!run.incomplete&&requestDelay<=100_000_000L
+                        && timeNs()-stopClock<=STOP_NS&&System.nanoTime()<=deadline&&last.total()==observed.size();
+                evidence.put("final_cpu_100ns_ticks",Long.toString(last.ticks()));
+                evidence.put("final_active",last.active());evidence.put("final_pids",remaining);
+                evidence.put("total_associated",last.total());evidence.put("observed_actors",observed.size());
+                evidence.put("os_control_limit_terminations",last.limitTerminated());
+                evidence.put("resource_violation",breach);
+                evidence.put("wallNsUpper",Long.toString(Math.max(0,timeNs()-startNs)+100));
+                evidence.put("finalMeasuredCpuNs",Long.toString(Math.multiplyExact(last.ticks(),100)));
+                evidence.put("stopSignalLatencyNs",Long.toString(requestDelay));
+                evidence.put("gateClosedNs",brokerComplete?Long.toString(gateClosed):"UNKNOWN");
+                evidence.put("stopRequestedNs",Long.toString(requested));
+                evidence.put("stopReturnedNs",Long.toString(returned));
+                evidence.put("quiescenceObservedNs",quiet?Long.toString(quiescenceObserved):"UNKNOWN");
+                evidence.put("stopRequestedAtUtc",requestedUtc);evidence.put("terminationObservedAtUtc",terminationUtc);
+                if(!complete)run.incomplete=true;
+                result=new R8ExecutionGuard.Stop(quiet,complete,evidence);
+                return result;
+            }
+        }
+        @Override public void close(){
+            synchronized(R8WindowsGuard.this){
+                if(closed)return;
+                try{if(result==null)stop();}catch(Exception e){run.incomplete=true;}
+                finally{
+                    closed=true;
+                    for(MemoryAddress h:observed.values())api.close(h);
+                    api.close(job);born.closePipe();run.sessions--;
+                }
+            }
+        }
+    }
+
+    private boolean awaitHandles(Map<ProcessIdentity,MemoryAddress> handles,long deadline) {
+        for(MemoryAddress h:handles.values()){
+            long ns=deadline-System.nanoTime();
+            if(ns<=0)return false;
+            int ms=(int)Math.min(5000,(ns+999999)/1000000);
+            if(api.i("WaitForSingleObject",h,ms)!=WAIT_OBJECT)return false;
+        }
+        return true;
+    }
+    @Override public synchronized R8ExecutionGuard.WholeRun finalizeRun(String runId,long cpuMs,long rssBytes)
+            throws R8ExecutionGuard.GuardFailure {
+        RunJob run=runs.get(runId);
+        if(run==null)return new R8ExecutionGuard.WholeRun(runId,0,0,false,false,false,
+                Map.of("reason","Actual parent Job unavailable"));
+        Map<String,Object> evidence=new LinkedHashMap<>();
+        try{
+            Accounting a=accounting(run.job);
+            boolean forced=a.active()!=0;
+            if(forced){run.incomplete=true;api.i("TerminateJobObject",run.job,1);}
+            boolean waits=awaitHandles(run.observed,System.nanoTime()+STOP_NS);
+            Accounting last=accounting(run.job);List<Long> pids=pids(run.job,run.limit);
+            boolean quiet=last.active()==0&&pids.isEmpty()&&waits;
+            boolean complete=quiet&&!run.incomplete&&run.sessions==0&&last.total()==run.observed.size();
+            boolean violation=run.violation||last.cpuMs()>Math.min(cpuMs,run.cpu)
+                    ||run.peak>Math.min(rssBytes,run.rss);
+            Map<String,Object> domains=new LinkedHashMap<>();
+            for(Map.Entry<R8ExecutionGuard.Domain,GroupJob> entry:run.groups.entrySet()){
+                GroupJob group=entry.getValue();
+                Accounting groupCpu=accounting(group.job);
+                List<Long> groupPids=pids(group.job,run.limit);
+                boolean groupQuiet=groupCpu.active()==0&&groupPids.isEmpty();
+                quiet &= groupQuiet;
+                complete &= groupQuiet && groupCpu.total()==group.observed.size();
+                violation |= groupCpu.cpuMs()>group.cpu||group.peak>group.rss;
+                domains.put(entry.getKey().name(),Map.of("cpu_100ns_ticks",Long.toString(groupCpu.ticks()),
+                        "peak_resident_bytes",Long.toString(group.peak),"final_pids",groupPids,
+                        "actual_associated",groupCpu.total(),"observed_actors",group.observed.size()));
+            }
+
+            evidence.put("parent_final_cpu_100ns_ticks",Long.toString(last.ticks()));
+            evidence.put("parent_peak_resident_bytes",Long.toString(run.peak));
+            evidence.put("parent_final_pids",pids);evidence.put("parent_total_associated",last.total());
+            evidence.put("parent_observed_actors",run.observed.size());evidence.put("forced_parent_stop",forced);
+            evidence.put("domains",domains);
+            evidence.put("parent_measurement_samples",List.copyOf(run.samples));
+            List<Map<String,Object>> actorLifecycle=new ArrayList<>();
+            boolean actorComplete=complete;
+            for(Map.Entry<ProcessIdentity,MemoryAddress> actor:run.observed.entrySet()){
+                ProcessIdentity identity=actor.getKey();MemoryAddress h=actor.getValue();
+                List<String> actualGroups=run.groups.entrySet().stream().filter(g->g.getValue().observed.contains(identity)).map(g->g.getKey().name()).toList();
+                try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                    MemorySegment exit=mem(4,scope);
+                    if(actualGroups.size()!=1||processCreation(h)!=identity.creationTicks()||api.i("WaitForSingleObject",h,0)!=WAIT_OBJECT){actorComplete=false;continue;}
+                    api.ok("GetExitCodeProcess",h,exit.address());
+                    actorLifecycle.add(Map.of("pid",Long.toString(identity.pid()),"generation",Long.toUnsignedString(identity.creationTicks()),
+                            "domain",actualGroups.get(0),"exit_code",Integer.toUnsignedString(getI(exit,0)),
+                            "exit_observed_ns",Long.toString(timeNs()),"actual_handle_wait_completed",true));
+                }catch(RuntimeException|R8ExecutionGuard.GuardFailure absent){actorComplete=false;}
+            }
+            actorComplete &= actorLifecycle.size()==last.total();
+            evidence.put("physicalStarts",last.total());evidence.put("actorLifecycle",actorLifecycle);evidence.put("actorLifecycleComplete",actorComplete);
+            complete &= actorComplete;
+            if(quiet&&run.sessions==0){
+                for(MemoryAddress h:run.observed.values())api.close(h);
+                for(GroupJob group:run.groups.values())api.close(group.job);
+                api.close(run.job);runs.remove(runId);
+            }
+            return new R8ExecutionGuard.WholeRun(runId,last.cpuMs(),run.peak,complete,quiet,violation,evidence);
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure e){
+            run.incomplete=true;
+            try{api.i("TerminateJobObject",run.job,1);}catch(RuntimeException ignored){}
+            throw fail("Actual parent Job final evidence unavailable",true);
+        }
+    }
+    private static <T> T bounded(java.util.concurrent.Callable<T> operation,long ns) throws Exception {
+        if(ns<=0)throw new java.util.concurrent.TimeoutException("No remaining control time");
+        java.util.concurrent.FutureTask<T> task=new java.util.concurrent.FutureTask<>(operation);
+        Thread t=new Thread(task,"aic-windows-control-broker");t.setDaemon(true);t.start();
+        try{return task.get(ns,java.util.concurrent.TimeUnit.NANOSECONDS);}
+        catch(Exception e){task.cancel(true);throw e;}
+    }
+
+    @Override public synchronized R8ExecutionGuard.Stop protectUnknownStart(R8ExecutionGuard.Spec spec)
+            throws R8ExecutionGuard.GuardFailure {
+        RunJob run=runs.get(spec.runId());
+        if(run==null)return new R8ExecutionGuard.Stop(false,false,Map.of("reason","No retained exact parent Job identity"));
+        R8ExecutionGuard.WholeRun whole=finalizeRun(spec.runId(),run.cpu,run.rss);
+        return new R8ExecutionGuard.Stop(whole.quiescent(),whole.complete(),whole.evidence());
+    }
+}

@@ -60,6 +60,75 @@ final class Json {
         return stringify(value).getBytes(StandardCharsets.UTF_8);
     }
 
+    /** R8 preflight for a bounded, strictly encoded immutable JSON value. */
+    static byte[] boundedBytes(Object value,long maximumBytes) {
+        if(maximumBytes<0 || maximumBytes>Integer.MAX_VALUE-8L)throw new AicException("E_LIMIT","Invalid JSON output allowance");
+        long count=measure(value,maximumBytes,0);
+        byte[] content=bytes(value);
+        if(content.length!=count)throw new AicException("E_ARTIFACT_CONFLICT","JSON value changed during serialization");
+        return content;
+    }
+
+    private static long measure(Object value,long remaining,int depth) {
+        if(depth>=MAX_DEPTH)throw new AicException("E_LIMIT","JSON output nesting limit");
+        if(value==null)return charge(4,remaining);
+        if(value instanceof String str)return quotedBytes(str,remaining);
+        if(value instanceof Boolean)return charge(value.toString().length(),remaining);
+        if(value instanceof Number){
+            String number=value.toString();
+            if(!number.matches("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?"))throw invalid("Invalid JSON number");
+            return charge(number.length(),remaining);
+        }
+        if(value instanceof Map<?,?> map){
+            long bytes=charge(2,remaining);boolean first=true;
+            for(Map.Entry<?,?> entry:map.entrySet()){
+                if(!first)bytes+=charge(1,remaining-bytes);
+                bytes+=quotedBytes((String)entry.getKey(),remaining-bytes);
+                bytes+=charge(1,remaining-bytes);
+                bytes+=measure(entry.getValue(),remaining-bytes,depth+1);
+                first=false;
+            }
+            return bytes;
+        }
+        if(value instanceof Iterable<?> items){
+            long bytes=charge(2,remaining);boolean first=true;
+            for(Object item:items){
+                if(!first)bytes+=charge(1,remaining-bytes);
+                bytes+=measure(item,remaining-bytes,depth+1);
+                first=false;
+            }
+            return bytes;
+        }
+        throw invalid("expected immutable JSON-compatible value");
+    }
+
+    private static long quotedBytes(String text,long remaining){
+        long bytes=charge(2,remaining);
+        for(int i=0;i<text.length();i++){
+            char ch=text.charAt(i);int width;
+            switch(ch){
+                case '"','\\','\b','\f','\n','\r','\t' -> width=2;
+                default -> {
+                    if(ch<0x20)width=6;
+                    else if(ch<0x80)width=1;
+                    else if(ch<0x800)width=2;
+                    else if(Character.isHighSurrogate(ch)){
+                        if(i+1>=text.length()||!Character.isLowSurrogate(text.charAt(++i)))throw invalid("Unpaired surrogate");
+                        width=4;
+                    }else if(Character.isLowSurrogate(ch))throw invalid("Unpaired surrogate");
+                    else width=3;
+                }
+            }
+            bytes+=charge(width,remaining-bytes);
+        }
+        return bytes;
+    }
+
+    private static long charge(long bytes,long remaining){
+        if(bytes>remaining)throw new AicException("E_LIMIT","JSON output exceeds actual reserved bytes");
+        return bytes;
+    }
+
     static String stringify(Object value) {
         StringBuilder buffer = new StringBuilder();
         write(value, buffer);
