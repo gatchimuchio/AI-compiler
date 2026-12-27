@@ -271,6 +271,25 @@ final class R8Product {
     Map<String,Object> objectAsset(String name) { return object(Json.parse(asset(name))); }
     List<Map<String,Object>> linesAsset(String name) { return jsonLines(asset(name)); }
 
+    /** Exact immutable JSONL row identity without its terminal LF. */
+    byte[] exactRowAsset(String name,String key,String value){
+        byte[] source=asset(name),match=null;
+        int start=0;
+        for(int end=0;end<=source.length;end++){
+            if(end<source.length&&source[end]!='\n')continue;
+            if(end>start){
+                byte[] row=java.util.Arrays.copyOfRange(source,start,end);
+                if(value.equals(object(Json.parse(row)).get(key))){
+                    require(match==null,"Ambiguous exact design row: "+name+"/"+value);
+                    match=row;
+                }
+            }
+            start=end+1;
+        }
+        require(match!=null,"Unknown exact design row: "+name+"/"+value);
+        return match;
+    }
+
     private static byte[] readResource(String name) {
         if (!name.matches("[A-Za-z0-9_.-]+")) throw new AicException("E_SCHEMA", "Invalid internal resource name");
         try (InputStream stream = R8Product.class.getResourceAsStream(RESOURCE_PREFIX + name)) {

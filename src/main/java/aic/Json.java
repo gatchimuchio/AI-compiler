@@ -1,6 +1,7 @@
 package aic;
 
 import java.math.BigDecimal;
+import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
@@ -72,26 +73,58 @@ final class Json {
     /** Adopted R8 canonical JSON: fixed ASCII key order, explicit control
      * escapes, strict scalars and one terminal LF. Legacy bytes are unchanged. */
     static byte[] canonicalBytes(Object value,long maximumBytes) {
+        return canonical(value,maximumBytes,MAX_DEPTH,()->{},false,false).bytes();
+    }
+
+    static byte[] canonicalBytes(Object value,long maximumBytes,int maximumOpenDepth,Runnable checkpoint){
+        return canonical(value,maximumBytes,maximumOpenDepth,checkpoint,false,false).bytes();
+    }
+
+    record CanonicalToken(List<Object> path,int startByte,int endByte,Integer keyStartByte,Integer keyEndByte){
+        CanonicalToken{path=List.copyOf(path);}
+    }
+    record CanonicalDocument(byte[] bytes,List<CanonicalToken> tokens){
+        CanonicalDocument{bytes=bytes.clone();tokens=List.copyOf(tokens);}
+        @Override public byte[] bytes(){return bytes.clone();}
+    }
+
+    /** Intervals are observed during actual UTF-8 emission, not inferred
+     * from re-parsing or searching the serialized text. */
+    static CanonicalDocument canonicalWithSpans(Object value,long maximumBytes,int maximumOpenDepth,Runnable checkpoint){
+        return canonical(value,maximumBytes,maximumOpenDepth,checkpoint,true,false);
+    }
+
+    /** Frozen descriptive card metadata can retain a literal null from its
+     * adopted source rows; symbol/DTO serialization remains strict. */
+    static byte[] canonicalMetadataBytes(Object value,long maximumBytes,int maximumOpenDepth,Runnable checkpoint){
+        return canonical(value,maximumBytes,maximumOpenDepth,checkpoint,false,true).bytes();
+    }
+
+    private static CanonicalDocument canonical(Object value,long maximumBytes,int maximumOpenDepth,Runnable checkpoint,boolean spans,boolean metadataNull){
         if(maximumBytes<1||maximumBytes>Integer.MAX_VALUE-8L)
             throw new AicException("E_LIMIT","Invalid canonical JSON output allowance");
-        long count=measure(value,maximumBytes-1,0,true)+1;
-        StringBuilder text=new StringBuilder();
-        writeCanonical(value,text);
-        text.append('\n');
-        byte[] exact=text.toString().getBytes(StandardCharsets.UTF_8);
+        if(maximumOpenDepth<0||maximumOpenDepth>MAX_DEPTH)
+            throw new AicException("E_LIMIT","Invalid canonical container depth allowance");
+        java.util.Objects.requireNonNull(checkpoint).run();
+        long count=measure(value,maximumBytes-1,0,true,maximumOpenDepth,metadataNull)+1;
+        checkpoint.run();
+        CanonicalWriter writer=new CanonicalWriter((int)count,spans,metadataNull,checkpoint);
+        writer.value(value,null,null);
+        writer.output.write('\n');
+        byte[] exact=writer.output.toByteArray();
         if(exact.length!=count)throw new AicException("E_ARTIFACT_CONFLICT","Canonical JSON changed during serialization");
-        return exact;
+        return new CanonicalDocument(exact,writer.tokens);
     }
 
     private static long measure(Object value,long remaining,int depth) {
-        return measure(value,remaining,depth,false);
+        return measure(value,remaining,depth,false,MAX_DEPTH,false);
     }
 
-    private static long measure(Object value,long remaining,int depth,boolean canonical) {
-        if(depth>=MAX_DEPTH&&(!canonical||value instanceof Map<?,?>||value instanceof Iterable<?>))
+    private static long measure(Object value,long remaining,int depth,boolean canonical,int maximumOpenDepth,boolean metadataNull) {
+        if(depth>=maximumOpenDepth&&(!canonical||value instanceof Map<?,?>||value instanceof Iterable<?>))
             throw new AicException("E_LIMIT","JSON output nesting limit");
         if(value==null){
-            if(canonical)throw invalid("R8 canonical records require explicit absence");
+            if(canonical&&!metadataNull)throw invalid("R8 canonical records require explicit absence");
             return charge(4,remaining);
         }
         if(value instanceof String str)return quotedBytes(str,remaining,canonical);
@@ -109,7 +142,7 @@ final class Json {
                 if(canonical&&key.chars().anyMatch(ch->ch>127||ch<32))throw invalid("R8 canonical record key must be ASCII");
                 bytes+=quotedBytes(key,remaining-bytes,canonical);
                 bytes+=charge(1,remaining-bytes);
-                bytes+=measure(entry.getValue(),remaining-bytes,depth+1,canonical);
+                bytes+=measure(entry.getValue(),remaining-bytes,depth+1,canonical,maximumOpenDepth,metadataNull);
                 first=false;
             }
             return bytes;
@@ -118,7 +151,7 @@ final class Json {
             long bytes=charge(2,remaining);boolean first=true;
             for(Object item:items){
                 if(!first)bytes+=charge(1,remaining-bytes);
-                bytes+=measure(item,remaining-bytes,depth+1,canonical);
+                bytes+=measure(item,remaining-bytes,depth+1,canonical,maximumOpenDepth,metadataNull);
                 first=false;
             }
             return bytes;
@@ -160,44 +193,94 @@ final class Json {
         return buffer.toString();
     }
 
-    private static void writeCanonical(Object value,StringBuilder out){
-        if(value instanceof String text){
-            quoteCanonical(text,out);
-        }else if(value instanceof Boolean||value instanceof Number){
-            out.append(value);
-        }else if(value instanceof Map<?,?> map){
-            List<String> keys=map.keySet().stream().map(key->(String)key).sorted().toList();
-            out.append('{');
-            boolean first=true;
-            for(String key:keys){
-                if(!first)out.append(',');
-                quoteCanonical(key,out);
-                out.append(':');
-                writeCanonical(map.get(key),out);
-                first=false;
+    private static final class CanonicalWriter {
+        private final CanonicalOutput output;
+        private final boolean capture;
+        private final boolean metadataNull;
+        private final Runnable checkpoint;
+        private final List<CanonicalToken> tokens=new ArrayList<>();
+        private final List<Object> path=new ArrayList<>();
+
+        private CanonicalWriter(int exactLimit,boolean capture,boolean metadataNull,Runnable checkpoint){
+            output=new CanonicalOutput(exactLimit);this.capture=capture;this.metadataNull=metadataNull;this.checkpoint=checkpoint;
+        }
+
+        private void value(Object value,Integer keyStart,Integer keyEnd){
+            checkpoint.run();
+            int start=output.size();
+            if(value==null&&metadataNull){
+                output.writeBytes(new byte[]{'n','u','l','l'});
+            }else if(value instanceof String text){
+                quote(text);
+            }else if(value instanceof Boolean||value instanceof Number){
+                output.writeBytes(value.toString().getBytes(StandardCharsets.US_ASCII));
+            }else if(value instanceof Map<?,?> map){
+                output.write('{');
+                boolean first=true;
+                for(String key:map.keySet().stream().map(k->(String)k).sorted().toList()){
+                    if(!first)output.write(',');
+                    int from=output.size();quote(key);int to=output.size();output.write(':');
+                    if(capture)path.add(key);
+                    value(map.get(key),from,to);
+                    if(capture)path.remove(path.size()-1);
+                    first=false;
+                }
+                output.write('}');
+            }else if(value instanceof Iterable<?> items){
+                output.write('[');
+                int index=0;
+                for(Object item:items){
+                    if(index!=0)output.write(',');
+                    if(capture)path.add(index);
+                    value(item,null,null);
+                    if(capture)path.remove(path.size()-1);
+                    index++;
+                }
+                output.write(']');
+            }else throw invalid("Unsupported R8 canonical value");
+            if(capture)tokens.add(new CanonicalToken(path,start,output.size(),keyStart,keyEnd));
+        }
+
+        private void quote(String text){
+            output.write('"');
+            for(int i=0;i<text.length();){
+                if((i&1023)==0)checkpoint.run();
+                int cp=text.codePointAt(i);i+=Character.charCount(cp);
+                if(cp=='"'||cp=='\\'){
+                    output.write('\\');output.write(cp);
+                }else if(cp<32){
+                    output.write('\\');output.write('u');output.write('0');output.write('0');
+                    output.write(Character.forDigit(cp>>>4,16));output.write(Character.forDigit(cp&15,16));
+                }else writeUtf8(cp);
             }
-            out.append('}');
-        }else if(value instanceof Iterable<?> items){
-            out.append('[');
-            boolean first=true;
-            for(Object item:items){
-                if(!first)out.append(',');
-                writeCanonical(item,out);
-                first=false;
+            output.write('"');
+        }
+
+        private void writeUtf8(int cp){
+            if(cp<0x80)output.write(cp);
+            else if(cp<0x800){output.write(0xc0|(cp>>>6));output.write(0x80|(cp&63));}
+            else if(cp<0x10000){
+                if(cp>=0xd800&&cp<=0xdfff)throw invalid("Unpaired surrogate");
+                output.write(0xe0|(cp>>>12));output.write(0x80|((cp>>>6)&63));output.write(0x80|(cp&63));
+            }else{
+                output.write(0xf0|(cp>>>18));output.write(0x80|((cp>>>12)&63));
+                output.write(0x80|((cp>>>6)&63));output.write(0x80|(cp&63));
             }
-            out.append(']');
-        }else throw invalid("Unsupported R8 canonical value");
+        }
     }
 
-    private static void quoteCanonical(String value,StringBuilder out){
-        out.append('"');
-        for(int i=0;i<value.length();i++){
-            char ch=value.charAt(i);
-            if(ch=='"'||ch=='\\')out.append('\\').append(ch);
-            else if(ch<0x20)out.append("\\u00").append(Character.forDigit(ch>>>4,16)).append(Character.forDigit(ch&15,16));
-            else out.append(ch);
+    /** Defense of the actual premeasured extent, including the final LF. */
+    private static final class CanonicalOutput extends ByteArrayOutputStream{
+        private final int limit;
+        private CanonicalOutput(int limit){super(Math.min(limit,8192));this.limit=limit;}
+        @Override public synchronized void write(int value){
+            if(count>=limit)throw new AicException("E_LIMIT","Canonical output exceeds premeasured extent");
+            super.write(value);
         }
-        out.append('"');
+        @Override public synchronized void write(byte[] bytes,int offset,int length){
+            if(length>limit-count)throw new AicException("E_LIMIT","Canonical output exceeds premeasured extent");
+            super.write(bytes,offset,length);
+        }
     }
 
     private static void write(Object value, StringBuilder out) {

@@ -9,7 +9,7 @@ final class R8RequestCapabilities {
     private static final String MODEL="DP03_FinalModelContracts.schema.json";
     private static final String OPCODES="OpcodeSchema.normalized.jsonl",TYPES="TypeSchema.concrete.jsonl",
             SERVICES="DP10_FinalServiceRegistry.jsonl",ABIS="DP09_FinalWireABIBindings.jsonl",CAPABILITIES="DP24_FinalCapabilityBindings.jsonl";
-    private static final String TARGETS="DP24_FinalTargetRegistry.jsonl",FORMATS="DP24_FinalFormatRegistry.jsonl",CARD="DP04_CardProjection.design.jsonl";
+    private static final String TARGETS="DP24_FinalTargetRegistry.jsonl",FORMATS="DP24_FinalFormatRegistry.jsonl";
     private static final String LOWERINGS="DP12_FinalRouteMissingLedger.jsonl",FORMS="DP13_FinalFormRegistry.jsonl",
             TARGET_FEATURES="DP13_FinalTargetProfileBindings.jsonl",ABI_TYPES="DP09_FinalABITypeMatrix.jsonl";
     private R8RequestCapabilities(){}
@@ -73,7 +73,6 @@ final class R8RequestCapabilities {
         final Table opcodes=new Table(product,OPCODES,"op_id"),types=new Table(product,TYPES,"kind"),services=new Table(product,SERVICES,"service_id"),
                 abis=new Table(product,ABIS,"wire_abi_id"),capabilities=new Table(product,CAPABILITIES,"id"),targets=new Table(product,TARGETS,"id"),formats=new Table(product,FORMATS,"id");
         final Table lowerings=new Table(product,LOWERINGS,null),forms=new Table(product,FORMS,"id"),features=new Table(product,TARGET_FEATURES,"target"),abiTypes=new Table(product,ABI_TYPES,null);
-        final byte[] card=product.asset(CARD);final String cardHash=Archive.sha256(card);
         final Set<String> targetIds;
         Registry(){
             same(product.opcodeIds(),opcodes.ids(),"Adopted opcode population differs");same(product.capabilities().keySet(),capabilities.ids(),"Adopted capability population differs");
@@ -207,7 +206,10 @@ final class R8RequestCapabilities {
         frozenFile(store,ref(catalog,"normalized_opcode_schema_ref"),r.opcodes);frozenFile(store,ref(catalog,"type_registry_ref"),r.types);
         frozenFile(store,ref(catalog,"service_registry_ref"),r.services);frozenFile(store,ref(catalog,"abi_registry_ref"),r.abis);
         frozenFile(store,ref(catalog,"target_registry_ref"),r.targets);frozenFile(store,ref(catalog,"format_registry_ref"),r.formats);
-        ContentRef card=ref(catalog,"full_card_ref");verify(store,card);same((long)r.card.length,card.sizeBytes(),"Frozen full card size differs");same(r.cardHash,card.sha256(),"Frozen full card digest differs");
+        ContentRef card=ref(catalog,"full_card_ref");verify(store,card);
+        Map<String,Object> header=map(store.readJson(card),"header");
+        R8Product.Format cardFormat=R8Product.Format.from(text(map(header,"format_profile"),"id"));
+        R8OperationCard.verify(store,card,cardFormat,card.sizeBytes(),store::checkpointGuarded);
         Map<String,Object> selected=map(catalog,"selected_target");
         if("KNOWN".equals(selected.get("state"))){
             Map<String,Object> value=map(selected,"value");R8Product.Target chosen=R8Product.Target.from(text(value,"id"));

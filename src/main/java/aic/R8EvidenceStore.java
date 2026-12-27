@@ -109,7 +109,14 @@ final class R8EvidenceStore {
     record WorkerMetadataPermit(String artifactId,String slot) {
         WorkerMetadataPermit{nonempty(artifactId);nonempty(slot);if(relative(slot).getNameCount()!=1)throw invalid("Worker metadata must use a reserved slot");}
     }
-    record TypedSchema(String asset,String def) { TypedSchema{nonempty(asset);nonempty(def);} }
+    record TypedSchema(String asset,String def) {
+        static final String ROOT="$root";
+        TypedSchema{nonempty(asset);nonempty(def);}
+        void validate(Object value){
+            R8Schema schema=R8Schema.ofAsset(asset);
+            if(ROOT.equals(def))schema.validateRoot(value);else schema.validate(def,value);
+        }
+    }
     private record Stored(ContentRef ref,R8PrivateStage sourceStage,R8PrivateStage.Prepared prepared,
                           R8GuardChannel.Ref guardRef,boolean controlMetadata,TypedSchema typedSchema,
                           R8PrivateStage.Publication publication) {}
@@ -204,10 +211,23 @@ final class R8EvidenceStore {
         same(worker.scope().resourceProfile(),guardRef(resources),"Actual worker resource profile");
     }
 
+    void checkpointGuarded(){
+        if(worker==null||!worker.active())
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual bounded guarded worker no longer active");
+    }
+
     synchronized ContentRef putJson(String artifactId,String schemaAsset,String def,Map<String,Object> payload){
-        Objects.requireNonNull(payload);R8Schema.ofAsset(schemaAsset).validate(def,payload);
+        return putTypedJson(artifactId,new TypedSchema(schemaAsset,def),payload);
+    }
+
+    synchronized ContentRef putJsonRoot(String artifactId,String schemaAsset,Map<String,Object> payload){
+        return putTypedJson(artifactId,new TypedSchema(schemaAsset,TypedSchema.ROOT),payload);
+    }
+
+    private ContentRef putTypedJson(String artifactId,TypedSchema typed,Map<String,Object> payload){
+        Objects.requireNonNull(payload);typed.validate(payload);
         byte[] bytes=Json.canonicalBytes(payload,profile.cap("per_file_bytes"));
-        return putMetadata(artifactId,bytes,new TypedSchema(schemaAsset,def));
+        return putMetadata(artifactId,bytes,typed);
     }
 
     private ContentRef putMetadata(String artifactId,byte[] bytes,TypedSchema typed){
@@ -245,7 +265,7 @@ final class R8EvidenceStore {
             if(!controlMetadata)throw invalid("Controller cannot infer typed payload from a stored content descriptor");
             byte[] actual=R8FileIdentity.read(prepared.path(),prepared.bytes());
             if(!prepared.sha256().equals(Archive.sha256(actual)))throw invalid("Actual typed metadata digest differs");
-            R8Schema.ofAsset(typed.asset()).validate(typed.def(),Json.parse(actual));
+            typed.validate(Json.parse(actual));
         }
         String relative=location(bundleRoot,prepared.path());
         ContentRef content=ContentRef.present(artifactId,media,prepared.bytes(),prepared.sha256(),relative);
@@ -262,7 +282,7 @@ final class R8EvidenceStore {
         long limit=controlMetadata?profile.cap("per_file_bytes"):profile.cap("artifact_bytes");
         byte[] bytes=worker.readVerified(actual,limit);
         if(bytes.length!=actual.sizeBytes()||!Archive.sha256(bytes).equals(actual.sha256()))throw invalid("Actual guarded bytes differ");
-        if(typed!=null)R8Schema.ofAsset(typed.asset()).validate(typed.def(),Json.parse(bytes));
+        if(typed!=null)typed.validate(Json.parse(bytes));
         ContentRef content=ContentRef.present(actual.artifactId(),actual.mediaType(),actual.sizeBytes(),actual.sha256(),
                 location(bundleRoot,worker.metadataRoot().resolve(slot)));
         return register(new Stored(content,null,null,actual,controlMetadata,typed,null));
@@ -388,7 +408,7 @@ final class R8EvidenceStore {
             same(actual.typedSchema(),typed,"immutable registered schema");
             return;
         }
-        R8Schema.ofAsset(typed.asset()).validate(typed.def(),Json.parse(readVerified(ref)));
+        typed.validate(Json.parse(readVerified(ref)));
         stored.put(ref.artifactId(),new Stored(actual.ref(),actual.sourceStage(),actual.prepared(),
                 actual.guardRef(),actual.controlMetadata(),typed,actual.publication()));
     }

@@ -677,6 +677,7 @@ final class R8EvidenceManifest {
     }
     private static boolean graphDefinition(R8EvidenceStore.TypedSchema type){
         if(type==null)return false;
+        if(type.asset().equals("DP04_FinalSourceMap.schema.json")&&type.def().equals(R8EvidenceStore.TypedSchema.ROOT))return true;
         if(type.asset().equals(D19))return Set.of("ArtifactBinding","StageRecord","EventRecord","BuildRecord","CacheRecord",
                 "ObservationRecord","ToolInvocation","Manifest").contains(type.def());
         return type.asset().equals(RESOURCE)&&type.def().equals("Gate")||type.asset().equals(PUBLIC)
@@ -692,7 +693,7 @@ final class R8EvidenceManifest {
         for(Map.Entry<ContentRef,Set<ContentRef>> node:edges.entrySet()){
             R8EvidenceStore.TypedSchema type=store.typedSchema(node.getKey());
             if(!graphDefinition(type))continue;
-            Map<String,Object> body=read(store,node.getKey(),type.asset(),type.def());
+            Map<String,Object> body=store.readJson(node.getKey());type.validate(body);
             List<ContentRef> linked=new ArrayList<>();collectContentEdges(body,linked);
             for(ContentRef target:linked)if(target.present()){
                 require(edges.containsKey(target)&&!target.equals(node.getKey()),"Actual metadata reference missing from manifest graph or self-referential");

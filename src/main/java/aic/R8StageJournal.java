@@ -337,6 +337,19 @@ final class R8StageJournal {
         if(out.content().present())validateRoleContent(s,out);
     }
     private void validateRoleContent(State s,ArtifactOutput out){
+        if(out.role()==Role.SOURCE_MAP&&out.slotId().equals("CANONICAL_IDS")){
+            Map<String,Object> map=store.readJson(out.content());
+            R8Schema.ofAsset("DP04_FinalSourceMap.schema.json").validateRoot(map);
+            ContentRef raw=ContentRef.read(map.get("raw_ref")),canonical=ContentRef.read(map.get("canonical_ref"));
+            present(raw);present(canonical);
+            if(!out.parents().containsAll(List.of(raw,canonical)))
+                throw invalid("Source map lacks actual raw and emitted canonical parent occurrences");
+            for(String profile:List.of("format_profile","semantic_profile")){
+                String digest=Json.text(Json.object(map.get(profile)).get("sha256"));
+                if(out.profiles().stream().noneMatch(ref->digest.equals(ref.sha256())))
+                    throw invalid("Source map lacks exact admitted "+profile+" occurrence");
+            }
+        }
         String slot=out.slotId(),def=null,asset="DP03_FinalModelContracts.schema.json";
         if(out.role()==Role.FORMAT_CARD){
             if(slot.equals("SEMANTIC_ROOT_PROOF"))def="ScopeRootProof";

@@ -150,7 +150,7 @@ final class R8EvidenceReadback {
             diagnosticEdges(r,value);return stage;
         }
         private Map<String,Object> typed(ContentRef r,String schema,String definition){
-            Map<String,Object> value=metadata(r);R8Schema.ofAsset(schema).validate(definition,value);return value;
+            Map<String,Object> value=metadata(r);new R8EvidenceStore.TypedSchema(schema,definition).validate(value);return value;
         }
         private Map<String,Object> metadata(ContentRef r){requireRoot();return parsed.computeIfAbsent(r,key->json(read(key)));}
         private void verifyBytes(ContentRef r){if(!findings.containsKey(r)||findings.get(r).state()!=FindingState.MATCH)read(r);}
@@ -243,6 +243,10 @@ final class R8EvidenceReadback {
         private void knownTyped(Binding b){
             if(!b.content().present())return;
             String role=b.role()+":"+b.slot();
+            if(role.equals("SOURCE_MAP:CANONICAL_IDS")){
+                String asset="DP04_FinalSourceMap.schema.json",root=R8EvidenceStore.TypedSchema.ROOT;
+                schemaEdges(b.content(),asset,root,typed(b.content(),asset,root));return;
+            }
             String def=switch(role){
                 case "CLAUSES:INTAKE_CANDIDATE"->"IntakeCandidate";
                 case "PROMPT:MODEL_REQUEST"->"ModelRequest";
@@ -550,6 +554,7 @@ final class R8EvidenceReadback {
         }
         private Map<String,Object> definition(String asset,String name){
             Map<String,Object> doc=schemas.computeIfAbsent(asset,k->R8Product.current().objectAsset(k));
+            if(R8EvidenceStore.TypedSchema.ROOT.equals(name))return doc;
             return object(object(doc.get("$defs")).get(name));
         }
         private String[] target(String asset,String raw){

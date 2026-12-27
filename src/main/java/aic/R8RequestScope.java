@@ -148,7 +148,16 @@ final class R8RequestScope {
         profileSame(declared.get("sha256"),actual.sha256(),"Actual "+kind+" profile digest");
         String id=Json.text(declared.get("id")),version=Json.text(declared.get("version"));
         R8Product product=R8Product.current();
-        Map<String,Object> record=profileRecord(store,actual,kind,id);
+        Map<String,Object> record;
+        if(kind==ProfileKind.FORMAT||kind==ProfileKind.SEMANTIC){
+            byte[] exact=kind==ProfileKind.FORMAT
+                    ?product.exactRowAsset("DP24_FinalFormatRegistry.jsonl","id",id)
+                    :product.asset("DP05_FinalSemanticProfile.json");
+            profileSame(Archive.sha256(exact),actual.sha256(),"Exact frozen "+kind+" profile bytes");
+            if(!java.util.Arrays.equals(exact,store.readVerified(actual)))
+                throw invalid("E_PROFILE_UNKNOWN","Actual frozen "+kind+" profile bytes differ");
+            record=Json.object(Json.parse(exact));
+        }else record=profileRecord(store,actual,kind,id);
         switch(kind){
             case TARGET->{
                 R8Product.Target target=R8Product.Target.from(id);
@@ -192,7 +201,7 @@ final class R8RequestScope {
     private static Map<String,Object> profileRecord(R8EvidenceStore store,ContentRef actual,ProfileKind kind,String id){
         String registry=switch(kind){
             case TARGET->"DP24_FinalTargetRegistry.jsonl";
-            case FORMAT->"DP24_FinalFormatRegistry.jsonl";
+            case FORMAT->null;
             default->null;
         };
         if(registry!=null){
