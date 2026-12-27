@@ -45,7 +45,7 @@
   },
   "absolute_ceiling_ref": {
     "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
-    "sha256": "98db11445b630722c665569f1a1100d0d47952d1e0cf210553e6938da7d080d1"
+    "sha256": "f3362b2030d57402a3ca9d5128d2ed3b0780e26273d61711a4b59202b8ce07ae"
   },
   "regression": {
     "prior_baseline_time_max_percent": "10",
@@ -64,5 +64,9 @@
     "policy": "Check actual provider ledger and approved snapshot before every authorization; each run USD <=0.50, cohort <=30.00, both enforced. If insufficient, remaining rows BLOCKED; never reduce mandatory population. Actual API/spend requires separate approval."
   },
   "quality_state": "NOT_RUN",
-  "freeze_condition": "DP01 exact identities, D21/Q21 fixed corpus and comparison evidence contract prior to any observations, parent adopted design approval ref; no actual execution authorization."
+  "freeze_condition": "DP01 exact identities, D21/Q21 fixed corpus and comparison evidence contract prior to any observations, parent adopted design approval ref; no actual execution authorization.",
+  "prior_absolute_ceiling_ref": {
+    "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
+    "sha256": "98db11445b630722c665569f1a1100d0d47952d1e0cf210553e6938da7d080d1"
+  }
 }

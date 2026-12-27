@@ -1,0 +1,2752 @@
+{
+  "id": "DP03-FINAL-COMPLETE-MEANING-RENDER-DESIGN",
+  "subject": "AICompiler",
+  "state": "DESIGN_FEASIBILITY_UNESTABLISHED_CANDIDATE_EXACT_RENDER_MEASURED",
+  "source_scope": {
+    "op_ids": 349,
+    "type_kinds": 20,
+    "wire_abi_ids": 8,
+    "semantic_definition_tables": 71,
+    "additional_structured_ref_rows": 223,
+    "projected_op_semantic_columns": [
+      "op_id",
+      "capability_id",
+      "record_kind",
+      "operand_roles",
+      "arity",
+      "result_type_rule",
+      "required_attrs",
+      "compact_attr_slots",
+      "type_constraints",
+      "validator",
+      "effects",
+      "trap_conditions",
+      "reference_transition",
+      "legalize_rule",
+      "target_support",
+      "wire_opcode_surface_eligible",
+      "runtime_acceptance_status",
+      "unresolved"
+    ],
+    "projected_validator_semantic_columns": [
+      "op_id",
+      "capability_id",
+      "record_kind",
+      "validator_id",
+      "reference_transition_id",
+      "consumer_domain_owners",
+      "domain_row_refs",
+      "operand_validation",
+      "attribute_validation",
+      "result_binding",
+      "result_rule",
+      "row_predicates",
+      "traps",
+      "effects",
+      "phase_sequence",
+      "reference_dynamic_guard_dispatch",
+      "legalize_route_contract",
+      "target_count",
+      "semantic_rule_refs",
+      "reference_transition",
+      "reference_algorithm_rule",
+      "legalize_rule",
+      "validator_plan",
+      "row_predicates_exact"
+    ],
+    "source_file_refs": {
+      "CoreContracts.concrete.jsonl": {
+        "sha256": "552efe7c3b1c724526c016703d555733a8d70161346bc9dfd9f5b461d7668046",
+        "bytes": 14019
+      },
+      "DP04_CardProjection.design.jsonl": {
+        "sha256": "f4e6831ef7f046b87d326edc513047e5a6143f2252d5a2818bcefa593a8797f2",
+        "bytes": 740756
+      },
+      "DP04_CodecDefinitionTable.jsonl": {
+        "sha256": "2033a747f0828813bcba681276c46a025c4fc93e272c0f4bc514c0949d34bb9c",
+        "bytes": 363069
+      },
+      "DP04_FinalCodecContract.jsonl": {
+        "sha256": "a1d43efab67b3bfd4b9d483b658e477f8bb9b039bd2df5ad60e7a7ac89f48927",
+        "bytes": 28653
+      },
+      "DP04_OpcodeSlots.jsonl": {
+        "sha256": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+        "bytes": 504817
+      },
+      "DP04_RecordSlots.jsonl": {
+        "sha256": "4ca897911745b0d6deeb54b6eb28a128b59984e625e78972c057e34681c749e7",
+        "bytes": 8588
+      },
+      "DP04_TrapConditionCrosswalk.jsonl": {
+        "sha256": "062351682568fe97a2813f84da3f3c072b8ca07ce89d0a1917517e41095be6a3",
+        "bytes": 69793
+      },
+      "DP05_AggregateOwnershipProjection.jsonl": {
+        "sha256": "18930636b9563476ed4f1951d04497000fc9eab944df059cc1e45a6b475e12e0",
+        "bytes": 5540
+      },
+      "DP05_FinalOpcodeValidationRows.jsonl": {
+        "sha256": "025b7ed4cf33167d210a7af53e4e04945fee793fb2563fa344d5208962b5e523",
+        "bytes": 2704219
+      },
+      "DP05_FinalRolePredicateCatalog.jsonl": {
+        "sha256": "87857a0bd8b32e695af4ff36576abc8c7d630428e318e36bfb05e3754c466ca0",
+        "bytes": 80897
+      },
+      "DP05_FinalSemanticCoreContract.jsonl": {
+        "sha256": "95403a574620a6e76fcbec9066eb49a4455506b68bd1460fc3aa2dd429797022",
+        "bytes": 25574
+      },
+      "DP05_FinalSemanticProfile.json": {
+        "sha256": "13f633f4581c07781df42892cf950db76e0ecafe9197d5059cab4fb55059a236",
+        "bytes": 10622
+      },
+      "DP05_FinalTypeLifecycleRows.jsonl": {
+        "sha256": "a22286c5c3036a35039a54a2475b2049c1f65bb3a9194741690ebc0fbf1f0c71",
+        "bytes": 23908
+      },
+      "DP06_FinalNumericOpcodeBindings.jsonl": {
+        "sha256": "bacefe3a7ad7e9e13e78ad1f14d5d1886fb9fa2bbef026582745472daddd7574",
+        "bytes": 719893
+      },
+      "DP06_FinalNumericSemantics.jsonl": {
+        "sha256": "a72b147a64c711f8f4cdea5f2f4b7858b4b6a9bab23df9e8a0a039488cc970f6",
+        "bytes": 11587
+      },
+      "DP06_FinalVectorMemoryDelta.jsonl": {
+        "sha256": "669912aa0e2b074e219087b1b2e04dfc99b5720f8db83e88ee55fda551e502d3",
+        "bytes": 32510
+      },
+      "DP06_FinalVectorMemoryResultTypes.jsonl": {
+        "sha256": "9b91bebe71f95d779d0e79adbf67a3e0f03e7f6ad07064ed18c3ca474aa9967d",
+        "bytes": 2540
+      },
+      "DP06_FinalVectorMemoryValidatorDelta.jsonl": {
+        "sha256": "b6aa31a32d75b7a922ec2913f9f536dada972bd3a617d447de3da9f16e5cc3b1",
+        "bytes": 50828
+      },
+      "DP06_R8FloatingAlgorithms.jsonl": {
+        "sha256": "f11f91657fb91b023ff76f7c082c73176b68c92008f8573e620ca91cdbc7f457",
+        "bytes": 15147
+      },
+      "DP06_R8FloatingOpcodeBindings.jsonl": {
+        "sha256": "744602624e092871f4162e7a7f83eb6ad9ee496e891d858c8a08b73488c1393d",
+        "bytes": 285268
+      },
+      "DP06_R8FloatingSemantics.jsonl": {
+        "sha256": "be06d82371d70d6d85a018687939c9b5c025a88c9d8fa800a6b0d13ed3df925e",
+        "bytes": 16330
+      },
+      "DP07_FinalAggregateContract.jsonl": {
+        "sha256": "5cfbf83a484c572f60f5991659795421c1d1d6b25550464e5f03dbac7cf7ea9a",
+        "bytes": 16874
+      },
+      "DP07_FinalLayoutKinds.jsonl": {
+        "sha256": "f01a1786fb4e09cbfd7c614a1e1ea8b40526b8c96bb8818bf987c39af278acb8",
+        "bytes": 13434
+      },
+      "DP07_FinalOperationRows.jsonl": {
+        "sha256": "e051fb0c34192e10addcc684b609782ab2b4d06f0a58e7b0a49ba75298eb51fc",
+        "bytes": 73174
+      },
+      "DP07_LogicalLayoutContract.jsonl": {
+        "sha256": "e103af0991f342b45a08082f6e646fcc246834e45b20c0e57a82013dc238f227",
+        "bytes": 8020
+      },
+      "DP07_ResultBindingIntegration.jsonl": {
+        "sha256": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+        "bytes": 212389
+      },
+      "DP07_ResultLayoutProjection.jsonl": {
+        "sha256": "7da093d74bbc7525f2addb24a1201dcaab3192a3150848471643ca29119fe561",
+        "bytes": 7199
+      },
+      "DP07_ResultMemoryEffectDelta.jsonl": {
+        "sha256": "e8aefe15c76b59c62dba4ae1e52fe97a2e1e898437c3017f40361039bb25eb00",
+        "bytes": 29894
+      },
+      "DP07_ResultOpcodeBindings.jsonl": {
+        "sha256": "e5d09882e80534fbf72fda9d21315f783bd4b565d7b5c8ac152338628574d846",
+        "bytes": 203835
+      },
+      "DP07_ResultServiceRegistry.jsonl": {
+        "sha256": "845be2c20d0d0d57e8616af31382a4ed8e8acd1c6fcee64d778f1ce19b3c54ed",
+        "bytes": 25672
+      },
+      "DP07_ResultTypeRegistry.jsonl": {
+        "sha256": "0631844adef9da39955288f766a994ea70c9fb60a731dc46ab5a8c7d86fdbf85",
+        "bytes": 31744
+      },
+      "DP08_FinalLoadTransferDelta.jsonl": {
+        "sha256": "d94b1123be85b9e7264d8dca6219bd7d7ae2465130ca695abf76b11751e1937e",
+        "bytes": 5834
+      },
+      "DP08_FinalMemoryContract.jsonl": {
+        "sha256": "15ef7df0c0ecbab9b99e5f67b5e4b19f69307e808766bd7299e572470686ece3",
+        "bytes": 23677
+      },
+      "DP08_FinalOperationRows.jsonl": {
+        "sha256": "de473ce05d189a787713325390dc2927a0969bab238bca55393eb070981d9460",
+        "bytes": 136767
+      },
+      "DP08_MemorySemantics.jsonl": {
+        "sha256": "b0cb39c67f7822c3794f8db4a24ef824eb821fb436e90c0988904726e73935bd",
+        "bytes": 4274
+      },
+      "DP08_MemoryTransitionTable.jsonl": {
+        "sha256": "8e8b718f1a01d016e6676cd1b0d655b0148a2cfc7f509a251648376788a7997c",
+        "bytes": 95364
+      },
+      "DP09_FinalABIClassification.jsonl": {
+        "sha256": "dc66b5217241c56bbc130e796ce9af514e4b7f653595dcf5a93d87cfea1fc034",
+        "bytes": 23683
+      },
+      "DP09_FinalABITypeMatrix.jsonl": {
+        "sha256": "a581aab0d130ead0ab89f086b64e7bc62c8c3c3b0048992869c8654fddf2dbbd",
+        "bytes": 84393
+      },
+      "DP09_FinalCallFrameUnwindContract.jsonl": {
+        "sha256": "4f10e81fb151068abe89b5c52027fe9da24cf64baed2fbedc21e3f0845f63cae",
+        "bytes": 15291
+      },
+      "DP09_FinalForeignBindingContract.jsonl": {
+        "sha256": "c3271095f9b81dcea9d683ff23f9f78f71c9001cf8078e9a684b476c54da7f54",
+        "bytes": 2658
+      },
+      "DP09_FinalFramePlan.jsonl": {
+        "sha256": "3e7fb2a967de03a35a7a2033006b1f54f604a0e5d6080c0a50090f387058a7d6",
+        "bytes": 8851
+      },
+      "DP09_FinalVariadicContract.jsonl": {
+        "sha256": "320eee70231feaba0aedfd34dfc926af3c38ebe9e529cc9dfe6ece678b4122f1",
+        "bytes": 7818
+      },
+      "DP09_FinalWireABIBindings.jsonl": {
+        "sha256": "391f9505497b3153573211e7c44353abd08504df40689a3aa78010fc5e8e7ea1",
+        "bytes": 13360
+      },
+      "DP10_DP11_ServiceBackendBindings.jsonl": {
+        "sha256": "3ea47566805d9967a55b0785e25bedffea3e7ad48b4097f5aa8659caef186624",
+        "bytes": 113205
+      },
+      "DP10_FinalCapabilityRegistry.jsonl": {
+        "sha256": "e19eb625fe307d4f28fb04374af7eeef0bb1ba5aa2d93fc79881da173f7701e2",
+        "bytes": 256967
+      },
+      "DP10_FinalMetadataResolver.jsonl": {
+        "sha256": "6e1c3df03fc75672c28d92971d4b1493eef218ded597bee00695973537eead5a",
+        "bytes": 18718
+      },
+      "DP10_FinalOpenedFileResult.jsonl": {
+        "sha256": "e0c8b12c247d2c5ab618e127325b162008c2d2c09bc183dc7b09eef0506c739e",
+        "bytes": 7195
+      },
+      "DP10_FinalProducerServices.jsonl": {
+        "sha256": "ca74794e0f04ffe3cfee05cde28e9d56df6f6e4c583b06fa4d98c94dafd51180",
+        "bytes": 12171
+      },
+      "DP10_FinalServiceContract.jsonl": {
+        "sha256": "9c73ef8d69347cae32c6fe5d0924b43ab84d12570d7135eaab08f2b6fa212cbe",
+        "bytes": 14882
+      },
+      "DP10_FinalServiceErrorRegistry.jsonl": {
+        "sha256": "4224964552d8917a95bec151f933c6b1f0be0abea006a1914b26486877aea48d",
+        "bytes": 20023
+      },
+      "DP10_FinalServiceRegistry.jsonl": {
+        "sha256": "67dddee33bc415bc0e54690b2045c0b899da3209a9f45c5395fb1a49bfd7df2e",
+        "bytes": 424584
+      },
+      "DP10_ModuleLifecycleRows.jsonl": {
+        "sha256": "02e4eff024f00e0ba943911e198e3b4c7fa5204186246f798a94076b23f240eb",
+        "bytes": 8797
+      },
+      "DP10_ProcessInfoConcreteTypeDecls.jsonl": {
+        "sha256": "8a71b72fcfceced1e382846639ce13063e2b03157f96c1fa6f89a04e945d5c53",
+        "bytes": 12769
+      },
+      "DP10_ProcessInfoContract.jsonl": {
+        "sha256": "c2a514c157b6f01176917c65241dde6ce675382ef6e49e3eef4b03234e20257a",
+        "bytes": 11183
+      },
+      "DP10_ProcessInfoIntegration.jsonl": {
+        "sha256": "0e4fcc7eceb409ecc987cc181a1737c749ede192bc85cacc89eacd668cd25197",
+        "bytes": 2401
+      },
+      "DP10_ProcessInfoSources.jsonl": {
+        "sha256": "cc1a0f7f7bba5a5ab948685d5fc38750d054da7e3d71e7edcd9a336a388a5454",
+        "bytes": 4670
+      },
+      "DP10_ProcessInfoTargetBindings.jsonl": {
+        "sha256": "e49e4e68445f0af58681959df96302c9de3ce7c5138167d96b769d3849114b79",
+        "bytes": 8430
+      },
+      "DP10_ProcessInfoTypeRegistry.jsonl": {
+        "sha256": "f0e56a5cb9c379d910fefed0fa0880e306af084feb994b3c3c1955d9d6de776e",
+        "bytes": 9729
+      },
+      "DP10_RegionBoundaryAuthorityDesign.jsonl": {
+        "sha256": "8a1e39912f9d77f2569b882e5138c33fc31efc03b7f72311846f206c99900400",
+        "bytes": 9946
+      },
+      "DP10_ServiceInputBindings.jsonl": {
+        "sha256": "49acf2033e406aea874755050cf1bfb056d8acbc009017572856bd098251bafc",
+        "bytes": 109226
+      },
+      "DP10_ServiceInputConcreteTypeDecls.jsonl": {
+        "sha256": "b3f8429bcf91dd0a7cd0ac8272d8b28e9973a7f001f473a47a37a33d1fb2d16a",
+        "bytes": 10427
+      },
+      "DP10_ServiceInputProducerContract.jsonl": {
+        "sha256": "53d1d1c158ad98212e535f6c86fcece18fc433d14ec948c1be4f812ddde7af4a",
+        "bytes": 2168
+      },
+      "DP10_ServiceInputTypeRegistry.jsonl": {
+        "sha256": "e0dc3fbb3ae1f8da26a7b05d6606132dad90956e95b40de5e431756374a0efc5",
+        "bytes": 8194
+      },
+      "DP10_ServiceTableRows.jsonl": {
+        "sha256": "f6130dd21b455f921d82b8eac95cd3999a09beebcd696a3b2833d8d00f52a3ca",
+        "bytes": 71365
+      },
+      "DP10_ServiceTokenModuleContract.jsonl": {
+        "sha256": "507a4d60f6917c9b792f3844a4c3b1aeab3970f9d3db35466c5ebe860b7a0b1b",
+        "bytes": 20492
+      },
+      "DP11_AtomicRows.jsonl": {
+        "sha256": "4f5fbaac8edd02ad90411be5ef0495e043dd8b657dc8ddc3970d7efbff6a4e50",
+        "bytes": 45481
+      },
+      "DP11_ConcurrentServiceRows.jsonl": {
+        "sha256": "031c2907546d4c988d554573131e1165b728283334b672eea656e0846ee3b09f",
+        "bytes": 83482
+      },
+      "DP11_FinalConcurrencyContract.jsonl": {
+        "sha256": "f481aaebeacb779fac092ea9eb69cf8fbd14a9334d2e023439d99efb2eeb592c",
+        "bytes": 17460
+      },
+      "DP11_FinalOperationBindings.jsonl": {
+        "sha256": "3c03920e8e04785b6ab5fbcef17341b13321791618a30c3a2541bd86a7a91acb",
+        "bytes": 34925
+      },
+      "DP11_FinalShareReleaseDelta.jsonl": {
+        "sha256": "7ad9147c99e44142bca8aac0423cf5e33c925fb7cd827b1b3caea80794cc06cc",
+        "bytes": 6563
+      },
+      "DP12_FinalExceptionEdgeIntegrationDelta.jsonl": {
+        "sha256": "0a5f28d67b9b2435c2c4f5e984c783f7ba4db78c940b7f2eef167182355f5a8a",
+        "bytes": 5639
+      },
+      "DP13_FinalTargetProfileBindings.jsonl": {
+        "sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+        "bytes": 31680
+      },
+      "DP17_EditContract.candidate.schema.json": {
+        "sha256": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a",
+        "bytes": 31963
+      },
+      "DP17_FinalEntityOperations.jsonl": {
+        "sha256": "539b8d9922a612d5e770a1e028c238046ed1550cd24a4360dcc7a8c63a0f0463",
+        "bytes": 19733
+      },
+      "DP17_FinalPatchTransactionContract.jsonl": {
+        "sha256": "63918a2683786d377cbd22db4251e14694fb5b3e554b14394da5b4fa2fc0c6a5",
+        "bytes": 12565
+      },
+      "DP17_FinalPathRenameContract.jsonl": {
+        "sha256": "3ab37fd64f16a8f26a8212b19b831dc1b782975dc3e99efbd272dfef84e11d64",
+        "bytes": 12089
+      },
+      "DP17_FinalRelationPreservation.jsonl": {
+        "sha256": "a38135a70a714d253f7d02010791213e416d99bcd2a136b27dde649e8165c4c0",
+        "bytes": 4216
+      },
+      "DP17_InvalidBaseRepairContract.jsonl": {
+        "sha256": "14e85ba220d059bde31a06b028923585e6cecc0f3f725813c3cf468634c8076c",
+        "bytes": 4481
+      },
+      "DP20_ReferenceResourceProfile.json": {
+        "sha256": "98db11445b630722c665569f1a1100d0d47952d1e0cf210553e6938da7d080d1",
+        "bytes": 13634
+      },
+      "DP20_Revised52FieldCoverage.jsonl": {
+        "sha256": "22d1777884bc45987b897d25d41ef56f74663a318ebac05f7bb920f684ea3039",
+        "bytes": 21204
+      },
+      "OpcodeSchema.normalized.jsonl": {
+        "sha256": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+        "bytes": 1626115
+      },
+      "TypeSchema.concrete.jsonl": {
+        "sha256": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc",
+        "bytes": 16733
+      }
+    }
+  },
+  "measurements": {
+    "card_subset": {
+      "projection_sha256": "80c4b27763c173589f9efd2c1ff7d11fcb8611849ef1b4a0a17e25dcdf199edd",
+      "raw_projection": {
+        "utf8_bytes": 770895,
+        "unicode_codepoints": 770887,
+        "nonspace_codepoints": 764010,
+        "lexical_piece_count_custom_not_provider_tokens": 298486,
+        "byte_div_4_heuristic_not_provider_tokens": 192724,
+        "codepoint_div_4_heuristic_not_provider_tokens": 192722
+      },
+      "strict_tagged": {
+        "statistics": {
+          "utf8_bytes": 190027,
+          "unicode_codepoints": 190023,
+          "nonspace_codepoints": 187643,
+          "lexical_piece_count_custom_not_provider_tokens": 123994,
+          "byte_div_4_heuristic_not_provider_tokens": 47507,
+          "codepoint_div_4_heuristic_not_provider_tokens": 47506
+        },
+        "dictionary_entries": 850,
+        "shapes": 64,
+        "expanded_sha256": "80c4b27763c173589f9efd2c1ff7d11fcb8611849ef1b4a0a17e25dcdf199edd",
+        "render_sha256": "4547d8fbc97c851ff5b30c5d5b735fa1bc9df58e2dac7fad48b1bd1b8e82b546",
+        "exact_reconstruction": true,
+        "asset": "DP03_FinalCompleteMeaningRenderDesignCardSubset.json",
+        "asset_sha256": "1be78aa3d7ea798d0535b02a5a6f585aaaa7e76ec551f98a74d9e525064f7ad2",
+        "offline_bpe_counts_asset_including_final_lf": {
+          "o200k_base": 77752,
+          "cl100k_base": 74473
+        },
+        "offline_bpe_counts_prompt_no_final_lf": {
+          "o200k_base": 77752,
+          "cl100k_base": 74473
+        }
+      },
+      "literal_shorthand_candidate": {
+        "statistics": {
+          "utf8_bytes": 163596,
+          "unicode_codepoints": 163592,
+          "nonspace_codepoints": 161199,
+          "lexical_piece_count_custom_not_provider_tokens": 97479,
+          "byte_div_4_heuristic_not_provider_tokens": 40899,
+          "codepoint_div_4_heuristic_not_provider_tokens": 40898
+        },
+        "dictionary_entries": 850,
+        "shapes": 64,
+        "expanded_sha256": "80c4b27763c173589f9efd2c1ff7d11fcb8611849ef1b4a0a17e25dcdf199edd",
+        "render_sha256": "100fabb22302c1122d0af8632776f1e71ae0773d0085629bf01070c210a984e1",
+        "exact_reconstruction": true,
+        "offline_bpe_counts_prompt_no_final_lf": {
+          "o200k_base": 65026,
+          "cl100k_base": 64813
+        }
+      },
+      "readable_notation_candidate": {
+        "asset": "DP03_FinalCompleteMeaningRenderDesignReadableNotation.txt",
+        "sha256": "e7bb63a9ac89d8030b26d6e344018fe2f390a26e670cdb2f1eff4b653437e2bb",
+        "render_utf8_bytes": 105275,
+        "codepoints": 105271,
+        "byte_div_4_heuristic_not_provider_tokens": 26319,
+        "dictionary_threshold_sweep": [
+          {
+            "threshold_utf8_bytes": 8,
+            "render_bytes": 105275,
+            "codepoints": 105271,
+            "dictionary_entries": 950,
+            "shapes": 69
+          },
+          {
+            "threshold_utf8_bytes": 12,
+            "render_bytes": 108358,
+            "codepoints": 108354,
+            "dictionary_entries": 846,
+            "shapes": 69
+          },
+          {
+            "threshold_utf8_bytes": 20,
+            "render_bytes": 114354,
+            "codepoints": 114350,
+            "dictionary_entries": 660,
+            "shapes": 69
+          },
+          {
+            "threshold_utf8_bytes": 32,
+            "render_bytes": 140964,
+            "codepoints": 140960,
+            "dictionary_entries": 513,
+            "shapes": 69
+          },
+          {
+            "threshold_utf8_bytes": 48,
+            "render_bytes": 159046,
+            "codepoints": 159042,
+            "dictionary_entries": 434,
+            "shapes": 69
+          },
+          {
+            "threshold_utf8_bytes": 64,
+            "render_bytes": 165156,
+            "codepoints": 165152,
+            "dictionary_entries": 370,
+            "shapes": 69
+          }
+        ],
+        "exact_reconstruction": true,
+        "projection_sha256": "80c4b27763c173589f9efd2c1ff7d11fcb8611849ef1b4a0a17e25dcdf199edd",
+        "boundary": "Different candidate notation (not current adopted exact L/A/O/R atoms), actual complete source meanings still missing from this card subset. All elided fields reconstructed by proved reversible derivation only. No opaque compression.",
+        "offline_bpe_counts_asset": {
+          "o200k_base": 41023,
+          "cl100k_base": 40505
+        }
+      },
+      "family_template_candidate": {
+        "asset": "DP03_FinalCompleteMeaningRenderDesignFamilyCard.txt",
+        "sha256": "c706f300faec658418c8a6642ac96f549f569e39a25b7b44477454ea062400c7",
+        "utf8_bytes": 113699,
+        "projection_sha256": "80c4b27763c173589f9efd2c1ff7d11fcb8611849ef1b4a0a17e25dcdf199edd",
+        "exact_reconstruction": true,
+        "local_bpe_counts": {
+          "o200k_base": 45193,
+          "cl100k_base": 44588
+        },
+        "family_groups": {
+          "card_rows": {
+            "groups": 204,
+            "multirow_templates": 45,
+            "exact_rows": 349
+          }
+        },
+        "basis": "Shared constants and operand/attribute shapes, exact per-family differing parameters, common prefix/suffix transition string concatenation when reversible. All semantic operations/fields remain explicit, no new operations inferred. Alternative notation candidate; source table domain definitions still absent."
+      }
+    },
+    "expanded_semantic_source_candidate": {
+      "projection_sha256": "8aa8251eb646942ea348dd5322a3effce39da807367d798b6e152dcb38ca7540",
+      "raw_projection": {
+        "utf8_bytes": 9112942,
+        "unicode_codepoints": 9104523,
+        "nonspace_codepoints": 8750076,
+        "lexical_piece_count_custom_not_provider_tokens": 3025919,
+        "byte_div_4_heuristic_not_provider_tokens": 2278236,
+        "codepoint_div_4_heuristic_not_provider_tokens": 2276131
+      },
+      "strict_tagged": {
+        "statistics": {
+          "utf8_bytes": 2365916,
+          "unicode_codepoints": 2359127,
+          "nonspace_codepoints": 2293052,
+          "lexical_piece_count_custom_not_provider_tokens": 1371481,
+          "byte_div_4_heuristic_not_provider_tokens": 591479,
+          "codepoint_div_4_heuristic_not_provider_tokens": 589782
+        },
+        "dictionary_entries": 11995,
+        "shapes": 521,
+        "expanded_sha256": "8aa8251eb646942ea348dd5322a3effce39da807367d798b6e152dcb38ca7540",
+        "render_sha256": "6f564f0af0c7ab851bb48a2d37efd7d17b9fbbd927ef05f88abaae438376a3cf",
+        "exact_reconstruction": true,
+        "asset": "DP03_FinalCompleteMeaningRenderDesignExpanded.json",
+        "asset_sha256": "6c2b834ecd9163948c5c76f8d881df26e206c9b6ea4683ff166bc85a4dcde4ef",
+        "offline_bpe_counts_asset_including_final_lf": {
+          "o200k_base": 985719,
+          "cl100k_base": 965979
+        },
+        "offline_bpe_counts_prompt_no_final_lf": {
+          "o200k_base": 985719,
+          "cl100k_base": 965979
+        }
+      },
+      "literal_shorthand_candidate": {
+        "statistics": {
+          "utf8_bytes": 2153017,
+          "unicode_codepoints": 2146228,
+          "nonspace_codepoints": 2080140,
+          "lexical_piece_count_custom_not_provider_tokens": 1158498,
+          "byte_div_4_heuristic_not_provider_tokens": 538255,
+          "codepoint_div_4_heuristic_not_provider_tokens": 536557
+        },
+        "dictionary_entries": 11995,
+        "shapes": 521,
+        "expanded_sha256": "8aa8251eb646942ea348dd5322a3effce39da807367d798b6e152dcb38ca7540",
+        "render_sha256": "2d3138029d552824b412620024e34f6591f6bc8885345588a50374cc3c2451f1",
+        "exact_reconstruction": true,
+        "offline_bpe_counts_prompt_no_final_lf": {
+          "o200k_base": 881886,
+          "cl100k_base": 880546
+        }
+      }
+    },
+    "semantic_core_subset": {
+      "family_template_candidate": {
+        "asset": "DP03_FinalCompleteMeaningRenderDesignFamilyCore.txt",
+        "sha256": "fa8b0e86e6faccde79c19e46f03dc73736fdd6b455e8821a1a71338c7eb9aaf8",
+        "utf8_bytes": 472383,
+        "projection_sha256": "b6668bdbef3f437c4e563835a0fd758e60341ff621d58a9c534079653d25f853",
+        "exact_reconstruction": true,
+        "local_bpe_counts": {
+          "o200k_base": 211544,
+          "cl100k_base": 209828
+        },
+        "family_groups": {
+          "card_rows": {
+            "groups": 204,
+            "multirow_templates": 45,
+            "exact_rows": 349
+          },
+          "normalized_semantic_rows": {
+            "groups": 204,
+            "multirow_templates": 45,
+            "exact_rows": 349
+          },
+          "validator_semantic_rows": {
+            "groups": 204,
+            "multirow_templates": 45,
+            "exact_rows": 349
+          }
+        },
+        "basis": "Shared constants and operand/attribute shapes, exact per-family differing parameters, common prefix/suffix transition string concatenation when reversible. All semantic operations/fields remain explicit, no new operations inferred. Alternative notation candidate; source table domain definitions still absent."
+      }
+    }
+  },
+  "provider_tokenizer": {
+    "local_tool": "OpenAI open-source tiktoken 0.12.0 from official PyPI distribution https://pypi.org/project/tiktoken/0.12.0/ ; isolated private user directory, no product dependency",
+    "encodings": [
+      "o200k_base",
+      "cl100k_base"
+    ],
+    "cache_files": [
+      {
+        "name": "9b5ad71b2ce5302211f9c61530b329a4922fc6a4",
+        "sha256": "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7",
+        "bytes": 1681126
+      },
+      {
+        "name": "fb374d419588a4632f3f557e76b4b70aebbca790",
+        "sha256": "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d",
+        "bytes": 3613922
+      }
+    ],
+    "source_package": {
+      "version": "0.12.0",
+      "python": "3.12.10",
+      "path": "C:\\Users\\ohira\\AppData\\Local\\AIC-R8-Design\\dp03-card-tokenizer-012\\packages\\tiktoken\\__init__.py"
+    },
+    "count_method": "encode_ordinary exact rendered UTF-8 JSON/text, no provider wrapper/metainfo, no model request. Public tokenizer vocabularies loaded from package configured source and verify package-pinned hash.",
+    "actual_gpt_6_luna_count": "NOT_RUN; tokenizer/model mapping unknown",
+    "note": "Local counts are exact for named public encoding and exact measured payload. They are not provider count, model-fit guarantee, quality or model execution."
+  },
+  "structured_ref_review": {
+    "observed": 2313,
+    "missing_or_stale_current_semantic_ref": [
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 62,
+        "expected": "9a34a7aa149deeb566e1021d16348f7ccc4f6107e89a21f18cd214004c8e22a6",
+        "actual": "d16bbcab0fc82e21e999ee92101fb9dcec1866c3dde54298b88bd9953b4c5bb5",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/float_to_int/source_row"
+        ],
+        "current_row_id": "float_to_int",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 62,
+          "historical_id": "float_to_int"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 63,
+        "expected": "d04dc94fa37db5c914eb6b85e407874655e613806632a089c470a3344e582299",
+        "actual": "3fbebe66ab6f049f94c85ac7bbf753511b0cee42810aab81dbc822741abe9d6a",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/float_to_int.flags/source_row"
+        ],
+        "current_row_id": "float_to_int.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 63,
+          "historical_id": "float_to_int.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 64,
+        "expected": "8b39d43662668da1b3e89391a679e0ecb8c020aed18b6e4a2371ee6a9102ccec",
+        "actual": "06895a1b9cc2051f5a48a734fb022af5a3c53b450c2dec0e3b23dd3105aa208e",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.abs/source_row"
+        ],
+        "current_row_id": "fp.abs",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 64,
+          "historical_id": "fp.abs"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 65,
+        "expected": "18e64f2667b0d76b52e5b396ffbbce2a8db15739f35122c7929a0f15d4a7c9a2",
+        "actual": "71dcbe319d00e76b3e7ebcd83616e2d8a3ea7c0e057219673485d69f9852c33e",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.abs.flags/source_row"
+        ],
+        "current_row_id": "fp.abs.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 65,
+          "historical_id": "fp.abs.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 66,
+        "expected": "ba5275f201da240e1d6be2780373610f9df065eeea306a84abdb6e9d46165d71",
+        "actual": "85e2435c000c296a43ea869766df4ab497baf0d5dabf6e72f03bffd911876cb4",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.add/source_row"
+        ],
+        "current_row_id": "fp.add",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 66,
+          "historical_id": "fp.add"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 67,
+        "expected": "cc6df56afdf3c47d48b54d426cf279feb62398120ce06b494c6a1ffde9e1d83a",
+        "actual": "0138175d0fb43eef2d0e82358cc76c537203f42992c84d60e75e9d8a1ffc3f64",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.add.flags/source_row"
+        ],
+        "current_row_id": "fp.add.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 67,
+          "historical_id": "fp.add.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 68,
+        "expected": "8641dfeb23c751ef95823e62c98c71d7e0b2c20c0770ba3bc44f42d84f1062dd",
+        "actual": "fdb502decc46807b5da604eec5a0bda1d17e867c2594a9c5eb8c35a2c094351c",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.cmp/source_row"
+        ],
+        "current_row_id": "fp.cmp",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 68,
+          "historical_id": "fp.cmp"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 69,
+        "expected": "ada6cc276bde6b8c675c13168620850728d6acce4bfca9038660b5fa44dc91f5",
+        "actual": "49283218406a9740943d9d37c4224afaa86503fa17a5a9b7a0d0adcdb7506220",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.cmp.flags/source_row"
+        ],
+        "current_row_id": "fp.cmp.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 69,
+          "historical_id": "fp.cmp.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 70,
+        "expected": "7d23f006b8453d034d2e918d70b7421aa4d81d5db71657f7f35d66b4d75c807a",
+        "actual": "d80fdc5f0030b0617d8b2e1a698f9320fc14b7c201b8cebb9d253578971b3be6",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.convert/source_row"
+        ],
+        "current_row_id": "fp.convert",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 70,
+          "historical_id": "fp.convert"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 71,
+        "expected": "abe95d51f33c4b299a0bff8b90591be44ab3bd62ac423b704330d7de7c31a8a5",
+        "actual": "5ccf8d0c6a2b2edecca2a23bebfe35b6bfab350343d2a5ce4c5e3a55996fd135",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.convert.flags/source_row"
+        ],
+        "current_row_id": "fp.convert.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 71,
+          "historical_id": "fp.convert.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 72,
+        "expected": "b0dc64f0e966fa1cddd11dcc1f893943738f6f6c9cbd8d958f78dbc2997e1082",
+        "actual": "6123f439ee5d89a3e07d8af5ba800386e1b3ffea48961e6112fbb065412e2a7b",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.div/source_row"
+        ],
+        "current_row_id": "fp.div",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 72,
+          "historical_id": "fp.div"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 73,
+        "expected": "01840084581ed0baebcde0dc3cdfc6ba0fbe2eb0eab103a7f63a0bcfdfa10c1d",
+        "actual": "c6a04c31e64189a36d3970fc245c79a88f3ac3f265b69473fd9eaffbb2204e24",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.div.flags/source_row"
+        ],
+        "current_row_id": "fp.div.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 73,
+          "historical_id": "fp.div.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 74,
+        "expected": "28b1ad7e28062776160a53508b2cc7ef72f5f8a7c210c4046222a03f2eee5f25",
+        "actual": "88889684a6c126e60084793a934158e525d44f48568f741fd558ebcafb31390c",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.fma/source_row"
+        ],
+        "current_row_id": "fp.fma",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 74,
+          "historical_id": "fp.fma"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 75,
+        "expected": "fe825ae1ef1c4a189fa969682f8168d44e61379dd55a1b4218c0da1b2a429ebd",
+        "actual": "453bacc580ce963d1a0f6c8aae454ebc217163ce3c662403142225291efc3460",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.fma.flags/source_row"
+        ],
+        "current_row_id": "fp.fma.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 75,
+          "historical_id": "fp.fma.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 76,
+        "expected": "47e939b0bfdab162c8f2065d95391d0fcdfd3b2805fcfb13ebfe8af2dca55165",
+        "actual": "1de6afd2132696691d80e84187457b3f8cfe055fb09c491422cdbc82d80a38ae",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.max/source_row"
+        ],
+        "current_row_id": "fp.max",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 76,
+          "historical_id": "fp.max"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 77,
+        "expected": "c1f1d4901b55c51fcb42975da6a9a7cfd1c080ff05c02fcb45ac4690e18df022",
+        "actual": "d5f6dd35d8fd185e09765d30b04496b646aab4ac739299ddbdb046bc34a87010",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.max.flags/source_row"
+        ],
+        "current_row_id": "fp.max.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 77,
+          "historical_id": "fp.max.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 78,
+        "expected": "7561373c2892400e81fedfa0522243356a1538d08100eab4d0a97fca6db5e59f",
+        "actual": "217211708315ffdb56b7e3a1c2768a59a551d711883efe7a0b063611be62bba8",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.min/source_row"
+        ],
+        "current_row_id": "fp.min",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 78,
+          "historical_id": "fp.min"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 79,
+        "expected": "d9a2751150e2fb19da4239487174e91c01f638ccb0796a06dde1dacc2232382a",
+        "actual": "114ebb3c8dac75148119d405399c70117f7f62ab98b3c58aedc9a8d0ef60c3d5",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.min.flags/source_row"
+        ],
+        "current_row_id": "fp.min.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 79,
+          "historical_id": "fp.min.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 80,
+        "expected": "9e6566f00161dbf7eb1b8648ecb4f650f0c6e3c0a42cdc0a205b52f2f9260cb5",
+        "actual": "4e09bbdade3b2cf777a2767d4ea8b319d01fbcd045160acc0833124eafca8963",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.mul/source_row"
+        ],
+        "current_row_id": "fp.mul",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 80,
+          "historical_id": "fp.mul"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 81,
+        "expected": "10bc1f7d6d1ef8d13cc6dabd57aaa1d658915f137f82c1e12ebc1bd9823f6fdb",
+        "actual": "11d074edc0dd1c2a923d722dfe0708fd03e5fdc0c1617a38225925eff83d4988",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.mul.flags/source_row"
+        ],
+        "current_row_id": "fp.mul.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 81,
+          "historical_id": "fp.mul.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 82,
+        "expected": "93f7d0ad4aa953b2a9178a1caac1b65fb965f3faa9032c331984e14f9dc01337",
+        "actual": "3b942a18dc5afeeeb13585e4c1aeb3a3fa8a15ee5d98919b4064b302c1615b8f",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.neg/source_row"
+        ],
+        "current_row_id": "fp.neg",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 82,
+          "historical_id": "fp.neg"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 83,
+        "expected": "b9403e95fc12014effcdb1184a9f616aacf55b50e3dccd555b07bb7d237d53e3",
+        "actual": "1d5223004855d4dc784e1c8e203df570cc165e6cb8a5d7f116e7ec0a7fa19341",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.neg.flags/source_row"
+        ],
+        "current_row_id": "fp.neg.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 83,
+          "historical_id": "fp.neg.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 84,
+        "expected": "bd7f69fcda65a67e784a82ccdd2271a42bbb32fc08fa282165747a7b120687a9",
+        "actual": "e53ef6097c924c294e29fa2ea9d99f05446915d2d90914a26bbaaa64b472edf6",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.sqrt/source_row"
+        ],
+        "current_row_id": "fp.sqrt",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 84,
+          "historical_id": "fp.sqrt"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 85,
+        "expected": "169412294c226d94165ded5d08703d1aa9ce84d9f7151ed669d18af1c9a333c2",
+        "actual": "79a000fa14b2ada63d3e83bde362f9a30390875889099e30c0c48ca4598a03c4",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.sqrt.flags/source_row"
+        ],
+        "current_row_id": "fp.sqrt.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 85,
+          "historical_id": "fp.sqrt.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 86,
+        "expected": "f725074378904c7561b90c84d108c9a08c235c169acd24105c243b9db6043ce9",
+        "actual": "bbd072a9a8aba034476df7ea7ca1a93f67c9ff0b742955c4c3ba4e68b8767d10",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.sub/source_row"
+        ],
+        "current_row_id": "fp.sub",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 86,
+          "historical_id": "fp.sub"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 87,
+        "expected": "283b8ade4bfc62d9ddf4b726f0e845ffdc07997a20195981ffc3cbeac875803f",
+        "actual": "222c16af0115b6ff15440afce4c24ad49fcd94c23bb9e494e1dabf05ae4153be",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/fp.sub.flags/source_row"
+        ],
+        "current_row_id": "fp.sub.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 87,
+          "historical_id": "fp.sub.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 120,
+        "expected": "f24e5ff6388db232cb677366d8dcefc41b38baa6392a71a3a6f0327d4ea19085",
+        "actual": "b75f637203264b7838efcce08bdf96f45bae5c739547dd6ea6b78cba5abd6324",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/int_to_float/source_row"
+        ],
+        "current_row_id": "int_to_float",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 120,
+          "historical_id": "int_to_float"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 121,
+        "expected": "0f8eafefb79ceff224fd427a6a37d992858bbf33313d6e1aaaa87458fd803858",
+        "actual": "ce9b528be7e843a33a6055a8fcab6dc911c53dc6600e39ab8f0098f42c0b70cc",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/int_to_float.flags/source_row"
+        ],
+        "current_row_id": "int_to_float.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 121,
+          "historical_id": "int_to_float.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 257,
+        "expected": "3f397e8928fa21b8c7f8db559ac65133d4d33c84c5ed511c1e135560dee496ef",
+        "actual": "36cfd06c163485edde232433cb8bf4d4e9c12aaf4c156fb611b699e2ee71814e",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.float_to_int/source_row"
+        ],
+        "current_row_id": "vector.float_to_int",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 257,
+          "historical_id": "vector.float_to_int"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 258,
+        "expected": "369402bbaa1f9a4d7f592acab544664bd1e7cebeb601b7bbc702d2748fc431ac",
+        "actual": "222e7a1d7c7bb3cc62019a4371c98af667eafd817b3afa1e5480d149c0fe30c9",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.float_to_int.flags/source_row"
+        ],
+        "current_row_id": "vector.float_to_int.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 258,
+          "historical_id": "vector.float_to_int.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 259,
+        "expected": "c0eaa00fa5fe1225b6d19a01842056d0d6e834642269d35657cfcef64c960e38",
+        "actual": "2772d80146d434daba43320f664684f2124b3d5959fa00c95e93e28147afe6e7",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.abs/source_row"
+        ],
+        "current_row_id": "vector.fp.abs",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 259,
+          "historical_id": "vector.fp.abs"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 260,
+        "expected": "f8f891af7739b341b0468959c17738b12da52b0e77d211504bb4df3f5a3495d9",
+        "actual": "4f1a22bf1f16869a6e848a1e7347e7d1c678363865128375adc5c56730880c1a",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.abs.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.abs.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 260,
+          "historical_id": "vector.fp.abs.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 261,
+        "expected": "c13169d86f210c77b12ff41e4580c13e48df6aa7f5fcde77636b2812f05c1608",
+        "actual": "0e37abfa657ab3b1b7b050bf0c259664969502b689c12ccf8333b4bf70f818fa",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.add/source_row"
+        ],
+        "current_row_id": "vector.fp.add",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 261,
+          "historical_id": "vector.fp.add"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 262,
+        "expected": "0144a68c1d068e8062f5a29398241a9966026ca8ad47a44f6a012e8008481dab",
+        "actual": "b552c8634e152b2e57e21e8bbc65ddbeacbebf8187d5b4e7114f3aa33503df4a",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.add.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.add.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 262,
+          "historical_id": "vector.fp.add.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 263,
+        "expected": "2abf0ab42ff5a86096da285a9b4f803bfbca3e2fd3d8d6243023f1288a2f3c8b",
+        "actual": "d855c7200d388a98ab4b6ce3bb0d374f26f2c6b5c76ce8b3bc22adb73e30403b",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.cmp/source_row"
+        ],
+        "current_row_id": "vector.fp.cmp",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 263,
+          "historical_id": "vector.fp.cmp"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 264,
+        "expected": "335747c3e3e7522c59961089eeb51b53028bdb24b3cce41fe9f82ebf72779d00",
+        "actual": "53abd5dbf2bb5af1beab2f9cd7ddd1ef68114cf9b2c443bea792c7dc2a800d9e",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.cmp.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.cmp.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 264,
+          "historical_id": "vector.fp.cmp.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 265,
+        "expected": "f021674d3464a98c9986b74703da6adbaaedb7d274ecb75dfd93f83e47ad64e4",
+        "actual": "0de85d2d4e8bb742f524fb21323a3eea05bd372fef6a7a532c1c7d5000ef826c",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.convert/source_row"
+        ],
+        "current_row_id": "vector.fp.convert",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 265,
+          "historical_id": "vector.fp.convert"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 266,
+        "expected": "861dbddc3325a11aef6c4650a7f33ea52b070f8a0b44997dc0ead208e6e5e86d",
+        "actual": "88260fffca7d1cc2ea9d11bdb9ca94586164b2da11506bb7f8dd650b2e85e6b0",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.convert.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.convert.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 266,
+          "historical_id": "vector.fp.convert.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 267,
+        "expected": "d411c57bc04d6d058974c59fb5921470bd1688541021a209eb7e2d5ad0d36d5b",
+        "actual": "a0a77a26e394bc75eef53aaf1722c2a571950d4c8be2cb12eac0b6d21f3076a7",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.div/source_row"
+        ],
+        "current_row_id": "vector.fp.div",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 267,
+          "historical_id": "vector.fp.div"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 268,
+        "expected": "c047057df3b8a31a803e65f0b715b4bd6574676c7d14f1a7579d30539766a6eb",
+        "actual": "3e1b49723ee617d1efe8e0df2d28277d3098242901a2155170156b15d325e8c0",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.div.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.div.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 268,
+          "historical_id": "vector.fp.div.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 269,
+        "expected": "55e81bb759f47c829c071994c6b2282cf0538b37f8f8c84b58772c69d7cbfa80",
+        "actual": "1f5e271de78356c41317447c549f803a420bef9a75b303963bf2130206631b03",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.fma/source_row"
+        ],
+        "current_row_id": "vector.fp.fma",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 269,
+          "historical_id": "vector.fp.fma"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 270,
+        "expected": "f52f5237e3078c2dd594acfb3d0209eb56ebf6df872280cba8caaf6bf3d9338a",
+        "actual": "8c831510d5146dbdc6051843e30bffb4e1aa8aae4a347cf77773d18135441ef0",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.fma.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.fma.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 270,
+          "historical_id": "vector.fp.fma.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 271,
+        "expected": "3921dc9e47dfd04c91a7a1636622182037d713b1a3e1d99d4879804a8eeb3d59",
+        "actual": "8a984c6c4b9c6e8c1481f69363600bfda92e21da9f6229b184c81fd3691d7744",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.max/source_row"
+        ],
+        "current_row_id": "vector.fp.max",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 271,
+          "historical_id": "vector.fp.max"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 272,
+        "expected": "c55efd1973b29c0531ffe283d15775c4044fca5f16cee7e915276726c1561d40",
+        "actual": "d693e99c76989ed68a361164356516cf5207406595a8536c0c6006227bae8e52",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.max.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.max.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 272,
+          "historical_id": "vector.fp.max.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 273,
+        "expected": "75a78a4724547f328e597f98a59f0e6c3239400f10683e60e3af13622c5ca939",
+        "actual": "fb4f365b26d19a385e61012a27db4e8045337c3641cd474eceb62f82523886d6",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.min/source_row"
+        ],
+        "current_row_id": "vector.fp.min",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 273,
+          "historical_id": "vector.fp.min"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 274,
+        "expected": "83dbe3799a7d667d83998daf0224d810e25faede3e5ff436ba30f99a87432ead",
+        "actual": "5e95473e863e4d1ad7644ddb88e7439c37faa4d5bed0a84261cd11b15bff728b",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.min.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.min.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 274,
+          "historical_id": "vector.fp.min.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 275,
+        "expected": "f7443d4f61008cf0559e5b365d67e86143a8e20712731dcaab056160cc27d128",
+        "actual": "706f2c761380dcac4dfe7591d26a12c8a0c4c10ed1d4642b302aceae97afb279",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.mul/source_row"
+        ],
+        "current_row_id": "vector.fp.mul",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 275,
+          "historical_id": "vector.fp.mul"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 276,
+        "expected": "def8a0b5cdf283a766ae4c28af066d6758b9b64e278cbd215eee6930ace36491",
+        "actual": "466aa4987725b8e4cd92b778d804df149dd01688780c30b6f2355af80c78b07c",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.mul.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.mul.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 276,
+          "historical_id": "vector.fp.mul.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 277,
+        "expected": "0b0e72f128f9e34254791f3413379d20e3d8bea80aff13ecbe0f2db9cdc3a496",
+        "actual": "9971a6a97730a495c7ba96a4a9c562ae7a66a4d208e68c1ab5c0f288d8354de4",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.neg/source_row"
+        ],
+        "current_row_id": "vector.fp.neg",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 277,
+          "historical_id": "vector.fp.neg"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 278,
+        "expected": "fb8fffbc089b89cd7944520462711e5daa13cc111848933d4b3403fa857e44c6",
+        "actual": "8df4687e36f00179f05fe3b98ddda8d5a1a74a0bba2e4e07282a248ecdea8eb2",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.neg.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.neg.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 278,
+          "historical_id": "vector.fp.neg.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 279,
+        "expected": "c524d68e705c8873cd875f9432fdf4782395227d2f24e39b5b5314f738fc4011",
+        "actual": "84a30701289eb0b5a0dd4ec4ecccfafb93fd6316cd34e03913ed5120bbd955b2",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.sqrt/source_row"
+        ],
+        "current_row_id": "vector.fp.sqrt",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 279,
+          "historical_id": "vector.fp.sqrt"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 280,
+        "expected": "a296c2c19dfbf99f49fdf81740442e53d1924dcbabba655277d57eacad3b9fb5",
+        "actual": "392cf180d85938b8bd43f5a4e3e01341cb79dc3a2fece1a4e0c8bd63526822e4",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.sqrt.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.sqrt.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 280,
+          "historical_id": "vector.fp.sqrt.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 281,
+        "expected": "485acca0f583440532ae59cbb35f2db3e6d6342508850a09e9c2b2a62f98b25f",
+        "actual": "762456778842edde16e5a3c8e94565a087d4d5f69098b37b5356a8a7fe13c83b",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.sub/source_row"
+        ],
+        "current_row_id": "vector.fp.sub",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 281,
+          "historical_id": "vector.fp.sub"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 282,
+        "expected": "4648beab88f7abc4aa0c694103eea87ccbeb08963f17df8642ca8d0b138680ec",
+        "actual": "944ff6423be3b0e4a05f80e75a630f5a345120762ef7218bdb1206582a993817",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.fp.sub.flags/source_row"
+        ],
+        "current_row_id": "vector.fp.sub.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 282,
+          "historical_id": "vector.fp.sub.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 310,
+        "expected": "684a3cb7939e8760e961e0134b41fb73dc5439a426b27860f97787c2ef8d1bdd",
+        "actual": "4e3a3f9776e491ae00a798839f050a8aeda7299883c923476c29603f36f2dfe4",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.int_to_float/source_row"
+        ],
+        "current_row_id": "vector.int_to_float",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 310,
+          "historical_id": "vector.int_to_float"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 311,
+        "expected": "36a593bf26b26db1440a3545bb5b8af1a76f7b43222ac5cb74fa7cb35d520e22",
+        "actual": "2d6b6febc6ffd7724be8d1a631f9de54bd3a0c14a2b8129425f169f5e044813b",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.int_to_float.flags/source_row"
+        ],
+        "current_row_id": "vector.int_to_float.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 311,
+          "historical_id": "vector.int_to_float.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 318,
+        "expected": "a77d0c858c601eaca50b05ea8934d5e9db6b91240c3583c8f38c5067c3d66f8a",
+        "actual": "3c3b9529cb69f1af31ac2393032143cc6d640b5de6f2355a295f4d0580e36f01",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.add/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.add",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 318,
+          "historical_id": "vector.reduce.fp.add"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 319,
+        "expected": "d9564376974737ad894686c8010b6ef4fd1ae853ce0f5747c1ddabb29519419d",
+        "actual": "8d3363fd8510d5308b6aad27b3494124a631e585d089c0d7ce00849d56468d68",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.add.flags/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.add.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 319,
+          "historical_id": "vector.reduce.fp.add.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 320,
+        "expected": "ef13aebd1aa7bca7d5b284cc6da4a57cd24327773facd64705a35c4f3f8e5c6d",
+        "actual": "836dc089dcea60de0edde7ab75457f0feeab283739a1be815e94fe2d1d15ae22",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.div/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.div",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 320,
+          "historical_id": "vector.reduce.fp.div"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 321,
+        "expected": "2bf8542efa373ca88ccabd4551d7e107868a3ce859d647a52663621e069521f5",
+        "actual": "3f804095456a8f11c4cee2c4d2e28ce2b75221ccadbf7624e51033ad5bfe2235",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.div.flags/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.div.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 321,
+          "historical_id": "vector.reduce.fp.div.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 322,
+        "expected": "e693af840dc1f4edb3765dd51cdcbdabbaec0159810d4d98ff484bdfbe45838b",
+        "actual": "be443e04b7ee064ae4790b9b23ba025e38e4e0d5b2542558cc735cbb5e9de4e7",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.max/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.max",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 322,
+          "historical_id": "vector.reduce.fp.max"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 323,
+        "expected": "bbbcad7a46ce8b0bacbfe13e0760bee69270af44680685a5b882860d316cb29f",
+        "actual": "4cf6c32ede31fac7e7c878d1d26269e8dfb5bcf8cb062b0fc20ed6d6d066a276",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.max.flags/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.max.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 323,
+          "historical_id": "vector.reduce.fp.max.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 324,
+        "expected": "8aead98113a002a3f6889fc3ce8c40924c06bb09e08745e7c61f02f428bb9092",
+        "actual": "dd3f5c4f36bba41ef93f38c55ffdfd8bccb92092bc7324d648d2109f93a63c43",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.min/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.min",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 324,
+          "historical_id": "vector.reduce.fp.min"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 325,
+        "expected": "b173696d95ca1c525424896a6a91813c1a8287ee5de78823e070d929e76289c3",
+        "actual": "287af307a8d46026635bb4e4f888a048ad83f00afba41930d351362d580f7fed",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.min.flags/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.min.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 325,
+          "historical_id": "vector.reduce.fp.min.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 326,
+        "expected": "812f12792357302fe5d55c1331256c2df72f9eaed3372bc1447adb5e0357e0a7",
+        "actual": "98311d6bcc18467d30d0be0bb53efde082635a15ab490a1d91434d9aa765e152",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.mul/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.mul",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 326,
+          "historical_id": "vector.reduce.fp.mul"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 327,
+        "expected": "a51dc11d4efd1f7b00b0fd5fe18fa19105a10a6537cb3e286d8a3e213411718d",
+        "actual": "0c87beb827d9caf33b0f0bccb1acced85b074287c15b393e293e6ce903adffc1",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.mul.flags/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.mul.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 327,
+          "historical_id": "vector.reduce.fp.mul.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 328,
+        "expected": "8efef11bf2d0a10ef9cba4bc17806fad2f028a0ae6a72b74a932e4e278d8f1e5",
+        "actual": "da278b5a59350d443640ad2cfc7a7f71501a8b9aafc3e34b29299079f552b910",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.sub/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.sub",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 328,
+          "historical_id": "vector.reduce.fp.sub"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 329,
+        "expected": "d0adefb87983667daf61d2f443d9b15fb0a010727888a163a0b02d9d4a449ef5",
+        "actual": "2b2f2c1602a4d0d3227afacbc49344baca23edb1bde2a319089fae7c3569bcb6",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_R8FloatingOpcodeBindings.jsonl/vector.reduce.fp.sub.flags/source_row"
+        ],
+        "current_row_id": "vector.reduce.fp.sub.flags",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 329,
+          "historical_id": "vector.reduce.fp.sub.flags"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 312,
+        "expected": "423cf4829fde8cc221867c71237db5965ef2e63659e07c4ba1f98c268e3d2731",
+        "actual": "ad9399205bbd1c26dede5e1f0c3618b5cae0c615f61e6a32dec0abf0913f06fb",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_FinalVectorMemoryDelta.jsonl/vector.load/source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/vector.load/prior_source"
+        ],
+        "current_row_id": "vector.load",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 312,
+          "historical_id": "vector.load"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 345,
+        "expected": "23a9dcbfc234f97a6474d4f5b749318079e011310775046b755575ef284e12bf",
+        "actual": "155f15e231d9a8fafa655198209a998ba5cb2e3560eed426a5bb2b059891680e",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_FinalVectorMemoryDelta.jsonl/vector.store/source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/vector.store/prior_source"
+        ],
+        "current_row_id": "vector.store",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 345,
+          "historical_id": "vector.store"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 313,
+        "expected": "2a908e13321e6412a13833d55fc5521544e9b2dffd7565d76826777a7f44c082",
+        "actual": "17e71fa8dbb939553fbcdd198e450f1e08aca23548470c6782bc05090d4ea8ac",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_FinalVectorMemoryDelta.jsonl/vector.masked_load/source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/vector.masked_load/prior_source"
+        ],
+        "current_row_id": "vector.masked_load",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 313,
+          "historical_id": "vector.masked_load"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 314,
+        "expected": "c33ded27661c8a2fb18f7bbade17d482f6c6bfa02d6fa9495a7f9aed6ea824b0",
+        "actual": "5ee7c352b007e2d813d9602239964aab2e8b7dce47a9226709d77fcf87fb2994",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_FinalVectorMemoryDelta.jsonl/vector.masked_store/source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/vector.masked_store/prior_source"
+        ],
+        "current_row_id": "vector.masked_store",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 314,
+          "historical_id": "vector.masked_store"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP05_FinalOpcodeValidationRows.jsonl",
+        "line": 312,
+        "expected": "db9f8178502063b1a3bd92b65e5efae3fd09eb69d5b3bb5cb24e0ef76824b8ea",
+        "actual": "bd7f46b851f3d0070c39a9a83df605e2b05b3df7234ab1370d13501e5fd7e42f",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_FinalVectorMemoryValidatorDelta.jsonl/vector.load/prior_validator_ref"
+        ],
+        "current_row_id": "vector.load",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 312,
+          "historical_id": "vector.load"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP05_FinalOpcodeValidationRows.jsonl",
+        "line": 345,
+        "expected": "15e30e4d395013947ebb56d1ab441c6e9edbf3f10223ef2c9c30bf5ea1bfee4b",
+        "actual": "3ccb8334380cc5c31f33960f1a5d25e6733561d30301fa8664a0befa2fd8eb8a",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_FinalVectorMemoryValidatorDelta.jsonl/vector.store/prior_validator_ref"
+        ],
+        "current_row_id": "vector.store",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 345,
+          "historical_id": "vector.store"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP05_FinalOpcodeValidationRows.jsonl",
+        "line": 313,
+        "expected": "ec4f379cc57de253a4bd2d532b5a63b41d0ab79afe839bae438730d3b6bc22fa",
+        "actual": "fff80d2a4ae4b9f9f3b39510afe34559e5facac5e4f24e424b9c2c48be469dbe",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_FinalVectorMemoryValidatorDelta.jsonl/vector.masked_load/prior_validator_ref"
+        ],
+        "current_row_id": "vector.masked_load",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 313,
+          "historical_id": "vector.masked_load"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP05_FinalOpcodeValidationRows.jsonl",
+        "line": 314,
+        "expected": "83676f91a6fd553dc131c6fae680eb6cef0258ba39857fa1d62bf93037935e09",
+        "actual": "5715f70da761a898f30c6fc7c64808ed17d2b1182ab51dc097b2f3aefa8ee740",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP06_FinalVectorMemoryValidatorDelta.jsonl/vector.masked_store/prior_validator_ref"
+        ],
+        "current_row_id": "vector.masked_store",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 314,
+          "historical_id": "vector.masked_store"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 4,
+        "expected": "89fe48b760c55d1e11a248e2fa2422c68f6818f988af828ff39ab68cf413fcbc",
+        "actual": "e21ca42717b3e17a4f4015a888b81c2fec15c04dccf91fb14ae249d011e6fdab",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/array.extract/source"
+        ],
+        "current_row_id": "array.extract",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 4,
+          "historical_id": "array.extract"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 9,
+        "expected": "2eceae2afed813e4c6e5f57a772a81a76ded03bb8f29de6a678b58d8301e0a11",
+        "actual": "785b34be09fdf51f517458ea1ee4a134807ce1bd1b958057e13e0690bc26d200",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/atomic.fence/source"
+        ],
+        "current_row_id": "atomic.fence",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 9,
+          "historical_id": "atomic.fence"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 60,
+        "expected": "b7fa94a9130c326a45f63c01f52b663e6183869e0875fb77e11ba2828582dcdc",
+        "actual": "ab1a69aa1cee911e0d8e845a849b2fed3936b7e493d18b437e947f955f487235",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultMemoryEffectDelta.jsonl/extern.region.register/normalized_source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/extern.region.register/source"
+        ],
+        "current_row_id": "extern.region.register",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 60,
+          "historical_id": "extern.region.register"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 61,
+        "expected": "732eaa4b2d50495f209bcb7624cdc0d83ba555ce762c3457bc5cb0ea9b200f70",
+        "actual": "0a07564d8829b227f9c64e1b7bcaf125942878b11b496389e62dd9ae8ac8ed2d",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultMemoryEffectDelta.jsonl/extern.region.release/normalized_source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/extern.region.release/source"
+        ],
+        "current_row_id": "extern.region.release",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 61,
+          "historical_id": "extern.region.release"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 141,
+        "expected": "a1ccf402f1f643003cc5db19693c3edfee72afd6e1f7bd6e93efe0279e40079e",
+        "actual": "ab4ec8d69f9025a4e638734c6ca2941d4521209b7632a22959214c8fcbb2f395",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultMemoryEffectDelta.jsonl/load.volatile/normalized_source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/load.volatile/source"
+        ],
+        "current_row_id": "load.volatile",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 141,
+          "historical_id": "load.volatile"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 156,
+        "expected": "30849049ca861e60901d3d18b2db321fd2d86f6d7c5407d1f41097e910a3affb",
+        "actual": "eb2c7035928fc3c988aca0b89c33f6588b2bd0ce4185916aa6662377fb1b7471",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/os.process.info/source",
+          "/definitions/DP10_ProcessInfoContract.jsonl/DP10-PROCESS-INFO-AUTHORITY/source/0",
+          "/definitions/DP10_ProcessInfoContract.jsonl/os.process.info/source/0"
+        ],
+        "current_row_id": "os.process.info",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 156,
+          "historical_id": "os.process.info"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 164,
+        "expected": "4e3ce5d7747601f7442f31e7983dec5ad850eb92701d41b1a4df958e3a5fe528",
+        "actual": "2f967a1d442bdd03f2e85d48ff286474eb5ebcfa9742f87a3ff38834d3b04b90",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultMemoryEffectDelta.jsonl/raw.load/normalized_source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/raw.load/source"
+        ],
+        "current_row_id": "raw.load",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 164,
+          "historical_id": "raw.load"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 166,
+        "expected": "7fedd11453296b0d0576e6424a90dc701c0475ae0852360608470c0fedaf1b35",
+        "actual": "5bfda7006d4fc544f43b93d48fafef0745a1ea0a01f91793a1fcdb801adcb6fe",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultMemoryEffectDelta.jsonl/raw.store/normalized_source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/raw.store/source"
+        ],
+        "current_row_id": "raw.store",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 166,
+          "historical_id": "raw.store"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 171,
+        "expected": "9d06951af2eff81a177141589a3070dbf764715e02a1b744ab443238ac6aff82",
+        "actual": "d5d2d23cabc6c294767ce8f8ec67733cc5c64dc12db84b06b8933c8e9497d861",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/record.extract/source"
+        ],
+        "current_row_id": "record.extract",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 171,
+          "historical_id": "record.extract"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 202,
+        "expected": "8a291ef3bd771b87e0ec8f00f293648c077af9e92149c228d5aabbf3fdd6af43",
+        "actual": "e679fb7637e7ac9331056871c19bf91b99e2ca8a45f90c02c0fb59fa44bcf47a",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultMemoryEffectDelta.jsonl/store.volatile/normalized_source",
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/store.volatile/source"
+        ],
+        "current_row_id": "store.volatile",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 202,
+          "historical_id": "store.volatile"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 233,
+        "expected": "e865b2cb4fa971d55f1fd39ca5001d8b2b7afecc4e2a56ac17f8665cbb325c9c",
+        "actual": "c1ecbcb967da636d5d50f4754303ad0cb402460c71d9d808371f0b50d42c5b9d",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/tuple.extract/source"
+        ],
+        "current_row_id": "tuple.extract",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 233,
+          "historical_id": "tuple.extract"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 238,
+        "expected": "d7e32bf634900af47cdf9b0e772f4d7b7207f4a393356ab3cafa63617c02ae65",
+        "actual": "2d60fbe0897e91a028f2cb208ab3811e09965d8ba25deed24553fd40cdec2ec4",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/union.extract/source"
+        ],
+        "current_row_id": "union.extract",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 238,
+          "historical_id": "union.extract"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 245,
+        "expected": "765a225b9ef446af64b474bee9ebfca80c81e22cd75e388bf6550fb449c836cf",
+        "actual": "4dbf7908707fffdc8a386dd813846f2ef7bb8de2909c2ebaf54e8b4acae0846c",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultOpcodeBindings.jsonl/variant.extract/source"
+        ],
+        "current_row_id": "variant.extract",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 245,
+          "historical_id": "variant.extract"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP10_ServiceTableRows.jsonl",
+        "line": 1,
+        "expected": "0fc70112f9d56fd1886835a483cdc656f135a9bd9ed6dea500931f013aae9021",
+        "actual": "c88a6d88da7b750a190ca5a3d3175428432ac68329eab723d47e2a409f71d806",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/call.foreign/prior_source"
+        ],
+        "current_row_id": "call.foreign",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 1,
+          "historical_id": "call.foreign"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP10_ServiceTableRows.jsonl",
+        "line": 13,
+        "expected": "7f26aa0e2d1a472f39035800c13de348650b3cb28d94de88037bb14abba68976",
+        "actual": "c1d05dd6a86ba8ce8756d29c41e7a3dde528a7d4e18e3f16de93688c8cdcecc4",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/os.process.info/prior_source",
+          "/definitions/DP10_ProcessInfoContract.jsonl/DP10-PROCESS-INFO-AUTHORITY/source/1",
+          "/definitions/DP10_ProcessInfoContract.jsonl/os.process.info/source/1",
+          "/definitions/DP10_ProcessInfoIntegration.jsonl/os.process.info/prior_service_registry_row/source"
+        ],
+        "current_row_id": "os.process.info",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 13,
+          "historical_id": "os.process.info"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 1,
+        "expected": "acea54150372a44d5185ea0698bef082cc016b809f429a44e8fa0ed8f5acb169",
+        "actual": "ff0bad5ea85835628c69f09ead53bcbbef8b58341e3a5a6986be22b58cbbaa8b",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/thread.spawn/source"
+        ],
+        "current_row_id": "thread.spawn",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 1,
+          "historical_id": "thread.spawn"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 2,
+        "expected": "691a9959d3ac1a9f05bfc9cc7a2531ac5bd1af84c334d7feb5984f1defa1f581",
+        "actual": "836d8fcffc91d837e82699a3f7c232aab4f36337543a02428ce8b6ca63063b03",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/thread.join/source"
+        ],
+        "current_row_id": "thread.join",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 2,
+          "historical_id": "thread.join"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 3,
+        "expected": "d82e74c7911c1d91d7031c24632b5db60f63c54dedd50c1fa39cd1c726ddf312",
+        "actual": "2f47d5c75011e9fe2bf05807cf7274f93b2a6f27c0fd9a93840eb7fabb76bd3b",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/thread.detach/source"
+        ],
+        "current_row_id": "thread.detach",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 3,
+          "historical_id": "thread.detach"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 4,
+        "expected": "e4f931107382032ad6c3a73dcc6e50de49910ce258ac7a7cea1814486dd0db56",
+        "actual": "016696a56b894dc361037cafc6063d921fa6f63bce39bb9f729e1ccb2c98db1b",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/task.spawn/source"
+        ],
+        "current_row_id": "task.spawn",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 4,
+          "historical_id": "task.spawn"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 5,
+        "expected": "7c235aa2fc34d7f6dd3da98a7ae406d1e8755ed8373f4298fa0d5e59daa4e8b4",
+        "actual": "8065edeca33fe109b08f6991bfafe81925a48e759f26c2e3aa02ca1a4bd6ab3e",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/task.await/source"
+        ],
+        "current_row_id": "task.await",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 5,
+          "historical_id": "task.await"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 6,
+        "expected": "91d0b6c641a26e3c63c3323a07241f702149bcf5e9c2f07289cb91106d6fb17f",
+        "actual": "9e94b82ea4d2055eced79a993beec157690e1e88012a63311091ac26783c93d5",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/task.cancel/source"
+        ],
+        "current_row_id": "task.cancel",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 6,
+          "historical_id": "task.cancel"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 7,
+        "expected": "41734541d4e7c18cbc2438034eafe053299f17510d39d35228b403890d780c77",
+        "actual": "e2cd0b1e714d316e2b6963ff6a95cbca5755404d82f2155aa296a05c50f3f814",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/mutex.create/source"
+        ],
+        "current_row_id": "mutex.create",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 7,
+          "historical_id": "mutex.create"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 8,
+        "expected": "6df904e104a2699849525976e9ccbf3a6bae4c5abba7cd0bf2a90e8cd00009d7",
+        "actual": "3bf75a7ac06235ef98adbfaf22009c3e313821885d5a9c106c0b5478294ad9bd",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/mutex.lock/source"
+        ],
+        "current_row_id": "mutex.lock",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 8,
+          "historical_id": "mutex.lock"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 9,
+        "expected": "be78524d0c32537c6b245e17ed9921fd78121e579b65c71bb4d05c5afd1bae44",
+        "actual": "b7cb880c2ec9fb61f1f510ae557e5c1f7de7fd33df73584a0eb466c23a82c7ab",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/mutex.unlock/source"
+        ],
+        "current_row_id": "mutex.unlock",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 9,
+          "historical_id": "mutex.unlock"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 10,
+        "expected": "72a3bd77ad035e5edd397bac4179fe4794b86aff48256c5868c9c1b1232829df",
+        "actual": "0e39b229564d86ea64ab7d3b8a79f016faebd97a0281a83ab645b8513e0e9e86",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/mutex.destroy/source"
+        ],
+        "current_row_id": "mutex.destroy",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 10,
+          "historical_id": "mutex.destroy"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 11,
+        "expected": "dbe8cb9a422571af71b7b918f7b42e99c781ca4c7f9ecaa16163f1301ca8adb3",
+        "actual": "7841fb57e7fe341f4128a947418fabc644b0576f5252b399dde33591230c639b",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/condition.create/source"
+        ],
+        "current_row_id": "condition.create",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 11,
+          "historical_id": "condition.create"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 12,
+        "expected": "94cb52e66c43cb622d123fe0f4b56f9a7b1b2975571e0e62638c8f8e4f1be8d3",
+        "actual": "7687a638630592cc609894dbf0dbfdc9e8b6c5d5ca2ee699084f80aa8186925e",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/condition.wait/source"
+        ],
+        "current_row_id": "condition.wait",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 12,
+          "historical_id": "condition.wait"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 13,
+        "expected": "d8de60e20276223e537c85a79efda6361e1a8d20a0965a03ccd819f6af3b3c4e",
+        "actual": "c3cfcb5ffbfe4058cf540e5cd63bfbd9db3cbbd0910423c4b0bf478aa54b0c2c",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/condition.notify_one/source"
+        ],
+        "current_row_id": "condition.notify_one",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 13,
+          "historical_id": "condition.notify_one"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 14,
+        "expected": "56013ce5c5eb6665753dff4cc57d4aaf1dedacccfb6ee072bf1438578c45d499",
+        "actual": "b8112f4afbdfc1c2985e8b171a58e2365384c97d0983e216146abdf053aae11c",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/condition.notify_all/source"
+        ],
+        "current_row_id": "condition.notify_all",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 14,
+          "historical_id": "condition.notify_all"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 15,
+        "expected": "1484125dad58fb1ed25118b538b64c1e541c9142ec1f268da3441c709f2b436c",
+        "actual": "1518e5890d8f48ed3d5c6df48f815f403ce6670012d1b3961dd235fcb3cffcb4",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/once.run/source"
+        ],
+        "current_row_id": "once.run",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 15,
+          "historical_id": "once.run"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 16,
+        "expected": "2e24baebe9e1c068a50d986ac14d6d3b773bc173f8bb971e29179eb6ac69741b",
+        "actual": "4168c776d1db64d71d7715453169db1d265d7cec7ce36b203635fd8b064fac74",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/semaphore.create/source"
+        ],
+        "current_row_id": "semaphore.create",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 16,
+          "historical_id": "semaphore.create"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 17,
+        "expected": "2a136f355c9cac7f3cd0790afda83de93208f5b3393b11a07ee40886201ea077",
+        "actual": "b37c3fcec02b467e9b6510bb34cb7d1673165e73f25a9bb7cc54bc909ce9e230",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/semaphore.acquire/source"
+        ],
+        "current_row_id": "semaphore.acquire",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 17,
+          "historical_id": "semaphore.acquire"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 18,
+        "expected": "19154129cce0407ff7ab2283dfbd52468e1650fd7870cefae51faff4962e97d7",
+        "actual": "6b65d086fa9ea90ad0e27fa203a77359a8464a8b7a889387ec898db2e1551409",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/semaphore.release/source"
+        ],
+        "current_row_id": "semaphore.release",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 18,
+          "historical_id": "semaphore.release"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 19,
+        "expected": "661ee36f5de5b1a16ed0c6a08e7a419fe050862426b093b9fabf16cda3e4a4fb",
+        "actual": "7470ee89f6953c0662fc611ee4ec11d14f898bda0c2459531c543be777c37825",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/tls.address/source"
+        ],
+        "current_row_id": "tls.address",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 19,
+          "historical_id": "tls.address"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 20,
+        "expected": "13b7fffe04bb00236b04c3f5b6a1547596719c0639d9b1ee9a0b445a66beae7b",
+        "actual": "130dee05a389d249b26007822f1adfca3f6908170d6deb41946058e791c65b37",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/tls.load/source"
+        ],
+        "current_row_id": "tls.load",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 20,
+          "historical_id": "tls.load"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP11_ConcurrentServiceRows.jsonl",
+        "line": 21,
+        "expected": "962e0cf308352cdb4d9539adc32c3f7627e0ea26d8e2b9179dfdd8a7fc36a76e",
+        "actual": "1d79db7cf5198406a5b65e27b1eea434d9b85f9d1080b4952e953dad10d1a015",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP07_ResultServiceRegistry.jsonl/tls.store/source"
+        ],
+        "current_row_id": "tls.store",
+        "historical_evidence": {
+          "commit": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+          "line": 21,
+          "historical_id": "tls.store"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 139,
+        "expected": "05733bd6ca8d4a9b30d6a1c99d24ab0983c8d2408fb29cbb955de06d325bd095",
+        "actual": "3a2a06cae0cc5dd4abbb733bc7e9b0144e090cfc53b4d3ccacffc596b04baaf1",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP08_FinalLoadTransferDelta.jsonl/load/source"
+        ],
+        "current_row_id": "load",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 139,
+          "historical_id": "load"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP04_OpcodeSlots.jsonl",
+        "line": 139,
+        "expected": "056583cf3af790b2a6e8805fb2938c1a2057e108694fbede24d6b853aa39054c",
+        "actual": "6beddf4edb12d6f23b775c04ea85e3d8445613010904792a9c3a74f83cbde08d",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP08_FinalLoadTransferDelta.jsonl/load/slot_source"
+        ],
+        "current_row_id": "load",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 139,
+          "historical_id": "load"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "OpcodeSchema.normalized.jsonl",
+        "line": 200,
+        "expected": "e3befc160e9c0ca938eb6770d4060ba0bd8d9e951d2a8460982b9aa718149c3c",
+        "actual": "4d5fcd84cca1232ed5269fa513bde72087cb352ad26a33f45d2c2c81b60c8b5c",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP08_FinalLoadTransferDelta.jsonl/store/source"
+        ],
+        "current_row_id": "store",
+        "historical_evidence": {
+          "commit": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+          "line": 200,
+          "historical_id": "store"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP05_FinalOpcodeValidationRows.jsonl",
+        "line": 188,
+        "expected": "e9743c33dbd977251940a80c7184859ec698ac50eebf6054e314f9a74ac271a4",
+        "actual": "f59712041faee65ee448c8b08dccd1ee4da818e7f9c734bca84b1f652496924f",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP11_FinalShareReleaseDelta.jsonl/ref.share.sync/current_refs/3"
+        ],
+        "current_row_id": "ref.share.sync",
+        "historical_evidence": {
+          "commit": "9e35eda77901807b4e54f325ae1a1b8e686e5348",
+          "line": 188,
+          "historical_id": "ref.share.sync"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP05_FinalOpcodeValidationRows.jsonl",
+        "line": 178,
+        "expected": "d29a998ed261b6fd14bc26bc639565b63d27946be25e42325c0416f906cb4da5",
+        "actual": "aa276f5cc586f2d4f92a3e91bb3c8746ba94c7b20682261b999e94fcaf659024",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP11_FinalShareReleaseDelta.jsonl/ref.borrow.release/current_refs/3"
+        ],
+        "current_row_id": "ref.borrow.release",
+        "historical_evidence": {
+          "commit": "9e35eda77901807b4e54f325ae1a1b8e686e5348",
+          "line": 178,
+          "historical_id": "ref.borrow.release"
+        },
+        "classification": "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT"
+      },
+      {
+        "file": "DP07_ResultServiceRegistry.jsonl",
+        "line": 13,
+        "expected": "613e9484b5e4119774f0debc768e23cc8f0d61c9c59e55afd8735f636a9fcca3",
+        "actual": "ce5219d6bfa6e9ce4c744f774e3e31eb136766fd7c71090b33ff530f244cd382",
+        "reason": "current row digest mismatch (may be historic ref)",
+        "referencing_contexts": [
+          "/definitions/DP10_ProcessInfoContract.jsonl/DP10-PROCESS-INFO-AUTHORITY/source/2",
+          "/definitions/DP10_ProcessInfoContract.jsonl/os.process.info/source/2"
+        ],
+        "current_row_id": "os.process.info",
+        "historical_evidence": null,
+        "classification": "SOURCE_PROVENANCE_HASH_UNRESOLVED_HISTORICAL_BYTES_CURRENT_DEFINITION_PRESENT"
+      }
+    ],
+    "named_contract_refs_without_exact_id": [],
+    "excluded_external_or_provenance_paths": {
+      "C16_OpcodeTargetRoutes.candidate.jsonl": 195,
+      "DP06_VectorMemoryIntegration.jsonl": 4,
+      "DP09_DP10_DP11_OpcodeSupplement.prep.jsonl": 55,
+      "DP15_NativeTLSAccessRecipes.jsonl": 9
+    },
+    "note": "The old structured source-ref hashes arise in source derivation/prior rows, not the actual current semantic projection table row identities. Historical identity is checked when prior committed bytes are available; unresolved history is retained and must not be overwritten. Exact current row meaning included, but independent exhaustive prose dependency/authority review still required before complete model card admission.",
+    "historical_source_reconciliation": {
+      "HISTORICAL_SOURCE_ROW_CONFIRMED_SAME_RECORD_ID_CURRENT_DEFINITION_PRESENT": 117,
+      "SOURCE_PROVENANCE_HASH_UNRESOLVED_HISTORICAL_BYTES_CURRENT_DEFINITION_PRESENT": 1
+    }
+  },
+  "budget_scope": {
+    "cumulative_run_input_cap": 16384,
+    "raw_route_minimum_full_cards": 2,
+    "maximum_each_card_if_two_and_equal_no_other_input": 8192,
+    "additional_material": "Actual request including source bytes/conditions, target/profile, explicit base/edit permissions/preservation, complete required wire schema/detail closure, output/identity/hash, provider wrappers. These consume additional input, so actual admissible per-card amount is strictly smaller."
+  },
+  "conclusion": [
+    "For the smaller card subset alone, current tagged exact O/A/L/R representation and alternate literal shorthand/readable positional notation exceed 16384 run input tokens under both measured local public BPE encodings; the actual source definitions and user/context/provider wrapper are extra.",
+    "The minimum raw intake then generate requires the complete card at least twice under the current same-prompt design. Two copies of even the smallest measured reversible subset exceed the cumulative run cap before all other prompt materials. This is direct local count for exact payloads and public encoding, not a universal impossibility proof or actual provider count.",
+    "Exact source projection reconstruction does not establish provider token-fit or sufficient model interpretation. A stronger semantic factoring with explicit common rule and parameters (no semantic omission), or an authorized design budget/phase decision, is needed and must be verified before claiming ordinary live raw route practical. E_LIMIT/BLOCKED for actual oversized runs remains mandatory.",
+    "The parameterized family template reconstructs exact card/core rows and strings, but explicit parameters/templates add size relative to shortest current reversible notation. It does not make the cumulative cap feasible."
+  ],
+  "product_implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "local_assets": {
+    "git_design_candidate": [
+      {
+        "path": "DP03_FinalCompleteMeaningRenderDesignCardSubset.json",
+        "sha256": "1be78aa3d7ea798d0535b02a5a6f585aaaa7e76ec551f98a74d9e525064f7ad2",
+        "bytes": 190028,
+        "disposition": "PENDING_PARENT_ADOPTION"
+      },
+      {
+        "path": "DP03_FinalCompleteMeaningRenderDesignExpanded.json",
+        "sha256": "6c2b834ecd9163948c5c76f8d881df26e206c9b6ea4683ff166bc85a4dcde4ef",
+        "bytes": 2365917,
+        "disposition": "PENDING_PARENT_ADOPTION"
+      },
+      {
+        "path": "DP03_FinalCompleteMeaningRenderDesignFamilyCard.txt",
+        "sha256": "c706f300faec658418c8a6642ac96f549f569e39a25b7b44477454ea062400c7",
+        "bytes": 113699,
+        "disposition": "PENDING_PARENT_ADOPTION"
+      },
+      {
+        "path": "DP03_FinalCompleteMeaningRenderDesignFamilyCore.txt",
+        "sha256": "fa8b0e86e6faccde79c19e46f03dc73736fdd6b455e8821a1a71338c7eb9aaf8",
+        "bytes": 472383,
+        "disposition": "PENDING_PARENT_ADOPTION"
+      },
+      {
+        "path": "DP03_FinalCompleteMeaningRenderDesignReadableNotation.txt",
+        "sha256": "e7bb63a9ac89d8030b26d6e344018fe2f390a26e670cdb2f1eff4b653437e2bb",
+        "bytes": 105275,
+        "disposition": "PENDING_PARENT_ADOPTION"
+      }
+    ],
+    "user_managed_tokenizer": {
+      "path": "C:\\Users\\ohira\\AppData\\Local\\AIC-R8-Design\\dp03-card-tokenizer-012",
+      "files": 246,
+      "bytes": 12753734,
+      "disposition": "RETAIN_FOR_EXACT_REPRODUCTION_PENDING_PARENT_DESIGN_DISPOSITION"
+    },
+    "private_wsl_preparation": "~/.local/state/aic-r8-design/dp03-card-render/render.py retained for exact source projection and rendering reproducibility; no global install, no cleanup or capacity recovery claimed."
+  },
+  "design_finding": {
+    "required_card": "Full meaning card for all 349/20 with exact referenced definitions in prompt, lossless deterministic decoding and same semantics in both formats.",
+    "budget": "16384 cumulative per run, raw normal route minimum INTAKE+GENERATE (two complete cards), other prompt parts additional.",
+    "observed_smallest_card_subset_bpe": {
+      "o200k_base": 41023,
+      "cl100k_base": 40505
+    },
+    "two_phase_lower_bound_for_this_exact_candidate": {
+      "o200k_base": 82046,
+      "cl100k_base": 81010
+    },
+    "important_limit": "These are exact counts for the named public BPE encodings and exact subset payload (not actual model). No assertion that all conceivable equivalent renderings cannot fit. However no examined exact lossless model-readable rendering establishes feasible ordinary use at existing cap, and actual complete card larger. Current design closure cannot rely on unknown provider-count feasibility while mandatory regular use is unresolved.",
+    "resolution_options": [
+      "Review exact normative semantic projection P to define compositional operation families with mathematically sufficient model-facing rule parameters, prove equivalence to every row and resolve all transitive meaning before comparing actual count. A merely shorter card or per-task subset cannot satisfy complete card.",
+      "If independently equivalent and complete minimal card remains beyond cumulative cap, return owner scope/budget/phase design decision; do not silently change cap or complete-card condition."
+    ],
+    "implementation_and_quality": "NOT_STARTED/NOT_RUN"
+  },
+  "later_design_reconciliation": {
+    "state": "MEASURED_SOURCE_SNAPSHOT_RETAINED",
+    "note": "Counts remain exact for retained candidate payload bytes and public local BPE encodings; subsequent active design corrections are not represented as remeasured. Earlier source row 613e9484... retained as historical unlocated bytes; current process-info result-family source reference is explicitly rebound to current exact row. The capacity decision remains pending; actual provider count is not obtained.",
+    "current_process_info_contract_ref": {
+      "path": "DP10_ProcessInfoContract.jsonl",
+      "sha256": "47bf2a2cb341ab7d86798a1638b61d6ca83418ef3e184afa06f723c93dc110c8"
+    }
+  }
+}

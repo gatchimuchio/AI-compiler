@@ -1541,6 +1541,33 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "inspect"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              },
+              "evidence_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },

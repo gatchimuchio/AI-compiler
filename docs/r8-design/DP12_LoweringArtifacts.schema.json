@@ -17,6 +17,12 @@
     },
     {
       "$ref": "#/$defs/PassRecord"
+    },
+    {
+      "$ref": "#/$defs/OptimizationProfile"
+    },
+    {
+      "$ref": "#/$defs/PassDecisionList"
     }
   ],
   "$defs": {
@@ -801,6 +807,19 @@
         },
         "recorded_resource_ref": {
           "$ref": "#/$defs/PresentRef"
+        },
+        "pass_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "optimization_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "decisions_ref": {
+          "$ref": "#/$defs/PresentRef"
         }
       },
       "required": [
@@ -812,7 +831,232 @@
         "source_map_ref",
         "charge_map_ref",
         "checked_invariants_ref",
-        "recorded_resource_ref"
+        "recorded_resource_ref",
+        "pass_version",
+        "semantic_profile",
+        "optimization_profile",
+        "decisions_ref"
+      ],
+      "additionalProperties": false
+    },
+    "OptimizationPassId": {
+      "enum": [
+        "CONSTANT_FOLD",
+        "COPY_PROP",
+        "DCE",
+        "CSE",
+        "CFG_SIMPLIFY"
+      ]
+    },
+    "OptimizationLimits": {
+      "type": "object",
+      "properties": {
+        "max_rewrites": {
+          "$ref": "#/$defs/UDec"
+        },
+        "max_visits": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "max_rewrites",
+        "max_visits"
+      ],
+      "additionalProperties": false
+    },
+    "OptimizationSettings": {
+      "type": "object",
+      "properties": {
+        "pass_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OptimizationPassId"
+          },
+          "uniqueItems": true
+        },
+        "limits": {
+          "$ref": "#/$defs/OptimizationLimits"
+        },
+        "feature_flags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "strict_semantics": {
+          "const": true
+        }
+      },
+      "required": [
+        "pass_ids",
+        "limits",
+        "feature_flags",
+        "strict_semantics"
+      ],
+      "additionalProperties": false
+    },
+    "OptimizationProfile": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.OptimizationProfile/1"
+        },
+        "selection": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "APPROVED_PRESET"
+                },
+                "preset_ref": {
+                  "$ref": "#/$defs/ProfileRef"
+                }
+              },
+              "required": [
+                "kind",
+                "preset_ref"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "USER_SETTINGS"
+                },
+                "settings": {
+                  "$ref": "#/$defs/OptimizationSettings"
+                }
+              },
+              "required": [
+                "kind",
+                "settings"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "resolved_settings": {
+          "$ref": "#/$defs/OptimizationSettings"
+        },
+        "resource_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "schema",
+        "selection",
+        "resolved_settings",
+        "resource_profile"
+      ],
+      "additionalProperties": false
+    },
+    "PassDecision": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.LoweringPassDecision/1"
+        },
+        "pass_id": {
+          "enum": [
+            "PASS-01-LEGALIZE",
+            "PASS-02-PHI",
+            "PASS-03-OPT",
+            "PASS-04-SELECT",
+            "PASS-05-LIVENESS-ALLOC",
+            "PASS-06-SCHEDULE",
+            "PASS-07-FRAME",
+            "PASS-08-BRANCH-LAYOUT",
+            "PASS-09-READY"
+          ]
+        },
+        "pass_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rule_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "disposition": {
+          "enum": [
+            "APPLIED",
+            "RETAINED",
+            "NOT_APPLICABLE",
+            "FALLBACK",
+            "REJECTED"
+          ]
+        },
+        "reason_code": {
+          "enum": [
+            "REQUIRED_TRANSFORM",
+            "BASELINE",
+            "PROVEN_EQUIVALENCE",
+            "PRECONDITION_NOT_MET",
+            "DISABLED",
+            "BUDGET_LIMIT",
+            "UNSUPPORTED_FORM",
+            "INVALID_INPUT",
+            "GUARD_UNPROVEN",
+            "PROFILE_MISMATCH"
+          ]
+        },
+        "precondition_evidence_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "semantic_preservation_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "pass_id",
+        "pass_version",
+        "rule_id",
+        "source_ids",
+        "disposition",
+        "reason_code",
+        "precondition_evidence_ref",
+        "semantic_preservation_ref"
+      ],
+      "additionalProperties": false
+    },
+    "PassDecisionList": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.LoweringPassDecisionList/1"
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PassDecision"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "decisions"
       ],
       "additionalProperties": false
     }

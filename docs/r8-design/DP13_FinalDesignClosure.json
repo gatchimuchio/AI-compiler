@@ -1,0 +1,1210 @@
+{
+  "id": "DP13-FINAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_LOCAL_DIRECT_ISA_ENCODING_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION",
+  "basis_main": "a2c8167948d828a57ab2a02e6ea483fead206723",
+  "owner_adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "formal_dependencies": [
+    {
+      "id": "DP01",
+      "path": "DP01_ProfileRegistry.json",
+      "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a",
+      "state": "COMPLETED_PROFILE_BOUNDARY_LEDGER"
+    },
+    {
+      "id": "DP05",
+      "path": "DP05_FinalDesignClosure.json",
+      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
+      "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP06",
+      "path": "DP06_FinalDesignClosure.json",
+      "sha256": "0b565ccb8287fc56ae3ce9cb8de4dc448171846339fc2c94c55a752ab6fb7dec",
+      "state": "COMPLETED_LOCAL_NUMERIC_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP07",
+      "path": "DP07_FinalDesignClosure.json",
+      "sha256": "b3e7c40388735e23813d9d71769dba0b0cb4961c55d8846e78ee1f365af5b4a3",
+      "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP08",
+      "path": "DP08_FinalDesignClosure.json",
+      "sha256": "b58423921557c2d51ff61a8805ca9ded18f8b39bc1a0798f3ced0f1ced6bddea",
+      "state": "COMPLETED_LOCAL_MEMORY_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP09",
+      "path": "DP09_FinalDesignClosure.json",
+      "sha256": "2baf530a5ddc12d49fff4ef0314810a53f89f3e616273b48379c00d2664c9a99",
+      "state": "COMPLETED_LOCAL_CALL_ABI_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP10",
+      "path": "DP10_FinalDesignClosure.json",
+      "sha256": "9ebb9e266d18e39b0f4d1e5cb7e9362ebc42437b4066dbe46618ebfd7c2be573",
+      "state": "COMPLETED_LOCAL_SERVICE_MODULE_EFFECT_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP11",
+      "path": "DP11_FinalDesignClosure.json",
+      "sha256": "a9851b40ee743d16b2b3f4df3837e10c95f5723d78b931d1ef327b4346847b67",
+      "state": "COMPLETED_LOCAL_CONCURRENCY_ATOMIC_TLS_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP12",
+      "path": "DP12_FinalDesignClosure.json",
+      "sha256": "566a5173da18272467c93549e792c304e9aefd864a33f3004327e45063054735",
+      "state": "COMPLETED_LOCAL_LOWERING_MACHINE_IR_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP19",
+      "path": "DP19_LocalDesignClosure.json",
+      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP20",
+      "path": "DP20_LocalDesignClosure.json",
+      "sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    }
+  ],
+  "assets": [
+    {
+      "path": "DP13_A64CommonForms.jsonl",
+      "sha256": "c125cf7638f53e3dbcae6866339044ddab4e594aa4766e236b770d169aa63402"
+    },
+    {
+      "path": "DP13_A64CommonIntegration.jsonl",
+      "sha256": "7734ce277ce351006d2bf28ff723eb670ced1b6d66b068be0abb5e282fe84d6b"
+    },
+    {
+      "path": "DP13_A64CommonPackingContract.jsonl",
+      "sha256": "14efb24ccb2994f54c9ef23cd012d341cd37fc459c9e52b5f1109e77efcdb34e"
+    },
+    {
+      "path": "DP13_A64CommonSourceEvidence.json",
+      "sha256": "1413cba8ec67134e01af3d4f15c00441b018823d83cc7796e18458a5c1f354ea"
+    },
+    {
+      "path": "DP13_AMD411_CorrectionPlan.jsonl",
+      "sha256": "ecd4f85f494f5f51327b497f416cba928f81b668d02cfbcffe30e1f970054a49"
+    },
+    {
+      "path": "DP13_AMD411_FormAudit.jsonl",
+      "sha256": "fff0aeea47dacb56e2b6a2c7a638d5cf61225d009094ce5e9204ca1659b887b2"
+    },
+    {
+      "path": "DP13_AMD411_Integration.jsonl",
+      "sha256": "a5e29556b30befc8f9ff3ff5b7d36f80981de7afbca278993cd1b992d057e32c"
+    },
+    {
+      "path": "DP13_AMD411_SourceEvidence.json",
+      "sha256": "ce213a4af0985e407e1ea96584027c206268a56eb73de235aa22319e9576f3e4"
+    },
+    {
+      "path": "DP13_DP14_RelocationMap.candidate.jsonl",
+      "sha256": "ebda89f12bb70ccfc563d6dbf44c69180d98da6e7a07d735d31f3e550701ff44"
+    },
+    {
+      "path": "DP13_DP15_NativeBoundaryIntegration.json",
+      "sha256": "8cbdd2d898089f4e02d919ff0228759a83b4ee1fb6654f87a8ce05f48366b1a6"
+    },
+    {
+      "path": "DP13_EncodingRows.candidate.jsonl",
+      "sha256": "4513c35d3414b16e718f3953aa9419209effcd8d16c97c61575a5652c987ec20"
+    },
+    {
+      "path": "DP13_FinalA64MissingProducers.jsonl",
+      "sha256": "1517f4c386c76730f983b9d5efc53b7e621aeff024e9652a71d502fd0c4a9c20"
+    },
+    {
+      "path": "DP13_FinalDesignPreparationSummary.json",
+      "sha256": "760d1066115048369f791a7fd39cf5303f67d3da5fad2105b140388d238a31c6"
+    },
+    {
+      "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+      "sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902"
+    },
+    {
+      "path": "DP13_FinalEncoderOutput.schema.json",
+      "sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a"
+    },
+    {
+      "path": "DP13_FinalFormRegistry.jsonl",
+      "sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53"
+    },
+    {
+      "path": "DP13_FinalMIRFixupSchemaDelta.json",
+      "sha256": "45923ab6f9f755678f6b2ab86d02513c6aa608ad00567712b96a95decefe349c"
+    },
+    {
+      "path": "DP13_FinalMIRRouteAudit.jsonl",
+      "sha256": "2e75cb5acbc01c14a4bb341fb4deb8013356845119a544724853e0a5e5f6c840"
+    },
+    {
+      "path": "DP13_FinalRelocationPrimaryAudit.jsonl",
+      "sha256": "3332f8a53986d7e6f8b4bbcf85b848dfabcbe6ed8ccd2a4b0d9c605dc6954d08"
+    },
+    {
+      "path": "DP13_FinalRelocationRegistry.jsonl",
+      "sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b"
+    },
+    {
+      "path": "DP13_FinalSourceCorrections.jsonl",
+      "sha256": "407a97fea22d0dba365978acbe25a5e46d509ede8dba62b99e4e1cd0558cee31"
+    },
+    {
+      "path": "DP13_FinalSourceReceipts.json",
+      "sha256": "ff34d17b2d26eea46915d90c8efeb98b75ae5f6011367ebac3751cf731d4c6a5"
+    },
+    {
+      "path": "DP13_FinalSSE2Move128Addendum.jsonl",
+      "sha256": "cb92ae6e57586095184c604eb51ff4f902bfe3a3a7b23b57bc0f09e11e3f714b"
+    },
+    {
+      "path": "DP13_FinalTargetProfileBindings.jsonl",
+      "sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5"
+    },
+    {
+      "path": "DP13_FinalWordMIRBindings.jsonl",
+      "sha256": "7e3943d55679a1d0a7c7053042f48e35ae5c41e36c5c0d66b22443c948343ef8"
+    },
+    {
+      "path": "DP13_MachX86RelocationContract.jsonl",
+      "sha256": "648eb70fdd6fa03d07cee906019a5c2841822ebc986021388c65987ef607bbd5"
+    },
+    {
+      "path": "DP13_MachX86RelocationIntegration.jsonl",
+      "sha256": "8af8556b8751fc136772d8c8754bf01bc57900ef30799e150295dfe46cecb2d8"
+    },
+    {
+      "path": "DP13_MachX86RelocationReferenceFixtures.jsonl",
+      "sha256": "03be5170b505ef10bc69e8e539a8fc5b76767f10ac3197137055009113759227"
+    },
+    {
+      "path": "DP13_MachX86RelocationSourceEvidence.json",
+      "sha256": "89e3ad9f63608308fd01705b0f7f6edbeb0190e6f431956425f69dbecb193180"
+    },
+    {
+      "path": "DP13_NativeTLSFormsAddendum.jsonl",
+      "sha256": "2af172e43570b7527650013c08151618ee6486cc1455a61a5d721ed75ca120f4"
+    },
+    {
+      "path": "DP13_RV64CommonForms.jsonl",
+      "sha256": "1f400a1025abb36ea900680ca6f2f158a57d2d694d7be4f7dec0e9f806d697ba"
+    },
+    {
+      "path": "DP13_RV64CommonIntegration.jsonl",
+      "sha256": "90a273ddfd505faa67cdfa174da3add7c4a391c84ea41b5d2194c65b715c9233"
+    },
+    {
+      "path": "DP13_RV64CommonPackingContract.jsonl",
+      "sha256": "f70145ba9837ced3174e2fc76db8659098d90b38387a1ba3dce4b45eae2f4480"
+    },
+    {
+      "path": "DP13_RV64CommonSourceEvidence.json",
+      "sha256": "517b4ac719aea14d0be03f94eded41bf5b86a77430eea6c6e7863c6b8ec78b5f"
+    },
+    {
+      "path": "DP13_X86CommonAtomicFpBinding.jsonl",
+      "sha256": "b6db023d305feee9be859959347e1bf4d2b2185c35eb763877ccdb135952ece3"
+    },
+    {
+      "path": "DP13_X86CommonForms.jsonl",
+      "sha256": "e6771688c21561dc256d1be7119e52638fa4ca0cea27195741cabbd9aad81df8"
+    },
+    {
+      "path": "DP13_X86CommonIntegration.jsonl",
+      "sha256": "883727a7aeccbe1cbf81abe4371c1f83323b62d95f95337b201da329a9c62698"
+    },
+    {
+      "path": "DP13_X86CommonPackingContract.jsonl",
+      "sha256": "8485a38625302d50dd2f29a831c81840a8e95344cbdae8dfb783a9f3d0dc6ae7"
+    },
+    {
+      "path": "DP13_X86CommonSourceEvidence.json",
+      "sha256": "a0782eb889953010c56c1b47813737b06d2312bc5ac0fc1b8fa04c6958acda2b"
+    }
+  ],
+  "central_bindings": [
+    {
+      "path": "OpcodeSchema.normalized.jsonl",
+      "sha256": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856"
+    },
+    {
+      "path": "C16_OpcodeTargetRoutes.candidate.jsonl",
+      "sha256": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce"
+    },
+    {
+      "path": "DP12_FinalRouteMissingLedger.jsonl",
+      "sha256": "8b2ab1f8a3670a2135d9d1aa34b9a84f1ffe456e0060c7a2ebb7acecc12f27a6"
+    },
+    {
+      "path": "DP12_FinalWordMIRConstruction.jsonl",
+      "sha256": "c43dafd46f5fd91f5ceeb353a26ce48b0f9351fa48ab12b1391522e8a62e69e7"
+    },
+    {
+      "path": "DP12_MirContract.candidate.schema.json",
+      "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+    }
+  ],
+  "clause_bindings": [
+    {
+      "contract": "D13",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 1,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 24,
+      "source_row_sha256_no_lf": "018d2971026e76257c3b94af4332388293e85e910044b39f533a35f918b63923",
+      "clause_sha256_utf8": "89b81692e44d7f80fa3b9e96332ab30baf6243de32841b2a0dba0c275ec23400",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 1,
+          "selector": "DP13-ADMISSION",
+          "sha256_no_lf": "b9d787bce37e75dfc1dfa1f75b11c2e8ee5b84a90fae83fb7152c16d465b2ac2"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 1,
+          "selector": "x86_64/add.regmem",
+          "sha256_no_lf": "cc36a8c4e583dbbec3ecc95dd2a1b9c87331f1f33a98a4f0b49333f1285caf79"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 89,
+          "selector": "aarch64/add.imm",
+          "sha256_no_lf": "41f5b49775177d4d579f7da156e89c98228982855bf4f30ad6a8f107487abb5f"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 178,
+          "selector": "riscv64/add",
+          "sha256_no_lf": "694312ed57ad3dd9ef5a9c7f8b73c5b8a369edf4e8809fb935727c2d3f841513"
+        },
+        {
+          "path": "DP13_FinalTargetProfileBindings.jsonl",
+          "file_sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+          "line": 1,
+          "selector": "T-LX",
+          "sha256_no_lf": "3f746f74d2fc82c218950f269160e2f4aee918fe4fcea8c3279e69ad37160263"
+        },
+        {
+          "path": "DP13_FinalMIRFixupSchemaDelta.json",
+          "file_sha256": "45923ab6f9f755678f6b2ab86d02513c6aa608ad00567712b96a95decefe349c",
+          "json_pointer": "/add_defs/SymbolicFixupPlan"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 305,
+          "selector": "x86_64/sse2.movdqu.load",
+          "sha256_no_lf": "d6f55e645fe8fd029df861a983de551292684470fab7183388f23feaba914b0d"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 311,
+          "selector": "aarch64/ldr.literal.q",
+          "sha256_no_lf": "b257a8c6029c408c8ccb46c64592e20eb70c60646b8443c4ee8c813e16ab2d1f"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D13",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 2,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 24,
+      "source_row_sha256_no_lf": "018d2971026e76257c3b94af4332388293e85e910044b39f533a35f918b63923",
+      "clause_sha256_utf8": "5daafe4b0a7a39dffe2446ebca174617f083c77b9f55b2a952fff547d003a857",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 2,
+          "selector": "DP13-ENCODE-X86",
+          "sha256_no_lf": "a0b8f0664b3fcc7296f6cf6bd8f28800f615984df92a7d9ccc67730b18c1cec9"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 3,
+          "selector": "DP13-ENCODE-A64-RV",
+          "sha256_no_lf": "d4657c0c4c6794bb88b4995b7eeaa56cce160a8495cdd5f67523b9a5612a59ab"
+        },
+        {
+          "path": "DP13_FinalA64MissingProducers.jsonl",
+          "file_sha256": "1517f4c386c76730f983b9d5efc53b7e621aeff024e9652a71d502fd0c4a9c20",
+          "line": 6,
+          "selector": "A64-LITERAL-POOL-PLAN",
+          "sha256_no_lf": "cf45c5ff74f5f32f25190176c311d868518f130feb9fc25b7fbd7d5fd898376b"
+        },
+        {
+          "path": "DP13_FinalSSE2Move128Addendum.jsonl",
+          "file_sha256": "cb92ae6e57586095184c604eb51ff4f902bfe3a3a7b23b57bc0f09e11e3f714b",
+          "line": 1,
+          "selector": "X86-SSE2-MOVDQU-LOAD",
+          "sha256_no_lf": "422cbb64ae91a13041aa1296454362d8d16c1fc3fdd33c36ca7449a84a5170f9"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D13",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 3,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 24,
+      "source_row_sha256_no_lf": "018d2971026e76257c3b94af4332388293e85e910044b39f533a35f918b63923",
+      "clause_sha256_utf8": "8a2e046b0e91decc273780d590dec9d0db54918d96193a5fb5ba24f21982ec78",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 1,
+          "selector": "DP13-ADMISSION",
+          "sha256_no_lf": "b9d787bce37e75dfc1dfa1f75b11c2e8ee5b84a90fae83fb7152c16d465b2ac2"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 3,
+          "selector": "DP13-ENCODE-A64-RV",
+          "sha256_no_lf": "d4657c0c4c6794bb88b4995b7eeaa56cce160a8495cdd5f67523b9a5612a59ab"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 2,
+          "selector": "DP13-ENCODE-X86",
+          "sha256_no_lf": "a0b8f0664b3fcc7296f6cf6bd8f28800f615984df92a7d9ccc67730b18c1cec9"
+        },
+        {
+          "path": "DP13_FinalTargetProfileBindings.jsonl",
+          "file_sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+          "line": 3,
+          "selector": "T-LR",
+          "sha256_no_lf": "7366a9e55ddc584655f82dc5e2d2ed7b8374c3df540e4615aa0980a20a17749a"
+        },
+        {
+          "path": "DP13_FinalDesignPreparationSummary.json",
+          "file_sha256": "760d1066115048369f791a7fd39cf5303f67d3da5fad2105b140388d238a31c6",
+          "json_pointer": "/verified_design_consistency"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D13",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 4,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 24,
+      "source_row_sha256_no_lf": "018d2971026e76257c3b94af4332388293e85e910044b39f533a35f918b63923",
+      "clause_sha256_utf8": "d6ef39b3cf0126a9882b0a4e2c8f9743075a328900747ec654256c36f5e96887",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 4,
+          "selector": "DP13-LOCAL-FIXUP",
+          "sha256_no_lf": "e1f8eb88705dfe79145915b91dffcd1abdae29a7d819e44a9292b60e1ea7d7a9"
+        },
+        {
+          "path": "DP12_BranchLayoutDesign.jsonl",
+          "file_sha256": "09f5f4a6ed12722f5e7e04278bd9911879b27dbfc262733d57c3503e3ca0b60f",
+          "line": 5,
+          "selector": "LAYOUT-FINAL-CHECK",
+          "sha256_no_lf": "9134a518efbeaf4e893b93227bfdcc39b8cdd8b9d88053005486fcd9bdc15ace"
+        },
+        {
+          "path": "DP13_FinalA64MissingProducers.jsonl",
+          "file_sha256": "1517f4c386c76730f983b9d5efc53b7e621aeff024e9652a71d502fd0c4a9c20",
+          "line": 6,
+          "selector": "A64-LITERAL-POOL-PLAN",
+          "sha256_no_lf": "cf45c5ff74f5f32f25190176c311d868518f130feb9fc25b7fbd7d5fd898376b"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D13",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 5,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 24,
+      "source_row_sha256_no_lf": "018d2971026e76257c3b94af4332388293e85e910044b39f533a35f918b63923",
+      "clause_sha256_utf8": "a763176bf5d108ba4efd6e3c5fd752da13f2a1ec042045dde46caef941398930",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 5,
+          "selector": "DP13-ENCODER-OUTPUT",
+          "sha256_no_lf": "5c013610b353a1cc48ff3e26d036abd93d1fb813e466e885d6fd03c9ee5bc2fe"
+        },
+        {
+          "path": "DP13_FinalEncoderOutput.schema.json",
+          "file_sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a",
+          "json_pointer": "/$defs/MachineByteSections"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D13",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 6,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 24,
+      "source_row_sha256_no_lf": "018d2971026e76257c3b94af4332388293e85e910044b39f533a35f918b63923",
+      "clause_sha256_utf8": "b67130d73c90ae639f2717051183121f5a6b50161d89c6bd99d20147c2f69780",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 6,
+          "selector": "DP13-TRACE",
+          "sha256_no_lf": "80494fb3a546d748a259d6e10d4b8cb893447995ff134771e415b27733172cfd"
+        },
+        {
+          "path": "DP13_FinalTargetProfileBindings.jsonl",
+          "file_sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+          "line": 7,
+          "selector": "T-MA",
+          "sha256_no_lf": "27a8c330098a842e333e418f6caea3103c13de20ab61b1c0567dd19f25435bcb"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "selector": "D14-WRITER-SCOPE",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP14_DP15_CLOSURES"
+        },
+        {
+          "path": "DP15_FinalLinkAndObservationContract.jsonl",
+          "selector": "D15-NATIVE-ADAPTER-OUTPUT",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP14_DP15_CLOSURES"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D13.reloc",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 1,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 25,
+      "source_row_sha256_no_lf": "adec45a23ef75cd78177faf90a9bc09e6bd3ac5b33fa0a222fb111978c285b0e",
+      "clause_sha256_utf8": "f7d35ce51970cb82a88e8c883c08723b58c580c96345d7dced70be216cb78e36",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 1,
+          "selector": "DP13-ADMISSION",
+          "sha256_no_lf": "b9d787bce37e75dfc1dfa1f75b11c2e8ee5b84a90fae83fb7152c16d465b2ac2"
+        },
+        {
+          "path": "DP13_FinalMIRFixupSchemaDelta.json",
+          "file_sha256": "45923ab6f9f755678f6b2ab86d02513c6aa608ad00567712b96a95decefe349c",
+          "json_pointer": "/add_defs/SymbolicFixupPlan"
+        },
+        {
+          "path": "DP12_MirContract.candidate.schema.json",
+          "file_sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757",
+          "json_pointer": "/$defs/RelocationIntent"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D13.reloc",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 2,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 25,
+      "source_row_sha256_no_lf": "adec45a23ef75cd78177faf90a9bc09e6bd3ac5b33fa0a222fb111978c285b0e",
+      "clause_sha256_utf8": "3ec04b8a35b4fcc3afb0afe8188f784faa0e69b647c6bd9935c622e5383071ad",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 4,
+          "selector": "DP13-LOCAL-FIXUP",
+          "sha256_no_lf": "e1f8eb88705dfe79145915b91dffcd1abdae29a7d819e44a9292b60e1ea7d7a9"
+        },
+        {
+          "path": "DP13_FinalEncoderOutput.schema.json",
+          "file_sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a",
+          "json_pointer": "/$defs/RelocPatchRecord"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D13.reloc",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 3,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 25,
+      "source_row_sha256_no_lf": "adec45a23ef75cd78177faf90a9bc09e6bd3ac5b33fa0a222fb111978c285b0e",
+      "clause_sha256_utf8": "c4553be3788cf1f0052f11959ac34ebfc3f727b7e4fb003c3e73ae5ea8cdc487",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 4,
+          "selector": "DP13-LOCAL-FIXUP",
+          "sha256_no_lf": "e1f8eb88705dfe79145915b91dffcd1abdae29a7d819e44a9292b60e1ea7d7a9"
+        },
+        {
+          "path": "DP13_FinalRelocationRegistry.jsonl",
+          "file_sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+          "line": 100,
+          "selector": "T-LX/R_X86_64_TLSDESC_CALL",
+          "sha256_no_lf": "bf29df8dd1435cdf0b239c41e6f8426d0fa04f2b9e96ad0b431056de76b34063"
+        },
+        {
+          "path": "DP13_FinalRelocationRegistry.jsonl",
+          "file_sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+          "line": 39,
+          "selector": "T-LR/R_RISCV_CALL_PLT",
+          "sha256_no_lf": "030f495a0957a379a79851b95d0d51b3c3e2e3598050ea82e5a211b32f7a4062"
+        },
+        {
+          "path": "DP13_FinalRelocationRegistry.jsonl",
+          "file_sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+          "line": 93,
+          "selector": "T-MA/ARM64_RELOC_ADDEND",
+          "sha256_no_lf": "d5370268bb7eb06e663eba0b2287cbded86f067fded77cf9d303a77753f8615c"
+        },
+        {
+          "path": "DP13_FinalSourceCorrections.jsonl",
+          "file_sha256": "407a97fea22d0dba365978acbe25a5e46d509ede8dba62b99e4e1cd0558cee31",
+          "line": 2,
+          "selector": "FIX-MACH-A64-RELOC-PAIR",
+          "sha256_no_lf": "dbde2dd6b33e9f5dc5fecf49a2788a801246c528f3f24b56fb82d3ed036feaca"
+        },
+        {
+          "path": "DP13_FinalRelocationRegistry.jsonl",
+          "file_sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+          "line": 19,
+          "selector": "T-LA/R_AARCH64_LD_PREL_LO19",
+          "sha256_no_lf": "1334c071c2bcbd163e3359108aef576c44f557af773535172a9abe9f27cf1685"
+        },
+        {
+          "path": "DP13_FinalRelocationRegistry.jsonl",
+          "file_sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+          "line": 23,
+          "selector": "T-LA/R_AARCH64_TSTBR14",
+          "sha256_no_lf": "559ec8db70c555f7101c8c7d5453c629dac2010c2aa8265cd6d802acbdb15785"
+        },
+        {
+          "path": "DP13_FinalRelocationRegistry.jsonl",
+          "file_sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+          "line": 71,
+          "selector": "T-WA/IMAGE_REL_ARM64_BRANCH14",
+          "sha256_no_lf": "2e5bcc91d62e8f079f1be69d81d0ad82378b10c9c27676ebd98a9031923c4545"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R13",
+      "kind": "REQUIREMENT_CLAUSE",
+      "ordinal": 1,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 15,
+      "source_row_sha256_no_lf": "4da11f5f28808a5c2a07c4f790a3dcd0c508f2016e75d653a0f438300a494391",
+      "clause_sha256_utf8": "8f49fc9f70d413890e5a86e157163707b949d5882e82d51bea8a8b26e75c6bdf",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 1,
+          "selector": "DP13-ADMISSION",
+          "sha256_no_lf": "b9d787bce37e75dfc1dfa1f75b11c2e8ee5b84a90fae83fb7152c16d465b2ac2"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 1,
+          "selector": "x86_64/add.regmem",
+          "sha256_no_lf": "cc36a8c4e583dbbec3ecc95dd2a1b9c87331f1f33a98a4f0b49333f1285caf79"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 89,
+          "selector": "aarch64/add.imm",
+          "sha256_no_lf": "41f5b49775177d4d579f7da156e89c98228982855bf4f30ad6a8f107487abb5f"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 178,
+          "selector": "riscv64/add",
+          "sha256_no_lf": "694312ed57ad3dd9ef5a9c7f8b73c5b8a369edf4e8809fb935727c2d3f841513"
+        },
+        {
+          "path": "DP13_FinalTargetProfileBindings.jsonl",
+          "file_sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+          "line": 1,
+          "selector": "T-LX",
+          "sha256_no_lf": "3f746f74d2fc82c218950f269160e2f4aee918fe4fcea8c3279e69ad37160263"
+        },
+        {
+          "path": "DP13_FinalMIRFixupSchemaDelta.json",
+          "file_sha256": "45923ab6f9f755678f6b2ab86d02513c6aa608ad00567712b96a95decefe349c",
+          "json_pointer": "/add_defs/SymbolicFixupPlan"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 2,
+          "selector": "DP13-ENCODE-X86",
+          "sha256_no_lf": "a0b8f0664b3fcc7296f6cf6bd8f28800f615984df92a7d9ccc67730b18c1cec9"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 3,
+          "selector": "DP13-ENCODE-A64-RV",
+          "sha256_no_lf": "d4657c0c4c6794bb88b4995b7eeaa56cce160a8495cdd5f67523b9a5612a59ab"
+        },
+        {
+          "path": "DP13_FinalA64MissingProducers.jsonl",
+          "file_sha256": "1517f4c386c76730f983b9d5efc53b7e621aeff024e9652a71d502fd0c4a9c20",
+          "line": 6,
+          "selector": "A64-LITERAL-POOL-PLAN",
+          "sha256_no_lf": "cf45c5ff74f5f32f25190176c311d868518f130feb9fc25b7fbd7d5fd898376b"
+        },
+        {
+          "path": "DP13_FinalSSE2Move128Addendum.jsonl",
+          "file_sha256": "cb92ae6e57586095184c604eb51ff4f902bfe3a3a7b23b57bc0f09e11e3f714b",
+          "line": 1,
+          "selector": "X86-SSE2-MOVDQU-LOAD",
+          "sha256_no_lf": "422cbb64ae91a13041aa1296454362d8d16c1fc3fdd33c36ca7449a84a5170f9"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R13",
+      "kind": "REQUIREMENT_CLAUSE",
+      "ordinal": 2,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 15,
+      "source_row_sha256_no_lf": "4da11f5f28808a5c2a07c4f790a3dcd0c508f2016e75d653a0f438300a494391",
+      "clause_sha256_utf8": "ba28caad2f237fc718896e80ba6e88dcf523ee7c03e18785c951dd906d770784",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 5,
+          "selector": "DP13-ENCODER-OUTPUT",
+          "sha256_no_lf": "5c013610b353a1cc48ff3e26d036abd93d1fb813e466e885d6fd03c9ee5bc2fe"
+        },
+        {
+          "path": "DP13_FinalEncoderOutput.schema.json",
+          "file_sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a",
+          "json_pointer": "/$defs/MachineByteSections"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R13",
+      "kind": "REQUIREMENT_CLAUSE",
+      "ordinal": 3,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 15,
+      "source_row_sha256_no_lf": "4da11f5f28808a5c2a07c4f790a3dcd0c508f2016e75d653a0f438300a494391",
+      "clause_sha256_utf8": "53de71dafeb73e643f86d8790e220c3629be61801e22ae59103971eeb0cb7f05",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 1,
+          "selector": "DP13-ADMISSION",
+          "sha256_no_lf": "b9d787bce37e75dfc1dfa1f75b11c2e8ee5b84a90fae83fb7152c16d465b2ac2"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 3,
+          "selector": "DP13-ENCODE-A64-RV",
+          "sha256_no_lf": "d4657c0c4c6794bb88b4995b7eeaa56cce160a8495cdd5f67523b9a5612a59ab"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 2,
+          "selector": "DP13-ENCODE-X86",
+          "sha256_no_lf": "a0b8f0664b3fcc7296f6cf6bd8f28800f615984df92a7d9ccc67730b18c1cec9"
+        },
+        {
+          "path": "DP13_FinalTargetProfileBindings.jsonl",
+          "file_sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+          "line": 3,
+          "selector": "T-LR",
+          "sha256_no_lf": "7366a9e55ddc584655f82dc5e2d2ed7b8374c3df540e4615aa0980a20a17749a"
+        },
+        {
+          "path": "DP13_FinalDesignPreparationSummary.json",
+          "file_sha256": "760d1066115048369f791a7fd39cf5303f67d3da5fad2105b140388d238a31c6",
+          "json_pointer": "/verified_design_consistency"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 4,
+          "selector": "DP13-LOCAL-FIXUP",
+          "sha256_no_lf": "e1f8eb88705dfe79145915b91dffcd1abdae29a7d819e44a9292b60e1ea7d7a9"
+        },
+        {
+          "path": "DP13_FinalRelocationRegistry.jsonl",
+          "file_sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+          "line": 100,
+          "selector": "T-LX/R_X86_64_TLSDESC_CALL",
+          "sha256_no_lf": "bf29df8dd1435cdf0b239c41e6f8426d0fa04f2b9e96ad0b431056de76b34063"
+        },
+        {
+          "path": "DP13_FinalRelocationRegistry.jsonl",
+          "file_sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+          "line": 39,
+          "selector": "T-LR/R_RISCV_CALL_PLT",
+          "sha256_no_lf": "030f495a0957a379a79851b95d0d51b3c3e2e3598050ea82e5a211b32f7a4062"
+        },
+        {
+          "path": "DP13_FinalRelocationRegistry.jsonl",
+          "file_sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+          "line": 93,
+          "selector": "T-MA/ARM64_RELOC_ADDEND",
+          "sha256_no_lf": "d5370268bb7eb06e663eba0b2287cbded86f067fded77cf9d303a77753f8615c"
+        },
+        {
+          "path": "DP13_FinalSourceCorrections.jsonl",
+          "file_sha256": "407a97fea22d0dba365978acbe25a5e46d509ede8dba62b99e4e1cd0558cee31",
+          "line": 2,
+          "selector": "FIX-MACH-A64-RELOC-PAIR",
+          "sha256_no_lf": "dbde2dd6b33e9f5dc5fecf49a2788a801246c528f3f24b56fb82d3ed036feaca"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R13",
+      "kind": "REQUIREMENT_CLAUSE",
+      "ordinal": 4,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 15,
+      "source_row_sha256_no_lf": "4da11f5f28808a5c2a07c4f790a3dcd0c508f2016e75d653a0f438300a494391",
+      "clause_sha256_utf8": "31484041d594b9ca5177f3b8a4fb94acf7e9a7029204a2185818eca31740d1b0",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 1,
+          "selector": "DP13-ADMISSION",
+          "sha256_no_lf": "b9d787bce37e75dfc1dfa1f75b11c2e8ee5b84a90fae83fb7152c16d465b2ac2"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 3,
+          "selector": "DP13-ENCODE-A64-RV",
+          "sha256_no_lf": "d4657c0c4c6794bb88b4995b7eeaa56cce160a8495cdd5f67523b9a5612a59ab"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 2,
+          "selector": "DP13-ENCODE-X86",
+          "sha256_no_lf": "a0b8f0664b3fcc7296f6cf6bd8f28800f615984df92a7d9ccc67730b18c1cec9"
+        },
+        {
+          "path": "DP13_FinalTargetProfileBindings.jsonl",
+          "file_sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+          "line": 3,
+          "selector": "T-LR",
+          "sha256_no_lf": "7366a9e55ddc584655f82dc5e2d2ed7b8374c3df540e4615aa0980a20a17749a"
+        },
+        {
+          "path": "DP13_FinalDesignPreparationSummary.json",
+          "file_sha256": "760d1066115048369f791a7fd39cf5303f67d3da5fad2105b140388d238a31c6",
+          "json_pointer": "/verified_design_consistency"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R13",
+      "kind": "REQUIREMENT_CLAUSE",
+      "ordinal": 5,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 15,
+      "source_row_sha256_no_lf": "4da11f5f28808a5c2a07c4f790a3dcd0c508f2016e75d653a0f438300a494391",
+      "clause_sha256_utf8": "f176576e4000d26aa2dcbd50c3a4af6f5ebebb6a7993364f363ecc2048d7d102",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 6,
+          "selector": "DP13-TRACE",
+          "sha256_no_lf": "80494fb3a546d748a259d6e10d4b8cb893447995ff134771e415b27733172cfd"
+        },
+        {
+          "path": "DP13_FinalTargetProfileBindings.jsonl",
+          "file_sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+          "line": 7,
+          "selector": "T-MA",
+          "sha256_no_lf": "27a8c330098a842e333e418f6caea3103c13de20ab61b1c0567dd19f25435bcb"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "selector": "D14-WRITER-SCOPE",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP14_DP15_CLOSURES"
+        },
+        {
+          "path": "DP15_FinalLinkAndObservationContract.jsonl",
+          "selector": "D15-NATIVE-ADAPTER-OUTPUT",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP14_DP15_CLOSURES"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R13",
+      "kind": "ACCEPTANCE_ASSERTION",
+      "ordinal": 1,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 15,
+      "source_row_sha256_no_lf": "4da11f5f28808a5c2a07c4f790a3dcd0c508f2016e75d653a0f438300a494391",
+      "clause_sha256_utf8": "866c4aaf1b69c4f8435472ef69e507b2f460334457fc581844c9a21f46467c56",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 1,
+          "selector": "DP13-ADMISSION",
+          "sha256_no_lf": "b9d787bce37e75dfc1dfa1f75b11c2e8ee5b84a90fae83fb7152c16d465b2ac2"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 1,
+          "selector": "x86_64/add.regmem",
+          "sha256_no_lf": "cc36a8c4e583dbbec3ecc95dd2a1b9c87331f1f33a98a4f0b49333f1285caf79"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 89,
+          "selector": "aarch64/add.imm",
+          "sha256_no_lf": "41f5b49775177d4d579f7da156e89c98228982855bf4f30ad6a8f107487abb5f"
+        },
+        {
+          "path": "DP13_FinalFormRegistry.jsonl",
+          "file_sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+          "line": 178,
+          "selector": "riscv64/add",
+          "sha256_no_lf": "694312ed57ad3dd9ef5a9c7f8b73c5b8a369edf4e8809fb935727c2d3f841513"
+        },
+        {
+          "path": "DP13_FinalTargetProfileBindings.jsonl",
+          "file_sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+          "line": 1,
+          "selector": "T-LX",
+          "sha256_no_lf": "3f746f74d2fc82c218950f269160e2f4aee918fe4fcea8c3279e69ad37160263"
+        },
+        {
+          "path": "DP13_FinalMIRFixupSchemaDelta.json",
+          "file_sha256": "45923ab6f9f755678f6b2ab86d02513c6aa608ad00567712b96a95decefe349c",
+          "json_pointer": "/add_defs/SymbolicFixupPlan"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 2,
+          "selector": "DP13-ENCODE-X86",
+          "sha256_no_lf": "a0b8f0664b3fcc7296f6cf6bd8f28800f615984df92a7d9ccc67730b18c1cec9"
+        },
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 3,
+          "selector": "DP13-ENCODE-A64-RV",
+          "sha256_no_lf": "d4657c0c4c6794bb88b4995b7eeaa56cce160a8495cdd5f67523b9a5612a59ab"
+        },
+        {
+          "path": "DP13_FinalA64MissingProducers.jsonl",
+          "file_sha256": "1517f4c386c76730f983b9d5efc53b7e621aeff024e9652a71d502fd0c4a9c20",
+          "line": 6,
+          "selector": "A64-LITERAL-POOL-PLAN",
+          "sha256_no_lf": "cf45c5ff74f5f32f25190176c311d868518f130feb9fc25b7fbd7d5fd898376b"
+        },
+        {
+          "path": "DP13_FinalSSE2Move128Addendum.jsonl",
+          "file_sha256": "cb92ae6e57586095184c604eb51ff4f902bfe3a3a7b23b57bc0f09e11e3f714b",
+          "line": 1,
+          "selector": "X86-SSE2-MOVDQU-LOAD",
+          "sha256_no_lf": "422cbb64ae91a13041aa1296454362d8d16c1fc3fdd33c36ca7449a84a5170f9"
+        },
+        {
+          "path": "DP15_FinalLinkAndObservationContract.jsonl",
+          "selector": "D15-NATIVE-OBSERVATION-PRODUCER",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP14_DP15_CLOSURES"
+        }
+      ],
+      "state": "QUALITY_ASSERTION_BOUND_NOT_RUN"
+    },
+    {
+      "contract": "R13",
+      "kind": "ACCEPTANCE_ASSERTION",
+      "ordinal": 2,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 15,
+      "source_row_sha256_no_lf": "4da11f5f28808a5c2a07c4f790a3dcd0c508f2016e75d653a0f438300a494391",
+      "clause_sha256_utf8": "5680c74c682512972b9adb5207e67c889416c56042f5b7e1bc206adcbbb71736",
+      "design_refs": [
+        {
+          "path": "DP13_FinalEncoderEntrypointContract.jsonl",
+          "file_sha256": "e1d501d96210c3997e0456556c0f02a61aaa5e3a26f9730d3ef9c8e17949a902",
+          "line": 5,
+          "selector": "DP13-ENCODER-OUTPUT",
+          "sha256_no_lf": "5c013610b353a1cc48ff3e26d036abd93d1fb813e466e885d6fd03c9ee5bc2fe"
+        },
+        {
+          "path": "DP13_FinalEncoderOutput.schema.json",
+          "file_sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a",
+          "json_pointer": "/$defs/MachineByteSections"
+        }
+      ],
+      "state": "QUALITY_ASSERTION_BOUND_NOT_RUN"
+    }
+  ],
+  "coverage": {
+    "forms": 314,
+    "unique_baseline_forms": 310,
+    "specialized_tls_forms": 4,
+    "object_transition_only_forms": 2,
+    "x86_typed_variants": 327,
+    "A64_and_RV_32bit_masks_checked": 220,
+    "relocations": 100,
+    "primary_numeric_matches": 100,
+    "relocation_counts_by_target": {
+      "T-LX": 16,
+      "T-LA": 21,
+      "T-LR": 17,
+      "T-WX": 11,
+      "T-WA": 13,
+      "T-MX": 10,
+      "T-MA": 12
+    },
+    "route_cells": 2443,
+    "unique_op_targets": 2443,
+    "route_stale_cells": 0,
+    "route_stale_ops": 0,
+    "missing_catalog_references_old_ledger": 0,
+    "missing_catalog_references_current_C16": 0,
+    "construction_plan_digest_mismatches": 0,
+    "word_MIR_macros": 60,
+    "relocation_availability_states": {
+      "TYPED_WRITER_OR_FORM_CANDIDATE": 89,
+      "RECOGNIZED_TLS_MODEL_NOT_SELECTED_BY_DEFAULT_TLSDESC": 6,
+      "OBJECT_TRANSITION_ONLY_WITH_LINK_RELAXATION": 1,
+      "NOT_EMITTED_FIXED_NO_RELAX_PROFILE": 2,
+      "WRITER_SYNTHESIZED_PAIR_RECORD_NOT_MIR_ZERO_WIDTH_PATCH": 1,
+      "RECOGNIZED_UNADOPTED_FEATURE_NOT_EMITTED": 1
+    },
+    "prior_forms_preserved": 304,
+    "added_forms": 10,
+    "upstream_registry_digest_mismatch_cells": 0,
+    "form_counts_by_target": {
+      "T-LX": 93,
+      "T-LA": 97,
+      "T-LR": 123,
+      "T-WX": 91,
+      "T-WA": 97,
+      "T-MX": 90,
+      "T-MA": 97
+    },
+    "semantic_opcodes": 349,
+    "target_profiles": 7,
+    "corrections": {
+      "RV64_branch_imm12_rows": 6,
+      "Mach_ARM64_pair_rules": 12,
+      "relocation_missing_producer_rows_resolved": 3,
+      "SSE2_common_forms_added": 2,
+      "A64_common_forms_added": 8
+    },
+    "supplemental_source_or_form_mismatch_cells": 0
+  },
+  "design_review": [
+    "All existing 304 identities preserved, 10 primary-source additions integrated. 327 Intel093/AMD411 common variants, 97 A64 and 123 RV64 word forms with 220 disjoint word-mask checks; 4 x86 profile TLS specialized rows (2 object transitions).",
+    "100 object relocation numeric matches and current typed registry bindings; three selected A64 producer gaps resolved, recognized nonselected alternate TLS/RV relax/arm64e and Mach writer-only ADDEND carry explicit boundary. 2443 exact current canonical/C16/DP12 routes, selected construction plan refs and registry/target refs, 0 stale/missing or plan-digest mismatch.",
+    "DP12 strict MIR finally contains exact SymbolicFixupPlan/MIRModule selected delta; EncoderOutput machine_bytes_ref typed manifest and DP14 writer handoff contract fixed. Original source review snapshots remain historical where they describe older 88/89/304 populations; current registries/summary govern.",
+    "Final corrected atomic gate/tagged route supplemental refs and managed sidecar refs, standard service recipe stable IDs and exact current construction-plan hashes checked against 2443 DP12 rows, 0 mismatches. Historical DP12 BRANCH_ZERO/riscv64 source audit row retained old imm12 prose digest; exact current DP13_FinalWordMIRBindings form/typed-source row is authoritative and all60 macro identities match."
+  ],
+  "forward_conditions": [
+    "DP14 formal format/metadata/writer/reader closure consumes exact current 314/100 registries and typed EncoderOutput manifest. DP15 actual native target admission and loader/SDK/provider linkage remain independent requirements.",
+    "Every concrete typed instance must validate operand roles and widths, feature/guard/ABI/clobber/liveness, exact layout/reloc geometry or explicit rejection; actual execution witness for AMD and Intel separated.",
+    "DP24 overall handoff followed by authorized implementation and independent QP/QI."
+  ],
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "DesignHandoff": "NOT_ESTABLISHED",
+  "asset_class": "GIT_DESIGN_PENDING_PARENT",
+  "rebind_history": [
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "current_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP06_FinalDesignClosure.json",
+      "prior_sha256": "3940613706a2f6076132403083a81a35268dd51b7d44941a6a89c54d269ac8bf",
+      "current_sha256": "32b445ab8d82b07ce9643082dee135595b780a08c7d6671a7a0f7f3ce8c9c6b9"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "DP07_FinalDesignClosure.json",
+      "prior_sha256": "ea14a91293ffc1ba68a5f915d3b4b160a2a49f3ba98e893c76472b657ffdecb1",
+      "current_sha256": "22504e6a81e13c2a4a15e70f0586d687bafa66aac2fb8a0cdba2854adeded7b3"
+    },
+    {
+      "pointer": "/formal_dependencies/4",
+      "path": "DP08_FinalDesignClosure.json",
+      "prior_sha256": "0e71e92b04126c260ccd3a29a55cf9f4a67896c1936839793ed8a3c83a95e6a4",
+      "current_sha256": "0679518f73e9afe88d674f391d6ba3474dcdd37ddb90786afc8d564bbbb0722a"
+    },
+    {
+      "pointer": "/formal_dependencies/5",
+      "path": "DP09_FinalDesignClosure.json",
+      "prior_sha256": "064bb3ce0701351a044af8bb2057f1390fcf372d062d496976e6cc07f07006aa",
+      "current_sha256": "d354e6f83789434a5611eb3d899bfc6d95c1d2498bd24f9fe4460177392bbad8"
+    },
+    {
+      "pointer": "/formal_dependencies/6",
+      "path": "DP10_FinalDesignClosure.json",
+      "prior_sha256": "41919224208f7bd2530026a9822e19609bf46c9dfccbb50e1cdece79ed8a2226",
+      "current_sha256": "a2b94723b12dd40f5169aacd82fa11f852c3c217bd7b09d7d35302439b520194"
+    },
+    {
+      "pointer": "/formal_dependencies/7",
+      "path": "DP11_FinalDesignClosure.json",
+      "prior_sha256": "0ec151cee431e501a280c9644fffa0c5424b5a3af37ef48277aa67e921efd4ad",
+      "current_sha256": "4ff5b1b8a2e507e2fc6f75d306efb52e2ccce23dc6f2ef0f2ef70210ccf4069f"
+    },
+    {
+      "pointer": "/formal_dependencies/8",
+      "path": "DP12_FinalDesignClosure.json",
+      "prior_sha256": "d45c50a278fdb04b9ce49ccf39d73e9f91f72245f35380db7c3bce1c95893926",
+      "current_sha256": "fc44e642d8f57a9c6dd77b4d99d9c8541dd2ac6849d68ef4dfa536eb1e9fbaa0"
+    },
+    {
+      "pointer": "/formal_dependencies/9",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
+      "current_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4"
+    },
+    {
+      "pointer": "/formal_dependencies/10",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "current_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6",
+      "current_sha256": "b94b52dc66ca21e1e799bc12fb32bf8fb4e3bd6e14b2e617dc66af5e4fa48b0b"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP06_FinalDesignClosure.json",
+      "prior_sha256": "32b445ab8d82b07ce9643082dee135595b780a08c7d6671a7a0f7f3ce8c9c6b9",
+      "current_sha256": "96c0d129fca7893bf27f37d560f1334b563d53d6da7ad2bf41037e741799f273"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "DP07_FinalDesignClosure.json",
+      "prior_sha256": "22504e6a81e13c2a4a15e70f0586d687bafa66aac2fb8a0cdba2854adeded7b3",
+      "current_sha256": "87517f113aecfc4a4feb4b8b55b3a35d0ce7c63a236369f38e596758bed851ed"
+    },
+    {
+      "pointer": "/formal_dependencies/4",
+      "path": "DP08_FinalDesignClosure.json",
+      "prior_sha256": "ce2a82585411b87ef92e2f678eae10cd7230ef0b3c8d7651e0d46508f7e0f26a",
+      "current_sha256": "7758102bd5c12bd98391811494855cdb4b6ada3d5293b74c914395d9a172f4a6"
+    },
+    {
+      "pointer": "/formal_dependencies/5",
+      "path": "DP09_FinalDesignClosure.json",
+      "prior_sha256": "d354e6f83789434a5611eb3d899bfc6d95c1d2498bd24f9fe4460177392bbad8",
+      "current_sha256": "dec56454bd6c9ae00511cab75c76c61f4e448ea849a59170dfd98d36a074291b"
+    },
+    {
+      "pointer": "/formal_dependencies/6",
+      "path": "DP10_FinalDesignClosure.json",
+      "prior_sha256": "a2b94723b12dd40f5169aacd82fa11f852c3c217bd7b09d7d35302439b520194",
+      "current_sha256": "42de16f48d587321397010ff11155c16957977720d0ae4f314aaf23d6a025d9a"
+    },
+    {
+      "pointer": "/formal_dependencies/7",
+      "path": "DP11_FinalDesignClosure.json",
+      "prior_sha256": "4ff5b1b8a2e507e2fc6f75d306efb52e2ccce23dc6f2ef0f2ef70210ccf4069f",
+      "current_sha256": "3e1ade320092212b88950158e5758c0b85760450a5b7dfe562bfb0dcf816f742"
+    },
+    {
+      "pointer": "/formal_dependencies/8",
+      "path": "DP12_FinalDesignClosure.json",
+      "prior_sha256": "ced1c53ae93ed8f8add4843c9be58f1c4751f4091fa2ed37e836660bb38a7869",
+      "current_sha256": "1890bee1ade5919c0a00333238b6858cf1fdf2a718b32f402b9592e78873273f"
+    },
+    {
+      "pointer": "/formal_dependencies/9",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4",
+      "current_sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb"
+    },
+    {
+      "pointer": "/formal_dependencies/10",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c",
+      "current_sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
+    }
+  ]
+}

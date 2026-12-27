@@ -16,13 +16,13 @@
     {
       "id": "DP19",
       "artifact": "DP19_LocalDesignClosure.json",
-      "sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
+      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     },
     {
       "id": "DP20",
       "artifact": "DP20_LocalDesignClosure.json",
-      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     }
   ],
@@ -49,11 +49,11 @@
     },
     {
       "path": "DP20_RevisedProviderContract.jsonl",
-      "sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b"
+      "sha256": "18c53037255115544fa9526c3175107b1c0590fa13d0940fc61bcc5fec1b5d72"
     },
     {
       "path": "DP19_RevisedResourcePublication.jsonl",
-      "sha256": "ee9dfdeaa26f3de238966d8c4738da9b0a69e81b5369321059141e30db1800da"
+      "sha256": "8a5bfcd839045aa3eecae92eb3ee637cbade89f56d6003811a62e6b7cff086a0"
     },
     {
       "path": "DP16_VerdictSemantics.jsonl",
@@ -61,7 +61,7 @@
     },
     {
       "path": "DP18_PublicContracts.candidate.schema.json",
-      "sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1"
+      "sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
     },
     {
       "path": "DP03_ModelContracts.candidate.schema.json",
@@ -268,11 +268,11 @@
     },
     {
       "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
-      "sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1"
+      "sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
     },
     {
       "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",
-      "sha256": "fd9c14cdc7bef12b25f6d6f55707dcfd6900b895f59ceb01076372e13b864865"
+      "sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
     }
   ],
   "source_basis_note": "Source basis captures prior inputs examined during design. Active consumer refs are separate current interfaces.",
@@ -300,6 +300,66 @@
       "path": "DP19_LocalDesignClosure.json",
       "prior_sha256": "e70a5c83deef9a46d45a597b0732466ecea5ab8649c5d4afbb5d2579877f51c9",
       "current_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
+      "current_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "current_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c"
+    },
+    {
+      "pointer": "/source_basis/5",
+      "path": "DP20_RevisedProviderContract.jsonl",
+      "prior_sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b",
+      "current_sha256": "09c266c8a07ae6eb625eb791686e7f3134b769f373f0f818a2cd2ac73ea7ceb1"
+    },
+    {
+      "pointer": "/source_basis/6",
+      "path": "DP19_RevisedResourcePublication.jsonl",
+      "prior_sha256": "ee9dfdeaa26f3de238966d8c4738da9b0a69e81b5369321059141e30db1800da",
+      "current_sha256": "8a5bfcd839045aa3eecae92eb3ee637cbade89f56d6003811a62e6b7cff086a0"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4",
+      "current_sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c",
+      "current_sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
+    },
+    {
+      "pointer": "/source_basis/5",
+      "path": "DP20_RevisedProviderContract.jsonl",
+      "prior_sha256": "09c266c8a07ae6eb625eb791686e7f3134b769f373f0f818a2cd2ac73ea7ceb1",
+      "current_sha256": "18c53037255115544fa9526c3175107b1c0590fa13d0940fc61bcc5fec1b5d72"
+    },
+    {
+      "pointer": "/source_basis/8",
+      "path": "DP18_PublicContracts.candidate.schema.json",
+      "prior_sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1",
+      "current_sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
+    },
+    {
+      "pointer": "/current_consumer_refs/1",
+      "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
+      "prior_sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1",
+      "current_sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
+    },
+    {
+      "pointer": "/current_consumer_refs/2",
+      "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",
+      "prior_sha256": "fd9c14cdc7bef12b25f6d6f55707dcfd6900b895f59ceb01076372e13b864865",
+      "current_sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
     }
   ]
 }

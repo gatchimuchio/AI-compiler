@@ -1,0 +1,632 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AICompiler R8 D23 scope and independent case binding design",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ScopeBasis"
+    },
+    {
+      "$ref": "#/$defs/ApplicabilityDecision"
+    },
+    {
+      "$ref": "#/$defs/CasePlan"
+    },
+    {
+      "$ref": "#/$defs/CaseManifest"
+    },
+    {
+      "$ref": "#/$defs/CaseEvidenceBinding"
+    }
+  ],
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "Hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "PresentRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "ScopeKey": {
+      "type": "object",
+      "properties": {
+        "axis_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 368
+        },
+        "target_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "artifact_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "operation_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "boundary_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "axis_index",
+        "target_index",
+        "artifact_index",
+        "operation_index",
+        "boundary_index"
+      ],
+      "additionalProperties": false
+    },
+    "ScopeBasis": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.Q23.ScopeBasis/1"
+        },
+        "basis_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "implementation_commit": {
+          "$ref": "#/$defs/Id"
+        },
+        "design_handoff_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "implementation_handoff_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "requirements_manifest_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "axis_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "base_index_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "predicate_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "host_profile_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProfileRef"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "target_profile_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProfileRef"
+          },
+          "minItems": 7,
+          "maxItems": 7,
+          "uniqueItems": true
+        },
+        "independent_scope_approval_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "actual_environment_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "actual_resource_and_authorization_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "quality_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "basis_id",
+        "implementation_commit",
+        "design_handoff_ref",
+        "implementation_handoff_ref",
+        "requirements_manifest_ref",
+        "axis_ref",
+        "base_index_ref",
+        "predicate_ref",
+        "host_profile_refs",
+        "target_profile_refs",
+        "independent_scope_approval_ref",
+        "actual_environment_ref",
+        "actual_resource_and_authorization_ref",
+        "quality_plan_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ApplicabilityDecision": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.Q23.Applicability/1"
+        },
+        "scope_basis_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "key": {
+          "$ref": "#/$defs/ScopeKey"
+        },
+        "base_code": {
+          "enum": [
+            "A",
+            "C",
+            "N"
+          ]
+        },
+        "resolved_state": {
+          "enum": [
+            "APPLICABLE",
+            "NOT_APPLICABLE",
+            "UNRESOLVED"
+          ]
+        },
+        "predicate_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "selection_evidence_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "reason": {
+          "$ref": "#/$defs/Id"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema",
+        "scope_basis_ref",
+        "key",
+        "base_code",
+        "resolved_state",
+        "predicate_ref",
+        "selection_evidence_ref",
+        "reason",
+        "required"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "base_code": {
+                "const": "A"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "required": {
+                "const": true
+              },
+              "resolved_state": {
+                "enum": [
+                  "APPLICABLE",
+                  "UNRESOLVED"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "base_code": {
+                "const": "N"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "required": {
+                "const": false
+              },
+              "resolved_state": {
+                "const": "NOT_APPLICABLE"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "resolved_state": {
+                "const": "UNRESOLVED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "required": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "resolved_state": {
+                "const": "NOT_APPLICABLE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "required": {
+                "const": false
+              },
+              "selection_evidence_ref": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/ContentRef"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "availability": {
+                        "const": "PRESENT"
+                      }
+                    },
+                    "required": [
+                      "availability"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "resolved_state": {
+                "const": "APPLICABLE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "required": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CasePlan": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.Q23.Case/1"
+        },
+        "case_id": {
+          "type": "string",
+          "pattern": "^r8[.]q23[.][0-9a-f]{64}$"
+        },
+        "scope_basis_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "coverage_keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScopeKey"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "applicability_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "route_id": {
+          "enum": [
+            "U-OFFLINE",
+            "U-RAW-GENERATE",
+            "U-ADV-GENERATE",
+            "U-EDIT",
+            "U-REPAIR",
+            "U-MODULE-ABI",
+            "U-NUMERIC",
+            "U-DATA",
+            "U-CONTROL",
+            "U-IO",
+            "U-CONCURRENCY",
+            "U-ARCHIVE",
+            "U-AUTH",
+            "U-PUBLIC",
+            "U-LEGACY",
+            "U-COMPARE",
+            "U-HANDOFF"
+          ]
+        },
+        "requirement_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "assertion_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "parameter_case_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "input_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "expected_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "independence_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "seed_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "mutation_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "fault_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "execution_origin": {
+          "enum": [
+            "REAL_NATIVE",
+            "REAL_AI",
+            "FIXTURE",
+            "REPLAY",
+            "STATIC_CHECK",
+            "INDEPENDENT_REFERENCE",
+            "HOST_BUILD"
+          ]
+        },
+        "expected_diagnostic_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "expected_effect_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "primary_key": {
+          "$ref": "#/$defs/ScopeKey"
+        },
+        "expected_product_stage_state": {
+          "enum": [
+            "NOT_APPLICABLE",
+            "NOT_RUN",
+            "PASS",
+            "FAIL",
+            "REJECTED",
+            "UNSUPPORTED",
+            "BLOCKED",
+            "TIMEOUT",
+            "UNKNOWN",
+            "CONFLICT",
+            "INCONCLUSIVE",
+            "CANCELLED"
+          ]
+        },
+        "expected_product_result_status": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "DP18_PublicContracts.candidate.schema.json#/$defs/ResultStatus"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "case_id",
+        "scope_basis_ref",
+        "coverage_keys",
+        "applicability_ref",
+        "route_id",
+        "requirement_ids",
+        "assertion_ids",
+        "parameter_case_id",
+        "input_ref",
+        "expected_ref",
+        "independence_ref",
+        "seed_id",
+        "mutation_ref",
+        "fault_ref",
+        "execution_origin",
+        "expected_diagnostic_ref",
+        "expected_effect_ref",
+        "primary_key",
+        "expected_product_stage_state",
+        "expected_product_result_status"
+      ],
+      "additionalProperties": false
+    },
+    "CaseManifest": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.Q23.CaseManifest/1"
+        },
+        "manifest_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_basis_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "applicability_index_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "case_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          }
+        },
+        "required_case_count": {
+          "$ref": "#/$defs/UDec"
+        },
+        "optional_case_count": {
+          "$ref": "#/$defs/UDec"
+        },
+        "not_applicable_key_count": {
+          "$ref": "#/$defs/UDec"
+        },
+        "unresolved_required_key_count": {
+          "$ref": "#/$defs/UDec"
+        },
+        "fixed_at_event_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "independent_author_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "manifest_id",
+        "scope_basis_ref",
+        "applicability_index_ref",
+        "case_refs",
+        "required_case_count",
+        "optional_case_count",
+        "not_applicable_key_count",
+        "unresolved_required_key_count",
+        "fixed_at_event_ref",
+        "independent_author_ref"
+      ],
+      "additionalProperties": false
+    },
+    "CaseEvidenceBinding": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.Q23.CaseEvidenceBinding/1"
+        },
+        "case_manifest_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "case_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "actual_attempt_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "actual_evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          }
+        },
+        "observed_result_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "actual_origin": {
+          "enum": [
+            "REAL_NATIVE",
+            "REAL_AI",
+            "FIXTURE",
+            "REPLAY",
+            "STATIC_CHECK",
+            "INDEPENDENT_REFERENCE",
+            "HOST_BUILD",
+            "NOT_RUN",
+            "UNKNOWN"
+          ]
+        },
+        "quality_state": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "BLOCKED",
+            "NOT_RUN",
+            "INCONCLUSIVE",
+            "UNKNOWN"
+          ]
+        },
+        "required_assertion_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "observed_scope_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "reason": {
+          "$ref": "#/$defs/Id"
+        },
+        "independent_judgement_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "case_manifest_ref",
+        "case_id",
+        "actual_attempt_ref",
+        "actual_evidence_refs",
+        "observed_result_ref",
+        "actual_origin",
+        "quality_state",
+        "required_assertion_ids",
+        "observed_scope_ref",
+        "reason",
+        "independent_judgement_ref"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

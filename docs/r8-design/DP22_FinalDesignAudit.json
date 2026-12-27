@@ -1,0 +1,36 @@
+{
+  "id": "DP22-FINAL-DESIGN-AUDIT",
+  "subject": "AICompiler",
+  "scope": "legacy source identity, exact wire/diagnostic/ABI and explicit deterministic migration design; no product execution",
+  "basis_commit": "a2c8167948d828a57ab2a02e6ea483fead206723",
+  "coverage": {
+    "legacy_asset_rows": 48,
+    "baseline_and_observed_git_blobs_verified": 96,
+    "unchanged_legacy_asset_rows": 47,
+    "authorized_bounded_stdin_correction": 1,
+    "legacy_wire_rows": 29,
+    "legacy_diagnostic_rows": 81,
+    "wire_and_diagnostic_source_sites_verified": 475,
+    "source_site_hash_and_bounded_anchor_mismatches": 0,
+    "legacy_operation_templates": 8,
+    "current_target_slot_attr_result_identity_matches": 8,
+    "canonical_schema_template_shape_matches": 8,
+    "identity_namespaces": 13,
+    "legacy_flows": 13,
+    "migration_rule_rows": 8,
+    "source_and_target_endpoint_profile_role_checks": 2,
+    "source_rule_bindings": 14,
+    "schema_meta_checked": 2,
+    "schema_refs_resolved": 157
+  },
+  "design_review": [
+    "All 48 current local legacy asset hashes equal pinned observed identity; original and observed Git blobs exact SHA. One authorized Main bounded-stdin correction retained.",
+    "All 29 wire and 81 legacy diagnostic rows source sites checked within normalized bounded context by exact file hash. No new product quality or regression run.",
+    "All 8 legacy opcode target slots/attrs/result rules exact and canonical template shapes validated by descriptor substitution. ABI explicit DP09-ABI-T-LX wire identity for public aic_main, trusted native wrapper conversion.",
+    "Explicit normal compile SourceBundle/1 optional migration_plan_ref with one legacy module, exact MigrationEndpointProfile LEGACY_SOURCE and MIGRATED_TARGET role/component refs, canonical new source sidecar and pre-effect validation. Ordinary input never auto-migrates."
+  ],
+  "actual_legacy_QA": "NOT_RUN_IN_R8_DESIGN",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN"
+}

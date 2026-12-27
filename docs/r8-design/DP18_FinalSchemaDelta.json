@@ -2,7 +2,7 @@
   "id": "DP18-FINAL-AUTHORIZATION-REJECTION",
   "source": {
     "path": "DP18_PublicContracts.candidate.schema.json",
-    "sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1"
+    "sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
   },
   "changes": [
     {
@@ -23,7 +23,7 @@
   "quality": "NOT_RUN",
   "prior_source": {
     "path": "DP18_PublicContracts.candidate.schema.json",
-    "sha256": "61a2b3c88d8e61d32bba77a24fba0c5300c27ccdcfcc0ff120f3ebcc11beed67"
+    "sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
   },
   "state": "CENTRALLY_INTEGRATED_AUTHORIZATION_AND_RESOURCE_STATUS",
   "authorization_integration_sha256": "23362446961b555cbcd9d21154b93caf6501be00b209ee23ff72735ddf9ef242",
@@ -43,5 +43,14 @@
       "added": "RESOURCE_EVIDENCE_UNKNOWN",
       "reason": "Existing per-status conditional conflicted with adopted resource failure gate condition."
     }
-  ]
+  ],
+  "inspect_readonly_result_gate": {
+    "source_sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1",
+    "current_sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9",
+    "rule": "command inspect requires result_ref and evidence_ref state NOT_CREATED; observations and original refs preserved. R7 legacy reader unchanged.",
+    "design_shape_validation": {
+      "allowed": 2,
+      "rejected": 12
+    }
+  }
 }

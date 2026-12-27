@@ -1,72 +1,89 @@
 {
   "id": "DP18-FINAL-DESIGN-SUMMARY",
   "subject": "AICompiler",
-  "state": "LOCAL_DESIGN_PREPARED_FORMAL_DEPENDENCIES_PENDING",
+  "state": "COMPLETED_LOCAL_PUBLIC_API_HOST_PACKAGING_DESIGN_CONTRACT",
   "formal_dependencies": [
     {
+      "id": "DP01",
       "path": "DP01_ProfileRegistry.json",
       "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a",
-      "state": "ARTIFACT_PRESENT"
+      "state": "COMPLETED"
     },
     {
+      "id": "DP02",
       "path": "DP02_FinalDesignClosure.json",
-      "sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9",
+      "sha256": "00efa586fa5c9a6a9fd319aad4a162d156d89c8b621a98156b56eda2586e6aa1",
       "state": "COMPLETED_LOCAL_DESIGN_CONTRACT"
     },
     {
+      "id": "DP03",
       "path": "DP03_FinalDesignClosure.json",
-      "sha256": "0db6a7d8d8f72fb6bc2aaf8c8214eebb3048c98a4ae6419e344ba9e430de73d2",
+      "sha256": "8abbb1a2bcc22e84901b7c649069b27582eae3db4b5d6a23d38df6576c876f0c",
       "state": "COMPLETED_LOCAL_MODEL_ADAPTER_DESIGN_CONTRACT"
     },
     {
+      "id": "DP04",
       "path": "DP04_FinalDesignClosure.json",
-      "sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb",
+      "sha256": "b11afc5d82b31a4ed72647cfe16e22db6c9ae7ad332f85d4aa50228dd55335f3",
       "state": "COMPLETED_LOCAL_CODEC_DESIGN_CONTRACT"
     },
     {
+      "id": "DP13",
       "path": "DP13_FinalDesignClosure.json",
-      "state": "FORMAL_CLOSURE_PENDING"
+      "sha256": "3bceba7d78fd7eec7adf0c037e31b7b44d05aebd9e73a1b96b517bc9bb286a29",
+      "state": "COMPLETED_LOCAL_DIRECT_ISA_ENCODING_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
+      "id": "DP14",
       "path": "DP14_FinalDesignClosure.json",
-      "state": "FORMAL_CLOSURE_PENDING"
+      "sha256": "0b186082fe80b4fce46b6a6da3edfb9df8a9f82147f40ec8255e269f584d4e87",
+      "state": "COMPLETED_LOCAL_NATIVE_OBJECT_ARCHIVE_WRITER_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
+      "id": "DP15",
       "path": "DP15_FinalDesignClosure.json",
-      "state": "FORMAL_CLOSURE_PENDING"
+      "sha256": "beaaa5e0fdaab1b66d4ff881768c06392e736158787204babaeef3a9be22f0c9",
+      "state": "COMPLETED_LOCAL_NATIVE_LINK_LOADER_RUNTIME_OBSERVATION_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
+      "id": "DP16",
       "path": "DP16_FinalDesignClosure.json",
-      "state": "FORMAL_CLOSURE_PENDING"
+      "sha256": "d1efd1c8110ef3251299edc62d10aa2b68ed9ab4a0097e1e9193dec34860bcee",
+      "state": "COMPLETED_LOCAL_VERDICT_OBSERVATION_REVALIDATION_DESIGN_CONTRACT"
     },
     {
+      "id": "DP17",
       "path": "DP17_FinalDesignClosure.json",
-      "sha256": "8bc0faf6a773066faeeeda1a45db2e4ac5847ee10b86f085094102f9c41b6d0f",
+      "sha256": "7a6a3a3b92fc4b6af242532a1973b517ee2154d543ae66e262a5014f518eb384",
       "state": "COMPLETED_LOCAL_EDIT_REPAIR_PRESERVATION_DESIGN"
     },
     {
+      "id": "DP19",
       "path": "DP19_LocalDesignClosure.json",
-      "sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
+      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     },
     {
+      "id": "DP20",
       "path": "DP20_LocalDesignClosure.json",
-      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     },
     {
+      "id": "DP22",
       "path": "DP22_FinalDesignClosure.json",
-      "state": "FORMAL_CLOSURE_PENDING"
+      "sha256": "c3826cf81737f185be658a07d2f45ab2196050e4b98c93ce1f00ed1bfe288e96",
+      "state": "COMPLETED_LOCAL_LEGACY_COMPATIBILITY_MIGRATION_DESIGN"
     }
   ],
   "source_assets": [
     {
       "path": "DP18_PublicContracts.candidate.schema.json",
-      "sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1"
+      "sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
     },
     {
       "path": "DP18_PublicOperationContract.jsonl",
-      "sha256": "3d8013178612249a3f18758c4b25a9a94db5646c54dbb65c2f51fc073d705606"
+      "sha256": "8cd5b2ce80f4425aab5c632cec98e284e9f02ea0611000286e28899888666716"
     },
     {
       "path": "DP18_BuildPackagingContract.jsonl",
@@ -78,11 +95,11 @@
     },
     {
       "path": "DP16_FinalDesignSummary.json",
-      "sha256": "6095c1f8707a12449c1ae072a2d5377d9ab36ff1178d9b94376e118a0719a8d4"
+      "sha256": "2cc6be0dcd33aa3a17a8e9918dce24379b6c93cc667581d572e350a96e20a797"
     },
     {
       "path": "DP17_FinalDesignClosure.json",
-      "sha256": "8bc0faf6a773066faeeeda1a45db2e4ac5847ee10b86f085094102f9c41b6d0f"
+      "sha256": "7a6a3a3b92fc4b6af242532a1973b517ee2154d543ae66e262a5014f518eb384"
     },
     {
       "path": "DP20_RevisedProviderJavaConstruction.jsonl",
@@ -90,7 +107,7 @@
     },
     {
       "path": "DP20_LocalDesignClosure.json",
-      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f"
+      "sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
     },
     {
       "path": "DP19_RevisedResourcePublication.schema.json",
@@ -103,6 +120,42 @@
     {
       "path": "DP01_ProfileRegistry.json",
       "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a"
+    },
+    {
+      "path": "DP15_FinalLinkAndObservationContract.jsonl",
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea"
+    },
+    {
+      "path": "DP15_FinalTargetArtifactBindings.jsonl",
+      "sha256": "20da544243188ab5426b0545c75dfa6949e54a8c61df5616fa06f72c08b2aaca"
+    },
+    {
+      "path": "DP15_NativeContracts.candidate.schema.json",
+      "sha256": "293c6c5d0359c9bc9c4450b1feedd773d7882a0d26b2cf9c10bafec5fc660fbd"
+    },
+    {
+      "path": "DP19_RevisedResourcePublication.jsonl",
+      "sha256": "8a5bfcd839045aa3eecae92eb3ee637cbade89f56d6003811a62e6b7cff086a0"
+    },
+    {
+      "path": "DP22_FinalCompatibilityFlows.jsonl",
+      "sha256": "a7e04227b7f01759694dd945530cc707fb6a3f9c417b6a76f17e36915533b026"
+    },
+    {
+      "path": "DP22_FinalMigrationContract.jsonl",
+      "sha256": "874f379c90109ff403308ffb3f2fed663e52bf26f4a59c03a766030ffafa5ce6"
+    },
+    {
+      "path": "DP22_FinalWireBindings.jsonl",
+      "sha256": "e1b411e30c8aee84780632ab11bafb7a6d877078c3ad62c888c22cb5c3835cf3"
+    },
+    {
+      "path": "DP22_FinalDiagnosticBindings.jsonl",
+      "sha256": "6666932b232f051ef1566fac42f6f97efcf45265a513011754944f7e9452fbd0"
+    },
+    {
+      "path": "DP22_MigrationPlan.candidate.schema.json",
+      "sha256": "1ba7d4715854ba433076f9baa827ed61b56420f37e8ba3bb7c76778e386c46b1"
     }
   ],
   "legacy_product_observation": [
@@ -129,31 +182,43 @@
     },
     {
       "path": "DP18_FinalCliRoutes.jsonl",
-      "sha256": "fedc22c66d9e4e6d61e4ca83f68f0ff0ad6d1e63ee73d073680bfe82c0782039"
+      "sha256": "f77697049355949f37e645ecb93e71e0f0990c7510c7dc892d7692b4186a39e6"
+    },
+    {
+      "path": "DP18_FinalCompatibilityBindings.jsonl",
+      "sha256": "06f518a12be05830b9c5d3c64fb69d8d1707c959b0143881a7c7a5789cdc08c2"
     },
     {
       "path": "DP18_FinalDesignAudit.json",
-      "sha256": "532728a99a39d8ce14803600dfaeeea11905c785c334c1357cc94f6d1eda659e"
+      "sha256": "6981a160d0b2ba28e0ffa63675fcd35e0d33946b800d2db5d2747c575dedf36f"
     },
     {
       "path": "DP18_FinalExitStatusMatrix.jsonl",
-      "sha256": "907dbd4384c22cec02ed55cc600463c162b67d66bca6e7bba14ec937e264655b"
+      "sha256": "35bdbd5cf729a5b85a038f06fda27c024cf4bc5451d83d988963fa1060afd276"
     },
     {
       "path": "DP18_FinalHostBuildRecipes.jsonl",
       "sha256": "988ef5a8970d314f9e4e5cbcbe7848d04a2feff23f26ed88a161ee6f55d4b635"
     },
     {
+      "path": "DP18_FinalMigrationConsumer.jsonl",
+      "sha256": "368a01269a4e631660a864667564f7302f6319136a44b4cf3a0b2f25abf03cb1"
+    },
+    {
+      "path": "DP18_FinalNativeExitMapping.jsonl",
+      "sha256": "47bfa4ccbefda56cb8fad559fda8ab490e56090330886a67f1abe8ad92640156"
+    },
+    {
       "path": "DP18_FinalPackagingArtifacts.schema.json",
-      "sha256": "6f6eaf95ffe9241d6ec7a6c118a486e806c133e7aabc54e4580459f2e3704c79"
+      "sha256": "95dbe10bfab828350e8566bb46b4affcabf696eea2765b0ada909779ea0c8b9f"
     },
     {
       "path": "DP18_FinalProducerConsumer.jsonl",
-      "sha256": "14be1fb5b516a816aceb18b64b35960283a74d28a44cacda2731d1a4a51c1827"
+      "sha256": "40e9968f626138c744820790fec93dcd7cd806361019d0febc88b10188b535e1"
     },
     {
       "path": "DP18_FinalPublicOperationContract.jsonl",
-      "sha256": "9dec961e76b20fb6fd78d53720d659719a79c10e1604b2cc93dae0e9ff4502fc"
+      "sha256": "1aaa7179de77fc4bf65be3dc344a6f9fb52da3ee08242175850f7d9535d56cec"
     },
     {
       "path": "DP18_FinalQualityCaseDesign.jsonl",
@@ -161,11 +226,11 @@
     },
     {
       "path": "DP18_FinalSchemaDelta.json",
-      "sha256": "f2425f7f850ba0a53b72e355f6111eed9ae2f12c6bbf91ce4e498e127cf69d06"
+      "sha256": "ec1e1efd0f73e290baf000b1e3364f311f795706aa644860e150d32ab19548ca"
     },
     {
       "path": "DP18_FinalSourceAcquisition.jsonl",
-      "sha256": "083bd035b6743f825073d7c305e3aeb4e4b5a903c6a4b3cdd734a2567bccb1c2"
+      "sha256": "1d1374aaecafad09b00988591826a60bae64f99550ad47510b117777b3df0ade"
     },
     {
       "path": "DP18_FinalSourceReview.jsonl",
@@ -181,12 +246,15 @@
     "schema_definitions": 26,
     "CLI_routes": 12,
     "status_matrix_rows": 21,
-    "producer_consumer": 13
+    "producer_consumer": 13,
+    "native_exit_mapping": 10,
+    "legacy_compatibility_routes": 13,
+    "source_bundle_migration_explicit": true,
+    "migration_endpoint_profile": "MigrationEndpointProfile/1 LEGACY_SOURCE/MIGRATED_TARGET component refs"
   },
   "remaining": [
-    "Formal predecessor closures enumerated, then rebind exact native lowering/writer/consumer, DP16 and DP22 compatibility.",
-    "Actual JDK17 build CLI/API parity/three host packaging/native witness and independent quality after DI24. Actual provider/guard/SDK availability remains UNKNOWN until admission.",
-    "DP24 complete design handoff."
+    "DP24 all-domain design handoff and implementation DI/QP/QI remain separate.",
+    "Actual native/provider/host/guard/quality evidence not established by design closure."
   ],
   "implementation": "NOT_RUN",
   "quality": "NOT_RUN",
@@ -226,6 +294,206 @@
       "path": "DP02_FinalDesignClosure.json",
       "prior_sha256": "3ecc4ae62b3f1b3fb4c5486a21c5b967367591662ca4a85f31fbd8abac2c9e60",
       "current_sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9"
+    }
+  ],
+  "rebind_history": [
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP02_FinalDesignClosure.json",
+      "prior_sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9",
+      "current_sha256": "bd0c0f4fb33b633ab3dae1a7f299d3fb34519ebf1290102167641cd16f424da8"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP03_FinalDesignClosure.json",
+      "prior_sha256": "4b7e5412d16c353ce159b1e3ed261bbc2b3f6daa654723b6921c62af110f0507",
+      "current_sha256": "6124443e4e0560039d7d7f6b8e3e9eb901a2ff4ae3bf533253873212eb208f9b"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "DP04_FinalDesignClosure.json",
+      "prior_sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb",
+      "current_sha256": "63b6b3fa3faf021a8dab7c6c3a3ccab34a3cfcc1868f848a7d869586f826021e"
+    },
+    {
+      "pointer": "/formal_dependencies/4",
+      "path": "DP13_FinalDesignClosure.json",
+      "prior_sha256": "657399959edac1657c640379fb4349333e3575f2c2fef216b57c1731eb06c866",
+      "current_sha256": "653d934a8a23a5f77bc896e4da5ec5e51d015ec1cf4eea97efae1ae0fd81e5f1"
+    },
+    {
+      "pointer": "/formal_dependencies/5",
+      "path": "DP14_FinalDesignClosure.json",
+      "prior_sha256": "76e8ab8e9143f1f073e2f164b0924744a3ad67b50a248069a02450f59d57158a",
+      "current_sha256": "31fb4e0e30672a9cf44cf0fb7b69d8eb4a1508e96d7d9340e76846b9c1d5beed"
+    },
+    {
+      "pointer": "/formal_dependencies/6",
+      "path": "DP15_FinalDesignClosure.json",
+      "prior_sha256": "d5b57e71021363c03f1a69f3969e7d2730866e1bf0614a2d54da1ae3698ed0f0",
+      "current_sha256": "07b33639be598580854cd75e79ba11410d43335cdcbbea6254cbf67f10537685"
+    },
+    {
+      "pointer": "/formal_dependencies/7",
+      "path": "DP16_FinalDesignClosure.json",
+      "prior_sha256": "b28ce6197271747ac52f5f20d21253d245e7d0522ccbd9e12fcf82e5f9e76f1d",
+      "current_sha256": "185166852ed383b7e1b47a9b5eb351b9e58351228108e69513f924c8b5c68f31"
+    },
+    {
+      "pointer": "/formal_dependencies/8",
+      "path": "DP17_FinalDesignClosure.json",
+      "prior_sha256": "8bc0faf6a773066faeeeda1a45db2e4ac5847ee10b86f085094102f9c41b6d0f",
+      "current_sha256": "30bb30e7ae0368f0b8e1ddadb7117af7e9ad71274acfacde5f24ff1cacabe8f5"
+    },
+    {
+      "pointer": "/formal_dependencies/9",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
+      "current_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4"
+    },
+    {
+      "pointer": "/formal_dependencies/10",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "current_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c"
+    },
+    {
+      "pointer": "/formal_dependencies/11",
+      "path": "DP22_FinalDesignClosure.json",
+      "prior_sha256": "5d39f911b55ef12edf1b813cbebc10b8651186e43996624c8cda7df39b90820e",
+      "current_sha256": "4c6cb03b0725282eb5e357c46fb5f101f1f9fe94ee714dc06d9dbe5d6473a40e"
+    },
+    {
+      "pointer": "/source_assets/4",
+      "path": "DP16_FinalDesignSummary.json",
+      "prior_sha256": "13c0edee1d70774f1efedd4395283bae3de52ad2d21a87a7a566b531c649bb68",
+      "current_sha256": "af8b5cca01ad3fd58761f00a765ac4c79752ac04179fcbe842bdf6cb39285426"
+    },
+    {
+      "pointer": "/source_assets/5",
+      "path": "DP17_FinalDesignClosure.json",
+      "prior_sha256": "8bc0faf6a773066faeeeda1a45db2e4ac5847ee10b86f085094102f9c41b6d0f",
+      "current_sha256": "30bb30e7ae0368f0b8e1ddadb7117af7e9ad71274acfacde5f24ff1cacabe8f5"
+    },
+    {
+      "pointer": "/source_assets/7",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "current_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP02_FinalDesignClosure.json",
+      "prior_sha256": "bd0c0f4fb33b633ab3dae1a7f299d3fb34519ebf1290102167641cd16f424da8",
+      "current_sha256": "00efa586fa5c9a6a9fd319aad4a162d156d89c8b621a98156b56eda2586e6aa1"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP03_FinalDesignClosure.json",
+      "prior_sha256": "6124443e4e0560039d7d7f6b8e3e9eb901a2ff4ae3bf533253873212eb208f9b",
+      "current_sha256": "8abbb1a2bcc22e84901b7c649069b27582eae3db4b5d6a23d38df6576c876f0c"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "DP04_FinalDesignClosure.json",
+      "prior_sha256": "63b6b3fa3faf021a8dab7c6c3a3ccab34a3cfcc1868f848a7d869586f826021e",
+      "current_sha256": "b11afc5d82b31a4ed72647cfe16e22db6c9ae7ad332f85d4aa50228dd55335f3"
+    },
+    {
+      "pointer": "/formal_dependencies/4",
+      "path": "DP13_FinalDesignClosure.json",
+      "prior_sha256": "653d934a8a23a5f77bc896e4da5ec5e51d015ec1cf4eea97efae1ae0fd81e5f1",
+      "current_sha256": "c64a52d2d3a0c7b4404138a008ea44c10a5a6dc69fc3d64694c6db1d938d7c9c"
+    },
+    {
+      "pointer": "/formal_dependencies/5",
+      "path": "DP14_FinalDesignClosure.json",
+      "prior_sha256": "31fb4e0e30672a9cf44cf0fb7b69d8eb4a1508e96d7d9340e76846b9c1d5beed",
+      "current_sha256": "1f8b7d33509c6afd0ea776e08063b74cf9dcdc8447a1d9e00ce840a66e320e9b"
+    },
+    {
+      "pointer": "/formal_dependencies/6",
+      "path": "DP15_FinalDesignClosure.json",
+      "prior_sha256": "07b33639be598580854cd75e79ba11410d43335cdcbbea6254cbf67f10537685",
+      "current_sha256": "ff8df9259c1095d1f88e3b0a76db5a7cdad29732d4ffe1f04fb14ba27e65a8a0"
+    },
+    {
+      "pointer": "/formal_dependencies/7",
+      "path": "DP16_FinalDesignClosure.json",
+      "prior_sha256": "f84d64dc36b219de0a93661c395a135a55b202dd1133a27723132346aa7f31b4",
+      "current_sha256": "d8947c58c4f7939882ec6b57f3f5f8c398c3b4d3b7845732cecb502074b3bc03"
+    },
+    {
+      "pointer": "/formal_dependencies/8",
+      "path": "DP17_FinalDesignClosure.json",
+      "prior_sha256": "30bb30e7ae0368f0b8e1ddadb7117af7e9ad71274acfacde5f24ff1cacabe8f5",
+      "current_sha256": "72632403dcc94e389a2e9ff90d06b3eaab7a400ffbdb7f1119102f0250da5ad8"
+    },
+    {
+      "pointer": "/formal_dependencies/9",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4",
+      "current_sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb"
+    },
+    {
+      "pointer": "/formal_dependencies/10",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c",
+      "current_sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
+    },
+    {
+      "pointer": "/formal_dependencies/11",
+      "path": "DP22_FinalDesignClosure.json",
+      "prior_sha256": "4c6cb03b0725282eb5e357c46fb5f101f1f9fe94ee714dc06d9dbe5d6473a40e",
+      "current_sha256": "8461d24a4770f47ded8d4b62088a2428b48d2324bda4a3350392a41b6313910a"
+    },
+    {
+      "pointer": "/source_assets/0",
+      "path": "DP18_PublicContracts.candidate.schema.json",
+      "prior_sha256": "3be82228d50cc6235edea883087827bd947a29c16c5f285c880a3f5fb4819aa1",
+      "current_sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
+    },
+    {
+      "pointer": "/source_assets/1",
+      "path": "DP18_PublicOperationContract.jsonl",
+      "prior_sha256": "3d8013178612249a3f18758c4b25a9a94db5646c54dbb65c2f51fc073d705606",
+      "current_sha256": "8cd5b2ce80f4425aab5c632cec98e284e9f02ea0611000286e28899888666716"
+    },
+    {
+      "pointer": "/source_assets/4",
+      "path": "DP16_FinalDesignSummary.json",
+      "prior_sha256": "44c3f79a25d8727fef60ba67e6937810e019b03fc55e776b27af0ccad6fa5495",
+      "current_sha256": "3aab0e0d0e68b3bf59a5099acd37c77d5220fe1f0cd2b38861e566871b6f2060"
+    },
+    {
+      "pointer": "/source_assets/5",
+      "path": "DP17_FinalDesignClosure.json",
+      "prior_sha256": "30bb30e7ae0368f0b8e1ddadb7117af7e9ad71274acfacde5f24ff1cacabe8f5",
+      "current_sha256": "72632403dcc94e389a2e9ff90d06b3eaab7a400ffbdb7f1119102f0250da5ad8"
+    },
+    {
+      "pointer": "/source_assets/7",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c",
+      "current_sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
+    },
+    {
+      "pointer": "/assets/9",
+      "path": "DP18_FinalProducerConsumer.jsonl",
+      "prior_sha256": "3f3591a25fc3fb3d784913092b2ccacac420d11f9d87d75be8522eeca2ac4dca",
+      "current_sha256": "40e9968f626138c744820790fec93dcd7cd806361019d0febc88b10188b535e1"
+    },
+    {
+      "pointer": "/assets/10",
+      "path": "DP18_FinalPublicOperationContract.jsonl",
+      "prior_sha256": "372d40ba3678ef2ae909c84c3a9b210a3b684b801d3d12b8b508af7654d613aa",
+      "current_sha256": "1aaa7179de77fc4bf65be3dc344a6f9fb52da3ee08242175850f7d9535d56cec"
+    },
+    {
+      "pointer": "/assets/12",
+      "path": "DP18_FinalSchemaDelta.json",
+      "prior_sha256": "f2425f7f850ba0a53b72e355f6111eed9ae2f12c6bbf91ce4e498e127cf69d06",
+      "current_sha256": "ec1e1efd0f73e290baf000b1e3364f311f795706aa644860e150d32ab19548ca"
     }
   ]
 }

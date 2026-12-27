@@ -1,0 +1,35 @@
+{
+  "id": "DP21-FINAL-DESIGN-AUDIT",
+  "subject": "AICompiler",
+  "state": "LOCAL_COMPARISON_DESIGN_REVIEW_COMPLETE",
+  "basis_main": "a2c8167948d828a57ab2a02e6ea483fead206723",
+  "coverage": {
+    "mandatory_initial": 113,
+    "initial_cohorts": {
+      "QI03.1_7TARGET_REAL_INITIAL": 21,
+      "QI21.3_R8_PAIRED_INITIAL": 48,
+      "QI21.4_R7_PAIRED_INITIAL": 44
+    },
+    "raw_intake_max": 69,
+    "max_repair": 113,
+    "total_logical_max": 295,
+    "physical_http_max": 590,
+    "total_USD_ceiling": "30.00",
+    "per_run_USD_ceiling": "0.50",
+    "comparator_groups": 182,
+    "planned_route_ids": 546,
+    "full_format_scope_rows": 369,
+    "format_scope_row_refs_verified": 718,
+    "metrics": 18,
+    "warmup_each": 3,
+    "measured_each": 10,
+    "median_time_and_peak_memory_regression_percent": "10",
+    "research_population": 12
+  },
+  "quality_population_note": "Comparator groups identify applicable mandatory pairs. Conditional actual comparability evidence is determined and frozen before observation; no failed/missing results removed or replaced. All raw/repair budgets count independently and no duplicate unknown send. Actual provider/host/tool/independent oracle input prefreeze belongs to QP00/QI00. No product quality measurements run.",
+  "requirements": "D21/R21 exact clause-level mapping in DP24_CrossPhaseRuleBindings, actual model/card identity and same-domain paired results required; acceptance and final format selection are independent Owner decisions.",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "prior_state": "LOCAL_COMPARISON_CONTRACT_PREPARED_PENDING_ALL_FORMAL_DEPENDENCIES"
+}

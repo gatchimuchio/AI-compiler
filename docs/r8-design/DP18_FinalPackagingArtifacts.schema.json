@@ -173,6 +173,9 @@
         },
         "semantic_profile": {
           "$ref": "#/$defs/ProfileRef"
+        },
+        "migration_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
         }
       },
       "required": [
@@ -183,7 +186,24 @@
         "format_profile",
         "semantic_profile"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "migration_plan_ref"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source_modules": {
+                "minItems": 1,
+                "maxItems": 1
+              }
+            }
+          }
+        }
+      ]
     },
     "SourceFile": {
       "type": "object",

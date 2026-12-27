@@ -1,0 +1,106 @@
+{
+  "subject": "AICompiler",
+  "scope": "Design applicability/trace/source and schema only",
+  "axis_count": 369,
+  "opcode_declaration": 349,
+  "type_kinds": 20,
+  "base_keys": 41328,
+  "boundary_keys": 661248,
+  "base_counts": {
+    "A": 247968,
+    "C": 227304,
+    "N": 185976,
+    "O": 0
+  },
+  "guide_routes": 17,
+  "composite_bank": 7,
+  "host_target_witnesses": 49,
+  "actual_service_bindings": 58,
+  "requirement_clauses": 113,
+  "acceptance_assertions": 57,
+  "source_ref_checks": [
+    {
+      "path": "DP23_FinalAxisApplicability.jsonl",
+      "checked": 2286,
+      "mismatches": []
+    },
+    {
+      "path": "DP23_FinalBoundaryPredicates.jsonl",
+      "checked": 0,
+      "mismatches": []
+    },
+    {
+      "path": "DP23_FinalCaseGenerationContract.jsonl",
+      "checked": 0,
+      "mismatches": []
+    },
+    {
+      "path": "DP23_FinalClauseAudit.jsonl",
+      "checked": 19,
+      "mismatches": []
+    },
+    {
+      "path": "DP23_FinalCompositeBank.jsonl",
+      "checked": 0,
+      "mismatches": []
+    },
+    {
+      "path": "DP23_FinalRequirementBindings.jsonl",
+      "checked": 340,
+      "mismatches": []
+    },
+    {
+      "path": "DP23_FinalUseCaseGuide.jsonl",
+      "checked": 0,
+      "mismatches": []
+    }
+  ],
+  "scope_schema_definitions": 12,
+  "scope_schema_refs": 63,
+  "guide_schema_records_validated": 17,
+  "schema_meta_validated": 2,
+  "quality_case_state": "NOT_GENERATED_OR_EXECUTED_BEFORE_HANDOFF",
+  "implementation": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "applicability_condition_shape_samples_allowed": 10,
+  "applicability_condition_shape_samples_rejected": 26,
+  "final_route_source_refs": {
+    "lowering_target_cells": 2443,
+    "native_op_registry_refs": 349,
+    "type_abi_cells": 140,
+    "axis_total_row_refs_verified": 5218,
+    "mismatches": 0
+  },
+  "current_user_guide_schema_review": "17 of 17 guide shapes validated; explicit legacy conversion through optional plan in ordinary compile SourceBundle now present; no actual product execution.",
+  "r8_edit_preservation_stage_alignment": {
+    "source": {
+      "path": "DP17_FinalDiagnosticMatrix.jsonl",
+      "line": 13,
+      "sha256_no_lf": "6eafe3101d74ed0d6567d6cad03d1d11de73ad528f1c7172064070b575315210"
+    },
+    "stage": "EDIT_CHECK",
+    "state": "FAIL",
+    "diagnostic": "E_PRESERVATION_MISMATCH",
+    "later_not_run": [
+      "LOWER",
+      "ENCODE",
+      "OBJECT_WRITE"
+    ],
+    "parse_validate": "actual malformed graph/syntax/path/precondition only",
+    "legacy": "R7 /1 prior classification retained",
+    "quality": "NOT_RUN",
+    "affected_refs": [
+      {
+        "path": "DP23_FinalUseCaseGuide.jsonl",
+        "line": 4,
+        "sha256_no_lf": "986e98f84b3c6e656f89367eb806042151321d513c687b69a2203274e9a90884"
+      },
+      {
+        "path": "DP23_FinalBoundaryPredicates.jsonl",
+        "line": 11,
+        "sha256_no_lf": "3560c1d45284e0fa143b9fcb2fd24cc14a4d2384af123ce14a97053c6890a1d4"
+      }
+    ]
+  }
+}

@@ -12,7 +12,7 @@
     {
       "id": "DP05",
       "path": "docs/r8-design/DP05_FinalDesignClosure.json",
-      "sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     }
   ],
@@ -31,15 +31,15 @@
     },
     {
       "path": "docs/r8-design/DP05_FinalOpcodeValidationRows.jsonl",
-      "sha256": "025b7ed4cf33167d210a7af53e4e04945fee793fb2563fa344d5208962b5e523"
+      "sha256": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46"
     },
     {
       "path": "docs/r8-design/DP05_FinalSemanticProfile.json",
-      "sha256": "ea489cf1e8939ab97cce42ef439fb312130ef2cf62fac8cbe07b0c0b38cdad02"
+      "sha256": "1ee1f5e79d9073b1ee4c0acf971f6836a1f9c171e4298b820b88da57f0edd31c"
     },
     {
       "path": "docs/r8-design/DP05_FinalDesignClosure.json",
-      "sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4"
+      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b"
     },
     {
       "path": "docs/r8-design/DP06_R8FloatingSemantics.jsonl",
@@ -91,11 +91,11 @@
     },
     {
       "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
-      "sha256": "a79640752c438e99c2fcca3776e10e9038a0d7455e3e2886aebe8ae0152bbd95"
+      "sha256": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a"
     },
     {
       "path": "docs/r8-design/DP20_RevisedResourceContract.jsonl",
-      "sha256": "21124cb5eebf98350f9c12835c3ddfb297e85eff4de260d42112f65c9a07dc82"
+      "sha256": "2dbf241f298dc941d8c96d59888f7dcd110897c086fe3af20aab8cec6bb6c458"
     },
     {
       "path": "docs/r8-design/DP06_VectorMemoryIntegration.jsonl",
@@ -232,6 +232,54 @@
       "path": "docs/r8-design/DP05_FinalDesignClosure.json",
       "prior_sha256": "578b8b741837957960b8161215e529cd30a10c86cab4105d7271b9e42a287ba3",
       "current_sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "docs/r8-design/DP05_FinalDesignClosure.json",
+      "prior_sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "current_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6"
+    },
+    {
+      "pointer": "/evidence_refs/4",
+      "path": "docs/r8-design/DP05_FinalSemanticProfile.json",
+      "prior_sha256": "ea489cf1e8939ab97cce42ef439fb312130ef2cf62fac8cbe07b0c0b38cdad02",
+      "current_sha256": "13f633f4581c07781df42892cf950db76e0ecafe9197d5059cab4fb55059a236"
+    },
+    {
+      "pointer": "/evidence_refs/5",
+      "path": "docs/r8-design/DP05_FinalDesignClosure.json",
+      "prior_sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "current_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "docs/r8-design/DP05_FinalDesignClosure.json",
+      "prior_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6",
+      "current_sha256": "b94b52dc66ca21e1e799bc12fb32bf8fb4e3bd6e14b2e617dc66af5e4fa48b0b"
+    },
+    {
+      "pointer": "/evidence_refs/4",
+      "path": "docs/r8-design/DP05_FinalSemanticProfile.json",
+      "prior_sha256": "13f633f4581c07781df42892cf950db76e0ecafe9197d5059cab4fb55059a236",
+      "current_sha256": "1ee1f5e79d9073b1ee4c0acf971f6836a1f9c171e4298b820b88da57f0edd31c"
+    },
+    {
+      "pointer": "/evidence_refs/5",
+      "path": "docs/r8-design/DP05_FinalDesignClosure.json",
+      "prior_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6",
+      "current_sha256": "b94b52dc66ca21e1e799bc12fb32bf8fb4e3bd6e14b2e617dc66af5e4fa48b0b"
+    },
+    {
+      "pointer": "/evidence_refs/18",
+      "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
+      "prior_sha256": "a79640752c438e99c2fcca3776e10e9038a0d7455e3e2886aebe8ae0152bbd95",
+      "current_sha256": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a"
+    },
+    {
+      "pointer": "/evidence_refs/19",
+      "path": "docs/r8-design/DP20_RevisedResourceContract.jsonl",
+      "prior_sha256": "21124cb5eebf98350f9c12835c3ddfb297e85eff4de260d42112f65c9a07dc82",
+      "current_sha256": "2dbf241f298dc941d8c96d59888f7dcd110897c086fe3af20aab8cec6bb6c458"
     }
   ]
 }

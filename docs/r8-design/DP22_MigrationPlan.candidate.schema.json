@@ -401,6 +401,46 @@
           }
         }
       ]
+    },
+    "MigrationEndpointProfile": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.MigrationEndpointProfile/1"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "version": {
+          "$ref": "#/$defs/Text"
+        },
+        "role": {
+          "enum": [
+            "LEGACY_SOURCE",
+            "MIGRATED_TARGET"
+          ]
+        },
+        "format_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "version",
+        "role",
+        "format_profile",
+        "semantic_profile",
+        "target_profile"
+      ],
+      "additionalProperties": false
     }
-  }
+  },
+  "description": "MigrationPlan/2 source_profile and target_profile refer by exact hash/version to typed MigrationEndpointProfile/1 records resolved with LEGACY_SOURCE and MIGRATED_TARGET roles; the constituent format, semantic and target profile refs are validated independently. Explicit scope only."
 }

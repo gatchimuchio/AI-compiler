@@ -1,22 +1,37 @@
 {
   "subject": "AICompiler",
-  "scope": "DP12 independent exact word/lane/managed bulk lowering construction, candidate route gap audit; pre-dependency formal closure",
-  "state": "CONCRETE_PREPARATION_PENDING_DP10_DP11_FINAL_INTEGRATION",
+  "scope": "DP12 whole admitted R8 lowering/MIR design",
+  "state": "COMPLETE_LOCAL_DESIGN_CONSTRUCTIONS",
   "assets": [
     {
-      "path": "DP12_FinalRouteMissingLedger.jsonl",
-      "sha256": "5189257f35bfd5e1c3659cb3e675d377d369428e5227c5a21d0f9c57fbe2c570",
-      "rows": 2443
+      "path": "DP12_FinalABIControlConstruction.jsonl",
+      "sha256": "a7a9d6fc29e00168d0bb070357a1f764d872e0065afb1fb8480f4de60876eef8",
+      "rows": 31
     },
     {
-      "path": "DP12_FinalRouteMissingSummary.json",
-      "sha256": "4f997c8258a3814ca01efb1a6b18c452207513eda834dd15e68ea21478f5c66b",
-      "rows": 1
+      "path": "DP12_FinalAtomicDomainRoutes.jsonl",
+      "sha256": "2c629d52dc0c38babaccb97e64f03eea56b3133fc456f4f3c4795bc645c3f883",
+      "rows": 4417
     },
     {
-      "path": "DP12_FinalWordMIRConstruction.jsonl",
-      "sha256": "b0ad82c89983006df3a54b3da84d9af2da7928e3b1ecd540c97a8ad65ba1004a",
-      "rows": 61
+      "path": "DP12_FinalAtomicMIRConstruction.jsonl",
+      "sha256": "4bb3916c151c14e509dab071c5480381a9fd82ede4b40bc10e081b8497f7f560",
+      "rows": 17
+    },
+    {
+      "path": "DP12_FinalClauseAudit.jsonl",
+      "sha256": "a2a6cbd6a934673abc0bc40077b52faedf79d591c225bd4d49e9cbe15ed8bb25",
+      "rows": 25
+    },
+    {
+      "path": "DP12_FinalExceptionEdgeIntegrationDelta.jsonl",
+      "sha256": "0a5f28d67b9b2435c2c4f5e984c783f7ba4db78c940b7f2eef167182355f5a8a",
+      "rows": 2
+    },
+    {
+      "path": "DP12_FinalFloatingVectorHelperConstruction.jsonl",
+      "sha256": "d76004b6bb213d2815cc18cb619077b4d2ee6b1cfd48bd6e2595defcde75e7c9",
+      "rows": 134
     },
     {
       "path": "DP12_FinalIntegerHelperConstruction.jsonl",
@@ -24,45 +39,86 @@
       "rows": 47
     },
     {
-      "path": "DP12_FinalFloatingVectorHelperConstruction.jsonl",
-      "sha256": "ee22b1bf3d5b826ca8d5335687a6b6c5978c601357bdaf5717dd9a35c058944f",
-      "rows": 134
+      "path": "DP12_FinalManagedHelperConstruction.jsonl",
+      "sha256": "e2adfa4750c39b0810e9feebaeb9623ecfb5e804e0af070a00dc57de57fd2845",
+      "rows": 112
     },
     {
-      "path": "DP12_FinalManagedHelperConstruction.jsonl",
-      "sha256": "17b83ef916c16d20742f6e7551ecd3bea78106516cf2ef0497db6ded041876fd",
-      "rows": 112
+      "path": "DP12_FinalNativeServicePlan.schema.json",
+      "sha256": "10c0d40be43764b5261871973b31ffdf41b2e8e8642067ac454ccbbcb98cb95e",
+      "rows": 1
+    },
+    {
+      "path": "DP12_FinalNativeServicePlanContract.jsonl",
+      "sha256": "3f435d39cf3a405e8ab36431b176371b96b681e7f4ec3b47edef8f0d05bd64f4",
+      "rows": 1
+    },
+    {
+      "path": "DP12_FinalPassCompletionBindings.jsonl",
+      "sha256": "34ec3cd0b28c98e10a11ccbaa2b2dff12c038878f89009d6445bde14730b5664",
+      "rows": 9
+    },
+    {
+      "path": "DP12_FinalRouteMissingLedger.jsonl",
+      "sha256": "8b2ab1f8a3670a2135d9d1aa34b9a84f1ffe456e0060c7a2ebb7acecc12f27a6",
+      "rows": 2443
+    },
+    {
+      "path": "DP12_FinalRouteMissingSummary.json",
+      "sha256": "a0bb9d128c52bdcf5c1dd019e3872ddd67d6e88c5722de5a3b4f79c7f466feed",
+      "rows": 1
+    },
+    {
+      "path": "DP12_FinalSelectionAndFixupContract.jsonl",
+      "sha256": "a9d60c78ba029aee488486c1fa5a8f81fdbff65486e4b7bf9ff1c82c3d5b37d0",
+      "rows": 6
+    },
+    {
+      "path": "DP12_FinalServiceMIRConstruction.jsonl",
+      "sha256": "bc7ad0c2644e35d5d9e92553a8bc9c3faea489f3a41ee26e2017a78787a3b1a4",
+      "rows": 62
+    },
+    {
+      "path": "DP12_FinalTypePieceMatrix.jsonl",
+      "sha256": "c01a8bf9a27a81767e7413608e5ac048f076d6ea33167a6786742d01a6f4234c",
+      "rows": 20
+    },
+    {
+      "path": "DP12_FinalWordMIRConstruction.jsonl",
+      "sha256": "c43dafd46f5fd91f5ceeb353a26ce48b0f9351fa48ab12b1391522e8a62e69e7",
+      "rows": 61
     }
   ],
   "basis": {
-    "OpcodeSchema.normalized.jsonl": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16",
-    "C16_OpcodeTargetRoutes.candidate.jsonl": "bc643472ce1e7a3a27d3d20cdfaedb74d64496b773215672549f4b0881f872fb",
-    "DP13_EncodingRows.candidate.jsonl": "adfbd03b3b21976f83c5d948cf8608ad1b59191df60f43c20da7eac5d9e5b602",
-    "DP13_DP14_RelocationMap.candidate.jsonl": "d718ca93ab06ef82af0f8be171ade3c38c61339303eb971e6ebeb0831c00d7dd",
-    "DP12_BooleanDirectLowering.jsonl": "660e4fdd106aac5a1722237a4b02af0ec549e1c5a3bc0c9601c1a03f84ecd2bd"
+    "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+    "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce",
+    "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+    "DP05_FinalOpcodeValidationRows.jsonl": "025b7ed4cf33167d210a7af53e4e04945fee793fb2563fa344d5208962b5e523",
+    "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6"
   },
-  "verified_design_consistency": {
-    "candidate_routes": 2443,
-    "unique_op_targets": 2443,
-    "catalog_missing_cells": 0,
-    "typed_forms_missing_cells": 0,
-    "relocation_missing_cells": 0,
-    "word_primitive_isa_rows": 60,
-    "concrete_construction_ops": 273,
-    "concrete_construction_target_cells": 1911,
-    "other_ops_by_family": {
-      "ATOMIC_PROFILE_CANDIDATES": 11,
-      "ABI_CONTROL_LOWERING": 27,
-      "D10_D11_SERVICE": 38
-    }
+  "coverage": {
+    "ops": 349,
+    "target_cells": 2443,
+    "types": 20,
+    "native_service_registry_rows": 59,
+    "atomic_cases": 4417,
+    "pass_rows": 9,
+    "clause_rows": 25,
+    "word_macro_isa_rows": 60,
+    "native_sidecar_layouts": 37,
+    "native_sidecar_field_offsets": 321,
+    "atomic_optional_tagged64_candidate_cases": 2674,
+    "atomic_optional_strong_carrier_unavailable_cases": 1715,
+    "atomic_fence_cases": 28,
+    "standard_service_templates": 59,
+    "standard_service_target_rows": 413
   },
-  "remaining": [
-    "Resource agent central DP10/11 normalized result/service/lease updates in progress; all 2443 source row and final result bindings must rebind after final central snapshot.",
-    "Actual MIR generation per target from finite construction templates and DP13 typed variants, exact guard/source/charge/ABI integration with DP12 existing pass schema and DP14/15; helper state/body closure deferred until current deps.",
-    "27 ABI control rows use completed DP09 plus existing DP12 register/branch plans; exact selected MIR relocation/frame/prolog/epilog binding per admitted typed instance remains. 38 service and 11 atomic op rows depend on final DP10/11 provider, lock and progress contract; no assumption of actual host capability.",
-    "No DP12 formal completion until DP10/11 dependencies accepted and design integration checked. No native implementation/QC."
-  ],
   "quality": "NOT_RUN",
   "implementation": "NOT_STARTED",
-  "native_witness": "UNKNOWN"
+  "native_witness": "UNKNOWN",
+  "forward_conditions": [
+    "DP13/14/15 formal exact encoder/object/link/native ABI/SDK/provider composition using current source-backed registry including SSE2/A64 supplement.",
+    "Actual CPU/OS/feature/progress/guard and native effects are separately observed after authorized build. Mandatory design-domain deficiency returns DP12.",
+    "DP24 overall handoff, then authorized DI, implementation handoff and QP/QI."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "subject": "AICompiler",
-  "state": "INDEPENDENT_PREPARATION_PENDING_FORMAL_UPSTREAM_INTEGRATION",
+  "state": "CURRENT_WRITER_RELOCATION_AND_GROUP_DESIGN_INTEGRATED",
   "head_observed": "9e35eda77901807b4e54f325ae1a1b8e686e5348",
   "assets": [
     {
@@ -20,12 +20,12 @@
     },
     {
       "path": "DP14_FinalPublicLinkageAssociation.jsonl",
-      "sha256": "44f2f3dfeb712fd1b8bf1e588307471eeaa1113d1ef10cbf62d90d2778220c95",
-      "rows": 4
+      "sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+      "rows": 5
     },
     {
       "path": "DP14_FinalWriterRelocationIntegration.jsonl",
-      "sha256": "d423be7a6dbc3ef57493b1d746b2afca9e47045f05dc41ef93a6a132cf6cbb5f",
+      "sha256": "26a9b8e2bdaeb3149e3cea580e2d5636e3643c5fe8a43d2df06968abfbedd05e",
       "rows": 100
     }
   ],
@@ -43,13 +43,14 @@
     "dynamic_elf_relocation_rows": 37,
     "dynamic_numeric_primary_source_matches": 37,
     "D_and_R_trace_rows": 48,
-    "trace_reference_resolution_errors": 0
+    "trace_reference_resolution_errors": 0,
+    "object_missing_selected_producers": 0,
+    "darwin_controlled_complete_input_selection_contract": "D14-DARWIN-COMPLETE-INPUT-SELECTION-ALGORITHM"
   },
   "remaining": [
-    "Final DP13 exact form and relocation catalog (100 object rows retain original 98 and two TLSDESC additions), parent selected producer A64 corrections/MOVDQU and DP13 encoder-output schema binding.",
-    "Mach public independent arbitrary cross-section all-or-none grouping lacks generic native record: exact independent weak and native subordinate contracts and controlled complete-input preselection supplied, preserve required undeclared group decision boundary.",
-    "Native source-map and metadata actual final linker contribution proof, additional native debugger format only when explicit selected profile; no raw source embedding without authority.",
-    "Actual archive/writer/native linker/SDK/readers and equality evidence NOT_RUN."
+    "DP15 consumes exact FormatRecord/ArchiveManifest and actual link/loader dependency/runtime contracts. All 100 object relocation rules bound current source/producers; no selected form missing.",
+    "Uncontrolled opaque arbitrary all-or-none cross-section Mach-O COMDAT group beyond current public AIC contract; independent weak and native required metadata associations, controlled all-or-none complete-input selection defined.",
+    "Actual independent object bytes, parser behavior and foreign native consumer are later implementation/quality obligations, not established by design."
   ],
   "source_disposition": "Nine newly retrieved official archive/dyld sources retained private WSL and tracked in DP14_FinalArchiveImageSourceReceipts; no originals in Git, no deletion or cloud changes. All independent design files retained for parent integration.",
   "product_implementation": "NOT_STARTED",

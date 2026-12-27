@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AICompiler R8 use route guide records",
+  "type": "object",
+  "properties": {
+    "route_id": {
+      "enum": [
+        "U-OFFLINE",
+        "U-RAW-GENERATE",
+        "U-ADV-GENERATE",
+        "U-EDIT",
+        "U-REPAIR",
+        "U-MODULE-ABI",
+        "U-NUMERIC",
+        "U-DATA",
+        "U-CONTROL",
+        "U-IO",
+        "U-CONCURRENCY",
+        "U-ARCHIVE",
+        "U-AUTH",
+        "U-PUBLIC",
+        "U-LEGACY",
+        "U-COMPARE",
+        "U-HANDOFF"
+      ]
+    },
+    "title_ja": {
+      "type": "string",
+      "minLength": 1
+    },
+    "user_example_ja": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "entry": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "cli_argv": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "java": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "cli_argv",
+            "java"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cli": {
+              "type": "string",
+              "minLength": 1
+            },
+            "java": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "cli",
+            "java"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cli_inspect": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "cli_verify": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "java": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "cli_inspect",
+            "cli_verify",
+            "java"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cli_legacy": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "java": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cli_migration": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "java_migration": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "cli_legacy",
+            "java"
+          ],
+          "additionalProperties": false,
+          "dependentRequired": {
+            "cli_migration": [
+              "java_migration"
+            ],
+            "java_migration": [
+              "cli_migration"
+            ]
+          }
+        }
+      ]
+    },
+    "actual_route": {
+      "type": "string",
+      "minLength": 1
+    },
+    "expected": {
+      "type": "string",
+      "minLength": 1
+    },
+    "independent_oracle": {
+      "type": "string",
+      "minLength": 1
+    },
+    "consumer": {
+      "type": "string",
+      "minLength": 1
+    },
+    "failure_recovery": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "route_id",
+    "title_ja",
+    "user_example_ja",
+    "inputs",
+    "entry",
+    "actual_route",
+    "failure_recovery",
+    "scope"
+  ],
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "required": [
+        "expected"
+      ]
+    },
+    {
+      "required": [
+        "independent_oracle"
+      ]
+    }
+  ]
+}

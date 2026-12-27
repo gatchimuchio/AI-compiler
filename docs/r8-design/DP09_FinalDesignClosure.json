@@ -12,28 +12,28 @@
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
       "state": "COMPLETED",
       "local_state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP06",
       "path": "DP06_FinalDesignClosure.json",
-      "sha256": "3940613706a2f6076132403083a81a35268dd51b7d44941a6a89c54d269ac8bf",
+      "sha256": "0b565ccb8287fc56ae3ce9cb8de4dc448171846339fc2c94c55a752ab6fb7dec",
       "state": "COMPLETED",
       "local_state": "COMPLETED_LOCAL_NUMERIC_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP07",
       "path": "DP07_FinalDesignClosure.json",
-      "sha256": "ea14a91293ffc1ba68a5f915d3b4b160a2a49f3ba98e893c76472b657ffdecb1",
+      "sha256": "b3e7c40388735e23813d9d71769dba0b0cb4961c55d8846e78ee1f365af5b4a3",
       "state": "COMPLETED",
       "local_state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP08",
       "path": "DP08_FinalDesignClosure.json",
-      "sha256": "0e71e92b04126c260ccd3a29a55cf9f4a67896c1936839793ed8a3c83a95e6a4",
+      "sha256": "b58423921557c2d51ff61a8805ca9ded18f8b39bc1a0798f3ced0f1ced6bddea",
       "state": "COMPLETED",
       "local_state": "COMPLETED_LOCAL_MEMORY_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     }
@@ -56,7 +56,7 @@
     },
     {
       "path": "DP09_FinalClauseAudit.jsonl",
-      "sha256": "9e6fca1a0e121dc446727fd0383599bed13912228f015f2c47a4326cd802abe2",
+      "sha256": "1be984320447504a4b52c5521f63e3e3725ebeb1bc48c853c35371b77dddbdbd",
       "records": 29
     },
     {
@@ -101,7 +101,12 @@
     },
     {
       "path": "DP09_FinalDesignSummary.json",
-      "sha256": "b821e2c1cec6ffaa3242e9639a6c1edcd6b23832100a9a1d559a8c1633b2ae78"
+      "sha256": "953119a5ba4e49df210eea98ef05c14a8dab42cc7683fc6778a7c78f5b1fd8a2"
+    },
+    {
+      "path": "DP09_FinalWireABIBindings.jsonl",
+      "sha256": "60473ec91634929cd7fcab86c9af4c3d0c5f4d109d53cab422fd50c2e3377eb9",
+      "records": 9
     }
   ],
   "central_bindings": [
@@ -131,11 +136,11 @@
     },
     {
       "path": "DP05_FinalOpcodeValidationRows.jsonl",
-      "sha256": "025b7ed4cf33167d210a7af53e4e04945fee793fb2563fa344d5208962b5e523"
+      "sha256": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46"
     },
     {
       "path": "DP05_FinalSemanticCoreContract.jsonl",
-      "sha256": "a0892be2b7eb3685601610a1bae18ebbc4085d1030a84ac47fe71cc10d458e18"
+      "sha256": "c8d555d85f9b01fb554986ec5c87f78f23e671455cc07b9c220dfc5a0ea13771"
     },
     {
       "path": "DP07_ResultTypeRegistry.jsonl",
@@ -163,7 +168,7 @@
     },
     {
       "path": "DP08_FinalNativeRuntimeContract.jsonl",
-      "sha256": "0613169d81d0d3e6a66098774dd02cc996ed3c4d98eeaf51e9fb6bf4124a92f9"
+      "sha256": "564103c6500b218a7d1ae51d1c129d9b76e395853fa3f77bec4f370e995cb3bf"
     },
     {
       "path": "DP08_FinalOperationRows.jsonl",
@@ -286,6 +291,97 @@
       "path": "DP08_FinalDesignClosure.json",
       "prior_sha256": "1e5592e3c48fd2848fba8fe0e64765fc325b2fb7c386f73d3f188e812d34035a",
       "current_sha256": "0e71e92b04126c260ccd3a29a55cf9f4a67896c1936839793ed8a3c83a95e6a4"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "current_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP06_FinalDesignClosure.json",
+      "prior_sha256": "3940613706a2f6076132403083a81a35268dd51b7d44941a6a89c54d269ac8bf",
+      "current_sha256": "32b445ab8d82b07ce9643082dee135595b780a08c7d6671a7a0f7f3ce8c9c6b9"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP07_FinalDesignClosure.json",
+      "prior_sha256": "ea14a91293ffc1ba68a5f915d3b4b160a2a49f3ba98e893c76472b657ffdecb1",
+      "current_sha256": "22504e6a81e13c2a4a15e70f0586d687bafa66aac2fb8a0cdba2854adeded7b3"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "DP08_FinalDesignClosure.json",
+      "prior_sha256": "0e71e92b04126c260ccd3a29a55cf9f4a67896c1936839793ed8a3c83a95e6a4",
+      "current_sha256": "0679518f73e9afe88d674f391d6ba3474dcdd37ddb90786afc8d564bbbb0722a"
+    },
+    {
+      "pointer": "/assets/3",
+      "path": "DP09_FinalClauseAudit.jsonl",
+      "prior_sha256": "9e6fca1a0e121dc446727fd0383599bed13912228f015f2c47a4326cd802abe2",
+      "current_sha256": "1be984320447504a4b52c5521f63e3e3725ebeb1bc48c853c35371b77dddbdbd"
+    },
+    {
+      "pointer": "/assets/12",
+      "path": "DP09_FinalDesignSummary.json",
+      "prior_sha256": "b821e2c1cec6ffaa3242e9639a6c1edcd6b23832100a9a1d559a8c1633b2ae78",
+      "current_sha256": "d36a0be01b560fa94eebbeeb56c2a8839a07d23ad05d061d615aa43e888dcc6b"
+    },
+    {
+      "pointer": "/central_bindings/7",
+      "path": "DP05_FinalSemanticCoreContract.jsonl",
+      "prior_sha256": "a0892be2b7eb3685601610a1bae18ebbc4085d1030a84ac47fe71cc10d458e18",
+      "current_sha256": "95403a574620a6e76fcbec9066eb49a4455506b68bd1460fc3aa2dd429797022"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6",
+      "current_sha256": "b94b52dc66ca21e1e799bc12fb32bf8fb4e3bd6e14b2e617dc66af5e4fa48b0b"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP06_FinalDesignClosure.json",
+      "prior_sha256": "32b445ab8d82b07ce9643082dee135595b780a08c7d6671a7a0f7f3ce8c9c6b9",
+      "current_sha256": "96c0d129fca7893bf27f37d560f1334b563d53d6da7ad2bf41037e741799f273"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP07_FinalDesignClosure.json",
+      "prior_sha256": "22504e6a81e13c2a4a15e70f0586d687bafa66aac2fb8a0cdba2854adeded7b3",
+      "current_sha256": "87517f113aecfc4a4feb4b8b55b3a35d0ce7c63a236369f38e596758bed851ed"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "DP08_FinalDesignClosure.json",
+      "prior_sha256": "0679518f73e9afe88d674f391d6ba3474dcdd37ddb90786afc8d564bbbb0722a",
+      "current_sha256": "7758102bd5c12bd98391811494855cdb4b6ada3d5293b74c914395d9a172f4a6"
+    },
+    {
+      "pointer": "/assets/12",
+      "path": "DP09_FinalDesignSummary.json",
+      "prior_sha256": "d36a0be01b560fa94eebbeeb56c2a8839a07d23ad05d061d615aa43e888dcc6b",
+      "current_sha256": "7ff18f23116934711ba547d06d0114cadb6c92407dc4134ca698bb2e7703a276"
+    },
+    {
+      "pointer": "/central_bindings/7",
+      "path": "DP05_FinalSemanticCoreContract.jsonl",
+      "prior_sha256": "95403a574620a6e76fcbec9066eb49a4455506b68bd1460fc3aa2dd429797022",
+      "current_sha256": "c8d555d85f9b01fb554986ec5c87f78f23e671455cc07b9c220dfc5a0ea13771"
+    },
+    {
+      "pointer": "/central_bindings/14",
+      "path": "DP08_FinalNativeRuntimeContract.jsonl",
+      "prior_sha256": "0613169d81d0d3e6a66098774dd02cc996ed3c4d98eeaf51e9fb6bf4124a92f9",
+      "current_sha256": "564103c6500b218a7d1ae51d1c129d9b76e395853fa3f77bec4f370e995cb3bf"
     }
-  ]
+  ],
+  "wire_abi_binding_review": {
+    "registry": {
+      "path": "DP09_FinalWireABIBindings.jsonl",
+      "sha256": "60473ec91634929cd7fcab86c9af4c3d0c5f4d109d53cab422fd50c2e3377eb9"
+    },
+    "scope": "Seven exact native row IDs, one private AIC call ID, one existing scoped logical SERVICE_DISPATCH pair restricted to exact DP10 registered ServiceId/signature hash. No registered service signature bytes changed."
+  }
 }

@@ -30,5 +30,39 @@
   "DP10_DP11_semantic_integration": {
     "authority_and_shared_lease_exact": true,
     "quality": "NOT_RUN"
+  },
+  "native_sidecar_layout_review": {
+    "state": "EXACT_PRIVATE_GEOMETRY_AND_CONSUMER_DESIGN_BOUND",
+    "layout_count": 37,
+    "all_fields_stride_offsets_verified": 321,
+    "enum_reference_domains_verified": true,
+    "existing_header_words_unchanged": [
+      20,
+      8,
+      11
+    ],
+    "context_offsets_unchanged": {
+      "ledger": 64,
+      "allocations": 72
+    },
+    "memory_directory_bytes": 1600,
+    "shared_ledger_prefix_bytes": 152,
+    "packed_step_word_offset": 56,
+    "source_assets": [
+      {
+        "path": "DP08_FinalNativeSidecarLayout.jsonl",
+        "sha256": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce"
+      },
+      {
+        "path": "DP08_FinalNativeSidecarEncodings.jsonl",
+        "sha256": "b844ac818fa09727a7ee200682895c7c1bbd1e801598b702a6b4cf74db68a450"
+      },
+      {
+        "path": "DP08_FinalNativeSidecarContract.jsonl",
+        "sha256": "9fa67254f756436ac523448eacd5ffe2bdd59a0a8959b48395e6d10381ca0451"
+      }
+    ],
+    "native_runtime_contract_sha256": "564103c6500b218a7d1ae51d1c129d9b76e395853fa3f77bec4f370e995cb3bf",
+    "boundary": "Design shape/reference and algorithm audit only. Actual root backing, process sharing, host control/native events and product QC still unverified."
   }
 }

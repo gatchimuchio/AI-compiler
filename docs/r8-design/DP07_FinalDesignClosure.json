@@ -8,13 +8,13 @@
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP06",
       "path": "DP06_FinalDesignClosure.json",
-      "sha256": "3940613706a2f6076132403083a81a35268dd51b7d44941a6a89c54d269ac8bf",
+      "sha256": "0b565ccb8287fc56ae3ce9cb8de4dc448171846339fc2c94c55a752ab6fb7dec",
       "state": "COMPLETED_LOCAL_NUMERIC_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     }
   ],
@@ -133,6 +133,30 @@
       "path": "DP06_FinalDesignClosure.json",
       "prior_sha256": "a8653196aa50d08756f11b2b412b210b92a705411f1b919ab1e927c413264431",
       "current_sha256": "3940613706a2f6076132403083a81a35268dd51b7d44941a6a89c54d269ac8bf"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "current_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP06_FinalDesignClosure.json",
+      "prior_sha256": "3940613706a2f6076132403083a81a35268dd51b7d44941a6a89c54d269ac8bf",
+      "current_sha256": "32b445ab8d82b07ce9643082dee135595b780a08c7d6671a7a0f7f3ce8c9c6b9"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6",
+      "current_sha256": "b94b52dc66ca21e1e799bc12fb32bf8fb4e3bd6e14b2e617dc66af5e4fa48b0b"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP06_FinalDesignClosure.json",
+      "prior_sha256": "32b445ab8d82b07ce9643082dee135595b780a08c7d6671a7a0f7f3ce8c9c6b9",
+      "current_sha256": "96c0d129fca7893bf27f37d560f1334b563d53d6da7ad2bf41037e741799f273"
     }
   ]
 }

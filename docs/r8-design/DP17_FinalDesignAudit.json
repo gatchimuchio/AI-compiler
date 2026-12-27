@@ -28,8 +28,8 @@
     "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
     "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
     "DP02_FinalRequestEnvelope.schema.json": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080",
-    "DP03_FinalSemanticContract.jsonl": "c7e71c56ad33415587358c822f3075eb70fd95ede1c7b769011928b647241fc3",
-    "DP19_StageProducerConsumer.jsonl": "fd9c14cdc7bef12b25f6d6f55707dcfd6900b895f59ceb01076372e13b864865",
+    "DP03_FinalSemanticContract.jsonl": "3f9d5735168c7d5cc1ff4ffeccdd8a8648c6e96d3aa9b6f8242283c462468f78",
+    "DP19_StageProducerConsumer.jsonl": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809",
     "DP19_Evidence.draft.schema.json": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a",
     "DP05_FinalValidationArtifacts.schema.json": "f3ff19c08a06129abdeaf337d9124fff159daa090fbd18451c663789c3b3302f",
     "DP17_EditContract.candidate.schema.json": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a"
@@ -69,5 +69,25 @@
     "assertion_scope": "All explicit source row hashes compared against committed coherent basis. Current dirty DP10/11 central updates require final rebind before DP17 formal design closure.",
     "quality": "NOT_RUN",
     "native_witness": "UNKNOWN"
-  }
+  },
+  "rebind_history": [
+    {
+      "pointer": "/central_source_sha256/DP03_FinalSemanticContract.jsonl",
+      "path": "DP03_FinalSemanticContract.jsonl",
+      "prior_sha256": "c7e71c56ad33415587358c822f3075eb70fd95ede1c7b769011928b647241fc3",
+      "current_sha256": "f2a36dcfe68cd20321fc44bfcf36843446a27a5adadc1923645bf67057a545fc"
+    },
+    {
+      "pointer": "/central_source_sha256/DP03_FinalSemanticContract.jsonl",
+      "path": "DP03_FinalSemanticContract.jsonl",
+      "prior_sha256": "f2a36dcfe68cd20321fc44bfcf36843446a27a5adadc1923645bf67057a545fc",
+      "current_sha256": "3f9d5735168c7d5cc1ff4ffeccdd8a8648c6e96d3aa9b6f8242283c462468f78"
+    },
+    {
+      "pointer": "/central_source_sha256/DP19_StageProducerConsumer.jsonl",
+      "path": "DP19_StageProducerConsumer.jsonl",
+      "prior_sha256": "fd9c14cdc7bef12b25f6d6f55707dcfd6900b895f59ceb01076372e13b864865",
+      "current_sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
+    }
+  ]
 }

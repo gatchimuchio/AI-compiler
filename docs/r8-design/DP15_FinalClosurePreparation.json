@@ -1,11 +1,11 @@
 {
   "subject": "AICompiler",
-  "state": "INDEPENDENT_PREPARATION_PENDING_FORMAL_UPSTREAM_INTEGRATION",
+  "state": "CURRENT_LINK_RUNTIME_NATIVE_OBSERVATION_DESIGN_INTEGRATED",
   "head_observed": "9e35eda77901807b4e54f325ae1a1b8e686e5348",
   "assets": [
     {
       "path": "DP15_FinalD13D14D15ClauseTrace.jsonl",
-      "sha256": "1325aa49d664518ffc1148dce808cd7a936da548507ee71349f2dd3581352cee",
+      "sha256": "6048e983b66d80ede93b79e8cf21ededfdc71d1c3639a21c90a98995cc8e931c",
       "rows": 48
     },
     {
@@ -20,27 +20,27 @@
     },
     {
       "path": "DP15_FinalLinkAndObservationContract.jsonl",
-      "sha256": "fd378d5654bf9d37c68a825d098519a42d41e8a11c5008bf5b1e6cf7602d4c6c",
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea",
       "rows": 5
     },
     {
       "path": "DP15_FinalMappedForeignExceptionProvider.jsonl",
-      "sha256": "42fb0f75e1486d46b7a3b8a95eb2acdec2b822f9ee98e0869351b78741d63770",
-      "rows": 4
+      "sha256": "76e62577dbf0362f3036a0c73fd5a40f61717cca06af582086d08c4023ea6138",
+      "rows": 11
     },
     {
       "path": "DP15_FinalNativeImageReaderContracts.jsonl",
-      "sha256": "716a29362d76b9d09b9af4f2eee5ebcb75011012e4caf1850b1cfc6d253c7874",
-      "rows": 8
+      "sha256": "f18c0171704dc97514cf5a8595a0eb2e8fa2efbc07c9ff18fea84a6008ae3b31",
+      "rows": 10
     },
     {
       "path": "DP15_FinalRuntimeOperationBindings.jsonl",
-      "sha256": "72dea5255e817db72b2b26d2fca5cab61ac61bb128360db9155e6f664f2daa7b",
+      "sha256": "eae939663bef0e605aa91f1de1493a2a07b2ac10bcb6fc26a84d4814bddd5a9f",
       "rows": 349
     },
     {
       "path": "DP15_FinalRuntimeServiceBindings.jsonl",
-      "sha256": "8e899cab8dc11b3cee4e5bf764f4da852857284d3567ff1f4616475d6e32fe87",
+      "sha256": "38b5edfaba7f376921b91466bd96e606070bec37047d7f3504f859bee9bb9ad3",
       "rows": 490
     },
     {
@@ -50,8 +50,43 @@
     },
     {
       "path": "DP15_FinalTargetArtifactBindings.jsonl",
-      "sha256": "2c209c513a56728f985f4dad117f260c5c1e29d8502120420cad9fe106514be5",
+      "sha256": "20da544243188ab5426b0545c75dfa6949e54a8c61df5616fa06f72c08b2aaca",
       "rows": 28
+    },
+    {
+      "path": "DP15_FinalDependencyReaderSourceReceipts.json",
+      "sha256": "4599b96bf407bc749ce9e467c33a3505394cec58a8d1ccd622e69598ac712dd1",
+      "rows": 1
+    },
+    {
+      "path": "DP15_FinalStandardServicePlanBindings.jsonl",
+      "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1",
+      "rows": 413
+    },
+    {
+      "path": "DP15_FinalStandardServicePlanBindingsContract.jsonl",
+      "sha256": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234",
+      "rows": 10
+    },
+    {
+      "path": "DP15_FinalStandardServicePlanBindingsEndpoints.jsonl",
+      "sha256": "fb50116f67cb8b887f73d6b264e2dddcb7b2fb475dd93b7f0c5389b72dd22c2b",
+      "rows": 21
+    },
+    {
+      "path": "DP15_FinalStandardServicePlanBindingsNativeLayouts.jsonl",
+      "sha256": "01167c30c52edca8c786b54c0b4822557e8f99d3d41a75b82b1da8f4a26bbb6f",
+      "rows": 7
+    },
+    {
+      "path": "DP15_FinalStandardServicePlanBindingsRecipes.jsonl",
+      "sha256": "71ef27317b80b9bc80b0b3a2f28178b8efee876601d97d7ba730bc82a9acdbea",
+      "rows": 59
+    },
+    {
+      "path": "DP15_FinalStandardServicePlanBindingsSources.json",
+      "sha256": "3d06a23ec767cefa81c368dace7ab39eb0b0ac0c575f8ceb2893894a84078b81",
+      "rows": 1
     }
   ],
   "observed_design_consistency": {
@@ -68,15 +103,29 @@
     "dynamic_elf_relocation_rows": 37,
     "dynamic_numeric_primary_source_matches": 37,
     "D_and_R_trace_rows": 48,
-    "trace_reference_resolution_errors": 0
+    "trace_reference_resolution_errors": 0,
+    "foreign_profile_rows": 7,
+    "dependency_reader_modes": [
+      "ELF64 RELR",
+      "Mach-O64 generic legacy pointer bytecode"
+    ],
+    "standard_service_recipes": 59,
+    "standard_service_target_plan_rows": 413,
+    "standard_service_endpoint_groups": 21,
+    "standard_service_native_signatures": 72,
+    "standard_service_native_endpoint_refs": 897,
+    "standard_service_source_or_endpoint_mismatches": 0,
+    "runtime_standard_plan_selected_refs": 749,
+    "current_DP12_DP13_DP15_route_cells": 2443,
+    "current_DP12_DP13_DP15_route_mismatches": 0
   },
   "remaining": [
-    "DP12 formal complete exact helper body/typed instance/charge/guard/ABI final binding and source/C16 ledger rebind. Provider backend candidate names not proof of actual installed ABI/guard.",
-    "Exact native dependency/SDK/CRT/loader/tool versions/hashes/path/argv/actual effect authority and target real CPU environment remain UNKNOWN. Chained fixups selected generic64 reader defined; legacy dyld bind/rebase bytecode or compressed names / optional ELF RELR require source-defined decoder if actual selected output emits.",
-    "Specific foreign provider type recognition/capture/release/ownership and permission per declared scope unresolved until actual registry binding; generic foreign exception class/code cannot prove type. No arbitrary C++/Rust native type mapping.",
-    "Actual 28 native outputs/21 cross object and independent ABI/effect/source witnesses not executed. D19 publication/D20 guard no success from static form."
+    "Actual SDK/CRT/loader/provider/guard identities, binary hashes, CPU/OS/environment, effects and target witness are mandatory admission and independent native quality facts; unavailable actual condition blocks the corresponding action. Product code and actual witness not generated in design.",
+    "Exact external provider-specific foreign type mapping required only if explicit ADOPTED_BRIDGE signature declares mapping. FORBID no-cross boundary and internal typed error/exception/cleanup all targets retained; no arbitrary external type inference.",
+    "Generated selected image policies ordinary RELA and generic chained fixups; exact authorized dependency readers for RELR and legacy dyld; unsupported compressed symbols/unapproved text patch/architecture rejected under profile/OS contract.",
+    "Standard service plan generation now product-owned for all 59 registered IDs x7 and native endpoint groups, actual SDK/dependency/effect authority and guard identity remain execution prerequisites. Explicit external FFI must supply declared provider binding. No owner-authored mandatory plan required."
   ],
-  "source_disposition": "Nine newly retrieved official archive/dyld sources retained private WSL and tracked in DP14_FinalArchiveImageSourceReceipts; no originals in Git, no deletion or cloud changes. All independent design files retained for parent integration.",
+  "source_disposition": "Six additional official original source files (660201 bytes total) retained private WSL /home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0; no original source code/Git duplication or temporary derivative; five directly support reader/source rules, one dyld Fixups.cpp retained discovery/provenance source. Other pinned sources retained prior private WSL. No deletion. Additional standard-service source originals: 20 files 152784 bytes retained privately /home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227, 18 unique SHA identities; two identical version source copies 7059 bytes retained due separate source version evidence/WSL nonrecycle boundary. Existing local SDK header only read. No source code copied to Git, deletion or actual storage recovery.",
   "product_implementation": "NOT_STARTED",
   "quality": "NOT_RUN",
   "native_witness": "UNKNOWN"

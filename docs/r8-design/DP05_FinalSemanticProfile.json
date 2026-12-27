@@ -30,7 +30,7 @@
     },
     {
       "path": "DP05_FinalSemanticCoreContract.jsonl",
-      "sha256": "a0892be2b7eb3685601610a1bae18ebbc4085d1030a84ac47fe71cc10d458e18"
+      "sha256": "c8d555d85f9b01fb554986ec5c87f78f23e671455cc07b9c220dfc5a0ea13771"
     },
     {
       "path": "DP05_FinalRolePredicateCatalog.jsonl",
@@ -102,7 +102,7 @@
     },
     {
       "path": "DP10_ProcessInfoContract.jsonl",
-      "sha256": "c2a514c157b6f01176917c65241dde6ce675382ef6e49e3eef4b03234e20257a"
+      "sha256": "47bf2a2cb341ab7d86798a1638b61d6ca83418ef3e184afa06f723c93dc110c8"
     },
     {
       "path": "DP10_ProcessInfoConcreteTypeDecls.jsonl",
@@ -122,11 +122,11 @@
     },
     {
       "path": "DP20_NativeAccountingContract.jsonl",
-      "sha256": "a79640752c438e99c2fcca3776e10e9038a0d7455e3e2886aebe8ae0152bbd95"
+      "sha256": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a"
     },
     {
       "path": "DP20_RevisedResourceContract.jsonl",
-      "sha256": "21124cb5eebf98350f9c12835c3ddfb297e85eff4de260d42112f65c9a07dc82"
+      "sha256": "2dbf241f298dc941d8c96d59888f7dcd110897c086fe3af20aab8cec6bb6c458"
     },
     {
       "path": "DP06_FinalNumericSemantics.jsonl",
@@ -162,7 +162,7 @@
     },
     {
       "path": "DP08_FinalNativeRuntimeContract.jsonl",
-      "sha256": "0613169d81d0d3e6a66098774dd02cc996ed3c4d98eeaf51e9fb6bf4124a92f9"
+      "sha256": "564103c6500b218a7d1ae51d1c129d9b76e395853fa3f77bec4f370e995cb3bf"
     },
     {
       "path": "DP08_FinalLoadTransferDelta.jsonl",
@@ -255,6 +255,10 @@
     {
       "path": "DP12_FinalExceptionEdgeIntegrationDelta.jsonl",
       "sha256": "0a5f28d67b9b2435c2c4f5e984c783f7ba4db78c940b7f2eef167182355f5a8a"
+    },
+    {
+      "path": "DP09_FinalWireABIBindings.jsonl",
+      "sha256": "60473ec91634929cd7fcab86c9af4c3d0c5f4d109d53cab422fd50c2e3377eb9"
     }
   ],
   "freeze_rules": [

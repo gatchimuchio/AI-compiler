@@ -1,0 +1,274 @@
+{
+  "subject": "AICompiler",
+  "kind": "StandardServicePlanSourceReceipts",
+  "scope": "Product-owned service template endpoint prototypes, actual official layout and flags source receipts. Native runtime identity admission remains separate. No original code copied into Git. 20 original files 152784 bytes retained private WSL, 18 unique digests, two duplicate version-purpose originals retained where Windows Recycle unsupported.",
+  "sdk_headers": [
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\winternl.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 30360,
+      "sha256": "a43424486349c38f697c009512dfe4eb8fca733d7665afab42f50752170b9785",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\shared\\ntdef.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 119538,
+      "sha256": "4a107192df73e5efae5b0ab6ec9024b9c40c9ef63f539471f70cb47db21fb12c",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\winnt.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 876232,
+      "sha256": "8693f0ad4ada355c912d40ca41ce929b480e92291bda2f9227acf56736bffbff",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\winbase.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 271704,
+      "sha256": "ec538199f5ebe8cec2dfd4f1ba48316ef776c82d37277aed3a677965e494f192",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\fileapi.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 40460,
+      "sha256": "f8927178c75de487c0e57f044a215e455522bf6eaa0b660421be09cd06ae05a1",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\synchapi.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 15696,
+      "sha256": "d962588974e5e100205f683160b351dee70ea100aa736e14d878b7a74577a9c5",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\memoryapi.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 33539,
+      "sha256": "58edcc2090c411a1821e04a6a2954c258fd59ded44440bdd671984027e0a852f",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\shared\\bcrypt.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 77717,
+      "sha256": "c979ee7490ec190779385d69a39026f9d79308eeb6aaada64ef0766c1e3e0376",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\processenv.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 7427,
+      "sha256": "c10dd3bd48a2416e0aece2259ea57cc47d6c8b9fdbae085a4c7a5b29c71a85dd",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\profileapi.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 1413,
+      "sha256": "cfa8e3626dba11689997d8fcd65b5dfbf4bcef8de09dd7e4e881769d48d165a2",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\sysinfoapi.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 19345,
+      "sha256": "077088cb53ec69d454916aac5f00e45dda79e09da64054acc141120eb67a5700",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    },
+    {
+      "source": "C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um\\errhandlingapi.h",
+      "sdk_version": "10.0.26100.0",
+      "bytes": 6566,
+      "sha256": "b73cccce6dac8ce02c6a399862ec2a6e22fe27a4d09874d86ec2be3bd5d17fbf",
+      "scope": "existing installed SDK header; existing local asset, not copied into repo or downloaded"
+    }
+  ],
+  "observed_windows_constants": {
+    "FILE_OPEN": "0x1",
+    "FILE_CREATE": "0x2",
+    "FILE_SYNCHRONOUS_IO_NONALERT": "0x20",
+    "FILE_NON_DIRECTORY_FILE": "0x40",
+    "FILE_OPEN_REPARSE_POINT": "0x00200000",
+    "OBJ_DONT_REPARSE": "0x1000",
+    "FILE_DISPOSITION_FLAG_POSIX_SEMANTICS": "0x2",
+    "FILE_READ_DATA": "0x1",
+    "FILE_APPEND_DATA": "0x4",
+    "BCRYPT_USE_SYSTEM_PREFERRED_RNG": "0x2"
+  },
+  "prior_source_review": "DP10_FinalSourceReview.jsonl, DP10_ProcessInfoSources.jsonl, DP20_RevisedSourceReview.jsonl and DP01 adopted OS profile pins",
+  "official_references_observed": [
+    "https://learn.microsoft.com/windows/win32/api/winternl/nf-winternl-ntcreatefile",
+    "https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle",
+    "https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-readfile",
+    "https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-writefile",
+    "https://learn.microsoft.com/windows/desktop/api/fileapi/nf-fileapi-setfilepointerex",
+    "https://learn.microsoft.com/windows/win32/api/synchapi/nf-synchapi-sleepconditionvariablesrw",
+    "https://learn.microsoft.com/windows/win32/api/profileapi/nf-profileapi-queryperformancecounter",
+    "https://learn.microsoft.com/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimepreciseasfiletime",
+    "https://learn.microsoft.com/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom",
+    "https://learn.microsoft.com/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc",
+    "https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/beginthread-beginthreadex",
+    "https://learn.microsoft.com/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject",
+    "https://man7.org/linux/man-pages/man2/openat2.2.html",
+    "https://man7.org/linux/man-pages/man2/getrandom.2.html",
+    "https://man7.org/linux/man-pages/man2/clock_gettime.2.html",
+    "https://man7.org/linux/man-pages/man2/mmap.2.html",
+    "https://man7.org/linux/man-pages/man3/pthread_create.3.html",
+    "https://www.man7.org/linux/man-pages/man3/pthread_cond_wait.3p.html",
+    "https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h",
+    "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/net/Socket.html",
+    "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/javax/net/ssl/SSLSocket.html",
+    "https://docs.oracle.com/en/java/javase/17/docs/api/java.base/javax/net/ssl/SSLParameters.html"
+  ],
+  "note": "Darwin libpthread-536 official commit (2025-04-30) supplemental source, actual installed selected Xcode SDK15.5 must match ABI declarations/exports. XNU pinned source. OpenGroup page via web inaccessible, POSIX man3p/platform primary API evidence. No product test/build/API.",
+  "quality": "NOT_RUN",
+  "actual_originals": [
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc239-x86-pthreadtypes.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/x86/nptl/bits/pthreadtypes-arch.h;hb=glibc-2.39",
+      "bytes": 1838,
+      "sha256": "adf5a36ccf71cf7252c97627b133285f53d3d66b499838bb717845dcd8d93571",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc239-a64-pthreadtypes.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/aarch64/nptl/bits/pthreadtypes-arch.h;hb=glibc-2.39",
+      "bytes": 1688,
+      "sha256": "f2b7b3ec5684e37dd49c82e2ff452c863d5e0213bb8998bd7b799f5f3f339958",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc241-rv-pthreadtypes.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/riscv/nptl/bits/pthreadtypes-arch.h;hb=glibc-2.41",
+      "bytes": 1574,
+      "sha256": "7ba9ed10ddc5a77889728b23b029417bae51475ede3cf923055813c375f94d77",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc239-common-pthreadtypes.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/nptl/bits/pthreadtypes.h;hb=glibc-2.39",
+      "bytes": 3072,
+      "sha256": "c47d28c26504ebda1e15d82b9ae74d288c9d68e757c7f37456dc39b131131035",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc241-common-pthreadtypes.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/nptl/bits/pthreadtypes.h;hb=glibc-2.41",
+      "bytes": 3072,
+      "sha256": "acad99a6a3ef489327e806c8d29b25797ca2126cd5489233837e5c9c01516cd1",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc239-x86-stat.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/unix/sysv/linux/x86/bits/struct_stat.h;hb=glibc-2.39",
+      "bytes": 6190,
+      "sha256": "00b3b33c165454470de0f21b324867ec6e9b43e34f5d503121adf021cad8202e",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc239-generic-stat.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/unix/sysv/linux/bits/struct_stat.h;hb=glibc-2.39",
+      "bytes": 5321,
+      "sha256": "5a429e3afc3f58ea0f9d7432c7897e1a8cf2d34d531bc0b9345eddde91997de3",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc241-generic-stat.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/unix/sysv/linux/bits/struct_stat.h;hb=glibc-2.41",
+      "bytes": 5321,
+      "sha256": "912cbda8fff29617d7b8e559747f7fa2fd6fd70d35d80962529f1de4a578a9e1",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc239-generic-typesizes.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/unix/sysv/linux/bits/typesizes.h;hb=glibc-2.39",
+      "bytes": 3906,
+      "sha256": "dcb8089b342f2f5f1ab9df0a9591ecea20f92f116204f68ae590b831905a3813",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc241-generic-typesizes.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/unix/sysv/linux/bits/typesizes.h;hb=glibc-2.41",
+      "bytes": 3906,
+      "sha256": "5200f5bab1209f679456bf4b70aec2d4d94d3c551698c279312ec41738ae7415",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/glibc239-x86-typesizes.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/unix/sysv/linux/x86/bits/typesizes.h;hb=glibc-2.39",
+      "bytes": 3737,
+      "sha256": "047ee5ab17a95364c4b0f14c3eb0750e84e457c408f9a65a6c225ece585e0c14",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/darwin536-pthread.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1ebf56b3a702df53213c2996e5e128a535d2577e/include/pthread/pthread.h",
+      "bytes": 28135,
+      "sha256": "c14ac88c6c17f6eaea94ecd5a6fed5bb2a509cc154be43bfea44e6a4430468ca",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/darwin536-pthread-types.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/libpthread/1ebf56b3a702df53213c2996e5e128a535d2577e/include/sys/_pthread/_pthread_types.h",
+      "bytes": 3855,
+      "sha256": "741433612525badf767d48b1924d4c7ba564ccc5c1bab5cb7045c238850fa86b",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/darwin-xnu-stat.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/xnu/a1e26a70f38d1d7daa7b49b258e2f8538ad81650/bsd/sys/stat.h",
+      "bytes": 30233,
+      "sha256": "dd8154be80f467ba57d4edaa7c6617bd32db54bfebdda892b390f9b0364fe488",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/darwin-xnu-fcntl.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/xnu/a1e26a70f38d1d7daa7b49b258e2f8538ad81650/bsd/sys/fcntl.h",
+      "bytes": 35773,
+      "sha256": "43663f0a9c3e32bf0047a5fc3cec6e5dd4da760c51b39d1dc07a47550b33c03d",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/linux68-generic-fcntl.h",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/include/uapi/asm-generic/fcntl.h",
+      "bytes": 5594,
+      "sha256": "0908276bc4c3da9314d4986bd07c19f9ce8f403f602d40a8be0599249db95515",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/linux68-arm64-fcntl.h",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/arch/arm64/include/uapi/asm/fcntl.h",
+      "bytes": 1045,
+      "sha256": "6d43602d5db08d4f4acda256ba09009c43b9d93b9283ad9dd75ce7c9dd2b6864",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/linux612-generic-fcntl.h",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.12/include/uapi/asm-generic/fcntl.h",
+      "bytes": 5594,
+      "sha256": "0908276bc4c3da9314d4986bd07c19f9ce8f403f602d40a8be0599249db95515",
+      "disposition": "RETAINED_WSLSOURCE_DUPLICATE_VERSION_PROVENANCE_NO_RECYCLING",
+      "same_sha_as": "linux68-generic-fcntl.h"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/linux68-openat2.h",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/include/uapi/linux/openat2.h",
+      "bytes": 1465,
+      "sha256": "1c694c33d2d60cb8767c34bf52e536dc9e30dc78b90cbeaf73ac9c6b2271a23c",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp15-standard-service-primary-20261227/linux612-openat2.h",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.12/include/uapi/linux/openat2.h",
+      "bytes": 1465,
+      "sha256": "1c694c33d2d60cb8767c34bf52e536dc9e30dc78b90cbeaf73ac9c6b2271a23c",
+      "disposition": "RETAINED_WSLSOURCE_DUPLICATE_VERSION_PROVENANCE_NO_RECYCLING",
+      "same_sha_as": "linux68-openat2.h"
+    }
+  ]
+}

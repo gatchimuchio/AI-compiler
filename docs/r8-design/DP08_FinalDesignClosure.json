@@ -12,19 +12,19 @@
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "sha256": "4f4f9c85770d720c9e3640eaabd7644c661bec6a4a15ada490e5ffd45f8b290b",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP07",
       "path": "DP07_FinalDesignClosure.json",
-      "sha256": "ea14a91293ffc1ba68a5f915d3b4b160a2a49f3ba98e893c76472b657ffdecb1",
+      "sha256": "b3e7c40388735e23813d9d71769dba0b0cb4961c55d8846e78ee1f365af5b4a3",
       "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     },
     {
       "id": "DP20",
       "path": "DP20_LocalDesignClosure.json",
-      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     }
   ],
@@ -35,7 +35,7 @@
     },
     {
       "path": "DP08_FinalNativeRuntimeContract.jsonl",
-      "sha256": "0613169d81d0d3e6a66098774dd02cc996ed3c4d98eeaf51e9fb6bf4124a92f9"
+      "sha256": "564103c6500b218a7d1ae51d1c129d9b76e395853fa3f77bec4f370e995cb3bf"
     },
     {
       "path": "DP08_FinalMemoryArtifacts.schema.json",
@@ -55,7 +55,19 @@
     },
     {
       "path": "DP08_FinalDesignAudit.json",
-      "sha256": "867299f54abc62cd62dcb353d00b271208ac5f67c7e5fce2c7e3bf424eab60e3"
+      "sha256": "0f4e85cc25906c8818c75a6d1526ded18901d099188ced493d63ee112dea6987"
+    },
+    {
+      "path": "DP08_FinalNativeSidecarLayout.jsonl",
+      "sha256": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce"
+    },
+    {
+      "path": "DP08_FinalNativeSidecarEncodings.jsonl",
+      "sha256": "b844ac818fa09727a7ee200682895c7c1bbd1e801598b702a6b4cf74db68a450"
+    },
+    {
+      "path": "DP08_FinalNativeSidecarContract.jsonl",
+      "sha256": "9fa67254f756436ac523448eacd5ffe2bdd59a0a8959b48395e6d10381ca0451"
     }
   ],
   "coverage": {
@@ -73,13 +85,16 @@
     "clause_source_refs": 28,
     "schema_refs": 89,
     "integrated_delta_current_refs": 14,
-    "descriptor_layout": "protected u64 ID, full backing metadata separately charged"
+    "descriptor_layout": "protected u64 ID, full backing metadata separately charged",
+    "private_native_sidecar_layouts": 37,
+    "native_sidecar_field_offsets": 321
   },
   "design_review": [
     "Group DP08 parent-selected 4 rows load/store/global read/write integrated in canonical row, both DP04 schema/card/slot, DP07 result, DP08 transition, C16 28 semantic cells and shared guard digests. No change to volatile/raw/atomic semantics.",
     "Load explicit COPY or MOVE; RW and actual exclusive ownership before consuming selected typed owner/init state to result; store designated value.move one consuming use; no implicit live owner overwrite. Exact guard failure no side effect.",
     "DP07 protected value IDs and actual native allocation/header/descriptor/bitmap/lease/typed sidecar backing separately charged, no address/ID reuse; all pre-consumption resources and revised OS evidence limits upheld.",
-    "41 exact row contracts, all current source-line refs and direct JSON Schema refs validated; D08 full 11 rules, R08 4 clauses+2 future assertions, QP/QI/Owner links. No product/QC/Native/AI."
+    "41 exact row contracts, all current source-line refs and direct JSON Schema refs validated; D08 full 11 rules, R08 4 clauses+2 future assertions, QP/QI/Owner links. No product/QC/Native/AI.",
+    "Exact native sidecar directory/ledger, typed paths and physical cell/owner/lease/known-init/race/cleanup/atomic/arena geometry; shared packed step gate and first-denial, protected bootstrap and lock ordering. Existing logical type/header and 52 resource limits preserved. DP12 machine consumer exact."
   ],
   "forward_conditions": [
     {
@@ -142,6 +157,42 @@
       "path": "DP07_FinalDesignClosure.json",
       "prior_sha256": "4ae0c38695cbfa4a8c830b3c30c65018bb7276cdb5d648e0929f2809c2441b0e",
       "current_sha256": "ea14a91293ffc1ba68a5f915d3b4b160a2a49f3ba98e893c76472b657ffdecb1"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "9ec86990f58d9a576e01edfce01fad13899b2ed3ca09d99184af5891e11fd7a4",
+      "current_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP07_FinalDesignClosure.json",
+      "prior_sha256": "ea14a91293ffc1ba68a5f915d3b4b160a2a49f3ba98e893c76472b657ffdecb1",
+      "current_sha256": "22504e6a81e13c2a4a15e70f0586d687bafa66aac2fb8a0cdba2854adeded7b3"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "current_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP05_FinalDesignClosure.json",
+      "prior_sha256": "610d95dc70e63509485785ba28120aeff994a82dc63b458cc03ff5bc23fccad6",
+      "current_sha256": "b94b52dc66ca21e1e799bc12fb32bf8fb4e3bd6e14b2e617dc66af5e4fa48b0b"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP07_FinalDesignClosure.json",
+      "prior_sha256": "22504e6a81e13c2a4a15e70f0586d687bafa66aac2fb8a0cdba2854adeded7b3",
+      "current_sha256": "87517f113aecfc4a4feb4b8b55b3a35d0ce7c63a236369f38e596758bed851ed"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c",
+      "current_sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
     }
   ]
 }

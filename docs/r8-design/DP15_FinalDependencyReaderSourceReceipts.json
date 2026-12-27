@@ -1,0 +1,65 @@
+{
+  "subject": "AICompiler",
+  "scope": "Read-only native dependency format and selected linker policy source evidence; no new target/ABI or source compiler. Supplement original profile sources; GABI 4.3 draft only corroboration, not replacement of adopted GABI.",
+  "sources": [
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/dyld-MachOAnalyzer.cpp",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/dyld/93bd81f9d7fcf004fcebcb66ec78983882b41e71/common/MachOAnalyzer.cpp",
+      "bytes": 250393,
+      "sha256": "04e69c728a159a55e378d7e1f54292b0ef291f6af3427ef20e06e60279c0b053",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE",
+      "scope": "supporting/adopted-floor implementation source, no source code in Git"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/dyld-Fixups.cpp",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/dyld/93bd81f9d7fcf004fcebcb66ec78983882b41e71/mach_o/Fixups.cpp",
+      "bytes": 2294,
+      "sha256": "bb4dc22fa000f34fe2152650dc0bbbbbfb363a355512d2a3d89152b97ea8e562",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE",
+      "scope": "supporting/adopted-floor implementation source, no source code in Git"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/glibc239-dynamic-link.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=elf/dynamic-link.h;hb=glibc-2.39",
+      "bytes": 8344,
+      "sha256": "5699242b829bce8ca430567a94e3ab2ee7d89114c62b4e99335839117e878adb",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE",
+      "scope": "supporting/adopted-floor implementation source, no source code in Git"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/glibc241-dynamic-link.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=elf/dynamic-link.h;hb=glibc-2.41",
+      "bytes": 8344,
+      "sha256": "4b99c1a6fa264e86627a8d34fc406f26941d026523e84dc9edb6214d9ae01c42",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE",
+      "scope": "supporting/adopted-floor implementation source, no source code in Git"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/glibc239-elf.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=elf/elf.h;hb=glibc-2.39",
+      "bytes": 194732,
+      "sha256": "f81e51a6973213a1e5657c21d8f5f6cb4cacfd0e1007ee0793897005e93775f2",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE",
+      "scope": "supporting/adopted-floor implementation source, no source code in Git"
+    },
+    {
+      "path": "/home/ohira/.local/state/aic-r8-design/dp14-15-archive-primary-8a_2xzr0/glibc241-elf.h",
+      "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=elf/elf.h;hb=glibc-2.41",
+      "bytes": 196094,
+      "sha256": "1490fa24d00c6e1a803edd0402e24f11bcf9de0683953f83a726a9c5462fe46c",
+      "disposition": "RETAINED_PRIVATE_WSL_PRIMARY_SOURCE",
+      "scope": "supporting/adopted-floor implementation source, no source code in Git"
+    }
+  ],
+  "quality": "NOT_RUN",
+  "web_reference": [
+    {
+      "url": "https://sourceware.org/binutils/docs/ld/Options.html",
+      "scope": "GNU -z nopack-relative-relocs option explicit x86 selection"
+    },
+    {
+      "url": "https://gabi.xinuos.com/elf/06-reloc.html",
+      "scope": "4.3 draft section6.2 supplementary, actual glibc release source basis"
+    }
+  ]
+}

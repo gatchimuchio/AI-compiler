@@ -22,5 +22,9 @@
   "control_records": 24,
   "current_runtime_capabilities": "UNKNOWN_NOT_RETESTED; prior read-only Linux guard research observed no writable cgroup control, Windows/macOS applicability unknown",
   "decision": "Compiler-managed logical controls can be designed under existing contract; Windows/Linux/macOS hard CPU/RSS tree guarantees are not established. Native heap/stack/step instrumentation requires exact charged unit and every path; external/FFI bypass must be denied or mediated. No platform can be represented as guard-ready from the cited source records alone. Required unverified enforcement means BLOCKED before effect. DP20 is not DESIGN_FROZEN.",
-  "current_control": "R8-AMEND-RESOURCE; DP20_RevisedSupersession.jsonl"
+  "current_control": "R8-AMEND-RESOURCE; DP20_RevisedSupersession.jsonl",
+  "current_operation_scope_profile_ref": {
+    "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
+    "sha256": "f3362b2030d57402a3ca9d5128d2ed3b0780e26273d61711a4b59202b8ce07ae"
+  }
 }

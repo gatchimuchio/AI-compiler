@@ -1,0 +1,107 @@
+{
+  "subject": "AICompiler",
+  "state": "FORMAL_DESIGN_HANDOFF_BLOCKED_PENDING_OWNER_CARD_DECISION",
+  "scope": "DP24 whole-product design gate. Independent corrections are bound; DesignHandoff, DI and quality remain gated.",
+  "owner_authority": "R8 eight adopted originals, adopted addendum and amendment; no unapproved requirement or limit change.",
+  "local_design_artifacts_created": 24,
+  "active_completed_at_snapshot": 23,
+  "remaining_design_gates": [
+    {
+      "id": "DP03-MEANING-CARD-BUDGET",
+      "state": "OWNER_DECISION_REQUIRED",
+      "adopted_condition": "R03-C04 full semantic meaning card and 16384 cumulative input tokens per run; raw minimum intake then generation.",
+      "evidence": {
+        "path": "docs/r8-design/DP03_FinalCompleteMeaningRenderDesignAudit.json",
+        "sha256": "9010af22592ea0a8d9ff4f7ed9e48e9688a3eabf4ebe120e71a7f56c6487a95b"
+      },
+      "observed_public_BPE_subset_tokens_per_prompt": {
+        "o200k_base": 41023,
+        "cl100k_base": 40505
+      },
+      "minimum_two_calls_cl100k_public_BPE": 81010,
+      "scope": "Exact independently reconstructed tested subset (349 op rows,20 types,8 ABI IDs) via public local tokenizer; actual provider count NOT_RUN. Full expanded meanings and request/base/overhead extra. Tested renders fail feasibility demonstration; no universal impossibility claim.",
+      "decision_options": [
+        "Owner approve full capability index and complete actual requested semantic dependency closure rather than whole universe in every prompt, while preserving all product capabilities and token/cost ceilings.",
+        "Owner retain whole-universe full card each prompt and revise token/cost/context budget with actual provider feasibility design.",
+        "Retain current contract and hold handoff until exact admissible complete render is demonstrated."
+      ],
+      "adopted_option": "NOT_YET_RECORDED",
+      "owner_decision_proposal": {
+        "path": "docs/r8-design/DP03_ScopedMeaningCardProposal.jsonl",
+        "sha256": "99e6750c7e774bc9f808ad4b7cabfbffde96b90feebc9dc5cff1bc3b9159c59a",
+        "state": "PROPOSAL_OWNER_DECISION_PENDING"
+      }
+    }
+  ],
+  "independent_coverage": {
+    "normalized_operations": 349,
+    "types": 20,
+    "targets": 7,
+    "hosts": 3,
+    "artifacts": 4,
+    "selected_target_construction_route_refs": 2443,
+    "machine_form_rows": 314,
+    "relocation_rows": 100,
+    "native_artifact_binding_rows": 28,
+    "legacy_assets": 48,
+    "original_required_clauses": 113,
+    "acceptance_assertions": 57,
+    "original_D_provisions": 217,
+    "trace_state": "CANDIDATE_PENDING_FORMAL_DEPENDENCY",
+    "abi_type_rows": 140,
+    "wire_abi_ids": 9,
+    "service_atomic_bindings": 490,
+    "standard_service_templates": 413,
+    "atomic_typed_order_cases": 4417,
+    "native_sidecar_layouts": 37,
+    "native_sidecar_field_offsets": 321,
+    "adopted_authority_rows": 36
+  },
+  "formal_DesignHandoff": "NOT_CREATED",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "resolved_independent_design_rework": [
+    {
+      "id": "DP15-STANDARD-SERVICE-GENERATOR",
+      "state": "LOCAL_DESIGN_REWORK_RESOLVED_GLOBAL_FREEZE_PENDING",
+      "requirement": "D10/D15 standard typed OS services and actual NativeServicePlan producer must map adopted service semantics to exact target ABI/OS calls and flags/status/containment/effect translations. Actual SDK/library/guard availability is a later external condition.",
+      "evidence": {
+        "path": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl",
+        "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1"
+      },
+      "source_receipt": {
+        "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsSources.json",
+        "sha256": "3d06a23ec767cefa81c368dace7ab39eb0b0ac0c575f8ceb2893894a84078b81"
+      }
+    },
+    {
+      "id": "DP12-ATOMIC-REFERENCE-PROGRESS",
+      "state": "LOCAL_DESIGN_REWORK_RESOLVED_GLOBAL_FREEZE_PENDING",
+      "requirement": "All mandatory typed/order atomic clauses and exact read-from/modification-order evidence; exact case-sensitive producer IDs and conditional strong progress proof. No mandatory capability removed.",
+      "evidence": {
+        "path": "docs/r8-design/DP12_FinalAtomicDomainRoutes.jsonl",
+        "sha256": "2c629d52dc0c38babaccb97e64f03eea56b3133fc456f4f3c4795bc645c3f883"
+      }
+    },
+    {
+      "id": "DP20-VERIFY-SCOPE-AND-DP16-PRESERVATION",
+      "state": "LOCAL_DESIGN_REWORK_RESOLVED_GLOBAL_FREEZE_PENDING",
+      "requirement": "R8 EDIT_CHECK for unauthorized preservation diff, immutable original archive; verify exact saved object/static independent LINK explicitly scoped, inspect read-only. Preserve 52 resource fields and 14 stages.",
+      "evidence": [
+        {
+          "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
+          "sha256": "f3362b2030d57402a3ca9d5128d2ed3b0780e26273d61711a4b59202b8ce07ae"
+        },
+        {
+          "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
+          "sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
+        },
+        {
+          "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",
+          "sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
+        }
+      ]
+    }
+  ]
+}

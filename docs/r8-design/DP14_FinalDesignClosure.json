@@ -1,0 +1,1716 @@
+{
+  "id": "DP14-FINAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_LOCAL_NATIVE_OBJECT_ARCHIVE_WRITER_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION",
+  "basis_main": "a2c8167948d828a57ab2a02e6ea483fead206723",
+  "owner_adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "formal_dependencies": [
+    {
+      "id": "DP09",
+      "path": "DP09_FinalDesignClosure.json",
+      "sha256": "2baf530a5ddc12d49fff4ef0314810a53f89f3e616273b48379c00d2664c9a99",
+      "state": "COMPLETED_LOCAL_CALL_ABI_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP10",
+      "path": "DP10_FinalDesignClosure.json",
+      "sha256": "9ebb9e266d18e39b0f4d1e5cb7e9362ebc42437b4066dbe46618ebfd7c2be573",
+      "state": "COMPLETED_LOCAL_SERVICE_MODULE_EFFECT_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP12",
+      "path": "DP12_FinalDesignClosure.json",
+      "sha256": "566a5173da18272467c93549e792c304e9aefd864a33f3004327e45063054735",
+      "state": "COMPLETED_LOCAL_LOWERING_MACHINE_IR_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP13",
+      "path": "DP13_FinalDesignClosure.json",
+      "sha256": "3bceba7d78fd7eec7adf0c037e31b7b44d05aebd9e73a1b96b517bc9bb286a29",
+      "state": "COMPLETED_LOCAL_DIRECT_ISA_ENCODING_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP19",
+      "path": "DP19_LocalDesignClosure.json",
+      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP20",
+      "path": "DP20_LocalDesignClosure.json",
+      "sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    }
+  ],
+  "assets": [
+    {
+      "path": "DP14_DarwinAssociationContract.jsonl",
+      "sha256": "6a0d97d685a957397bfda4af95eb7b580fe0af86ef6b0766c507c9d8288ed780"
+    },
+    {
+      "path": "DP14_DP15_FormatAndLinkContracts.candidate.jsonl",
+      "sha256": "f3a4add4240dcd97252187d344639214c30686490fe2a0127be073906314719a"
+    },
+    {
+      "path": "DP14_FinalArchiveBindings.jsonl",
+      "sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5"
+    },
+    {
+      "path": "DP14_FinalArchiveImageSourceReceipts.json",
+      "sha256": "e673b97d54784af3a0e840dd96afa87a7ae4a637c99be6221f1e43feef8ed848"
+    },
+    {
+      "path": "DP14_FinalClosurePreparation.json",
+      "sha256": "3d4c584a769ca1a017565d7d886f9005c04b9a5795851fe97983c1b91d106555"
+    },
+    {
+      "path": "DP14_FinalCOFFWriter.jsonl",
+      "sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b"
+    },
+    {
+      "path": "DP14_FinalELF64Writer.jsonl",
+      "sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab"
+    },
+    {
+      "path": "DP14_FinalFormatRecords.schema.json",
+      "sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6"
+    },
+    {
+      "path": "DP14_FinalMachO64Writer.jsonl",
+      "sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944"
+    },
+    {
+      "path": "DP14_FinalMetadataRelocationAdditions.jsonl",
+      "sha256": "e02f190f6b002637d49e6bcbc8e6e7dca9e1c75a7f371b36ebc6e42d3ce62eed"
+    },
+    {
+      "path": "DP14_FinalObjectWriterCommon.jsonl",
+      "sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f"
+    },
+    {
+      "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+      "sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f"
+    },
+    {
+      "path": "DP14_FinalSourceEvidence.json",
+      "sha256": "105fa99424f8a300d0a97114b5107d328860c7668d7a58dbac746b62f4069306"
+    },
+    {
+      "path": "DP14_FinalUnwindTLSBindings.jsonl",
+      "sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c"
+    },
+    {
+      "path": "DP14_FinalWriterRelocationIntegration.jsonl",
+      "sha256": "26a9b8e2bdaeb3149e3cea580e2d5636e3643c5fe8a43d2df06968abfbedd05e"
+    },
+    {
+      "path": "DP14_NativeExceptionMetadataBindings.jsonl",
+      "sha256": "0bdf3bbe296738d6fe275e1bf161159cf9b6e45c38791a9eb0bff03e2acc6e42"
+    },
+    {
+      "path": "DP14_NativeSpecialUnwindFrames.jsonl",
+      "sha256": "302fabe6f5bf4f6fdc247931cdfc552e69f66e31298d34622cb9c99d0a840ac1"
+    },
+    {
+      "path": "DP14_NativeTLSRelocationAdditions.jsonl",
+      "sha256": "5f68ec7b227c571ae9dcccfd4f524a42f509517970a41851c42d6d9ce306580e"
+    },
+    {
+      "path": "DP14_ObjectWriterIntegration.json",
+      "sha256": "c2603243d1ef21f5b64bd8476026759c6d26a751a26bdedf643c163815a7267c"
+    }
+  ],
+  "central_bindings": [
+    {
+      "path": "DP13_FinalDesignClosure.json",
+      "sha256": "3bceba7d78fd7eec7adf0c037e31b7b44d05aebd9e73a1b96b517bc9bb286a29"
+    },
+    {
+      "path": "DP13_FinalFormRegistry.jsonl",
+      "sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53"
+    },
+    {
+      "path": "DP13_FinalRelocationRegistry.jsonl",
+      "sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b"
+    },
+    {
+      "path": "DP13_FinalTargetProfileBindings.jsonl",
+      "sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5"
+    },
+    {
+      "path": "DP13_FinalEncoderOutput.schema.json",
+      "sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a"
+    },
+    {
+      "path": "DP12_MirContract.candidate.schema.json",
+      "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+    },
+    {
+      "path": "DP12_FinalRouteMissingLedger.jsonl",
+      "sha256": "8b2ab1f8a3670a2135d9d1aa34b9a84f1ffe456e0060c7a2ebb7acecc12f27a6"
+    }
+  ],
+  "clause_bindings": [
+    {
+      "contract": "D14",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 1,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 26,
+      "source_row_sha256_no_lf": "9dab62be245ababf921e507d58ab6644d2d79f733d44b072ceeb62b7937e4ce3",
+      "clause_sha256_utf8": "1f4cbfa222851bd6f8a96a9e5c715b09fb76cda1296f27ffc5bf9ffc30c7135a",
+      "design_refs": [
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 2,
+          "selector": "D14-OBJECT-PLAN",
+          "sha256_no_lf": "c088aa8d4ea7eb6abb14535c0c630591acc6f56344bb5b528911a0db80f5d936"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 3,
+          "selector": "D14-OBJECT-LAYOUT",
+          "sha256_no_lf": "dac19da445d5480316bdd834e62b7cee44538c784a4b9a9e318d903742fbca07"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/SectionRecord"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/SymbolRecord"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/FormatRecord"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D14",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 2,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 26,
+      "source_row_sha256_no_lf": "9dab62be245ababf921e507d58ab6644d2d79f733d44b072ceeb62b7937e4ce3",
+      "clause_sha256_utf8": "378ca097ec24ba2074336538888144397c3ddca68083ab10a96fa1be89f2c2c6",
+      "design_refs": [
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 1,
+          "selector": "D14-ELF-HEADER",
+          "sha256_no_lf": "68d6b195420403a5c3308f6c7b5ca6fb2844a8ed9b5a7f4ce7db7420bed42dec"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 3,
+          "selector": "D14-ELF-SECTION-CATALOG",
+          "sha256_no_lf": "9e03efbed30bce1a093281907c047af3cf4f11c4b36df3cd4b6dd45c9a8b8cea"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 4,
+          "selector": "D14-ELF-STRINGS-SYMBOLS",
+          "sha256_no_lf": "35af5988bb4d8233af01058dae5d1781b38e0924f066ca31fbb95a29c07e516e"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 6,
+          "selector": "D14-ELF-RELA",
+          "sha256_no_lf": "00001b492b280d966ed108f97b5e81a0025a093a4b908a724f8be4aa3c8a8c16"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 5,
+          "selector": "D14-ELF-EXTENDED-COUNTS",
+          "sha256_no_lf": "b3bfcf075fa96e3b9160753b5970ecb8eaba62d04a3649807a36353d86fcc8a4"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 8,
+          "selector": "D14-ELF-AARCH64-MAPPING",
+          "sha256_no_lf": "cb90514d7077e4b6b4897750160751cbc5eac236d6981b4c03e6404b8aaae25c"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 9,
+          "selector": "D14-ELF-RV-ATTRIBUTES",
+          "sha256_no_lf": "8e7f0ee3c406cf848ff138ed291d123df6bf9235500714923c9bf4f5b947e3e2"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 7,
+          "selector": "D14-META-ELF-TLS",
+          "sha256_no_lf": "ac4a2296b2a43075193175ccd8152364ea6f659bc6529e7c23eaaf692d868d56"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-ELF64-DYNAMIC",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D14",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 3,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 26,
+      "source_row_sha256_no_lf": "9dab62be245ababf921e507d58ab6644d2d79f733d44b072ceeb62b7937e4ce3",
+      "clause_sha256_utf8": "98f4db104902a6f49eaa96aea5fa6d2b96cd80e9587e0a94527c932cd56bb771",
+      "design_refs": [
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 1,
+          "selector": "D14-COFF-HEADER",
+          "sha256_no_lf": "dbfa8cc62b08843a8494e68c5b125dfe107377007ce23e6429515b242a94fa6e"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 2,
+          "selector": "D14-COFF-SECTION-HEADER",
+          "sha256_no_lf": "70ec6b5c29d000f2b147a2db2a5d346559a4545e6bad4de26f955e77193e017c"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 4,
+          "selector": "D14-COFF-STRINGS",
+          "sha256_no_lf": "d5666b965c6630e41a9743087e8fd0176dbf4229799ede0fa88b25947b1b7674"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 5,
+          "selector": "D14-COFF-SYMBOLS",
+          "sha256_no_lf": "6c89e620232bf8ef925cc9ed4ca35d8a4823d1da1bf3fd617db45b7aa21d5135"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 6,
+          "selector": "D14-COFF-RELOC",
+          "sha256_no_lf": "28efbd56a3ea231ada1f8556c1d3efaebc1d9affc220dba32d1e9638c664bcea"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 7,
+          "selector": "D14-COFF-COMDAT",
+          "sha256_no_lf": "0c52588d20e09b5c591c23fc373b0779ca99dc87b4192591915c66e07e47e878"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 8,
+          "selector": "D14-COFF-WEAK",
+          "sha256_no_lf": "9a6609ecf70edd74e8db44bcc289a4a5f0aecf69d6a3d48fb2df981e145739b9"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 5,
+          "selector": "D14-META-WINX64-UNWIND",
+          "sha256_no_lf": "f0f45373c3b3f570a9a254aa2d508d74f8916618b7f0392964b469a2cce760b6"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 6,
+          "selector": "D14-META-WINARM64-UNWIND",
+          "sha256_no_lf": "d84a18815f28d286e3d3659110ae2884bda8a67358bd6f08c1c2e8187e5f1ece"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-PE32PLUS-IMPORT-EXPORT-REBASE",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D14",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 4,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 26,
+      "source_row_sha256_no_lf": "9dab62be245ababf921e507d58ab6644d2d79f733d44b072ceeb62b7937e4ce3",
+      "clause_sha256_utf8": "46a5bea38564939de8eb1489705cf27c74f27ba576b4e7ec29119e3d9cc3d874",
+      "design_refs": [
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 1,
+          "selector": "D14-MACH-HEADER",
+          "sha256_no_lf": "02ac0962ab9a06980f0cee14cb3a2cc314427784e5dc0c6a645bc72adb163e35"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 2,
+          "selector": "D14-MACH-SEGMENT",
+          "sha256_no_lf": "1747eff14c7d54457a83e34aaae51ef2522506b2e5ebe069119d6cc5a67641f0"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 5,
+          "selector": "D14-MACH-SYMTAB",
+          "sha256_no_lf": "f0b760ef1e09a10543fd22df4f8ba81e1979f9ebf69eaa21244662cc92df82bd"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 6,
+          "selector": "D14-MACH-DYSYMTAB",
+          "sha256_no_lf": "d1e9d7892e39298175e0e77412b1839a2b17b56f14e919c77d44e3e69b974831"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 7,
+          "selector": "D14-MACH-RELOC",
+          "sha256_no_lf": "56449ca62b0e18ee54e538c527d2ecf5ac1fd4b10c18e41b1b22a2902cead69a"
+        },
+        {
+          "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+          "file_sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+          "line": 2,
+          "selector": "D14-DARWIN-INDEPENDENT-PUBLIC-WEAK",
+          "sha256_no_lf": "e3d054e94aa20a3d62bb3f8fdaa8479b38952b76c9d38dfd074963cf4b024a54"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-MACHO64-HEADER-LOADER",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+          "file_sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+          "line": 5,
+          "selector": "D14-DARWIN-COMPLETE-INPUT-SELECTION-ALGORITHM",
+          "sha256_no_lf": "8cf5336349bf491e53f75cc96121b855297c14d0cd7c2fd419931d7e9be2b311"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D14",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 5,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 26,
+      "source_row_sha256_no_lf": "9dab62be245ababf921e507d58ab6644d2d79f733d44b072ceeb62b7937e4ce3",
+      "clause_sha256_utf8": "dade2e99dc9266d021c2d06f45306ad58774a298d7990981e8ea1b14d433899c",
+      "design_refs": [
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 1,
+          "selector": "ARCHIVE-COMMON-PLAN",
+          "sha256_no_lf": "1f447cc9c2adf64ce695469d86f9a80d86245f7d7852977b9572b08ee85cb4e6"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 2,
+          "selector": "ARCHIVE-ELF-SVR4",
+          "sha256_no_lf": "df3aaa085682791de6d0076b44549d1202d44be0d47d1675fb7106da62243a67"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 3,
+          "selector": "ARCHIVE-COFF-PAIR",
+          "sha256_no_lf": "03b8864ad48fc842065451beb9a1db5389bf0bccf8943bb944cd6a358b82b24a"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 4,
+          "selector": "ARCHIVE-COFF-SHORT-IMPORT",
+          "sha256_no_lf": "182dfe4b2e6a3134e0183251164ac96c551229a7396fd4b9d0ba46f1b1522402"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 5,
+          "selector": "ARCHIVE-MACH-BSD-ALIGNED",
+          "sha256_no_lf": "de909d1b025d1f43d2c903737a303e4776eadc76278f29e0120c8327b39c67a9"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 6,
+          "selector": "ARCHIVE-MACH-RANLIB",
+          "sha256_no_lf": "633d359ce1678a5731d52cac66883cc5a4c6497649d2feb70947d684dc4f032e"
+        },
+        {
+          "path": "DP15_FinalLinkAndObservationContract.jsonl",
+          "selector": "D15-INTERNAL-LINK-PLAN",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D14",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 6,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 26,
+      "source_row_sha256_no_lf": "9dab62be245ababf921e507d58ab6644d2d79f733d44b072ceeb62b7937e4ce3",
+      "clause_sha256_utf8": "caf41e99a4a0ab60dc534ce532d24e00bfa8820de123df79b3f7f6f3d2750916",
+      "design_refs": [
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 3,
+          "selector": "D14-OBJECT-LAYOUT",
+          "sha256_no_lf": "dac19da445d5480316bdd834e62b7cee44538c784a4b9a9e318d903742fbca07"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 6,
+          "selector": "D14-OBJECT-COMMIT",
+          "sha256_no_lf": "8178244d66982d957af3fdc4c64205525f1e930c82112edf090e69aeb2bb07ea"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 1,
+          "selector": "ARCHIVE-COMMON-PLAN",
+          "sha256_no_lf": "1f447cc9c2adf64ce695469d86f9a80d86245f7d7852977b9572b08ee85cb4e6"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-READER-COMMON",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D14",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 7,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 26,
+      "source_row_sha256_no_lf": "9dab62be245ababf921e507d58ab6644d2d79f733d44b072ceeb62b7937e4ce3",
+      "clause_sha256_utf8": "e724a892049d25adc7893b50062bd6ea6705fa164b89a3be54b6d2ff8a1b7634",
+      "design_refs": [
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 5,
+          "selector": "D14-OBJECT-UNTRUSTED-READER",
+          "sha256_no_lf": "3e1d979befb6af62f73a75f74b623cfcdf7bb843cd0d514ee8d795aa7e1567c2"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 4,
+          "selector": "D14-OBJECT-RELOC-POPULATION",
+          "sha256_no_lf": "7ea2a660d972e3bce021eeefa4e130c5ad7ac1c2afc6397bcf254c68fda8be97"
+        },
+        {
+          "path": "DP14_FinalWriterRelocationIntegration.jsonl",
+          "file_sha256": "26a9b8e2bdaeb3149e3cea580e2d5636e3643c5fe8a43d2df06968abfbedd05e",
+          "line": 100,
+          "selector": "T-LX/R_X86_64_TLSDESC_CALL",
+          "sha256_no_lf": "4c3185a88a7f3ccffdacfdabc8f2287d3d1fc1f29847b2358b9d579b5866de1b"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-READER-COMMON",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D14.metadata",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 1,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 27,
+      "source_row_sha256_no_lf": "ed17047f8862a5addef1994f57f5ce1d84834e1847d755cea6b8edf3c842d079",
+      "clause_sha256_utf8": "cd53564e8c5ab1fc6aa72056f05ebabe37e5a77233f18050dbf4e8da8367fae0",
+      "design_refs": [
+        {
+          "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+          "file_sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+          "line": 4,
+          "selector": "D14-SOURCE-METADATA-OBSERVATION",
+          "sha256_no_lf": "09ca6b92e72be00c9c40e838d9a718289d962ece0719a2da9718e60b8306e84a"
+        },
+        {
+          "path": "DP04_FinalSourceMap.schema.json",
+          "file_sha256": "28b11867f7c9fa047ec793c775695b13e309ea09be07895ccd87f7a2372cac2d",
+          "json_pointer": "/$defs/MappingRow"
+        },
+        {
+          "path": "DP13_FinalEncoderOutput.schema.json",
+          "file_sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a",
+          "json_pointer": "/$defs/InstructionSlice"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D14.metadata",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 2,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 27,
+      "source_row_sha256_no_lf": "ed17047f8862a5addef1994f57f5ce1d84834e1847d755cea6b8edf3c842d079",
+      "clause_sha256_utf8": "6a3540bed04919ceb9af118c9c57f0aaadbda7d39657ba768da23400bb77d0f4",
+      "design_refs": [
+        {
+          "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+          "file_sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+          "line": 4,
+          "selector": "D14-SOURCE-METADATA-OBSERVATION",
+          "sha256_no_lf": "09ca6b92e72be00c9c40e838d9a718289d962ece0719a2da9718e60b8306e84a"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 2,
+          "selector": "D14-META-DWARF-CFI",
+          "sha256_no_lf": "2e7ae8b2351c1cc92eb78e5c7e31d4dd9c09ca8a8f4da98dc7132864576747ef"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 5,
+          "selector": "D14-META-WINX64-UNWIND",
+          "sha256_no_lf": "f0f45373c3b3f570a9a254aa2d508d74f8916618b7f0392964b469a2cce760b6"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 6,
+          "selector": "D14-META-WINARM64-UNWIND",
+          "sha256_no_lf": "d84a18815f28d286e3d3659110ae2884bda8a67358bd6f08c1c2e8187e5f1ece"
+        },
+        {
+          "path": "DP14_NativeSpecialUnwindFrames.jsonl",
+          "file_sha256": "302fabe6f5bf4f6fdc247931cdfc552e69f66e31298d34622cb9c99d0a840ac1",
+          "line": 1,
+          "selector": "D14-SPECIAL-FRAME-PLAN",
+          "sha256_no_lf": "71f98fa52da074ce801fe7ab830bf2bca72f99982310f528271c4653facaa312"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "D14.metadata",
+      "kind": "DESIGN_REGULATION",
+      "ordinal": 3,
+      "canonical_doc": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "canonical_doc_sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "source_line": 27,
+      "source_row_sha256_no_lf": "ed17047f8862a5addef1994f57f5ce1d84834e1847d755cea6b8edf3c842d079",
+      "clause_sha256_utf8": "7ca4c09b2b5b3a67351085485dce1011576f9a765cf18d66d7da762cc35092d9",
+      "design_refs": [
+        {
+          "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+          "file_sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+          "line": 4,
+          "selector": "D14-SOURCE-METADATA-OBSERVATION",
+          "sha256_no_lf": "09ca6b92e72be00c9c40e838d9a718289d962ece0719a2da9718e60b8306e84a"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 6,
+          "selector": "D14-OBJECT-COMMIT",
+          "sha256_no_lf": "8178244d66982d957af3fdc4c64205525f1e930c82112edf090e69aeb2bb07ea"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R14",
+      "kind": "REQUIREMENT_CLAUSE",
+      "ordinal": 1,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 16,
+      "source_row_sha256_no_lf": "8d953e9d30a741e0f261093f50372023cfb2268a40d58468ccec40b5e499c074",
+      "clause_sha256_utf8": "d05216311e08f917fda5447c21c8e3c0d29a7c38f99a478a43c0864c8730aacc",
+      "design_refs": [
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 2,
+          "selector": "D14-OBJECT-PLAN",
+          "sha256_no_lf": "c088aa8d4ea7eb6abb14535c0c630591acc6f56344bb5b528911a0db80f5d936"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 3,
+          "selector": "D14-OBJECT-LAYOUT",
+          "sha256_no_lf": "dac19da445d5480316bdd834e62b7cee44538c784a4b9a9e318d903742fbca07"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/SectionRecord"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/SymbolRecord"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/FormatRecord"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 1,
+          "selector": "D14-ELF-HEADER",
+          "sha256_no_lf": "68d6b195420403a5c3308f6c7b5ca6fb2844a8ed9b5a7f4ce7db7420bed42dec"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 3,
+          "selector": "D14-ELF-SECTION-CATALOG",
+          "sha256_no_lf": "9e03efbed30bce1a093281907c047af3cf4f11c4b36df3cd4b6dd45c9a8b8cea"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 4,
+          "selector": "D14-ELF-STRINGS-SYMBOLS",
+          "sha256_no_lf": "35af5988bb4d8233af01058dae5d1781b38e0924f066ca31fbb95a29c07e516e"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 6,
+          "selector": "D14-ELF-RELA",
+          "sha256_no_lf": "00001b492b280d966ed108f97b5e81a0025a093a4b908a724f8be4aa3c8a8c16"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 5,
+          "selector": "D14-ELF-EXTENDED-COUNTS",
+          "sha256_no_lf": "b3bfcf075fa96e3b9160753b5970ecb8eaba62d04a3649807a36353d86fcc8a4"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 8,
+          "selector": "D14-ELF-AARCH64-MAPPING",
+          "sha256_no_lf": "cb90514d7077e4b6b4897750160751cbc5eac236d6981b4c03e6404b8aaae25c"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 9,
+          "selector": "D14-ELF-RV-ATTRIBUTES",
+          "sha256_no_lf": "8e7f0ee3c406cf848ff138ed291d123df6bf9235500714923c9bf4f5b947e3e2"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 7,
+          "selector": "D14-META-ELF-TLS",
+          "sha256_no_lf": "ac4a2296b2a43075193175ccd8152364ea6f659bc6529e7c23eaaf692d868d56"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-ELF64-DYNAMIC",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 1,
+          "selector": "D14-COFF-HEADER",
+          "sha256_no_lf": "dbfa8cc62b08843a8494e68c5b125dfe107377007ce23e6429515b242a94fa6e"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 2,
+          "selector": "D14-COFF-SECTION-HEADER",
+          "sha256_no_lf": "70ec6b5c29d000f2b147a2db2a5d346559a4545e6bad4de26f955e77193e017c"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 4,
+          "selector": "D14-COFF-STRINGS",
+          "sha256_no_lf": "d5666b965c6630e41a9743087e8fd0176dbf4229799ede0fa88b25947b1b7674"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 5,
+          "selector": "D14-COFF-SYMBOLS",
+          "sha256_no_lf": "6c89e620232bf8ef925cc9ed4ca35d8a4823d1da1bf3fd617db45b7aa21d5135"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 6,
+          "selector": "D14-COFF-RELOC",
+          "sha256_no_lf": "28efbd56a3ea231ada1f8556c1d3efaebc1d9affc220dba32d1e9638c664bcea"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 7,
+          "selector": "D14-COFF-COMDAT",
+          "sha256_no_lf": "0c52588d20e09b5c591c23fc373b0779ca99dc87b4192591915c66e07e47e878"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 8,
+          "selector": "D14-COFF-WEAK",
+          "sha256_no_lf": "9a6609ecf70edd74e8db44bcc289a4a5f0aecf69d6a3d48fb2df981e145739b9"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 5,
+          "selector": "D14-META-WINX64-UNWIND",
+          "sha256_no_lf": "f0f45373c3b3f570a9a254aa2d508d74f8916618b7f0392964b469a2cce760b6"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 6,
+          "selector": "D14-META-WINARM64-UNWIND",
+          "sha256_no_lf": "d84a18815f28d286e3d3659110ae2884bda8a67358bd6f08c1c2e8187e5f1ece"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-PE32PLUS-IMPORT-EXPORT-REBASE",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 1,
+          "selector": "D14-MACH-HEADER",
+          "sha256_no_lf": "02ac0962ab9a06980f0cee14cb3a2cc314427784e5dc0c6a645bc72adb163e35"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 2,
+          "selector": "D14-MACH-SEGMENT",
+          "sha256_no_lf": "1747eff14c7d54457a83e34aaae51ef2522506b2e5ebe069119d6cc5a67641f0"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 5,
+          "selector": "D14-MACH-SYMTAB",
+          "sha256_no_lf": "f0b760ef1e09a10543fd22df4f8ba81e1979f9ebf69eaa21244662cc92df82bd"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 6,
+          "selector": "D14-MACH-DYSYMTAB",
+          "sha256_no_lf": "d1e9d7892e39298175e0e77412b1839a2b17b56f14e919c77d44e3e69b974831"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 7,
+          "selector": "D14-MACH-RELOC",
+          "sha256_no_lf": "56449ca62b0e18ee54e538c527d2ecf5ac1fd4b10c18e41b1b22a2902cead69a"
+        },
+        {
+          "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+          "file_sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+          "line": 2,
+          "selector": "D14-DARWIN-INDEPENDENT-PUBLIC-WEAK",
+          "sha256_no_lf": "e3d054e94aa20a3d62bb3f8fdaa8479b38952b76c9d38dfd074963cf4b024a54"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-MACHO64-HEADER-LOADER",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+          "file_sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+          "line": 4,
+          "selector": "D14-SOURCE-METADATA-OBSERVATION",
+          "sha256_no_lf": "09ca6b92e72be00c9c40e838d9a718289d962ece0719a2da9718e60b8306e84a"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 2,
+          "selector": "D14-META-DWARF-CFI",
+          "sha256_no_lf": "2e7ae8b2351c1cc92eb78e5c7e31d4dd9c09ca8a8f4da98dc7132864576747ef"
+        },
+        {
+          "path": "DP14_NativeSpecialUnwindFrames.jsonl",
+          "file_sha256": "302fabe6f5bf4f6fdc247931cdfc552e69f66e31298d34622cb9c99d0a840ac1",
+          "line": 1,
+          "selector": "D14-SPECIAL-FRAME-PLAN",
+          "sha256_no_lf": "71f98fa52da074ce801fe7ab830bf2bca72f99982310f528271c4653facaa312"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R14",
+      "kind": "REQUIREMENT_CLAUSE",
+      "ordinal": 2,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 16,
+      "source_row_sha256_no_lf": "8d953e9d30a741e0f261093f50372023cfb2268a40d58468ccec40b5e499c074",
+      "clause_sha256_utf8": "99644b27c6cc5ad27c23bd8417bc842361c96b498949f4fbc81941e0846bdc59",
+      "design_refs": [
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 2,
+          "selector": "D14-OBJECT-PLAN",
+          "sha256_no_lf": "c088aa8d4ea7eb6abb14535c0c630591acc6f56344bb5b528911a0db80f5d936"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 3,
+          "selector": "D14-OBJECT-LAYOUT",
+          "sha256_no_lf": "dac19da445d5480316bdd834e62b7cee44538c784a4b9a9e318d903742fbca07"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/SectionRecord"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/SymbolRecord"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/FormatRecord"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 1,
+          "selector": "D14-ELF-HEADER",
+          "sha256_no_lf": "68d6b195420403a5c3308f6c7b5ca6fb2844a8ed9b5a7f4ce7db7420bed42dec"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 3,
+          "selector": "D14-ELF-SECTION-CATALOG",
+          "sha256_no_lf": "9e03efbed30bce1a093281907c047af3cf4f11c4b36df3cd4b6dd45c9a8b8cea"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 4,
+          "selector": "D14-ELF-STRINGS-SYMBOLS",
+          "sha256_no_lf": "35af5988bb4d8233af01058dae5d1781b38e0924f066ca31fbb95a29c07e516e"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 6,
+          "selector": "D14-ELF-RELA",
+          "sha256_no_lf": "00001b492b280d966ed108f97b5e81a0025a093a4b908a724f8be4aa3c8a8c16"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 5,
+          "selector": "D14-ELF-EXTENDED-COUNTS",
+          "sha256_no_lf": "b3bfcf075fa96e3b9160753b5970ecb8eaba62d04a3649807a36353d86fcc8a4"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 8,
+          "selector": "D14-ELF-AARCH64-MAPPING",
+          "sha256_no_lf": "cb90514d7077e4b6b4897750160751cbc5eac236d6981b4c03e6404b8aaae25c"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 9,
+          "selector": "D14-ELF-RV-ATTRIBUTES",
+          "sha256_no_lf": "8e7f0ee3c406cf848ff138ed291d123df6bf9235500714923c9bf4f5b947e3e2"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 7,
+          "selector": "D14-META-ELF-TLS",
+          "sha256_no_lf": "ac4a2296b2a43075193175ccd8152364ea6f659bc6529e7c23eaaf692d868d56"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-ELF64-DYNAMIC",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 1,
+          "selector": "D14-COFF-HEADER",
+          "sha256_no_lf": "dbfa8cc62b08843a8494e68c5b125dfe107377007ce23e6429515b242a94fa6e"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 2,
+          "selector": "D14-COFF-SECTION-HEADER",
+          "sha256_no_lf": "70ec6b5c29d000f2b147a2db2a5d346559a4545e6bad4de26f955e77193e017c"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 4,
+          "selector": "D14-COFF-STRINGS",
+          "sha256_no_lf": "d5666b965c6630e41a9743087e8fd0176dbf4229799ede0fa88b25947b1b7674"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 5,
+          "selector": "D14-COFF-SYMBOLS",
+          "sha256_no_lf": "6c89e620232bf8ef925cc9ed4ca35d8a4823d1da1bf3fd617db45b7aa21d5135"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 6,
+          "selector": "D14-COFF-RELOC",
+          "sha256_no_lf": "28efbd56a3ea231ada1f8556c1d3efaebc1d9affc220dba32d1e9638c664bcea"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 7,
+          "selector": "D14-COFF-COMDAT",
+          "sha256_no_lf": "0c52588d20e09b5c591c23fc373b0779ca99dc87b4192591915c66e07e47e878"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 8,
+          "selector": "D14-COFF-WEAK",
+          "sha256_no_lf": "9a6609ecf70edd74e8db44bcc289a4a5f0aecf69d6a3d48fb2df981e145739b9"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 5,
+          "selector": "D14-META-WINX64-UNWIND",
+          "sha256_no_lf": "f0f45373c3b3f570a9a254aa2d508d74f8916618b7f0392964b469a2cce760b6"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 6,
+          "selector": "D14-META-WINARM64-UNWIND",
+          "sha256_no_lf": "d84a18815f28d286e3d3659110ae2884bda8a67358bd6f08c1c2e8187e5f1ece"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-PE32PLUS-IMPORT-EXPORT-REBASE",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 1,
+          "selector": "D14-MACH-HEADER",
+          "sha256_no_lf": "02ac0962ab9a06980f0cee14cb3a2cc314427784e5dc0c6a645bc72adb163e35"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 2,
+          "selector": "D14-MACH-SEGMENT",
+          "sha256_no_lf": "1747eff14c7d54457a83e34aaae51ef2522506b2e5ebe069119d6cc5a67641f0"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 5,
+          "selector": "D14-MACH-SYMTAB",
+          "sha256_no_lf": "f0b760ef1e09a10543fd22df4f8ba81e1979f9ebf69eaa21244662cc92df82bd"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 6,
+          "selector": "D14-MACH-DYSYMTAB",
+          "sha256_no_lf": "d1e9d7892e39298175e0e77412b1839a2b17b56f14e919c77d44e3e69b974831"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 7,
+          "selector": "D14-MACH-RELOC",
+          "sha256_no_lf": "56449ca62b0e18ee54e538c527d2ecf5ac1fd4b10c18e41b1b22a2902cead69a"
+        },
+        {
+          "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+          "file_sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+          "line": 2,
+          "selector": "D14-DARWIN-INDEPENDENT-PUBLIC-WEAK",
+          "sha256_no_lf": "e3d054e94aa20a3d62bb3f8fdaa8479b38952b76c9d38dfd074963cf4b024a54"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-MACHO64-HEADER-LOADER",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R14",
+      "kind": "REQUIREMENT_CLAUSE",
+      "ordinal": 3,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 16,
+      "source_row_sha256_no_lf": "8d953e9d30a741e0f261093f50372023cfb2268a40d58468ccec40b5e499c074",
+      "clause_sha256_utf8": "fcf530b4290d4ed71e48f266d9a03f26e8cf0f9599a2fa9a283a93a5cf0f59bc",
+      "design_refs": [
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 5,
+          "selector": "D14-OBJECT-UNTRUSTED-READER",
+          "sha256_no_lf": "3e1d979befb6af62f73a75f74b623cfcdf7bb843cd0d514ee8d795aa7e1567c2"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 4,
+          "selector": "D14-OBJECT-RELOC-POPULATION",
+          "sha256_no_lf": "7ea2a660d972e3bce021eeefa4e130c5ad7ac1c2afc6397bcf254c68fda8be97"
+        },
+        {
+          "path": "DP14_FinalWriterRelocationIntegration.jsonl",
+          "file_sha256": "26a9b8e2bdaeb3149e3cea580e2d5636e3643c5fe8a43d2df06968abfbedd05e",
+          "line": 100,
+          "selector": "T-LX/R_X86_64_TLSDESC_CALL",
+          "sha256_no_lf": "4c3185a88a7f3ccffdacfdabc8f2287d3d1fc1f29847b2358b9d579b5866de1b"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-READER-COMMON",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R14",
+      "kind": "REQUIREMENT_CLAUSE",
+      "ordinal": 4,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 16,
+      "source_row_sha256_no_lf": "8d953e9d30a741e0f261093f50372023cfb2268a40d58468ccec40b5e499c074",
+      "clause_sha256_utf8": "528159e3cc8631645abbcba3e84b7cfadfe67c89b7e3ecb3a80d064ffe913e12",
+      "design_refs": [
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 1,
+          "selector": "ARCHIVE-COMMON-PLAN",
+          "sha256_no_lf": "1f447cc9c2adf64ce695469d86f9a80d86245f7d7852977b9572b08ee85cb4e6"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 2,
+          "selector": "ARCHIVE-ELF-SVR4",
+          "sha256_no_lf": "df3aaa085682791de6d0076b44549d1202d44be0d47d1675fb7106da62243a67"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 3,
+          "selector": "ARCHIVE-COFF-PAIR",
+          "sha256_no_lf": "03b8864ad48fc842065451beb9a1db5389bf0bccf8943bb944cd6a358b82b24a"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 4,
+          "selector": "ARCHIVE-COFF-SHORT-IMPORT",
+          "sha256_no_lf": "182dfe4b2e6a3134e0183251164ac96c551229a7396fd4b9d0ba46f1b1522402"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 5,
+          "selector": "ARCHIVE-MACH-BSD-ALIGNED",
+          "sha256_no_lf": "de909d1b025d1f43d2c903737a303e4776eadc76278f29e0120c8327b39c67a9"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 6,
+          "selector": "ARCHIVE-MACH-RANLIB",
+          "sha256_no_lf": "633d359ce1678a5731d52cac66883cc5a4c6497649d2feb70947d684dc4f032e"
+        },
+        {
+          "path": "DP15_FinalLinkAndObservationContract.jsonl",
+          "selector": "D15-INTERNAL-LINK-PLAN",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalLinkAndObservationContract.jsonl",
+          "selector": "D15-NATIVE-ADAPTER-OUTPUT",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalStartupHelperGuardContract.jsonl",
+          "selector": "D15-STARTUP-ELF",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalStartupHelperGuardContract.jsonl",
+          "selector": "D15-STARTUP-WINDOWS",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalStartupHelperGuardContract.jsonl",
+          "selector": "D15-STARTUP-DARWIN",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-ELF64-DYNAMIC",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-MACH-CHAINED-FIXUPS",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-PE32PLUS-IMPORT-EXPORT-REBASE",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "DESIGN_CONTRACT_BOUND"
+    },
+    {
+      "contract": "R14",
+      "kind": "ACCEPTANCE_ASSERTION",
+      "ordinal": 1,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 16,
+      "source_row_sha256_no_lf": "8d953e9d30a741e0f261093f50372023cfb2268a40d58468ccec40b5e499c074",
+      "clause_sha256_utf8": "c156e8e46a119e3b40716454577a618bc2997fdeb58473d5faceeb8f83772cfb",
+      "design_refs": [
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 2,
+          "selector": "D14-OBJECT-PLAN",
+          "sha256_no_lf": "c088aa8d4ea7eb6abb14535c0c630591acc6f56344bb5b528911a0db80f5d936"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 3,
+          "selector": "D14-OBJECT-LAYOUT",
+          "sha256_no_lf": "dac19da445d5480316bdd834e62b7cee44538c784a4b9a9e318d903742fbca07"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/SectionRecord"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/SymbolRecord"
+        },
+        {
+          "path": "DP14_FinalFormatRecords.schema.json",
+          "file_sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6",
+          "json_pointer": "/$defs/FormatRecord"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 1,
+          "selector": "D14-ELF-HEADER",
+          "sha256_no_lf": "68d6b195420403a5c3308f6c7b5ca6fb2844a8ed9b5a7f4ce7db7420bed42dec"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 3,
+          "selector": "D14-ELF-SECTION-CATALOG",
+          "sha256_no_lf": "9e03efbed30bce1a093281907c047af3cf4f11c4b36df3cd4b6dd45c9a8b8cea"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 4,
+          "selector": "D14-ELF-STRINGS-SYMBOLS",
+          "sha256_no_lf": "35af5988bb4d8233af01058dae5d1781b38e0924f066ca31fbb95a29c07e516e"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 6,
+          "selector": "D14-ELF-RELA",
+          "sha256_no_lf": "00001b492b280d966ed108f97b5e81a0025a093a4b908a724f8be4aa3c8a8c16"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 5,
+          "selector": "D14-ELF-EXTENDED-COUNTS",
+          "sha256_no_lf": "b3bfcf075fa96e3b9160753b5970ecb8eaba62d04a3649807a36353d86fcc8a4"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 8,
+          "selector": "D14-ELF-AARCH64-MAPPING",
+          "sha256_no_lf": "cb90514d7077e4b6b4897750160751cbc5eac236d6981b4c03e6404b8aaae25c"
+        },
+        {
+          "path": "DP14_FinalELF64Writer.jsonl",
+          "file_sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab",
+          "line": 9,
+          "selector": "D14-ELF-RV-ATTRIBUTES",
+          "sha256_no_lf": "8e7f0ee3c406cf848ff138ed291d123df6bf9235500714923c9bf4f5b947e3e2"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 7,
+          "selector": "D14-META-ELF-TLS",
+          "sha256_no_lf": "ac4a2296b2a43075193175ccd8152364ea6f659bc6529e7c23eaaf692d868d56"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-ELF64-DYNAMIC",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 1,
+          "selector": "D14-COFF-HEADER",
+          "sha256_no_lf": "dbfa8cc62b08843a8494e68c5b125dfe107377007ce23e6429515b242a94fa6e"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 2,
+          "selector": "D14-COFF-SECTION-HEADER",
+          "sha256_no_lf": "70ec6b5c29d000f2b147a2db2a5d346559a4545e6bad4de26f955e77193e017c"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 4,
+          "selector": "D14-COFF-STRINGS",
+          "sha256_no_lf": "d5666b965c6630e41a9743087e8fd0176dbf4229799ede0fa88b25947b1b7674"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 5,
+          "selector": "D14-COFF-SYMBOLS",
+          "sha256_no_lf": "6c89e620232bf8ef925cc9ed4ca35d8a4823d1da1bf3fd617db45b7aa21d5135"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 6,
+          "selector": "D14-COFF-RELOC",
+          "sha256_no_lf": "28efbd56a3ea231ada1f8556c1d3efaebc1d9affc220dba32d1e9638c664bcea"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 7,
+          "selector": "D14-COFF-COMDAT",
+          "sha256_no_lf": "0c52588d20e09b5c591c23fc373b0779ca99dc87b4192591915c66e07e47e878"
+        },
+        {
+          "path": "DP14_FinalCOFFWriter.jsonl",
+          "file_sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b",
+          "line": 8,
+          "selector": "D14-COFF-WEAK",
+          "sha256_no_lf": "9a6609ecf70edd74e8db44bcc289a4a5f0aecf69d6a3d48fb2df981e145739b9"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 5,
+          "selector": "D14-META-WINX64-UNWIND",
+          "sha256_no_lf": "f0f45373c3b3f570a9a254aa2d508d74f8916618b7f0392964b469a2cce760b6"
+        },
+        {
+          "path": "DP14_FinalUnwindTLSBindings.jsonl",
+          "file_sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c",
+          "line": 6,
+          "selector": "D14-META-WINARM64-UNWIND",
+          "sha256_no_lf": "d84a18815f28d286e3d3659110ae2884bda8a67358bd6f08c1c2e8187e5f1ece"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-PE32PLUS-IMPORT-EXPORT-REBASE",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 1,
+          "selector": "D14-MACH-HEADER",
+          "sha256_no_lf": "02ac0962ab9a06980f0cee14cb3a2cc314427784e5dc0c6a645bc72adb163e35"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 2,
+          "selector": "D14-MACH-SEGMENT",
+          "sha256_no_lf": "1747eff14c7d54457a83e34aaae51ef2522506b2e5ebe069119d6cc5a67641f0"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 5,
+          "selector": "D14-MACH-SYMTAB",
+          "sha256_no_lf": "f0b760ef1e09a10543fd22df4f8ba81e1979f9ebf69eaa21244662cc92df82bd"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 6,
+          "selector": "D14-MACH-DYSYMTAB",
+          "sha256_no_lf": "d1e9d7892e39298175e0e77412b1839a2b17b56f14e919c77d44e3e69b974831"
+        },
+        {
+          "path": "DP14_FinalMachO64Writer.jsonl",
+          "file_sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944",
+          "line": 7,
+          "selector": "D14-MACH-RELOC",
+          "sha256_no_lf": "56449ca62b0e18ee54e538c527d2ecf5ac1fd4b10c18e41b1b22a2902cead69a"
+        },
+        {
+          "path": "DP14_FinalPublicLinkageAssociation.jsonl",
+          "file_sha256": "8514d5ad29bd0c93d673b47e88d48fc6ece226f882bbad357034cbaf3035083f",
+          "line": 2,
+          "selector": "D14-DARWIN-INDEPENDENT-PUBLIC-WEAK",
+          "sha256_no_lf": "e3d054e94aa20a3d62bb3f8fdaa8479b38952b76c9d38dfd074963cf4b024a54"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-MACHO64-HEADER-LOADER",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 5,
+          "selector": "D14-OBJECT-UNTRUSTED-READER",
+          "sha256_no_lf": "3e1d979befb6af62f73a75f74b623cfcdf7bb843cd0d514ee8d795aa7e1567c2"
+        },
+        {
+          "path": "DP14_FinalObjectWriterCommon.jsonl",
+          "file_sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f",
+          "line": 4,
+          "selector": "D14-OBJECT-RELOC-POPULATION",
+          "sha256_no_lf": "7ea2a660d972e3bce021eeefa4e130c5ad7ac1c2afc6397bcf254c68fda8be97"
+        },
+        {
+          "path": "DP14_FinalWriterRelocationIntegration.jsonl",
+          "file_sha256": "26a9b8e2bdaeb3149e3cea580e2d5636e3643c5fe8a43d2df06968abfbedd05e",
+          "line": 100,
+          "selector": "T-LX/R_X86_64_TLSDESC_CALL",
+          "sha256_no_lf": "4c3185a88a7f3ccffdacfdabc8f2287d3d1fc1f29847b2358b9d579b5866de1b"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-READER-COMMON",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "QUALITY_ASSERTION_BOUND_NOT_RUN"
+    },
+    {
+      "contract": "R14",
+      "kind": "ACCEPTANCE_ASSERTION",
+      "ordinal": 2,
+      "canonical_doc": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "canonical_doc_sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "source_line": 16,
+      "source_row_sha256_no_lf": "8d953e9d30a741e0f261093f50372023cfb2268a40d58468ccec40b5e499c074",
+      "clause_sha256_utf8": "8df794e4660847d74cc5038ac1c80a641d1add9b54e055736da90d1a4533f544",
+      "design_refs": [
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 1,
+          "selector": "ARCHIVE-COMMON-PLAN",
+          "sha256_no_lf": "1f447cc9c2adf64ce695469d86f9a80d86245f7d7852977b9572b08ee85cb4e6"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 2,
+          "selector": "ARCHIVE-ELF-SVR4",
+          "sha256_no_lf": "df3aaa085682791de6d0076b44549d1202d44be0d47d1675fb7106da62243a67"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 3,
+          "selector": "ARCHIVE-COFF-PAIR",
+          "sha256_no_lf": "03b8864ad48fc842065451beb9a1db5389bf0bccf8943bb944cd6a358b82b24a"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 4,
+          "selector": "ARCHIVE-COFF-SHORT-IMPORT",
+          "sha256_no_lf": "182dfe4b2e6a3134e0183251164ac96c551229a7396fd4b9d0ba46f1b1522402"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 5,
+          "selector": "ARCHIVE-MACH-BSD-ALIGNED",
+          "sha256_no_lf": "de909d1b025d1f43d2c903737a303e4776eadc76278f29e0120c8327b39c67a9"
+        },
+        {
+          "path": "DP14_FinalArchiveBindings.jsonl",
+          "file_sha256": "a60f6f076fc18b9ff0a82c105d8bd066117cb8fe6d0727294cb6d20ca0bec5f5",
+          "line": 6,
+          "selector": "ARCHIVE-MACH-RANLIB",
+          "sha256_no_lf": "633d359ce1678a5731d52cac66883cc5a4c6497649d2feb70947d684dc4f032e"
+        },
+        {
+          "path": "DP15_FinalLinkAndObservationContract.jsonl",
+          "selector": "D15-INTERNAL-LINK-PLAN",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalLinkAndObservationContract.jsonl",
+          "selector": "D15-NATIVE-ADAPTER-OUTPUT",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalStartupHelperGuardContract.jsonl",
+          "selector": "D15-STARTUP-ELF",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalStartupHelperGuardContract.jsonl",
+          "selector": "D15-STARTUP-WINDOWS",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalStartupHelperGuardContract.jsonl",
+          "selector": "D15-STARTUP-DARWIN",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-ELF64-DYNAMIC",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-MACH-CHAINED-FIXUPS",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        },
+        {
+          "path": "DP15_FinalNativeImageReaderContracts.jsonl",
+          "selector": "IMAGE-PE32PLUS-IMPORT-EXPORT-REBASE",
+          "state": "DESIGN_FORWARD_CONSUMER_BOUND_BY_DP15_CLOSURE"
+        }
+      ],
+      "state": "QUALITY_ASSERTION_BOUND_NOT_RUN"
+    }
+  ],
+  "coverage": {
+    "target_profiles": 7,
+    "object_formats": [
+      "ELF64",
+      "COFF",
+      "Mach-O64"
+    ],
+    "archive_profiles": [
+      "GNU ELF ar",
+      "MS COFF Archive",
+      "Darwin Archive"
+    ],
+    "object_relocation_bindings": 100,
+    "object_relocation_row_mismatches": 0,
+    "selected_form_producer_gaps": 0,
+    "form_registry_rows": 314,
+    "D_regulations": 10,
+    "R_clauses": 4,
+    "R_assertions": 2
+  },
+  "design_review": [
+    "Exact deterministic format header/section/symbol/string/relocation/zero fill/align/ABI metadata and independent reader, ELF/COFF/Mach-O separation. DP13 ordered machine byte section manifest identity consumed by FormatRecord.machine_byte_sections_ref. Writer carries checked bounds/counts/indices, nonpatch fields, actual frames/TLS/debug/source mapping and structure proof before staged publication.",
+    "Archive exact source-format members/name/index/ordering and actual original byte identity. No fake execution of object/archive; DP15 links actual independent consumer.",
+    "Mach-O independent public weak selection, single atom and recognized native subordinate associations, restricted complete-frozen-input selection algorithm for required AIC-owned co-retained group. Current R8 public type/linkage declaration has no arbitrary opaque externally controlled all-or-none group; effects and external symbols retained. Uncontrolled stronger contract explicit reject, no mandatory scope reduced.",
+    "100/100 current exact relocation map rows with source/format consumer; three A64 producer gaps closed. Mach ADDEND/SUBTRACTOR and RV64GC e_flags5/attributes/no-relax, x86 TLS object transition, Windows PE unwind/TLS and Apple native metadata cases specified. Older integration snapshot 98 forms represents prior evidence; current closure and 100-row integration govern."
+  ],
+  "forward_conditions": [
+    "DP15 link/loader/runtime profile consumes actual parsed and independently validated object/archive and exact registered external (not guessed) dependencies.",
+    "Implementation must supply exact actual writer bytes, independent parser and closure-safe staging; native actual SDK/profile and source-map/ABI witness after handoff."
+  ],
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "DesignHandoff": "NOT_ESTABLISHED",
+  "asset_class": "GIT_DESIGN_PENDING_PARENT",
+  "rebind_history": [
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP09_FinalDesignClosure.json",
+      "prior_sha256": "064bb3ce0701351a044af8bb2057f1390fcf372d062d496976e6cc07f07006aa",
+      "current_sha256": "d354e6f83789434a5611eb3d899bfc6d95c1d2498bd24f9fe4460177392bbad8"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP10_FinalDesignClosure.json",
+      "prior_sha256": "41919224208f7bd2530026a9822e19609bf46c9dfccbb50e1cdece79ed8a2226",
+      "current_sha256": "a2b94723b12dd40f5169aacd82fa11f852c3c217bd7b09d7d35302439b520194"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP12_FinalDesignClosure.json",
+      "prior_sha256": "d45c50a278fdb04b9ce49ccf39d73e9f91f72245f35380db7c3bce1c95893926",
+      "current_sha256": "fc44e642d8f57a9c6dd77b4d99d9c8541dd2ac6849d68ef4dfa536eb1e9fbaa0"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "DP13_FinalDesignClosure.json",
+      "prior_sha256": "657399959edac1657c640379fb4349333e3575f2c2fef216b57c1731eb06c866",
+      "current_sha256": "653d934a8a23a5f77bc896e4da5ec5e51d015ec1cf4eea97efae1ae0fd81e5f1"
+    },
+    {
+      "pointer": "/formal_dependencies/4",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
+      "current_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4"
+    },
+    {
+      "pointer": "/formal_dependencies/5",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "current_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c"
+    },
+    {
+      "pointer": "/central_bindings/0",
+      "path": "DP13_FinalDesignClosure.json",
+      "prior_sha256": "657399959edac1657c640379fb4349333e3575f2c2fef216b57c1731eb06c866",
+      "current_sha256": "653d934a8a23a5f77bc896e4da5ec5e51d015ec1cf4eea97efae1ae0fd81e5f1"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "DP09_FinalDesignClosure.json",
+      "prior_sha256": "d354e6f83789434a5611eb3d899bfc6d95c1d2498bd24f9fe4460177392bbad8",
+      "current_sha256": "dec56454bd6c9ae00511cab75c76c61f4e448ea849a59170dfd98d36a074291b"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "DP10_FinalDesignClosure.json",
+      "prior_sha256": "a2b94723b12dd40f5169aacd82fa11f852c3c217bd7b09d7d35302439b520194",
+      "current_sha256": "42de16f48d587321397010ff11155c16957977720d0ae4f314aaf23d6a025d9a"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "DP12_FinalDesignClosure.json",
+      "prior_sha256": "ced1c53ae93ed8f8add4843c9be58f1c4751f4091fa2ed37e836660bb38a7869",
+      "current_sha256": "1890bee1ade5919c0a00333238b6858cf1fdf2a718b32f402b9592e78873273f"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "DP13_FinalDesignClosure.json",
+      "prior_sha256": "b8a23da6ae5ee94bd9e40bcb939f1becd17c3b236712d69c4de29aba83696ada",
+      "current_sha256": "c64a52d2d3a0c7b4404138a008ea44c10a5a6dc69fc3d64694c6db1d938d7c9c"
+    },
+    {
+      "pointer": "/formal_dependencies/4",
+      "path": "DP19_LocalDesignClosure.json",
+      "prior_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4",
+      "current_sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb"
+    },
+    {
+      "pointer": "/formal_dependencies/5",
+      "path": "DP20_LocalDesignClosure.json",
+      "prior_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c",
+      "current_sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
+    },
+    {
+      "pointer": "/central_bindings/0",
+      "path": "DP13_FinalDesignClosure.json",
+      "prior_sha256": "b8a23da6ae5ee94bd9e40bcb939f1becd17c3b236712d69c4de29aba83696ada",
+      "current_sha256": "c64a52d2d3a0c7b4404138a008ea44c10a5a6dc69fc3d64694c6db1d938d7c9c"
+    }
+  ]
+}

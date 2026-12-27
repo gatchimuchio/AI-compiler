@@ -3,18 +3,46 @@
   "scope": "Design metaschema/conditional consistency and trace only; product not executed",
   "schema_metavalid": true,
   "supplement_definitions": 26,
-  "resolved_schema_refs": 111,
+  "resolved_schema_refs": 112,
   "source_clause_refs": 20,
   "source_mismatches": 0,
   "contract_rules": 9,
   "cli_routes": 12,
   "host_profiles": 3,
   "mandatory_host_target_object_pairs": 21,
-  "public_status_schema_consistency_samples": 69,
-  "resource_gate_invalid_combinations_rejected": 40,
+  "public_status_schema_consistency_samples": 71,
+  "resource_gate_invalid_combinations_rejected": 45,
   "quality_case_design_groups": 15,
   "state": "LOCAL_DESIGN_PREPARED_FORMAL_DEPENDENCIES_PENDING",
   "implementation": "NOT_RUN",
   "quality": "NOT_RUN",
-  "native_witness": "UNKNOWN"
+  "native_witness": "UNKNOWN",
+  "source_bundle_migration_shape_positive": 3,
+  "source_bundle_migration_shape_negative": 3,
+  "explicit_migration_rule": "Actual migration equality, authorization/loss and deterministic sidecar semantics remain mandatory runtime checks.",
+  "native_exit_mapping_rows": 10,
+  "legacy_compatibility_rows": 13,
+  "current_source_row_refs": 33,
+  "formal_state": "COMPLETED_LOCAL_DESIGN_CONTRACT",
+  "actual_dependency_gate": "ALL_REQUIRED_FORMAL_DEPENDENCIES_PRESENT",
+  "legacy_wire_bindings": 29,
+  "legacy_diagnostic_bindings": 81,
+  "r8_edit_preservation_stage_alignment": {
+    "source": {
+      "path": "DP17_FinalDiagnosticMatrix.jsonl",
+      "line": 13,
+      "sha256_no_lf": "6eafe3101d74ed0d6567d6cad03d1d11de73ad528f1c7172064070b575315210"
+    },
+    "stage": "EDIT_CHECK",
+    "state": "FAIL",
+    "diagnostic": "E_PRESERVATION_MISMATCH",
+    "later_not_run": [
+      "LOWER",
+      "ENCODE",
+      "OBJECT_WRITE"
+    ],
+    "parse_validate": "actual malformed graph/syntax/path/precondition only",
+    "legacy": "R7 /1 prior classification retained",
+    "quality": "NOT_RUN"
+  }
 }

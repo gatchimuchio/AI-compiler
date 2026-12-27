@@ -1,0 +1,106 @@
+{
+  "id": "DP12-FINAL-DESIGN-AUDIT",
+  "subject": "AICompiler",
+  "state": "DESIGN_CONSISTENCY_OBSERVED",
+  "coverage": {
+    "actual_row_refs": 58385,
+    "exact_op_target_rows": 2443,
+    "actual_atomic_cases": 4417,
+    "sidecar_fields": 321,
+    "sidecar_layouts": 37,
+    "word_source_rows": 60,
+    "schema_refs": 316,
+    "meta_schemas": 3,
+    "whole_asset_refs": 845,
+    "standard_template_route_cells": 343,
+    "exact_standard_template_bindings": 413
+  },
+  "counts": {
+    "ops": 349,
+    "target_cells": 2443,
+    "types": 20,
+    "native_service_registry_rows": 59,
+    "atomic_cases": 4417,
+    "pass_rows": 9,
+    "clause_rows": 25,
+    "word_macro_isa_rows": 60,
+    "native_sidecar_layouts": 37,
+    "native_sidecar_field_offsets": 321,
+    "atomic_optional_tagged64_candidate_cases": 2674,
+    "atomic_optional_strong_carrier_unavailable_cases": 1715,
+    "atomic_fence_cases": 28,
+    "standard_service_templates": 59,
+    "standard_service_target_rows": 413
+  },
+  "source_asset_hashes": {
+    "OpcodeSchema.normalized.jsonl": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856",
+    "C16_OpcodeTargetRoutes.candidate.jsonl": "1bec7b587f0214cad1c045d051ba12dc735a994618d233900e7dd0e02e2c9cce",
+    "DP04_OpcodeSlots.jsonl": "d8db9f994eb7fd9ca39f700f01253ff4287c733b48440bd00639cc7c306a07aa",
+    "DP05_FinalOpcodeValidationRows.jsonl": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46",
+    "DP07_ResultBindingIntegration.jsonl": "2d4cb8aef9870bd96e7d78a7013b16fed480a4ac8f82ad863d74569ef1f380b6",
+    "DP12_MirContract.candidate.schema.json": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757",
+    "DP12_LoweringArtifacts.schema.json": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1",
+    "DP12_FinalNativeServicePlan.schema.json": "10c0d40be43764b5261871973b31ffdf41b2e8e8642067ac454ccbbcb98cb95e",
+    "DP12_LoweringPassContract.jsonl": "c5b919b011a6828df449f19f83b198ed4dcfc536ee714a8117d2cce7fc9834dc",
+    "DP12_RegisterAllocationDesign.jsonl": "ef2c5bf06839ee107c5594bb4b2c9214848a63f7378f48ebb52dba7e25112b8c",
+    "DP12_BranchLayoutDesign.jsonl": "09f5f4a6ed12722f5e7e04278bd9911879b27dbfc262733d57c3503e3ca0b60f",
+    "DP12_BooleanDirectLowering.jsonl": "660e4fdd106aac5a1722237a4b02af0ec549e1c5a3bc0c9601c1a03f84ecd2bd",
+    "DP12_AlgorithmLoweringContracts.jsonl": "4c442189a834f32385fde047eba2ba7caffb106f9fdd0812118cff113c3841e3",
+    "DP13_FinalFormRegistry.jsonl": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53",
+    "DP13_FinalRelocationRegistry.jsonl": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b",
+    "DP13_FinalTargetProfileBindings.jsonl": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5",
+    "DP13_FinalWordMIRBindings.jsonl": "7e3943d55679a1d0a7c7053042f48e35ae5c41e36c5c0d66b22443c948343ef8",
+    "DP13_FinalSSE2Move128Addendum.jsonl": "cb92ae6e57586095184c604eb51ff4f902bfe3a3a7b23b57bc0f09e11e3f714b",
+    "DP08_FinalNativeSidecarLayout.jsonl": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce",
+    "DP08_FinalNativeSidecarEncodings.jsonl": "b844ac818fa09727a7ee200682895c7c1bbd1e801598b702a6b4cf74db68a450",
+    "DP08_FinalNativeSidecarContract.jsonl": "9fa67254f756436ac523448eacd5ffe2bdd59a0a8959b48395e6d10381ca0451",
+    "DP08_FinalNativeRuntimeContract.jsonl": "564103c6500b218a7d1ae51d1c129d9b76e395853fa3f77bec4f370e995cb3bf",
+    "DP20_NativeAccountingContract.jsonl": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a",
+    "DP12_FinalRouteMissingLedger.jsonl": "8b2ab1f8a3670a2135d9d1aa34b9a84f1ffe456e0060c7a2ebb7acecc12f27a6",
+    "DP12_FinalPassCompletionBindings.jsonl": "34ec3cd0b28c98e10a11ccbaa2b2dff12c038878f89009d6445bde14730b5664",
+    "DP12_FinalClauseAudit.jsonl": "a2a6cbd6a934673abc0bc40077b52faedf79d591c225bd4d49e9cbe15ed8bb25",
+    "DP12_FinalServiceMIRConstruction.jsonl": "bc7ad0c2644e35d5d9e92553a8bc9c3faea489f3a41ee26e2017a78787a3b1a4",
+    "DP12_FinalNativeServicePlanContract.jsonl": "3f435d39cf3a405e8ab36431b176371b96b681e7f4ec3b47edef8f0d05bd64f4",
+    "DP15_FinalStandardServicePlanBindings.jsonl": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1",
+    "DP15_FinalStandardServicePlanBindingsRecipes.jsonl": "71ef27317b80b9bc80b0b3a2f28178b8efee876601d97d7ba730bc82a9acdbea",
+    "DP15_FinalStandardServicePlanBindingsContract.jsonl": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234",
+    "DP15_FinalStandardServicePlanBindingsEndpoints.jsonl": "fb50116f67cb8b887f73d6b264e2dddcb7b2fb475dd93b7f0c5389b72dd22c2b",
+    "DP15_FinalStandardServicePlanBindingsNativeLayouts.jsonl": "01167c30c52edca8c786b54c0b4822557e8f99d3d41a75b82b1da8f4a26bbb6f"
+  },
+  "known_boundary": [
+    "Design-only schema meta-validation and source/cross-ref consistency. No product execution/CI/QC/model.",
+    "All mandatory admitted cases have deterministic design construction. Actual target/provider/progress eligibility uses exact separate evidence; no invented native evidence."
+  ],
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "independent_review_corrections": {
+    "atomic_native_id_case": "1893 wrong lowercase x86 refs corrected; all 4417 exact producer ID matches",
+    "optional_native_progress": "mandatory controlled ALLOW_BLOCKING 4417 exact cells retained; tagged64 prospective proof 2674, optional unavailable 1715, fence28; no strong progress witness claimed",
+    "masked_load": "merge/zero branches exact and all inactive external continuation with no lane action",
+    "native_sidecar_and_meter": "37 exact private native layouts, stable 20/8/11 words, protected directory and shared step CAS, source charge once; actual same-run backing/host guard unknown",
+    "historical_word_macro_source_refs": [
+      {
+        "macro_id": "BRANCH_ZERO/riscv64",
+        "source_ref": {
+          "path": "DP13_RV64CommonForms.jsonl",
+          "line": 53,
+          "sha256_no_lf": "0bec3b38f44be69147661bcae2666fdb4241212644db4edd1307c2f4b30fd539"
+        },
+        "actual_current_sha256_no_lf": "129150e004bf7dc0232ed024376b3d8a432b6ee66bfd0c70de830ccda6f85872",
+        "authoritative_current_binding": "DP13_FinalWordMIRBindings.jsonl exact current typed source and macro source digest"
+      }
+    ]
+  },
+  "standard_service_producer_integration": {
+    "exact_service_ids": 59,
+    "exact_target_row_ids": 413,
+    "operation_target_cells": 343,
+    "binding_table_snapshot_sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1",
+    "current_mir_construction_digest_mismatch_count": 0,
+    "stable_path_id_only_consumer_no_back_hash": true,
+    "provider_actual_availability": "UNKNOWN",
+    "quality": "NOT_RUN",
+    "boundary": "Current stable IDs and all 413 reciprocal DP12 producer row refs exactly verified. Full actual provider environment remains separate."
+  }
+}

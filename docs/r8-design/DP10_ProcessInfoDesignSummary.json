@@ -50,7 +50,8 @@
     {
       "path": "docs/r8-design/DP10_ProcessInfoContract.jsonl",
       "records": 8,
-      "sha256": "c2a514c157b6f01176917c65241dde6ce675382ef6e49e3eef4b03234e20257a"
+      "sha256": "47bf2a2cb341ab7d86798a1638b61d6ca83418ef3e184afa06f723c93dc110c8",
+      "prior_sha256": "c2a514c157b6f01176917c65241dde6ce675382ef6e49e3eef4b03234e20257a"
     },
     {
       "path": "docs/r8-design/DP10_ProcessInfoSources.jsonl",

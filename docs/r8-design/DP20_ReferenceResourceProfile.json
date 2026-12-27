@@ -212,7 +212,7 @@
         "INSPECT"
       ],
       "conditional": [],
-      "note": "Read-only refs/hash/structure, no writes or native execution.",
+      "note": "Read-only actual authorized refs/hash/structure, no writes/staging/commit or native/model/tool. New current ObservationRecord is in-memory response projection, no external persistence, RESULT_COMMIT NOT_APPLICABLE; original immutable. Missing current evidence explicit, no regenerated substitution.",
       "excluded": [
         "WRITE_STAGING",
         "COMMIT_ARTIFACT",
@@ -236,16 +236,16 @@
         "EXECUTE",
         "OBSERVE_EFFECT",
         "WRITE_STAGING",
-        "COMMIT_ARTIFACT"
+        "COMMIT_ARTIFACT",
+        "LINK",
+        "SIGN"
       ],
-      "note": "Eligible committed result only; separately authorized target/root for rerun or evidence recording, never overwrite original evidence. No new external effect merely to recreate evidence. No model, tool, link, sign.",
+      "note": "Eligible exact committed ordinary saved result only, original immutable. Actual same saved EXE or SHARED consumer reobservation; OBJECT/STATIC only may use new separately authorized independent consumer LINK of exact saved original object/archive and pinned consumer/dependency/target/ABI, no model, LOWER/ENCODE/OBJECT_WRITE or compiler artifact regeneration. LINK conditional solely that scope with actual guard/budget/approval; SIGN only separately granted mandatory selected profile consumer signing, existing consumer NA. EXECUTE/OBSERVE_EFFECT selected explicit current safe repeat scope only, UNKNOWN irreversible no repeat. Actual new verify observation/result publication requires current explicit WRITE_STAGING/COMMIT_ARTIFACT and original root/current owner plus approved distinct new location; if needed permission/guard missing BLOCKED before action. No original overwrite.",
       "excluded": [
         "MODEL_INTAKE",
         "MODEL_GENERATE",
         "MODEL_EDIT",
         "MODEL_REPAIR",
-        "LINK",
-        "SIGN",
         "INSPECT"
       ]
     }

@@ -44,7 +44,7 @@
     },
     {
       "path": "docs/r8-design/DP20_RevisedProviderContract.jsonl",
-      "sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b"
+      "sha256": "18c53037255115544fa9526c3175107b1c0590fa13d0940fc61bcc5fec1b5d72"
     },
     {
       "path": "docs/r8-design/DP20_RevisedProviderCoverage.jsonl",
@@ -64,7 +64,7 @@
     },
     {
       "path": "docs/r8-design/DP20_RevisedResourceContract.jsonl",
-      "sha256": "21124cb5eebf98350f9c12835c3ddfb297e85eff4de260d42112f65c9a07dc82"
+      "sha256": "2dbf241f298dc941d8c96d59888f7dcd110897c086fe3af20aab8cec6bb6c458"
     },
     {
       "path": "docs/r8-design/DP20_RevisedSourceReview.jsonl",
@@ -72,7 +72,7 @@
     },
     {
       "path": "docs/r8-design/DP20_RevisedSupersession.jsonl",
-      "sha256": "d9e764dc663f8e29dff652cb2e9bd3ed0f3204800ee3b318b1509762bd16c2c1"
+      "sha256": "2240e8915f5c1dd2dff6ac5c4975e721d3d5e37a7c58330a4bd899bf0fbcb91b"
     },
     {
       "path": "docs/r8-design/DP20_RevisedWindowsGuard.jsonl",
@@ -84,11 +84,11 @@
     },
     {
       "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
-      "sha256": "98db11445b630722c665569f1a1100d0d47952d1e0cf210553e6938da7d080d1"
+      "sha256": "f3362b2030d57402a3ca9d5128d2ed3b0780e26273d61711a4b59202b8ce07ae"
     },
     {
       "path": "docs/r8-design/DP20_ReferenceResourceContract.jsonl",
-      "sha256": "cccf769ff0f9ea1e8ca52e9a626931a165c44a88dbd02b405bf4938cae899095"
+      "sha256": "0f43dc894711cad14f4fc2b87fbbcb8859f00aefcadb4d9439a30ace910621e9"
     },
     {
       "path": "docs/r8-design/DP20_AuthorizationResource.draft.schema.json",
@@ -96,7 +96,7 @@
     },
     {
       "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
-      "sha256": "a79640752c438e99c2fcca3776e10e9038a0d7455e3e2886aebe8ae0152bbd95"
+      "sha256": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a"
     },
     {
       "path": "docs/r8-design/DP01_ProfileRegistry.json",
@@ -104,7 +104,7 @@
     },
     {
       "path": "docs/r8-design/DP19_RevisedResourcePublication.jsonl",
-      "sha256": "ee9dfdeaa26f3de238966d8c4738da9b0a69e81b5369321059141e30db1800da"
+      "sha256": "8a5bfcd839045aa3eecae92eb3ee637cbade89f56d6003811a62e6b7cff086a0"
     },
     {
       "path": "docs/r8-design/DP19_RevisedResourcePublication.schema.json",
@@ -126,5 +126,55 @@
   "implementation": "NOT_STARTED",
   "quality": "NOT_RUN",
   "DesignHandoff": "NOT_CREATED",
-  "shared_wire_binding": "DP02_FinalRequestEnvelope ProfileRef/PresentRef/Hash/Text definitions exactly equal prior shared primitive shapes; current local schema $ref uses current source without changing common resource contract."
+  "shared_wire_binding": "DP02_FinalRequestEnvelope ProfileRef/PresentRef/Hash/Text definitions exactly equal prior shared primitive shapes; current local schema $ref uses current source without changing common resource contract.",
+  "rebind_history": [
+    {
+      "pointer": "/assets/5",
+      "path": "docs/r8-design/DP20_RevisedProviderContract.jsonl",
+      "prior_sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b",
+      "current_sha256": "09c266c8a07ae6eb625eb791686e7f3134b769f373f0f818a2cd2ac73ea7ceb1"
+    },
+    {
+      "pointer": "/assets/20",
+      "path": "docs/r8-design/DP19_RevisedResourcePublication.jsonl",
+      "prior_sha256": "ee9dfdeaa26f3de238966d8c4738da9b0a69e81b5369321059141e30db1800da",
+      "current_sha256": "8a5bfcd839045aa3eecae92eb3ee637cbade89f56d6003811a62e6b7cff086a0"
+    },
+    {
+      "pointer": "/assets/5",
+      "path": "docs/r8-design/DP20_RevisedProviderContract.jsonl",
+      "prior_sha256": "09c266c8a07ae6eb625eb791686e7f3134b769f373f0f818a2cd2ac73ea7ceb1",
+      "current_sha256": "18c53037255115544fa9526c3175107b1c0590fa13d0940fc61bcc5fec1b5d72"
+    },
+    {
+      "pointer": "/assets/10",
+      "path": "docs/r8-design/DP20_RevisedResourceContract.jsonl",
+      "prior_sha256": "21124cb5eebf98350f9c12835c3ddfb297e85eff4de260d42112f65c9a07dc82",
+      "current_sha256": "2dbf241f298dc941d8c96d59888f7dcd110897c086fe3af20aab8cec6bb6c458"
+    },
+    {
+      "pointer": "/assets/12",
+      "path": "docs/r8-design/DP20_RevisedSupersession.jsonl",
+      "prior_sha256": "d9e764dc663f8e29dff652cb2e9bd3ed0f3204800ee3b318b1509762bd16c2c1",
+      "current_sha256": "2240e8915f5c1dd2dff6ac5c4975e721d3d5e37a7c58330a4bd899bf0fbcb91b"
+    },
+    {
+      "pointer": "/assets/15",
+      "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
+      "prior_sha256": "98db11445b630722c665569f1a1100d0d47952d1e0cf210553e6938da7d080d1",
+      "current_sha256": "f3362b2030d57402a3ca9d5128d2ed3b0780e26273d61711a4b59202b8ce07ae"
+    },
+    {
+      "pointer": "/assets/16",
+      "path": "docs/r8-design/DP20_ReferenceResourceContract.jsonl",
+      "prior_sha256": "cccf769ff0f9ea1e8ca52e9a626931a165c44a88dbd02b405bf4938cae899095",
+      "current_sha256": "0f43dc894711cad14f4fc2b87fbbcb8859f00aefcadb4d9439a30ace910621e9"
+    },
+    {
+      "pointer": "/assets/18",
+      "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
+      "prior_sha256": "a79640752c438e99c2fcca3776e10e9038a0d7455e3e2886aebe8ae0152bbd95",
+      "current_sha256": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a"
+    }
+  ]
 }

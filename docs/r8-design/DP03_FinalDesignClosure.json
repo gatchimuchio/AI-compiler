@@ -10,22 +10,22 @@
     {
       "id": "DP02",
       "path": "docs/r8-design/DP02_FinalDesignClosure.json",
-      "sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9"
+      "sha256": "00efa586fa5c9a6a9fd319aad4a162d156d89c8b621a98156b56eda2586e6aa1"
     },
     {
       "id": "DP04",
       "path": "docs/r8-design/DP04_FinalDesignClosure.json",
-      "sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb"
+      "sha256": "b11afc5d82b31a4ed72647cfe16e22db6c9ae7ad332f85d4aa50228dd55335f3"
     },
     {
       "id": "DP19",
       "path": "docs/r8-design/DP19_LocalDesignClosure.json",
-      "sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc"
+      "sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb"
     },
     {
       "id": "DP20",
       "path": "docs/r8-design/DP20_LocalDesignClosure.json",
-      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f"
+      "sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
     }
   ],
   "additional_source_refs": [
@@ -59,7 +59,7 @@
     },
     {
       "path": "docs/r8-design/DP20_RevisedProviderContract.jsonl",
-      "sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b"
+      "sha256": "18c53037255115544fa9526c3175107b1c0590fa13d0940fc61bcc5fec1b5d72"
     },
     {
       "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
@@ -109,7 +109,7 @@
     },
     {
       "path": "docs/r8-design/DP03_FinalSemanticContract.jsonl",
-      "sha256": "c7e71c56ad33415587358c822f3075eb70fd95ede1c7b769011928b647241fc3",
+      "sha256": "3f9d5735168c7d5cc1ff4ffeccdd8a8648c6e96d3aa9b6f8242283c462468f78",
       "byte_size": 17010,
       "rows": 10
     },
@@ -276,6 +276,100 @@
       "path": "docs/r8-design/DP04_FinalDesignClosure.json",
       "prior_sha256": "4b62fd9851d5d1199fb3d7975e060f71d751f4434e3edabc7388542bf0c53f55",
       "current_sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "docs/r8-design/DP02_FinalDesignClosure.json",
+      "prior_sha256": "89b23d8199603246276730bd443a4bbc4d16f74731a2f5819092756a8c39f8d9",
+      "current_sha256": "bd0c0f4fb33b633ab3dae1a7f299d3fb34519ebf1290102167641cd16f424da8"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "docs/r8-design/DP04_FinalDesignClosure.json",
+      "prior_sha256": "618bd32a5dd3a18a6eaed975430b51c1c83acc8450b0f63c1519d33604f4d9bb",
+      "current_sha256": "63b6b3fa3faf021a8dab7c6c3a3ccab34a3cfcc1868f848a7d869586f826021e"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "docs/r8-design/DP19_LocalDesignClosure.json",
+      "prior_sha256": "b3bc5431a591ad1538ab25b9916c054e308d7d6e8ef12272c1b599b588ea1ebc",
+      "current_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "docs/r8-design/DP20_LocalDesignClosure.json",
+      "prior_sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "current_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c"
+    },
+    {
+      "pointer": "/additional_source_refs/7",
+      "path": "docs/r8-design/DP20_RevisedProviderContract.jsonl",
+      "prior_sha256": "4d5aa022c64f9e024bb4b212b646ad620652cc9b0d3f778d940f49e0fda88a9b",
+      "current_sha256": "09c266c8a07ae6eb625eb791686e7f3134b769f373f0f818a2cd2ac73ea7ceb1"
+    },
+    {
+      "pointer": "/files/6",
+      "path": "docs/r8-design/DP03_FinalSemanticContract.jsonl",
+      "prior_sha256": "c7e71c56ad33415587358c822f3075eb70fd95ede1c7b769011928b647241fc3",
+      "current_sha256": "f2a36dcfe68cd20321fc44bfcf36843446a27a5adadc1923645bf67057a545fc"
+    },
+    {
+      "pointer": "/formal_dependencies/0",
+      "path": "docs/r8-design/DP02_FinalDesignClosure.json",
+      "prior_sha256": "bd0c0f4fb33b633ab3dae1a7f299d3fb34519ebf1290102167641cd16f424da8",
+      "current_sha256": "00efa586fa5c9a6a9fd319aad4a162d156d89c8b621a98156b56eda2586e6aa1"
+    },
+    {
+      "pointer": "/formal_dependencies/1",
+      "path": "docs/r8-design/DP04_FinalDesignClosure.json",
+      "prior_sha256": "63b6b3fa3faf021a8dab7c6c3a3ccab34a3cfcc1868f848a7d869586f826021e",
+      "current_sha256": "b11afc5d82b31a4ed72647cfe16e22db6c9ae7ad332f85d4aa50228dd55335f3"
+    },
+    {
+      "pointer": "/formal_dependencies/2",
+      "path": "docs/r8-design/DP19_LocalDesignClosure.json",
+      "prior_sha256": "880ec307d8db84877130a0590b490bb3b1ba5145df56ec1a4630729f946e14d4",
+      "current_sha256": "60bb858ab0bc5098964aeb796d0fb782d857267f1a5d3e42bbec2de4b0363bcb"
+    },
+    {
+      "pointer": "/formal_dependencies/3",
+      "path": "docs/r8-design/DP20_LocalDesignClosure.json",
+      "prior_sha256": "55c1b5f0f4110e5b4abe4ba59cece08c75a8f20429da3959054001b60eb2042c",
+      "current_sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
+    },
+    {
+      "pointer": "/additional_source_refs/7",
+      "path": "docs/r8-design/DP20_RevisedProviderContract.jsonl",
+      "prior_sha256": "09c266c8a07ae6eb625eb791686e7f3134b769f373f0f818a2cd2ac73ea7ceb1",
+      "current_sha256": "18c53037255115544fa9526c3175107b1c0590fa13d0940fc61bcc5fec1b5d72"
+    },
+    {
+      "pointer": "/files/6",
+      "path": "docs/r8-design/DP03_FinalSemanticContract.jsonl",
+      "prior_sha256": "f2a36dcfe68cd20321fc44bfcf36843446a27a5adadc1923645bf67057a545fc",
+      "current_sha256": "3f9d5735168c7d5cc1ff4ffeccdd8a8648c6e96d3aa9b6f8242283c462468f78"
+    },
+    {
+      "pointer": "/current_wire_abi_card_binding",
+      "path": "docs/r8-design/DP09_FinalWireABIBindings.jsonl",
+      "prior_sha256": "391f9505497b3153573211e7c44353abd08504df40689a3aa78010fc5e8e7ea1",
+      "current_sha256": "60473ec91634929cd7fcab86c9af4c3d0c5f4d109d53cab422fd50c2e3377eb9"
     }
-  ]
+  ],
+  "current_wire_abi_card_binding": {
+    "path": "docs/r8-design/DP09_FinalWireABIBindings.jsonl",
+    "sha256": "60473ec91634929cd7fcab86c9af4c3d0c5f4d109d53cab422fd50c2e3377eb9"
+  },
+  "current_design_handoff_gate": {
+    "state": "BLOCKED_PENDING_OWNER_DECISION",
+    "evidence": {
+      "path": "docs/r8-design/DP03_FinalCompleteMeaningRenderDesignAudit.json",
+      "sha256": "9010af22592ea0a8d9ff4f7ed9e48e9688a3eabf4ebe120e71a7f56c6487a95b"
+    },
+    "proposal": {
+      "path": "docs/r8-design/DP03_ScopedMeaningCardProposal.jsonl",
+      "sha256": "99e6750c7e774bc9f808ad4b7cabfbffde96b90feebc9dc5cff1bc3b9159c59a"
+    },
+    "rule": "Prior local adapter design and accepted requirements retained. Whole-universe complete meaning card tested reversible subset local BPE min 40505 per prompt/81010 raw two prompts vs 16384 total. Actual provider unknown. No current formal design freeze or implementation authorization from this local closure."
+  }
 }

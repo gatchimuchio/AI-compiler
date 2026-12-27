@@ -9,10 +9,44 @@
   "contract_rules": 11,
   "comparator_kinds": 7,
   "property_families": 6,
-  "planned_truth_cases": 21,
+  "planned_truth_cases": 22,
   "producer_consumer_rows": 14,
-  "formal_state": "READY_FOR_CENTRAL_BINDING_DEPENDENCIES_PENDING",
+  "formal_state": "COMPLETED_LOCAL_DESIGN_CONTRACT",
   "implementation": "NOT_RUN",
   "quality": "NOT_RUN",
-  "native_witness": "UNKNOWN"
+  "native_witness": "UNKNOWN",
+  "native_consumer_binding_rows": 28,
+  "current_actual_source_row_refs": 45,
+  "current_source_row_refs": 45,
+  "actual_dependency_gate": "ALL_REQUIRED_FORMAL_DEPENDENCIES_PRESENT",
+  "r8_edit_preservation_stage_alignment": {
+    "source": {
+      "path": "DP17_FinalDiagnosticMatrix.jsonl",
+      "line": 13,
+      "sha256_no_lf": "6eafe3101d74ed0d6567d6cad03d1d11de73ad528f1c7172064070b575315210"
+    },
+    "stage": "EDIT_CHECK",
+    "state": "FAIL",
+    "diagnostic": "E_PRESERVATION_MISMATCH",
+    "later_not_run": [
+      "LOWER",
+      "ENCODE",
+      "OBJECT_WRITE"
+    ],
+    "parse_validate": "actual malformed graph/syntax/path/precondition only",
+    "legacy": "R7 /1 prior classification retained",
+    "quality": "NOT_RUN",
+    "affected_refs": [
+      {
+        "path": "DP16_FinalVerdictContract.jsonl",
+        "line": 8,
+        "sha256_no_lf": "3547baf098504b103f1b1e9f462816868545c53402c370e7753c1da78c327c8d"
+      },
+      {
+        "path": "DP16_FinalVerdictTruthTable.jsonl",
+        "line": 19,
+        "sha256_no_lf": "6dbbd58bf1d6361b045850f8a00fd06151084e7f7adc7a926ffc70dc9d9e3052"
+      }
+    ]
+  }
 }

@@ -1,0 +1,476 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aic:r8:dp12:native-service-plan:1",
+  "$ref": "#/$defs/NativeServicePlan",
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "Hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "PresentRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+    },
+    "ServiceBinding": {
+      "$ref": "DP10_FinalServiceArtifacts.schema.json#/$defs/ServiceBinding"
+    },
+    "NativeEndpoint": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "endpoint_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "target_profile": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "provider_identity": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "native_error_observer_ref": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "actual_effect_observer_ref": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "guard_binding_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "max_native_starts": {
+              "$ref": "#/$defs/UDec"
+            },
+            "finite_resource_bound_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "kind": {
+              "enum": [
+                "APPROVED_NATIVE_API",
+                "DP09_FOREIGN_BRIDGE"
+              ]
+            },
+            "library_dependency_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "native_symbol_or_protocol_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "native_signature_hash": {
+              "$ref": "#/$defs/Hash"
+            },
+            "abi_profile": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "native_conversion_ref": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "argument_piece_plan_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "result_conversion_plan_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "relocation_or_protocol_plan_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "endpoint_id",
+            "target_profile",
+            "provider_identity",
+            "native_error_observer_ref",
+            "actual_effect_observer_ref",
+            "guard_binding_ref",
+            "max_native_starts",
+            "finite_resource_bound_ref",
+            "kind",
+            "library_dependency_ref",
+            "native_symbol_or_protocol_id",
+            "native_signature_hash",
+            "abi_profile",
+            "native_conversion_ref",
+            "argument_piece_plan_ref",
+            "result_conversion_plan_ref",
+            "relocation_or_protocol_plan_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "endpoint_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "target_profile": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "provider_identity": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "native_error_observer_ref": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "actual_effect_observer_ref": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "guard_binding_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "max_native_starts": {
+              "$ref": "#/$defs/UDec"
+            },
+            "finite_resource_bound_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "kind": {
+              "const": "APPROVED_GUARD_PROTOCOL"
+            },
+            "provider_artifact_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "protocol_profile_ref": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "request_response_type_binding_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "message_plan_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "observed_result_conversion_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "endpoint_id",
+            "target_profile",
+            "provider_identity",
+            "native_error_observer_ref",
+            "actual_effect_observer_ref",
+            "guard_binding_ref",
+            "max_native_starts",
+            "finite_resource_bound_ref",
+            "kind",
+            "provider_artifact_ref",
+            "protocol_profile_ref",
+            "request_response_type_binding_ref",
+            "message_plan_ref",
+            "observed_result_conversion_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "endpoint_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "target_profile": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "provider_identity": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "native_error_observer_ref": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "actual_effect_observer_ref": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "guard_binding_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "max_native_starts": {
+              "$ref": "#/$defs/UDec"
+            },
+            "finite_resource_bound_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "kind": {
+              "const": "DP15_TLS_RECIPE"
+            },
+            "tls_recipe_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "tls_profile_ref": {
+              "$ref": "#/$defs/ProfileRef"
+            },
+            "declared_symbol_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "tls_address_and_reloc_plan_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "actual_thread_identity_guard_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "result_conversion_plan_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "endpoint_id",
+            "target_profile",
+            "provider_identity",
+            "native_error_observer_ref",
+            "actual_effect_observer_ref",
+            "guard_binding_ref",
+            "max_native_starts",
+            "finite_resource_bound_ref",
+            "kind",
+            "tls_recipe_ref",
+            "tls_profile_ref",
+            "declared_symbol_ref",
+            "tls_address_and_reloc_plan_ref",
+            "actual_thread_identity_guard_ref",
+            "result_conversion_plan_ref"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Step": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "MANAGED_KERNEL"
+            },
+            "step_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kernel_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "argument_value_refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "result_value_refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "bound_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "step_id",
+            "kernel_ref",
+            "argument_value_refs",
+            "result_value_refs",
+            "bound_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "NATIVE_ENDPOINT"
+            },
+            "step_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "endpoint_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "argument_value_refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "result_value_refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "call_or_protocol_plan_ref": {
+              "$ref": "#/$defs/PresentRef"
+            },
+            "bound_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "step_id",
+            "endpoint_id",
+            "argument_value_refs",
+            "result_value_refs",
+            "call_or_protocol_plan_ref",
+            "bound_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "BRANCH_OBSERVED"
+            },
+            "step_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "condition_value_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "true_block_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "false_block_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "exact_observation_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "step_id",
+            "condition_value_id",
+            "true_block_id",
+            "false_block_id",
+            "exact_observation_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "RETURN_OBSERVED"
+            },
+            "step_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "typed_outcome_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "continuation_evidence_ref": {
+              "$ref": "#/$defs/PresentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "step_id",
+            "typed_outcome_id",
+            "continuation_evidence_ref"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Block": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "steps"
+      ],
+      "additionalProperties": false
+    },
+    "NativeServicePlan": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.NativeServicePlan/1"
+        },
+        "plan_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "service_binding": {
+          "$ref": "#/$defs/ServiceBinding"
+        },
+        "selected_recipe_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "helper_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "target_abi_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "argument_layout_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "result_layout_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "resource_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "guard_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "entry_block_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "endpoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeEndpoint"
+          }
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Block"
+          }
+        },
+        "observability_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "continuation_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "plan_id",
+        "service_binding",
+        "selected_recipe_ref",
+        "helper_id",
+        "target_abi_ref",
+        "argument_layout_ref",
+        "result_layout_ref",
+        "resource_plan_ref",
+        "guard_plan_ref",
+        "entry_block_id",
+        "endpoints",
+        "blocks",
+        "observability_plan_ref",
+        "continuation_plan_ref"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

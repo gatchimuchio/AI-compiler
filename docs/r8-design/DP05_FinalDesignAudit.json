@@ -107,7 +107,7 @@
     "DP08_FinalMemoryContract.jsonl": "15ef7df0c0ecbab9b99e5f67b5e4b19f69307e808766bd7299e572470686ece3",
     "DP08_MemoryTransitionTable.jsonl": "8e8b718f1a01d016e6676cd1b0d655b0148a2cfc7f509a251648376788a7997c",
     "DP10_ModuleLifecycleRows.jsonl": "02e4eff024f00e0ba943911e198e3b4c7fa5204186246f798a94076b23f240eb",
-    "DP10_ProcessInfoContract.jsonl": "c2a514c157b6f01176917c65241dde6ce675382ef6e49e3eef4b03234e20257a",
+    "DP10_ProcessInfoContract.jsonl": "47bf2a2cb341ab7d86798a1638b61d6ca83418ef3e184afa06f723c93dc110c8",
     "DP10_ServiceTableRows.jsonl": "f6130dd21b455f921d82b8eac95cd3999a09beebcd696a3b2833d8d00f52a3ca",
     "DP10_ServiceTokenModuleContract.jsonl": "507a4d60f6917c9b792f3844a4c3b1aeab3970f9d3db35466c5ebe860b7a0b1b",
     "DP11_AtomicRows.jsonl": "4f5fbaac8edd02ad90411be5ef0495e043dd8b657dc8ddc3970d7efbff6a4e50",
@@ -134,5 +134,6 @@
     "exact_adopted_semantic_rules": true,
     "quality": "NOT_RUN"
   },
-  "local_exception_edge_integration": "Two exact OptionalEdgeId attrs, actual exceptional role RAISE_HANDLER/RESUME_HANDLER and typed packet cleanup; current exact refs."
+  "local_exception_edge_integration": "Two exact OptionalEdgeId attrs, actual exceptional role RAISE_HANDLER/RESUME_HANDLER and typed packet cleanup; current exact refs.",
+  "prior_process_info_contract_sha256": "c2a514c157b6f01176917c65241dde6ce675382ef6e49e3eef4b03234e20257a"
 }

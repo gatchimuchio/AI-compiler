@@ -1,0 +1,1800 @@
+{
+  "id": "DP24-FINAL-TRACE-AUDIT",
+  "subject": "AICompiler",
+  "state": "CANDIDATE_PENDING_FORMAL_DEPENDENCY",
+  "source_basis": "a2c8167948d828a57ab2a02e6ea483fead206723 plus active current design working records",
+  "coverage": {
+    "source_design_rules": 217,
+    "source_requirement_clauses": 113,
+    "source_acceptance_assertions": 57,
+    "candidate_design_rules": 217,
+    "candidate_requirement_rows": 170,
+    "record_ref_occurrences_verified": 8928,
+    "unique_record_refs_verified": 1484,
+    "local_review_source_rows": 422,
+    "schema_pointer_refs": 131,
+    "bulk_registry_refs": 57
+  },
+  "outputs": {
+    "DP24_FinalDesignRuleCoverage.jsonl": "9a5a0f1271874ab5118fb790c4fdc91f6d757c0291c151d498a1d1027c467173",
+    "DP24_FinalRequirementDesignTrace.jsonl": "aaa59656980f334e22659a976ba2df3b657517a17924e52b6fa3881f2829251c"
+  },
+  "scope_rule": "All seven target IDs/three host IDs are the adopted scope domain. DP01_TargetMatrix and exact DP23 applicability predicates determine each meaningful operation/profile pairing; no Cartesian quality requirement expansion.",
+  "record_selector_rule": "Original source D records use design_record_id and ordinal; requirement_design_trace design_contract_records record_id Dxx[.sub]#ordinal points to that original row. For JSON pointers, RecordRef line identifies actual property key or root line and asset digest pins full JSON pointer value; bulk table pins complete bytes and first/last table witnesses (small table all rows).",
+  "review_rule": "Current actual contract row IDs/schema definitions were joined from local audit and exact source links. Rebinding source table bytes uses exact ID, preserving source audit evidence; no actual product proof.",
+  "schema_validation": "Candidate in-memory state const changed to CANDIDATE_PENDING_FORMAL_DEPENDENCY only; actual schema DESIGN_BOUND remains fixed until parent formal closure.",
+  "issues": {},
+  "stale_exact_identity_rebindings": [],
+  "ambiguous_candidates": [],
+  "full_table_selectors": [
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",
+        "sha256": "4a5258b9d512d344743811dccda3e12c8f6e79082154697035803f67459ea809"
+      },
+      "rows": 14,
+      "key": "source order",
+      "first": null,
+      "last": null
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
+        "sha256": "95659aeac52afdb7a29c66a39034369cf303bb39f6c0134f4f1e0e477db21856"
+      },
+      "rows": 349,
+      "key": "source order",
+      "first": "alloc",
+      "last": "zero_extend"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP01_TargetMatrix.jsonl",
+        "sha256": "43740fcb5c645ea4eb58ba5dc97c49343552748da2f3b13824fb154182f6db84"
+      },
+      "rows": 49,
+      "key": "source order",
+      "first": "CROSS-H-WINDOWS-JDK17-T-LX",
+      "last": "NATIVE-T-MA-shared-lib"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP01_SourceResolution.jsonl",
+        "sha256": "ddf4f4e5847657d48a5cc3ea1aa6e77b74ae2323b3ff784fc3def239d587b61d"
+      },
+      "rows": 3,
+      "key": "source order",
+      "first": "DP01-SHARED-A64",
+      "last": "DP01-SHARED-ABI-VERSION"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalProducerConsumer.jsonl",
+        "sha256": "4e19be15264465b4c7eb1ef3aad797372c682278763818562d6d2deca674c82e"
+      },
+      "rows": 14,
+      "key": "source order",
+      "first": "DP02-FINAL-PC-RAW_ROUTE",
+      "last": "DP02-FINAL-PC-REALIZATION-TRACE"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalProducerConsumer.jsonl",
+        "sha256": "2eb97c3242c280fb074c50ac8fab15539e61fd477557e0f0492bc842533bfe64"
+      },
+      "rows": 15,
+      "key": "source order",
+      "first": "DP03-FINAL-PC-PREPARE_INTAKE",
+      "last": "DP03-FINAL-PC-OFFLINE_COMPILE"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP05_FinalOpcodeValidationRows.jsonl",
+        "sha256": "fca481e15c30f9ec1fe44d5fdbf767b95e573c49f24e2ac75762574542bb1e46"
+      },
+      "rows": 349,
+      "key": "source order",
+      "first": "alloc",
+      "last": "zero_extend"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP05_FinalRolePredicateCatalog.jsonl",
+        "sha256": "87857a0bd8b32e695af4ff36576abc8c7d630428e318e36bfb05e3754c466ca0"
+      },
+      "rows": 115,
+      "key": "source order",
+      "first": "PRED-72c50a47dfd9f4d4",
+      "last": "PRED-1b1d790207fd56fd"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP05_FinalTypeLifecycleRows.jsonl",
+        "sha256": "a22286c5c3036a35039a54a2475b2049c1f65bb3a9194741690ebc0fbf1f0c71"
+      },
+      "rows": 20,
+      "key": "source order",
+      "first": "void",
+      "last": "effect_token"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP06_FinalNumericOpcodeBindings.jsonl",
+        "sha256": "bacefe3a7ad7e9e13e78ad1f14d5d1886fb9fa2bbef026582745472daddd7574"
+      },
+      "rows": 170,
+      "key": "source order",
+      "first": "bitcast",
+      "last": "zero_extend"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP09_FinalWireABIBindings.jsonl",
+        "sha256": "60473ec91634929cd7fcab86c9af4c3d0c5f4d109d53cab422fd50c2e3377eb9"
+      },
+      "rows": 9,
+      "key": "source order",
+      "first": "DP09-ABI-T-LX",
+      "last": "DP09-SERVICE-DISPATCH-LOGICAL"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP09_FinalABITypeMatrix.jsonl",
+        "sha256": "a581aab0d130ead0ab89f086b64e7bc62c8c3c3b0048992869c8654fddf2dbbd"
+      },
+      "rows": 140,
+      "key": "source order",
+      "first": "T-LX/void",
+      "last": "T-LR/effect_token"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_FinalTypePieceMatrix.jsonl",
+        "sha256": "c01a8bf9a27a81767e7413608e5ac048f076d6ea33167a6786742d01a6f4234c"
+      },
+      "rows": 20,
+      "key": "kind",
+      "first": "void",
+      "last": "effect_token"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_FinalRouteMissingLedger.jsonl",
+        "sha256": "8b2ab1f8a3670a2135d9d1aa34b9a84f1ffe456e0060c7a2ebb7acecc12f27a6"
+      },
+      "rows": 2443,
+      "key": "op_id,target",
+      "first": "alloc@T-LX",
+      "last": "zero_extend@T-MA"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_FinalExceptionEdgeIntegrationDelta.jsonl",
+        "sha256": "0a5f28d67b9b2435c2c4f5e984c783f7ba4db78c940b7f2eef167182355f5a8a"
+      },
+      "rows": 2,
+      "key": "op_id",
+      "first": "DP12-EXCEPTION-EDGE-ADOPTION",
+      "last": "DP12-EXCEPTION-EDGE-DELTA"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_FinalFormRegistry.jsonl",
+        "sha256": "946f9df1ea191d216957587f3820b5baf1c2c5c3dc52f536426d0298f5db8d53"
+      },
+      "rows": 314,
+      "key": "source order",
+      "first": "x86_64/add.regmem",
+      "last": "aarch64/tbnz"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_FinalWordMIRBindings.jsonl",
+        "sha256": "7e3943d55679a1d0a7c7053042f48e35ae5c41e36c5c0d66b22443c948343ef8"
+      },
+      "rows": 60,
+      "key": "id",
+      "first": "ADD/x86_64",
+      "last": "STORE_WORD/riscv64"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_RegisterAllocationDesign.jsonl",
+        "sha256": "ef2c5bf06839ee107c5594bb4b2c9214848a63f7378f48ebb52dba7e25112b8c"
+      },
+      "rows": 10,
+      "key": "id",
+      "first": "REG-ALLOC-COMMON",
+      "last": "REG-ALLOC-RV64"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_FinalServiceMIRConstruction.jsonl",
+        "sha256": "bc7ad0c2644e35d5d9e92553a8bc9c3faea489f3a41ee26e2017a78787a3b1a4"
+      },
+      "rows": 62,
+      "key": "service_id",
+      "first": "DP12-SERVICE-COMPILE",
+      "last": "SERVICE-MIR-file.identity.observe"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_BranchLayoutDesign.jsonl",
+        "sha256": "09f5f4a6ed12722f5e7e04278bd9911879b27dbfc262733d57c3503e3ca0b60f"
+      },
+      "rows": 5,
+      "key": "id",
+      "first": "LAYOUT-ORDER",
+      "last": "LAYOUT-FINAL-CHECK"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_FinalRelocationRegistry.jsonl",
+        "sha256": "78eca40ae79d8f02cff211c7e5b0fd27fdefa637abdafaeba9a7cf6db871e11b"
+      },
+      "rows": 100,
+      "key": "source order",
+      "first": "T-LX",
+      "last": "T-LX"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP08_FinalNativeSidecarLayout.jsonl",
+        "sha256": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce"
+      },
+      "rows": 37,
+      "key": "id",
+      "first": "MemoryDirectoryPrefix",
+      "last": "EffectTokenPayload"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP08_FinalNativeSidecarEncodings.jsonl",
+        "sha256": "b844ac818fa09727a7ee200682895c7c1bbd1e801598b702a6b4cf74db68a450"
+      },
+      "rows": 1,
+      "key": "id",
+      "first": "DP08-NATIVE-SIDECAR-ENCODINGS",
+      "last": "DP08-NATIVE-SIDECAR-ENCODINGS"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP08_FinalNativeSidecarContract.jsonl",
+        "sha256": "9fa67254f756436ac523448eacd5ffe2bdd59a0a8959b48395e6d10381ca0451"
+      },
+      "rows": 5,
+      "key": "id",
+      "first": "SIDECAR-BOOTSTRAP-DIRECTORY",
+      "last": "SIDECAR-MANAGED-LEDGER"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_FinalAtomicDomainRoutes.jsonl",
+        "sha256": "2c629d52dc0c38babaccb97e64f03eea56b3133fc456f4f3c4795bc645c3f883"
+      },
+      "rows": 4417,
+      "key": "id",
+      "first": "atomic.load@T-LX:bool:RELAXED:NONE",
+      "last": "atomic.fence@T-MA:FENCE:SEQ_CST:NONE"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_FinalAtomicMIRConstruction.jsonl",
+        "sha256": "4bb3916c151c14e509dab071c5480381a9fd82ede4b40bc10e081b8497f7f560"
+      },
+      "rows": 17,
+      "key": "id",
+      "first": "DP12-ATOMIC-SELECT",
+      "last": "DP12-ATOMIC-TAGGED-CARRIER"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsRecipes.jsonl",
+        "sha256": "71ef27317b80b9bc80b0b3a2f28178b8efee876601d97d7ba730bc82a9acdbea"
+      },
+      "rows": 59,
+      "key": "service/template/endpoint/layout identity",
+      "first": "call.foreign",
+      "last": "file.identity.observe"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl",
+        "sha256": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234"
+      },
+      "rows": 10,
+      "key": "service/template/endpoint/layout identity",
+      "first": "STD-PLAN-SUPPLY",
+      "last": "STD-ALLOC-TLS-RAW"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsEndpoints.jsonl",
+        "sha256": "fb50116f67cb8b887f73d6b264e2dddcb7b2fb475dd93b7f0c5389b72dd22c2b"
+      },
+      "rows": 21,
+      "key": "service/template/endpoint/layout identity",
+      "first": "POSIX-PATH",
+      "last": "WIN-ERROR"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsNativeLayouts.jsonl",
+        "sha256": "01167c30c52edca8c786b54c0b4822557e8f99d3d41a75b82b1da8f4a26bbb6f"
+      },
+      "rows": 7,
+      "key": "service/template/endpoint/layout identity",
+      "first": "STD-NATIVE-LAYOUT-T-LX",
+      "last": "STD-NATIVE-LAYOUT-T-WA"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalEntityOperations.jsonl",
+        "sha256": "539b8d9922a612d5e770a1e028c238046ed1550cd24a4360dcc7a8c63a0f0463"
+      },
+      "rows": 14,
+      "key": "source order",
+      "first": "MODULE",
+      "last": "DEPENDENCY"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalPathRenameContract.jsonl",
+        "sha256": "3ab37fd64f16a8f26a8212b19b831dc1b782975dc3e99efbd272dfef84e11d64"
+      },
+      "rows": 18,
+      "key": "source order",
+      "first": "DP17-PATH-FIELD",
+      "last": "DP17-NESTED-ANNOTATION"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalOpcodeResolverCoverage.jsonl",
+        "sha256": "0fd61d18e1cfcb545b9a1fb2e188d49373a42a01e896e89ace7980e83e600f18"
+      },
+      "rows": 349,
+      "key": "source order",
+      "first": "alloc",
+      "last": "zero_extend"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalTypeEditCoverage.jsonl",
+        "sha256": "fdd4c89f56fb045a3a52764028ab002e73c043216ecf95e505ba5c0e2cde45eb"
+      },
+      "rows": 20,
+      "key": "source order",
+      "first": "void",
+      "last": "effect_token"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalRelationPreservation.jsonl",
+        "sha256": "a38135a70a714d253f7d02010791213e416d99bcd2a136b27dde649e8165c4c0"
+      },
+      "rows": 9,
+      "key": "source order",
+      "first": "DP17-REL-DEFINITION_USE",
+      "last": "DP17-REL-ABI_REFERENCE"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalProducerConsumer.jsonl",
+        "sha256": "66d6fcbe6d1fb11f5d54767dc7b73e7022234bd3cbbc2390558fda47dc1006c4"
+      },
+      "rows": 9,
+      "key": "source order",
+      "first": "DP17-PC-BASE",
+      "last": "DP17-PC-UNDO"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP22_FinalCompatibilityFlows.jsonl",
+        "sha256": "a7e04227b7f01759694dd945530cc707fb6a3f9c417b6a76f17e36915533b026"
+      },
+      "rows": 13,
+      "key": "source order",
+      "first": "R7-ENTRY-API",
+      "last": "R7-READ-ONLY-HISTORY"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalDiagnosticMatrix.jsonl",
+        "sha256": "b8074e6f1912ed3fa701f5c62e51ed32a8baff7edf393fe5bc27b70ad3230af4"
+      },
+      "rows": 21,
+      "key": "source order",
+      "first": "BASE_UNAVAILABLE",
+      "last": "UNKNOWN_COMMIT"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_HostAtomicPublication.jsonl",
+        "sha256": "f8b9a1b5febca62654b350b95520e5877361620864da668c582c963abd30b142"
+      },
+      "rows": 4,
+      "key": "source order",
+      "first": "DP19-ATOMIC-HOST-COMMON",
+      "last": "DP19-ATOMIC-HOST-MACOS"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP20_Revised52FieldCoverage.jsonl",
+        "sha256": "22d1777884bc45987b897d25d41ef56f74663a318ebac05f7bb920f684ea3039"
+      },
+      "rows": 52,
+      "key": "source order",
+      "first": "aggregate_input_bytes",
+      "last": "version"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP21_FinalMetricContract.jsonl",
+        "sha256": "2d1bf85df0cd5822b214631202a43fa294c1283f4cd1284f14a8f57690fe84ef"
+      },
+      "rows": 18,
+      "key": "source order",
+      "first": "compile_wall",
+      "last": "reproducibility"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP21_FinalComparatorPopulation.jsonl",
+        "sha256": "de20ecdd119772e97fb7d0824d3dc5b89a79c8d6b6752b956d2032d085e19f01"
+      },
+      "rows": 182,
+      "key": "source order",
+      "first": "V01-R7-A02-k1",
+      "last": "V01-R8-T-MA-C24"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP21_FinalComparatorToolProfiles.jsonl",
+        "sha256": "a5bea3536b0c192193b9722ed9d5080e1ad14c9f24a407493493da4dc920e43c"
+      },
+      "rows": 7,
+      "key": "source order",
+      "first": "T-LX",
+      "last": "T-MA"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP21_FinalInitialTrialPopulation.jsonl",
+        "sha256": "98fc6364ac31b5b30a257127c19a201437341d6e5ed5098d7aaa865c56c90c70"
+      },
+      "rows": 113,
+      "key": "source order",
+      "first": "FULL-T-LX-GENERATE",
+      "last": "PAIR-R7-A10-phi-BASELINE"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP21_FinalFullFormatPopulation.jsonl",
+        "sha256": "d56c151547c631f4454bae084aaa7c6d2c7c88d94553f41e3441f7badd57f38f"
+      },
+      "rows": 369,
+      "key": "source order",
+      "first": "alloc",
+      "last": "effect_token"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP22_FinalAssetBindings.jsonl",
+        "sha256": "f51f63b6ee0fdacabd930cf166b07624287b84ef64f41bcac22d3fb7cc242b35"
+      },
+      "rows": 48,
+      "key": "source order",
+      "first": null,
+      "last": null
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP22_FinalWireBindings.jsonl",
+        "sha256": "e1b411e30c8aee84780632ab11bafb7a6d877078c3ad62c888c22cb5c3835cf3"
+      },
+      "rows": 29,
+      "key": "source order",
+      "first": null,
+      "last": null
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP22_FinalDiagnosticBindings.jsonl",
+        "sha256": "6666932b232f051ef1566fac42f6f97efcf45265a513011754944f7e9452fbd0"
+      },
+      "rows": 81,
+      "key": "source order",
+      "first": null,
+      "last": null
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP22_FinalOpcodeMigration.jsonl",
+        "sha256": "5e6e55eeda9e5243bb82aa1a4619a928704f2c9fb6b644675e0bf2950842d581"
+      },
+      "rows": 8,
+      "key": "source order",
+      "first": null,
+      "last": null
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP23_NormalRouteMap.jsonl",
+        "sha256": "556ce9278446c69b16c93debd92a6d0b520669086dfdc4e260576067b3a572f9"
+      },
+      "rows": 17,
+      "key": "source order",
+      "first": "U-OFFLINE",
+      "last": "U-HANDOFF"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP23_ScopeBaseIndex.jsonl",
+        "sha256": "b2f7a9aed46bd767dd7d561d5d5bac34f91e5302e71eadf1a0189ffa9b50bab8"
+      },
+      "rows": 41328,
+      "key": "source order",
+      "first": null,
+      "last": null
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP20_RevisedProviderCallGraph.jsonl",
+        "sha256": "a4077cbe7e1d7c49ed5b8b33ee2679b3c9856d0bd71596301c91bd3ae5608709"
+      },
+      "rows": 35,
+      "key": "source order",
+      "first": "GUARD-CALL-HELLO",
+      "last": "GUARD-STAGE-RESULT_COMMIT"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP20_RevisedProviderHostSupply.jsonl",
+        "sha256": "9153300a2a2de6cfb24119c966f7c12f7ac59d6e33a4ab94b9269b516c6b5ebb"
+      },
+      "rows": 3,
+      "key": "source order",
+      "first": "DP20-PROVIDER-HOST-LINUX",
+      "last": "DP20-PROVIDER-HOST-MACOS"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP20_RevisedProviderJavaConstruction.jsonl",
+        "sha256": "b5265c76d555e49bcb5496a635077441a6871cc6e3fa6f86b28662fbfa1e37b4"
+      },
+      "rows": 5,
+      "key": "source order",
+      "first": "DP20-PROVIDER-JAVA-CONSTRUCTION",
+      "last": "DP20-PROVIDER-JAVA-MACOS"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP21_FinalResearchPopulation.jsonl",
+        "sha256": "0015715cca30433cc16c5b010039c6c52f89bb2861f87e0bba71e6a76a62237c"
+      },
+      "rows": 12,
+      "key": "source order",
+      "first": "R7-RESEARCH-01",
+      "last": "LLVM-105223-235417"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_FinalTargetProfileBindings.jsonl",
+        "sha256": "1b3752a41a7b21ce49fadb89282845692015f425fb51a14441a670a1912224c5"
+      },
+      "rows": 7,
+      "key": "source order",
+      "first": "T-LX",
+      "last": "T-MA"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP15_FinalTargetArtifactBindings.jsonl",
+        "sha256": "20da544243188ab5426b0545c75dfa6949e54a8c61df5616fa06f72c08b2aaca"
+      },
+      "rows": 28,
+      "key": "source order",
+      "first": "T-LX/OBJECT",
+      "last": "T-MA/SHARED_LIBRARY"
+    }
+  ],
+  "schema_pointer_selectors": [
+    {
+      "asset": {
+        "path": "docs/r8-design/DP01_ProfileRegistry.json",
+        "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "c4bcd13f86e26c9c950cd9db758c034867f6561fa3d374d732477da363042111"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP05_FinalSemanticProfile.json",
+        "sha256": "1ee1f5e79d9073b1ee4c0acf971f6836a1f9c171e4298b820b88da57f0edd31c"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "2577b1588db140f04f3c1d9eac20cfda4103e179ec9627d3244d65b2f448e8b2"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_AMD411_SourceEvidence.json",
+        "sha256": "ce213a4af0985e407e1ea96584027c206268a56eb73de235aa22319e9576f3e4"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "86a7820bcf59643d6d9b3ad347b63a074b347cf532cd76695a2443623fee3118"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/RequestEnvelope",
+      "line": 975,
+      "value_sha256": "9d8f83ead1fd1cd100d560f3309a5c331b0213aa6e25d8f037d1ccb13e08370d"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/ProfileRef",
+      "line": 78,
+      "value_sha256": "1352c29c04386871ef76ce5214816e6f3cde26e522e0240d742e99b4514a4c22"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/Verification",
+      "line": 742,
+      "value_sha256": "4206367a6322383a510203d82c75519acd6afe3105982d95552043d60570260e"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/ScopeBindingRecord",
+      "line": 5126,
+      "value_sha256": "715dde306ab5abe5c8c508125c92a89b7450f5c2a2b831858af4f7752c1c62b3"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/SourceAcquisition",
+      "line": 3850,
+      "value_sha256": "c147946968b2d65b2b0a0f4e8ac691d84c4b2983acebbbb0e3a360fa411db55c"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/Span",
+      "line": 136,
+      "value_sha256": "4a9a2123c760fc908d3e12215df79a4eb7a8c7167347af2ae0669322a23647f7"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/Meaning",
+      "line": 158,
+      "value_sha256": "837077b23af87a003a48e7cc675c0742dd368368d7c14ea3b54cd4837bc04e88"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/Clause",
+      "line": 372,
+      "value_sha256": "b9bbafe501dce7dc6186f81c1f282e5f0421b5f5a5616dce5bb0da8f68a9f2af"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/ClauseMap",
+      "line": 2150,
+      "value_sha256": "cf2b1444c11ed2158a69e7f727f917dbb8d18610620fff877ded028efc3c7c66"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/ClauseRelation",
+      "line": 3953,
+      "value_sha256": "6e63b7eaaafe51b020f0cab6334b82cd71a5f7334cbc85143d1e374d95c88de4"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/ClauseRealizationTrace",
+      "line": 5689,
+      "value_sha256": "3baddbfba8f6bd986db376c4ee70df89021d4721eca54b0da3ed01c3f3337f5f"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/ClauseAction",
+      "line": 2295,
+      "value_sha256": "3a9bf149e0a99f3320c1f4aedb22bba8e1b7d513102761ffa4eff5933c3b901f"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/IntentOperationGraph",
+      "line": 3338,
+      "value_sha256": "ec37d683a2c575c3c8dc36d8541a14e303bce66c6d0bf581033d0dfcdd4eae3a"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/MaterialQuestion",
+      "line": 4027,
+      "value_sha256": "af9be7311375cc417dda257c05d34054ab9e7274ce774f0eeb3c68b03b7bfea6"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/IntakeDecisionRecord",
+      "line": 3378,
+      "value_sha256": "1eeed8bb084aa10bb5c9705dbac28ca6253986ad66e252dae13e7450c362f533"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/IntentPlan",
+      "line": 2407,
+      "value_sha256": "f447556d1b55cb33d5069c2411807f22fb384fd5402e539049e251b344ee75d1"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/Oracle",
+      "line": 636,
+      "value_sha256": "3dd1e5993b1668c2a98365b2a39bd67a9fe4fb2fddcadea758670bd75e7b7d6b"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/InputBank",
+      "line": 4519,
+      "value_sha256": "726f0bddfe7390b09d8bfa8fb3a166a59a48eb55550871ff51252ebb0b1cc514"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/OracleOriginRecord",
+      "line": 2575,
+      "value_sha256": "6874100aa53e20fcd989bd7c1cfed96bc2801898230379e22c6f3c064297e2b4"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/OracleExpectation",
+      "line": 4726,
+      "value_sha256": "e3df3e4d172efe2826c2fc2635d57bedd1e883a1731f2942df81b01b10c60ecb"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/RunInput",
+      "line": 1459,
+      "value_sha256": "f6cdfb6cd6c11a5ce6cb88f7345cb543067f407d0210a190680f205d6e108657"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/RawContext",
+      "line": 1478,
+      "value_sha256": "4f48461372607a0fc7d1f30967a825fa23753066c01f699e7ee7534135cb3cf3"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/IntakeConfirmation",
+      "line": 2732,
+      "value_sha256": "8d2920d387c708a2172efd88fc65be61ccf8007d55e0f535e5ee5b44c47ca131"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/OracleSet",
+      "line": 2540,
+      "value_sha256": "4c321519ab86b0a5e0a3b42a4f42f1f09ee87bcf449d1bc50646a43d0aab61ae"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/InputPartition",
+      "line": 4556,
+      "value_sha256": "50aab0e1d747be4e9e6ff86cc671460a6e56e7bc4f88267f6d9bdd61f0fd656b"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP02_FinalRequestEnvelope.schema.json",
+        "sha256": "b85df3e68ae1b07d4d86d785afdc2a5dd51dd1e15c632680b66caf5d89ce5080"
+      },
+      "pointer": "#/$defs/SymbolReferencePlan",
+      "line": 4633,
+      "value_sha256": "83a3ae577f4f17e9b9296fb883fef768a61e5fd2661f0684debe292a63fa62bc"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/ModelRequest",
+      "line": 218,
+      "value_sha256": "b92b94c12160f3e387022218778181230078aef11a4e5f4800cc30824efbac21"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/PreparedPrompt",
+      "line": 813,
+      "value_sha256": "92df04efa7634e3a45662d24ae2b95fafb3ea8d34d8629baeaa68d173976dd60"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/Invocation",
+      "line": 983,
+      "value_sha256": "4e87bd32689974091fef7d45156d3717e855509bdf060e05929d97ca479bd762"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/RawResponse",
+      "line": 1386,
+      "value_sha256": "6d4a2de12a16f91d8a19191c91fbb5ecae4d2700c6644dc6208051ee09dd277a"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/ModelResponse",
+      "line": 1542,
+      "value_sha256": "d26884a2336d8bd42efc87bda9490d5efd230e2d417746578cbcf88efd663f71"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/ModelIdentity",
+      "line": 174,
+      "value_sha256": "c7c25b327ea2c9a4cbbaad9a8f418d75cc37210686362a8d20ef8fe49452f6d3"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/ActualModelObservation",
+      "line": 3424,
+      "value_sha256": "56baccbf29d3a98a6dfb79374a397baa7f91d5b7de9b2591d18c146e2faccf1a"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/AdapterDescriptor",
+      "line": 3288,
+      "value_sha256": "3188cd30f1999925d598597807e169db2c68ba6ba81754ba9685b8c328132098"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/ProviderSettings",
+      "line": 1867,
+      "value_sha256": "22da16ccdd06beed736d85fd196b37aba50e73cbc10bfe6a8ff0508c611e41b5"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/CompleteMeaningRender",
+      "line": 3877,
+      "value_sha256": "a3373d5214dc3f61f0b0485455f10b06ede31bb230d69907589e6e29dbe92e51"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/PromptCapabilityIndex",
+      "line": 2855,
+      "value_sha256": "889b7815c9087e4fb02a8ad35f1757a9b3ae8a0e89525f6f576ad87682b20eb9"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/PromptProjection",
+      "line": 2982,
+      "value_sha256": "96751581e256c8992cba19851f3d46830d5da2a06d16ee12f639691b112f8351"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/OracleMethodScope",
+      "line": 3989,
+      "value_sha256": "d80a7c5f0d8cf7973630f0b4abb1e5dc69e9514bd9161e89dc260a993875d919"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/ClauseRelation",
+      "line": 1473,
+      "value_sha256": "885197eb9c39c3c7e0bba0bc9e7bae2bf4ba792695920f64a261f1981bd8da00"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/IntakeCandidate",
+      "line": 1662,
+      "value_sha256": "968e79f21787f842eec1856490652cd0f3df9c3fc895f06ceba26693b4a826d8"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/GenerationRecord",
+      "line": 1705,
+      "value_sha256": "bad8f2d0a118a43cf6a056a5f0e4a2eab3aaa6b0522a23331c671caef5af7ef4"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/RepairPlan",
+      "line": 2593,
+      "value_sha256": "9dabcc7bc10da571ebecdca0ce39240327b1d384bac6fab4e7e3f948c3e9f5bc"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/PhysicalDispatch",
+      "line": 893,
+      "value_sha256": "701fb3084bb950b60ca6b42bcb9162556f37d1bc3a78cee636a10ff22b903ec4"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/CountObservation",
+      "line": 3622,
+      "value_sha256": "08fd77033fccc676bc3a215058b9af1b620ae4680c2614ae3f9ef330679fa5bd"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/ProviderPriceSnapshot",
+      "line": 2039,
+      "value_sha256": "7088f29a3c72889eafdecaaa6608d9e8345d2101db039986116bf57d59d2828c"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/ProviderPreflight",
+      "line": 2111,
+      "value_sha256": "8373be4b9429c8831786f5e9058780be03133d053d2f459430edaf80eb68645e"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/Usage",
+      "line": 1106,
+      "value_sha256": "646476e0d4c0e17641df8106fd08238cf1625658d65b548605b1fda1900d960a"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/IntakeQuestion",
+      "line": 1630,
+      "value_sha256": "15dadd1d4a2e097c2810aef755b07232d0a207a4c5ce6d96c2491bc45b98e136"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP03_FinalModelContracts.schema.json",
+        "sha256": "a50be7402c6879f03deb135792864c8d81dd3421d02d9642a2686e34937859fe"
+      },
+      "pointer": "#/$defs/LateModelResponseLink",
+      "line": 1800,
+      "value_sha256": "ceec5c69264f6f90b4ec31d65b75ceb9e64addae20d77c7b0efb9307a63e5a93"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP05_FinalValidationArtifacts.schema.json",
+        "sha256": "f3ff19c08a06129abdeaf337d9124fff159daa090fbd18451c663789c3b3302f"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "eff16d22fc8e11be97db9842723bc7b3d31d73379ae8295147421d4faaa00e88"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP09_FinalFrameArtifacts.schema.json",
+        "sha256": "bf15ecf15448c7e5abae00740867ce29e7f4a858e415eb1110dbf829d1432912"
+      },
+      "pointer": "#/$defs/CallPlan",
+      "line": 831,
+      "value_sha256": "56d237fe230749a8c1532cead28a538dace52b16f1388544430fd59c3ea48872"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP09_FinalFrameArtifacts.schema.json",
+        "sha256": "bf15ecf15448c7e5abae00740867ce29e7f4a858e415eb1110dbf829d1432912"
+      },
+      "pointer": "#/$defs/ArgumentPiece",
+      "line": 132,
+      "value_sha256": "274506202a2edb8dde0d7b2b9a046134d15649f3e07afbd62854fc610bb0dd63"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP09_FinalFrameArtifacts.schema.json",
+        "sha256": "bf15ecf15448c7e5abae00740867ce29e7f4a858e415eb1110dbf829d1432912"
+      },
+      "pointer": "#/$defs/FrameRecord",
+      "line": 621,
+      "value_sha256": "f86aebc5c37a0f3e0b16a951c2edba62bad580b3dd0d275bc0e472345e30decf"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/LegalIR",
+      "line": 383,
+      "value_sha256": "0f1ab5f85c394f9c6472f1173fff48faecf0601be03bd96166945fd997504e8c"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/ValuePiece",
+      "line": 108,
+      "value_sha256": "b9faddb5ca2b7818f368e6340197b32111982da005b25a9856d565976bcceb0d"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/LegalOperation",
+      "line": 247,
+      "value_sha256": "0793143ed908d01aff39fb5b5e26cb6f7eafe91f35bd780d30861262d34636fd"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/GuardObligation",
+      "line": 198,
+      "value_sha256": "75c4f5be834f661fdc7851ec43cfb2f30dfe44695d4382b53c470878b97f3318"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/ChargeSite",
+      "line": 154,
+      "value_sha256": "fc3458ece4df6fc973245bc87275625078b1f64cce7bb9da846ba21bbdccae5d"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/HelperCallPlan",
+      "line": 433,
+      "value_sha256": "7e088fd437fada4ff15058f560800f13dbd37326aacf82cbbfb33588c70a07d8"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/SourceSite",
+      "line": 59,
+      "value_sha256": "2a24d9f91b22aba449e616ea10e1bd65774424da52c3176472dde17665c8a586"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/OptimizationProfile",
+      "line": 899,
+      "value_sha256": "262c534303194bc3ffe41ec8d99a75fefaabb7378c6ec10a69b13f57a3fc1a7a"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/OptimizationSettings",
+      "line": 867,
+      "value_sha256": "7fd01ac076b1a9ea9b79b5d01620d167a5a0b09be34365359cfce1800c2f0002"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/PassRecord",
+      "line": 771,
+      "value_sha256": "09feed0714a31308709167dabdf9319d503a4b9d3a0b9f2581c065d2754a22e0"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/PassDecision",
+      "line": 968,
+      "value_sha256": "163e0638d74810541c5c93f0593cf8fe67635598098957b9c3b595df9419fe7f"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/PassDecisionList",
+      "line": 1044,
+      "value_sha256": "b8badf4493f8e6c2e75cf55763930b82db56a1c6f79670e649760d8f18cbf2ce"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_MirContract.candidate.schema.json",
+        "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+      },
+      "pointer": "#/$defs/MachineOperand",
+      "line": 60,
+      "value_sha256": "60e89e0531b74a5b52e76389877e635adb8997692cd78f0bc40c2b6499155461"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_MirContract.candidate.schema.json",
+        "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+      },
+      "pointer": "#/$defs/MachineInstruction",
+      "line": 340,
+      "value_sha256": "d55a23be117361a108c94dccf3646bb90bfc864d57a71ac9d6a67ff6578b7199"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/RegisterAllocationPlan",
+      "line": 596,
+      "value_sha256": "dae3c9127398591e413b99dd4485ef66a437aadc69d7610b15195966db9e8460"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/AllocationBinding",
+      "line": 569,
+      "value_sha256": "a93ff967e136fd3044a5debdfdccd04fbf9a3a761b5fb88538afd520f074e664"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/AllocationLocation",
+      "line": 507,
+      "value_sha256": "cbf9baff72e372928cd3da6d60844ca6949a1524ffee27f2d07f67046deda047"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_MirContract.candidate.schema.json",
+        "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+      },
+      "pointer": "#/$defs/Register",
+      "line": 32,
+      "value_sha256": "621541bafb267c07b515a6ec6a9d9e6a2eb71a43328eca30e3d8a80ead6654bf"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_MirContract.candidate.schema.json",
+        "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+      },
+      "pointer": "#/$defs/ImplicitEffect",
+      "line": 311,
+      "value_sha256": "56479e23e7a191bd06fb1420a6d358d0ddecd845baf0d59878311a9989dc05c7"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_FinalNativeServicePlan.schema.json",
+        "sha256": "10c0d40be43764b5261871973b31ffdf41b2e8e8642067ac454ccbbcb98cb95e"
+      },
+      "pointer": "#/$defs/ServiceBinding",
+      "line": 24,
+      "value_sha256": "9da9068a3d3acd38862792d4b392de6f3e592b0fe94eebca96ec77bdf78b0028"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_FinalNativeServicePlan.schema.json",
+        "sha256": "10c0d40be43764b5261871973b31ffdf41b2e8e8642067ac454ccbbcb98cb95e"
+      },
+      "pointer": "#/$defs/NativeEndpoint",
+      "line": 27,
+      "value_sha256": "ced8b8b802f1b9d9495ec346c39ae6e0744c1e22c3e7f9dc0f3745527403af51"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_FinalNativeServicePlan.schema.json",
+        "sha256": "10c0d40be43764b5261871973b31ffdf41b2e8e8642067ac454ccbbcb98cb95e"
+      },
+      "pointer": "#/$defs/NativeServicePlan",
+      "line": 401,
+      "value_sha256": "a7d0dbc0a873b7e946467d01097ea5809f6d6986f85949d3c1a281d8b072a54c"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/BranchLayoutPlan",
+      "line": 728,
+      "value_sha256": "21f45fcccc98f9d7e6345b4284a3f7788b3285f1efac0471583e02af88c81582"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+        "sha256": "e1d6fc13406f8779916ed3b85a9f7892b46e8edce624eb8a33670c1a7534a5e1"
+      },
+      "pointer": "#/$defs/BranchBinding",
+      "line": 643,
+      "value_sha256": "43f6247964126a9ca6303d9c8dc3ce117bbfdaaaa111e50e2a7842f2d52ccad3"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_MirContract.candidate.schema.json",
+        "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+      },
+      "pointer": "#/$defs/SymbolicFixupPlan",
+      "line": 933,
+      "value_sha256": "ea5eb301fb0ed397e21f6ca623b85fae0c7ccce6d9c999c29b6adf265407fa37"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_MirContract.candidate.schema.json",
+        "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+      },
+      "pointer": "#/$defs/RelocationIntent",
+      "line": 433,
+      "value_sha256": "7b8ceabe76d79e06984f7e2aa6778eda87166fdfb1e62bb0b454535fe389c187"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_MirContract.candidate.schema.json",
+        "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+      },
+      "pointer": "#/$defs/MIRModule",
+      "line": 742,
+      "value_sha256": "602c12a7e33896701c336e0df02dcb153a5bdf354237c52fbe3375cfa74d4095"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP12_MirContract.candidate.schema.json",
+        "sha256": "52391f75cf454a452b10fe6e4ef240a5af734f846def91aba0f9786ab8a12757"
+      },
+      "pointer": "#/$defs/MachineFunction",
+      "line": 711,
+      "value_sha256": "f64c711d0102ecd8ced1974f6bd594d64af4fb0aebba3cb4cf817f2179dd374f"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_FinalMIRFixupSchemaDelta.json",
+        "sha256": "45923ab6f9f755678f6b2ab86d02513c6aa608ad00567712b96a95decefe349c"
+      },
+      "pointer": "#/add_defs/SymbolicFixupPlan",
+      "line": 5,
+      "value_sha256": "ea5eb301fb0ed397e21f6ca623b85fae0c7ccce6d9c999c29b6adf265407fa37"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_FinalDesignPreparationSummary.json",
+        "sha256": "760d1066115048369f791a7fd39cf5303f67d3da5fad2105b140388d238a31c6"
+      },
+      "pointer": "#/verified_design_consistency",
+      "line": 94,
+      "value_sha256": "bdc06410be7909d27bc0e7cdb7a509a63dfa158bcee7097bb3af4b247fca9d55"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_FinalEncoderOutput.schema.json",
+        "sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a"
+      },
+      "pointer": "#/$defs/MachineByteSections",
+      "line": 24,
+      "value_sha256": "c91e9ad78b267da34e90e11d9d6d0e2edf5f8b6ce5704587e48af93421c56a7e"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_FinalEncoderOutput.schema.json",
+        "sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a"
+      },
+      "pointer": "#/$defs/RelocPatchRecord",
+      "line": 23,
+      "value_sha256": "2f593dd88ffc22719527579395ca1782c5bb65d3f8aff47a1653854418c68b04"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP14_FinalFormatRecords.schema.json",
+        "sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6"
+      },
+      "pointer": "#/$defs/SectionRecord",
+      "line": 84,
+      "value_sha256": "d4c86e5f37e91e281c025d862e79fbcebc6546061d17939f437585835540e583"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP14_FinalFormatRecords.schema.json",
+        "sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6"
+      },
+      "pointer": "#/$defs/SymbolRecord",
+      "line": 146,
+      "value_sha256": "4fe23608d25a74a28a98737bfafac8b1f1fe330e848fcc5a97e7bad299c948b5"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP14_FinalFormatRecords.schema.json",
+        "sha256": "5887cedb3671a40f7e16bb6e3ddc12e066a0b6b77b3d427c1e98391314be03c6"
+      },
+      "pointer": "#/$defs/FormatRecord",
+      "line": 422,
+      "value_sha256": "e5da15ec7731c085d89683678b0ae024b642c3e534f43e6d77b33f301ec38799"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP04_FinalSourceMap.schema.json",
+        "sha256": "28b11867f7c9fa047ec793c775695b13e309ea09be07895ccd87f7a2372cac2d"
+      },
+      "pointer": "#/$defs/MappingRow",
+      "line": 216,
+      "value_sha256": "f3e77538892ee526449500fd2a4a6cc35ff6aae73bcba063d86ee6347228a20e"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP13_FinalEncoderOutput.schema.json",
+        "sha256": "b067f960a147c17d23e504cce943de7f6b17858dcbb840ce86a3c089f0e3634a"
+      },
+      "pointer": "#/$defs/InstructionSlice",
+      "line": 21,
+      "value_sha256": "c05201251ea3967f1304aa8cded40d7f1edfe04b2e347c5ed9beb331dd7a3e94"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP15_NativeContracts.candidate.schema.json",
+        "sha256": "293c6c5d0359c9bc9c4450b1feedd773d7882a0d26b2cf9c10bafec5fc660fbd"
+      },
+      "pointer": "#/$defs/RunAdmission",
+      "line": 225,
+      "value_sha256": "b4763aac4a1d91979b6820ab39a0618535869cd6a9c50c3ae9f75b509cdebae4"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP15_NativeContracts.candidate.schema.json",
+        "sha256": "293c6c5d0359c9bc9c4450b1feedd773d7882a0d26b2cf9c10bafec5fc660fbd"
+      },
+      "pointer": "#/$defs/ExitObservation",
+      "line": 317,
+      "value_sha256": "bab8d34c2d0944df6b8c9935e6626eafdcaa6a8d27808937d662329c3a2fe8e8"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP15_NativeContracts.candidate.schema.json",
+        "sha256": "293c6c5d0359c9bc9c4450b1feedd773d7882a0d26b2cf9c10bafec5fc660fbd"
+      },
+      "pointer": "#/$defs/NativeObservation",
+      "line": 431,
+      "value_sha256": "a4b97e08272be02c93e256ff208711c0537f3d5c66dbb7d61002280b8cc129a9"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_EditContract.candidate.schema.json",
+        "sha256": "ef2ad169ef9cf371f1f18abd1c3b2c4c8b901dd07119f55328a94f74696f779a"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "49cab13992b37764f9e367678a1860066d8d14b68e37c6a1099a95791edfad14"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalRevisionArtifacts.schema.json",
+        "sha256": "b9b6380999b871b83932b3d05063588993d1866f1d42941f3d3c3a2d5826a99d"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "0de4f8bd35c9dd8d5c913f93e0307cae353df9ad41c759368e1d0ee5526ffff9"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalRevisionArtifacts.schema.json",
+        "sha256": "b9b6380999b871b83932b3d05063588993d1866f1d42941f3d3c3a2d5826a99d"
+      },
+      "pointer": "#/$defs/MissingPositionProof",
+      "line": 780,
+      "value_sha256": "206107fcaa17c49b6676327f1696e929e4f80f6fa363eb18bf0a6e328a951bc9"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/TextValue",
+      "line": 55,
+      "value_sha256": "f03fb8db7cb25737b10ebbe61602416b45d888b6cc4a5fe2b395571c6a148a4b"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/CountValue",
+      "line": 107,
+      "value_sha256": "851b3907226c903823403fa758fb48e95e0c89e1e2718f7f4615a995cc005986"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/TimeValue",
+      "line": 211,
+      "value_sha256": "d46b9dcecdba4fe995a829e7fa17b398a5481e2dce1484bfa3a853f9cf981d55"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/ContentRef",
+      "line": 263,
+      "value_sha256": "ace6ac9a3424293bbd800a3bfe8b1fa66ce8977140d6714f764f60e7534745be"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/RunIdentity",
+      "line": 383,
+      "value_sha256": "f4149599256354cf4b2db50647ed821209da74526deeedbad4bceb976d15efed"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/StageRecord",
+      "line": 566,
+      "value_sha256": "7326fa2bcc9d0e5d5e204d1330f2060a82d01ff3abc1639d5114a108817b19aa"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/EventRecord",
+      "line": 659,
+      "value_sha256": "22263e36bf504ab1a55220487d318fa72fecb752f106024063cca04a2c475409"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/ArtifactBinding",
+      "line": 1349,
+      "value_sha256": "67f095305b9105ebc5fce957286351441cfcde2549e191b47cc737f2d2f4c44c"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/BuildRecord",
+      "line": 1153,
+      "value_sha256": "d48fc34fbabdf5b4860641164248f2c77259b71644c4f444f1366f0344d4be61"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/ToolIdentity",
+      "line": 1080,
+      "value_sha256": "19e21359622c5b488df840c1fb90489f58019cab6f98cc5b31ff5886c774f75e"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/ToolInvocation",
+      "line": 1104,
+      "value_sha256": "5a53c88ab70f29a5208c1831a37109716ead0405a0e3b469e14377b8bbd04110"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/Manifest",
+      "line": 821,
+      "value_sha256": "875cde67e2ab01b88db582c38966f290f8d42aef835b1bb7a5053ba12fb5f43c"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_RevisedResourcePublication.schema.json",
+        "sha256": "99ea04fcb19ff9ecbb676bda2a85b9bdc74ce4c493afb0b0bd89d10e2e687b00"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "d23fd3966f74ebf4d2b529750e5b9ec05f095d38606bf99a9fa437c17e3b3ba9"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/CommitObservation",
+      "line": 732,
+      "value_sha256": "507110a2c4c01b4dd262799c25c778bfbca911dedbd05eb5c78c6e43f2d58adb"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/Diagnostic",
+      "line": 423,
+      "value_sha256": "c28e89d1cdad98707c4059ccaf8a2dc9bcfe77225b214f1f3562ce1e18a4dad6"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
+        "sha256": "1051a8f3d115ddd55c0bc546d318f2a03767b4d59ddd133b590625b13c3be9c9"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "e307135377a7ad07f627ed9273d1d6678ed16162f0d939d5616a9f26e6766bcf"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP20_RevisedProviderProtocol.schema.json",
+        "sha256": "a5339b3d6dbd220d69303332ddba1f18a4ff04f5d4791d89ca765cf06431c950"
+      },
+      "pointer": "#/$defs/ProviderProfile",
+      "line": 27,
+      "value_sha256": "a6280906e819f09a62d331dc41b43ceec4fc0cf38e2534d951d1a7d0e734c3a7"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP20_RevisedProviderProtocol.schema.json",
+        "sha256": "a5339b3d6dbd220d69303332ddba1f18a4ff04f5d4791d89ca765cf06431c950"
+      },
+      "pointer": "#/$defs/ActionPlan",
+      "line": 652,
+      "value_sha256": "241a86fd3be2382854c918820acf4ae8ea8040d9fbc00f0c51bc5b193bbc978c"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP20_RevisedProviderProtocol.schema.json",
+        "sha256": "a5339b3d6dbd220d69303332ddba1f18a4ff04f5d4791d89ca765cf06431c950"
+      },
+      "pointer": "#/$defs/EffectLease",
+      "line": 847,
+      "value_sha256": "7a24822b29458f671ace3020739e583778d5dffa2080276c072efff653b5a332"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP20_RevisedProviderProtocol.schema.json",
+        "sha256": "a5339b3d6dbd220d69303332ddba1f18a4ff04f5d4791d89ca765cf06431c950"
+      },
+      "pointer": "#/$defs/WorkerLaunchPlan",
+      "line": 464,
+      "value_sha256": "78a2ef59f2ac1fc712ef0a6f81232e594a78f4c5c9634b0b9d13fd0c83926745"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP20_ReferenceResourceProfile.json",
+        "sha256": "f3362b2030d57402a3ca9d5128d2ed3b0780e26273d61711a4b59202b8ce07ae"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "e79d9bc12ad27708e4eaae10473c8905f966b2fee29295f775bf648d0beee781"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP21_ReferencePerformanceProfile.json",
+        "sha256": "e5033e5f2c49490cbc994cf6ae653e89497ace15f65db039151361c9d8f9cf26"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "674b7efef53dd074aa406fce8ce72ac9412a4780301ee5cdfa6fa33b4b76b0d6"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP22_MigrationPlan.candidate.schema.json",
+        "sha256": "1ba7d4715854ba433076f9baa827ed61b56420f37e8ba3bb7c76778e386c46b1"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "5aab4542b7bb0c607050133baf5990c37c363d62373a8123ef23522fe4e9ff5b"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP23_ScopeAxes.json",
+        "sha256": "9135cdc3b5ffbd947780b134fa39bb75f49fcc5c2ba0499756a63db542f6f462"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "2d9dc6c625357fe73cf0f697b1fb3256d9dc2882c53fc388f56bdb459c18a2e8"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP24_HandoffContracts.candidate.schema.json",
+        "sha256": "060946dc66d0fe9912cdb312c41c559ebcf17787def59b1411036110ab554694"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "34176e08dce6884ec4e871eabc16a8c9e1c4045435dce81a6d6a23cfd9dd7490"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalRenameSchemaDelta.json",
+        "sha256": "9257fd9bedb23d2a9d3a3296323a255cc258c7cc3b2f61cba0e5a444e8f749e7"
+      },
+      "pointer": "#",
+      "line": 1,
+      "value_sha256": "c5653a6842d85a1fe0f07fbb1427a03dc6974044f4d3c604a3a0391ef56f9e23"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalRevisionArtifacts.schema.json",
+        "sha256": "b9b6380999b871b83932b3d05063588993d1866f1d42941f3d3c3a2d5826a99d"
+      },
+      "pointer": "#/$defs/StructureMap",
+      "line": 630,
+      "value_sha256": "9263d1cd78deabe3052e648e26f80a85786246e8fb3a8aa3c3019385627bfc4f"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP17_FinalRevisionArtifacts.schema.json",
+        "sha256": "b9b6380999b871b83932b3d05063588993d1866f1d42941f3d3c3a2d5826a99d"
+      },
+      "pointer": "#/$defs/RequiredPermission",
+      "line": 593,
+      "value_sha256": "347c4d5c24a9a97dcea45c97945131447eb2890e26a6200dd71e51775a445630"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/CacheKey",
+      "line": 1467,
+      "value_sha256": "24ce8f93851b220bd497b9a6d44f4d50fa66b7a13a1c63a563cd9887442f0383"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/CacheRecord",
+      "line": 1526,
+      "value_sha256": "11a87f32c6c0432bcf1e88b61b686b72ce3bc68a8006a4fb18b6f6df8e5490fc"
+    },
+    {
+      "asset": {
+        "path": "docs/r8-design/DP19_Evidence.draft.schema.json",
+        "sha256": "e592caa32ed84affaf9752b7a3fecccceb6f832c4efbbe475377d8648ecff25a"
+      },
+      "pointer": "#/$defs/ObservationRecord",
+      "line": 1631,
+      "value_sha256": "16be12fa9c40160e14cce2d80bfed84d56998d63faf32dc358a9fc0090d067c8"
+    }
+  ],
+  "pending_formal_dependencies": [
+    "DP03 Owner decision on full meaning card and 16384 cumulative input token budget",
+    "DP24 final global formal freeze and DesignHandoff"
+  ],
+  "product_implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN",
+  "previous_pending_formal_dependencies": [
+    "DP13",
+    "DP14",
+    "DP15",
+    "DP16",
+    "DP18",
+    "DP21",
+    "DP22",
+    "DP23",
+    "DP24 final parent rebind and approval"
+  ]
+}
