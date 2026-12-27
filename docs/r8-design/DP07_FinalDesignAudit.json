@@ -1,0 +1,25 @@
+{
+  "subject": "AICompiler",
+  "scope": "DP07 design consistency; no product QC",
+  "operations": 68,
+  "source_line_refs_checked": 224,
+  "stale_refs": [],
+  "schema_draft2020_12": "VALID",
+  "schema_refs_resolved": 82,
+  "trace_records": 22,
+  "upstream_sha256": {
+    "OpcodeSchema.normalized.jsonl": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d",
+    "DP04_OpcodeSlots.jsonl": "fed06140f0762d95b1bfdd2d9a7369096ff8003b1d41734fe5c0b166c39b8dc0",
+    "DP07_ResultBindingIntegration.jsonl": "809daeeca068ced228dda7c395033225f35c764803704f093f5055880fe7b189",
+    "TypeSchema.concrete.jsonl": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc"
+  },
+  "quality": "NOT_RUN",
+  "layout_type_kinds": 20,
+  "protected_id_layout_selected": true,
+  "expanded_carriers_value_layout_superseded": true,
+  "constant_expr_structural_ops": 220,
+  "vector_alignment": "lane_align",
+  "observable_capacity": "min required growth, parent selected",
+  "rebind_note": "DP06 resolved vector TypeSchema equality update; two global rows source/slot/result and current semantics rebind after central load/store COPY/MOVE integration.",
+  "clause_source_refs_checked": 22
+}

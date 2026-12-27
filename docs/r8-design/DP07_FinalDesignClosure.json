@@ -1,0 +1,101 @@
+{
+  "id": "DP07-FINAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION",
+  "scope": "D07 aggregate, constant/static, logical layout and typed data plan. Exact profile/ABI/memory implementation separate. Parent confirmed DP06 closure; central stage ledger integration by parent.",
+  "basis_main": "e3576373aa1dbc9519d08e871c780b41613e8b5f",
+  "formal_dependencies": [
+    {
+      "id": "DP05",
+      "path": "DP05_FinalDesignClosure.json",
+      "sha256": "8b039acff3afe56f31d5c85371ad8c96b05e9dddf8c415b8317fa315c26f204b",
+      "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP06",
+      "path": "DP06_FinalDesignClosure.json",
+      "sha256": "e25e556ee3b0d72c1751056f0258f649dafb819a9ca0cf9c509fba28e3239ad4",
+      "state": "COMPLETED_LOCAL_NUMERIC_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    }
+  ],
+  "owner_adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "assets": [
+    {
+      "path": "DP07_FinalAggregateContract.jsonl",
+      "sha256": "7a8a0a1772b9f4cb81140ad31fae5f79987067ead8e62c5e40fc9df574b1830e"
+    },
+    {
+      "path": "DP07_FinalLayoutKinds.jsonl",
+      "sha256": "f01a1786fb4e09cbfd7c614a1e1ea8b40526b8c96bb8818bf987c39af278acb8"
+    },
+    {
+      "path": "DP07_FinalOperationRows.jsonl",
+      "sha256": "f9504c427d18a6b173e0ff06b4da2b4756efb301db75dedd95a576569b058dee"
+    },
+    {
+      "path": "DP07_FinalLayoutArtifacts.schema.json",
+      "sha256": "1bb3c731e3f7b834b84f3be6a20b147debd4f9b4cfcbc5091747572a872b6702"
+    },
+    {
+      "path": "DP07_FinalClauseCoverage.jsonl",
+      "sha256": "4953e8dccfd835cd41f11305f573669bad1a6710cdbf087da08827dadfa3d014"
+    },
+    {
+      "path": "DP07_FinalDesignAudit.json",
+      "sha256": "a5ee5db1512bec24b490666518dc2f70a18c0f955889d495effc4573232954c6"
+    }
+  ],
+  "coverage": {
+    "D07_rules": 8,
+    "R07_clauses": 4,
+    "R07_assertions": 2,
+    "common_contract_records": 10,
+    "layout_type_kinds": 20,
+    "operations": 68,
+    "pure_constant_expression_structural_ops": 220,
+    "source_line_refs": 224,
+    "schema_refs": 82,
+    "trace_records": 22
+  },
+  "design_decisions": [
+    "Protected descriptor ID layout selected by parent: reference/function/task/thread/cap/token8, bytes/string16, dynamic_array24 and vector lane alignment. Expanded carrier sizes are trusted backing metadata candidates only; never value size. DP07_ResultLayoutProjection logical-scalar source linkage supersedes conflicting DP07_LogicalLayoutContract value-size rows; parent central archival/update.",
+    "Exact dynamic capacity max(old_capacity,required_length) on growth, no hidden doubling; new exact requested, shrink/pop retain cap; typed managed transaction preflight and explicit cleanup before irreversible effect.",
+    "Aggregate linear transfer DP05-PROJECTION-02; parent adopted managed load COPY|MOVE with explicit owner-source consumption, existing global.read COPY only; explicit addr.global/load MOVE for mutable owner path. Central load/store delta parent integration to refresh affected consumer digests.",
+    "Protected IDs not serialized into static object bytes or fake relocation; exact immutable backing plus typed trusted initialization/fixup recipe, logical immutable protected before visible use; DP09 ABI separate."
+  ],
+  "forward_conditions": [
+    {
+      "owner": "DP08",
+      "condition": "Protected metadata/ID/extent/lease runtime and pre-reserve all actual heap backing; typed store/load MOVE exact transfer, no hidden linear overwrite; same zero-size view/active sidecar. External effect no ordinary rollback."
+    },
+    {
+      "owner": "DP09",
+      "condition": "All target physical ABI layout/packing/size/align/classification and explicit field conversion/FFI pointer plan; no layout mode extern fallback."
+    },
+    {
+      "owner": "DP10/DP11",
+      "condition": "Static runtime initializer/module dependency/init/fini/TLS exact actor/lifecycle and typed descriptor/effect metadata issuance, no model grant."
+    },
+    {
+      "owner": "DP12–15",
+      "condition": "Exact typed static data plan object sections, physical relocation versus protected runtime initializer fixup, metadata/runtime helper and layout-driven native lowering; unknown mapping BLOCKED."
+    },
+    {
+      "owner": "DP24",
+      "condition": "Rebind common semantic/profile registry to chosen layout and final row hashes after parent central updates; exact D04/D05/DP06 dependent assets, D19 evidence and complete target domains. No actual native or QC inference."
+    }
+  ],
+  "design_review": {
+    "schema": "Draft2020-12 valid, direct referenced definitions resolved",
+    "row_digests": "224 current references, DP06 vector TypeSchema and two global row source/slot/result rebind, zero stale; 22 trace source records also matched.",
+    "trace": "22 full D07/R07/DI/Q/QI/Owner rows",
+    "storage": "6 design assets plus closure retained for parent Git integration; no temp/product artifacts"
+  },
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "DesignHandoff": "NOT_CREATED",
+  "central_memory_integration": "Parent-adopted managed load COPY|MOVE and store ownership transition integrated, global.read explicit COPY and global.write explicit move; per-op source refs current."
+}

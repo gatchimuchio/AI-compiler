@@ -1,0 +1,70 @@
+{
+  "id": "DP14-OBJECT-WRITER-INTEGRATION",
+  "state": "CONCRETE_DESIGN_PENDING_UPSTREAM_AND_METADATA_CLOSURE",
+  "source_refs": [
+    {
+      "path": "docs/r8-design/DP14_FinalObjectWriterCommon.jsonl",
+      "sha256": "91f060840f259ef3934b6bc4e4097bc90fa27069e14e4db142fec3e4c268426d"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalELF64Writer.jsonl",
+      "sha256": "5c069ec10808599f182af614542e37791dd111638459d04068f6577d372c54f2"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalCOFFWriter.jsonl",
+      "sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalMachO64Writer.jsonl",
+      "sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalUnwindTLSBindings.jsonl",
+      "sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalMetadataRelocationAdditions.jsonl",
+      "sha256": "e02f190f6b002637d49e6bcbc8e6e7dca9e1c75a7f371b36ebc6e42d3ce62eed"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalSourceEvidence.json",
+      "sha256": "105fa99424f8a300d0a97114b5107d328860c7668d7a58dbac746b62f4069306"
+    }
+  ],
+  "relocation_map_prior_sha256": "716eb07fe4f765cb9614759ad1e18990d5b97724b01f44eda47e2b2db9542d85",
+  "relocation_map_current": {
+    "path": "docs/r8-design/DP13_DP14_RelocationMap.candidate.jsonl",
+    "sha256": "c342750cb2e31ebd01ec2203bd802aec3a3e274af11f501e29d6b14f59344980"
+  },
+  "added_forms": [
+    {
+      "target": "T-LR",
+      "name": "R_RISCV_32_PCREL",
+      "code": 57,
+      "source_ref": "RISC-V psABI v1.0, pinned SHA a8d06bdcaa82a6a4567a1904dc27ef1ca1043ebaa1f523558c927a9d72bc23d9, pdf p32 relocation table 57 word32 PC-relative"
+    },
+    {
+      "target": "T-LR",
+      "name": "R_RISCV_TLS_GD_HI20",
+      "code": 22,
+      "source_ref": "RISC-V psABI v1.0 SHA a8d06bdcaa82a6a4567a1904dc27ef1ca1043ebaa1f523558c927a9d72bc23d9 pdf p30 table and p40-41 global dynamic model"
+    },
+    {
+      "target": "T-LA",
+      "name": "R_AARCH64_TLSGD_ADR_PAGE21",
+      "code": 513,
+      "source_ref": "Arm AAELF64 2025Q1 SHA 6ffa88bcaf204f7443dceb2c1d0aace377f2c33e91c248473b0d6640e788657b lines1497-1505 general dynamic TLS"
+    },
+    {
+      "target": "T-LA",
+      "name": "R_AARCH64_TLSGD_ADD_LO12_NC",
+      "code": 514,
+      "source_ref": "Arm AAELF64 2025Q1 SHA 6ffa88bcaf204f7443dceb2c1d0aace377f2c33e91c248473b0d6640e788657b lines1497-1505 general dynamic TLS"
+    }
+  ],
+  "remaining": [
+    "Native language personality/LSDA, special unwind frame contracts, Windows TLS accessor and x86 TLSGD exact prefixed form, Mach multisection association",
+    "All upstream DP09–13 dependencies; final per-domain lowering and object writer interface; real target linker quality NOT_RUN"
+  ],
+  "quality": "NOT_RUN"
+}

@@ -9,7 +9,7 @@
   "wire_instruction": 330,
   "wire_terminator": 9,
   "original_mapping": 353,
-  "memory_transition_bindings": 37,
+  "memory_transition_bindings": 41,
   "definition_count": 468,
   "structural_slot_states": {
     "DECLARATION_OR_LIFECYCLE_MAPPED": 7,
@@ -21,11 +21,11 @@
   "sources": [
     {
       "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
-      "sha256": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096"
+      "sha256": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d"
     },
     {
       "path": "docs/r8-design/TypeSchema.concrete.jsonl",
-      "sha256": "7146b2bce4fd8ff69b1303fc962e669841e2dc1fd6bb3c4d959fefa46b76b40a"
+      "sha256": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc"
     },
     {
       "path": "docs/r8-design/OpcodeSourceMapping.jsonl",
@@ -41,7 +41,7 @@
     },
     {
       "path": "docs/r8-design/DP08_MemoryTransitionTable.jsonl",
-      "sha256": "0f9f333cecd70945d8a037c1661b773e468ab55cbd5f37f11dccb62593018abf"
+      "sha256": "b5c07f81fbcf2bd56aa06eb388d3e231e9ea5d6ba2f9ddd8c08ccb1947cb09c2"
     },
     {
       "path": "docs/r8-design/DP08_MemorySemantics.jsonl",
@@ -57,16 +57,16 @@
     }
   ],
   "quality": "NOT_RUN",
-  "design_verification": "LOCAL_JSON_REFERENCE_AND_STRUCTURAL_DESIGN_CHECK; JSON_SCHEMA_META_VALIDATION_PASSED",
+  "design_verification": "936/936 exact projections, 78,833 disjoint union pairs each format, 349 canonical/card/slots exact; design only.",
   "artifact_digests": {
-    "DP04_CardProjection.design.jsonl": "a85e7d560c62642e56d711a7e6f7562d370f22dbe3b54d4365bdaabbf90b46be",
+    "DP04_CardProjection.design.jsonl": "03bbc1f5c8c55bb1a18752f906222cdc9e976300bd30506f39f818b6bf2b6f06",
     "DP04_D17_FieldResolver.jsonl": "0d2a88fdb1af9188ea7d9de28dce33a5b25f522e7ffc5cef3ae0a99c2cde0667",
     "DP04_GenerationContract.jsonl": "749f00ec9806269e341e36fd10187b2adfe99c3aaf5165018b0c2100d59c17e8",
-    "DP04_OpcodeSlots.jsonl": "a84f3911bc2e6fab2c7082e4f6510ec8724cf069bbf15fee67feba5539a5e7e4",
-    "AIC_1_0.strict.candidate.schema.json": "82527b7a8908ef5dcee1337fb688b0ebfbaca4bf141d7cdded87281bba5872c4",
+    "DP04_OpcodeSlots.jsonl": "fed06140f0762d95b1bfdd2d9a7369096ff8003b1d41734fe5c0b166c39b8dc0",
+    "AIC_1_0.strict.candidate.schema.json": "ca4f0e44cb05ef21a7637695922b1e59ae113062ed83fb02609fedafc35c9868",
     "DP04_RecordSlots.jsonl": "4ca897911745b0d6deeb54b6eb28a128b59984e625e78972c057e34681c749e7",
-    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "485b79d092df4b7340df65c643052f064bf0c2a027eff9fff3d2436aad21976e",
-    "DP04_CodecDefinitionTable.jsonl": "670bffabe1f12cb04d1d023046a313d520e9127553afcea3ede83fb9155b3898"
+    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "7e6364abe72f2da3e7e5c24a8dc98750f982f9017db04995c24cae7e2a083b75",
+    "DP04_CodecDefinitionTable.jsonl": "0071f04830f06879e8be1b2d95bf804f7899ce110f4036b414936bbe1d17d06f"
   },
   "domain_integration": {
     "replacement_ref": "DP04_DomainCodecDefinitionReplacement.json",
@@ -122,6 +122,6 @@
   ],
   "closure": {
     "path": "docs/r8-design/DP04_FinalDesignClosure.json",
-    "sha256": "7b0afe30d76f8db42b45cc4dcaa54db067f102e2364859e03fab0edcbb885567"
+    "sha256": "b53dd96278b14ac15266d0e3d72938ab62278a943048fa00cd5e7caca75e058d"
   }
 }

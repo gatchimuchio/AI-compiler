@@ -41,7 +41,7 @@
     },
     {
       "path": "DP04_FinalProjectionAudit.json",
-      "sha256": "6b6a5779e20e7cf737ce7baeb09072188b90094a59165e3165be1d0c9fd26fa5"
+      "sha256": "d8cc8e71fafcd4111c1d786cf797813a4cd0537100d92c2ae788f57f0711ddbf"
     },
     {
       "path": "DP04_FinalSourceMap.schema.json",
@@ -60,8 +60,8 @@
     "design_records": 12,
     "schema_defs": 468,
     "both_schema_projection_pairs": 936,
-    "union_occurrences_each_format": 441,
-    "branch_pairs_each_format": 78819,
+    "union_occurrences_each_format": 453,
+    "branch_pairs_each_format": 78833,
     "normalized_slot_card_rows": 349,
     "type_kinds": 20,
     "wire_instructions": 330,
@@ -69,11 +69,13 @@
     "declaration_semantic_surfaces_and_phi_const": 10,
     "transfer_attrs_integrated": 5,
     "effect_token_operands_integrated": 6,
-    "process_info_digest_bindings": 6
+    "process_info_digest_bindings": 6,
+    "explicit_vector_memory_boundaries": 4,
+    "explicit_managed_load_transfer_attr": 1
   },
   "review": {
     "design_schema_meta_validation": "3/3 including SourceMap format; all SourceMap refs resolved",
-    "structural_equivalence": "936/936 exact both schemas from common descriptor after empty tuple prefixItems omission, no unproved branch pair, no slot/card/record mismatch",
+    "structural_equivalence": "936/936 exact, 78,833 disjoint pairs each format, all 349 current row/card/slot correspondence, no structural mismatch",
     "digest_revalidation": "all recorded source SHA matched current bytes",
     "old_unresolved_records": "Historical DP04 preparation/unresolved flags superseded only where current 468 definition and latest domain rows close structural grammar; old absence of actual execution evidence remains",
     "local_decisions": "Exact all-C0 lowercase-hex escaping, STRICT_RAW versus CANONICAL_ONLY, scoped IDs and typed literals, SourceMap source-versus-wire selector, closed metadata execution hash projection, candidate common semantic_version AIC.semantic.r8.1, metric definitions without changing adopted ceilings. D03 deterministic authorized capability closure/render, exact full asset hashes and full index preserved, preflight limit retained."
@@ -109,5 +111,5 @@
   "quality": "NOT_RUN",
   "DesignHandoff": "NOT_CREATED",
   "asset_class": "Four design files plus this closure retained for parent central integration/commit; no generated product/evidence/secret/temp artifacts.",
-  "subsequent_consistency_delta": "Atomic fence required declaration brought into exact agreement with existing mandatory codec; no wire structural change."
+  "subsequent_consistency_delta": "Atomic fence, four explicit vector boundaries, managed load transfer COPY/MOVE and global composition integrated; previous evidence retained."
 }

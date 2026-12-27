@@ -18,27 +18,27 @@
   "rule_refs": [
     {
       "path": "OpcodeSchema.normalized.jsonl",
-      "sha256": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096"
+      "sha256": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d"
     },
     {
       "path": "TypeSchema.concrete.jsonl",
-      "sha256": "7146b2bce4fd8ff69b1303fc962e669841e2dc1fd6bb3c4d959fefa46b76b40a"
+      "sha256": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc"
     },
     {
       "path": "CoreContracts.concrete.jsonl",
-      "sha256": "048c6728f81aeebd2032c59a283627be81a61bec3e97047e743c956065d3bf86"
+      "sha256": "c39b7ba78b52e116aca23c1dcde91d0581ea0076beac61ea75294b8b14bbb0d5"
     },
     {
       "path": "DP05_FinalSemanticCoreContract.jsonl",
-      "sha256": "81b09d7b523b4c8d3944ab68ddeab2e87469dbdfc70e25b050b2535c870b1394"
+      "sha256": "cf3ffacf5b1bb4b0cf86d5157e6168ebb836522a53b53756ff3ec51e0e794a33"
     },
     {
       "path": "DP05_FinalRolePredicateCatalog.jsonl",
-      "sha256": "a4c0369e31d6860a734c104457cee731df291e740c7cb4ed9e578473a0be3383"
+      "sha256": "87857a0bd8b32e695af4ff36576abc8c7d630428e318e36bfb05e3754c466ca0"
     },
     {
       "path": "DP05_FinalTypeLifecycleRows.jsonl",
-      "sha256": "dc64b8a2290a80b414b722c46151681cdea8920628542e8c85adfb9c13d346b5"
+      "sha256": "7f7c00e4168d966e00ea59c1ac3b8b73818ec39166b56bc74e3f92670877d6f2"
     },
     {
       "path": "DP05_AggregateOwnershipProjection.jsonl",
@@ -58,11 +58,11 @@
     },
     {
       "path": "DP07_ResultTypeRegistry.jsonl",
-      "sha256": "fffe7c21d98340308053902689665e12e02047d932f3c428d9ccb4fc685a3f06"
+      "sha256": "3bc3fbc2fe7af4cb5daff518f8807bd2fd3e7ceda1daf33d159932d3b4ec81b6"
     },
     {
       "path": "DP07_ResultBindingIntegration.jsonl",
-      "sha256": "1082ced03cf62f59569f1175c369f4d5f1cd42543f42e40696a7b00e4549aa80"
+      "sha256": "809daeeca068ced228dda7c395033225f35c764803704f093f5055880fe7b189"
     },
     {
       "path": "DP07_ResultLayoutProjection.jsonl",
@@ -74,7 +74,7 @@
     },
     {
       "path": "DP08_MemoryTransitionTable.jsonl",
-      "sha256": "0f9f333cecd70945d8a037c1661b773e468ab55cbd5f37f11dccb62593018abf"
+      "sha256": "b5c07f81fbcf2bd56aa06eb388d3e231e9ea5d6ba2f9ddd8c08ccb1947cb09c2"
     },
     {
       "path": "DP09_CallABIContractCandidate.jsonl",
@@ -127,6 +127,46 @@
     {
       "path": "DP20_RevisedResourceContract.jsonl",
       "sha256": "21124cb5eebf98350f9c12835c3ddfb297e85eff4de260d42112f65c9a07dc82"
+    },
+    {
+      "path": "DP06_FinalNumericSemantics.jsonl",
+      "sha256": "a72b147a64c711f8f4cdea5f2f4b7858b4b6a9bab23df9e8a0a039488cc970f6"
+    },
+    {
+      "path": "DP06_FinalNumericDomainIndex.json",
+      "sha256": "383c9cc039e3d9bb89bc6182c6dbaf0015f9000abdc458348615f23c8bc4735e"
+    },
+    {
+      "path": "DP06_FinalVectorMemoryDelta.jsonl",
+      "sha256": "669912aa0e2b074e219087b1b2e04dfc99b5720f8db83e88ee55fda551e502d3"
+    },
+    {
+      "path": "DP06_FinalVectorMemoryValidatorDelta.jsonl",
+      "sha256": "b6aa31a32d75b7a922ec2913f9f536dada972bd3a617d447de3da9f16e5cc3b1"
+    },
+    {
+      "path": "DP06_FinalVectorMemoryResultTypes.jsonl",
+      "sha256": "9b91bebe71f95d779d0e79adbf67a3e0f03e7f6ad07064ed18c3ca474aa9967d"
+    },
+    {
+      "path": "DP07_FinalAggregateContract.jsonl",
+      "sha256": "7a8a0a1772b9f4cb81140ad31fae5f79987067ead8e62c5e40fc9df574b1830e"
+    },
+    {
+      "path": "DP07_FinalLayoutKinds.jsonl",
+      "sha256": "f01a1786fb4e09cbfd7c614a1e1ea8b40526b8c96bb8818bf987c39af278acb8"
+    },
+    {
+      "path": "DP08_FinalMemoryContract.jsonl",
+      "sha256": "69554abb1c650dc749aecb721a9664b7a270e540a022090777c2c8849409abe8"
+    },
+    {
+      "path": "DP08_FinalNativeRuntimeContract.jsonl",
+      "sha256": "af1b3b656d55393c3846e4cfbbf6346417afcc7b8a0872c6fe93e4c984d518d2"
+    },
+    {
+      "path": "DP08_FinalLoadTransferDelta.jsonl",
+      "sha256": "d94b1123be85b9e7264d8dca6219bd7d7ae2465130ca695abf76b11751e1937e"
     }
   ],
   "freeze_rules": [

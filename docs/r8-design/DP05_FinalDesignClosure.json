@@ -12,7 +12,7 @@
     {
       "id": "DP04",
       "path": "DP04_FinalDesignClosure.json",
-      "sha256": "7b0afe30d76f8db42b45cc4dcaa54db067f102e2364859e03fab0edcbb885567",
+      "sha256": "b53dd96278b14ac15266d0e3d72938ab62278a943048fa00cd5e7caca75e058d",
       "state": "COMPLETED"
     },
     {
@@ -31,19 +31,19 @@
   "assets": [
     {
       "path": "DP05_FinalSemanticCoreContract.jsonl",
-      "sha256": "81b09d7b523b4c8d3944ab68ddeab2e87469dbdfc70e25b050b2535c870b1394"
+      "sha256": "cf3ffacf5b1bb4b0cf86d5157e6168ebb836522a53b53756ff3ec51e0e794a33"
     },
     {
       "path": "DP05_FinalTypeLifecycleRows.jsonl",
-      "sha256": "dc64b8a2290a80b414b722c46151681cdea8920628542e8c85adfb9c13d346b5"
+      "sha256": "7f7c00e4168d966e00ea59c1ac3b8b73818ec39166b56bc74e3f92670877d6f2"
     },
     {
       "path": "DP05_FinalRolePredicateCatalog.jsonl",
-      "sha256": "a4c0369e31d6860a734c104457cee731df291e740c7cb4ed9e578473a0be3383"
+      "sha256": "87857a0bd8b32e695af4ff36576abc8c7d630428e318e36bfb05e3754c466ca0"
     },
     {
       "path": "DP05_FinalOpcodeValidationRows.jsonl",
-      "sha256": "b1b90f04d74243688cab111977884d933bc57f40ef4094919a04ba723bfe9a50"
+      "sha256": "69c4222266be2a51e2a41ed931816a88b21f880514c32b1a988d6a3e3eb85d52"
     },
     {
       "path": "DP05_FinalValidationArtifacts.schema.json",
@@ -55,11 +55,11 @@
     },
     {
       "path": "DP05_FinalDesignAudit.json",
-      "sha256": "6f140565297da58c5361d04980e3289f39dbbed36df4a31c1b7434e6c5c55f01"
+      "sha256": "72d5c720f7a1bc8d5b2a55e1a911bec2ddc6f2c0b01c431cb1915d206da2bdd1"
     },
     {
       "path": "DP05_FinalSemanticProfile.json",
-      "sha256": "1074e7ee056030992ebfcd5d0478fa907649ab2cbcbe588de4d684f356c1b375"
+      "sha256": "859aace3a1646d6001dd119946d55e4536072b7f467c5e9f0742283bde02d8f5"
     }
   ],
   "coverage": {
@@ -70,27 +70,29 @@
     "core_contract_records": 11,
     "types": 20,
     "canonical_rows": 349,
-    "operand_roles": 612,
-    "required_attrs": 493,
-    "row_predicates": 869,
+    "operand_roles": 620,
+    "required_attrs": 502,
+    "row_predicates": 890,
     "predicate_classifications": {
-      "STATIC_AND_RUNTIME_TRANSITION": 227,
-      "STATIC": 487,
+      "STATIC_AND_RUNTIME_TRANSITION": 239,
+      "STATIC": 496,
       "TRANSITION_INVARIANT": 155
     },
-    "role_predicate_catalog_terms": 113,
-    "trap_bindings": 496,
+    "role_predicate_catalog_terms": 115,
+    "trap_bindings": 503,
     "target_routes": 2443,
-    "semantic_rule_refs": 1360,
-    "source_line_refs": 4130,
+    "semantic_rule_refs": 1376,
+    "source_line_refs": 4277,
     "trace_records": 33
   },
   "design_review": {
-    "source_ref_match": "all 4130 exact current row refs; 11 parallel C16 atomics refreshed, zero stale",
+    "source_ref_match": "All 4277 current refs and exact formal DP04 revised projection matched; zero stale. Parent-selected 4 memory/global rows integrated.",
     "schema": "Draft2020-12 valid, 67 external/local refs resolved",
     "control": "actual EdgeId and typed payload, source-SCC unreachable dominance proof, parallel Phi transfers, single EXCEPTION landing_pad direct approved; linear multi-edge Phi; no virtual wire edge",
     "ownership": "approved DP05-PROJECTION-02 linear constructor uses explicit value.move result with one designated consume; five COPY/MOVE extracts, select copyable only and linear cond_br+phi, STACK local actual alloc Id/frame/gen.",
-    "normalization": "all 349 rows exact current Slot/Card/result/target; atomic.fence required capability ref corrected by parent and all digest consumers aligned. Four FP conversion trap wording entries recognized by DP06 guard exact rule despite older crosswalk wording."
+    "normalization": "All 349 rows exact current slot/card/result/target; four vector memory rows now explicit MANAGED/EXTERNAL boundary mode/cap/effect/merge options and exact EffectOutcome branch; central and validator digest consumers rebound. FP current adopted rules; no IEEE body blocker.",
+    "vector_effect_flow": "All-active guard preflight, inactive no access, external token exact conditional MOVE, all-inactive no new token, known partial and UNKNOWN separate.",
+    "load_store_update": "Explicit required load COPY|MOVE and global.read COPY; store/global.write explicit value.move designated consume, live owner overwrite prohibited; added exact ownership traps and conditional WRITE effect for MOVE."
   },
   "forward_conditions": [
     {

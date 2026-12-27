@@ -1,0 +1,2576 @@
+{
+  "subject": "AICompiler",
+  "purpose": "DP06 closed numeric domain generate/validate exact typed applicable signatures; design applicability, not quality case enumeration",
+  "int_types": [
+    "i8",
+    "u8",
+    "i16",
+    "u16",
+    "i32",
+    "u32",
+    "i64",
+    "u64",
+    "i128",
+    "u128"
+  ],
+  "float_types": [
+    "f32",
+    "f64"
+  ],
+  "scalar_types": [
+    "bool",
+    "i8",
+    "u8",
+    "i16",
+    "u16",
+    "i32",
+    "u32",
+    "i64",
+    "u64",
+    "i128",
+    "u128",
+    "f32",
+    "f64"
+  ],
+  "vector_lane_counts": [
+    2,
+    4,
+    8,
+    16
+  ],
+  "integer_mode": [
+    "checked",
+    "wrap",
+    "sat"
+  ],
+  "count_mode": [
+    "trap",
+    "mask"
+  ],
+  "round": [
+    "roundTiesToEven",
+    "towardZero",
+    "towardPositive",
+    "towardNegative"
+  ],
+  "fp_flags": [
+    "invalid",
+    "divide_by_zero",
+    "overflow",
+    "underflow",
+    "inexact"
+  ],
+  "float_to_int_mode": [
+    "checked",
+    "sat"
+  ],
+  "explicit_conversion_pairs": {
+    "bitcast": [
+      [
+        "i8",
+        "i8"
+      ],
+      [
+        "i8",
+        "u8"
+      ],
+      [
+        "u8",
+        "i8"
+      ],
+      [
+        "u8",
+        "u8"
+      ],
+      [
+        "i16",
+        "i16"
+      ],
+      [
+        "i16",
+        "u16"
+      ],
+      [
+        "u16",
+        "i16"
+      ],
+      [
+        "u16",
+        "u16"
+      ],
+      [
+        "i32",
+        "i32"
+      ],
+      [
+        "i32",
+        "u32"
+      ],
+      [
+        "i32",
+        "f32"
+      ],
+      [
+        "u32",
+        "i32"
+      ],
+      [
+        "u32",
+        "u32"
+      ],
+      [
+        "u32",
+        "f32"
+      ],
+      [
+        "i64",
+        "i64"
+      ],
+      [
+        "i64",
+        "u64"
+      ],
+      [
+        "i64",
+        "f64"
+      ],
+      [
+        "u64",
+        "i64"
+      ],
+      [
+        "u64",
+        "u64"
+      ],
+      [
+        "u64",
+        "f64"
+      ],
+      [
+        "i128",
+        "i128"
+      ],
+      [
+        "i128",
+        "u128"
+      ],
+      [
+        "u128",
+        "i128"
+      ],
+      [
+        "u128",
+        "u128"
+      ],
+      [
+        "f32",
+        "i32"
+      ],
+      [
+        "f32",
+        "u32"
+      ],
+      [
+        "f32",
+        "f32"
+      ],
+      [
+        "f64",
+        "i64"
+      ],
+      [
+        "f64",
+        "u64"
+      ],
+      [
+        "f64",
+        "f64"
+      ]
+    ],
+    "zero_extend": [
+      [
+        "i8",
+        "i16"
+      ],
+      [
+        "i8",
+        "u16"
+      ],
+      [
+        "i8",
+        "i32"
+      ],
+      [
+        "i8",
+        "u32"
+      ],
+      [
+        "i8",
+        "i64"
+      ],
+      [
+        "i8",
+        "u64"
+      ],
+      [
+        "i8",
+        "i128"
+      ],
+      [
+        "i8",
+        "u128"
+      ],
+      [
+        "u8",
+        "i16"
+      ],
+      [
+        "u8",
+        "u16"
+      ],
+      [
+        "u8",
+        "i32"
+      ],
+      [
+        "u8",
+        "u32"
+      ],
+      [
+        "u8",
+        "i64"
+      ],
+      [
+        "u8",
+        "u64"
+      ],
+      [
+        "u8",
+        "i128"
+      ],
+      [
+        "u8",
+        "u128"
+      ],
+      [
+        "i16",
+        "i32"
+      ],
+      [
+        "i16",
+        "u32"
+      ],
+      [
+        "i16",
+        "i64"
+      ],
+      [
+        "i16",
+        "u64"
+      ],
+      [
+        "i16",
+        "i128"
+      ],
+      [
+        "i16",
+        "u128"
+      ],
+      [
+        "u16",
+        "i32"
+      ],
+      [
+        "u16",
+        "u32"
+      ],
+      [
+        "u16",
+        "i64"
+      ],
+      [
+        "u16",
+        "u64"
+      ],
+      [
+        "u16",
+        "i128"
+      ],
+      [
+        "u16",
+        "u128"
+      ],
+      [
+        "i32",
+        "i64"
+      ],
+      [
+        "i32",
+        "u64"
+      ],
+      [
+        "i32",
+        "i128"
+      ],
+      [
+        "i32",
+        "u128"
+      ],
+      [
+        "u32",
+        "i64"
+      ],
+      [
+        "u32",
+        "u64"
+      ],
+      [
+        "u32",
+        "i128"
+      ],
+      [
+        "u32",
+        "u128"
+      ],
+      [
+        "i64",
+        "i128"
+      ],
+      [
+        "i64",
+        "u128"
+      ],
+      [
+        "u64",
+        "i128"
+      ],
+      [
+        "u64",
+        "u128"
+      ]
+    ],
+    "sign_extend": [
+      [
+        "i8",
+        "i16"
+      ],
+      [
+        "i8",
+        "u16"
+      ],
+      [
+        "i8",
+        "i32"
+      ],
+      [
+        "i8",
+        "u32"
+      ],
+      [
+        "i8",
+        "i64"
+      ],
+      [
+        "i8",
+        "u64"
+      ],
+      [
+        "i8",
+        "i128"
+      ],
+      [
+        "i8",
+        "u128"
+      ],
+      [
+        "u8",
+        "i16"
+      ],
+      [
+        "u8",
+        "u16"
+      ],
+      [
+        "u8",
+        "i32"
+      ],
+      [
+        "u8",
+        "u32"
+      ],
+      [
+        "u8",
+        "i64"
+      ],
+      [
+        "u8",
+        "u64"
+      ],
+      [
+        "u8",
+        "i128"
+      ],
+      [
+        "u8",
+        "u128"
+      ],
+      [
+        "i16",
+        "i32"
+      ],
+      [
+        "i16",
+        "u32"
+      ],
+      [
+        "i16",
+        "i64"
+      ],
+      [
+        "i16",
+        "u64"
+      ],
+      [
+        "i16",
+        "i128"
+      ],
+      [
+        "i16",
+        "u128"
+      ],
+      [
+        "u16",
+        "i32"
+      ],
+      [
+        "u16",
+        "u32"
+      ],
+      [
+        "u16",
+        "i64"
+      ],
+      [
+        "u16",
+        "u64"
+      ],
+      [
+        "u16",
+        "i128"
+      ],
+      [
+        "u16",
+        "u128"
+      ],
+      [
+        "i32",
+        "i64"
+      ],
+      [
+        "i32",
+        "u64"
+      ],
+      [
+        "i32",
+        "i128"
+      ],
+      [
+        "i32",
+        "u128"
+      ],
+      [
+        "u32",
+        "i64"
+      ],
+      [
+        "u32",
+        "u64"
+      ],
+      [
+        "u32",
+        "i128"
+      ],
+      [
+        "u32",
+        "u128"
+      ],
+      [
+        "i64",
+        "i128"
+      ],
+      [
+        "i64",
+        "u128"
+      ],
+      [
+        "u64",
+        "i128"
+      ],
+      [
+        "u64",
+        "u128"
+      ]
+    ],
+    "trunc_checked": [
+      [
+        "i16",
+        "i8"
+      ],
+      [
+        "i16",
+        "u8"
+      ],
+      [
+        "u16",
+        "i8"
+      ],
+      [
+        "u16",
+        "u8"
+      ],
+      [
+        "i32",
+        "i8"
+      ],
+      [
+        "i32",
+        "u8"
+      ],
+      [
+        "i32",
+        "i16"
+      ],
+      [
+        "i32",
+        "u16"
+      ],
+      [
+        "u32",
+        "i8"
+      ],
+      [
+        "u32",
+        "u8"
+      ],
+      [
+        "u32",
+        "i16"
+      ],
+      [
+        "u32",
+        "u16"
+      ],
+      [
+        "i64",
+        "i8"
+      ],
+      [
+        "i64",
+        "u8"
+      ],
+      [
+        "i64",
+        "i16"
+      ],
+      [
+        "i64",
+        "u16"
+      ],
+      [
+        "i64",
+        "i32"
+      ],
+      [
+        "i64",
+        "u32"
+      ],
+      [
+        "u64",
+        "i8"
+      ],
+      [
+        "u64",
+        "u8"
+      ],
+      [
+        "u64",
+        "i16"
+      ],
+      [
+        "u64",
+        "u16"
+      ],
+      [
+        "u64",
+        "i32"
+      ],
+      [
+        "u64",
+        "u32"
+      ],
+      [
+        "i128",
+        "i8"
+      ],
+      [
+        "i128",
+        "u8"
+      ],
+      [
+        "i128",
+        "i16"
+      ],
+      [
+        "i128",
+        "u16"
+      ],
+      [
+        "i128",
+        "i32"
+      ],
+      [
+        "i128",
+        "u32"
+      ],
+      [
+        "i128",
+        "i64"
+      ],
+      [
+        "i128",
+        "u64"
+      ],
+      [
+        "u128",
+        "i8"
+      ],
+      [
+        "u128",
+        "u8"
+      ],
+      [
+        "u128",
+        "i16"
+      ],
+      [
+        "u128",
+        "u16"
+      ],
+      [
+        "u128",
+        "i32"
+      ],
+      [
+        "u128",
+        "u32"
+      ],
+      [
+        "u128",
+        "i64"
+      ],
+      [
+        "u128",
+        "u64"
+      ]
+    ],
+    "trunc_wrap": [
+      [
+        "i16",
+        "i8"
+      ],
+      [
+        "i16",
+        "u8"
+      ],
+      [
+        "u16",
+        "i8"
+      ],
+      [
+        "u16",
+        "u8"
+      ],
+      [
+        "i32",
+        "i8"
+      ],
+      [
+        "i32",
+        "u8"
+      ],
+      [
+        "i32",
+        "i16"
+      ],
+      [
+        "i32",
+        "u16"
+      ],
+      [
+        "u32",
+        "i8"
+      ],
+      [
+        "u32",
+        "u8"
+      ],
+      [
+        "u32",
+        "i16"
+      ],
+      [
+        "u32",
+        "u16"
+      ],
+      [
+        "i64",
+        "i8"
+      ],
+      [
+        "i64",
+        "u8"
+      ],
+      [
+        "i64",
+        "i16"
+      ],
+      [
+        "i64",
+        "u16"
+      ],
+      [
+        "i64",
+        "i32"
+      ],
+      [
+        "i64",
+        "u32"
+      ],
+      [
+        "u64",
+        "i8"
+      ],
+      [
+        "u64",
+        "u8"
+      ],
+      [
+        "u64",
+        "i16"
+      ],
+      [
+        "u64",
+        "u16"
+      ],
+      [
+        "u64",
+        "i32"
+      ],
+      [
+        "u64",
+        "u32"
+      ],
+      [
+        "i128",
+        "i8"
+      ],
+      [
+        "i128",
+        "u8"
+      ],
+      [
+        "i128",
+        "i16"
+      ],
+      [
+        "i128",
+        "u16"
+      ],
+      [
+        "i128",
+        "i32"
+      ],
+      [
+        "i128",
+        "u32"
+      ],
+      [
+        "i128",
+        "i64"
+      ],
+      [
+        "i128",
+        "u64"
+      ],
+      [
+        "u128",
+        "i8"
+      ],
+      [
+        "u128",
+        "u8"
+      ],
+      [
+        "u128",
+        "i16"
+      ],
+      [
+        "u128",
+        "u16"
+      ],
+      [
+        "u128",
+        "i32"
+      ],
+      [
+        "u128",
+        "u32"
+      ],
+      [
+        "u128",
+        "i64"
+      ],
+      [
+        "u128",
+        "u64"
+      ]
+    ],
+    "saturate": [
+      [
+        "i8",
+        "i8"
+      ],
+      [
+        "i8",
+        "u8"
+      ],
+      [
+        "i8",
+        "i16"
+      ],
+      [
+        "i8",
+        "u16"
+      ],
+      [
+        "i8",
+        "i32"
+      ],
+      [
+        "i8",
+        "u32"
+      ],
+      [
+        "i8",
+        "i64"
+      ],
+      [
+        "i8",
+        "u64"
+      ],
+      [
+        "i8",
+        "i128"
+      ],
+      [
+        "i8",
+        "u128"
+      ],
+      [
+        "u8",
+        "i8"
+      ],
+      [
+        "u8",
+        "u8"
+      ],
+      [
+        "u8",
+        "i16"
+      ],
+      [
+        "u8",
+        "u16"
+      ],
+      [
+        "u8",
+        "i32"
+      ],
+      [
+        "u8",
+        "u32"
+      ],
+      [
+        "u8",
+        "i64"
+      ],
+      [
+        "u8",
+        "u64"
+      ],
+      [
+        "u8",
+        "i128"
+      ],
+      [
+        "u8",
+        "u128"
+      ],
+      [
+        "i16",
+        "i8"
+      ],
+      [
+        "i16",
+        "u8"
+      ],
+      [
+        "i16",
+        "i16"
+      ],
+      [
+        "i16",
+        "u16"
+      ],
+      [
+        "i16",
+        "i32"
+      ],
+      [
+        "i16",
+        "u32"
+      ],
+      [
+        "i16",
+        "i64"
+      ],
+      [
+        "i16",
+        "u64"
+      ],
+      [
+        "i16",
+        "i128"
+      ],
+      [
+        "i16",
+        "u128"
+      ],
+      [
+        "u16",
+        "i8"
+      ],
+      [
+        "u16",
+        "u8"
+      ],
+      [
+        "u16",
+        "i16"
+      ],
+      [
+        "u16",
+        "u16"
+      ],
+      [
+        "u16",
+        "i32"
+      ],
+      [
+        "u16",
+        "u32"
+      ],
+      [
+        "u16",
+        "i64"
+      ],
+      [
+        "u16",
+        "u64"
+      ],
+      [
+        "u16",
+        "i128"
+      ],
+      [
+        "u16",
+        "u128"
+      ],
+      [
+        "i32",
+        "i8"
+      ],
+      [
+        "i32",
+        "u8"
+      ],
+      [
+        "i32",
+        "i16"
+      ],
+      [
+        "i32",
+        "u16"
+      ],
+      [
+        "i32",
+        "i32"
+      ],
+      [
+        "i32",
+        "u32"
+      ],
+      [
+        "i32",
+        "i64"
+      ],
+      [
+        "i32",
+        "u64"
+      ],
+      [
+        "i32",
+        "i128"
+      ],
+      [
+        "i32",
+        "u128"
+      ],
+      [
+        "u32",
+        "i8"
+      ],
+      [
+        "u32",
+        "u8"
+      ],
+      [
+        "u32",
+        "i16"
+      ],
+      [
+        "u32",
+        "u16"
+      ],
+      [
+        "u32",
+        "i32"
+      ],
+      [
+        "u32",
+        "u32"
+      ],
+      [
+        "u32",
+        "i64"
+      ],
+      [
+        "u32",
+        "u64"
+      ],
+      [
+        "u32",
+        "i128"
+      ],
+      [
+        "u32",
+        "u128"
+      ],
+      [
+        "i64",
+        "i8"
+      ],
+      [
+        "i64",
+        "u8"
+      ],
+      [
+        "i64",
+        "i16"
+      ],
+      [
+        "i64",
+        "u16"
+      ],
+      [
+        "i64",
+        "i32"
+      ],
+      [
+        "i64",
+        "u32"
+      ],
+      [
+        "i64",
+        "i64"
+      ],
+      [
+        "i64",
+        "u64"
+      ],
+      [
+        "i64",
+        "i128"
+      ],
+      [
+        "i64",
+        "u128"
+      ],
+      [
+        "u64",
+        "i8"
+      ],
+      [
+        "u64",
+        "u8"
+      ],
+      [
+        "u64",
+        "i16"
+      ],
+      [
+        "u64",
+        "u16"
+      ],
+      [
+        "u64",
+        "i32"
+      ],
+      [
+        "u64",
+        "u32"
+      ],
+      [
+        "u64",
+        "i64"
+      ],
+      [
+        "u64",
+        "u64"
+      ],
+      [
+        "u64",
+        "i128"
+      ],
+      [
+        "u64",
+        "u128"
+      ],
+      [
+        "i128",
+        "i8"
+      ],
+      [
+        "i128",
+        "u8"
+      ],
+      [
+        "i128",
+        "i16"
+      ],
+      [
+        "i128",
+        "u16"
+      ],
+      [
+        "i128",
+        "i32"
+      ],
+      [
+        "i128",
+        "u32"
+      ],
+      [
+        "i128",
+        "i64"
+      ],
+      [
+        "i128",
+        "u64"
+      ],
+      [
+        "i128",
+        "i128"
+      ],
+      [
+        "i128",
+        "u128"
+      ],
+      [
+        "u128",
+        "i8"
+      ],
+      [
+        "u128",
+        "u8"
+      ],
+      [
+        "u128",
+        "i16"
+      ],
+      [
+        "u128",
+        "u16"
+      ],
+      [
+        "u128",
+        "i32"
+      ],
+      [
+        "u128",
+        "u32"
+      ],
+      [
+        "u128",
+        "i64"
+      ],
+      [
+        "u128",
+        "u64"
+      ],
+      [
+        "u128",
+        "i128"
+      ],
+      [
+        "u128",
+        "u128"
+      ]
+    ],
+    "int_convert_checked": [
+      [
+        "i8",
+        "u8"
+      ],
+      [
+        "i8",
+        "i16"
+      ],
+      [
+        "i8",
+        "u16"
+      ],
+      [
+        "i8",
+        "i32"
+      ],
+      [
+        "i8",
+        "u32"
+      ],
+      [
+        "i8",
+        "i64"
+      ],
+      [
+        "i8",
+        "u64"
+      ],
+      [
+        "i8",
+        "i128"
+      ],
+      [
+        "i8",
+        "u128"
+      ],
+      [
+        "u8",
+        "i8"
+      ],
+      [
+        "u8",
+        "i16"
+      ],
+      [
+        "u8",
+        "u16"
+      ],
+      [
+        "u8",
+        "i32"
+      ],
+      [
+        "u8",
+        "u32"
+      ],
+      [
+        "u8",
+        "i64"
+      ],
+      [
+        "u8",
+        "u64"
+      ],
+      [
+        "u8",
+        "i128"
+      ],
+      [
+        "u8",
+        "u128"
+      ],
+      [
+        "i16",
+        "u16"
+      ],
+      [
+        "i16",
+        "i32"
+      ],
+      [
+        "i16",
+        "u32"
+      ],
+      [
+        "i16",
+        "i64"
+      ],
+      [
+        "i16",
+        "u64"
+      ],
+      [
+        "i16",
+        "i128"
+      ],
+      [
+        "i16",
+        "u128"
+      ],
+      [
+        "u16",
+        "i16"
+      ],
+      [
+        "u16",
+        "i32"
+      ],
+      [
+        "u16",
+        "u32"
+      ],
+      [
+        "u16",
+        "i64"
+      ],
+      [
+        "u16",
+        "u64"
+      ],
+      [
+        "u16",
+        "i128"
+      ],
+      [
+        "u16",
+        "u128"
+      ],
+      [
+        "i32",
+        "u32"
+      ],
+      [
+        "i32",
+        "i64"
+      ],
+      [
+        "i32",
+        "u64"
+      ],
+      [
+        "i32",
+        "i128"
+      ],
+      [
+        "i32",
+        "u128"
+      ],
+      [
+        "u32",
+        "i32"
+      ],
+      [
+        "u32",
+        "i64"
+      ],
+      [
+        "u32",
+        "u64"
+      ],
+      [
+        "u32",
+        "i128"
+      ],
+      [
+        "u32",
+        "u128"
+      ],
+      [
+        "i64",
+        "u64"
+      ],
+      [
+        "i64",
+        "i128"
+      ],
+      [
+        "i64",
+        "u128"
+      ],
+      [
+        "u64",
+        "i64"
+      ],
+      [
+        "u64",
+        "i128"
+      ],
+      [
+        "u64",
+        "u128"
+      ],
+      [
+        "i128",
+        "u128"
+      ],
+      [
+        "u128",
+        "i128"
+      ]
+    ],
+    "int_convert_wrap": [
+      [
+        "i8",
+        "u8"
+      ],
+      [
+        "i8",
+        "i16"
+      ],
+      [
+        "i8",
+        "u16"
+      ],
+      [
+        "i8",
+        "i32"
+      ],
+      [
+        "i8",
+        "u32"
+      ],
+      [
+        "i8",
+        "i64"
+      ],
+      [
+        "i8",
+        "u64"
+      ],
+      [
+        "i8",
+        "i128"
+      ],
+      [
+        "i8",
+        "u128"
+      ],
+      [
+        "u8",
+        "i8"
+      ],
+      [
+        "u8",
+        "i16"
+      ],
+      [
+        "u8",
+        "u16"
+      ],
+      [
+        "u8",
+        "i32"
+      ],
+      [
+        "u8",
+        "u32"
+      ],
+      [
+        "u8",
+        "i64"
+      ],
+      [
+        "u8",
+        "u64"
+      ],
+      [
+        "u8",
+        "i128"
+      ],
+      [
+        "u8",
+        "u128"
+      ],
+      [
+        "i16",
+        "u16"
+      ],
+      [
+        "i16",
+        "i32"
+      ],
+      [
+        "i16",
+        "u32"
+      ],
+      [
+        "i16",
+        "i64"
+      ],
+      [
+        "i16",
+        "u64"
+      ],
+      [
+        "i16",
+        "i128"
+      ],
+      [
+        "i16",
+        "u128"
+      ],
+      [
+        "u16",
+        "i16"
+      ],
+      [
+        "u16",
+        "i32"
+      ],
+      [
+        "u16",
+        "u32"
+      ],
+      [
+        "u16",
+        "i64"
+      ],
+      [
+        "u16",
+        "u64"
+      ],
+      [
+        "u16",
+        "i128"
+      ],
+      [
+        "u16",
+        "u128"
+      ],
+      [
+        "i32",
+        "u32"
+      ],
+      [
+        "i32",
+        "i64"
+      ],
+      [
+        "i32",
+        "u64"
+      ],
+      [
+        "i32",
+        "i128"
+      ],
+      [
+        "i32",
+        "u128"
+      ],
+      [
+        "u32",
+        "i32"
+      ],
+      [
+        "u32",
+        "i64"
+      ],
+      [
+        "u32",
+        "u64"
+      ],
+      [
+        "u32",
+        "i128"
+      ],
+      [
+        "u32",
+        "u128"
+      ],
+      [
+        "i64",
+        "u64"
+      ],
+      [
+        "i64",
+        "i128"
+      ],
+      [
+        "i64",
+        "u128"
+      ],
+      [
+        "u64",
+        "i64"
+      ],
+      [
+        "u64",
+        "i128"
+      ],
+      [
+        "u64",
+        "u128"
+      ],
+      [
+        "i128",
+        "u128"
+      ],
+      [
+        "u128",
+        "i128"
+      ]
+    ],
+    "bool_to_int": [
+      [
+        "bool",
+        "i8"
+      ],
+      [
+        "bool",
+        "u8"
+      ],
+      [
+        "bool",
+        "i16"
+      ],
+      [
+        "bool",
+        "u16"
+      ],
+      [
+        "bool",
+        "i32"
+      ],
+      [
+        "bool",
+        "u32"
+      ],
+      [
+        "bool",
+        "i64"
+      ],
+      [
+        "bool",
+        "u64"
+      ],
+      [
+        "bool",
+        "i128"
+      ],
+      [
+        "bool",
+        "u128"
+      ]
+    ],
+    "int_to_bool_checked": [
+      [
+        "i8",
+        "bool"
+      ],
+      [
+        "u8",
+        "bool"
+      ],
+      [
+        "i16",
+        "bool"
+      ],
+      [
+        "u16",
+        "bool"
+      ],
+      [
+        "i32",
+        "bool"
+      ],
+      [
+        "u32",
+        "bool"
+      ],
+      [
+        "i64",
+        "bool"
+      ],
+      [
+        "u64",
+        "bool"
+      ],
+      [
+        "i128",
+        "bool"
+      ],
+      [
+        "u128",
+        "bool"
+      ]
+    ],
+    "int_nonzero": [
+      [
+        "i8",
+        "bool"
+      ],
+      [
+        "u8",
+        "bool"
+      ],
+      [
+        "i16",
+        "bool"
+      ],
+      [
+        "u16",
+        "bool"
+      ],
+      [
+        "i32",
+        "bool"
+      ],
+      [
+        "u32",
+        "bool"
+      ],
+      [
+        "i64",
+        "bool"
+      ],
+      [
+        "u64",
+        "bool"
+      ],
+      [
+        "i128",
+        "bool"
+      ],
+      [
+        "u128",
+        "bool"
+      ]
+    ],
+    "int_to_float": [
+      [
+        "i8",
+        "f32"
+      ],
+      [
+        "i8",
+        "f64"
+      ],
+      [
+        "u8",
+        "f32"
+      ],
+      [
+        "u8",
+        "f64"
+      ],
+      [
+        "i16",
+        "f32"
+      ],
+      [
+        "i16",
+        "f64"
+      ],
+      [
+        "u16",
+        "f32"
+      ],
+      [
+        "u16",
+        "f64"
+      ],
+      [
+        "i32",
+        "f32"
+      ],
+      [
+        "i32",
+        "f64"
+      ],
+      [
+        "u32",
+        "f32"
+      ],
+      [
+        "u32",
+        "f64"
+      ],
+      [
+        "i64",
+        "f32"
+      ],
+      [
+        "i64",
+        "f64"
+      ],
+      [
+        "u64",
+        "f32"
+      ],
+      [
+        "u64",
+        "f64"
+      ],
+      [
+        "i128",
+        "f32"
+      ],
+      [
+        "i128",
+        "f64"
+      ],
+      [
+        "u128",
+        "f32"
+      ],
+      [
+        "u128",
+        "f64"
+      ]
+    ],
+    "float_to_int": [
+      [
+        "f32",
+        "i8"
+      ],
+      [
+        "f32",
+        "u8"
+      ],
+      [
+        "f32",
+        "i16"
+      ],
+      [
+        "f32",
+        "u16"
+      ],
+      [
+        "f32",
+        "i32"
+      ],
+      [
+        "f32",
+        "u32"
+      ],
+      [
+        "f32",
+        "i64"
+      ],
+      [
+        "f32",
+        "u64"
+      ],
+      [
+        "f32",
+        "i128"
+      ],
+      [
+        "f32",
+        "u128"
+      ],
+      [
+        "f64",
+        "i8"
+      ],
+      [
+        "f64",
+        "u8"
+      ],
+      [
+        "f64",
+        "i16"
+      ],
+      [
+        "f64",
+        "u16"
+      ],
+      [
+        "f64",
+        "i32"
+      ],
+      [
+        "f64",
+        "u32"
+      ],
+      [
+        "f64",
+        "i64"
+      ],
+      [
+        "f64",
+        "u64"
+      ],
+      [
+        "f64",
+        "i128"
+      ],
+      [
+        "f64",
+        "u128"
+      ]
+    ],
+    "fp.convert": [
+      [
+        "f32",
+        "f64"
+      ],
+      [
+        "f64",
+        "f32"
+      ]
+    ]
+  },
+  "domains": {
+    "integer_equal_type_ops": "For each Int T, operands exact T. Integer arithmetic mode all checked/wrap/sat explicit, bitwise/compare no mode; scalar compare bool.",
+    "shift_rotate": "For each value T∈int_types and count C∈int_types independently, same exact T output. count_mode required for shl/lshr/ashr; rotl/rotr no count_mode. Negative count runtime trap; trap/mask not host.",
+    "bool": "Exact bool for all bool named ops result bool, no implicit integer.",
+    "select": "bool condition, exact same candidate type T incl each scalar; D05 additional nonnumeric typed ownership.",
+    "fp": "Each applicable scalar op exact f32 or f64 same input/result where specified; convert pairs exact; FP compare predicate/nan_signal from normalized row, flags bool projection or named FPFlagResult. Only round attrs present in each row are canonical.",
+    "vector_lane": "For each scalar op valid signature choose L from admitted counts, lift scalar inputs/outputs lane-wise at same L, FP .flags result VectorFPFlagResult. No mixed count or implicit broadcast, explicit splat.",
+    "vector_structure": "construct exact L lanes of same T, splat one T, extract/insert u64 index in [0,L), select mask V(bool,L). Shuffle inputs same V(T,L), output V(T,M) choose admitted M independent, ordered mapping length M each index [0,2L); repetition allowed.",
+    "vector_reduce": "Each matching scalar T and L; lane_order explicit full permutation of L, default ascending when builder permits, no empty vector. Explicit scalar result T/bool, FP .flags scalar helper. Do not enumerate all permutations as QA population; QI06.3 fixes actual independent case set.",
+    "vector_memory": "Each T and L, exact base ref, regular managed or explicit external boundary mode delta. Volatile true requires EXTERNAL, external false allowed exact admitted service/guard, masked load merge/zero with exact SOME/NONE, mask V(bool,L). Ordinary result V or absent, external exact EffectOutcome. Authority/guard applicability target profiles exact, not mere product shape static."
+  },
+  "target_profiles": [
+    "T-LX",
+    "T-LA",
+    "T-LR",
+    "T-WX",
+    "T-WA",
+    "T-MX",
+    "T-MA"
+  ],
+  "quality": "NOT_RUN",
+  "fp_comparison_predicates": [
+    "oeq",
+    "one",
+    "olt",
+    "ole",
+    "ogt",
+    "oge",
+    "ueq",
+    "une",
+    "ult",
+    "ule",
+    "ugt",
+    "uge",
+    "ord",
+    "uno"
+  ],
+  "fp_nan_signal_modes": [
+    "quiet",
+    "signaling"
+  ],
+  "authoring_default_rows": [
+    {
+      "op_id": "float_to_int",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "float_to_int",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "float_to_int.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "float_to_int.flags",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.add",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.add.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.convert",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.convert.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.div",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.div.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.fma",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.fma.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.mul",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.mul.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.sqrt",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.sqrt.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.sub",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "fp.sub.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.abs",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.add",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.ashr",
+      "attribute": "count_mode",
+      "design_default": "trap",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.div",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.lshr",
+      "attribute": "count_mode",
+      "design_default": "trap",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.mul",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.neg",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.rem",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.shl",
+      "attribute": "count_mode",
+      "design_default": "trap",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int.sub",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int_to_float",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "int_to_float.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.float_to_int",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.float_to_int",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.float_to_int.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.float_to_int.flags",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.add",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.add.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.convert",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.convert.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.div",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.div.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.fma",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.fma.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.mul",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.mul.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.sqrt",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.sqrt.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.sub",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.fp.sub.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.abs",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.add",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.ashr",
+      "attribute": "count_mode",
+      "design_default": "trap",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.div",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.lshr",
+      "attribute": "count_mode",
+      "design_default": "trap",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.mul",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.neg",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.rem",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.shl",
+      "attribute": "count_mode",
+      "design_default": "trap",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int.sub",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int_to_float",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.int_to_float.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.bool.and",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.bool.or",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.bool.xor",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.add",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.add",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.fp.add.flags",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.add.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.fp.div",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.div",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.fp.div.flags",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.div.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.fp.max",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.max.flags",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.min",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.min.flags",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.mul",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.mul",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.fp.mul.flags",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.mul.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.fp.sub",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.sub",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.fp.sub.flags",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.fp.sub.flags",
+      "attribute": "round",
+      "design_default": "roundTiesToEven",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.int.add",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.int.add",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.int.and",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.int.div",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.int.div",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.int.max",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.int.min",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.int.mul",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.int.mul",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.int.or",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.int.rem",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.int.rem",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.int.sub",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    },
+    {
+      "op_id": "vector.reduce.int.sub",
+      "attribute": "mode",
+      "design_default": "checked",
+      "acceptance": "separately authorized authoring builder only; emits explicit canonical attribute; strict reader never expands. count_mode trap/mask must be explicit canonical, no host count default."
+    },
+    {
+      "op_id": "vector.reduce.int.xor",
+      "attribute": "lane_order",
+      "design_default": "0..L-1 ascending",
+      "acceptance": "authorized builder only; canonical explicit full permutation"
+    }
+  ]
+}

@@ -1,0 +1,200 @@
+{
+  "id": "DP06-FINAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_LOCAL_NUMERIC_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION",
+  "scope": "D06 eight, D06.vector four provisions, all R06 numeric/boolean/vector operations and exact runtime meaning contracts",
+  "basis_main": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+  "owner_adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "formal_dependencies": [
+    {
+      "id": "DP05",
+      "path": "docs/r8-design/DP05_FinalDesignClosure.json",
+      "sha256": "8b039acff3afe56f31d5c85371ad8c96b05e9dddf8c415b8317fa315c26f204b",
+      "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
+    }
+  ],
+  "evidence_refs": [
+    {
+      "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
+      "sha256": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d"
+    },
+    {
+      "path": "docs/r8-design/CoreContracts.concrete.jsonl",
+      "sha256": "c39b7ba78b52e116aca23c1dcde91d0581ea0076beac61ea75294b8b14bbb0d5"
+    },
+    {
+      "path": "docs/r8-design/TypeSchema.concrete.jsonl",
+      "sha256": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc"
+    },
+    {
+      "path": "docs/r8-design/DP05_FinalOpcodeValidationRows.jsonl",
+      "sha256": "69c4222266be2a51e2a41ed931816a88b21f880514c32b1a988d6a3e3eb85d52"
+    },
+    {
+      "path": "docs/r8-design/DP05_FinalSemanticProfile.json",
+      "sha256": "859aace3a1646d6001dd119946d55e4536072b7f467c5e9f0742283bde02d8f5"
+    },
+    {
+      "path": "docs/r8-design/DP05_FinalDesignClosure.json",
+      "sha256": "8b039acff3afe56f31d5c85371ad8c96b05e9dddf8c415b8317fa315c26f204b"
+    },
+    {
+      "path": "docs/r8-design/DP06_R8FloatingSemantics.jsonl",
+      "sha256": "be06d82371d70d6d85a018687939c9b5c025a88c9d8fa800a6b0d13ed3df925e"
+    },
+    {
+      "path": "docs/r8-design/DP06_R8FloatingAlgorithms.jsonl",
+      "sha256": "f11f91657fb91b023ff76f7c082c73176b68c92008f8573e620ca91cdbc7f457"
+    },
+    {
+      "path": "docs/r8-design/DP06_R8FloatingOpcodeBindings.jsonl",
+      "sha256": "744602624e092871f4162e7a7f83eb6ad9ee496e891d858c8a08b73488c1393d"
+    },
+    {
+      "path": "docs/r8-design/DP06_R8FloatingSources.jsonl",
+      "sha256": "190980e788fbfb550093508aa7be7b98f11c1d620959743769c178e927d00a80"
+    },
+    {
+      "path": "docs/r8-design/DP06_R8FloatingVerificationDesign.jsonl",
+      "sha256": "d043b4c01414bd90c331e75de0481c4e4aa06573ab9a4690a531c45dbbfeaee1"
+    },
+    {
+      "path": "docs/r8-design/DP07_ResultTypeRegistry.jsonl",
+      "sha256": "3bc3fbc2fe7af4cb5daff518f8807bd2fd3e7ceda1daf33d159932d3b4ec81b6"
+    },
+    {
+      "path": "docs/r8-design/DP07_ResultBindingIntegration.jsonl",
+      "sha256": "809daeeca068ced228dda7c395033225f35c764803704f093f5055880fe7b189"
+    },
+    {
+      "path": "docs/r8-design/DP08_MemoryTransitionTable.jsonl",
+      "sha256": "b5c07f81fbcf2bd56aa06eb388d3e231e9ea5d6ba2f9ddd8c08ccb1947cb09c2"
+    },
+    {
+      "path": "docs/r8-design/DP10_ServiceTokenModuleContract.jsonl",
+      "sha256": "8fa20f06f1eabc96d3d552ef3523abb3c144808d1ade0b80cbc20713f8dabebb"
+    },
+    {
+      "path": "docs/r8-design/DP12_IntegerLoweringRecipes.jsonl",
+      "sha256": "37d20f6571cab3ee68ecdca3641d16f396e9ee7798b01b20d58a1989a218768e"
+    },
+    {
+      "path": "docs/r8-design/C16_IntegerPrimitiveBindings.jsonl",
+      "sha256": "d98f827475730da5c11d818404c800a3252fc361726008db07b12a38f5bfcde9"
+    },
+    {
+      "path": "docs/r8-design/C16_OpcodeTargetRoutes.candidate.jsonl",
+      "sha256": "2a271f96a2e02e2dcf9d2d36fe6395607fb8f7f7f37311859b458c4e765ab428"
+    },
+    {
+      "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
+      "sha256": "a79640752c438e99c2fcca3776e10e9038a0d7455e3e2886aebe8ae0152bbd95"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedResourceContract.jsonl",
+      "sha256": "21124cb5eebf98350f9c12835c3ddfb297e85eff4de260d42112f65c9a07dc82"
+    },
+    {
+      "path": "docs/r8-design/DP06_VectorMemoryIntegration.jsonl",
+      "sha256": "c68a7d5000a58c6326e8b5e611c48f7b9fe8405a10b1a716f7bb60dad9cef167"
+    }
+  ],
+  "assets": [
+    {
+      "path": "docs/r8-design/DP06_FinalAlgorithmAudit.jsonl",
+      "sha256": "4134bb7fccec6b26971c3e5c7114abf9958ed756599836e35b2f252ba48628d0",
+      "records": 7
+    },
+    {
+      "path": "docs/r8-design/DP06_FinalClauseAudit.jsonl",
+      "sha256": "d7df5f162b618afa482981409eb89d50c79dedf8cd4906fb10ce733f31d9b151",
+      "records": 42
+    },
+    {
+      "path": "docs/r8-design/DP06_FinalNumericDomainIndex.json",
+      "sha256": "383c9cc039e3d9bb89bc6182c6dbaf0015f9000abdc458348615f23c8bc4735e",
+      "records": null
+    },
+    {
+      "path": "docs/r8-design/DP06_FinalNumericOpcodeBindings.jsonl",
+      "sha256": "5af6380ef9ed0110cb110d420a5bf46603fc3c6ca848c9ea7a69479394f663c0",
+      "records": 170
+    },
+    {
+      "path": "docs/r8-design/DP06_FinalNumericSemantics.jsonl",
+      "sha256": "a72b147a64c711f8f4cdea5f2f4b7858b4b6a9bab23df9e8a0a039488cc970f6",
+      "records": 9
+    },
+    {
+      "path": "docs/r8-design/DP06_FinalVectorMemoryDelta.jsonl",
+      "sha256": "669912aa0e2b074e219087b1b2e04dfc99b5720f8db83e88ee55fda551e502d3",
+      "records": 4
+    },
+    {
+      "path": "docs/r8-design/DP06_FinalVectorMemoryResultTypes.jsonl",
+      "sha256": "9b91bebe71f95d779d0e79adbf67a3e0f03e7f6ad07064ed18c3ca474aa9967d",
+      "records": 3
+    },
+    {
+      "path": "docs/r8-design/DP06_FinalVectorMemoryValidatorDelta.jsonl",
+      "sha256": "b6aa31a32d75b7a922ec2913f9f536dada972bd3a617d447de3da9f16e5cc3b1",
+      "records": 4
+    }
+  ],
+  "coverage": {
+    "D06": 8,
+    "D06.vector": 4,
+    "R06_mandatory_clauses": 4,
+    "R06_assertions": 2,
+    "trace_records": 42,
+    "numeric_opcode_rows": 170,
+    "numeric_classes": {
+      "SCALAR_EXACT": 40,
+      "FP_EXACT": 68,
+      "VECTOR_LANE": 39,
+      "VECTOR_STRUCTURE": 6,
+      "VECTOR_MEMORY": 4,
+      "VECTOR_REDUCE": 13
+    },
+    "fp_rules": 17,
+    "fp_algorithms": 11,
+    "fp_flagged": 34,
+    "fp_current_roles_attrs_exact_match": 68,
+    "target_route_cells": 1190,
+    "vector_memory_canonical_integrated": 4,
+    "completed_current_ref_checks": 1004,
+    "type_domain_integer": 10,
+    "type_domain_float": 2,
+    "type_domain_vector_lane_counts": [
+      2,
+      4,
+      8,
+      16
+    ],
+    "new_vector_result_helper_families": 3
+  },
+  "design_review": [
+    "All R06 exact operation IDs covered once; current source roles, attrs, validator refs, DP07 result binding integration and C16 all seven route cells exact. FP68 full operand/attrs matched current canonical rows; previous IEEE normative text blocker superseded by owner amendment, public source/math exact R8; formal IEEE754 conformance not claimed.",
+    "Vector memory four op IDs retained. MANAGED exact ordinary V/void NONE slots, EXTERNAL typed options + same-domain token and exact result helper/partial/unknown, mask merge OPTION, all-active preflight, inactive no access, alignment base vs lane natural, all-inactive original token transfer once, no new kind. Current central integrated row/hash check complete.",
+    "Declared type and conversion domains finite exact matrix, ordered reduce and per-lane trap/flags. Integer N+1 restoring division and sign/range rules. Exact FP bounded native helper storage 8192 bits each up to 16 named scratch magnitudes+256B metadata in full fallback plan; actual frame/heap/CPU/wall/resources D20; DP12 target ABI/materialization later. No hidden rounding, re-association, native feature or semantic steps change.",
+    "Four numeric vector validator line refs refreshed only (current shared guard asset refs); normalized numeric meanings unchanged, historical previous_source separate."
+  ],
+  "forward_conditions": [
+    "DP07 completes exact logical/internal carrier layout and helper fields; DP08 actual access/preflight external guard/owner boundary; DP09 actual native helper ABI/layout; DP12/13/14 exact typed lowering and encoder forms, whole mandatory native/helper bodies. Their actual implementation and quality required downstream; current R8 semantic design defines required route outcome only.",
+    "Owner R8 amended independent FP mathematically exact semantics; full IEEE formal text/certification outside R8 mandatory completion, SoftFloat/TestFloat only later independent applicable quality. No product execution/QI here.",
+    "Parent owns current ledger and later DP24 final digest rebinding (load/store next changes common DP05/DP08; current DP06 refs verified against present f2813ea + integrated vector batch)."
+  ],
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "DesignHandoff": "NOT_CREATED",
+  "asset_class": "Git design assets retained. DP05 central rebinding separately parent-authorized, no product/API/QC/runtime or external source changes.",
+  "post_DP08_design_rebind": {
+    "actual_current_numeric_source_refs_checked": 930,
+    "historical_previous_source_refs_excluded": 4,
+    "DP05": "8b039acff3afe56f31d5c85371ad8c96b05e9dddf8c415b8317fa315c26f204b",
+    "numeric_meaning_changes": 0
+  }
+}

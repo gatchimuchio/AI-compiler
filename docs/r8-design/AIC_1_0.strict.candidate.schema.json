@@ -14182,8 +14182,17 @@
         },
         "attrs": {
           "type": "object",
-          "properties": {},
-          "required": [],
+          "properties": {
+            "transfer": {
+              "enum": [
+                "COPY",
+                "MOVE"
+              ]
+            }
+          },
+          "required": [
+            "transfer"
+          ],
           "additionalProperties": false
         }
       },
@@ -26244,12 +26253,76 @@
         },
         "operands": {
           "type": "array",
-          "minItems": 1,
-          "maxItems": 1,
+          "minItems": 3,
+          "maxItems": 3,
           "items": false,
           "prefixItems": [
             {
               "$ref": "#/$defs/Ref_VALUE"
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           ]
         },
@@ -26261,11 +26334,51 @@
             },
             "volatile": {
               "$ref": "#/$defs/Bool"
+            },
+            "boundary_mode": {
+              "enum": [
+                "MANAGED",
+                "EXTERNAL"
+              ]
+            },
+            "boundary_ref": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Id"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           },
           "required": [
             "alignment",
-            "volatile"
+            "volatile",
+            "boundary_mode",
+            "boundary_ref"
           ],
           "additionalProperties": false
         }
@@ -26310,8 +26423,8 @@
         },
         "operands": {
           "type": "array",
-          "minItems": 3,
-          "maxItems": 3,
+          "minItems": 5,
+          "maxItems": 5,
           "items": false,
           "prefixItems": [
             {
@@ -26319,6 +26432,70 @@
             },
             {
               "$ref": "#/$defs/Ref_VALUE"
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             },
             {
               "oneOf": [
@@ -26368,12 +26545,52 @@
                 "merge",
                 "zero"
               ]
+            },
+            "boundary_mode": {
+              "enum": [
+                "MANAGED",
+                "EXTERNAL"
+              ]
+            },
+            "boundary_ref": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Id"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           },
           "required": [
             "alignment",
             "volatile",
-            "inactive_policy"
+            "inactive_policy",
+            "boundary_mode",
+            "boundary_ref"
           ],
           "additionalProperties": false
         }
@@ -26409,13 +26626,29 @@
                 "kind"
               ],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/TypeRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
             }
           ]
         },
         "operands": {
           "type": "array",
-          "minItems": 3,
-          "maxItems": 3,
+          "minItems": 5,
+          "maxItems": 5,
           "items": false,
           "prefixItems": [
             {
@@ -26426,6 +26659,70 @@
             },
             {
               "$ref": "#/$defs/Ref_VALUE"
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           ]
         },
@@ -26437,11 +26734,51 @@
             },
             "volatile": {
               "$ref": "#/$defs/Bool"
+            },
+            "boundary_mode": {
+              "enum": [
+                "MANAGED",
+                "EXTERNAL"
+              ]
+            },
+            "boundary_ref": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Id"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           },
           "required": [
             "alignment",
-            "volatile"
+            "volatile",
+            "boundary_mode",
+            "boundary_ref"
           ],
           "additionalProperties": false
         }
@@ -28563,13 +28900,29 @@
                 "kind"
               ],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/TypeRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
             }
           ]
         },
         "operands": {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 4,
+          "maxItems": 4,
           "items": false,
           "prefixItems": [
             {
@@ -28577,6 +28930,70 @@
             },
             {
               "$ref": "#/$defs/Ref_VALUE"
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           ]
         },
@@ -28588,11 +29005,51 @@
             },
             "volatile": {
               "$ref": "#/$defs/Bool"
+            },
+            "boundary_mode": {
+              "enum": [
+                "MANAGED",
+                "EXTERNAL"
+              ]
+            },
+            "boundary_ref": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Id"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           },
           "required": [
             "alignment",
-            "volatile"
+            "volatile",
+            "boundary_mode",
+            "boundary_ref"
           ],
           "additionalProperties": false
         }

@@ -22,7 +22,7 @@
     {
       "path": "docs/r8-design/DP07_ResultOpcodeBindings.jsonl",
       "rows": 349,
-      "sha256": "b14354dcd095ec88a01f3936e04c7f00ded2a94198e39a07993ff35a51c6f2f2"
+      "sha256": "a3923d533434b719b6f610b5e33c5c43d386dc167fd8f61560de9278722de43d"
     },
     {
       "path": "docs/r8-design/DP07_ResultServiceRegistry.jsonl",
@@ -31,8 +31,8 @@
     },
     {
       "path": "docs/r8-design/DP07_ResultTypeRegistry.jsonl",
-      "rows": 56,
-      "sha256": "fffe7c21d98340308053902689665e12e02047d932f3c428d9ccb4fc685a3f06"
+      "rows": 59,
+      "sha256": "3bc3fbc2fe7af4cb5daff518f8807bd2fd3e7ceda1daf33d159932d3b4ec81b6"
     }
   ],
   "design_check": {
@@ -70,5 +70,14 @@
   "status": "DESIGN_ARTIFACTS_CURRENTLY_BOUND_TO_CENTRAL_RESULT_INDEX",
   "implementation": "NOT_STARTED",
   "quality": "NOT_RUN",
-  "asset_class": "Git design assets, keep; parent owns git integration; no temporary external source files created"
+  "asset_class": "Git design assets, keep; parent owns git integration; no temporary external source files created",
+  "current_layout_closure": {
+    "path": "docs/r8-design/DP07_FinalDesignClosure.json",
+    "sha256": "06ec92b549c6c0c711227042b065534ff4c1dee9e94f5ab7ba8e654dcdd64d20"
+  },
+  "current_memory_boundary_closure": {
+    "path": "docs/r8-design/DP08_FinalDesignClosure.json",
+    "sha256": "6c1c3be881262dbd86e8c6a3b0aad271da67bb1149d1692c7369b3ffae455968"
+  },
+  "vector_memory_helper_families": 3
 }

@@ -1,0 +1,29 @@
+{
+  "subject": "AICompiler",
+  "scope": "DP08 design consistency; no product QC",
+  "operations": 41,
+  "source_line_refs_checked": 186,
+  "stale_refs": [],
+  "schema_draft2020_12": "VALID",
+  "schema_refs_resolved": 89,
+  "trace_records": 28,
+  "upstream_sha256": {
+    "OpcodeSchema.normalized.jsonl": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d",
+    "DP04_OpcodeSlots.jsonl": "fed06140f0762d95b1bfdd2d9a7369096ff8003b1d41734fe5c0b166c39b8dc0",
+    "DP07_ResultBindingIntegration.jsonl": "809daeeca068ced228dda7c395033225f35c764803704f093f5055880fe7b189",
+    "DP08_MemoryTransitionTable.jsonl": "b5c07f81fbcf2bd56aa06eb388d3e231e9ea5d6ba2f9ddd8c08ccb1947cb09c2",
+    "DP10_RegionBoundaryAuthorityDesign.jsonl": "8a1e39912f9d77f2569b882e5138c33fc31efc03b7f72311846f206c99900400",
+    "DP08_FinalLoadTransferDelta.jsonl": "d94b1123be85b9e7264d8dca6219bd7d7ae2465130ca695abf76b11751e1937e",
+    "DP06_FinalVectorMemoryDelta.jsonl": "669912aa0e2b074e219087b1b2e04dfc99b5720f8db83e88ee55fda551e502d3"
+  },
+  "quality": "NOT_RUN",
+  "memory_rows": 37,
+  "vector_boundary_rows": 4,
+  "load_store_semantic_delta": 2,
+  "central_delta_state": "INTEGRATED_4_OPCODE_ROWS_AND_28_TARGET_CELLS",
+  "native_helper_families": 10,
+  "descriptor_backing_record_count": 4,
+  "clause_source_refs_checked": 28,
+  "authority_port_rows": 16,
+  "authority_port_state": "D10 exact rights design refs; DP09/10/11 actual producer/registry final bind pending"
+}

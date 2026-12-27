@@ -19,8 +19,8 @@
     "PHI": 1
   },
   "semantic_state_counts": {
-    "DOMAIN_CONTRACT_INTEGRATION": 95,
-    "CORE_CONTRACT_CONCRETE": 186,
+    "DOMAIN_CONTRACT_INTEGRATION": 99,
+    "CORE_CONTRACT_CONCRETE": 182,
     "R8_FP_SEMANTIC_DEFINED": 68
   },
   "main": "dfefc93849acbdfd5edaa9e63b25603ae22b3e0c",
@@ -49,20 +49,15 @@
   "core_rule_records": 12,
   "artifact_digests": {
     "OpcodeSourceMapping.jsonl": "a97074efa76e595cc199a98e736e023559d862759f4e0c16b7d0867fe6335e7a",
-    "OpcodeSchema.normalized.jsonl": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096",
-    "TypeSchema.concrete.jsonl": "7146b2bce4fd8ff69b1303fc962e669841e2dc1fd6bb3c4d959fefa46b76b40a",
-    "CoreContracts.concrete.jsonl": "048c6728f81aeebd2032c59a283627be81a61bec3e97047e743c956065d3bf86",
+    "OpcodeSchema.normalized.jsonl": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d",
+    "TypeSchema.concrete.jsonl": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc",
+    "CoreContracts.concrete.jsonl": "c39b7ba78b52e116aca23c1dcde91d0581ea0076beac61ea75294b8b14bbb0d5",
     "DP06_R8FloatingIntegration.jsonl": "e59df6a1d8485305e3325c601a9b7512b0cca46d40c0a03297fb97fa02809934",
     "DP05_AggregateProjectionIntegration.jsonl": "f39a68faed02bda0cc2d0b731b551f145a6f1f0668ad5131234468df344ab457",
     "DP08_EffectTokenIntegration.jsonl": "31ba7739d44efe669fbcc1ec6a24197b62f7f0dffe4c7a6ca0be5f76abd95d5e",
-    "DP07_ResultBindingIntegration.jsonl": "1082ced03cf62f59569f1175c369f4d5f1cd42543f42e40696a7b00e4549aa80"
+    "DP07_ResultBindingIntegration.jsonl": "809daeeca068ced228dda7c395033225f35c764803704f093f5055880fe7b189"
   },
-  "remaining_design_conditions": [
-    "DP08..11 exact dependent domain service/memory/call/type/effect integration",
-    "DP01/DP12..15 precise target/layout/lowering",
-    "Concrete D05 entry/unreachable policy proposed within allowed alternatives; check exact Owner decision",
-    "FP R8 exact helper layout/ABI/resource implementation binding"
-  ],
+  "remaining_design_conditions": "DP06/07/08 local design contracts completed, full service/ABI/lowering/target realization link and final DP24 open.",
   "opcode_wire_surface_eligible_count": 339,
   "currently_accepted_count": 0,
   "addendum_C09": "explicit lane_order, ascending default, no reassociation",

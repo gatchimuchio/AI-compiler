@@ -1,0 +1,899 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AICompiler R8 D07 internal design artifacts",
+  "description": "Exact logical layout and typed static-data/constant evidence; physical ABI/relocation proof separate, no live descriptor ID serialized.",
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "SDec": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$"
+    },
+    "Hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "LiteralValue": {
+      "$ref": "AIC_1_0.strict.candidate.schema.json#/$defs/LiteralValue"
+    },
+    "SymbolAddress": {
+      "$ref": "AIC_1_0.strict.candidate.schema.json#/$defs/SymbolAddress"
+    },
+    "EntityRef": {
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/EntityRef"
+    },
+    "FieldPath": {
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/FieldPath"
+    },
+    "Diagnostic": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+    },
+    "Range": {
+      "type": "object",
+      "properties": {
+        "offset_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "offset_bytes",
+        "size_bytes"
+      ],
+      "additionalProperties": false
+    },
+    "Slot": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "RECORD_FIELD",
+            "TUPLE_POSITION",
+            "UNION_MEMBER",
+            "VARIANT_PAYLOAD",
+            "VARIANT_TAG"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "offset_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "alignment_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "active_tag": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/SDec"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "type_id",
+        "offset_bytes",
+        "size_bytes",
+        "alignment_bytes",
+        "active_tag"
+      ],
+      "additionalProperties": false
+    },
+    "Repeat": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "ARRAY",
+            "VECTOR"
+          ]
+        },
+        "element_type": {
+          "$ref": "#/$defs/Id"
+        },
+        "count": {
+          "$ref": "#/$defs/UDec"
+        },
+        "stride_bytes": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "kind",
+        "element_type",
+        "count",
+        "stride_bytes"
+      ],
+      "additionalProperties": false
+    },
+    "VariantLayout": {
+      "type": "object",
+      "properties": {
+        "tag_type": {
+          "$ref": "#/$defs/Id"
+        },
+        "tag_offset_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "payload_offset_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "payload_slot_bytes": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "tag_type",
+        "tag_offset_bytes",
+        "payload_offset_bytes",
+        "payload_slot_bytes"
+      ],
+      "additionalProperties": false
+    },
+    "LayoutRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.R8.LayoutRecord/1"
+        },
+        "module_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "type_decl_sha256": {
+          "$ref": "#/$defs/Hash"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "layout_mode": {
+          "type": "string",
+          "enum": [
+            "logical",
+            "extern_abi"
+          ]
+        },
+        "logical_policy": {
+          "const": "R8.logical-layout/1"
+        },
+        "external_abi_plan": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/ContentRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "alignment_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "stride_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "storage_eligibility": {
+          "type": "string",
+          "enum": [
+            "STORABLE",
+            "MANAGED_STORABLE",
+            "SSA_ONLY"
+          ]
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Slot"
+          },
+          "minItems": 0
+        },
+        "repeat": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/Repeat"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "variant": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/VariantLayout"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "top_level_padding": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Range"
+          },
+          "minItems": 0
+        },
+        "representation_contract": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "module_id",
+        "type_id",
+        "type_decl_sha256",
+        "semantic_profile",
+        "target_profile",
+        "layout_mode",
+        "logical_policy",
+        "external_abi_plan",
+        "size_bytes",
+        "alignment_bytes",
+        "stride_bytes",
+        "storage_eligibility",
+        "slots",
+        "repeat",
+        "variant",
+        "top_level_padding",
+        "representation_contract"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "layout_mode": {
+                "const": "extern_abi"
+              }
+            },
+            "required": [
+              "layout_mode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "external_abi_plan": {
+                "properties": {
+                  "kind": {
+                    "const": "SOME"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "external_abi_plan": {
+                "properties": {
+                  "kind": {
+                    "const": "NONE"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ConstValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "LITERAL"
+            },
+            "value": {
+              "$ref": "#/$defs/LiteralValue"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SYMBOL_ADDRESS"
+            },
+            "value": {
+              "$ref": "#/$defs/SymbolAddress"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ConstNodeObservation": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "value": {
+          "$ref": "#/$defs/ConstValue"
+        }
+      },
+      "required": [
+        "node_id",
+        "type_id",
+        "op_id",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "ConstantEvaluation": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.R8.ConstantEvaluation/1"
+        },
+        "constant_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "dependency_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContentRef"
+          },
+          "minItems": 0
+        },
+        "resource_ledger": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConstNodeObservation"
+          },
+          "minItems": 0
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "REJECTED",
+            "FAIL",
+            "TIMEOUT",
+            "BLOCKED",
+            "UNKNOWN"
+          ]
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/ConstValue"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "schema",
+        "constant_id",
+        "type_id",
+        "source_ref",
+        "semantic_profile",
+        "target_profile",
+        "dependency_refs",
+        "resource_ledger",
+        "nodes",
+        "status",
+        "result",
+        "diagnostics"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "PASS"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "properties": {
+                  "kind": {
+                    "const": "SOME"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "result": {
+                "properties": {
+                  "kind": {
+                    "const": "NONE"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Relocation": {
+      "type": "object",
+      "properties": {
+        "offset_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "width_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "address": {
+          "$ref": "#/$defs/SymbolAddress"
+        },
+        "native_relocation_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "offset_bytes",
+        "width_bytes",
+        "address",
+        "native_relocation_profile"
+      ],
+      "additionalProperties": false
+    },
+    "DescriptorFixup": {
+      "type": "object",
+      "properties": {
+        "global_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "field_path": {
+          "$ref": "#/$defs/FieldPath"
+        },
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "IMMUTABLE_BYTES_VIEW",
+            "IMMUTABLE_STRING_VIEW",
+            "REGISTERED_REGION_REFERENCE",
+            "TYPED_FUNCTION_ID",
+            "NULL_OR_EMPTY"
+          ]
+        },
+        "backing_or_symbol": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/ContentRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "symbol_address": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/SymbolAddress"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "layout_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "trusted_registration_contract": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "global_id",
+        "field_path",
+        "type_id",
+        "kind",
+        "backing_or_symbol",
+        "symbol_address",
+        "layout_ref",
+        "trusted_registration_contract"
+      ],
+      "additionalProperties": false
+    },
+    "StaticGlobal": {
+      "type": "object",
+      "properties": {
+        "global_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "layout_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "RODATA",
+            "DATA",
+            "BSS",
+            "TLS"
+          ]
+        },
+        "mutability": {
+          "type": "string",
+          "enum": [
+            "mutable",
+            "immutable"
+          ]
+        },
+        "alignment_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "logical_size_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "physical_backing_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "initialization": {
+          "type": "string",
+          "enum": [
+            "TYPED_ZERO",
+            "CONSTANT_BYTES",
+            "PHYSICAL_RELOCATION",
+            "PROTECTED_DESCRIPTOR_FIXUP",
+            "RUNTIME_INITIALIZER"
+          ]
+        },
+        "runtime_initializer": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "relocations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Relocation"
+          },
+          "minItems": 0
+        },
+        "protected_fixups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DescriptorFixup"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "global_id",
+        "type_id",
+        "layout_ref",
+        "storage",
+        "mutability",
+        "alignment_bytes",
+        "logical_size_bytes",
+        "physical_backing_ref",
+        "initialization",
+        "runtime_initializer",
+        "relocations",
+        "protected_fixups"
+      ],
+      "additionalProperties": false
+    },
+    "StaticDataPlan": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.R8.StaticDataPlan/1"
+        },
+        "module_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "validated_ir": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "globals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StaticGlobal"
+          },
+          "minItems": 0
+        },
+        "module_lifecycle_plan": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "resource_ledger": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "module_id",
+        "semantic_profile",
+        "target_profile",
+        "validated_ir",
+        "globals",
+        "module_lifecycle_plan",
+        "resource_ledger"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/LayoutRecord"
+    },
+    {
+      "$ref": "#/$defs/ConstantEvaluation"
+    },
+    {
+      "$ref": "#/$defs/StaticDataPlan"
+    }
+  ]
+}

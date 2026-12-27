@@ -1,0 +1,376 @@
+{
+  "kind": "DP14_FinalObjectWriterSourceEvidence",
+  "sources": [
+    {
+      "file_label": "elf02",
+      "url": "https://gabi.xinuos.com/v42/elf/02-eheader.html",
+      "bytes": 38436,
+      "sha256": "154d7cd075376874e2502d71be3606864345861bcb4784fd5b54a7649f51f444",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "ELF GABI4.2 eheader",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "154d7cd075376874e2502d71be3606864345861bcb4784fd5b54a7649f51f444",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "elf03",
+      "url": "https://gabi.xinuos.com/v42/elf/03-sheader.html",
+      "bytes": 95456,
+      "sha256": "69eaf7ae6b281ed6b43e0d80c23f65df41988297dbab63c284eb9d9c53278a87",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "ELF GABI4.2 sheader",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "69eaf7ae6b281ed6b43e0d80c23f65df41988297dbab63c284eb9d9c53278a87",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "elf04",
+      "url": "https://gabi.xinuos.com/v42/elf/04-strtab.html",
+      "bytes": 8258,
+      "sha256": "b567efe53b58f9fd35c03065297dae72989b913d10c2eb2d0fc22515e42b7969",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "ELF GABI4.2 strtab",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "b567efe53b58f9fd35c03065297dae72989b913d10c2eb2d0fc22515e42b7969",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "elf05",
+      "url": "https://gabi.xinuos.com/v42/elf/05-symtab.html",
+      "bytes": 40535,
+      "sha256": "7fb9fe5c99bcc6a0ec49dc12f262d15811d2687c1d3930533ded541727b00241",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "ELF GABI4.2 symtab",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "7fb9fe5c99bcc6a0ec49dc12f262d15811d2687c1d3930533ded541727b00241",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "elf06",
+      "url": "https://gabi.xinuos.com/v42/elf/06-reloc.html",
+      "bytes": 15139,
+      "sha256": "8e03d44bc9725aca6b3c971c482947e23f3ad98bb51e91e923c6af8b36c7456c",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "ELF GABI4.2 reloc",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "8e03d44bc9725aca6b3c971c482947e23f3ad98bb51e91e923c6af8b36c7456c",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "pe-format.md",
+      "url": "https://raw.githubusercontent.com/MicrosoftDocs/win32/bc82a65f74ef2c4f2f44a3d7db5f7cfebfdc3583/desktop-src/Debug/pe-format.md",
+      "bytes": 335441,
+      "sha256": "b17271a341f9b6e3204cf3f04ed905c25c03fd4cadb7a57bd4aaf38cf56a2fe0",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "COFF header, section table, reloc overflow, sym/aux/string/COMDAT, TLS and exception",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "b17271a341f9b6e3204cf3f04ed905c25c03fd4cadb7a57bd4aaf38cf56a2fe0",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "loader.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/xnu/a1e26a70f38d1d7daa7b49b258e2f8538ad81650/EXTERNAL_HEADERS/mach-o/loader.h",
+      "bytes": 71322,
+      "sha256": "8780a1e622375833b563f488bc820422c2fb5b8727bb8df8ceaa73ab6f0f88e3",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "XNU 11417.121.6 Mach-O native record definitions",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "8780a1e622375833b563f488bc820422c2fb5b8727bb8df8ceaa73ab6f0f88e3",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "nlist.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/xnu/a1e26a70f38d1d7daa7b49b258e2f8538ad81650/EXTERNAL_HEADERS/mach-o/nlist.h",
+      "bytes": 13793,
+      "sha256": "9e1a328c1a9632fae48d4d95b09d377f5007374ddb8addad97e0841052304c96",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "XNU 11417.121.6 Mach-O native record definitions",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "9e1a328c1a9632fae48d4d95b09d377f5007374ddb8addad97e0841052304c96",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "reloc.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/xnu/a1e26a70f38d1d7daa7b49b258e2f8538ad81650/EXTERNAL_HEADERS/mach-o/reloc.h",
+      "bytes": 10506,
+      "sha256": "2c011c2a5266c4f3966a3eed80fb3348e0c0dc3a545bff36319a8b46d984f327",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "XNU 11417.121.6 Mach-O native record definitions",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "2c011c2a5266c4f3966a3eed80fb3348e0c0dc3a545bff36319a8b46d984f327",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "object-files.tex",
+      "url": "https://gitlab.com/x86-psABIs/x86-64-ABI/-/raw/e1ce098331da5dbd66e1ffc74162380bcc213236/x86-64-ABI/object-files.tex",
+      "bytes": 31587,
+      "sha256": "8fb53776818ea60e1f242e18ee9f360499223c63ae33808e92cd9d8b60363c1a",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "AMD64 ELF .eh_frame type+records, TLS reloc/FS semantics",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "8fb53776818ea60e1f242e18ee9f360499223c63ae33808e92cd9d8b60363c1a",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "amd64-low-level.tex",
+      "url": "https://gitlab.com/x86-psABIs/x86-64-ABI/-/raw/e1ce098331da5dbd66e1ffc74162380bcc213236/x86-64-ABI/low-level-sys-info.tex",
+      "bytes": 105138,
+      "sha256": "2d42f2ab76b99a3b8456e6bc07e18314e85991119f72db90ca1175328e27b705",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "AMD64 frame register and exception conventions",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "2d42f2ab76b99a3b8456e6bc07e18314e85991119f72db90ca1175328e27b705",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "aaelf64.rst",
+      "url": "https://raw.githubusercontent.com/ARM-software/abi-aa/2025Q1/aaelf64/aaelf64.rst",
+      "bytes": 149177,
+      "sha256": "6ffa88bcaf204f7443dceb2c1d0aace377f2c33e91c248473b0d6640e788657b",
+      "source_role": "ADOPTED_PRIMARY",
+      "scope": "A64 ELF mapping symbols, TLS GD codes 513/514, ABI object fields",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "6ffa88bcaf204f7443dceb2c1d0aace377f2c33e91c248473b0d6640e788657b",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "aadwarf64.rst",
+      "url": "https://raw.githubusercontent.com/ARM-software/abi-aa/2025Q1/aadwarf64/aadwarf64.rst",
+      "bytes": 33998,
+      "sha256": "25fde4f828f3db23909072f343e2d9a6ca4f7f0f742420848f5890407078fbe5",
+      "source_role": "OFFICIAL_SUPPLEMENT",
+      "scope": "AArch64 DWARF register mapping",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "addenda32.rst",
+      "url": "https://raw.githubusercontent.com/ARM-software/abi-aa/2025Q1/addenda32/addenda32.rst",
+      "bytes": 162225,
+      "sha256": "37f49b7312d8950da5cb2dc6dc05561867aa859507c039cea66f146d7ec7edba",
+      "source_role": "OFFICIAL_SUPPLEMENT",
+      "scope": "Attribute container format length/tag file semantics lines729-820",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "dwarf5.pdf",
+      "url": "https://dwarfstd.org/doc/DWARF5.pdf",
+      "bytes": 3662602,
+      "sha256": "cc9a9b49163aa7c65923b45ade0df6f5dff5ee50ecf8e5938c03ffbfa06a25e4",
+      "source_role": "OFFICIAL_SUPPLEMENT",
+      "scope": "DWARF5 ch6.4 p189+, p257 table7.29 exact CFI opcodes; 477 pages",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "winnt.h",
+      "url": "https://raw.githubusercontent.com/microsoft/win32metadata/7c49607e21cdfa37d302f651bfa031beb7b81760/generation/WinSDK/RecompiledIdlHeaders/um/winnt.h",
+      "bytes": 876163,
+      "sha256": "d66df443218279ed2ffe7718b5347e64bf712dbfa5d25a3b0692787169405c69",
+      "source_role": "MICROSOFT_OFFICIAL_SUPPLEMENT",
+      "scope": "BigObj header, section max, symbol EX aux sizes, weak/COMDAT/overflow constants",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "native_sdk_exact_match": "UNKNOWN supplemental metadata snapshot, not actual floor SDK headers"
+    },
+    {
+      "file_label": "win-x64-unwind.html",
+      "url": "https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64?view=msvc-170",
+      "bytes": 83497,
+      "sha256": "164c08ac3a4b120f7935bebd24fc46c4f0178fbdad35f39a06110cc95b72777f",
+      "source_role": "MICROSOFT_OFFICIAL_SUPPLEMENT",
+      "scope": "RUNTIME_FUNCTION, UNWIND_INFO, unwind op codes and epilogs",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "content_git_commit": "e61067551f92a1c7beaad20c04b9f5ccfd2b5dd6",
+      "metadata_commit_matches_adopted": true,
+      "wrapper_difference": "actual bytes differ from prior snapshot; content git source private docs repo and direct public raw commit URL 404; current official rendered document read",
+      "previous_pin_sha256": "dd9e6cea91cd3c110af13064e8ace4de4284ab2ae56fdd8af537a0d5acd66669",
+      "pin_match": "DIFFERENT_BYTES"
+    },
+    {
+      "file_label": "win-arm64-unwind.html",
+      "url": "https://learn.microsoft.com/en-us/cpp/build/arm64-exception-handling?view=msvc-170",
+      "bytes": 100609,
+      "sha256": "c706142bf5d764844eb02d35e6c239a25e78cb62e7eac4eb2dd985e0c1f32a05",
+      "source_role": "MICROSOFT_OFFICIAL_SUPPLEMENT",
+      "scope": "Full xdata version0, scope, extension, opcode layouts",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "content_git_commit": "30a26d854c2a6b471d725c1c5e9797d85b88fe60",
+      "metadata_commit_matches_adopted": true,
+      "wrapper_difference": "actual bytes differ from prior snapshot; metadata same commit; read current official rendered content",
+      "previous_pin_sha256": "8c6a1043c6aec6c98d22871e52de3cb8ab016423fe2a075ddb80b66",
+      "pin_match": "DIFFERENT_BYTES"
+    },
+    {
+      "file_label": "ld64-header.hpp",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/ld64/f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c/src/ld/HeaderAndLoadCommands.hpp",
+      "bytes": 68391,
+      "sha256": "8c8e676a70f316a0f4dc440354f0b0810994c2dcf84a309c4a39079b25656e6a",
+      "source_role": "APPLE_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "Apple MH_OBJECT container protection/file coordinates",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "ld64-parser.cpp",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/ld64/f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c/src/ld/parsers/macho_relocatable_file.cpp",
+      "bytes": 364396,
+      "sha256": "b732e30e751ad37b78258c2ecb14da05457e9124195532a962f43255129f6363",
+      "source_role": "APPLE_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "Apple CFI SUBTRACTOR pair and compact/TLV/atom parsing",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "previous_pin_sha256": "b732e30e751ad37b78258c2ecb14da05457e9124195532a962f43255129f6363",
+      "pin_match": "MATCH"
+    },
+    {
+      "file_label": "llvm-coff.h",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/include/llvm/BinaryFormat/COFF.h",
+      "bytes": 28184,
+      "sha256": "0836723b764954cd41ca0e5834d8df7cc5ff5dc3df63f91acd56737516bf0a87",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "standard section max65279, BigObj GUID/header widths",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-coff-writer.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/MC/WinCOFFObjectWriter.cpp",
+      "bytes": 42754,
+      "sha256": "fd70435f24f408e57db8d3fe6e02fbe4e31f8f5aca9587b6f541fb7bad82e76c",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "BSS logical size; overflow sentinel incl itself, bigobj aux, associative ordering, CRC",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-coff-reader.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Object/COFFObjectFile.cpp",
+      "bytes": 86801,
+      "sha256": "4dabc46a75ccf3af4b5e953fec9334e23df82afd4c1be70ea08d77b076cb0234",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "overflow sentinel reader VA-1",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "lld-coff-input.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/lld/COFF/InputFiles.cpp",
+      "bytes": 55413,
+      "sha256": "1b8df0860ed3295d755f55c67921cf1e8a93cab71c37b9dd0ce2bb3c3870b724",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "COMDAT policy and link.exe newest unsupported",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-crc.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Support/CRC.cpp",
+      "bytes": 5332,
+      "sha256": "e0598bd4d93717b53ead3f5a0653412d2924a9534c48dbf5f9fff5e48a1488dc",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "JamCRC initializer/final XOR transformation",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-macho-writer.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/MC/MachObjectWriter.cpp",
+      "bytes": 40462,
+      "sha256": "479c04ba97d96071ddf830bbaf951f937ca312e7cdc2a991d4ddc51e2082c8b4",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "MH_OBJECT layout/protection/descending reloc order",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-compact-unwind.h",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/libunwind/include/mach-o/compact_unwind_encoding.h",
+      "bytes": 19025,
+      "sha256": "06f58e9d0058583b6da91ca2328fa663f80d089496a4979754ee7608fe9bd877",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "Mach compact unwind schema supplement",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-asmprinter.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/CodeGen/AsmPrinter/AsmPrinter.cpp",
+      "bytes": 175616,
+      "sha256": "fb219c946d27437ddb70a34bf80d108509d9f0d147a9c180726fcec92698ba56",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "Mach TLV descriptor 3 words",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-elf-streamer.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/MC/MCELFStreamer.cpp",
+      "bytes": 30169,
+      "sha256": "21a7d9f7ee740b1fcb532d28b11dde60a3e6112e343e2d114b55168fe047e90e",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "ELF Attribute A/vendor/Tag_File lengths",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-elf-attr-parser.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Support/ELFAttributeParser.cpp",
+      "bytes": 7520,
+      "sha256": "7fb2a6bbff4789c1fe1aff036f0b4fe62064f0409a4766b92d36feb1d1e343ae",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "nested attribute parser rules",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-riscv-targetstreamer.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Target/RISCV/MCTargetDesc/RISCVTargetStreamer.cpp",
+      "bytes": 5953,
+      "sha256": "3d62da2d977a0bf22448fb3a56fd9e1fbe53278cfdac709f63090441ceda1a61",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "observed newer atomic ABI attr excluded in psABI v1.0 baseline",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-win64eh.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/MC/MCWin64EH.cpp",
+      "bytes": 91045,
+      "sha256": "306166757f2887caf4b28c80e84405b6d62e4e953d38553bbcd1f38e1226289d",
+      "source_role": "LLVM_20.1.8_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "Arm64 extension word, epilog scope/code word count, 0xe3 padding",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "riscv-abi-v1.0.pdf",
+      "url": "https://github.com/riscv-non-isa/riscv-elf-psabi-doc/releases/download/v1.0/riscv-abi.pdf",
+      "bytes": 273939,
+      "sha256": "a8d06bdcaa82a6a4567a1904dc27ef1ca1043ebaa1f523558c927a9d72bc23d9",
+      "source_role": "ADOPTED_PRIMARY",
+      "pin_match": "MATCH",
+      "scope": "psABI v1.0 p26-32 e_flags, relocation 57/22; p35-41 call/LO and TLS; p42-44 attributes; p46 relaxation",
+      "storage_disposition": "EXISTING_PRIVATE_ORIGINAL_REUSED_NO_DUPLICATE"
+    }
+  ],
+  "retrieval_counts": {
+    "new_local_files": 35,
+    "retained_for_design": 32,
+    "existing_reused": 1,
+    "hold_unused": 3,
+    "unclassified": 0
+  },
+  "held_unused": [
+    {
+      "file_label": "llvm-wineh.cpp",
+      "bytes": 485,
+      "sha256": "4e40fbc29c98ac8fc57f9985d5d7f76b0878f9b980f99ddb9ec98e6edce3f8a3",
+      "disposition": "HOLD_NO_VERIFIED_WSL_RECYCLE_ROUTE; supplemental retrieval not needed for final artifact"
+    },
+    {
+      "file_label": "llvm-targetlowering.cpp",
+      "bytes": 106957,
+      "sha256": "36095e29f931542935817eb176c3f6ea2848e6efcdffa8eec5420a708f2bf06b",
+      "disposition": "HOLD_NO_VERIFIED_WSL_RECYCLE_ROUTE; supplemental retrieval not needed for final artifact"
+    },
+    {
+      "file_label": "llvm-machoabstraction.h",
+      "bytes": 66127,
+      "sha256": "ab91338615db7a71a39ea0df5b437826c1980eaf85ce2108b38a2fe6954aa43b",
+      "disposition": "HOLD_NO_VERIFIED_WSL_RECYCLE_ROUTE; supplemental retrieval not needed for final artifact"
+    }
+  ],
+  "source_boundary": "All listed source bytes actually retrieved except prior RISC-V PDF reused with hash rechecked. Primary pin matches recorded per source. Supplemental implementation sources resolve format ambiguities, not substitute actual Windows/macOS SDK/linker binary acceptance. No third-party source bytes copied to Git; private WSL retained/hold classification.",
+  "known_unresolved": [
+    "Windows Learn previous HTML snapshot byte mismatch with same content commit; native floor SDK binary identity and installed parser acceptance unknown",
+    "Mach weak multi-section group, foreign exception language handler/LSDA and full native TLS accessor routes still need exact producer+consumer bindings",
+    "RISC-V PCREL32 CFI 57, TLS_GD_HI20 22 and A64 GD 513/514 additions required to central relocation map",
+    "ARM64 Apple compact metadata optional via CFI route; exact native linker synthesis and ABI guard not proven"
+  ],
+  "native_witness": "UNKNOWN",
+  "quality": "NOT_RUN"
+}

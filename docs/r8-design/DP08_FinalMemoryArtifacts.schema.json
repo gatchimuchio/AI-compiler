@@ -1,0 +1,1121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AICompiler R8 D08 logical snapshot and transition design",
+  "description": "Evidence records only; value descriptor IDs cannot grant authority or restore live state by deserializing. Actual native physical refs retained only within approved D19 evidence scope.",
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$"
+    },
+    "UDec": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "PosDec": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "SDec": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$"
+    },
+    "ProfileRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/ProfileRef"
+    },
+    "ContentRef": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/ContentRef"
+    },
+    "RunIdentity": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/RunIdentity"
+    },
+    "Diagnostic": {
+      "$ref": "DP19_Evidence.draft.schema.json#/$defs/Diagnostic"
+    },
+    "EntityRef": {
+      "$ref": "DP17_EditContract.candidate.schema.json#/$defs/EntityRef"
+    },
+    "TrapKind": {
+      "$ref": "AIC_1_0.strict.candidate.schema.json#/$defs/TrapKind"
+    },
+    "Rights": {
+      "type": "string",
+      "enum": [
+        "RO",
+        "RW"
+      ]
+    },
+    "Extent": {
+      "type": "object",
+      "properties": {
+        "lower_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "upper_bytes": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "lower_bytes",
+        "upper_bytes"
+      ],
+      "additionalProperties": false
+    },
+    "AllocationIdentity": {
+      "type": "object",
+      "properties": {
+        "allocation_id": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "generation": {
+          "$ref": "#/$defs/PosDec"
+        }
+      },
+      "required": [
+        "allocation_id",
+        "generation"
+      ],
+      "additionalProperties": false
+    },
+    "OwnerScope": {
+      "type": "object",
+      "properties": {
+        "actor_id": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "scope_kind": {
+          "type": "string",
+          "enum": [
+            "FUNCTION_FRAME",
+            "THREAD",
+            "MODULE",
+            "HEAP_OWNER",
+            "EXTERNAL_REGION"
+          ]
+        },
+        "scope_identity": {
+          "$ref": "#/$defs/Id"
+        },
+        "lifetime_id": {
+          "$ref": "#/$defs/PosDec"
+        }
+      },
+      "required": [
+        "actor_id",
+        "scope_kind",
+        "scope_identity",
+        "lifetime_id"
+      ],
+      "additionalProperties": false
+    },
+    "PathStep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "FIELD",
+                "POSITION",
+                "MEMBER"
+              ]
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "VARIANT_TAG"
+            },
+            "tag": {
+              "$ref": "#/$defs/SDec"
+            }
+          },
+          "required": [
+            "kind",
+            "tag"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "INDEX"
+            },
+            "index": {
+              "$ref": "#/$defs/UDec"
+            }
+          },
+          "required": [
+            "kind",
+            "index"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TypedCell": {
+      "type": "object",
+      "properties": {
+        "cell_id": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "allocation": {
+          "$ref": "#/$defs/AllocationIdentity"
+        },
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PathStep"
+          },
+          "minItems": 0
+        },
+        "extent": {
+          "$ref": "#/$defs/Extent"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "VALID",
+            "MOVED",
+            "INVALIDATED",
+            "UNINITIALIZED",
+            "UNKNOWN"
+          ]
+        },
+        "initialized": {
+          "enum": [
+            "INITIALIZED",
+            "UNINITIALIZED",
+            "UNKNOWN"
+          ]
+        },
+        "active_member": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "active_tag": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/SDec"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "owner": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/OwnerScope"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "descriptor_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/PosDec"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "cell_id",
+        "allocation",
+        "type_id",
+        "path",
+        "extent",
+        "state",
+        "initialized",
+        "active_member",
+        "active_tag",
+        "owner",
+        "descriptor_id"
+      ],
+      "additionalProperties": false
+    },
+    "Allocation": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/AllocationIdentity"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "STACK",
+            "STATIC",
+            "HEAP",
+            "TLS",
+            "EXTERN_REGION"
+          ]
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "alignment_bytes": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "LIVE",
+            "RELEASE_PENDING",
+            "RETIRED",
+            "UNKNOWN"
+          ]
+        },
+        "owner_scope": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/OwnerScope"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "rights": {
+          "$ref": "#/$defs/Rights"
+        },
+        "shared_mode": {
+          "type": "string",
+          "enum": [
+            "EXCLUSIVE",
+            "ATOMIC_ONLY",
+            "MUTEX_PROTECTED"
+          ]
+        },
+        "sync_binding": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/PosDec"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "initialized_ranges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Extent"
+          },
+          "minItems": 0
+        },
+        "byte_storage": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "typed_cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TypedCell"
+          },
+          "minItems": 0
+        },
+        "physical_region_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "charge_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "pin_count": {
+          "$ref": "#/$defs/UDec"
+        },
+        "init_evidence": {
+          "enum": [
+            "KNOWN",
+            "PARTIAL",
+            "UNKNOWN"
+          ]
+        }
+      },
+      "required": [
+        "identity",
+        "kind",
+        "size_bytes",
+        "alignment_bytes",
+        "state",
+        "owner_scope",
+        "rights",
+        "shared_mode",
+        "sync_binding",
+        "initialized_ranges",
+        "byte_storage",
+        "typed_cells",
+        "physical_region_ref",
+        "charge_ref",
+        "pin_count",
+        "init_evidence"
+      ],
+      "additionalProperties": false
+    },
+    "LogicalView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "element_type": {
+          "$ref": "#/$defs/Id"
+        },
+        "count": {
+          "$ref": "#/$defs/UDec"
+        },
+        "index": {
+          "$ref": "#/$defs/UDec"
+        },
+        "stride_bytes": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "id",
+        "element_type",
+        "count",
+        "index",
+        "stride_bytes"
+      ],
+      "additionalProperties": false
+    },
+    "Reference": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "const": "NULL"
+            },
+            "descriptor_id": {
+              "const": "0"
+            }
+          },
+          "required": [
+            "type_id",
+            "kind",
+            "descriptor_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "kind": {
+              "const": "LIVE"
+            },
+            "descriptor_id": {
+              "$ref": "#/$defs/PosDec"
+            },
+            "allocation": {
+              "$ref": "#/$defs/AllocationIdentity"
+            },
+            "offset_bytes": {
+              "$ref": "#/$defs/UDec"
+            },
+            "bounds": {
+              "$ref": "#/$defs/Extent"
+            },
+            "rights": {
+              "$ref": "#/$defs/Rights"
+            },
+            "owner_scope": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/OwnerScope"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "lease_id": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/PosDec"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "lifetime_id": {
+              "$ref": "#/$defs/PosDec"
+            },
+            "logical_view": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "NONE"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "SOME"
+                    },
+                    "value": {
+                      "$ref": "#/$defs/LogicalView"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "liveness": {
+              "enum": [
+                "LIVE",
+                "STALE",
+                "UNKNOWN"
+              ]
+            }
+          },
+          "required": [
+            "type_id",
+            "kind",
+            "descriptor_id",
+            "allocation",
+            "offset_bytes",
+            "bounds",
+            "rights",
+            "owner_scope",
+            "lease_id",
+            "lifetime_id",
+            "logical_view",
+            "liveness"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Lease": {
+      "type": "object",
+      "properties": {
+        "lease_id": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "allocation": {
+          "$ref": "#/$defs/AllocationIdentity"
+        },
+        "holder": {
+          "$ref": "#/$defs/OwnerScope"
+        },
+        "extent": {
+          "$ref": "#/$defs/Extent"
+        },
+        "access": {
+          "type": "string",
+          "enum": [
+            "READ",
+            "WRITE",
+            "SHARED_SYNC"
+          ]
+        },
+        "parent_lease": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/PosDec"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ACTIVE",
+            "RELEASED",
+            "UNKNOWN"
+          ]
+        },
+        "pin_count": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "lease_id",
+        "allocation",
+        "holder",
+        "extent",
+        "access",
+        "parent_lease",
+        "state",
+        "pin_count"
+      ],
+      "additionalProperties": false
+    },
+    "RawCarrier": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "width_bits": {
+          "const": "64"
+        },
+        "address_bits": {
+          "$ref": "#/$defs/UDec"
+        },
+        "unsafe_scope": {
+          "$ref": "#/$defs/Id"
+        },
+        "authority_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "region_pin": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/PosDec"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "profile",
+        "width_bits",
+        "address_bits",
+        "unsafe_scope",
+        "authority_ref",
+        "region_pin"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryState": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.R8.MemoryState/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "REFERENCE",
+            "NATIVE_OBSERVATION"
+          ]
+        },
+        "allocations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Allocation"
+          },
+          "minItems": 0
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          },
+          "minItems": 0
+        },
+        "leases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Lease"
+          },
+          "minItems": 0
+        },
+        "raw_carriers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RawCarrier"
+          },
+          "minItems": 0
+        },
+        "resource_ledger": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "effect_trace": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "semantic_profile",
+        "target_profile",
+        "origin",
+        "allocations",
+        "references",
+        "leases",
+        "raw_carriers",
+        "resource_ledger",
+        "effect_trace"
+      ],
+      "additionalProperties": false
+    },
+    "GuardCheck": {
+      "type": "object",
+      "properties": {
+        "order": {
+          "$ref": "#/$defs/UDec"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "IDENTITY",
+            "TYPE_SCOPE",
+            "ADDRESS_ARITHMETIC",
+            "OWNER_LEASE_RIGHTS",
+            "SYNC_RACE",
+            "BOUNDS",
+            "ALIGNMENT",
+            "INITIALIZED_REPRESENTATION",
+            "RESOURCE_EFFECT_ADMISSION",
+            "PIN_COMMIT"
+          ]
+        },
+        "contract_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "result": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "FAIL",
+            "BLOCKED",
+            "UNKNOWN",
+            "NOT_RUN"
+          ]
+        }
+      },
+      "required": [
+        "order",
+        "kind",
+        "contract_ref",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryTransition": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.R8.MemoryTransition/1"
+        },
+        "identity": {
+          "$ref": "#/$defs/RunIdentity"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "node": {
+          "$ref": "#/$defs/EntityRef"
+        },
+        "semantic_site_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "before_state": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "after_state": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "guards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GuardCheck"
+          },
+          "minItems": 0
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "COMPLETED",
+            "TRAPPED",
+            "KNOWN_ERROR",
+            "PARTIAL",
+            "UNKNOWN",
+            "BLOCKED",
+            "NOT_STARTED",
+            "LIMIT_REACHED",
+            "TIMEOUT"
+          ]
+        },
+        "trap_kind": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/TrapKind"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "effect_observation": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "resource_ledger": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "schema",
+        "identity",
+        "operation_id",
+        "node",
+        "semantic_site_id",
+        "actor_id",
+        "before_state",
+        "after_state",
+        "guards",
+        "status",
+        "trap_kind",
+        "effect_observation",
+        "resource_ledger",
+        "diagnostics"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "TRAPPED"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "trap_kind": {
+                "properties": {
+                  "kind": {
+                    "const": "SOME"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "trap_kind": {
+                "properties": {
+                  "kind": {
+                    "const": "NONE"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/MemoryState"
+    },
+    {
+      "$ref": "#/$defs/MemoryTransition"
+    }
+  ]
+}

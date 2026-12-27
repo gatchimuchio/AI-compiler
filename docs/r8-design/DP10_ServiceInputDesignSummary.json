@@ -1,0 +1,57 @@
+{
+  "subject": "AICompiler",
+  "scope": "DP10/11 current ordered service input binding and D08 owner/boundary authority preparation",
+  "state": "CONCRETE_DESIGN_PENDING_FORMAL_DP09_DP10_DP11",
+  "canonical_basis": {
+    "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
+    "sha256": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d"
+  },
+  "prior_reference_metadata_basis": {
+    "path": "docs/r8-design/DP10_DP11_RefTypesAndCoverage.json",
+    "sha256": "aad1cb2c14fe32b224b87b073dfa316ca8177adbed381a6e16ed825d57ba8f95"
+  },
+  "prior_basis_note": "Prior reference metadata/table is preserved source snapshot; current ordered input refs and canonical row identities are in DP10_ServiceInputBindings. Exact central final metadata/authorization and downstream DP09/DP11/DP15 bindings remain open.",
+  "counts": {
+    "existing_service_ids": 46,
+    "named_input_and_owner_families": 16,
+    "concrete_helper_and_dependency_type_decls": 20,
+    "region_authority_rows": 16,
+    "producer_contracts": 7
+  },
+  "design_audit": {
+    "service_slot_canonical_exact": "46/46 PASS",
+    "generated_nominal_type_id_ref_checks": "20/20 PASS, no duplicate conflicting ProcessInfo identity",
+    "TypeDecl_Draft2020_12_projection": "20/20 PASS",
+    "actual_runtime_authority": "UNKNOWN"
+  },
+  "assets": [
+    {
+      "path": "docs/r8-design/DP10_ServiceInputTypeRegistry.jsonl",
+      "sha256": "e0dc3fbb3ae1f8da26a7b05d6606132dad90956e95b40de5e431756374a0efc5"
+    },
+    {
+      "path": "docs/r8-design/DP10_ServiceInputConcreteTypeDecls.jsonl",
+      "sha256": "b3f8429bcf91dd0a7cd0ac8272d8b28e9973a7f001f473a47a37a33d1fb2d16a"
+    },
+    {
+      "path": "docs/r8-design/DP10_ServiceInputBindings.jsonl",
+      "sha256": "f296df05bc2debd0af93252ac6d613ebbf80be91a4f6e6358a0f4880f8dc1b9a"
+    },
+    {
+      "path": "docs/r8-design/DP10_ServiceInputProducerContract.jsonl",
+      "sha256": "f044eb57227c51831691bc70b3adcc8064cb81112bf6ed53c8595a8fd0039ac2"
+    },
+    {
+      "path": "docs/r8-design/DP10_RegionBoundaryAuthorityDesign.jsonl",
+      "sha256": "8a1e39912f9d77f2569b882e5138c33fc31efc03b7f72311846f206c99900400"
+    }
+  ],
+  "remaining": [
+    "Owner/CurrentThread trusted ordinary producer via DP09/11 and exact capability/right/reference policy registry",
+    "Exact target OS service native implementation design, effects/observations/limits and per-profile host availability",
+    "DP05 common validator final domain registry binding and DP07 final helper sizes/ownership",
+    "DP10 and DP11 formal prerequisite closure, D24 complete domain audit"
+  ],
+  "quality": "NOT_RUN",
+  "implementation": "NOT_STARTED"
+}

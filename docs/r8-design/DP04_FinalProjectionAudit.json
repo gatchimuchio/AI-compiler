@@ -24,19 +24,19 @@
     []
   ],
   "union_occurrences_by_format": {
-    "AIC_1_0.strict.candidate.schema.json": 441,
-    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": 441
+    "AIC_1_0.strict.candidate.schema.json": 453,
+    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": 453
   },
   "pair_proof_counts_by_format": {
     "AIC_1_0.strict.candidate.schema.json": {
       "disjoint_fixed_hex_width": 1,
       "distinct_closed_required_fields": 136,
-      "required_field_discriminator": 78681,
+      "required_field_discriminator": 78695,
       "distinct_json_type": 1
     },
     "AIC_K_1_0_candidate_1.strict.candidate.schema.json": {
       "disjoint_fixed_hex_width": 1,
-      "disjoint_array_arity": 125,
+      "disjoint_array_arity": 139,
       "required_slot_discriminator": 78692,
       "distinct_json_type": 1
     }
@@ -1120,24 +1120,75 @@
   },
   "projection_result": "MATCH_936_OF_936",
   "current_source_sha256": {
-    "DP04_CodecDefinitionTable.jsonl": "670bffabe1f12cb04d1d023046a313d520e9127553afcea3ede83fb9155b3898",
-    "DP04_OpcodeSlots.jsonl": "a84f3911bc2e6fab2c7082e4f6510ec8724cf069bbf15fee67feba5539a5e7e4",
-    "DP04_CardProjection.design.jsonl": "a85e7d560c62642e56d711a7e6f7562d370f22dbe3b54d4365bdaabbf90b46be",
+    "DP04_CodecDefinitionTable.jsonl": "0071f04830f06879e8be1b2d95bf804f7899ce110f4036b414936bbe1d17d06f",
+    "DP04_OpcodeSlots.jsonl": "fed06140f0762d95b1bfdd2d9a7369096ff8003b1d41734fe5c0b166c39b8dc0",
+    "DP04_CardProjection.design.jsonl": "03bbc1f5c8c55bb1a18752f906222cdc9e976300bd30506f39f818b6bf2b6f06",
     "DP04_RecordSlots.jsonl": "4ca897911745b0d6deeb54b6eb28a128b59984e625e78972c057e34681c749e7",
-    "OpcodeSchema.normalized.jsonl": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096",
-    "TypeSchema.concrete.jsonl": "7146b2bce4fd8ff69b1303fc962e669841e2dc1fd6bb3c4d959fefa46b76b40a",
+    "OpcodeSchema.normalized.jsonl": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d",
+    "TypeSchema.concrete.jsonl": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc",
     "DP05_AggregateProjectionIntegration.jsonl": "f39a68faed02bda0cc2d0b731b551f145a6f1f0668ad5131234468df344ab457",
     "DP08_EffectTokenIntegration.jsonl": "31ba7739d44efe669fbcc1ec6a24197b62f7f0dffe4c7a6ca0be5f76abd95d5e",
     "DP10_ProcessInfoIntegration.jsonl": "0e4fcc7eceb409ecc987cc181a1737c749ede192bc85cacc89eacd668cd25197",
     "DP10_ProcessInfoConcreteTypeDecls.jsonl": "8a71b72fcfceced1e382846639ce13063e2b03157f96c1fa6f89a04e945d5c53",
     "DP04_GenerationContract.jsonl": "749f00ec9806269e341e36fd10187b2adfe99c3aaf5165018b0c2100d59c17e8",
     "DP04_D17_FieldResolver.jsonl": "0d2a88fdb1af9188ea7d9de28dce33a5b25f522e7ffc5cef3ae0a99c2cde0667",
-    "AIC_1_0.strict.candidate.schema.json": "82527b7a8908ef5dcee1337fb688b0ebfbaca4bf141d7cdded87281bba5872c4",
-    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "485b79d092df4b7340df65c643052f064bf0c2a027eff9fff3d2436aad21976e"
+    "AIC_1_0.strict.candidate.schema.json": "ca4f0e44cb05ef21a7637695922b1e59ae113062ed83fb02609fedafc35c9868",
+    "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "7e6364abe72f2da3e7e5c24a8dc98750f982f9017db04995c24cae7e2a083b75",
+    "DP06_VectorMemoryIntegration.jsonl": "c68a7d5000a58c6326e8b5e611c48f7b9fe8405a10b1a716f7bb60dad9cef167",
+    "DP08_FinalLoadTransferDelta.jsonl": "d94b1123be85b9e7264d8dca6219bd7d7ae2465130ca695abf76b11751e1937e"
   },
   "post_audit_delta": {
-    "path": "docs/r8-design/DP11_FenceCapabilityIntegration.jsonl",
-    "sha256": "5b238925fdef82d2aa847271f2cf97fcce5a43974f92864ddff296cd90fb48a9",
-    "interpretation": "Normalized atomic.fence required/type corrected to already-existing mandatory AtomicFenceCapabilityRef projection; both structural schema bytes unchanged, previous projection/union proofs apply."
+    "changed_definitions": [
+      "Op_load",
+      "Op_vector.load",
+      "Op_vector.masked_load",
+      "Op_vector.masked_store",
+      "Op_vector.store"
+    ],
+    "new_pair_proofs_each_format": 14,
+    "retained_prior_proofs_each_format": 78819,
+    "union_pairs_each_format": 78833,
+    "evidence": "12 added NONE/SOME unions and 2 store-result unions extended, exact required kind constant in canonical, disjoint tuple lengths 1/2 in compact; all remaining proof discriminants unchanged. Load transfer closed enum only. 936 current descriptor projections, 349 canonical/slot/card rows exact."
+  },
+  "previous_projection_snapshot": {
+    "union_occurrences_by_format": {
+      "AIC_1_0.strict.candidate.schema.json": 441,
+      "AIC_K_1_0_candidate_1.strict.candidate.schema.json": 441
+    },
+    "pair_proof_counts_by_format": {
+      "AIC_1_0.strict.candidate.schema.json": {
+        "disjoint_fixed_hex_width": 1,
+        "distinct_closed_required_fields": 136,
+        "required_field_discriminator": 78681,
+        "distinct_json_type": 1
+      },
+      "AIC_K_1_0_candidate_1.strict.candidate.schema.json": {
+        "disjoint_fixed_hex_width": 1,
+        "disjoint_array_arity": 125,
+        "required_slot_discriminator": 78692,
+        "distinct_json_type": 1
+      }
+    },
+    "current_source_sha256": {
+      "DP04_CodecDefinitionTable.jsonl": "670bffabe1f12cb04d1d023046a313d520e9127553afcea3ede83fb9155b3898",
+      "DP04_OpcodeSlots.jsonl": "a84f3911bc2e6fab2c7082e4f6510ec8724cf069bbf15fee67feba5539a5e7e4",
+      "DP04_CardProjection.design.jsonl": "a85e7d560c62642e56d711a7e6f7562d370f22dbe3b54d4365bdaabbf90b46be",
+      "DP04_RecordSlots.jsonl": "4ca897911745b0d6deeb54b6eb28a128b59984e625e78972c057e34681c749e7",
+      "OpcodeSchema.normalized.jsonl": "5302cd9629a4190ec020e70297cba6bb71b52a7510732aa0dcc0bfa11c3a9096",
+      "TypeSchema.concrete.jsonl": "7146b2bce4fd8ff69b1303fc962e669841e2dc1fd6bb3c4d959fefa46b76b40a",
+      "DP05_AggregateProjectionIntegration.jsonl": "f39a68faed02bda0cc2d0b731b551f145a6f1f0668ad5131234468df344ab457",
+      "DP08_EffectTokenIntegration.jsonl": "31ba7739d44efe669fbcc1ec6a24197b62f7f0dffe4c7a6ca0be5f76abd95d5e",
+      "DP10_ProcessInfoIntegration.jsonl": "0e4fcc7eceb409ecc987cc181a1737c749ede192bc85cacc89eacd668cd25197",
+      "DP10_ProcessInfoConcreteTypeDecls.jsonl": "8a71b72fcfceced1e382846639ce13063e2b03157f96c1fa6f89a04e945d5c53",
+      "DP04_GenerationContract.jsonl": "749f00ec9806269e341e36fd10187b2adfe99c3aaf5165018b0c2100d59c17e8",
+      "DP04_D17_FieldResolver.jsonl": "0d2a88fdb1af9188ea7d9de28dce33a5b25f522e7ffc5cef3ae0a99c2cde0667",
+      "AIC_1_0.strict.candidate.schema.json": "82527b7a8908ef5dcee1337fb688b0ebfbaca4bf141d7cdded87281bba5872c4",
+      "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "485b79d092df4b7340df65c643052f064bf0c2a027eff9fff3d2436aad21976e"
+    },
+    "post_audit_delta": {
+      "path": "docs/r8-design/DP11_FenceCapabilityIntegration.jsonl",
+      "sha256": "5b238925fdef82d2aa847271f2cf97fcce5a43974f92864ddff296cd90fb48a9",
+      "interpretation": "Normalized atomic.fence required/type corrected to already-existing mandatory AtomicFenceCapabilityRef projection; both structural schema bytes unchanged, previous projection/union proofs apply."
+    }
   }
 }

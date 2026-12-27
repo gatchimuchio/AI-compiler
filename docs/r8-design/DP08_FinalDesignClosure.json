@@ -1,0 +1,110 @@
+{
+  "id": "DP08-FINAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_LOCAL_MEMORY_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION",
+  "scope": "D08/D08.runtime managed checked memory, abstract/native descriptor metadata and allocator guard, ownership, unsafe/effect boundary and D11 synchronization. Downstream actual runtime and target service/ABI producer/guard closure separate.",
+  "basis_main": "f2813ea3a5fd5b135a7675b2f9bbfc0aaea83ab3",
+  "owner_adoption": [
+    "R8-ADOPTION-DESIGN-ADDITIONS-20261226-02",
+    "R8-ADOPTION-DESIGN-AMENDMENT-20261227-03"
+  ],
+  "formal_dependencies": [
+    {
+      "id": "DP05",
+      "path": "DP05_FinalDesignClosure.json",
+      "sha256": "8b039acff3afe56f31d5c85371ad8c96b05e9dddf8c415b8317fa315c26f204b",
+      "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
+    },
+    {
+      "id": "DP07",
+      "path": "DP07_FinalDesignClosure.json",
+      "sha256": "06ec92b549c6c0c711227042b065534ff4c1dee9e94f5ab7ba8e654dcdd64d20",
+      "state": "COMPLETED_LOCAL_AGGREGATE_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
+    },
+    {
+      "id": "DP20",
+      "path": "DP20_LocalDesignClosure.json",
+      "sha256": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f",
+      "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
+    }
+  ],
+  "assets": [
+    {
+      "path": "DP08_FinalMemoryContract.jsonl",
+      "sha256": "69554abb1c650dc749aecb721a9664b7a270e540a022090777c2c8849409abe8"
+    },
+    {
+      "path": "DP08_FinalNativeRuntimeContract.jsonl",
+      "sha256": "af1b3b656d55393c3846e4cfbbf6346417afcc7b8a0872c6fe93e4c984d518d2"
+    },
+    {
+      "path": "DP08_FinalMemoryArtifacts.schema.json",
+      "sha256": "98255f498d0b88770391ebc9b5bed8eb00596ae797a1e85652c80c42fe6b7664"
+    },
+    {
+      "path": "DP08_FinalLoadTransferDelta.jsonl",
+      "sha256": "d94b1123be85b9e7264d8dca6219bd7d7ae2465130ca695abf76b11751e1937e"
+    },
+    {
+      "path": "DP08_FinalOperationRows.jsonl",
+      "sha256": "2516fdfa5c2ddcd1ab979f53ab2f8c6b52c01f46774377af3fdb3ddb676db3bb"
+    },
+    {
+      "path": "DP08_FinalClauseCoverage.jsonl",
+      "sha256": "073c104236449aa184809f157a3460548f38a1cb28a4c0e3918a5bb7e264b196"
+    },
+    {
+      "path": "DP08_FinalDesignAudit.json",
+      "sha256": "baebe850975776e4feb66ef9757931642d45d3877eab519ae9c410783fd926c7"
+    }
+  ],
+  "coverage": {
+    "D08_rules": 8,
+    "D08_runtime_rules": 3,
+    "R08_clauses": 4,
+    "R08_assertions": 2,
+    "memory_ops": 37,
+    "vector_memory_ops": 4,
+    "typed_load_store_delta": 2,
+    "global_copy_move_integration": 2,
+    "target_semantic_delta_cells": 28,
+    "authority_port_rows": 16,
+    "source_line_refs": 186,
+    "clause_source_refs": 28,
+    "schema_refs": 89,
+    "integrated_delta_current_refs": 14,
+    "descriptor_layout": "protected u64 ID, full backing metadata separately charged"
+  },
+  "design_review": [
+    "Group DP08 parent-selected 4 rows load/store/global read/write integrated in canonical row, both DP04 schema/card/slot, DP07 result, DP08 transition, C16 28 semantic cells and shared guard digests. No change to volatile/raw/atomic semantics.",
+    "Load explicit COPY or MOVE; RW and actual exclusive ownership before consuming selected typed owner/init state to result; store designated value.move one consuming use; no implicit live owner overwrite. Exact guard failure no side effect.",
+    "DP07 protected value IDs and actual native allocation/header/descriptor/bitmap/lease/typed sidecar backing separately charged, no address/ID reuse; all pre-consumption resources and revised OS evidence limits upheld.",
+    "41 exact row contracts, all current source-line refs and direct JSON Schema refs validated; D08 full 11 rules, R08 4 clauses+2 future assertions, QP/QI/Owner links. No product/QC/Native/AI."
+  ],
+  "forward_conditions": [
+    {
+      "owner": "DP09",
+      "condition": "Exact internal helper ABI/frame/native pointer adapter/foreign import/deallocator, recipient CALL_FRAME/EFFECT_ACTOR trusted owner producer/lifetime; no external unchecked pointer or arbitrary stack/allocator."
+    },
+    {
+      "owner": "DP10",
+      "condition": "16 region/raw/vector/share/owner authority rows exact refs and typed OwnerRecipient helper; final registered service/cap/right/proof/observation bindings, explicit directional volatile rights, actual authorized target and external partial outcome. No generic wildcard. Missing registry BLOCKED."
+    },
+    {
+      "owner": "DP11",
+      "condition": "OwnerRecipient actual actor/generation producer and scope, sync exact rights/mutex/HB/lifecycle and atomic/race/D20 guard, TLS actual actor. No authority from numeric/user identity or bookkeeping locks."
+    },
+    {
+      "owner": "DP12–15",
+      "condition": "Exact internal managed guard/helper/MIR + machine/ABI/object/runtime and protected metadata region/physical allocator; actual guarded targets required, incomplete routes BLOCKED rather than pretend implementation."
+    },
+    {
+      "owner": "DP16/19/20/24",
+      "condition": "Independent model/native proof, source/region identities/evidence and revised execution guard, final semantic profile and all runtime availability. Unknown actual physical result no normal publication. DP24 complete design handoff not yet created."
+    }
+  ],
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "DesignHandoff": "NOT_CREATED",
+  "asset_class": "Seven named design artifacts plus closure retained for parent Git integration, no product/QC/temp files."
+}

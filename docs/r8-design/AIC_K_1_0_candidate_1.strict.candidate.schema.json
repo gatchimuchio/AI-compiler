@@ -12428,9 +12428,17 @@
         },
         {
           "type": "array",
-          "minItems": 0,
-          "maxItems": 0,
-          "items": false
+          "minItems": 1,
+          "maxItems": 1,
+          "items": false,
+          "prefixItems": [
+            {
+              "enum": [
+                "COPY",
+                "MOVE"
+              ]
+            }
+          ]
         }
       ]
     },
@@ -23014,19 +23022,77 @@
         },
         {
           "type": "array",
-          "minItems": 1,
-          "maxItems": 1,
+          "minItems": 3,
+          "maxItems": 3,
           "items": false,
           "prefixItems": [
             {
               "$ref": "#/$defs/Ref_VALUE"
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
         {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 4,
+          "maxItems": 4,
           "items": false,
           "prefixItems": [
             {
@@ -23034,6 +23100,41 @@
             },
             {
               "$ref": "#/$defs/Bool"
+            },
+            {
+              "enum": [
+                "MANAGED",
+                "EXTERNAL"
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Id"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         }
@@ -23071,8 +23172,8 @@
         },
         {
           "type": "array",
-          "minItems": 3,
-          "maxItems": 3,
+          "minItems": 5,
+          "maxItems": 5,
           "items": false,
           "prefixItems": [
             {
@@ -23109,13 +23210,71 @@
                   ]
                 }
               ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
         {
           "type": "array",
-          "minItems": 3,
-          "maxItems": 3,
+          "minItems": 5,
+          "maxItems": 5,
           "items": false,
           "prefixItems": [
             {
@@ -23128,6 +23287,41 @@
               "enum": [
                 "merge",
                 "zero"
+              ]
+            },
+            {
+              "enum": [
+                "MANAGED",
+                "EXTERNAL"
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Id"
+                    }
+                  ]
+                }
               ]
             }
           ]
@@ -23158,13 +23352,27 @@
                   "const": "NONE"
                 }
               ]
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": false,
+              "prefixItems": [
+                {
+                  "const": "SOME"
+                },
+                {
+                  "$ref": "#/$defs/TypeRef"
+                }
+              ]
             }
           ]
         },
         {
           "type": "array",
-          "minItems": 3,
-          "maxItems": 3,
+          "minItems": 5,
+          "maxItems": 5,
           "items": false,
           "prefixItems": [
             {
@@ -23175,13 +23383,71 @@
             },
             {
               "$ref": "#/$defs/Ref_VALUE"
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
         {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 4,
+          "maxItems": 4,
           "items": false,
           "prefixItems": [
             {
@@ -23189,6 +23455,41 @@
             },
             {
               "$ref": "#/$defs/Bool"
+            },
+            {
+              "enum": [
+                "MANAGED",
+                "EXTERNAL"
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Id"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         }
@@ -25055,13 +25356,27 @@
                   "const": "NONE"
                 }
               ]
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": false,
+              "prefixItems": [
+                {
+                  "const": "SOME"
+                },
+                {
+                  "$ref": "#/$defs/TypeRef"
+                }
+              ]
             }
           ]
         },
         {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 4,
+          "maxItems": 4,
           "items": false,
           "prefixItems": [
             {
@@ -25069,13 +25384,71 @@
             },
             {
               "$ref": "#/$defs/Ref_VALUE"
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Ref_VALUE"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
         {
           "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
+          "minItems": 4,
+          "maxItems": 4,
           "items": false,
           "prefixItems": [
             {
@@ -25083,6 +25456,41 @@
             },
             {
               "$ref": "#/$defs/Bool"
+            },
+            {
+              "enum": [
+                "MANAGED",
+                "EXTERNAL"
+              ]
+            },
+            {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "NONE"
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "const": "SOME"
+                    },
+                    {
+                      "$ref": "#/$defs/Id"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         }
