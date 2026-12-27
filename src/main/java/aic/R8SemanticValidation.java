@@ -14,12 +14,18 @@ import java.util.Set;
 final class R8SemanticValidation {
     private static final String SCHEMA="DP05_FinalValidationArtifacts.schema.json";
     private static final List<String> PHASES=List.of("P01_PROFILE_RESOURCE","P02_DECLARATION_TYPE","P03_ROW_SHAPE","P04_CFG","P05_SSA_TYPE","P06_DOMAIN_STATIC","P07_FLOW","P08_RECEIPT");
-    record Check(List<Map<String,Object>> guards){Check{guards=List.copyOf(guards);}}
+    record DomainArtifact(String kind,String identity,ContentRef ref){DomainArtifact{Objects.requireNonNull(kind);Objects.requireNonNull(identity);Objects.requireNonNull(ref);}}
+    record Check(List<Map<String,Object>> guards,List<DomainArtifact> artifacts,R8TypedCore.Fault failure){
+        Check{guards=List.copyOf(guards);artifacts=List.copyOf(artifacts);}
+        Check(List<Map<String,Object>> guards){this(guards,List.of(),null);}
+        Check(List<Map<String,Object>> guards,List<DomainArtifact> artifacts){this(guards,artifacts,null);}
+    }
     /** Internal domain validators perform actual dedicated static checks, and may emit typed pre-effect guards. */
     interface DomainVerifier {
         Check verify(Graph graph,Function function,R8OpcodeValidator.BoundNode node,R8OpcodeValidator.DomainRequirement requirement,R8SymbolJson.Checkpoint checkpoint);
         Check verifyConstant(Graph graph,ConstantGraph constant,R8OpcodeValidator.BoundNode node,R8OpcodeValidator.DomainRequirement requirement,R8SymbolJson.Checkpoint checkpoint);
-        Check verifyDeclarations(Graph graph,List<R8NumericDomain.Binding> numeric,R8SymbolJson.Checkpoint checkpoint);
+        Check verifyDeclarations(Graph graph,R8OpcodeValidator.BoundGraph bound,List<R8NumericDomain.Binding> numeric,R8FormatCodec.Structural candidate,
+                                 Map<String,Object> target,ContentRef resource,R8Budget budget,R8SymbolJson.Checkpoint checkpoint);
         Check verifyFlow(Graph graph,R8OpcodeValidator.BoundGraph bound,R8SymbolJson.Checkpoint checkpoint);
     }
     static final class Accepted {
@@ -33,10 +39,11 @@ final class R8SemanticValidation {
     R8SemanticValidation(R8EvidenceStore store,R8StageJournal journal,R8FormatCodec codec){this.store=Objects.requireNonNull(store);this.journal=Objects.requireNonNull(journal);this.codec=Objects.requireNonNull(codec);}
 
     Result validate(R8StageJournal.Operation op,R8FormatCodec.Structural candidate,R8Policy.Grant grant,ContentRef actualTarget,
-                    ContentRef resourceLedger,DomainVerifier domains,String prefix){
+                    ContentRef resourceLedger,R8Budget budget,DomainVerifier domains,String prefix){
         if(op.stage()!=R8Product.Stage.PARSE_VALIDATE||journal.view(op).status()!=R8StageJournal.Status.RUNNING||op.attemptId()==null)
             throw new AicException("E_ARTIFACT_CONFLICT","Actual running attempt PARSE_VALIDATE required");
-        Objects.requireNonNull(candidate);Objects.requireNonNull(domains);store.checkpointGuarded();
+        Objects.requireNonNull(candidate);Objects.requireNonNull(domains);Objects.requireNonNull(budget);store.checkpointGuarded();
+        if(budget.profile()!=grant.profile())throw new AicException("E_ARTIFACT_CONFLICT","Actual semantic resource profile differs");
         Map<String,Object> target=Json.obj("id",grant.target().id,"version",R8Product.current().target(grant.target()).version(),"sha256",actualTarget.sha256());
         R8RequestScope.validateProfile(store,target,R8RequestScope.ProfileKind.TARGET,actualTarget,grant);store.verifyPresent(resourceLedger);
         List<ContentRef> profiles=distinct(candidate.input().formatRef,candidate.output().formatRef,candidate.input().semanticRef,actualTarget);
@@ -72,10 +79,11 @@ final class R8SemanticValidation {
                     addGuards(guards,domains.verifyConstant(graph,constant.constant(),node,requirement,store::checkpointGuarded));
                 }
             }
-            addGuards(guards,domains.verifyDeclarations(graph,numeric,store::checkpointGuarded));
+            Check declarationsCheck=domains.verifyDeclarations(graph,bound,numeric,candidate,target,resourceLedger,budget,store::checkpointGuarded);
+            bindDomainArtifacts(op,candidate,resourceLedger,profiles,tables,declarationsCheck);addGuards(guards,declarationsCheck);
             phase.pass("P06_DOMAIN_STATIC");R8CoreFlow.FlowResult flow=R8CoreFlow.validate(graph,bound,store::checkpointGuarded);
             addGuards(guards,domains.verifyFlow(graph,bound,store::checkpointGuarded));phase.pass("P07_FLOW");
-            tables=retainTables(prefix);retainFlow(prefix,graph,flow,tables,guards,grant.profile());R8FormatCodec.IdentityMaterial material=codec.executionIdentityMaterial(candidate);
+            tables.addAll(retainTables(prefix));retainFlow(prefix,graph,flow,tables,guards,grant.profile());R8FormatCodec.IdentityMaterial material=codec.executionIdentityMaterial(candidate);
             String hash=Archive.sha256(material.preimage());
             Map<String,Object> projection=Json.obj("schema","AIC.SemanticIdentityProjection/1","policy","AIC.semantic.projection.1",
                     "policy_sha256",material.projectionPolicyDigest(),"omitted_paths",material.omittedPaths(),"canonical_ref",material.canonicalRef().wire(),"semantic_hash",hash);
@@ -106,6 +114,30 @@ final class R8SemanticValidation {
         for(Map<String,Object> g:actual.guards()){
             R8Schema.ofAsset(SCHEMA).validate("GuardObligation",g);store.verifyPresent(ContentRef.read(g.get("contract_ref")));
             if(!guards.contains(g))guards.add(g);
+        }
+        if(actual.failure()!=null)throw actual.failure();
+    }
+    private void bindDomainArtifacts(R8StageJournal.Operation op,R8FormatCodec.Structural candidate,ContentRef resource,
+            List<ContentRef> profiles,List<Map<String,Object>> tables,Check check){
+        if(check==null)throw new AicException("E_PROFILE_UNKNOWN","Domain artifact production unavailable");
+        Map<String,Integer> ordinals=new LinkedHashMap<>();Set<List<String>> identities=new LinkedHashSet<>();
+        for(DomainArtifact artifact:check.artifacts()){
+            store.checkpointGuarded();store.verifyPresent(artifact.ref());
+            Map<String,Object> body=Json.object(store.readJson(artifact.ref()));
+            String actualIdentity;
+            if(artifact.kind().equals("LAYOUT_RECORD")){
+                R8Schema.ofAsset("DP07_FinalLayoutArtifacts.schema.json").validate("LayoutRecord",body);
+                actualIdentity=Json.text(body.get("type_id"))+"/"+Json.text(body.get("layout_mode"));
+            }else if(artifact.kind().equals("CONSTANT_EVALUATION")){
+                R8Schema.ofAsset("DP07_FinalLayoutArtifacts.r2.schema.json").validate("ConstantEvaluation",body);
+                actualIdentity=Json.text(body.get("constant_id"));
+            }else throw new AicException("E_ARTIFACT_CONFLICT","Undeclared domain artifact kind");
+            if(!artifact.identity().equals(actualIdentity)||!identities.add(List.of(artifact.kind(),actualIdentity)))
+                throw new AicException("E_ARTIFACT_CONFLICT","Domain artifact identity differs or is duplicated");
+            int ordinal=ordinals.getOrDefault(artifact.kind(),0);ordinals.put(artifact.kind(),ordinal+1);
+            journal.bind(op,R8StageJournal.Role.VALIDATION,artifact.kind()+"/"+ordinal,artifact.ref(),
+                    distinct(candidate.raw(),candidate.canonical(),candidate.sourceMap(),resource),profiles);
+            tables.add(table("LIFECYCLE",artifact.kind()+"/"+actualIdentity,artifact.ref()));
         }
     }
     private static Map<String,Object> table(String role,String identity,ContentRef ref){return Json.obj("role",role,"identity",identity,"content",ref.wire());}

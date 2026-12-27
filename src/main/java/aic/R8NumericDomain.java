@@ -85,7 +85,7 @@ final class R8NumericDomain {
         }return List.copyOf(resolved);
     }
     private static Map<String,Object> attrs(Node node){return node.attributes()==null?Map.of():Json.object(wireValue(node.attributes()));}
-    private static Object wireValue(R8SymbolCodec.Value value){
+    static Object wireValue(R8SymbolCodec.Value value){
         R8SymbolCodec.Value v=R8SymbolCodec.content(value);
         if(v instanceof RecordValue record){Map<String,Object> fields=new LinkedHashMap<>();for(var field:record.fields())fields.put(field.name(),wireValue(field.value()));return java.util.Collections.unmodifiableMap(fields);}
         if(v instanceof SequenceValue sequence)return sequence.values().stream().map(R8NumericDomain::wireValue).toList();

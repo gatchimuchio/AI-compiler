@@ -1,0 +1,51 @@
+{
+  "schema": "AIC.DesignEvidenceSupplement/1",
+  "id": "R8-DP07-EVIDENCE-SUPPLEMENT-20261227",
+  "subject": "AICompiler",
+  "state": "DESIGN_EVIDENCE_TECHNICAL_CORRECTION",
+  "basis_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
+  "basis_main": "f6d2e71429d5b47362a4081671e6c6b44d3b89f1",
+  "authority": "Owner continuation delegates detailed design and construction with all adopted capabilities, resources and quality thresholds retained; internal evidence schema clarification only. No new requirement or changed semantic profile.",
+  "trace": [
+    "D07:5",
+    "D07:6",
+    "D07-FINAL-CONSTANTS",
+    "DP07-FINAL-LAYOUT",
+    "DP07-FINAL-RECEIPT",
+    "D19",
+    "DP24"
+  ],
+  "observed_defects": [
+    {
+      "origin": "DP07_FinalLayoutArtifacts.schema.json#/$defs/ConstNodeObservation",
+      "cause": "Original observation requires type and value for every node. Admitted variant.extract COPY on a no-payload alternative can execute with absent SSA result.",
+      "correction": "Explicit NO_RESULT branch with actual node/op, no invented TypeId or value, retain actual source order."
+    },
+    {
+      "origin": "DP07_FinalLayoutArtifacts.schema.json#/$defs/ConstValue",
+      "cause": "Root literal/symbol only cannot express actual recursive aggregate/union/variant containing unresolved symbolic addresses from admitted pure DAG.",
+      "correction": "Recursive exact SEQUENCE/UNION/VARIANT branches preserve typed source paths, ordered components and symbolic leaf values. Parent exact TypeId/declared fields, active tag/member and payload state checked."
+    },
+    {
+      "origin": "DP07_FinalLayoutArtifacts.schema.json#/$defs/StaticGlobal",
+      "cause": "StaticGlobal/1 lacks actual active union MemberId sidecar although logical bytes alone do not identify active member.",
+      "correction": "StaticDataPlan/2 StaticGlobal active_members ordered exact actual typed path, offset, union TypeId and MemberId. Descriptor fixups and relocation evidence retain original meaning."
+    },
+    {
+      "origin": "DP07_FinalLayoutArtifacts.schema.json#/$defs/FieldPath",
+      "cause": "Edit address path cannot identify an array slot or a union/variant payload storage location.",
+      "correction": "StaticFieldPath is an ordered closed storage path with exact FIELD, POSITION, INDEX, MEMBER, ALTERNATIVE steps, used for the static descriptors and active member evidence only."
+    }
+  ],
+  "original_schema": {
+    "path": "docs/r8-design/DP07_FinalLayoutArtifacts.schema.json",
+    "sha256": "1bb3c731e3f7b834b84f3be6a20b147debd4f9b4cfcbc5091747572a872b6702"
+  },
+  "new_schema": {
+    "path": "docs/r8-design/DP07_FinalLayoutArtifacts.r2.schema.json",
+    "sha256": "3014042979c70a4bd26af1498514eb9a37f6cd0e543c33b94b5c1ae6284d7189"
+  },
+  "compatibility": "Preserve LayoutRecord/1 and prior ConstantEvaluation/1 and StaticDataPlan/1 read as historical exact original schema. New product occurrences ConstantEvaluation/2 and StaticDataPlan/2 use supplemental schema. Do not migrate absent historical sidecar or no-result evidence into proved observation. No semantic/version/target/resource changes.",
+  "quality": "NOT_RUN",
+  "product_execution": "NOT_RUN"
+}

@@ -245,7 +245,9 @@ final class R8CoreControl {
             checkpoint.check();Set<String> required=new LinkedHashSet<>();dependencies.put(constant.id(),required);RecordValue value=record(constant.syntax().field("value"));if(!text(value,"kind").equals("PURE_EXPR"))continue;
             RecordValue expression=record(value.field("expr"));Map<String,Node> nodes=new LinkedHashMap<>();Map<String,ValueDef> values=new LinkedHashMap<>();
             for(RecordValue syntax:records(expression,"nodes")){
-                checkpoint.check();Node node=instruction(syntax,types,constant.id(),nodes.size(),false);if(node.resultType()==null)throw error("E_TYPE","PURE_CONSTANT_RESULT",syntax,"Pure expression node must declare its actual result TypeId");register(node,nodes,values);
+                checkpoint.check();Node node=instruction(syntax,types,constant.id(),nodes.size(),false);
+                if(node.resultType()==null&&!(node.opId().equals("variant.extract")&&text(node.attributes(),"transfer").equals("COPY")))throw error("E_TYPE","PURE_CONSTANT_RESULT",syntax,"Pure expression node requires actual result TypeId except exact no-payload COPY extraction");
+                register(node,nodes,values);
             }
             String result=text(expression,"result_node");ValueDef resultDef=values.get(result);if(resultDef==null||!resultDef.type().id().equals(constant.type().id()))throw error("E_TYPE","CONSTANT_RESULT_TYPE",expression.field("result_node"),"Pure expression result must resolve exact constant TypeId");
             Map<String,Set<String>> localDependencies=new LinkedHashMap<>();for(Node node:nodes.values()){
@@ -260,7 +262,7 @@ final class R8CoreControl {
             checkpoint.check();Value item=pending.removeFirst();if(item instanceof RefValue ref){if(ref.definition().equals("TypeRef"))mustType(types,ref,true);pending.add(ref.value());continue;}
             if(item instanceof VariantValue v){pending.add(v.value());continue;}if(item instanceof SequenceValue s){pending.addAll(s.values());continue;}if(!(item instanceof RecordValue rec))continue;
             switch(rec.definition()){
-                case "Ref_VALUE"->{String id=text(rec,"id");if(!values.containsKey(id))throw error("E_DOMINANCE","CONSTANT_NODE_REFERENCE",node,rec,"Pure expression references absent local node");local.add(id);}
+                case "Ref_VALUE"->{String id=text(rec,"id");ValueDef def=values.get(id);if(def==null||def.ordinal()>=node.ordinal())throw error("E_DOMINANCE","CONSTANT_NODE_REFERENCE",node,rec,"Pure expression requires an actual preceding local value definition");local.add(id);}
                 case "Ref_CONSTANT"->{String id=text(rec,"id");if(!constants.containsKey(id))throw error("E_TYPE","CONSTANT_REFERENCE",node,rec,"Pure expression references absent declared constant");required.add(id);}
                 case "Ref_FIELD","Ref_POSITION"->{ }
                 default->{if(rec.definition().startsWith("Ref_"))throw error("E_TYPE","IMPURE_CONSTANT_REFERENCE",node,rec,"Nonconstant reference in pure expression");for(FieldValue f:rec.fields())pending.add(f.value());}

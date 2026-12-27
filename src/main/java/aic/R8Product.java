@@ -16,6 +16,7 @@ import java.util.Set;
 final class R8Product {
     static final String SEMANTIC_VERSION = "AIC.semantic.r8.1";
     static final String HANDOFF_SHA256 = "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140";
+    static final String DP07_EVIDENCE_SUPPLEMENT_SHA256 = "7cf651a7d0ec5f3835c3210d30007563effdea189ffcf5748e4eb55c71f9f7aa";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -136,6 +137,16 @@ final class R8Product {
             require(hashes.putIfAbsent(path.substring("docs/r8-design/".length()), hash) == null,
                     "Duplicate design asset: " + path);
         }
+        byte[] supplement=readResource("DP07_DesignEvidenceSupplement.json");
+        requireHash(supplement,DP07_EVIDENCE_SUPPLEMENT_SHA256,"DP07 evidence supplement");
+        Map<String,Object> evidenceSupplement=object(Json.parse(supplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(evidenceSupplement.get("schema"))&&HANDOFF_SHA256.equals(evidenceSupplement.get("basis_handoff_sha256")),"Invalid supplemental design evidence identity");
+        Map<String,Object> prior=object(evidenceSupplement.get("original_schema")),replacement=object(evidenceSupplement.get("new_schema"));
+        require("docs/r8-design/DP07_FinalLayoutArtifacts.schema.json".equals(prior.get("path"))&&prior.get("sha256").equals(hashes.get("DP07_FinalLayoutArtifacts.schema.json")),"Supplemental evidence basis mismatch");
+        require("docs/r8-design/DP07_FinalLayoutArtifacts.r2.schema.json".equals(replacement.get("path")),"Supplemental evidence schema path differs");
+        String replacementHash=Json.text(replacement.get("sha256"));require(replacementHash.matches("[0-9a-f]{64}"),"Supplemental evidence schema digest absent");
+        require(hashes.putIfAbsent("DP07_FinalLayoutArtifacts.r2.schema.json",replacementHash)==null,"Duplicate supplemental schema");
+        require(hashes.putIfAbsent("DP07_DesignEvidenceSupplement.json",DP07_EVIDENCE_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

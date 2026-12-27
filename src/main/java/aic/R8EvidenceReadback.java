@@ -247,6 +247,16 @@ final class R8EvidenceReadback {
                 String asset="DP04_FinalSourceMap.schema.json",root=R8EvidenceStore.TypedSchema.ROOT;
                 schemaEdges(b.content(),asset,root,typed(b.content(),asset,root));return;
             }
+            if(role.equals("IR:TYPED_IR")||role.equals("VALIDATION:SEMANTIC_REPORT")){
+                String asset="DP05_FinalValidationArtifacts.schema.json",definition=role.equals("IR:TYPED_IR")?"TypedIR":"ValidationRecord";
+                schemaEdges(b.content(),asset,definition,typed(b.content(),asset,definition));return;
+            }
+            if(role.matches("VALIDATION:LAYOUT_RECORD/(0|[1-9][0-9]*)")||role.matches("VALIDATION:CONSTANT_EVALUATION/(0|[1-9][0-9]*)")||role.equals("IR:STATIC_DATA_PLAN")){
+                String definition=role.startsWith("VALIDATION:LAYOUT_RECORD/")?"LayoutRecord":role.startsWith("VALIDATION:CONSTANT_EVALUATION/")?"ConstantEvaluation":"StaticDataPlan";
+                Map<String,Object> body=metadata(b.content());String version=Json.text(body.get("schema"));
+                String asset=version.endsWith("/2")?"DP07_FinalLayoutArtifacts.r2.schema.json":"DP07_FinalLayoutArtifacts.schema.json";
+                schemaEdges(b.content(),asset,definition,typed(b.content(),asset,definition));return;
+            }
             String def=switch(role){
                 case "CLAUSES:INTAKE_CANDIDATE"->"IntakeCandidate";
                 case "PROMPT:MODEL_REQUEST"->"ModelRequest";

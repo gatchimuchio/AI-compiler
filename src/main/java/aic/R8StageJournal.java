@@ -416,6 +416,9 @@ final class R8StageJournal {
         }
         if(def==null&&out.role()==Role.IR&&slot.equals("TYPED_IR")){asset="DP05_FinalValidationArtifacts.schema.json";def="TypedIR";}
         if(def==null&&out.role()==Role.VALIDATION&&slot.equals("SEMANTIC_REPORT")){asset="DP05_FinalValidationArtifacts.schema.json";def="ValidationRecord";}
+        if(def==null&&out.role()==Role.VALIDATION&&slot.matches("LAYOUT_RECORD/(0|[1-9][0-9]*)")){asset="DP07_FinalLayoutArtifacts.schema.json";def="LayoutRecord";}
+        if(def==null&&out.role()==Role.VALIDATION&&slot.matches("CONSTANT_EVALUATION/(0|[1-9][0-9]*)")){asset="DP07_FinalLayoutArtifacts.r2.schema.json";def="ConstantEvaluation";}
+        if(def==null&&out.role()==Role.IR&&slot.equals("STATIC_DATA_PLAN")){asset="DP07_FinalLayoutArtifacts.r2.schema.json";def="StaticDataPlan";}
         if(def==null&&out.role()==Role.BUILD_RECORD&&slot.equals("ACTUAL_PROVENANCE")){asset=SCHEMA;def="BuildRecord";}
         if(def!=null){
             Map<String,Object> actual=store.readJson(out.content());R8Schema.ofAsset(asset).validate(def,actual);
@@ -493,7 +496,7 @@ final class R8StageJournal {
             Map.entry(R8Product.Stage.EXTRACT,Set.of("EXTRACTED:PAYLOAD_BYTES","EXTRACTED:MODEL_CLAIMS","CLAUSES:INTAKE_CANDIDATE","EXTRACTED:PATCH_WRAPPER","EXTRACTED:SYMBOL_OR_PATCH_BYTES","CLAUSES:MODEL_RELATION_CLAIMS","RESULT:ATTEMPT_GENERATION_RECORD")),
             Map.entry(R8Product.Stage.PARSE_VALIDATE,Set.of("SYMBOL:CANONICAL_CANDIDATE","VALIDATION:SEMANTIC_REPORT","IR:TYPED_IR","SOURCE_MAP:CANONICAL_IDS","CLAUSES:REALIZATION_TRACE","VALIDATION:MODEL_SCOPE_CONTAINMENT","VALIDATION:RESULT","CLAUSES:REPAIR_PLAN","VALIDATION:ABSENT_PATH_WITNESS","EDIT_DIFF:PRESERVATION","RESULT:ATTEMPT_GENERATION_RECORD")),
             Map.entry(R8Product.Stage.EDIT_CHECK,Set.of("EDIT_DIFF:FULL_SEMANTIC_DIFF","VALIDATION:PRESERVATION_REPORT","EDIT_DIFF:PRESERVATION","VALIDATION:RESULT","CLAUSES:REPAIR_PLAN","VALIDATION:ABSENT_PATH_WITNESS","RESULT:ATTEMPT_GENERATION_RECORD")),
-            Map.entry(R8Product.Stage.LOWER,Set.of("MIR:LEGALIZED_IR","SOURCE_MAP:METER_AND_NODE_MAP","RELOCATION:SYMBOLIC_RELOCS","BUILD_RECORD:ACTUAL_PROVENANCE")),
+            Map.entry(R8Product.Stage.LOWER,Set.of("MIR:LEGALIZED_IR","SOURCE_MAP:METER_AND_NODE_MAP","RELOCATION:SYMBOLIC_RELOCS","BUILD_RECORD:ACTUAL_PROVENANCE","IR:STATIC_DATA_PLAN")),
             Map.entry(R8Product.Stage.ENCODE,Set.of("MACHINE_BYTES:ENCODED_SECTIONS","RELOCATION:TARGET_RELOCS","SOURCE_MAP:PC_MAP","BUILD_RECORD:ACTUAL_PROVENANCE")),
             Map.entry(R8Product.Stage.OBJECT_WRITE,Set.of("OBJECT:ACTUAL_OBJECT_BYTES","RELOCATION:OBJECT_RECORDS","SOURCE_MAP:OBJECT_MAP","BUILD_RECORD:ACTUAL_PROVENANCE")),
             Map.entry(R8Product.Stage.LINK,Set.of("LINK_OUTPUT:ACTUAL_EXE_STATIC_SHARED","LINK_OUTPUT:TOOL_STDOUT_STDERR_STATUS","BUILD_RECORD:ACTUAL_PROVENANCE")),
@@ -507,6 +510,7 @@ final class R8StageJournal {
         String key=slot.role.name()+":"+slot.id;
         if(key.equals("FORMAT_CARD:SEMANTIC_BRANCH_FACT"))return false;
         if(SLOTS.get(stage).contains(key))return true;
+        if(stage==R8Product.Stage.PARSE_VALIDATE&&slot.role==Role.VALIDATION&&slot.id.matches("(LAYOUT_RECORD|CONSTANT_EVALUATION)/(0|[1-9][0-9]*)"))return true;
         return stage==R8Product.Stage.MODEL_PREPARE&&slot.role==Role.FORMAT_CARD&&slot.id.matches("SEMANTIC_BRANCH_FACT/(0|[1-9][0-9]*)");
     }
     private ContentRef output(State s,Role role,String id){Binding b=s.bindings.get(new Slot(role,id));if(b==null||!b.output.content().present())throw invalid("PASS lacks actual output "+role+":"+id);present(b.output.content());return b.output.content();}
@@ -518,10 +522,10 @@ final class R8StageJournal {
             case MODEL_PREPARE->validatePreparedProofs(s);
             case MODEL_INVOKE->{output(s,Role.RAW_RESPONSE,"RAW_METADATA");output(s,Role.RESOURCE_LEDGER,"MODEL_INVOCATION");output(s,Role.RESOURCE_LEDGER,"MODEL_USAGE");}
             case EXTRACT->{output(s,Role.EXTRACTED,"PAYLOAD_BYTES");if(a!=null&&a.kind()==AttemptKind.INTAKE)output(s,Role.CLAUSES,"INTAKE_CANDIDATE");if(a!=null&&(a.kind()==AttemptKind.EDIT||a.kind()==AttemptKind.REPAIR))output(s,Role.EXTRACTED,"PATCH_WRAPPER");}
-            case PARSE_VALIDATE->{output(s,Role.SYMBOL,"CANONICAL_CANDIDATE");output(s,Role.VALIDATION,"SEMANTIC_REPORT");output(s,Role.IR,"TYPED_IR");output(s,Role.SOURCE_MAP,"CANONICAL_IDS");
+            case PARSE_VALIDATE->{output(s,Role.SYMBOL,"CANONICAL_CANDIDATE");output(s,Role.VALIDATION,"SEMANTIC_REPORT");ContentRef typed=output(s,Role.IR,"TYPED_IR");output(s,Role.SOURCE_MAP,"CANONICAL_IDS");validateLayoutProofs(s,typed);
                 if(a!=null&&Set.of(AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(a.kind())){Map<String,Object> proof=store.readJson(output(s,Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT"));same("PASS",proof.get("status"),"Actual contextual containment");}}
             case EDIT_CHECK->{output(s,Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF");output(s,Role.VALIDATION,"PRESERVATION_REPORT");}
-            case LOWER->{output(s,Role.MIR,"LEGALIZED_IR");output(s,Role.SOURCE_MAP,"METER_AND_NODE_MAP");output(s,Role.RELOCATION,"SYMBOLIC_RELOCS");}
+            case LOWER->{output(s,Role.MIR,"LEGALIZED_IR");output(s,Role.SOURCE_MAP,"METER_AND_NODE_MAP");output(s,Role.RELOCATION,"SYMBOLIC_RELOCS");output(s,Role.IR,"STATIC_DATA_PLAN");}
             case ENCODE->{output(s,Role.MACHINE_BYTES,"ENCODED_SECTIONS");output(s,Role.RELOCATION,"TARGET_RELOCS");output(s,Role.SOURCE_MAP,"PC_MAP");}
             case OBJECT_WRITE->{output(s,Role.OBJECT,"ACTUAL_OBJECT_BYTES");output(s,Role.RELOCATION,"OBJECT_RECORDS");output(s,Role.SOURCE_MAP,"OBJECT_MAP");}
             case LINK->{output(s,Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED");output(s,Role.LINK_OUTPUT,"TOOL_STDOUT_STDERR_STATUS");}
@@ -529,6 +533,25 @@ final class R8StageJournal {
             case VERIFY->{output(s,Role.ORACLE,"SYMBOL_REFERENCE_REPORT");output(s,Role.ORACLE,"INDEPENDENT_REQUEST_REPORT");output(s,Role.VERDICT,"DOMAIN_OBLIGATIONS_AND_VERDICT_SET");}
             case RESULT_COMMIT->{output(s,Role.RESULT,"COMMITTED_MANIFEST");output(s,Role.RESULT,"POST_COMMIT_OBSERVATION");}
         }
+    }
+    private void validateLayoutProofs(State s,ContentRef typed){
+        Map<String,Object> ir=store.readJson(typed),module=Json.object(ir.get("module"));Set<String> types=new LinkedHashSet<>(),constants=new LinkedHashSet<>();
+        for(Object raw:Json.array(module.get("types"))){Map<String,Object> type=Json.object(raw);if(!"void".equals(type.get("kind")))types.add(Json.text(type.get("id")));}
+        for(Object raw:Json.array(module.get("constants")))constants.add(Json.text(Json.object(raw).get("id")));
+        Set<String> observedTypes=new LinkedHashSet<>(),observedConstants=new LinkedHashSet<>();Set<ContentRef> tables=new HashSet<>();
+        for(Object raw:Json.array(ir.get("tables")))tables.add(ContentRef.read(Json.object(raw).get("content")));
+        for(Binding binding:s.bindings.values()){
+            ArtifactOutput out=binding.output();if(out.role()!=Role.VALIDATION)continue;
+            if(!out.slotId().startsWith("LAYOUT_RECORD/")&&!out.slotId().startsWith("CONSTANT_EVALUATION/"))continue;
+            present(out.content());if(!tables.contains(out.content()))throw invalid("Typed IR lacks actual domain evidence reference");Map<String,Object> body=store.readJson(out.content());
+            if(out.slotId().startsWith("LAYOUT_RECORD/")){
+                same(module.get("id"),body.get("module_id"),"Actual layout module");String id=Json.text(body.get("type_id"));
+                if(!types.contains(id)||"logical".equals(body.get("layout_mode"))&&!observedTypes.add(id))throw invalid("Unexpected or duplicate actual logical layout occurrence");
+            }else{
+                String id=Json.text(body.get("constant_id"));if(!constants.contains(id)||!observedConstants.add(id)||!"PASS".equals(body.get("status")))throw invalid("Actual required constant evaluation missing or failed");
+            }
+        }
+        same(types,observedTypes,"Actual sized-type logical layout population");same(constants,observedConstants,"Actual constant evaluation population");
     }
     private void validatePreparedProofs(State s){
         ContentRef request=output(s,Role.PROMPT,"MODEL_REQUEST");ContentRef template=output(s,Role.PROMPT,"MODEL_TEMPLATE"),prepared=output(s,Role.PROMPT,"PREPARED_PROMPT"),bytes=output(s,Role.PROMPT,"PROMPT_BYTES");
