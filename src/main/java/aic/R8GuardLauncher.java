@@ -80,8 +80,14 @@ public final class R8GuardLauncher {
         ChildPeer{if(pid<=0)throw unavailable("Actual child identity unavailable");required(generation);exact(javaExecutable);required(javaSha256);required(jarSha256);required(nonce);}
     }
     record ReadyInfo(ChildPeer child,String channelIdentity,R8GuardChannel.Ref providerProfile,
-                     R8GuardChannel.Ref actualProviderIdentity,Bounds bounds){
-        ReadyInfo{Objects.requireNonNull(child);required(channelIdentity);Objects.requireNonNull(providerProfile);Objects.requireNonNull(actualProviderIdentity);Objects.requireNonNull(bounds);}
+                     R8GuardChannel.Ref actualProviderIdentity,Bounds bounds,R8GuardChannel.Scope controllerScope,
+                     R8GuardChannel.Ref deadlineAuthorization,R8GuardChannel.Ref privateRoot){
+        ReadyInfo{
+            Objects.requireNonNull(child);required(channelIdentity);Objects.requireNonNull(providerProfile);Objects.requireNonNull(actualProviderIdentity);Objects.requireNonNull(bounds);
+            Objects.requireNonNull(controllerScope);Objects.requireNonNull(deadlineAuthorization);Objects.requireNonNull(privateRoot);
+            same(R8GuardChannel.Kind.CONTROLLER,controllerScope.kind(),"private controller scope role");same(null,controllerScope.workerBinding(),"controller has no worker binding");
+            same(providerProfile,controllerScope.providerProfile(),"actual controller provider profile");
+        }
     }
     record VerifiedBootstrap(Bootstrap bootstrap,R8Policy.ApprovalResolver resolver,ChildPeer child){}
     record BootstrapClaim(R8Product.Host host,R8Product.Target target,R8Product.Operation operation,
@@ -108,14 +114,34 @@ public final class R8GuardLauncher {
     record ControlObservation(ChildPeer child,R8GuardChannel.Ref actualObservation,boolean complete,boolean quiescent,boolean exceeded){
         ControlObservation{Objects.requireNonNull(child);Objects.requireNonNull(actualObservation);}
     }
+    enum LaunchStart { PROVED_UNSTARTED, START_OBSERVED, START_UNKNOWN }
+    enum LaunchOutcome { PRESTART_REFUSED, FAILED_QUIESCENT, INTERRUPTED_UNKNOWN }
+    /** Failure carries the actual start and settlement evidence separately from its diagnostic. */
+    static final class LaunchFailure extends RuntimeException{
+        final LaunchStart start;final LaunchOutcome outcome;final String diagnosticCode;final ControlAdmission admission;
+        final ChildPeer child;final ControlObservation initial,terminal;final R8GuardChannel.Ref settlementReceipt;
+        LaunchFailure(LaunchStart start,LaunchOutcome outcome,String diagnosticCode,ControlAdmission admission,ChildPeer child,
+                      ControlObservation initial,ControlObservation terminal,R8GuardChannel.Ref receipt,Throwable cause){
+            super("Private supervisor launch "+outcome,cause);this.start=start;this.outcome=outcome;this.diagnosticCode=diagnosticCode;
+            this.admission=admission;this.child=child;this.initial=initial;this.terminal=terminal;settlementReceipt=receipt;
+        }
+    }
+    static final class PublicationControlFailure extends RuntimeException{
+        final String diagnosticCode;final ControlObservation actual;final R8GuardChannel.Ref stopReceipt;
+        PublicationControlFailure(String diagnosticCode,ControlObservation actual,R8GuardChannel.Ref stopReceipt,Throwable cause){
+            super("Current control-plane conformity unavailable",cause);this.diagnosticCode=diagnosticCode;this.actual=actual;this.stopReceipt=stopReceipt;
+        }
+    }
     /** Actual host adapter; establish the bounded control domain and reserve before any supervisor process start. */
     interface ControlPlane{
         ControlAdmission reserve(R8HostProviders.Selection selection,R8HostProviders.Installation installation,RunRequest run,Bounds bounds,long deadline);
         /** Start the exact pinned builder only under independently proved prelaunch domain control (or approved suspended-start equivalent). */
         Process startAdmitted(ControlAdmission admission,ProcessBuilder exactBuilder,long deadline)throws IOException;
         ControlObservation observeStarted(ControlAdmission admission,ChildPeer actualChild,long deadline);
-        void cancelNotStarted(ControlAdmission admission,RunRequest run,String reason);
-        void requestStop(ControlAdmission admission,ChildPeer actualChild,RunRequest run,String reason);
+        /** Independent fresh whole-control-domain observation immediately before publication. */
+        ControlObservation observeCurrent(ControlAdmission admission,ChildPeer actualChild,long deadline);
+        R8GuardChannel.Ref cancelNotStarted(ControlAdmission admission,RunRequest run,String reason);
+        R8GuardChannel.Ref requestStop(ControlAdmission admission,ChildPeer actualChild,RunRequest run,String reason);
         ControlObservation observeTerminal(ControlAdmission admission,ChildPeer actualChild,long deadline);
     }
 
@@ -124,6 +150,8 @@ public final class R8GuardLauncher {
         private final ControlPlane control;private final ControlAdmission admission;private final ControlObservation initialObservation;private final StderrCapture stderr;
         private final R8GuardChannel.Transport transport;private final AtomicBoolean closed=new AtomicBoolean();
         private volatile boolean quiescent;
+        private volatile R8GuardChannel.Ref stopReceipt;
+        private volatile ControlObservation publicationObservation;
         private Launched(Bootstrap b,Process p,ReadyInfo r,ControlPlane control,ControlAdmission admission,ControlObservation initialObservation,StderrCapture c){
             bootstrap=b;process=p;ready=r;this.control=control;this.admission=admission;this.initialObservation=initialObservation;stderr=c;
             transport=new R8GuardChannel.Transport(p.getInputStream(),p.getOutputStream(),this::close);
@@ -134,6 +162,25 @@ public final class R8GuardLauncher {
         ChildPeer child(){return ready.child();}
         ControlAdmission admission(){return admission;}
         ControlObservation initialObservation(){return initialObservation;}
+        R8GuardChannel.Ref stopReceipt(){return stopReceipt;}
+        ControlObservation publicationObservation(){return publicationObservation;}
+        synchronized ControlObservation observeBeforePublication(long deadline){
+            ControlObservation actual=null,previous=publicationObservation;publicationObservation=null;RuntimeException failure=null;
+            try{
+                before(deadline);if(closed.get()||quiescent)throw unavailable("Actual control plane is no longer active");
+                actual=Objects.requireNonNull(control.observeCurrent(admission,child(),deadline));
+                same(child(),actual.child(),"current control-plane participant");
+                if(initialObservation.actualObservation().equals(actual.actualObservation())||previous!=null&&previous.actualObservation().equals(actual.actualObservation()))throw unavailable("Current independent control-plane observation reused prior evidence");
+                publicationObservation=actual;
+                if(actual.exceeded())throw new AicException("E_LIMIT","Observed current control-plane resource limit exceeded");
+                if(!actual.complete()||actual.quiescent()||!process.isAlive())throw unavailable("Current independent control-plane measurement or membership unavailable");
+                before(deadline);return actual;
+            }catch(RuntimeException e){failure=e;}
+            try{stopReceipt=control.requestStop(admission,child(),bootstrap.request(),"Current control-plane conformity not established before publication");}
+            catch(RuntimeException stopFailure){failure.addSuppressed(stopFailure);}
+            String code=failure instanceof AicException a?a.code():"E_ENFORCEMENT_UNAVAILABLE";
+            throw new PublicationControlFailure(code,actual,stopReceipt,failure);
+        }
         ControlObservation observeTerminal(long deadline){
             ControlObservation v=Objects.requireNonNull(control.observeTerminal(admission,child(),deadline));
             same(child(),v.child(),"terminal control-plane participant");quiescent=v.complete()&&v.quiescent();return v;
@@ -145,8 +192,8 @@ public final class R8GuardLauncher {
             if(!closed.compareAndSet(false,true))return;
             try{process.getOutputStream().close();}catch(IOException ignored){}
             // Neither pipe close nor process exit establishes actual descendant quiescence.
-            if(!quiescent)control.requestStop(admission,ready.child(),bootstrap.request(),"Private supervisor transport closed");
-            try{process.getInputStream().close();}catch(IOException ignored){}
+            try{if(!quiescent)stopReceipt=control.requestStop(admission,ready.child(),bootstrap.request(),"Private supervisor transport closed");}
+            finally{try{process.getInputStream().close();}catch(IOException ignored){}}
         }
     }
 
@@ -173,7 +220,7 @@ public final class R8GuardLauncher {
         ParentProcess parent=observeParentController(installation);
         byte[] random=new byte[32];new SecureRandom().nextBytes(random);
         ControlAdmission admission=Objects.requireNonNull(control.reserve(selection,installation,request,bounds,deadline));
-        Process process=null;ChildPeer observed=null;boolean dispatchEntered=false;
+        Process process=null;ChildPeer observed=null;ControlObservation initial=null;boolean dispatchEntered=false;
         try{
             same(request.runId(),admission.runId(),"actual control-plane run");
             Bootstrap bootstrap=new Bootstrap(selection,installation,request,approvals,bounds,admission,parent,HexFormat.of().formatHex(random));
@@ -184,19 +231,28 @@ public final class R8GuardLauncher {
             dispatchEntered=true;process=Objects.requireNonNull(control.startAdmitted(admission,builder,deadline));Process actual=process;
             StderrCapture stderr=new StderrCapture(actual.getErrorStream(),bounds.maximumStderrBytes(),()->control.requestStop(admission,null,request,"Bounded supervisor diagnostics exceeded"));
             stderr.start();observed=observeChild(actual,installation,bootstrap.nonce(),deadline);
-            ControlObservation actualStart=Objects.requireNonNull(control.observeStarted(admission,observed,deadline));
+            ControlObservation actualStart=Objects.requireNonNull(control.observeStarted(admission,observed,deadline));initial=actualStart;
             same(observed,actualStart.child(),"actual controlled participant");
-            if(!actualStart.complete()||actualStart.quiescent()||actualStart.exceeded())throw unavailable("Supervisor control-plane start observation unavailable");
+            if(actualStart.exceeded())throw new AicException("E_LIMIT","Observed supervisor control-plane limit exceeded");
+            if(!actualStart.complete()||actualStart.quiescent())throw unavailable("Supervisor control-plane start observation unavailable");
             ReadyInfo ready=decodeReady(boundedExchange(actual,body,deadline),bootstrap,observed);
             return new Launched(bootstrap,actual,ready,control,admission,actualStart,stderr);
         }catch(IOException|RuntimeException failure){
+            R8GuardChannel.Ref receipt=null;ControlObservation terminal=null;
             try{
-                if(dispatchEntered)control.requestStop(admission,observed,request,"Supervisor startup or handshake not established");
-                else control.cancelNotStarted(admission,request,"Supervisor start not dispatched");
+                if(dispatchEntered)receipt=control.requestStop(admission,observed,request,"Supervisor startup or handshake not established");
+                else receipt=control.cancelNotStarted(admission,request,"Supervisor start not dispatched");
             }
+            catch(RuntimeException stopFailure){failure.addSuppressed(stopFailure);}
             finally{if(process!=null)try{process.getOutputStream().close();}catch(IOException ignored){}}
-            if(failure instanceof AicException a)throw a;
-            throw unavailable("Actual pinned supervisor launch unavailable");
+            if(dispatchEntered&&observed!=null&&deadline-System.nanoTime()>0)try{
+                ControlObservation candidate=control.observeTerminal(admission,observed,deadline);
+                if(candidate!=null){same(observed,candidate.child(),"actual terminal control-plane participant");terminal=candidate;}
+            }catch(RuntimeException observationFailure){failure.addSuppressed(observationFailure);}
+            LaunchStart start=!dispatchEntered?LaunchStart.PROVED_UNSTARTED:process!=null?LaunchStart.START_OBSERVED:LaunchStart.START_UNKNOWN;
+            LaunchOutcome outcome=!dispatchEntered?LaunchOutcome.PRESTART_REFUSED:terminal!=null&&terminal.complete()&&terminal.quiescent()?LaunchOutcome.FAILED_QUIESCENT:LaunchOutcome.INTERRUPTED_UNKNOWN;
+            String diagnostic=failure instanceof AicException a?a.code():"E_ENFORCEMENT_UNAVAILABLE";
+            throw new LaunchFailure(start,outcome,diagnostic,admission,observed,initial,terminal,receipt,failure);
         }
     }
     static List<String> argv(R8HostProviders.Installation installation){
@@ -399,7 +455,10 @@ public final class R8GuardLauncher {
             R8Policy.ApprovalEvidence value=resolveActual(independent,key,authorization,role);
             same(locator.sourceIdentity(),value.sourceIdentity(),"independently reacquired approval source");
             same(locator.authorizationDigest(),value.authorizationDigest(),"reacquired approval authorization");
-            same(sha(readPinnedMetadata(locator.source())),sha(value.bytes()),"reacquired approval file content");
+            same(locator.sourceIdentity(),R8FileIdentity.identity(locator.source().path()),"actual independently reacquired locator identity");
+            byte[] locatorBytes=R8FileIdentity.read(locator.source().path(),Math.min(locator.source().sizeBytes(),METADATA_LIMIT));
+            same(locator.source().sizeBytes(),(long)locatorBytes.length,"reacquired approval file extent");
+            same(sha(locatorBytes),sha(value.bytes()),"reacquired approval file content");
             return value;
         };
         resolveActual(resolver,claim.installation().controlApproval(),auth,R8HostProviders.controlApprovalRole(select,claim.installation()));
@@ -424,21 +483,30 @@ public final class R8GuardLauncher {
     }
 
     static void writeReady(R8GuardChannel.Transport transport,VerifiedBootstrap verified,String channelIdentity,
-                           R8GuardChannel.Ref providerProfile,R8GuardChannel.Ref actualProviderIdentity)throws IOException{
-        ReadyInfo ready=new ReadyInfo(verified.child(),channelIdentity,providerProfile,actualProviderIdentity,verified.bootstrap().bounds());
+                           R8GuardChannel.Scope scope,R8GuardChannel.Ref actualProviderIdentity,
+                           R8GuardChannel.Ref deadlineAuthorization,R8GuardChannel.Ref privateRoot)throws IOException{
+        ReadyInfo ready=new ReadyInfo(verified.child(),channelIdentity,scope.providerProfile(),actualProviderIdentity,verified.bootstrap().bounds(),scope,deadlineAuthorization,privateRoot);
         ChildPeer child=ready.child();Map<String,Object> wire=Json.obj("schema",READY,"identity",verified.bootstrap().request().identity(),
                 "child",Json.obj("pid",num(child.pid()),"generation",child.generation(),"java",child.javaExecutable().toString(),"java_sha256",child.javaSha256(),"jar_sha256",child.jarSha256(),"nonce",child.nonce()),
-                "channel_identity",ready.channelIdentity(),"provider_profile",ready.providerProfile().wire(),"actual_provider_identity",ready.actualProviderIdentity().wire(),"bounds",bounds(ready.bounds()));
+                "channel_identity",ready.channelIdentity(),"provider_profile",ready.providerProfile().wire(),"actual_provider_identity",ready.actualProviderIdentity().wire(),"bounds",bounds(ready.bounds()),
+                "controller_scope",Json.obj("identity",scope.identity(),"channel_kind",scope.kind().name(),"provider_profile",scope.providerProfile().wire(),"authorization",scope.authorization().wire(),"resource_profile",scope.resourceProfile().wire(),"host_profile",scope.hostProfile().wire()),
+                "deadline_authorization",deadlineAuthorization.wire(),"private_root",privateRoot.wire());
         writeFrame(transport.output(),boundedJson(wire));
     }
     private static ReadyInfo decodeReady(byte[] bytes,Bootstrap bootstrap,ChildPeer actual){
-        Map<String,Object> r=fields(Json.parse(bytes),"schema","identity","child","channel_identity","provider_profile","actual_provider_identity","bounds");
+        Map<String,Object> r=fields(Json.parse(bytes),"schema","identity","child","channel_identity","provider_profile","actual_provider_identity","bounds","controller_scope","deadline_authorization","private_root");
         same(READY,str(r,"schema"),"supervisor receipt version");same(bootstrap.request().identity(),r.get("identity"),"supervisor run identity");
         Map<String,Object> c=fields(r.get("child"),"pid","generation","java","java_sha256","jar_sha256","nonce");
         ChildPeer child=new ChildPeer(decimal(c,"pid"),str(c,"generation"),path(c,"java"),str(c,"java_sha256"),str(c,"jar_sha256"),str(c,"nonce"));
         same(actual,child,"actual supervisor identity");Bounds bounds=decodeBounds(r.get("bounds"));same(bootstrap.bounds(),bounds,"approved channel budget");
-        // The controller's GuardChannel Authority still verifies the actual retained references and observes HELLO.
-        return new ReadyInfo(child,str(r,"channel_identity"),R8GuardChannel.Ref.read(r.get("provider_profile")),R8GuardChannel.Ref.read(r.get("actual_provider_identity")),bounds);
+        Map<String,Object> s=fields(r.get("controller_scope"),"identity","channel_kind","provider_profile","authorization","resource_profile","host_profile");
+        same(bootstrap.request().identity(),s.get("identity"),"controller scope run identity");
+        R8GuardChannel.Scope scope=new R8GuardChannel.Scope(Json.object(s.get("identity")),R8GuardChannel.Kind.valueOf(str(s,"channel_kind")),R8GuardChannel.Ref.read(s.get("provider_profile")),R8GuardChannel.Ref.read(s.get("authorization")),R8GuardChannel.Ref.read(s.get("resource_profile")),R8GuardChannel.Ref.read(s.get("host_profile")),null);
+        same(bootstrap.request().authorization().sha256(),scope.authorization().sha256(),"actual registered authorization SHA");same(bootstrap.request().authorization().sizeBytes(),scope.authorization().sizeBytes(),"actual registered authorization extent");
+        same(bootstrap.request().resources().sha256(),scope.resourceProfile().sha256(),"actual registered resource SHA");same(bootstrap.request().resources().sizeBytes(),scope.resourceProfile().sizeBytes(),"actual registered resource extent");
+        byte[] host=R8Product.current().asset("DP01_ProfileRegistry.json");same(sha(host),scope.hostProfile().sha256(),"actual registered host profile SHA");same((long)host.length,scope.hostProfile().sizeBytes(),"actual registered host profile extent");
+        // The controller's GuardChannel Authority verifies actual retained references and observes HELLO before accepting the session.
+        return new ReadyInfo(child,str(r,"channel_identity"),R8GuardChannel.Ref.read(r.get("provider_profile")),R8GuardChannel.Ref.read(r.get("actual_provider_identity")),bounds,scope,R8GuardChannel.Ref.read(r.get("deadline_authorization")),R8GuardChannel.Ref.read(r.get("private_root")));
     }
     private static byte[] boundedJson(Object value){return Json.boundedBytes(value,FRAME_LIMIT);}
     private static byte[] readFrame(InputStream in)throws IOException{

@@ -144,6 +144,9 @@ final class R8Budget {
         long streamCap() { return streamCap; }
         String streamSeekability() { return streamSeekability; }
         BigDecimal modelCost() { return modelCost; }
+        Map<String,Long> numericLimits() { return caps; }
+        Map<String,Long> stageLimits(String group) { return stages.getOrDefault(group,Map.of()); }
+        Map<String,Long> aggregateLimits() { return aggregate; }
     }
 
     static final class CohortBudget {

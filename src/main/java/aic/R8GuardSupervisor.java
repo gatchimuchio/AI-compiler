@@ -95,6 +95,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private volatile R8ExecutionGuard.WorkerPipe workerPipe;
     private R8GuardChannel.Ref providerIdentity,capability,binding,measurement,launchPlan,workerTerminal,managedLedger;
     private R8EffectBroker broker;
+    private R8ActorLedger actorLedger;
     private R8ExecutionGuard.PublicationProof publicationProof;
     private R8GuardChannel.Ref finalResource;
     private R8GuardChannel.Ref actorLifecycle;
@@ -104,6 +105,18 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private long admissionSequence;
     private boolean closed;
     private long serial;
+
+    /** The actual runtime producer imports independently observed control-plane
+     * actor admissions before allowing any measured worker start. */
+    synchronized void attachActorLedger(R8ActorLedger ledger) {
+        if(actorLedger!=null||monitor!=null||pending!=null)throw rejected("Actor ledger already fixed or worker admission begun");
+        R8ActorLedger.Snapshot actual=Objects.requireNonNull(ledger).snapshot();
+        if(!spec.runId().equals(actual.runId())||actual.processLimit()!=budget.profile().cap("process_tree_limit")
+                ||actual.childLimit()!=budget.profile().cap("child_count")||actual.unresolved()||actual.knownLimitViolation()
+                ||actual.processSpent()<1||actual.actors().stream().noneMatch(a->a.actor().admission().intent().role()==R8ActorLedger.Role.SUPERVISOR))
+            throw blocked("Actual common control-plane actor history or bounded scope unavailable");
+        actorLedger=ledger;
+    }
 
     R8GuardSupervisor(R8GuardChannel.Scope controller,R8Policy.Grant grant,R8Budget budget,
                       R8PrivateStage evidence,R8ExecutionGuard.Provider provider,
@@ -508,6 +521,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     private Reply probe(R8GuardChannel.Request q,long deadline) {
         before(deadline);
+        if(actorLedger==null)throw blocked("Actual common run actor admission ledger unavailable");
         R8ExecutionGuard.Preflight actual=provider.preflight(spec);
         if(!actual.ready())throw blocked(actual.reason());
         Set<String> required=new HashSet<>();
@@ -907,21 +921,66 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         }
         R8GuardChannel.Ref declared=optionalRef(q.body().get("worker_terminal_payload_ref"));
         if(workerTerminal!=null)same(workerTerminal,declared,"terminal worker payload");
-        if(managedLedger!=null)same(managedLedger,ref(q.body(),"managed_ledger_ref"),"managed ledger");
+        if(managedLedger!=null)same(managedLedger,optionalRef(q.body().get("managed_ledger_ref")),"managed ledger");
         List<R8ExecutionGuard.Outcome> all=new ArrayList<>(externalOutcomes.values());all.add(result);
         Set<String> expected=new HashSet<>(requiredOperations);expected.add(spec.operationId());
         publicationProof=R8ExecutionGuard.publicationProof(provider,spec.runId(),expected,all,
                 budget.profile().aggregate("cpu_ms"),budget.profile().aggregate("memory_bytes"));
         if(actorLifecycle==null&&all.stream().noneMatch(x->x.domain()==R8ExecutionGuard.Domain.NATIVE))
             actorLifecycle=R8GuardEvidence.actorLifecycleFromWhole(this::retainMetadata,publicationProof.wholeRun());
+        ActorLedgerEvidence actors=retainActorLedger(all);
         if(result.stop()!=null&&result.stop().complete()&&result.stop().quiescent())
             admissionEvent("TERM_OBSERVED",List.of(retainMetadata("guard-worker-actual-stop",result.stop().evidence())),
                     workerPipe==null?null:Long.toString(workerPipe.pid())+"/"+workerPipe.processGeneration(),"Actual guarded worker and descendants terminated",true);
         R8GuardEvidence.Final actual=R8GuardEvidence.finish(this::retainMetadata,metadata(binding,GUARD,"GuardBinding"),
                 binding,measurement,budget,broker,actualStageSamples(),all,publicationProof,workerTerminal,managedLedger,
-                actorLifecycle,admissionEvents,firstTrap,stopRequested);
+                actorLifecycle,actors.reference(),actors.complete(),actors.violation(),admissionEvents,firstTrap,stopRequested);
         finalResource=actual.resourceRef();finalEligible=actual.eligible();
         return ack(q,Json.obj("execution_guard_observation_ref",actual.observationRef().wire(),"final_resource_evidence_ref",finalResource.wire()),finalResource);
+    }
+
+    private record ActorLedgerEvidence(R8GuardChannel.Ref reference,boolean complete,boolean violation) {}
+
+    private ActorLedgerEvidence retainActorLedger(List<R8ExecutionGuard.Outcome> outcomes) {
+        if(actorLedger==null)return new ActorLedgerEvidence(null,false,false);
+        actorLedger.closeAdmissions();R8ActorLedger.Snapshot actual=actorLedger.snapshot();
+        boolean complete=actual.allWorkloadTerminal()&&!actual.unresolved()&&!actual.nativeDelegated()
+                &&actual.processHeld()==0&&actual.childHeld()==0;
+        List<Map<String,Object>> rows=new ArrayList<>();Set<Long> observedPids=new HashSet<>();Set<String> observedOperations=new HashSet<>();
+        boolean exactWorker=false;
+        for(R8ActorLedger.ActorView view:actual.actors()){
+            R8ActorLedger.ActorRecord actor=view.actor();R8ActorLedger.LaunchIntent intent=actor.admission().intent();
+            R8ActorLedger.Identity identity=actor.birth().identity();observedPids.add(identity.pid());observedOperations.add(intent.operationId());
+            if(workerPipe!=null&&identity.pid()==workerPipe.pid()&&identity.generation().equals(workerPipe.processGeneration())
+                    &&intent.role()==R8ActorLedger.Role.WORKER&&view.state()==R8ActorLedger.State.RETIRED)exactWorker=true;
+            complete&=registeredActual(actor.priorAdmission())&&registeredActual(actor.birth().observation());
+            if(actor.terminal()!=null)complete&=registeredActual(actor.terminal().observation());
+            rows.add(Json.obj("admission_id",Long.toString(actor.admission().reservationId()),"operation_id",intent.operationId(),
+                    "domain",intent.domain().name(),"role",intent.role().name(),"charge",intent.charge().name(),
+                    "pid",Long.toString(identity.pid()),"generation",identity.generation(),"state",view.state().name(),
+                    "physical_parent_pid",Long.toString(actor.birth().actualPhysicalParent().pid()),
+                    "physical_parent_generation",actor.birth().actualPhysicalParent().generation(),
+                    "prior_admission_ref",actor.priorAdmission().wire(),"birth_ref",actor.birth().observation().wire(),
+                    "terminal_ref",actor.terminal()==null?unknown("Actual actor remains unsettled"):known(actor.terminal().observation())));
+        }
+        for(R8GuardChannel.Ref ref:actual.retainedHistory())complete&=registeredActual(ref);
+        for(R8ExecutionGuard.Outcome outcome:outcomes)if(outcome.started()){
+            complete&=observedOperations.contains(outcome.operationId());
+            for(R8ExecutionGuard.Sample sample:outcome.samples())complete&=observedPids.containsAll(sample.processIds());
+        }
+        complete&=exactWorker;
+        R8GuardChannel.Ref record=retainMetadata("guard-common-actor-ledger",Json.obj("schema","AIC.RunActorLedger/1",
+                "run_id",actual.runId(),"process_limit",actual.processLimit(),"child_limit",actual.childLimit(),
+                "process_spent",actual.processSpent(),"child_spent",actual.childSpent(),"process_held",actual.processHeld(),
+                "child_held",actual.childHeld(),"actors",rows,"history_refs",actual.retainedHistory().stream().map(R8GuardChannel.Ref::wire).toList(),
+                "native_delegated",actual.nativeDelegated(),"all_workload_terminal",actual.allWorkloadTerminal(),
+                "all_actors_terminal",actual.allActorsTerminal(),"unresolved",actual.unresolved(),
+                "known_limit_violation",actual.knownLimitViolation(),"complete",complete));
+        return new ActorLedgerEvidence(record,complete,actual.knownLimitViolation());
+    }
+
+    private boolean registeredActual(R8GuardChannel.Ref ref){
+        try{verifyReference(ref,controller);return true;}catch(RuntimeException unavailable){return false;}
     }
     synchronized void registerPublication(R8GuardChannel.Ref ticket,R8PrivateStage stage,R8PrivateStage.Prepared manifest,
                                           Path destination,R8GuardChannel.Ref finalManifest,R8GuardChannel.Ref gate) {

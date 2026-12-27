@@ -1,0 +1,255 @@
+package aic;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** Product-owned separate supervisor bootstrap. This public bridge is only a private protocol entry. */
+public final class R8GuardAssembly {
+    private static final String GUARD="DP20_RevisedGuardProtocol.schema.json";
+    private R8GuardAssembly(){}
+    public static int runPrivate(String[] args){
+        try{R8GuardLauncher.serveVerified(args,new InstalledAssembler());return 0;}
+        catch(AicException e){System.err.println("Guard bootstrap refused: "+e.code());return 4;}
+        catch(IOException|RuntimeException e){System.err.println("Guard bootstrap unavailable");return 4;}
+    }
+    private static AicException blocked(String reason){return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
+    private static void require(boolean ok,String reason){if(!ok)throw blocked(reason);}
+    private static String str(Map<String,Object> m,String key){return Json.text(m.get(key));}
+    private static long number(Map<String,Object> m,String key){return R8Budget.unsigned(m.get(key));}
+    private static Map<String,Object> fields(Object v,String... names){Map<String,Object> m=Json.object(v);require(m.keySet().equals(Set.of(names)),"Control-plane admission evidence shape differs");return m;}
+    private static void same(Object a,Object b,String reason){require(java.util.Objects.equals(a,b),reason);}
+
+    /** Actual runtime integrations are constructed by the product's DI10/15/18 assembly, never from the bootstrap request. */
+    interface RuntimeIntegrations {
+        R8HostProviders.RuntimeAdapters hostAdapters();
+        RequiredControlScope requiredScope(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant);
+        R8GuardEvidence.ActualControl control(R8ControlInventory.Definition definition,R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8GuardEvidence.Retainer retain);
+        R8EffectBroker.Provider effectProvider(R8Policy.Grant grant,R8Budget budget);
+        R8ActorLedger actorLedger(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,Map<String,Object> actualPeerEvidence);
+        String attemptId(R8GuardLauncher.VerifiedBootstrap verified);
+        Map<String,Object> meterMap();
+        Map<String,Object> runtime();
+        void stop(String reason);
+    }
+    record RequiredControlScope(Set<String> fields,Set<R8Product.Stage> stages){
+        RequiredControlScope{fields=Set.copyOf(fields);stages=Set.copyOf(stages);require(!fields.isEmpty()&&!stages.isEmpty(),"Actual admitted scope of required controls missing");}
+    }
+    private static final class InstalledAssembler implements R8GuardLauncher.ChildAssembler {
+        private R8LocalApprovalLedger ledger;private Map<String,Object> actualPeer;
+        @Override public R8Policy.ApprovalResolver authenticateInheritedPeer(R8GuardLauncher.BootstrapClaim claim,R8GuardLauncher.ChildPeer child){
+            ledger=R8LocalApprovalLedger.openSupervisor(claim.installation());
+            actualPeer=verifyPeerAndDomain(claim,child,ledger);
+            return ledger;
+        }
+        @Override public void serve(R8GuardLauncher.VerifiedBootstrap verified,R8GuardChannel.Transport transport)throws IOException{
+            require(ledger!=null&&actualPeer!=null,"Independent inherited controller admission absent");
+            assemble(verified,transport,actualPeer,ledger,new BootstrapOnlyRuntime());
+        }
+    }
+    private static Map<String,Object> verifyPeerAndDomain(R8GuardLauncher.BootstrapClaim claim,R8GuardLauncher.ChildPeer child,R8LocalApprovalLedger ledger){
+        R8GuardLauncher.ControlAdmission a=claim.controlAdmission();
+        Map<String,Object> domain=fields(Json.parse(ledger.readProtectedRef(a.actualDomain())),"schema","run_id","parent_pid","parent_generation","child_pid","child_generation","domain_path","reservation_ref","measurement_ref","independent_stop_ref","cpu_ms","rss_bytes","wall_ms","process_identities","child_starts");
+        same("AIC.GuardControlPlaneAdmission/1",domain.get("schema"),"Control-plane evidence version differs");same(a.runId(),domain.get("run_id"),"Control-plane run identity differs");
+        same(claim.parent().pid(),number(domain,"parent_pid"),"Control-plane parent differs");same(claim.parent().generation(),str(domain,"parent_generation"),"Control-plane parent generation differs");
+        same(child.pid(),number(domain,"child_pid"),"Control-plane child differs");same(child.generation(),str(domain,"child_generation"),"Control-plane child generation differs");
+        same(a.reservation(),R8GuardChannel.Ref.read(domain.get("reservation_ref")),"Control-plane reservation differs");same(a.measurement(),R8GuardChannel.Ref.read(domain.get("measurement_ref")),"Control-plane measurement differs");same(a.independentStop(),R8GuardChannel.Ref.read(domain.get("independent_stop_ref")),"Independent stop authority differs");
+        same(a.cpuMs(),number(domain,"cpu_ms"),"Control-plane CPU bound differs");same(a.rssBytes(),number(domain,"rss_bytes"),"Control-plane memory bound differs");same(a.wallMs(),number(domain,"wall_ms"),"Control-plane wall bound differs");
+        same((long)a.reservedProcessIdentities(),number(domain,"process_identities"),"Control-plane process reservation differs");same((long)a.reservedChildStarts(),number(domain,"child_starts"),"Control-plane child reservation differs");
+        Map<String,Object> reservation=fields(Json.parse(ledger.readProtectedRef(a.reservation())),"schema","run_id","reserved_process_identities","reserved_child_starts");
+        same("AIC.GuardControlPlaneReservation/1",reservation.get("schema"),"Control-plane reservation version differs");same(a.runId(),reservation.get("run_id"),"Control-plane reservation run differs");same((long)a.reservedProcessIdentities(),number(reservation,"reserved_process_identities"),"Actual process reservation differs");same((long)a.reservedChildStarts(),number(reservation,"reserved_child_starts"),"Actual child reservation differs");
+        Map<String,Object> measurement=fields(Json.parse(ledger.readProtectedRef(a.measurement())),"schema","run_id","observer_pid","observer_generation","domain_path","cpu_source","rss_source","sample_period_ms","maximum_gap_ms");
+        same("AIC.GuardControlPlaneMeasurement/1",measurement.get("schema"),"Control-plane measurement version differs");same(a.runId(),measurement.get("run_id"),"Control-plane measurement run differs");same(str(domain,"domain_path"),str(measurement,"domain_path"),"Control-plane measurement scope differs");
+        require(number(measurement,"sample_period_ms")>0&&number(measurement,"sample_period_ms")<=250&&number(measurement,"maximum_gap_ms")>=number(measurement,"sample_period_ms")&&number(measurement,"maximum_gap_ms")<=500,"Control-plane measurement cadence unavailable");
+        verifyObserver(measurement,"observer_pid","observer_generation",child.pid());
+        Map<String,Object> stop=fields(Json.parse(ledger.readProtectedRef(a.independentStop())),"schema","run_id","observer_pid","observer_generation","domain_path","stop_path");
+        same("AIC.GuardControlPlaneStop/1",stop.get("schema"),"Control-plane stop version differs");same(a.runId(),stop.get("run_id"),"Control-plane stop run differs");same(str(domain,"domain_path"),str(stop,"domain_path"),"Control-plane stop scope differs");verifyObserver(stop,"observer_pid","observer_generation",child.pid());
+        return switch(claim.host()){
+            case LINUX->verifyLinux(claim,child,domain,measurement,stop);
+            case WINDOWS->R8WindowsSupervisorPeer.verify(claim,child,domain,measurement,stop);
+            case MACOS->R8MacSupervisorPeer.verify(claim,child,domain,measurement,stop);
+        };
+    }
+    private static void verifyObserver(Map<String,Object> data,String pidKey,String generationKey,long child){
+        long pid=number(data,pidKey);require(pid>0&&pid!=child,"Independent observer identity absent");
+        ProcessHandle observer=ProcessHandle.of(pid).filter(ProcessHandle::isAlive).orElseThrow(()->blocked("Independent control-plane observer unavailable"));
+        same(str(data,generationKey),observer.info().startInstant().orElseThrow(()->blocked("Actual control-plane observer generation unavailable")).toString(),"Independent control-plane observer incarnation differs");
+    }
+    private static Map<String,Object> verifyLinux(R8GuardLauncher.BootstrapClaim claim,R8GuardLauncher.ChildPeer child,Map<String,Object> domain,Map<String,Object> measurement,Map<String,Object> stop){
+        try{
+            Path proc=Path.of("/proc"),own=proc.resolve(Long.toString(child.pid())),parent=proc.resolve(Long.toString(claim.parent().pid()));
+            String in=Files.readSymbolicLink(own.resolve("fd/0")).toString(),out=Files.readSymbolicLink(own.resolve("fd/1")).toString();
+            require(in.matches("pipe:\\[[0-9]+\\]")&&out.matches("pipe:\\[[0-9]+\\]")&&!in.equals(out)&&accessMode(own,0)==0&&accessMode(own,1)==1,"Actual private inherited pipe endpoints unavailable");
+            boolean parentIn=false,parentOut=false;int count=0;
+            try(var fds=Files.newDirectoryStream(parent.resolve("fd"))){for(Path fd:fds){
+                require(++count<=4096,"Inherited peer descriptor census bound exceeded");String p;
+                try{p=Files.readSymbolicLink(fd).toString();}catch(java.nio.file.NoSuchFileException closed){continue;}
+                int descriptor=Integer.parseInt(fd.getFileName().toString());
+                if(in.equals(p))parentIn|=accessMode(parent,descriptor)==1;
+                if(out.equals(p))parentOut|=accessMode(parent,descriptor)==0;
+            }}
+            require(parentIn&&parentOut,"Actual inherited pipe peer does not own both endpoints");
+            verifyObserver(Json.obj("pid",Long.toString(claim.parent().pid()),"generation",claim.parent().generation()),"pid","generation",child.pid());
+            Path cgroup=Path.of(str(domain,"domain_path"));same(cgroup,cgroup.toRealPath(),"Control-plane cgroup identity differs");
+            same(cgroup,linuxGroup(own),"Actual supervisor cgroup membership differs");
+            require(!linuxGroup(proc.resolve(str(measurement,"observer_pid"))).startsWith(cgroup)&&!linuxGroup(proc.resolve(str(stop,"observer_pid"))).startsWith(cgroup),"Measurement or stop observer inside supervised domain");
+            same(cgroup.resolve("cpu.stat").toString(),str(measurement,"cpu_source"),"Actual CPU source differs");
+            same("/proc/<actual-pid>/smaps_rollup:Rss",str(measurement,"rss_source"),"Actual resident metric identity differs");
+            same(cgroup.resolve("cgroup.kill").toString(),str(stop,"stop_path"),"Independent stop endpoint differs");
+            require(Files.isRegularFile(cgroup.resolve("cgroup.kill"))&&Files.isReadable(cgroup.resolve("cpu.stat")),"Actual scoped cgroup stop or CPU endpoint absent");
+            String pids=smallFile(cgroup.resolve("pids.max"));require(!pids.equals("max")&&Long.parseLong(pids)>0,"Actual cgroup task control absent");
+            Set<Long> actors=linuxCensus(cgroup,claim.controlAdmission().reservedProcessIdentities());
+            require(actors.contains(child.pid()),"Actual supervisor absent from control-plane census");
+            String memory=smallFile(cgroup.resolve("memory.max"));require(!memory.equals("max")&&Long.parseLong(memory)<=claim.controlAdmission().rssBytes(),"Actual cgroup memory control absent");
+            String cpu=smallFile(cgroup.resolve("cpu.stat"));long cpuUs=metric(cpu,"usage_usec ","");
+            long rss=0;List<Object> actorSamples=new ArrayList<>();for(long actor:actors){
+                ProcessHandle h=ProcessHandle.of(actor).filter(ProcessHandle::isAlive).orElseThrow(()->blocked("Control-plane actor observation unavailable"));
+                Instant before=h.info().startInstant().orElseThrow(()->blocked("Control-plane actor generation unavailable"));
+                long bytes=Math.multiplyExact(metric(smallFile(proc.resolve(Long.toString(actor)).resolve("smaps_rollup")),"Rss:","kB"),1024L);
+                same(before,h.info().startInstant().orElseThrow(()->blocked("Control-plane actor generation changed")),"Control-plane actor generation changed");
+                rss=Math.addExact(rss,bytes);actorSamples.add(Json.obj("pid",Long.toString(actor),"generation",before.toString(),"rss_bytes",Long.toString(bytes)));
+            }
+            same(actors,linuxCensus(cgroup,claim.controlAdmission().reservedProcessIdentities()),"Control-plane actor census changed during measurement");
+            require(cpuUs<=Math.multiplyExact(claim.controlAdmission().cpuMs(),1000L)&&rss<=claim.controlAdmission().rssBytes(),"Observed control-plane resource limit exceeded");
+            return Json.obj("kind","LINUX_INHERITED_PIPE","parent_pid",Long.toString(claim.parent().pid()),"parent_generation",claim.parent().generation(),
+                    "child_pid",Long.toString(child.pid()),"child_generation",child.generation(),"stdin_pipe",in,"stdout_pipe",out,"cgroup",cgroup.toString(),
+                    "domain_ref",claim.controlAdmission().actualDomain().wire(),"reservation_ref",claim.controlAdmission().reservation().wire(),
+                    "measurement_ref",claim.controlAdmission().measurement().wire(),"stop_ref",claim.controlAdmission().independentStop().wire(),"memory_control_readback",memory,"task_control_readback",pids,"observed_process_ids",actors.stream().sorted().map(String::valueOf).toList(),
+                    "observed_cpu_usec",Long.toString(cpuUs),"observed_rss_bytes",Long.toString(rss),"actual_actor_samples",actorSamples);
+        }catch(IOException|NumberFormatException|ArithmeticException e){throw blocked("Actual inherited private pipe or cgroup readback unavailable");}
+    }
+    private static int accessMode(Path process,int fd)throws IOException{
+        String value=smallFile(process.resolve("fdinfo/"+fd)).lines().filter(l->l.startsWith("flags:")).findFirst().orElseThrow(()->blocked("Actual pipe access mode unavailable"));
+        return (int)(Long.parseLong(value.substring(6).trim(),8)&3L);
+    }
+    private static Set<Long> linuxCensus(Path cgroup,int max)throws IOException{
+        Set<Long> actors=new java.util.HashSet<>();int groups=0;
+        try(var walk=Files.walk(cgroup)){var iterator=walk.iterator();while(iterator.hasNext()){
+            Path path=iterator.next();if(!Files.isDirectory(path,java.nio.file.LinkOption.NOFOLLOW_LINKS))continue;
+            require(++groups<=1024,"Bounded actual control-plane cgroup census unavailable");
+            for(String line:smallFile(path.resolve("cgroup.procs")).lines().toList())if(!line.isBlank()){
+                long pid=Long.parseLong(line);require(pid>0,"Invalid control-plane actor");actors.add(pid);require(actors.size()<=max,"Actual process reservation exceeded");
+            }
+        }}return Set.copyOf(actors);
+    }
+    private static long metric(String text,String prefix,String unit){
+        String raw=text.lines().filter(l->l.startsWith(prefix)).findFirst().orElseThrow(()->blocked("Actual control-plane metric unavailable")).substring(prefix.length()).trim();
+        if(!unit.isEmpty()){require(raw.endsWith(unit),"Actual control-plane metric unit differs");raw=raw.substring(0,raw.length()-unit.length()).trim();}
+        require(raw.matches("[0-9]+"),"Invalid control-plane metric");return Long.parseLong(raw);
+    }
+    private static Path linuxGroup(Path proc)throws IOException{
+        String group=smallFile(proc.resolve("cgroup"));String path=group.lines().filter(l->l.startsWith("0::/")).findFirst().orElseThrow(()->blocked("Actual unified Linux cgroup membership unavailable")).substring(4);
+        Path root=Path.of("/sys/fs/cgroup");Path actual=root.resolve(path).normalize();require(actual.startsWith(root),"Actual cgroup scope escaped");return actual;
+    }
+    private static String smallFile(Path path)throws IOException{
+        try(var in=Files.newInputStream(path)){byte[] b=in.readNBytes(65_537);require(b.length<=65_536,"Control-plane readback bound exceeded");return new String(b,java.nio.charset.StandardCharsets.UTF_8).strip();}
+    }
+    private static final class BootstrapOnlyRuntime implements RuntimeIntegrations{
+        @Override public R8HostProviders.RuntimeAdapters hostAdapters(){return new R8HostProviders.RuntimeAdapters(null,null);}
+        @Override public RequiredControlScope requiredScope(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant){throw blocked("Actual downstream control scope unavailable");}
+        @Override public R8GuardEvidence.ActualControl control(R8ControlInventory.Definition d,R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8GuardEvidence.Retainer retain){throw blocked("Actual downstream control producer unavailable");}
+        @Override public R8EffectBroker.Provider effectProvider(R8Policy.Grant grant,R8Budget budget){return new R8EffectBroker.Provider(){
+            @Override public R8EffectBroker.ReservationPlan prepare(R8EffectBroker.Plan plan,R8Policy.Grant g,long deadline){throw blocked("Actual downstream effect adapter unavailable");}
+            @Override public R8EffectBroker.Observation start(R8EffectBroker.Lease lease,R8EffectBroker.ReservationPlan reservation,long deadline){throw blocked("No actual effect adapter reservation");}
+            @Override public R8EffectBroker.Observation observe(R8EffectBroker.Lease lease,R8GuardChannel.Ref event,R8GuardChannel.Effect expected){throw blocked("No actual effect adapter observation");}
+            @Override public R8EffectBroker.SettlementObservation finalizeSettlement(R8EffectBroker.Lease lease,R8GuardChannel.Ref settlement){throw blocked("No actual effect adapter settlement");}
+            @Override public void closeAdmissions(String reason){}
+        };}
+        @Override public String attemptId(R8GuardLauncher.VerifiedBootstrap verified){return null;}
+        @Override public R8ActorLedger actorLedger(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,Map<String,Object> actualPeerEvidence){return null;}
+        @Override public Map<String,Object> meterMap(){return R8GuardChannel.unknown("Actual downstream meter map not constructed");}
+        @Override public Map<String,Object> runtime(){return R8GuardChannel.unknown("Actual downstream managed runtime not constructed");}
+        @Override public void stop(String reason){}
+    }
+    private record Stored(R8PrivateStage.Prepared item,R8GuardChannel.Ref ref,boolean metadata){}
+    /** Common construction used by the fixed entrypoint and the later concrete runtime integrations. */
+    static void assemble(R8GuardLauncher.VerifiedBootstrap verified,R8GuardChannel.Transport transport,Map<String,Object> peerEvidence,R8LocalApprovalLedger ledger,RuntimeIntegrations runtime)throws IOException{
+        R8GuardLauncher.Bootstrap boot=verified.bootstrap();R8GuardLauncher.RunRequest request=boot.request();
+        byte[] auth=boot.selection().authorizationBytes(),resources=R8GuardLauncher.readPinnedMetadata(request.resources());
+        R8HostProviders.Prepared prepared=R8HostProviders.prepare(boot.selection(),boot.installation(),verified.resolver());
+        R8Policy.Grant grant=R8Policy.authorize(auth,resources,request.taskId(),request.revision(),request.subject(),request.purpose(),boot.selection().operation(),boot.selection().host(),boot.selection().target(),request.actions(),verified.resolver());
+        long processLimit=grant.profile().cap("process_tree_limit"),childLimit=grant.profile().cap("child_count");
+        require(boot.controlAdmission().reservedProcessIdentities()<=processLimit&&request.workerLaunch().processLimit()<=processLimit-boot.controlAdmission().reservedProcessIdentities(),"Control-plane hold and worker process domain exceed whole-run actor cap");
+        require(boot.controlAdmission().reservedChildStarts()<childLimit,"No remaining approved child start for guarded worker");
+        R8ControlInventory inventory=R8ControlInventory.from(grant);
+        R8Budget budget=new R8Budget(grant.profile());R8HostProviders.Bound host=prepared.bind(grant,runtime.hostAdapters());
+        R8ExecutionGuard.Spec spec=host.spec(R8Policy.Action.READ_INPUT,R8Product.Stage.AUTHORIZATION,request.workerLaunch());
+        R8ExecutionGuard.Provider provider=host.provider();
+        R8PrivateStage stage=R8PrivateStage.createShared(host,budget,request.runId(),request.evidenceRoot());
+        List<Stored> pre=new ArrayList<>();
+        R8GuardChannel.Ref authorization=store(stage,pre,"authorization",auth,"application/json",true),profile=store(stage,pre,"resource-profile",resources,"application/json",true);
+        R8GuardChannel.Ref hosts=store(stage,pre,"host-profile",R8Product.current().asset("DP01_ProfileRegistry.json"),"application/json",true);
+        require(grant.target()!=null,"Guarded worker needs an actual admitted target profile");
+        R8Product.TargetProfile selectedTarget=R8Product.current().target(grant.target());require(selectedTarget!=null,"Actual selected target definition unavailable");
+        R8GuardChannel.Ref targets=storeJson(stage,pre,"target-profile",Json.obj("target_id",grant.target().id,"version",selectedTarget.version(),"definition",selectedTarget.definition(),"design_binding",selectedTarget.designBinding()));
+        R8GuardChannel.Ref providerProfile=storeJson(stage,pre,"provider-profile",host.providerProfile());
+        R8GuardChannel.Ref reservationEvidence=store(stage,pre,"control-reservation",ledger.readProtectedRef(boot.controlAdmission().reservation()),"application/json",true);
+        R8GuardChannel.Ref domainEvidence=store(stage,pre,"control-domain",ledger.readProtectedRef(boot.controlAdmission().actualDomain()),"application/json",true);
+        R8GuardChannel.Ref measurementEvidence=store(stage,pre,"control-measurement",ledger.readProtectedRef(boot.controlAdmission().measurement()),"application/json",true);
+        R8GuardChannel.Ref stop=store(stage,pre,"control-independent-stop",ledger.readProtectedRef(boot.controlAdmission().independentStop()),"application/json",true);
+        String channel=UUID.randomUUID().toString();
+        R8GuardChannel.Ref actualProvider=storeJson(stage,pre,"actual-provider",Json.obj("provider_id",host.providerId(),"run_identity",request.identity(),"java_sha256",verified.child().javaSha256(),
+                "jar_sha256",verified.child().jarSha256(),"actual_child_pid",Long.toString(verified.child().pid()),"actual_child_generation",verified.child().generation(),"private_channel_identity",channel,"actual_peer",peerEvidence,
+                "control_reservation_ref",reservationEvidence.wire(),"control_domain_ref",domainEvidence.wire(),"control_measurement_ref",measurementEvidence.wire(),"control_stop_ref",stop.wire()));
+        R8GuardChannel.Ref privateRoot=storeJson(stage,pre,"private-stage-root",Json.obj("run_id",request.runId(),"path",stage.directory().toString(),"identity",R8FileIdentity.identity(stage.directory())));
+        R8GuardChannel.Ref scopeRef=storeJson(stage,pre,"private-controller-scope",Json.obj("identity",request.identity(),"channel_identity",channel,"peer_ref",actualProvider.wire()));
+        R8GuardChannel.Ref privilege=store(stage,pre,"privilege-scope",R8GuardLauncher.readPinnedMetadata(prepared.install.proofFiles().get(R8HostProviders.ProofRole.PRIVILEGE_SCOPE)),"application/octet-stream",false);
+        Map<String,Object> approval=Json.object(Json.object(Json.parse(auth)).get("approval_ref"));
+        R8Policy.ApprovalKey ownerKey=new R8Policy.ApprovalKey(str(approval,"record_id"),str(approval,"sha256"),str(approval,"authority"),str(approval,"purpose"));
+        R8GuardChannel.Ref ownerApproval=store(stage,pre,"owner-approval",verified.resolver().resolve(ownerKey,auth,"AUTHORIZATION").bytes(),"application/octet-stream",false);
+        R8GuardChannel.Ref isolation=storeJson(stage,pre,"actual-peer-isolation",peerEvidence);
+        R8GuardChannel.Scope scope=new R8GuardChannel.Scope(request.identity(),R8GuardChannel.Kind.CONTROLLER,providerProfile,authorization,profile,hosts,null);
+        R8GuardSupervisor[] holder=new R8GuardSupervisor[1];R8GuardEvidence.Retainer retain=(name,value)->{
+            R8GuardSupervisor supervisor=holder[0];
+            if(supervisor==null)return storeJson(stage,pre,"actual-control-"+(pre.size()+1),value);
+            return supervisor.retainMetadata(name,value);
+        };
+        String attempt=runtime.attemptId(verified);R8GuardSupervisor.AdmissionControl admission;
+        if(attempt==null){
+            admission=new R8GuardSupervisor.AdmissionControl(){
+                @Override public R8GuardSupervisor.Probe probe(R8ExecutionGuard.Spec s,Set<String> required,long deadline){throw blocked("Actual downstream guard binding inputs and control producers unavailable");}
+                @Override public R8GuardSupervisor.Armed arm(R8ExecutionGuard.Spec s,R8ExecutionGuard.Pending pending,Map<String,Object> request,long deadline){throw blocked("No actual downstream admission established");}
+                @Override public void protectiveStop(String reason){runtime.stop(reason);}
+            };
+        }else{
+            RequiredControlScope required=runtime.requiredScope(verified,grant);inventory.requireScope(required.fields(),required.stages());
+            R8GuardEvidence.BindingInputs inputs=new R8GuardEvidence.BindingInputs(pinRef(request.workerLaunch().executable(),"actual-worker-java"),pinRef(boot.installation().supervisorJar(),"actual-compiler-jar"),targets,ownerApproval,privilege,
+                    pinRef(boot.installation().supervisorJar(),"same-jar-guard"),actualProvider,isolation,stop,privateRoot,scopeRef,runtime.meterMap(),runtime.runtime(),prepared.install.facts().actualOsBuild(),prepared.install.facts().nativeArchitecture().name(),attempt);
+            admission=new R8GuardEvidence.Admission(provider,grant,scope,inputs,inventory.bindScope(spec.operationId(),required.fields(),required.stages(),d->runtime.control(d,spec,grant,retain)),retain,runtime::stop);
+        }
+        R8GuardSupervisor supervisor=new R8GuardSupervisor(scope,grant,budget,stage,provider,spec,admission,binding->new R8EffectBroker(request.identity(),binding,authorization,profile,grant,budget,runtime.effectProvider(grant,budget)));
+        holder[0]=supervisor;
+        try(supervisor){
+            for(Stored s:pre)same(s.ref(),supervisor.register(stage,s.item(),s.ref().artifactId(),s.ref().mediaType(),s.metadata()),"Actual retained source registration differs");
+            if(attempt!=null){
+                R8ActorLedger actors=runtime.actorLedger(verified,grant,peerEvidence);require(actors!=null,"Actual whole-run actor ledger missing");
+                R8ActorLedger.Snapshot snapshot=actors.snapshot();same(request.runId(),snapshot.runId(),"Actual actor ledger run differs");
+                same(processLimit,(long)snapshot.processLimit(),"Actual actor ledger process cap differs");same(childLimit,(long)snapshot.childLimit(),"Actual actor ledger child cap differs");
+                require(!snapshot.knownLimitViolation(),"Observed whole-run actor cap violation");supervisor.attachActorLedger(actors);
+            }
+            R8GuardSupervisor.VerifiedPeer peer=new R8GuardSupervisor.VerifiedPeer(channel,actualProvider,boot.parent().pid(),boot.parent().generation(),peerEvidence);
+            R8GuardLauncher.Bounds bounds=boot.bounds();long wall=Math.multiplyExact(boot.controlAdmission().wallMs(),1_000_000L);
+            long authorized=Duration.between(Instant.now(),grant.expiry()).toNanos();require(authorized>0,"Guard authorization expired before private channel");long deadline=System.nanoTime()+Math.min(wall,authorized);
+            Set<R8GuardChannel.Command> controllerCommands=java.util.EnumSet.allOf(R8GuardChannel.Command.class);
+            controllerCommands.removeAll(Set.of(R8GuardChannel.Command.WORKER_DONE,R8GuardChannel.Command.STAGE_BOUNDARY));
+            R8GuardChannel.Ref deadlineAuthorization=supervisor.authorizeDeadline(controllerCommands,deadline);
+            R8GuardChannel.Server server=supervisor.attachController(transport,scope,(t,s,latest)->{same(t,transport,"Actual inherited controller transport differs");return peer;},bounds.maximumRequests(),bounds.maximumInboundBytes(),bounds.maximumOutboundBytes());
+            R8GuardLauncher.writeReady(transport,verified,channel,scope,actualProvider,deadlineAuthorization,privateRoot);
+            supervisor.serve(server,deadline);
+            while(!server.ended()&&deadline-System.nanoTime()>0){try{Thread.sleep(10);}catch(InterruptedException e){Thread.currentThread().interrupt();throw blocked("Private supervisor interrupted");}}
+            if(!server.ended())server.close();
+        }
+    }
+    private static R8GuardChannel.Ref pinRef(R8HostProviders.PinnedFile pin,String id){return R8GuardChannel.Ref.read(pin.ref(id));}
+    private static R8GuardChannel.Ref storeJson(R8PrivateStage stage,List<Stored> pre,String id,Object data){return store(stage,pre,id,Json.bytes(data),"application/json",true);}
+    private static R8GuardChannel.Ref store(R8PrivateStage stage,List<Stored> pre,String id,byte[] bytes,String media,boolean metadata){
+        R8PrivateStage.Prepared item=stage.write("bootstrap-"+id+".data",bytes);R8GuardChannel.Ref reference=R8GuardChannel.Ref.read(stage.guardRef(item,id,media));pre.add(new Stored(item,reference,metadata));return reference;
+    }
+}

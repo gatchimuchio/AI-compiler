@@ -273,6 +273,7 @@ final class R8ManagedMeter {
 
     private final Limits limits;
     private final RunIdentity identity;
+    private final R8ActorLedger.NativeAdmission actualActors;
     private final Map<CounterKey, Counter> counters = new LinkedHashMap<>();
     private final Set<ProcessKey> managedProcesses = new LinkedHashSet<>();
     private final Set<WorkerKey> managedWorkers = new LinkedHashSet<>();
@@ -300,8 +301,16 @@ final class R8ManagedMeter {
      */
     R8ManagedMeter(Limits limits, RunIdentity identity, long bootstrapHeapMaximum,
                    Map<CounterKey, CounterSnapshot> prior) {
+        this(limits,identity,bootstrapHeapMaximum,prior,null);
+    }
+
+    /** The native runtime receives one exclusive actor admission from the
+     * common run ledger after the actual native root incarnation is observed. */
+    R8ManagedMeter(Limits limits,RunIdentity identity,long bootstrapHeapMaximum,
+                   Map<CounterKey,CounterSnapshot> prior,R8ActorLedger.NativeAdmission actualActors) {
         this.limits = Objects.requireNonNull(limits);
         this.identity = Objects.requireNonNull(identity);
+        this.actualActors=actualActors;
         gateWord = initialGateWord(limits.steps());
         for (Metric metric : Metric.values()) if (metric != Metric.PER_PATH_FILE_COUNT)
             counters.put(runKey(metric), new Counter(limits.counters().get(metric)));
@@ -322,6 +331,15 @@ final class R8ManagedMeter {
         Map<CounterKey, Long> priorUsed = new LinkedHashMap<>();
         prior.forEach((key, previous) -> priorUsed.put(key, previous.used()));
         validateCoupledCounters(priorUsed);
+        if(actualActors!=null){
+            R8ActorLedger.MeterPrior observed=actualActors.claim(limits.counters().get(Metric.PROCESS_TREE_LIMIT),
+                    limits.counters().get(Metric.CHILD_COUNT),identity);
+            // The native root's actual process birth is charged by bootstrap
+            // once; its separately observed physical launch is in the prior
+            // child count, not a second semantic child operation.
+            counter(runKey(Metric.PROCESS_TREE_LIMIT)).used=observed.processCount();
+            counter(runKey(Metric.CHILD_COUNT)).used=observed.childCount();
+        }
         root = new ProcessKey(this, newIdentity(), null, false);
         mainWorker = new WorkerKey(this, newIdentity(), root);
         Demand initial = new Demand(Map.of(runKey(Metric.NATIVE_HEAP), bootstrapHeapMaximum),
@@ -502,6 +520,8 @@ final class R8ManagedMeter {
     /** Broker observation, never a request to start a process. */
     synchronized void observeProcessStarted(Reservation reservation, ProcessKey process, String evidenceRef) {
         pending(reservation); own(process); nonempty(evidenceRef, "process birth evidence");
+        if(process==root&&actualActors!=null&&!actualActors.rootBirthEvidence().artifactId().equals(evidenceRef))
+            observedActorMismatch(reservation,"Actual native root birth identity differs",evidenceRef);
         if (!reservation.processes.contains(process) || !awaiting(process.state, reservation.state))
             observedActorMismatch(reservation, "Process had no outstanding admission", evidenceRef);
         if (process.parent != null && process.parent.state != State.LIVE)
@@ -682,6 +702,21 @@ final class R8ManagedMeter {
             throw invalid("Process retirement requires actual worker termination evidence");
         process.state = State.RETIRED; process.observationRef = evidenceRef;
         managedProcesses.remove(process); // cumulative tree identity count is deliberately not returned
+    }
+
+    /** Reconcile the exclusive native actor slice using this actual ledger's
+     * observed totals, and independent physical actor/lifecycle evidence. */
+    synchronized void reconcileActualActors(R8GuardChannel.Ref actualTranscript) {
+        Objects.requireNonNull(actualTranscript);
+        if(actualActors==null)throw invalid("No actual native actor ledger delegation");
+        Counter processes=counter(runKey(Metric.PROCESS_TREE_LIMIT));
+        Counter children=counter(runKey(Metric.CHILD_COUNT));
+        if(processes.reserved!=0||processes.unknown!=0||children.reserved!=0||children.unknown!=0
+                ||!managedProcesses.isEmpty()||!managedWorkers.isEmpty()){
+            actualActors.unknown(actualTranscript);
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native actor quiescence or settlement unresolved");
+        }
+        actualActors.reconcile(actualTranscript,processes.used,children.used);
     }
 
     /** Actual host/supervisor event may close the common admission gate, preserving the first winner. */

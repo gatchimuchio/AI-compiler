@@ -87,6 +87,7 @@ final class R8GuardEvidence {
         private final R8GuardChannel.Scope scope;
         private final BindingInputs in;
         private final List<ControlRequirement> controls;
+        private final Map<String,R8ControlInventory.Definition> inventory;
         private final Retainer retain;
         private final Consumer<String> stopAction;
         private Set<String> probed=Set.of();
@@ -96,9 +97,16 @@ final class R8GuardEvidence {
             this.in=Objects.requireNonNull(in);this.controls=List.copyOf(controls);this.retain=Objects.requireNonNull(retain);
             this.stopAction=Objects.requireNonNull(protectiveStop);
             require(scope.authorization().sha256().equals(grant.authorizationDigest()),"Admission authorization differs");
+            Map<String,R8ControlInventory.Definition> derived=new HashMap<>();
+            for(R8ControlInventory.Definition d:R8ControlInventory.from(grant).definitions())derived.put(d.id(),d);
+            inventory=Map.copyOf(derived);
+            require(new HashSet<>(controls.stream().map(ControlRequirement::id).toList()).size()==controls.size(),
+                    "Duplicate actual control requirement");
         }
         @Override public R8GuardSupervisor.Probe probe(R8ExecutionGuard.Spec spec,Set<String> requiredIds,long deadline){
             require(System.nanoTime()<deadline,"Control probe deadline expired");
+            require(requiredIds.equals(Set.copyOf(controls.stream().map(ControlRequirement::id).toList())),
+                    "Required control inventory differs from admitted operation scope");
             R8ExecutionGuard.Preflight p=provider.preflight(spec);
             require(p.ready()&&!p.evidence().isEmpty(),"Actual provider feasibility unavailable: "+p.reason());
             Ref raw=retain.retain("guard-capability-readback",Json.obj("provider_ready",p.ready(),"actual",p.evidence(),"reason",p.reason()));
@@ -185,11 +193,11 @@ final class R8GuardEvidence {
         }
         private void validateRequirement(ControlRequirement r,R8ExecutionGuard.Spec spec){
             require(r.operationId().equals(spec.operationId()),"Control proof operation mismatch");
-            Set<String> fields=new HashSet<>();
-            for(Map<String,Object> row:R8Product.current().linesAsset("DP20_Revised52FieldCoverage.jsonl"))
-                if(Json.array(row.get("current_control_refs")).contains(r.id()))fields.add(Json.text(row.get("field")));
-            require(fields.containsAll(r.resourceFields()),"Control requirement outside adopted 52-field mapping");
-            require(Set.of("COMPILER","MANAGED_RUNTIME","HOST").contains(r.layer()),"Control layer unknown");
+            R8ControlInventory.Definition definition=inventory.get(r.id());
+            require(definition!=null&&r.resourceFields().equals(List.of(definition.field()))&&r.layer().equals(definition.layer())
+                    &&r.metricId().equals(definition.metric())&&r.scope().equals(definition.scope())&&r.limit()==definition.limit()
+                    &&r.unit().equals(definition.unit())&&r.mode().equals(definition.mode()),
+                    "Control requirement outside exact adopted 52-field metric inventory");
         }
         @Override public void protectiveStop(String reason){stopAction.accept(reason);}
     }
@@ -217,7 +225,13 @@ final class R8GuardEvidence {
             case "WHOLE_RUN"->limit=profile.aggregate(cpu?"cpu_ms":"memory_bytes");
             case "COMPILER"->limit=profile.cap(cpu?"compile_cpu_time":"compile_peak_memory");
             case "NATIVE"->limit=profile.cap(cpu?"native_cpu_time":"native_memory");
-            default->{return false;}
+            default->{
+                if(!r.scope().startsWith("STAGE:"))return false;
+                R8Product.Stage stage;
+                try{stage=R8Product.Stage.valueOf(r.scope().substring("STAGE:".length()));}
+                catch(IllegalArgumentException invalid){return false;}
+                limit=profile.stageCap(cpu?"per_stage_cpu":"per_stage_memory",stage);
+            }
         }
         if(cpu&&"ns".equals(r.unit()))limit=Math.multiplyExact(limit,1_000_000L);
         else if(cpu&&!"ms".equals(r.unit())||memory&&!"bytes".equals(r.unit()))return false;
@@ -498,13 +512,14 @@ final class R8GuardEvidence {
     static Final finish(Retainer retain,Map<String,Object> binding,Ref bindingRef,Ref measurementRef,
                         R8Budget budget,R8EffectBroker broker,List<R8GuardSupervisor.StageSample> stageSamples,
                         List<R8ExecutionGuard.Outcome> outcomes,R8ExecutionGuard.PublicationProof wholeProof,
-                        Ref workerTerminal,Ref managedLedger,Ref actorLifecycle,List<Map<String,Object>> admissionEvents,
+                        Ref workerTerminal,Ref managedLedger,Ref actorLifecycle,Ref commonActorLedger,
+                        boolean commonActorComplete,boolean commonActorViolation,List<Map<String,Object>> admissionEvents,
                         Map<String,Object> firstTrapValue,boolean explicitlyStopped){
         R8Schema.ofAsset(GUARD).validate("GuardBinding",binding);
         require("ARMED".equals(binding.get("state"))&&wholeProof.runId().equals(binding.get("run_id"))
                 &&known(measurementRef).equals(binding.get("measurement_plan_ref")),"Final evidence scope mismatch");
         IdentityHashMap<R8ExecutionGuard.Sample,R8GuardSupervisor.StageSample> associated=new IdentityHashMap<>();
-        boolean complete=true,started=false,quiet=!outcomes.isEmpty(),violation=budget.limitViolated()||broker.knownViolation()
+        boolean complete=true,started=false,quiet=!outcomes.isEmpty(),violation=budget.limitViolated()||broker.knownViolation()||commonActorViolation
                 ||Boolean.TRUE.equals(wholeProof.evidence().get("known_resource_violation"));
         for(R8GuardSupervisor.StageSample item:stageSamples)
             if(associated.put(item.sample(),item)!=null)complete=false;
@@ -566,7 +581,11 @@ final class R8GuardEvidence {
             quiet&=whole.quiescent();
         }else quiet=false;
         if(actorLifecycle==null&&!nativeStarted)actorLifecycle=actorLifecycleFromWhole(retain,whole);
-        complete&=group!=null&&quiet&&actorLifecycle!=null&&workerTerminal!=null&&managedLedger!=null
+        Ref actorEvidence=actorLifecycle==null&&commonActorLedger==null?null:retain.retain("guard-actor-lifecycle-bundle",
+                Json.obj("provider_lifecycle_ref",opt(actorLifecycle,"Separate provider actor evidence unavailable"),
+                        "common_run_actor_ledger_ref",opt(commonActorLedger,"Common actual actor ledger unavailable"),
+                        "common_workload_actor_evidence_complete",commonActorComplete));
+        complete&=group!=null&&quiet&&actorEvidence!=null&&commonActorLedger!=null&&commonActorComplete&&workerTerminal!=null&&managedLedger!=null
                 &&budget.evidenceComplete()&&broker.allSettled()&&wholeProof.status()!=R8ExecutionGuard.Status.UNKNOWN;
         Ref effects=retain.retain("guard-actual-effect-ledger",broker.snapshot());
         Map<String,Object> trap=firstTrapValue==null?unknown("Actual trap observation unavailable"):Map.copyOf(firstTrapValue);
@@ -614,7 +633,7 @@ final class R8GuardEvidence {
         Map<String,Object> resource=Json.obj("schema","AIC.FinalResourceEvidence/1","binding_ref",bindingRef.wire(),
                 "measurement_plan_ref",measurementRef.wire(),"sample_refs",sampleRefs.stream().map(Ref::wire).toList(),
                 "final_group_accounting_ref",opt(group,"Actual final whole-run group accounting incomplete"),
-                "actor_lifecycle_ref",opt(actorLifecycle,"Actual independent actor lifecycle evidence absent"),
+                "actor_lifecycle_ref",opt(actorEvidence,"Actual independent actor lifecycle evidence absent"),
                 "managed_ledger_ref",opt(managedLedger,"Actual managed ledger absent"),
                 "isolation_effect_refs",List.of(effects.wire()),
                 "stop_observation_ref",stopped.ref()!=null?known(stopped.ref()):stopped.complete()?na("No abnormal resource stop required"):unknown("Actual resource stop proof incomplete"),
