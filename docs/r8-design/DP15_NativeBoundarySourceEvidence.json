@@ -1,0 +1,391 @@
+{
+  "kind": "DP15_NativeBoundarySourceEvidence",
+  "subject": "AICompiler",
+  "sources": [
+    {
+      "file_label": "drepper-tls.pdf",
+      "url": "https://www.akkadia.org/drepper/tls.pdf",
+      "bytes": 491943,
+      "sha256": "3b4ea5e96b93a6b740bc1add4d321e2227acec0bfd8a220102319e2dc2290722",
+      "source_role": "ABI_REFERENCED_PRIMARY",
+      "scope": "ELF TLS ABI source linked by pinned AMD64 psABI; p22-23 GD canonical prefix16B, p63-65 rewrite",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "RFC-TLSDESC-x86.txt",
+      "url": "https://www.fsfla.org/~lxoliva/writeups/TLS/RFC-TLSDESC-x86.txt",
+      "bytes": 31150,
+      "sha256": "cd009124e590314df31ad7026bc50f10ae8056c0940b5380b5c1dbd9a40b4c7f",
+      "source_role": "ABI_REFERENCED_PRIMARY",
+      "scope": "AMD64 TLS descriptor ABI linked by pinned psABI author source; lines487-574 exact LEA/CALL/FS TP, marker codes and native LE/IE rewrites",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "itanium-abi-eh-pinned.html",
+      "url": "https://raw.githubusercontent.com/itanium-cxx-abi/cxx-abi/fae5e46c86147a457a057c6372fa95ec38209fe8/abi-eh.html",
+      "bytes": 72547,
+      "sha256": "ae641df1287a02d77c69dd555b736e2b482f22931b0a9f6d5366e65d3b21ffc2",
+      "source_role": "OFFICIAL_PRIMARY",
+      "scope": "Itanium C++ ABI Exception Handling Level I, unwind context APIs/actions/codes, forced unwind, foreign exception ownership; published page exact hash matches this commit",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "x86-lowering.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Target/X86/X86ISelLowering.cpp",
+      "bytes": 2486895,
+      "sha256": "17b503e23d472a5781f07a0347bc0e0035686c2d71eef40a532300749bd5796e",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "19297-19358 Windows GS 0x58/index u32 scale8 and Darwin TLS call/return; EH registers 27986+",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "x86-mcinstlower.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Target/X86/X86MCInstLower.cpp",
+      "bytes": 89951,
+      "sha256": "c6423da99cdecaf6434012376d0d71991de2340832e68eaffa22032e7764f733",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "587-617 GD canonical prefixes and call",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "a64-lowering.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp",
+      "bytes": 1197050,
+      "sha256": "0b07679db84a67b83cd9c089797c1f6b73114d83134188bd4e6f54d345cb6487",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "10004-10055 Darwin TLV recipe, 10301-10356 Windows x18+0x58/index, 28029-28042 observed EH regs",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "a64-mcinstlower.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Target/AArch64/AArch64MCInstLower.cpp",
+      "bytes": 16373,
+      "sha256": "f99f2734be33c2798791355d258ebdee1e9175a03753d0365189346607299def",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "TLVP relocation variants",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "lld-x86_64.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/lld/ELF/Arch/X86_64.cpp",
+      "bytes": 45189,
+      "sha256": "02f1e82c21919eb400b9617c0773ed82830286ba4b3be21decbf46be0352b1a1",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "475-562 GD and TLSDESC relaxations exact layout and addend correction",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-a64-framelowering.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Target/AArch64/AArch64FrameLowering.cpp",
+      "bytes": 224432,
+      "sha256": "caaef023e9f6d372ccbc3dee601d80903be5f86a87b632dfb861837e62ae3ed7",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "2046-2136 Windows __chkstk x15 and frame unwind NOP/actual alloc; 2241+ SEH funclet X1",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-rv-lowering.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/Target/RISCV/RISCVISelLowering.cpp",
+      "bytes": 916312,
+      "sha256": "f8f777c7fd651cd2eb3169ac8e431df6406c5c828926095aa41c8c6a0665c7c2",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "21900-21906 EH registers a0/a1",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-unwind.h",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/libunwind/include/unwind.h",
+      "bytes": 7523,
+      "sha256": "e4a58637fc8ca1d29cd600c3c4416aafed50085edf276fa076214c8d81c263f0",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "Itanium ABI actions/reason codes and native _Unwind_GetIPInfo/GetCFA definitions",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-unwind-level1.c",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/libunwind/src/UnwindLevel1.c",
+      "bytes": 25769,
+      "sha256": "829414f3c44b210ae26d14aac61ea59b6ba1a57bfc46c8500d7561dd60c42d4e",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "native unwind phase and context handling implementation",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-winexception.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/CodeGen/AsmPrinter/WinException.cpp",
+      "bytes": 53759,
+      "sha256": "671b9072e602e8d97cb455a8e150897059c84a30b3f7ae060e80d5c762ce78af",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "531-663 standard C-specific table exact source; selected AIC custom table differs, custom callback ABI boundary",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "llvm-winehprepare.cpp",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/87f0227cb60147a26a1eeb4fb06e3b505e9c7261/llvm/lib/CodeGen/WinEHPrepare.cpp",
+      "bytes": 58018,
+      "sha256": "e9725df2047e720d039dc9fafe45f695392746713eb232ae05dd9ed8fad25699",
+      "source_role": "OFFICIAL_COMPILER_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "SEH funclet state and scope semantics background, custom C-specific handler not selected",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "gcc-a64.h",
+      "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/04696df09633baf97cdbbdd6e9929b9d472161d3/gcc/config/aarch64/aarch64.h",
+      "bytes": 60129,
+      "sha256": "7675017368202c37d55bb33d8f0c83d7d9a23e8c8b35ccb3ae04c86c6023a172",
+      "source_role": "GCC14.2_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "703-705 EH_RETURN_DATA_REGNO x0..3",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "gcc-rv.h",
+      "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/04696df09633baf97cdbbdd6e9929b9d472161d3/gcc/config/riscv/riscv.h",
+      "bytes": 46451,
+      "sha256": "994fce5f83d74d41fcac446c052a1b76afb559276e3056f954815f1a22f9d738",
+      "source_role": "GCC14.2_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "147-151 EH_RETURN_DATA_REGNO a0..3",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "gcc-i386.h",
+      "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/04696df09633baf97cdbbdd6e9929b9d472161d3/gcc/config/i386/i386.h",
+      "bytes": 117304,
+      "sha256": "f51839a1627613763b8295baea4ecc283f1df84f61f1c59e53e8d3a2b53e62ac",
+      "source_role": "GCC14.2_OFFICIAL_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "2135-2137 EH_RETURN_DATA_REGNO ax/dx",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "apple-unwind.h",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/libunwind/f709eccad023ec32db53d40146d07805cf3e4ee0/libunwind/include/unwind.h",
+      "bytes": 14213,
+      "sha256": "fc8d94e8d355b66b038fef81e25f184f7a4bed3ed53d0a1f3496437b8fc663a4",
+      "source_role": "APPLE_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "Apple open-source libunwind-201 header declares _Unwind_GetIPInfo/GetCFA/GR/IP/LSDA/Resume/Delete analogues",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "native_floor_binary_match": "UNKNOWN; current public tag not asserted installed macOS15.5 binary"
+    },
+    {
+      "file_label": "apple-unwind-level1.c",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/libunwind/f709eccad023ec32db53d40146d07805cf3e4ee0/libunwind/src/UnwindLevel1.c",
+      "bytes": 20687,
+      "sha256": "29994df922dbd2592b6a0483235b7253a1784b3e48317ac61d403cf1b9b26021",
+      "source_role": "APPLE_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "Apple open-source libunwind-201 phase implementation and APIs lines429-512",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "ld64-resolver.cpp",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/ld64/f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c/src/ld/Resolver.cpp",
+      "bytes": 92803,
+      "sha256": "53e78123f8df236bd6e0ff72899d76815bf927bb38d845db63c55e3e5288c9d4",
+      "source_role": "APPLE_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "markLive group dependencies 1103-1202 and dead-strip roots 1239-1420",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "ld64-ld.hpp",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/ld64/f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c/src/ld/ld.hpp",
+      "bytes": 66518,
+      "sha256": "6b824157bd4d40eaf2dd94056dc6f7116af523380a6dedebd9c598c914b5c7c4",
+      "source_role": "APPLE_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "730-733 and 989+ native fixup group kinds",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "ld64-options.cpp",
+      "url": "https://raw.githubusercontent.com/apple-oss-distributions/ld64/f60a74eaa2c99585de1dc0f2820e7a9f8aaf522c/src/ld/Options.cpp",
+      "bytes": 238081,
+      "sha256": "5caa8f728689afbf82eeaaa75d06efc268f10804a4b7f2dc0fe77f87209ea53d",
+      "source_role": "APPLE_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "linker option implementation context supplemental",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "glibc239-dl-tlsdesc.S",
+      "url": "https://raw.githubusercontent.com/bminor/glibc/ef321e23c20eebc6d6fb4044425c00e6df27b05f/sysdeps/x86_64/dl-tlsdesc.S",
+      "bytes": 4440,
+      "sha256": "bcd6415d7ac3c80d8a5fdc85f1be880af6fb5d0ea79a6ee2a99783627d98d0ff",
+      "source_role": "GNU_LIBC_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "glibc2.39 TLS descriptor resolver functions",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "upstream_tag": "glibc-2.39",
+      "native_installed_binary_match": "UNKNOWN"
+    },
+    {
+      "file_label": "glibc239-dl-machine.h",
+      "url": "https://raw.githubusercontent.com/bminor/glibc/ef321e23c20eebc6d6fb4044425c00e6df27b05f/sysdeps/x86_64/dl-machine.h",
+      "bytes": 24891,
+      "sha256": "bcb643b5fc3dcdc898a1d5eb4f1f45f85a99038ff84ab9694a9a771eb6857f5a",
+      "source_role": "GNU_LIBC_IMPLEMENTATION_SUPPLEMENT",
+      "scope": "glibc2.39 loader dynamic TLSDESC relocation case 367-393",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "upstream_tag": "glibc-2.39"
+    },
+    {
+      "file_label": "ms-arm64-abi.html",
+      "url": "https://learn.microsoft.com/en-us/cpp/build/arm64-windows-abi-conventions?view=msvc-170",
+      "bytes": 69712,
+      "sha256": "d5c1ca76e92c24d241bb6ce9d62b5ece69cbf6803e5952839aef350e228217cb",
+      "source_role": "MICROSOFT_OFFICIAL",
+      "scope": "x18 user TEB, stack probe x15/16 and stack alignment",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "content_git_commit": "36738035d38d4d2ab474a3f4681366fa341a6f6c",
+      "previous_pin_sha256": "0b5affe446418172477601a1725bcf4422bee768aa996979b70a44f4b24b70eb",
+      "pin_note": "rendered wrapper bytes differ, content metadata commit matches adopted source"
+    },
+    {
+      "file_label": "ms-x64-prologue.html",
+      "url": "https://learn.microsoft.com/en-us/cpp/build/prolog-and-epilog?view=msvc-170",
+      "bytes": 53346,
+      "sha256": "cbf386eb713260eeda74fc219eadb0b281bc1f65f95bf5e863476972a031bb5f",
+      "source_role": "MICROSOFT_OFFICIAL",
+      "scope": "documented __chkstk before modifying RSP, RAX preserved, R10/R11/flags clobber, valid epilog scheme",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "content_git_commit": "feeb48729629a6d8ef41a2cef3179e1751e746f7"
+    },
+    {
+      "file_label": "ms-rtl-unwind.html",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/winnt/nf-winnt-rtlunwindex",
+      "bytes": 51809,
+      "sha256": "ef6146be69446cadd8ba09238d0d1774aa8fba674987789f5a0d4024c618b7fc",
+      "source_role": "MICROSOFT_OFFICIAL",
+      "scope": "documented RtlUnwindEx target frame/ip, exception/context history params, return register and nonreturn",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE",
+      "content_git_commit": "fa53641576e3603fa7b66d3a4ad969d3ce49d6f3"
+    },
+    {
+      "file_label": "ms-tlsalloc.html",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-tlsalloc",
+      "bytes": 55711,
+      "sha256": "8e0cc30634d6588745137cd75f1aec45199215a2079937a295da5b78e1cd533a",
+      "source_role": "MICROSOFT_OFFICIAL",
+      "scope": "Public Win32 dynamic TLS API alloc contract; private managed TLS route only",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "ms-tlsgetvalue.html",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-tlsgetvalue",
+      "bytes": 57359,
+      "sha256": "71cebc2d188cfee6e68b83fd7b748871e3a195fd38e996d6ce9728e566042303",
+      "source_role": "MICROSOFT_OFFICIAL",
+      "scope": "Public Win32 dynamic TLS API getvalue contract; private managed TLS route only",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "ms-tlssetvalue.html",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-tlssetvalue",
+      "bytes": 55681,
+      "sha256": "6859c776d72c11660abcea9e865ef6f32e2997f7582292a4aafe78a57d2f7809",
+      "source_role": "MICROSOFT_OFFICIAL",
+      "scope": "Public Win32 dynamic TLS API setvalue contract; private managed TLS route only",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    },
+    {
+      "file_label": "ms-tlsfree.html",
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-tlsfree",
+      "bytes": 54599,
+      "sha256": "b2d64cf40e7c7f23eee6645e94ff3790036018aeadb254c4e70a44a46c198379",
+      "source_role": "MICROSOFT_OFFICIAL",
+      "scope": "Public Win32 dynamic TLS API free contract; private managed TLS route only",
+      "storage_disposition": "RETAINED_PRIVATE_WSL_DESIGN_EVIDENCE"
+    }
+  ],
+  "previous_originals": [
+    {
+      "file": "DP14_FinalSourceEvidence.json",
+      "refs": [
+        "pe-format.md",
+        "loader.h",
+        "nlist.h",
+        "reloc.h",
+        "object-files.tex",
+        "aaelf64.rst",
+        "dwarf5.pdf",
+        "win-x64-unwind.html",
+        "win-arm64-unwind.html",
+        "ld64-parser.cpp",
+        "llvm-win64eh.cpp"
+      ],
+      "disposition": "existing fixed originals reused, no duplication"
+    },
+    {
+      "file": "DP13_AMD411_SourceEvidence.json",
+      "sha256": "8512b8fd936fe2908658d29b5519b5bf489294359e28b177cbd114bbf30c0ea0",
+      "physical_pages": [
+        116,
+        1335,
+        1336
+      ],
+      "note": "same-group multiple legacy prefixes undefined; canonical GD unrelaxed not baseline guarantee"
+    },
+    {
+      "file": "DP13_X86CommonSourceEvidence.json",
+      "sha256": "d137a7887787bbb06c1a8b8bafd51958d8d2e16b4dff987a03226c845cca1516",
+      "physical_pages": [
+        31,
+        37
+      ],
+      "note": "Intel SDM vol2 prefix format; prior retained exact source"
+    }
+  ],
+  "observed_local_primary_headers": [
+    {
+      "path": "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/um/winnt.h",
+      "bytes": 876232,
+      "sha256": "8693f0ad4ada355c912d40ca41ce929b480e92291bda2f9227acf56736bffbff",
+      "role": "observed local official Windows SDK header; not actual 25H2 runtime proof",
+      "lines": [
+        "4479-4491 x64 DISPATCHER_CONTEXT",
+        "7130-7143 ARM64 DISPATCHER_CONTEXT",
+        "10101-10108 EXCEPTION_RECORD",
+        "20074-20090,20232 BigObj/header limits"
+      ]
+    },
+    {
+      "path": "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/include/excpt.h",
+      "bytes": 2511,
+      "sha256": "191ab83e320a5e9712fe483257fecae14cb0c158a4517b620f3fddb1aa6ef23b",
+      "role": "observed local MSVC official exception ABI header, lines22-28 disposition enum and lines50-59 prototype"
+    },
+    {
+      "path": "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/um/winternl.h",
+      "sha256": "a43424486349c38f697c009512dfe4eb8fca733d7665afab42f50752170b9785",
+      "role": "local official TEB public struct leaves ThreadLocalStoragePointer unnamed in reserved fields; offset proof derives supplemental compiler implementation and actual profile guard, not undocumented field reconstruction"
+    }
+  ],
+  "source_retrieval_counts": {
+    "new_WSL_files": 34,
+    "retained_for_design": 31,
+    "held_unused_or_duplicate": 3,
+    "unclassified": 0
+  },
+  "held_unused": [
+    {
+      "file_label": "itanium-abi-eh.html",
+      "bytes": 72547,
+      "sha256": "ae641df1287a02d77c69dd555b736e2b482f22931b0a9f6d5366e65d3b21ffc2",
+      "disposition": "HOLD; duplicate/unused supplemental source; WSL recycle restoration not verified"
+    },
+    {
+      "file_label": "llvm-x86-frame.cpp",
+      "bytes": 180667,
+      "sha256": "e3010ef3d3e0446bccb6528fa47bd09d6fc80e134caabfd5c17cf7a262ef394a",
+      "disposition": "HOLD; duplicate/unused supplemental source; WSL recycle restoration not verified"
+    },
+    {
+      "file_label": "paper-lk2006.pdf",
+      "bytes": 146477,
+      "sha256": "2b0be6ba8718c7d26824002f351f9b80980ba99a6222d55f992e9342a7e10197",
+      "disposition": "HOLD; duplicate/unused supplemental source; WSL recycle restoration not verified"
+    }
+  ],
+  "source_boundary": "Actual native source/official ABI bytes and local SDK headers were read; official compiler/linker/runtime implementations are supplements. Runtime binaries on target floors, provider-specific exception mapping and native consumer acceptance remain UNKNOWN. Third-party original source bytes not added to Git. Private WSL originals retained or held; WSL recycle restoration unavailable/uncertain.",
+  "known_unresolved": [
+    "Arbitrary Mach public cross-section all-or-none duplicate group format mechanism unknown; private root/dead-strip and native ABI subordinates defined",
+    "Exact provider-specific foreign language exception type probe/capture/release/authority registry must be supplied; unknown native scopes not mapped to typed outcomes",
+    "Actual Intel/AMD native loader TLSDESC support/linker transforms, Windows static TLS authorized native layout and runtime CRT, Unix personality/Windows handler behavior and special-frame consumer support required at target verification"
+  ],
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN"
+}

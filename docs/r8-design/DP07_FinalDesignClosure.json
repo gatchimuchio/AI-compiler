@@ -8,13 +8,13 @@
     {
       "id": "DP05",
       "path": "DP05_FinalDesignClosure.json",
-      "sha256": "8b039acff3afe56f31d5c85371ad8c96b05e9dddf8c415b8317fa315c26f204b",
+      "sha256": "5bd6a209ed48ce87cfec3b05e4b7f96e7cd418430d3d10785d3041cf9eef4579",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     },
     {
       "id": "DP06",
       "path": "DP06_FinalDesignClosure.json",
-      "sha256": "e25e556ee3b0d72c1751056f0258f649dafb819a9ca0cf9c509fba28e3239ad4",
+      "sha256": "24d69e57a6d62903e11779c1278b1bbe4fc6c593b15a99f90136ec4ad6dc5935",
       "state": "COMPLETED_LOCAL_NUMERIC_DESIGN_CONTRACT_READY_FOR_PARENT_ADOPTION"
     }
   ],
@@ -25,7 +25,7 @@
   "assets": [
     {
       "path": "DP07_FinalAggregateContract.jsonl",
-      "sha256": "7a8a0a1772b9f4cb81140ad31fae5f79987067ead8e62c5e40fc9df574b1830e"
+      "sha256": "876ac320dd03f2206f78bde6d3a5443cc077fbfb459d2035237e8dc63e3c4c98"
     },
     {
       "path": "DP07_FinalLayoutKinds.jsonl",
@@ -33,7 +33,7 @@
     },
     {
       "path": "DP07_FinalOperationRows.jsonl",
-      "sha256": "f9504c427d18a6b173e0ff06b4da2b4756efb301db75dedd95a576569b058dee"
+      "sha256": "e051fb0c34192e10addcc684b609782ab2b4d06f0a58e7b0a49ba75298eb51fc"
     },
     {
       "path": "DP07_FinalLayoutArtifacts.schema.json",
@@ -45,7 +45,7 @@
     },
     {
       "path": "DP07_FinalDesignAudit.json",
-      "sha256": "a5ee5db1512bec24b490666518dc2f70a18c0f955889d495effc4573232954c6"
+      "sha256": "b7aa373878d3f6916a51d63fe268f2f3ed035c336b5751a19a17885dec69b9a7"
     }
   ],
   "coverage": {
@@ -97,5 +97,10 @@
   "implementation": "NOT_STARTED",
   "quality": "NOT_RUN",
   "DesignHandoff": "NOT_CREATED",
-  "central_memory_integration": "Parent-adopted managed load COPY|MOVE and store ownership transition integrated, global.read explicit COPY and global.write explicit move; per-op source refs current."
+  "central_memory_integration": "Parent-adopted managed load COPY|MOVE and store ownership transition integrated, global.read explicit COPY and global.write explicit move; per-op source refs current.",
+  "DP09_cleanup_projection_rebind": {
+    "result_and_lifecycle": "Exact CleanupOutcomeTyped/E/X and foreign EffectOutcome<T,ForeignError,P,D>, aggregate owner-path reservation precheck.",
+    "result_registry_sha256": "097810d34f3ee87ce49008b087ae5eefeb9e039553312ce0a8cefd3b6b537e09",
+    "foreign_registry_sha256": "132a88441fdf8204fffe0099c32fba4f907a02e0a324cd3646c68795748c1eb3"
+  }
 }

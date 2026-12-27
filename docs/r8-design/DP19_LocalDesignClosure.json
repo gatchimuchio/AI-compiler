@@ -54,7 +54,7 @@
     },
     {
       "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
-      "sha256": "88eb6a2e06be2a294ea881efc1f94c98a94b753f94a1db5252afba60b6aac4a1"
+      "sha256": "61a2b3c88d8e61d32bba77a24fba0c5300c27ccdcfcc0ff120f3ebcc11beed67"
     }
   ],
   "design_review": "All 11 original regulation entries and R19-C01..05/A01..02 mapped. Typed identity, actual content, stage/role/diagnostic, immutable graph, source provenance, guarded commit, ordinary resource publication refusal, separate evidence, cache/inspect/verify/late and host atomic capability defined. Actual specific payload production and OS/provider implementation apply in dependent DP/DI/QP.",

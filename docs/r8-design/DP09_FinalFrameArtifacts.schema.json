@@ -1,0 +1,1073 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aic:r8:dp09:call-frame-artifacts:1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/FrameRecord"
+    },
+    {
+      "$ref": "#/$defs/CallPlan"
+    }
+  ],
+  "$defs": {
+    "Target": {
+      "enum": [
+        "T-LX",
+        "T-LA",
+        "T-LR",
+        "T-WX",
+        "T-WA",
+        "T-MX",
+        "T-MA"
+      ]
+    },
+    "Location": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "bank",
+            "register_id",
+            "bit_low",
+            "width_bits"
+          ],
+          "properties": {
+            "kind": {
+              "const": "REGISTER"
+            },
+            "bank": {
+              "enum": [
+                "GP",
+                "FP",
+                "SIMD",
+                "SPECIAL"
+              ]
+            },
+            "register_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "bit_low": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "width_bits": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "base",
+            "offset_bytes",
+            "size_bytes",
+            "alignment_bytes"
+          ],
+          "properties": {
+            "kind": {
+              "const": "STACK"
+            },
+            "base": {
+              "enum": [
+                "ENTRY_SP",
+                "CALL_SP",
+                "FRAME_SP",
+                "CFA"
+              ]
+            },
+            "offset_bytes": {
+              "type": "string",
+              "pattern": "^(0|-?[1-9][0-9]*)$"
+            },
+            "size_bytes": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "alignment_bytes": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "frame_slot_id",
+            "offset_bytes",
+            "size_bytes",
+            "alignment_bytes"
+          ],
+          "properties": {
+            "kind": {
+              "const": "PRIVATE_FRAME"
+            },
+            "frame_slot_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "offset_bytes": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "size_bytes": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "alignment_bytes": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ArgumentPiece": {
+      "type": "object",
+      "required": [
+        "param_id",
+        "type_id",
+        "native_layout_ref",
+        "byte_offset",
+        "bit_offset",
+        "bit_width",
+        "class",
+        "location"
+      ],
+      "properties": {
+        "param_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "native_layout_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "byte_offset": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "bit_offset": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "bit_width": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "class": {
+          "enum": [
+            "INTEGER",
+            "SSE",
+            "SSEUP",
+            "FP",
+            "SIMD",
+            "MEMORY",
+            "INDIRECT",
+            "PRIVATE_FRAME",
+            "DUPLICATE",
+            "HIDDEN_RETURN"
+          ]
+        },
+        "location": {
+          "$ref": "#/$defs/Location"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Slot": {
+      "type": "object",
+      "required": [
+        "slot_id",
+        "kind",
+        "base",
+        "offset_bytes",
+        "size_bytes",
+        "alignment_bytes",
+        "type_id",
+        "owner_ref",
+        "register_id"
+      ],
+      "properties": {
+        "slot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "ARG",
+            "RESULT",
+            "LOCAL",
+            "SAVED_REGISTER",
+            "SPILL",
+            "NATIVE_COPY",
+            "SRET",
+            "OUTGOING",
+            "VARARG_SAVE",
+            "HOME",
+            "PADDING",
+            "PROBE_SCRATCH"
+          ]
+        },
+        "base": {
+          "enum": [
+            "FRAME_SP",
+            "CFA",
+            "CALL_SP"
+          ]
+        },
+        "offset_bytes": {
+          "type": "string",
+          "pattern": "^(0|-?[1-9][0-9]*)$"
+        },
+        "size_bytes": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "alignment_bytes": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "type_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "owner_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "register_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "CFA": {
+      "type": "object",
+      "required": [
+        "register_id",
+        "offset_bytes"
+      ],
+      "properties": {
+        "register_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "offset_bytes": {
+          "type": "string",
+          "pattern": "^(0|-?[1-9][0-9]*)$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "NativeFrameEvent": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "pc_after_offset",
+        "kind",
+        "sp_before",
+        "sp_after",
+        "cfa_before",
+        "cfa_after",
+        "register_id",
+        "slot_id",
+        "observed_instruction_ref"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pc_after_offset": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "kind": {
+          "enum": [
+            "PUSH_SAVE",
+            "ADJUST_SP",
+            "STORE_SAVE",
+            "SET_FP",
+            "PROBE",
+            "RESTORE_REG",
+            "RESTORE_SP",
+            "RETURN",
+            "NO_STATE_CHANGE"
+          ]
+        },
+        "sp_before": {
+          "type": "string",
+          "pattern": "^(0|-?[1-9][0-9]*)$"
+        },
+        "sp_after": {
+          "type": "string",
+          "pattern": "^(0|-?[1-9][0-9]*)$"
+        },
+        "cfa_before": {
+          "$ref": "#/$defs/CFA"
+        },
+        "cfa_after": {
+          "$ref": "#/$defs/CFA"
+        },
+        "register_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "slot_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "observed_instruction_ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ProbePlan": {
+      "type": "object",
+      "required": [
+        "kind",
+        "page_size_bytes",
+        "probe_bytes",
+        "helper_ref",
+        "guard_reservation_ref",
+        "event_ids"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "NONE",
+            "PAGE_TOUCH",
+            "NATIVE_HELPER"
+          ]
+        },
+        "page_size_bytes": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "probe_bytes": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "helper_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "guard_reservation_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "event_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "FrameRecord": {
+      "type": "object",
+      "required": [
+        "frame_plan_id",
+        "target",
+        "profile_hash",
+        "function_id",
+        "signature_hash",
+        "function_begin",
+        "function_end",
+        "source_site_id",
+        "entry_cfa",
+        "return_address_location",
+        "native_frame_bytes",
+        "outgoing_bytes",
+        "stack_alignment_bytes",
+        "slots",
+        "prologue",
+        "epilogues",
+        "probe_plan",
+        "logical_cleanup_plan_ref",
+        "continuation_ref",
+        "unwind_encoding_kind",
+        "unwind_event_refs"
+      ],
+      "properties": {
+        "frame_plan_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "profile_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "function_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "signature_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "function_begin": {
+          "type": "string",
+          "minLength": 1
+        },
+        "function_end": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_site_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entry_cfa": {
+          "$ref": "#/$defs/CFA"
+        },
+        "return_address_location": {
+          "$ref": "#/$defs/Location"
+        },
+        "native_frame_bytes": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "outgoing_bytes": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "stack_alignment_bytes": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Slot"
+          }
+        },
+        "prologue": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeFrameEvent"
+          }
+        },
+        "epilogues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entry_label",
+              "events"
+            ],
+            "properties": {
+              "entry_label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/NativeFrameEvent"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "probe_plan": {
+          "$ref": "#/$defs/ProbePlan"
+        },
+        "logical_cleanup_plan_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "continuation_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unwind_encoding_kind": {
+          "enum": [
+            "ELF_DWARF_CFI",
+            "MACH_DWARF_CFI",
+            "MACH_COMPACT_WITH_CFI",
+            "PE_X64_UNWIND",
+            "PE_ARM64_UNWIND"
+          ]
+        },
+        "unwind_event_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Move": {
+      "type": "object",
+      "required": [
+        "move_id",
+        "from",
+        "to",
+        "width_bits",
+        "kind",
+        "conversion_ref"
+      ],
+      "properties": {
+        "move_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from": {
+          "$ref": "#/$defs/Location"
+        },
+        "to": {
+          "$ref": "#/$defs/Location"
+        },
+        "width_bits": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "kind": {
+          "enum": [
+            "MOVE",
+            "SPILL",
+            "RESTORE",
+            "DUPLICATE",
+            "CONVERT"
+          ]
+        },
+        "conversion_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "CallPlan": {
+      "type": "object",
+      "required": [
+        "call_plan_id",
+        "profile",
+        "profile_hash",
+        "signature_id",
+        "signature_hash",
+        "source_site_id",
+        "callee_kind",
+        "callee_identity_ref",
+        "module_version_ref",
+        "native_conversion_plan_ref",
+        "bridge_ref",
+        "arg_pieces",
+        "return_pieces",
+        "frame_record_ref",
+        "parallel_move_schedule",
+        "return_extract_schedule",
+        "cleanup_obligation_refs",
+        "pass_borrow_owner_refs",
+        "effect_plan_ref",
+        "resource_reservation_ref",
+        "call_opcode_ref",
+        "relocation_refs",
+        "success_continuation_ref",
+        "error_continuation_ref",
+        "signature_unwind_ref"
+      ],
+      "properties": {
+        "call_plan_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile": {
+          "$ref": "#/$defs/Target"
+        },
+        "profile_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "signature_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "signature_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_site_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callee_kind": {
+          "enum": [
+            "AIC_DIRECT",
+            "AIC_IMPORT",
+            "AIC_INDIRECT",
+            "FOREIGN_BOUNDARY",
+            "NATIVE_EXPORT_WRAPPER"
+          ]
+        },
+        "callee_identity_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "module_version_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "native_conversion_plan_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "bridge_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "arg_pieces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArgumentPiece"
+          }
+        },
+        "return_pieces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArgumentPiece"
+          }
+        },
+        "frame_record_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parallel_move_schedule": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Move"
+          }
+        },
+        "return_extract_schedule": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Move"
+          }
+        },
+        "cleanup_obligation_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "pass_borrow_owner_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "effect_plan_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resource_reservation_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "call_opcode_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "relocation_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "success_continuation_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "error_continuation_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "signature_unwind_ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

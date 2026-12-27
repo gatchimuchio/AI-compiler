@@ -16,7 +16,7 @@
     {
       "id": "DP19",
       "artifact": "DP19_LocalDesignClosure.json",
-      "sha256": "a835090ad05ce720eeef1e9d921b0e1c80f53650cf10deba4683d724d47a07c1",
+      "sha256": "4aeb2fa88342f5e5ab7492e690758430a5b8a8afb9f54e37bfe5169c0994c7d4",
       "state": "COMPLETED_COMMON_DESIGN_CONTRACT"
     },
     {
@@ -268,7 +268,7 @@
     },
     {
       "path": "docs/r8-design/DP18_PublicContracts.candidate.schema.json",
-      "sha256": "88eb6a2e06be2a294ea881efc1f94c98a94b753f94a1db5252afba60b6aac4a1"
+      "sha256": "61a2b3c88d8e61d32bba77a24fba0c5300c27ccdcfcc0ff120f3ebcc11beed67"
     },
     {
       "path": "docs/r8-design/DP19_StageProducerConsumer.jsonl",

@@ -1,0 +1,820 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aic:r8:lowering-artifacts:1",
+  "title": "AICompiler R8 typed lowering artifacts",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/LegalIR"
+    },
+    {
+      "$ref": "#/$defs/HelperCallPlan"
+    },
+    {
+      "$ref": "#/$defs/RegisterAllocationPlan"
+    },
+    {
+      "$ref": "#/$defs/BranchLayoutPlan"
+    },
+    {
+      "$ref": "#/$defs/PassRecord"
+    }
+  ],
+  "$defs": {
+    "Id": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/Id"
+    },
+    "UDec": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/UDec"
+    },
+    "PDec": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/PDec"
+    },
+    "ContentRef": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/ContentRef"
+    },
+    "ProfileRef": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/ProfileRef"
+    },
+    "Register": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/Register"
+    },
+    "MachineOperand": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/MachineOperand"
+    },
+    "MachineInstruction": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/MachineInstruction"
+    },
+    "RelocationIntent": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/RelocationIntent"
+    },
+    "PresentRef": {
+      "$ref": "DP02_FinalRequestEnvelope.schema.json#/$defs/PresentRef"
+    },
+    "SourceSite": {
+      "type": "object",
+      "properties": {
+        "module_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "function_scope": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "maxItems": 1
+        },
+        "block_scope": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "maxItems": 1
+        },
+        "original_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_kind": {
+          "enum": [
+            "DECLARATION",
+            "CONSTANT",
+            "PHI",
+            "INSTRUCTION",
+            "TERMINATOR",
+            "EDGE",
+            "INITIALIZER",
+            "FINALIZER"
+          ]
+        },
+        "source_row_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "module_id",
+        "function_scope",
+        "block_scope",
+        "original_id",
+        "source_kind",
+        "source_row_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ValuePiece": {
+      "type": "object",
+      "properties": {
+        "piece_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "logical_value_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "type_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "byte_offset": {
+          "$ref": "#/$defs/UDec"
+        },
+        "bit_width": {
+          "$ref": "#/$defs/PDec"
+        },
+        "representation": {
+          "enum": [
+            "RAW_BITS",
+            "LOGICAL_BOOL",
+            "TYPED_COMPONENT",
+            "PROTECTED_DESCRIPTOR",
+            "ADDRESS_PLAN_ONLY"
+          ]
+        },
+        "register_class": {
+          "$ref": "#/$defs/Id"
+        },
+        "ownership_binding_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "piece_id",
+        "logical_value_id",
+        "type_id",
+        "byte_offset",
+        "bit_width",
+        "representation",
+        "register_class",
+        "ownership_binding_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ChargeSite": {
+      "type": "object",
+      "properties": {
+        "charge_site_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceSite"
+        },
+        "kind": {
+          "enum": [
+            "ORIGINAL_AIC_STEP",
+            "ORIGINAL_FRAME_ADMISSION",
+            "MANAGED_HEAP_RESERVATION",
+            "EXTERNAL_EFFECT_RESERVATION",
+            "ACTOR_ADMISSION"
+          ]
+        },
+        "before_action": {
+          "const": true
+        },
+        "rule_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "dynamic_occurrence_rule": {
+          "enum": [
+            "PER_REACHED_ORIGINAL_NODE",
+            "PER_ACTUAL_FRAME",
+            "PER_ACTUAL_RESERVATION",
+            "PER_AUTHORIZED_EXTERNAL_START",
+            "PER_ACTUAL_ACTOR_CREATION"
+          ]
+        }
+      },
+      "required": [
+        "charge_site_id",
+        "source",
+        "kind",
+        "before_action",
+        "rule_ref",
+        "dynamic_occurrence_rule"
+      ],
+      "additionalProperties": false
+    },
+    "GuardObligation": {
+      "type": "object",
+      "properties": {
+        "guard_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceSite"
+        },
+        "predicate_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "order_index": {
+          "$ref": "#/$defs/UDec"
+        },
+        "kind": {
+          "enum": [
+            "STATIC_PROVED",
+            "RETAIN_RUNTIME_GUARD",
+            "AUTHORIZATION_PREFLIGHT",
+            "RESOURCE_PREFLIGHT"
+          ]
+        },
+        "proof_or_guard_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "charge_site_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "failure_contract_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "guard_id",
+        "source",
+        "predicate_ref",
+        "order_index",
+        "kind",
+        "proof_or_guard_ref",
+        "charge_site_ids",
+        "failure_contract_ref"
+      ],
+      "additionalProperties": false
+    },
+    "LegalOperation": {
+      "type": "object",
+      "properties": {
+        "operation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceSite"
+        },
+        "op_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "route": {
+          "enum": [
+            "DIRECT",
+            "LOWERED",
+            "RUNTIME",
+            "METADATA"
+          ]
+        },
+        "target_profile_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "ordered_operand_piece_ids": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Id"
+            }
+          }
+        },
+        "result_piece_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "exact_attributes_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "algorithm_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "guards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GuardObligation"
+          }
+        },
+        "charge_sites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChargeSite"
+          }
+        },
+        "form_candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "helper_plan_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          }
+        },
+        "effect_order_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "control_edge_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "operation_id",
+        "source",
+        "op_id",
+        "route",
+        "target_profile_ref",
+        "ordered_operand_piece_ids",
+        "result_piece_ids",
+        "exact_attributes_ref",
+        "algorithm_ref",
+        "guards",
+        "charge_sites",
+        "form_candidates",
+        "helper_plan_refs",
+        "effect_order_ref",
+        "control_edge_ids"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "route": {
+                "const": "RUNTIME"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "helper_plan_refs": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "route": {
+                "enum": [
+                  "DIRECT",
+                  "LOWERED"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "form_candidates": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "LegalIR": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.LegalIR/1"
+        },
+        "source_ir_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "semantic_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "pieces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ValuePiece"
+          }
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LegalOperation"
+          }
+        },
+        "layout_map_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "helper_call_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "source_map_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "source_ir_ref",
+        "semantic_profile",
+        "target_profile",
+        "pieces",
+        "operations",
+        "layout_map_ref",
+        "helper_call_plan_ref",
+        "source_map_ref"
+      ],
+      "additionalProperties": false
+    },
+    "HelperCallPlan": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.HelperCallPlan/1"
+        },
+        "helper_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceSite"
+        },
+        "signature_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "target_abi_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "helper_algorithm_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "helper_plan_bytes": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "args_layout_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "result_layout_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "actual_resource_plan": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "guard_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "allowed_nested_helper_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "argument_piece_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "result_piece_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "helper_id",
+        "source",
+        "signature_ref",
+        "target_abi_ref",
+        "helper_algorithm_ref",
+        "helper_plan_bytes",
+        "args_layout_ref",
+        "result_layout_ref",
+        "actual_resource_plan",
+        "guard_plan_ref",
+        "allowed_nested_helper_ids",
+        "argument_piece_ids",
+        "result_piece_ids"
+      ],
+      "additionalProperties": false
+    },
+    "AllocationLocation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "PHYSICAL"
+            },
+            "register": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Register"
+                },
+                {
+                  "properties": {
+                    "kind": {
+                      "const": "PHYSICAL"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "register"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SPILL"
+            },
+            "frame_slot_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "offset_bytes": {
+              "$ref": "#/$defs/UDec"
+            },
+            "size_bytes": {
+              "$ref": "#/$defs/PDec"
+            },
+            "alignment_bytes": {
+              "$ref": "#/$defs/PDec"
+            }
+          },
+          "required": [
+            "kind",
+            "frame_slot_id",
+            "offset_bytes",
+            "size_bytes",
+            "alignment_bytes"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "AllocationBinding": {
+      "type": "object",
+      "properties": {
+        "piece_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "live_range_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "location": {
+          "$ref": "#/$defs/AllocationLocation"
+        },
+        "reload_and_store_instruction_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      },
+      "required": [
+        "piece_id",
+        "live_range_ref",
+        "location",
+        "reload_and_store_instruction_ids"
+      ],
+      "additionalProperties": false
+    },
+    "RegisterAllocationPlan": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.RegisterAllocationPlan/1"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "function_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "input_virtual_mir_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "output_physical_mir_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "alias_constraints_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AllocationBinding"
+          }
+        },
+        "frame_plan_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "caller_clobber_check_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "target_profile",
+        "function_id",
+        "input_virtual_mir_ref",
+        "output_physical_mir_ref",
+        "alias_constraints_ref",
+        "bindings",
+        "frame_plan_ref",
+        "caller_clobber_check_ref"
+      ],
+      "additionalProperties": false
+    },
+    "BranchBinding": {
+      "type": "object",
+      "properties": {
+        "instruction_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_edge_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "selected_form_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "from_section_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "from_offset": {
+          "$ref": "#/$defs/UDec"
+        },
+        "target_label_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "promotion_rank": {
+          "$ref": "#/$defs/UDec"
+        },
+        "local_binding_ref": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PresentRef"
+          },
+          "maxItems": 1
+        },
+        "relocation_intent_id": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "maxItems": 1
+        },
+        "veneer_instruction_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      },
+      "required": [
+        "instruction_id",
+        "source_edge_id",
+        "selected_form_id",
+        "from_section_id",
+        "from_offset",
+        "target_label_id",
+        "promotion_rank",
+        "local_binding_ref",
+        "relocation_intent_id",
+        "veneer_instruction_ids"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "properties": {
+                "local_binding_ref": {
+                  "minItems": 1
+                },
+                "relocation_intent_id": {
+                  "maxItems": 0
+                }
+              }
+            },
+            {
+              "properties": {
+                "local_binding_ref": {
+                  "maxItems": 0
+                },
+                "relocation_intent_id": {
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "BranchLayoutPlan": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.BranchLayoutPlan/1"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "source_mir_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "placed_mir_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "section_layout_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "branches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BranchBinding"
+          }
+        },
+        "promotion_iterations": {
+          "$ref": "#/$defs/UDec"
+        },
+        "size_limit_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "target_profile",
+        "source_mir_ref",
+        "placed_mir_ref",
+        "section_layout_ref",
+        "branches",
+        "promotion_iterations",
+        "size_limit_ref"
+      ],
+      "additionalProperties": false
+    },
+    "PassRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.LoweringPassRecord/1"
+        },
+        "pass_id": {
+          "enum": [
+            "PASS-01-LEGALIZE",
+            "PASS-02-PHI",
+            "PASS-03-OPT",
+            "PASS-04-SELECT",
+            "PASS-05-LIVENESS-ALLOC",
+            "PASS-06-SCHEDULE",
+            "PASS-07-FRAME",
+            "PASS-08-BRANCH-LAYOUT",
+            "PASS-09-READY"
+          ]
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "input_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "output_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "source_map_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "charge_map_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "checked_invariants_ref": {
+          "$ref": "#/$defs/PresentRef"
+        },
+        "recorded_resource_ref": {
+          "$ref": "#/$defs/PresentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "pass_id",
+        "target_profile",
+        "input_ref",
+        "output_ref",
+        "source_map_ref",
+        "charge_map_ref",
+        "checked_invariants_ref",
+        "recorded_resource_ref"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -14,13 +14,13 @@
     {
       "id": "DP02",
       "artifact": "DP02_FinalDesignClosure.json",
-      "sha256": "85c36c03b73b0a5beb62937a579844460c7bb5f712348f27fdb3a49bec8d5daa",
+      "sha256": "17ea1884e35fd1679253ea4f84a5bb7b3e2a5da01c371a804b9f5de7af8434a3",
       "state": "COMPLETED"
     },
     {
       "id": "DP19",
       "artifact": "DP19_LocalDesignClosure.json",
-      "sha256": "a835090ad05ce720eeef1e9d921b0e1c80f53650cf10deba4683d724d47a07c1",
+      "sha256": "4aeb2fa88342f5e5ab7492e690758430a5b8a8afb9f54e37bfe5169c0994c7d4",
       "state": "COMPLETED"
     },
     {
@@ -37,11 +37,11 @@
   "assets": [
     {
       "path": "DP04_FinalCodecContract.jsonl",
-      "sha256": "a2bb691750d8b02eff3e5c7dce1990e724548dfb7c4519397efbadeef03c8e1e"
+      "sha256": "89c964a521fb0afaccfc9c0b9568f27103c626cffac7c920d4327673b5c9cd1c"
     },
     {
       "path": "DP04_FinalProjectionAudit.json",
-      "sha256": "d8cc8e71fafcd4111c1d786cf797813a4cd0537100d92c2ae788f57f0711ddbf"
+      "sha256": "fac7b81d8641fd7c585ec51af036bced5948ba0034d83bed7611755b153957d8"
     },
     {
       "path": "DP04_FinalSourceMap.schema.json",
@@ -111,5 +111,12 @@
   "quality": "NOT_RUN",
   "DesignHandoff": "NOT_CREATED",
   "asset_class": "Four design files plus this closure retained for parent central integration/commit; no generated product/evidence/secret/temp artifacts.",
-  "subsequent_consistency_delta": "Atomic fence, four explicit vector boundaries, managed load transfer COPY/MOVE and global composition integrated; previous evidence retained."
+  "subsequent_consistency_delta": "Atomic fence, four explicit vector boundaries, managed load transfer COPY/MOVE and global composition integrated; previous evidence retained.",
+  "subsequent_DP09_semantic_integration": {
+    "contract": "DP04_DomainCodecContracts.jsonl",
+    "sha256": "080d481c3e90a7f7749608ea815386316ef8a0fefb6332a2d2e14f28b9505c5c",
+    "canonical_15_rows": "DP09_FinalOpcodeContractDelta.jsonl",
+    "wire_shape_change": false,
+    "card_semantics_current": "3535b769e68eaa01abfe74e8424951db84660958816501261ff665a82889142e"
+  }
 }

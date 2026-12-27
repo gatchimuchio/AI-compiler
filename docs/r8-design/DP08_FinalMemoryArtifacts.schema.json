@@ -901,6 +901,13 @@
         },
         "effect_trace": {
           "$ref": "#/$defs/ContentRef"
+        },
+        "cleanup_reservations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CleanupReservation"
+          },
+          "minItems": 0
         }
       },
       "required": [
@@ -914,7 +921,8 @@
         "leases",
         "raw_carriers",
         "resource_ledger",
-        "effect_trace"
+        "effect_trace",
+        "cleanup_reservations"
       ],
       "additionalProperties": false
     },
@@ -1108,6 +1116,263 @@
           }
         }
       ]
+    },
+    "CleanupResourceIdentity": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SSA_OWNER"
+            },
+            "value_ref": {
+              "$ref": "#/$defs/EntityRef"
+            },
+            "type_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "owner_scope": {
+              "$ref": "#/$defs/OwnerScope"
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PathStep"
+              },
+              "minItems": 0
+            }
+          },
+          "required": [
+            "kind",
+            "value_ref",
+            "type_id",
+            "owner_scope",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "TYPED_CELL_OWNER"
+            },
+            "allocation": {
+              "$ref": "#/$defs/AllocationIdentity"
+            },
+            "cell_id": {
+              "$ref": "#/$defs/PosDec"
+            },
+            "type_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "owner_scope": {
+              "$ref": "#/$defs/OwnerScope"
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PathStep"
+              },
+              "minItems": 0
+            }
+          },
+          "required": [
+            "kind",
+            "allocation",
+            "cell_id",
+            "type_id",
+            "owner_scope",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "PROTECTED_HANDLE_OWNER"
+            },
+            "descriptor_id": {
+              "$ref": "#/$defs/PosDec"
+            },
+            "generation": {
+              "$ref": "#/$defs/PosDec"
+            },
+            "type_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "owner_scope": {
+              "$ref": "#/$defs/OwnerScope"
+            }
+          },
+          "required": [
+            "kind",
+            "descriptor_id",
+            "generation",
+            "type_id",
+            "owner_scope"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CleanupReservation": {
+      "type": "object",
+      "properties": {
+        "entry_id": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "entry_generation": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "frame_scope": {
+          "$ref": "#/$defs/OwnerScope"
+        },
+        "handler_scope_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/Id"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "registration_sequence": {
+          "$ref": "#/$defs/UDec"
+        },
+        "reservation_id": {
+          "$ref": "#/$defs/PosDec"
+        },
+        "resource_identity": {
+          "$ref": "#/$defs/CleanupResourceIdentity"
+        },
+        "cleanup_signature_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "pass_mode": {
+          "type": "string",
+          "enum": [
+            "COPY",
+            "MOVE",
+            "BORROW"
+          ]
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "NORMAL_RETURN",
+              "RETURN_ERROR",
+              "TYPED_UNWIND",
+              "TRAP_EXIT"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "REGISTERED",
+            "RUNNING",
+            "DISARMED",
+            "COMPLETED",
+            "FAILED",
+            "UNKNOWN"
+          ]
+        },
+        "control_token_live": {
+          "type": "string",
+          "enum": [
+            "LIVE",
+            "CONSUMED",
+            "UNKNOWN"
+          ]
+        },
+        "actual_owner_state": {
+          "type": "string",
+          "enum": [
+            "LIVE",
+            "MOVED",
+            "CLOSED",
+            "UNKNOWN"
+          ]
+        },
+        "observation_ref": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/ContentRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "entry_id",
+        "entry_generation",
+        "frame_scope",
+        "handler_scope_id",
+        "registration_sequence",
+        "reservation_id",
+        "resource_identity",
+        "cleanup_signature_ref",
+        "pass_mode",
+        "conditions",
+        "state",
+        "control_token_live",
+        "actual_owner_state",
+        "observation_ref"
+      ],
+      "additionalProperties": false
     }
   },
   "oneOf": [

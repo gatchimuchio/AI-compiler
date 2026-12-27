@@ -1,6 +1,6 @@
 {
   "kind": "C16CoverageSummary",
-  "canonical_sha256": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d",
+  "canonical_sha256": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16",
   "canonical_rows": 349,
   "targets": [
     "T-LX",
@@ -62,27 +62,27 @@
   "whole_domain_UNKNOWN_cells": 2443,
   "implementation_quality": "NOT_STARTED / NOT_RUN / native UNKNOWN",
   "source_dependencies": {
-    "OpcodeSchema.normalized.jsonl": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d",
+    "OpcodeSchema.normalized.jsonl": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16",
     "DP08_MemoryTransitionTable.jsonl": "b5c07f81fbcf2bd56aa06eb388d3e231e9ea5d6ba2f9ddd8c08ccb1947cb09c2",
     "DP12_IntegerLoweringRecipes.jsonl": "37d20f6571cab3ee68ecdca3641d16f396e9ee7798b01b20d58a1989a218768e",
-    "DP12_LoweringPassContract.jsonl": "ca4f98e8109d50b2331059299892b92a2bdf6439358378916b3f8f157e1460ba",
+    "DP12_LoweringPassContract.jsonl": "c5b919b011a6828df449f19f83b198ed4dcfc536ee714a8117d2cce7fc9834dc",
     "C16_IntegerPrimitiveBindings.jsonl": "d98f827475730da5c11d818404c800a3252fc361726008db07b12a38f5bfcde9",
-    "C16_RuntimeAndCompositeRecipes.jsonl": "bda1586210460476edda00e7a0339ba9c9df8c9d122a06fd743b43d31bca4c0c",
-    "DP13_EncodingRows.candidate.jsonl": "5431b52752d25b094acbd3fa6f0f55935f947ce9e1c6daf5a33fd4209dbb8809",
-    "DP13_DP14_RelocationMap.candidate.jsonl": "c342750cb2e31ebd01ec2203bd802aec3a3e274af11f501e29d6b14f59344980",
+    "C16_RuntimeAndCompositeRecipes.jsonl": "2bad74aec06bbaddf5fcc8ad87e310bd750a952d456d0145f977e9b22405680f",
+    "DP13_EncodingRows.candidate.jsonl": "adfbd03b3b21976f83c5d948cf8608ad1b59191df60f43c20da7eac5d9e5b602",
+    "DP13_DP14_RelocationMap.candidate.jsonl": "d718ca93ab06ef82af0f8be171ade3c38c61339303eb971e6ebeb0831c00d7dd",
     "DP09_C11_C13_AbiAlgorithm.jsonl": "98969be8f5b8d4bde04e5760210f0346557ba221377a5c27d52cabd61f07f18d",
-    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "8ceb67ec78b7c15b8d9b999cd972914adaef79ecd2d9982aaa52f29ea9432f41",
-    "DP10_DP11_ServiceBackendBindings.jsonl": "2b4578cb5c333ed40e03fd8c99d1dc2a470c102801a3a8c8dfa221926766dff6",
-    "DP10_ServiceTableRows.jsonl": "9590305e728672b4c63dae8346c658a35fa5fdc6a5e9cdb09f57ec5680d00656",
+    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "f3a4add4240dcd97252187d344639214c30686490fe2a0127be073906314719a",
+    "DP10_DP11_ServiceBackendBindings.jsonl": "cddc0f97d6b56b441b9e88610e5b3376c8cc754fba833b9c50f8a1204eb5d0fa",
+    "DP10_ServiceTableRows.jsonl": "5b66d031cdb2a208224dac698f9aaade69c44e418015a24bf301ca11f76e446d",
     "DP11_ConcurrentServiceRows.jsonl": "775b554963430a181a24b547aa99f22eb92cf0fcc6c10b14c6fcecd9a2662f84",
     "DP11_AtomicRows.jsonl": "38c7764ef4870ee85c86d1a195ef1f4d7922274d89e92a37b68f2e4c0e03a56e",
-    "DP10_ModuleLifecycleRows.jsonl": "bca2d3374e28d45c1efaa9e91e580f6888b6af0c77d16d6c9b74c8bd222a06a4",
+    "DP10_ModuleLifecycleRows.jsonl": "02e4eff024f00e0ba943911e198e3b4c7fa5204186246f798a94076b23f240eb",
     "DP06_R8FloatingOpcodeBindings.jsonl": "744602624e092871f4162e7a7f83eb6ad9ee496e891d858c8a08b73488c1393d",
     "DP06_R8FloatingAlgorithms.jsonl": "f11f91657fb91b023ff76f7c082c73176b68c92008f8573e620ca91cdbc7f457",
     "DP06_R8FloatingSemantics.jsonl": "be06d82371d70d6d85a018687939c9b5c025a88c9d8fa800a6b0d13ed3df925e",
     "DP05_AggregateOwnershipProjection.jsonl": "18930636b9563476ed4f1951d04497000fc9eab944df059cc1e45a6b475e12e0",
     "DP07_ResultMemoryEffectDelta.jsonl": "e8aefe15c76b59c62dba4ae1e52fe97a2e1e898437c3017f40361039bb25eb00",
-    "DP07_ResultBindingIntegration.jsonl": "809daeeca068ced228dda7c395033225f35c764803704f093f5055880fe7b189",
+    "DP07_ResultBindingIntegration.jsonl": "de2b27c34d65392992d2002b873faa2527e90b009226aba5bb786638e879cbdf",
     "DP13_X86CommonForms.jsonl": "af6a0e3c347f45780a7a513f26c73bb5c9fc9fee49f6e17e21a9ea6d0eababc2",
     "DP13_X86CommonPackingContract.jsonl": "a95ca6f9b95af7239093513b16a1b9b626ec377ec2e407129eaa451b24e5a5cb",
     "DP13_X86CommonAtomicFpBinding.jsonl": "b6db023d305feee9be859959347e1bf4d2b2185c35eb763877ccdb135952ece3",
@@ -91,12 +91,12 @@
     "DP10_ProcessInfoTargetBindings.jsonl": "e49e4e68445f0af58681959df96302c9de3ce7c5138167d96b769d3849114b79",
     "DP20_LocalDesignClosure.json": "becbb05fbd2861a2811309679988b776e4747e8624b397ac3258067b21783d3f"
   },
-  "route_artifact_sha256": "2a271f96a2e02e2dcf9d2d36fe6395607fb8f7f7f37311859b458c4e765ab428",
-  "route_artifact_bytes": 4555282,
-  "native_forms_reference_validation": "300 selected form rows have primary-source field/packing/typed binding; full mandatory domain and native witnesses remain open.",
+  "route_artifact_sha256": "bc643472ce1e7a3a27d3d20cdfaedb74d64496b773215672549f4b0881f872fb",
+  "route_artifact_bytes": 4652694,
+  "native_forms_reference_validation": "300 common source-reviewed base forms plus 4 candidate specialized TLS forms (2 GD object-only transitions); 100 unique target relocation forms. Whole mandatory domain and native quality remain open.",
   "mandatory_gate": "DP12/13/15 remain OPEN. No cell marked product support/complete design. Required unknown shape/feature/effect/runtime body and exact source/ABI dependencies remain tracked; unsupported current implementation is not hidden.",
   "source_candidate_original_digest": {
-    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "14affa94295521e12c836b0b6c43f41dd8bc487e4dbb6cecec506e070cfd8904"
+    "DP14_DP15_FormatAndLinkContracts.candidate.jsonl": "8ceb67ec78b7c15b8d9b999cd972914adaef79ecd2d9982aaa52f29ea9432f41"
   },
   "digest_integration_note": "DP08 four managed memory/global ownership-transfer rows, 28 target cells and all memory guard asset ref digests refreshed.",
   "fp_current_semantic_route_cells": 476,
@@ -134,9 +134,22 @@
       }
     ]
   },
-  "metadata_relocation_forms": 98,
+  "metadata_relocation_forms": 100,
   "DP14_writer_design": {
     "path": "docs/r8-design/DP14_ObjectWriterIntegration.json",
-    "sha256": "01d0eb87c13edcd8d68ae49b8885f1ddb94423b29153dfb79461cb9de7b490b7"
+    "sha256": "c2603243d1ef21f5b64bd8476026759c6d26a751a26bdedf643c163815a7267c"
+  },
+  "dp09_current_routes": 15,
+  "AMD411_Intel093_current_route_condition": "807 target-cell conditions rebinding 269 op rows ×3 x86 targets; selected 88 common forms/325 variants design-source audit, remaining per-route/CPU/effect witness.",
+  "native_boundary_addendum": {
+    "path": "docs/r8-design/DP13_DP15_NativeBoundaryIntegration.json",
+    "sha256": "8cbdd2d898089f4e02d919ff0228759a83b4ee1fb6654f87a8ce05f48366b1a6"
+  },
+  "current_form_catalog_count": 304,
+  "specialized_form_count": 4,
+  "link_transition_only_forms": 2,
+  "boolean_exact_form_design": {
+    "path": "docs/r8-design/DP12_BooleanDirectLowering.jsonl",
+    "sha256": "660e4fdd106aac5a1722237a4b02af0ec549e1c5a3bc0c9601c1a03f84ecd2bd"
   }
 }

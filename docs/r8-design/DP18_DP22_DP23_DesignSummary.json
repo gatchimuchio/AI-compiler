@@ -17,20 +17,30 @@
     "scope_base_keys": 41328,
     "potential_boundary_keys": 661248,
     "boundary_applicability": {
+      "A": 247968,
+      "N": 185976,
+      "C": 227304,
+      "O": 0
+    },
+    "boundary_policies": 10,
+    "prior_boundary_applicability": {
       "A": 246624,
       "N": 185976,
       "C": 226072,
       "O": 2576
     },
-    "boundary_policies": 10
+    "active_boundary_policies": 5,
+    "mandatory_scope_axes": 369
   },
   "design_checks": [
     "DP18_PublicContracts.candidate.schema.json relative refs + meta-schema PASS",
     "DP22_MigrationPlan.candidate.schema.json relative refs + meta-schema PASS",
-    "353→349 normalized operations +20 type kinds scope index unique base and exact counts; 49 original witness ids; 170 trace IDs matched"
+    "353→349 normalized operations +20 type kinds scope index unique base and exact counts; 49 original witness ids; 170 trace IDs matched",
+    "Owner C08/C16 mandatory masked ops correction: 224 base rows reclassified, full 41328/661248 retained, optional0; DP18 resource evidence/breach gate meta schema PASS.",
+    "DP22 current inventory 48 source assets (47 exact +1 authorized bounded stdin fix), 29 wire IDs, 81 diagnostic inventory entries, 8 mappings; migration identity map 13 namespaces from original9. Formal DP22 dependency gate remains."
   ],
   "open_conditions": [
-    "DP02/DP16/DP19/DP20 relative candidate schema references and DP18 command scope status taxonomy must bind final versions; DP04/05 complete accepted opcode/type/function signature/metadata and FP norm source unresolved, DP08..15 full target encoding/ABI/runtime/guard not proven.",
+    "DP02 request, DP03 model, DP04/05/06–09 common domain and DP19/20 revised local contracts exist. DP10–17/21–24 full ABI/ISA/helper/ordinary-entry/quality applicability and final DP18 exact DTO consumer/exit binding remain. R8 FP mathematical definition adopted, formal IEEE proof outside R8 completion.",
     "DP22 compatibility static exact source/wire/diag inventory complete; independent old/new migration/equivalence/runtime and actual public signatures/behavior after implementation cannot be asserted now.",
     "DP23 index is design coverage not quality population/test cases. Exact clause-to-final asset binding and every applicable case independent normative expected values in QP after DI handoff; NA reasons retained; physical native/host evidence UNKNOWN, not claimed.",
     "DP18 actual Java17 build packages on 3 hosts and external target consumer/guard, source/JAR licenses/runtime resources, examples and final version/identity required during DI/QP; no product build or QC/API here."
@@ -38,18 +48,29 @@
   "quality": "NOT_RUN",
   "artifact_digests": {
     "DP18_BuildPackagingContract.jsonl": "a9e6b41ee6bd8989f63b4753b967223c16cf00ea24e1dcc9fcd867dfdb2b0247",
-    "DP18_PublicContracts.candidate.schema.json": "9ec1695bea70b42d0d70acc2e724a4e60262ed128fdc6c8f9e4c95af6915177a",
-    "DP18_PublicOperationContract.jsonl": "afbc5aa75c6281be40c0d8b31a858e5c45047fa8ab57a44c99141020fc501027",
+    "DP18_PublicContracts.candidate.schema.json": "61a2b3c88d8e61d32bba77a24fba0c5300c27ccdcfcc0ff120f3ebcc11beed67",
+    "DP18_PublicOperationContract.jsonl": "3d8013178612249a3f18758c4b25a9a94db5646c54dbb65c2f51fc073d705606",
     "DP22_CompatibilityContract.jsonl": "33491c30801f68bd5c0eb2fbd018c18973732723745bdbf6249ac4d3233fa073",
-    "DP22_MigrationPlan.candidate.schema.json": "580ad82669cfa25cb969a82f43992b74b1436141f9970f807972dce6428218d1",
+    "DP22_MigrationPlan.candidate.schema.json": "d1e90cad7300e52ea01d58f6afbd57070a6731e490a812715fb3cdd95dc1229c",
     "DP22_R7AssetIdentityMatrix.jsonl": "392ff1cb4feb9956f2e90b82fac47d01f189ebe15ded2f17eaae83e82775e153",
     "DP22_R7DiagnosticInventory.jsonl": "94b05a9ee0dd9dd4713b482bde50abe1332a5f9f54e4bb1a39bc74ff02f8e9ab",
     "DP22_R7SemanticMigrationTable.jsonl": "e44b0d5c92ea8bac9b51d876824d2bf35acfb3729109adca0645d63f41fd9f02",
     "DP22_R7WireInventory.jsonl": "04b45bae5d4b43d7c0dfae1ea6c89c87ec17978ed2d6a47c1567f28384e93a55",
     "DP23_AllScopeTrace.jsonl": "232335b38791bdc7722f9e3162b02d4687e8b7e63382b5c39c5d7566c20dab17",
     "DP23_NormalRouteMap.jsonl": "556ce9278446c69b16c93debd92a6d0b520669086dfdc4e260576067b3a572f9",
-    "DP23_ScopeAxes.json": "f04c931b9938b8a892f9c63c54027ff77b6861457dcc0ca5210c1f7b5cad6767",
-    "DP23_ScopeBaseIndex.jsonl": "292e9b890de3654ea510f9d0e2e88afbf969c0b343a97ef590d667b80e44cf05",
-    "DP23_WitnessMatrix.jsonl": "5307a04385262b13e821c19776ca48217a427d5db22b67df7551f70f48cc66a7"
+    "DP23_ScopeAxes.json": "427e94a9f291e32c12f9d9395c9639bd8c9acc729ed9bb6c8d69b77623df2638",
+    "DP23_ScopeBaseIndex.jsonl": "b2f7a9aed46bd767dd7d561d5d5bac34f91e5302e71eadf1a0189ffa9b50bab8",
+    "DP23_WitnessMatrix.jsonl": "5307a04385262b13e821c19776ca48217a427d5db22b67df7551f70f48cc66a7",
+    "DP23_ExactCoveragePlanDesign.jsonl": "0003724956bdd8140aa4aad43f3bf11618cee1d04216eccdb02db456e382aa65"
+  },
+  "DP22_final_inventory_and_flows": {
+    "DP22_FinalAssetBindings.jsonl": "f51f63b6ee0fdacabd930cf166b07624287b84ef64f41bcac22d3fb7cc242b35",
+    "DP22_FinalCompatibilityFlows.jsonl": "a7e04227b7f01759694dd945530cc707fb6a3f9c417b6a76f17e36915533b026",
+    "DP22_FinalDiagnosticBindings.jsonl": "6666932b232f051ef1566fac42f6f97efcf45265a513011754944f7e9452fbd0",
+    "DP22_FinalMigrationContract.jsonl": "9b270d6559930c8aeb24ea07474838ae4cdc3b2347fea0662e03fb99ca82d7c1",
+    "DP22_FinalMigrationSchemaDelta.json": "e4cb112c61df6a02d32c9700240d6159f65a83e347d61b29c31c3ae8fbffec69",
+    "DP22_FinalOpcodeMigration.jsonl": "5e6e55eeda9e5243bb82aa1a4619a928704f2c9fb6b644675e0bf2950842d581",
+    "DP22_FinalSourceEvidence.json": "84680c2b3dfd3795c3ad6e159662fadac89e18458e5b3533215aabf39da0c3d0",
+    "DP22_FinalWireBindings.jsonl": "e1b411e30c8aee84780632ab11bafb7a6d877078c3ad62c888c22cb5c3835cf3"
   }
 }

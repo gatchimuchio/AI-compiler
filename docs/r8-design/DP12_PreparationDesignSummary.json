@@ -1,0 +1,48 @@
+{
+  "subject": "AICompiler",
+  "state": "CONCRETE_LOWERING_DESIGN_PREPARATION_NOT_FORMAL_DP12",
+  "scope": "Existing D12 legalize/select/register allocation/frame/branch artifacts and exact Boolean native forms; all 12 C16 construction families",
+  "assets": [
+    {
+      "path": "docs/r8-design/DP12_RegisterAllocationDesign.jsonl",
+      "sha256": "ef2c5bf06839ee107c5594bb4b2c9214848a63f7378f48ebb52dba7e25112b8c"
+    },
+    {
+      "path": "docs/r8-design/DP12_BranchLayoutDesign.jsonl",
+      "sha256": "09f5f4a6ed12722f5e7e04278bd9911879b27dbfc262733d57c3503e3ca0b60f"
+    },
+    {
+      "path": "docs/r8-design/DP12_BooleanDirectLowering.jsonl",
+      "sha256": "660e4fdd106aac5a1722237a4b02af0ec549e1c5a3bc0c9601c1a03f84ecd2bd"
+    },
+    {
+      "path": "docs/r8-design/DP12_AlgorithmLoweringContracts.jsonl",
+      "sha256": "4c442189a834f32385fde047eba2ba7caffb106f9fdd0812118cff113c3841e3"
+    },
+    {
+      "path": "docs/r8-design/DP12_LoweringArtifacts.schema.json",
+      "sha256": "30a5680a78cb7a0752fdd7f263d584a463d5cf19cf2862f372052cb2f639bd91"
+    },
+    {
+      "path": "docs/r8-design/DP15_NativeLinkPlanDesign.jsonl",
+      "sha256": "643fd44dbd1ac389781e85ac27c1305d624bcea72a62bd1c209f41c80244f20a"
+    }
+  ],
+  "design_checks": {
+    "boolean_target_cells": 35,
+    "boolean_math_truth_cases": 126,
+    "form_line_refs": "35/35 exact",
+    "register_target_coverage": "7/7",
+    "branch_form_catalog_ref": "PASS",
+    "C16_families": "12/12 construction contracts",
+    "lowering_artifact_schema": "23 defs, 113 refs resolved, meta PASS",
+    "native_witness": "UNKNOWN"
+  },
+  "remaining": [
+    "Exact complete per-op/type/attr/target machine/helper body and actual guard/ABI/reloc field closure for all 2443 mandatory cells",
+    "DP10/11 exact formal service/atomic contracts and DP12 onward complete dependency proof",
+    "Native source and comparison quality after DesignHandoff and implementation handoff"
+  ],
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN"
+}

@@ -1,0 +1,140 @@
+{
+  "commits": {
+    "r7_baseline": "7f44fe5cf562fb15cfa48a0c1dfc358a5ce3bc63",
+    "bounded_input_fix": "7eb33eb6e507f9d77e609a28b74116a86d4bb2c8",
+    "historical_quality_receipt": "595cac5f24d3f4b8469dcca94694ef2d858ffefb",
+    "java_transition": "bf01a5be4f40866fe2dc60e1252b976379d1d8b9",
+    "pre_java_rust_history": "2b21682af2b3b12ea3856798bab3ce4555d99120",
+    "head_observed": "f044016eec0646dd42bde1b0000fc34077388140"
+  },
+  "old_rust_paths": [
+    "Cargo.lock",
+    "Cargo.toml",
+    "experiments/g2-subwrap-compiler-compare-2026-11-13/inputs/rust.rs",
+    "experiments/g3-edit-pilot-2026-11-13/rust-helper/Cargo.lock",
+    "experiments/g3-edit-pilot-2026-11-13/rust-helper/Cargo.toml",
+    "experiments/g3-edit-pilot-2026-11-13/rust-helper/src/main.rs",
+    "src/artifacts.rs",
+    "src/candidate.rs",
+    "src/consumer.rs",
+    "src/diagnostic.rs",
+    "src/driver.rs",
+    "src/edit.rs",
+    "src/elf.rs",
+    "src/interpreter.rs",
+    "src/ir.rs",
+    "src/lib.rs",
+    "src/limits.rs",
+    "src/main.rs",
+    "src/openai.rs",
+    "src/parser.rs",
+    "src/runner.rs",
+    "src/saved_object.rs",
+    "src/validate.rs",
+    "src/wire.rs",
+    "src/x86_64.rs",
+    "tests/cli.rs",
+    "tests/end_to_end.rs"
+  ],
+  "document_receipts": [
+    {
+      "manifest": "docs/r7/SHA256SUMS",
+      "manifest_sha256": "5d7994a82257751c3f9920eb660ea90123e427a5dbd10b256db2902dea8dfe12",
+      "entries": [
+        {
+          "path": "docs/r7/01_AICompiler_R7_Requirements.jsonl",
+          "sha256": "0a5d68744b85a957c02ff82cb514f4123675d1e0affa582196e9f032fa0250ec"
+        },
+        {
+          "path": "docs/r7/02_AICompiler_R7_Design.jsonl",
+          "sha256": "247a82bda288e0fa01dd86e85f61c393585a32d9b1872011ed6ed8c0788e9a75"
+        },
+        {
+          "path": "docs/r7/03_AICompiler_R7_Design_Plan.jsonl",
+          "sha256": "c9ad89ceafe8cbb2178086fb546f675a6ee57ef3b2d08095cb23f23cbfab4623"
+        },
+        {
+          "path": "docs/r7/04_AICompiler_R7_Quality_Plan.jsonl",
+          "sha256": "9c81a483a667d22461a9f03d9014d0bbce41ad6dc8b038a17f320dcde84f2c7e"
+        },
+        {
+          "path": "docs/r7/05_AICompiler_R7_Implementation_Instructions.jsonl",
+          "sha256": "216eb1700c46482ef9d801af8da87f028d0bc70c747050f152e4a3d3f4eb2513"
+        },
+        {
+          "path": "docs/r7/06_AICompiler_R7_Quality_Instructions.jsonl",
+          "sha256": "c86c6e1798d56e1cf2f9b18a0bd4a790969462b5f14f7fbc253ce566f34728b1"
+        },
+        {
+          "path": "docs/r7/07_AICompiler_R7_Procedure.jsonl",
+          "sha256": "a830fba8831017cfc09b0cf7ed3b9988d70df597be402a1a2659ad8cc094ed35"
+        }
+      ]
+    },
+    {
+      "manifest": "docs/r8/SHA256SUMS",
+      "manifest_sha256": "4f1c43b5a3f4efb73883264e212fda868db300c159a659d0e557a69956e6285e",
+      "entries": [
+        {
+          "path": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+          "sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3"
+        },
+        {
+          "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+          "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f"
+        },
+        {
+          "path": "docs/r8/03_AICompiler_R8_品質仕様.jsonl",
+          "sha256": "367b708f4e007f3ec1f123dd312a2580519ffb1e48ccd2acb186fcfab1cb9101"
+        },
+        {
+          "path": "docs/r8/04_AICompiler_R8_設計工程.jsonl",
+          "sha256": "9e2aece9c5c25a60edc7b7bf3f00d628aef42b464672abeadbcfbbb57e176f79"
+        },
+        {
+          "path": "docs/r8/05_AICompiler_R8_品質工程.jsonl",
+          "sha256": "be55da20a584bb482ae89f15b93e4b366d032542b0465664313939daa25f3a28"
+        },
+        {
+          "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+          "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+        },
+        {
+          "path": "docs/r8/07_AICompiler_R8_品質指示書.jsonl",
+          "sha256": "9065b51d1aa90588c81c87ca0efcf1ccab7522439992ac8247a08ff2c563bdc5"
+        },
+        {
+          "path": "docs/r8/08_AICompiler_R8_要領書.jsonl",
+          "sha256": "838eea0ece4c3634906c95d33668047a0ada156f6b73cee45b98ce6ffbb36026"
+        }
+      ]
+    },
+    {
+      "path": "docs/r8/ADOPTION.jsonl",
+      "sha256": "078fe77ac7a26236f48225381418856c43b661e30a59f6b9da85cf2403a6e396"
+    },
+    {
+      "path": "docs/r8/R8_Design_Addendum_20261226.jsonl",
+      "sha256": "e57ff31a67c4e3bd08017377b7920fef738ec8fb3a4685ed970f07d6b2d1930f"
+    },
+    {
+      "path": "docs/r8/R8_Design_Amendment_20261227.jsonl",
+      "sha256": "79f9817d48f4be142d99ef9679a013d45808981b254c93dae571243be85cf7b6"
+    },
+    {
+      "path": "docs/evidence/R7_Quality_Handoff.md",
+      "sha256": "617572c938a776d1674851c4bba4d83c467a385df8f7c675004aaecb216be819"
+    },
+    {
+      "path": "docs/evidence/R7_Quality_Observations.json",
+      "sha256": "c75a5f78d22fc6d56656acb2dbdb330146abc93a59f9e6882d04a1cc47fa9875"
+    },
+    {
+      "path": "docs/evidence/R7_V04.jsonl",
+      "sha256": "72e7addbbc9ecb88391473febda4b17a223f53417419cf07d9745e233e517c3c"
+    }
+  ],
+  "legacy_binary_state": "UNKNOWN unless actual original bytes and authenticated original provenance are available; no rebuild used here",
+  "quality_state": "NOT_RUN",
+  "source_scope": "Local Git historical source and canonical document bytes only. Actual historical binary/remote runtime proof not inferred."
+}

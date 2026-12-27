@@ -659,7 +659,7 @@
         "capability_id": "call.direct",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C01",
@@ -677,7 +677,7 @@
         "capability_id": "call.foreign",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C01",
@@ -699,7 +699,7 @@
         "capability_id": "call.indirect",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C01",
@@ -717,7 +717,7 @@
         "capability_id": "call.cleanup",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C03",
@@ -734,7 +734,7 @@
         "capability_id": "call.cleanup",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C03",
@@ -751,7 +751,7 @@
         "capability_id": "call.cleanup",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C03",
@@ -1146,7 +1146,7 @@
         "capability_id": "call.error",
         "record_kind": "TERMINATOR",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C03",
@@ -1163,7 +1163,7 @@
         "capability_id": "call.exception",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C03",
@@ -1180,7 +1180,7 @@
         "capability_id": "call.exception",
         "record_kind": "TERMINATOR",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C03",
@@ -1774,7 +1774,7 @@
         "capability_id": "call.function_ref",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R07-C01",
@@ -1803,7 +1803,7 @@
         "capability_id": "module.declaration",
         "record_kind": "FUNCTION_DECLARATION",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C01",
@@ -2463,7 +2463,7 @@
         "capability_id": "control.invoke",
         "record_kind": "TERMINATOR",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C03"
@@ -3170,7 +3170,7 @@
         "capability_id": "core.param",
         "record_kind": "PARAMETER_DECLARATION",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C01"
@@ -3771,7 +3771,7 @@
         "capability_id": "control.resume",
         "record_kind": "TERMINATOR",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C03"
@@ -3789,7 +3789,7 @@
         "capability_id": "control.ret",
         "record_kind": "TERMINATOR",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DP09_DOMAIN_DESIGN_INTEGRATED",
         "requirements": [
           "R05-C01",
           "R09-C01",
@@ -6228,7 +6228,7 @@
         "capability_id": "vector.memory.load",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6251,8 +6251,8 @@
         "id": "vector.masked_load",
         "capability_id": "vector.memory.masked_load",
         "record_kind": "INSTRUCTION",
-        "mandatory": false,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6275,8 +6275,8 @@
         "id": "vector.masked_store",
         "capability_id": "vector.memory.masked_store",
         "record_kind": "INSTRUCTION",
-        "mandatory": false,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "mandatory": true,
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -6924,7 +6924,7 @@
         "capability_id": "vector.memory.store",
         "record_kind": "INSTRUCTION",
         "mandatory": true,
-        "design_state": "CORE_CONTRACT_CONCRETE",
+        "design_state": "DOMAIN_CONTRACT_INTEGRATION",
         "requirements": [
           "R05-C01",
           "R06-C01",
@@ -7630,17 +7630,31 @@
   ],
   "expansion": "Each index line expands exactly 16 unique keys by appending boundary_index; status=boundary_policy[boundary_index]. Do not materialize duplicate vectors; full finite index incl NA, not test cases or quality mother population. Applicable only per row predicate; concrete QP independent cases after design/implementation handoff.",
   "artifact_specific_NA": "compile object/static-lib internal writer/archive, no required LINK or external tool; corresponding link/external-effect boundaries NA; run/verify actual native consumer separately. Linked output conditional auth/tool/guard.",
-  "source_scope": "Type void applies in return-only positions; declaration/lifecycle kinds apply via dedicated surface, not executable op; R8 FP exact meaning included for all 68 rows; full-profile realization/quality pending. Optional masked memory rows conditional. Format candidate comparison separately same declared meaning, both formats; legacy /1 independent.",
+  "source_scope": "Type void applies in return-only positions; declaration/lifecycle kinds apply via dedicated surface, not executable op; R8 FP exact meaning included for all 68 rows; full-profile realization/quality pending. All 349 selected operations including masked load/store mandatory by Owner C08/C16. Their active/inactive/managed/external conditions are mandatory scoped cases; not optional capabilities. Format candidate comparison separately same declared meaning, both formats; legacy /1 independent.",
   "host_scope": "DP01 witness matrix exact 21 cross-object +28 native artifact; object producer all 3 hosts; native consumer target-specific. No cross-host artifact success inference.",
   "base_rows": 41328,
   "potential_boundary_keys": 661248,
   "counts_by_applicability": {
-    "A": 246624,
+    "A": 247968,
     "N": 185976,
-    "C": 226072,
-    "O": 2576
+    "C": 227304,
+    "O": 0
   },
-  "index_sha256": "292e9b890de3654ea510f9d0e2e88afbf969c0b343a97ef590d667b80e44cf05",
+  "index_sha256": "b2f7a9aed46bd767dd7d561d5d5bac34f91e5302e71eadf1a0189ffa9b50bab8",
   "quality": "NOT_RUN",
-  "state": "DESIGN_INDEX_NOT_QUALITY_CASES"
+  "state": "DESIGN_INDEX_NOT_QUALITY_CASES",
+  "prior_optional_scope_snapshot": {
+    "index_sha256": "292e9b890de3654ea510f9d0e2e88afbf969c0b343a97ef590d667b80e44cf05",
+    "counts_by_applicability": {
+      "A": 246624,
+      "N": 185976,
+      "C": 226072,
+      "O": 2576
+    },
+    "optional_axis_ids": [
+      "vector.masked_load",
+      "vector.masked_store"
+    ]
+  },
+  "scope_binding_correction": "R8-ADD-C08 and C16: masked load/store retained as mandatory selected capabilities in C16 all-target table. Rebound 224 base rows, 3584 boundary keys; no population removed. Previous optional policies5–9 remain historical unused. QP concrete independent case generation after implementation handoff."
 }

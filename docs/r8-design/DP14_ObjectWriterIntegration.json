@@ -4,11 +4,11 @@
   "source_refs": [
     {
       "path": "docs/r8-design/DP14_FinalObjectWriterCommon.jsonl",
-      "sha256": "91f060840f259ef3934b6bc4e4097bc90fa27069e14e4db142fec3e4c268426d"
+      "sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f"
     },
     {
       "path": "docs/r8-design/DP14_FinalELF64Writer.jsonl",
-      "sha256": "5c069ec10808599f182af614542e37791dd111638459d04068f6577d372c54f2"
+      "sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab"
     },
     {
       "path": "docs/r8-design/DP14_FinalCOFFWriter.jsonl",
@@ -34,7 +34,7 @@
   "relocation_map_prior_sha256": "716eb07fe4f765cb9614759ad1e18990d5b97724b01f44eda47e2b2db9542d85",
   "relocation_map_current": {
     "path": "docs/r8-design/DP13_DP14_RelocationMap.candidate.jsonl",
-    "sha256": "c342750cb2e31ebd01ec2203bd802aec3a3e274af11f501e29d6b14f59344980"
+    "sha256": "d718ca93ab06ef82af0f8be171ade3c38c61339303eb971e6ebeb0831c00d7dd"
   },
   "added_forms": [
     {
@@ -63,8 +63,46 @@
     }
   ],
   "remaining": [
-    "Native language personality/LSDA, special unwind frame contracts, Windows TLS accessor and x86 TLSGD exact prefixed form, Mach multisection association",
-    "All upstream DP09–13 dependencies; final per-domain lowering and object writer interface; real target linker quality NOT_RUN"
+    "Specific foreign provider exception type mapper/authority/ownership and Mach arbitrary independent public multi-section association",
+    "All formal DP09–13 prerequisites, exact runtime/link/loader/native helper/guard and whole-domain lowering; native witness NOT_RUN"
   ],
-  "quality": "NOT_RUN"
+  "quality": "NOT_RUN",
+  "prior_98_form_binding": {
+    "path": "docs/r8-design/DP13_DP14_RelocationMap.candidate.jsonl",
+    "sha256": "c342750cb2e31ebd01ec2203bd802aec3a3e274af11f501e29d6b14f59344980"
+  },
+  "prior_source_refs": [
+    {
+      "path": "docs/r8-design/DP14_FinalObjectWriterCommon.jsonl",
+      "sha256": "91f060840f259ef3934b6bc4e4097bc90fa27069e14e4db142fec3e4c268426d"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalELF64Writer.jsonl",
+      "sha256": "5c069ec10808599f182af614542e37791dd111638459d04068f6577d372c54f2"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalCOFFWriter.jsonl",
+      "sha256": "b9385ae86a3dbd4b946dfb18a02e92fdf1d7303f0d2a16aefa6bd36e144c9d0b"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalMachO64Writer.jsonl",
+      "sha256": "25ffcde9c9d62f27327bfc2a5153e376b7f05a9afced3941d0ec0260fcbeb944"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalUnwindTLSBindings.jsonl",
+      "sha256": "22cc0cf9fbe56f5dba9dd67180cae5260133eae01bbce714ad71f8094c2d6c6c"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalMetadataRelocationAdditions.jsonl",
+      "sha256": "e02f190f6b002637d49e6bcbc8e6e7dca9e1c75a7f371b36ebc6e42d3ce62eed"
+    },
+    {
+      "path": "docs/r8-design/DP14_FinalSourceEvidence.json",
+      "sha256": "105fa99424f8a300d0a97114b5107d328860c7668d7a58dbac746b62f4069306"
+    }
+  ],
+  "native_boundary_addendum": {
+    "path": "docs/r8-design/DP13_DP15_NativeBoundaryIntegration.json",
+    "sha256": "8cbdd2d898089f4e02d919ff0228759a83b4ee1fb6654f87a8ce05f48366b1a6"
+  }
 }

@@ -1,0 +1,464 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:aic:r8:dp09:foreign-binding:1",
+  "$ref": "#/$defs/ForeignBinding",
+  "$defs": {
+    "ProfileRef": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "TypeLayoutBinding": {
+      "type": "object",
+      "properties": {
+        "logical_type_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "logical_layout_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "native_type_identity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "native_layout_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "conversion_plan_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "pass_mode": {
+          "enum": [
+            "COPY",
+            "MOVE",
+            "BORROW",
+            "SHARE_SYNC"
+          ]
+        }
+      },
+      "required": [
+        "logical_type_id",
+        "logical_layout_ref",
+        "native_type_identity",
+        "native_layout_ref",
+        "conversion_plan_ref",
+        "pass_mode"
+      ],
+      "additionalProperties": false
+    },
+    "MappedCase": {
+      "type": "object",
+      "properties": {
+        "cause": {
+          "enum": [
+            "NORMAL",
+            "RETURN_ERROR",
+            "MAPPED_EXCEPTION"
+          ]
+        },
+        "tag": {
+          "type": "string",
+          "pattern": "^(0|-?[1-9][0-9]*)$"
+        },
+        "payload_type_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "native_observer_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "cause",
+        "tag",
+        "payload_type_id",
+        "native_observer_ref"
+      ],
+      "additionalProperties": false
+    },
+    "BridgeBinding": {
+      "type": "object",
+      "properties": {
+        "bridge_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "native_wrapper_dependency_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "native_wrapper_symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "native_wrapper_signature_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "language_runtime_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "result_variant_type_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mapped_cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MappedCase"
+          }
+        },
+        "cleanup_plan_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "observation_policy_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "guard_profile_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "bridge_ref",
+        "native_wrapper_dependency_id",
+        "native_wrapper_symbol",
+        "native_wrapper_signature_hash",
+        "language_runtime_ref",
+        "result_variant_type_id",
+        "mapped_cases",
+        "cleanup_plan_ref",
+        "observation_policy_ref",
+        "guard_profile_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ForeignBinding": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "DP09_FOREIGN_BINDING"
+        },
+        "module_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "foreign_import_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dependency_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dependency_identity_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "expected_symbol_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expected_symbol_version": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "signature_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "signature_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "abi_profile_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "target_profile_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "abi_conversion_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "native_declaration_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "native_compiler_identity": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "parameter_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "binding": {
+                "$ref": "#/$defs/TypeLayoutBinding"
+              }
+            },
+            "required": [
+              "parameter_id",
+              "binding"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/TypeLayoutBinding"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "variadic_binding_plan": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/ProfileRef"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "bridge": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "$ref": "#/$defs/BridgeBinding"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "partial_type_id": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "NONE"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "SOME"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "effect_domain_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capability_rights_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "resource_budget_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "ownership_plan_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "native_effect_observation_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "authorization_ref": {
+          "$ref": "#/$defs/ProfileRef"
+        }
+      },
+      "required": [
+        "kind",
+        "module_id",
+        "foreign_import_id",
+        "dependency_id",
+        "dependency_identity_hash",
+        "expected_symbol_name",
+        "expected_symbol_version",
+        "signature_id",
+        "signature_hash",
+        "abi_profile_ref",
+        "target_profile_ref",
+        "abi_conversion_ref",
+        "native_declaration_hash",
+        "native_compiler_identity",
+        "arguments",
+        "result",
+        "variadic_binding_plan",
+        "bridge",
+        "partial_type_id",
+        "effect_domain_id",
+        "capability_rights_ref",
+        "resource_budget_ref",
+        "ownership_plan_ref",
+        "native_effect_observation_ref",
+        "authorization_ref"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

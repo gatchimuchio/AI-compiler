@@ -726,7 +726,9 @@
             "SEMANTIC_FAIL",
             "REQUIREMENT_FAIL",
             "PRESERVATION_FAIL",
-            "AUTHORIZATION_EFFECT_FAIL"
+            "AUTHORIZATION_EFFECT_FAIL",
+            "RESOURCE_EVIDENCE_UNKNOWN",
+            "RESOURCE_LIMIT_EXCEEDED"
           ]
         },
         "source_result_ref": {
@@ -1446,6 +1448,91 @@
                     ]
                   }
                 }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "const": "RESOURCE_EVIDENCE_UNKNOWN"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "UNKNOWN"
+                ]
+              },
+              "scope": {
+                "properties": {
+                  "satisfied": {
+                    "const": false
+                  },
+                  "unresolved_conditions": {
+                    "minItems": 1
+                  }
+                }
+              },
+              "result_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              },
+              "artifacts": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "failure_class": {
+                    "const": "RESOURCE_LIMIT_EXCEEDED"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "FAILED_BUILD",
+                  "FAILED_EXECUTION"
+                ]
+              },
+              "scope": {
+                "properties": {
+                  "satisfied": {
+                    "const": false
+                  }
+                }
+              },
+              "result_ref": {
+                "properties": {
+                  "availability": {
+                    "const": "NOT_CREATED"
+                  }
+                }
+              },
+              "artifacts": {
+                "maxItems": 0
+              },
+              "diagnostics": {
+                "minItems": 1
               }
             }
           }

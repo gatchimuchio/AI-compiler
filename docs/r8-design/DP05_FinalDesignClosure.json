@@ -12,13 +12,13 @@
     {
       "id": "DP04",
       "path": "DP04_FinalDesignClosure.json",
-      "sha256": "b53dd96278b14ac15266d0e3d72938ab62278a943048fa00cd5e7caca75e058d",
+      "sha256": "a0ff3fa12f9f33c7cc0267f2347928e724fabe4dded00fb71f123139f5007e49",
       "state": "COMPLETED"
     },
     {
       "id": "DP19",
       "path": "DP19_LocalDesignClosure.json",
-      "sha256": "a835090ad05ce720eeef1e9d921b0e1c80f53650cf10deba4683d724d47a07c1",
+      "sha256": "4aeb2fa88342f5e5ab7492e690758430a5b8a8afb9f54e37bfe5169c0994c7d4",
       "state": "COMPLETED"
     },
     {
@@ -31,7 +31,7 @@
   "assets": [
     {
       "path": "DP05_FinalSemanticCoreContract.jsonl",
-      "sha256": "cf3ffacf5b1bb4b0cf86d5157e6168ebb836522a53b53756ff3ec51e0e794a33"
+      "sha256": "6dd861ab26c785d303e16270611f3467d36f1c239e8b9d6c213866da02f38d37"
     },
     {
       "path": "DP05_FinalTypeLifecycleRows.jsonl",
@@ -43,7 +43,7 @@
     },
     {
       "path": "DP05_FinalOpcodeValidationRows.jsonl",
-      "sha256": "69c4222266be2a51e2a41ed931816a88b21f880514c32b1a988d6a3e3eb85d52"
+      "sha256": "009f804781b256da4462b688c771ddc2d97d9f7beaef61cdfd14f9e6798a4fb6"
     },
     {
       "path": "DP05_FinalValidationArtifacts.schema.json",
@@ -55,11 +55,11 @@
     },
     {
       "path": "DP05_FinalDesignAudit.json",
-      "sha256": "72d5c720f7a1bc8d5b2a55e1a911bec2ddc6f2c0b01c431cb1915d206da2bdd1"
+      "sha256": "3eeb410e359b4b5892dd3ec4f947b09bd31bb7541960ecfa7a5d31e17ea356c4"
     },
     {
       "path": "DP05_FinalSemanticProfile.json",
-      "sha256": "859aace3a1646d6001dd119946d55e4536072b7f467c5e9f0742283bde02d8f5"
+      "sha256": "66227b55850dc549e812e5cdb8cccab87e6195a374190f2681dc974b93c29a66"
     }
   ],
   "coverage": {
@@ -132,5 +132,9 @@
   "implementation": "NOT_STARTED",
   "quality": "NOT_RUN",
   "DesignHandoff": "NOT_CREATED",
-  "asset_class": "Eight DP05_Final design assets plus local closure retained for parent central integration; no product, secret, test execution, external contact, or temporary artifact."
+  "asset_class": "Eight DP05_Final design assets plus local closure retained for parent central integration; no product, secret, test execution, external contact, or temporary artifact.",
+  "DP09_semantic_integration": {
+    "exact_rows": 15,
+    "closure_boundary": "DP09 local design adds no TypeKind/op/operand/attr shape changes. Reservation checked by DP05/08 lifecycle and exact call semantics. Actual DP10 linkage/guard and DP12+ emission remain downstream."
+  }
 }

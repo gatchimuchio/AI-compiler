@@ -21,7 +21,7 @@
   "sources": [
     {
       "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
-      "sha256": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d"
+      "sha256": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16"
     },
     {
       "path": "docs/r8-design/TypeSchema.concrete.jsonl",
@@ -59,10 +59,10 @@
   "quality": "NOT_RUN",
   "design_verification": "936/936 exact projections, 78,833 disjoint union pairs each format, 349 canonical/card/slots exact; design only.",
   "artifact_digests": {
-    "DP04_CardProjection.design.jsonl": "03bbc1f5c8c55bb1a18752f906222cdc9e976300bd30506f39f818b6bf2b6f06",
+    "DP04_CardProjection.design.jsonl": "3535b769e68eaa01abfe74e8424951db84660958816501261ff665a82889142e",
     "DP04_D17_FieldResolver.jsonl": "0d2a88fdb1af9188ea7d9de28dce33a5b25f522e7ffc5cef3ae0a99c2cde0667",
     "DP04_GenerationContract.jsonl": "749f00ec9806269e341e36fd10187b2adfe99c3aaf5165018b0c2100d59c17e8",
-    "DP04_OpcodeSlots.jsonl": "fed06140f0762d95b1bfdd2d9a7369096ff8003b1d41734fe5c0b166c39b8dc0",
+    "DP04_OpcodeSlots.jsonl": "d4cd504c60279ec23691e4cc3e12a16ca1250237ff5cf71f906179cca1d5f87c",
     "AIC_1_0.strict.candidate.schema.json": "ca4f0e44cb05ef21a7637695922b1e59ae113062ed83fb02609fedafc35c9868",
     "DP04_RecordSlots.jsonl": "4ca897911745b0d6deeb54b6eb28a128b59984e625e78972c057e34681c749e7",
     "AIC_K_1_0_candidate_1.strict.candidate.schema.json": "7e6364abe72f2da3e7e5c24a8dc98750f982f9017db04995c24cae7e2a083b75",
@@ -122,6 +122,6 @@
   ],
   "closure": {
     "path": "docs/r8-design/DP04_FinalDesignClosure.json",
-    "sha256": "b53dd96278b14ac15266d0e3d72938ab62278a943048fa00cd5e7caca75e058d"
+    "sha256": "a0ff3fa12f9f33c7cc0267f2347928e724fabe4dded00fb71f123139f5007e49"
   }
 }

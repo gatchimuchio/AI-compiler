@@ -12,18 +12,18 @@
     {
       "id": "DP05",
       "path": "docs/r8-design/DP05_FinalDesignClosure.json",
-      "sha256": "8b039acff3afe56f31d5c85371ad8c96b05e9dddf8c415b8317fa315c26f204b",
+      "sha256": "5bd6a209ed48ce87cfec3b05e4b7f96e7cd418430d3d10785d3041cf9eef4579",
       "state": "COMPLETED_LOCAL_SEMANTIC_CORE_DESIGN_CONTRACT"
     }
   ],
   "evidence_refs": [
     {
       "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
-      "sha256": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d"
+      "sha256": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16"
     },
     {
       "path": "docs/r8-design/CoreContracts.concrete.jsonl",
-      "sha256": "c39b7ba78b52e116aca23c1dcde91d0581ea0076beac61ea75294b8b14bbb0d5"
+      "sha256": "1a2ee788709cd21b711f4449a68b8d001ad4416cf25bd2d3f4a3a2d2dc6989c0"
     },
     {
       "path": "docs/r8-design/TypeSchema.concrete.jsonl",
@@ -31,15 +31,15 @@
     },
     {
       "path": "docs/r8-design/DP05_FinalOpcodeValidationRows.jsonl",
-      "sha256": "69c4222266be2a51e2a41ed931816a88b21f880514c32b1a988d6a3e3eb85d52"
+      "sha256": "009f804781b256da4462b688c771ddc2d97d9f7beaef61cdfd14f9e6798a4fb6"
     },
     {
       "path": "docs/r8-design/DP05_FinalSemanticProfile.json",
-      "sha256": "859aace3a1646d6001dd119946d55e4536072b7f467c5e9f0742283bde02d8f5"
+      "sha256": "66227b55850dc549e812e5cdb8cccab87e6195a374190f2681dc974b93c29a66"
     },
     {
       "path": "docs/r8-design/DP05_FinalDesignClosure.json",
-      "sha256": "8b039acff3afe56f31d5c85371ad8c96b05e9dddf8c415b8317fa315c26f204b"
+      "sha256": "ad2ad989034bd8e688278a71e477ed4a722c460562b2272f61ddc48a968300d5"
     },
     {
       "path": "docs/r8-design/DP06_R8FloatingSemantics.jsonl",
@@ -63,11 +63,11 @@
     },
     {
       "path": "docs/r8-design/DP07_ResultTypeRegistry.jsonl",
-      "sha256": "3bc3fbc2fe7af4cb5daff518f8807bd2fd3e7ceda1daf33d159932d3b4ec81b6"
+      "sha256": "097810d34f3ee87ce49008b087ae5eefeb9e039553312ce0a8cefd3b6b537e09"
     },
     {
       "path": "docs/r8-design/DP07_ResultBindingIntegration.jsonl",
-      "sha256": "809daeeca068ced228dda7c395033225f35c764803704f093f5055880fe7b189"
+      "sha256": "de2b27c34d65392992d2002b873faa2527e90b009226aba5bb786638e879cbdf"
     },
     {
       "path": "docs/r8-design/DP08_MemoryTransitionTable.jsonl",
@@ -75,7 +75,7 @@
     },
     {
       "path": "docs/r8-design/DP10_ServiceTokenModuleContract.jsonl",
-      "sha256": "8fa20f06f1eabc96d3d552ef3523abb3c144808d1ade0b80cbc20713f8dabebb"
+      "sha256": "593002640201f17c17126a841a2fbb1bc013e71550ae3dd48c7a900a2c5f8d33"
     },
     {
       "path": "docs/r8-design/DP12_IntegerLoweringRecipes.jsonl",
@@ -87,7 +87,7 @@
     },
     {
       "path": "docs/r8-design/C16_OpcodeTargetRoutes.candidate.jsonl",
-      "sha256": "2a271f96a2e02e2dcf9d2d36fe6395607fb8f7f7f37311859b458c4e765ab428"
+      "sha256": "bc643472ce1e7a3a27d3d20cdfaedb74d64496b773215672549f4b0881f872fb"
     },
     {
       "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
@@ -120,7 +120,7 @@
     },
     {
       "path": "docs/r8-design/DP06_FinalNumericOpcodeBindings.jsonl",
-      "sha256": "5af6380ef9ed0110cb110d420a5bf46603fc3c6ca848c9ea7a69479394f663c0",
+      "sha256": "1cabf1b712a2c741d31fd19c446c215d78c7b19c8d99a65545e8315a5072381a",
       "records": 170
     },
     {
@@ -196,5 +196,10 @@
     "historical_previous_source_refs_excluded": 4,
     "DP05": "8b039acff3afe56f31d5c85371ad8c96b05e9dddf8c415b8317fa315c26f204b",
     "numeric_meaning_changes": 0
+  },
+  "post_DP09_semantic_rebind": {
+    "numeric_meaning_changed": false,
+    "current_numeric_binding_hash": "1cabf1b712a2c741d31fd19c446c215d78c7b19c8d99a65545e8315a5072381a",
+    "dependency_hash": "ad2ad989034bd8e688278a71e477ed4a722c460562b2272f61ddc48a968300d5"
   }
 }

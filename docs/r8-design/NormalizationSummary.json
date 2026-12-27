@@ -19,8 +19,9 @@
     "PHI": 1
   },
   "semantic_state_counts": {
-    "DOMAIN_CONTRACT_INTEGRATION": 99,
-    "CORE_CONTRACT_CONCRETE": 182,
+    "DOMAIN_CONTRACT_INTEGRATION": 92,
+    "CORE_CONTRACT_CONCRETE": 174,
+    "DP09_DOMAIN_DESIGN_INTEGRATED": 15,
     "R8_FP_SEMANTIC_DEFINED": 68
   },
   "main": "dfefc93849acbdfd5edaa9e63b25603ae22b3e0c",
@@ -49,15 +50,15 @@
   "core_rule_records": 12,
   "artifact_digests": {
     "OpcodeSourceMapping.jsonl": "a97074efa76e595cc199a98e736e023559d862759f4e0c16b7d0867fe6335e7a",
-    "OpcodeSchema.normalized.jsonl": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d",
+    "OpcodeSchema.normalized.jsonl": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16",
     "TypeSchema.concrete.jsonl": "91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc",
-    "CoreContracts.concrete.jsonl": "c39b7ba78b52e116aca23c1dcde91d0581ea0076beac61ea75294b8b14bbb0d5",
+    "CoreContracts.concrete.jsonl": "1a2ee788709cd21b711f4449a68b8d001ad4416cf25bd2d3f4a3a2d2dc6989c0",
     "DP06_R8FloatingIntegration.jsonl": "e59df6a1d8485305e3325c601a9b7512b0cca46d40c0a03297fb97fa02809934",
     "DP05_AggregateProjectionIntegration.jsonl": "f39a68faed02bda0cc2d0b731b551f145a6f1f0668ad5131234468df344ab457",
     "DP08_EffectTokenIntegration.jsonl": "31ba7739d44efe669fbcc1ec6a24197b62f7f0dffe4c7a6ca0be5f76abd95d5e",
-    "DP07_ResultBindingIntegration.jsonl": "809daeeca068ced228dda7c395033225f35c764803704f093f5055880fe7b189"
+    "DP07_ResultBindingIntegration.jsonl": "de2b27c34d65392992d2002b873faa2527e90b009226aba5bb786638e879cbdf"
   },
-  "remaining_design_conditions": "DP06/07/08 local design contracts completed, full service/ABI/lowering/target realization link and final DP24 open.",
+  "remaining_design_conditions": "DP06/07/08/09 local design contracts completed; DP10/11 trusted service/atomic authority and all mandatory target/helper/ABI/reloc/writer/guard bindings remain open.",
   "opcode_wire_surface_eligible_count": 339,
   "currently_accepted_count": 0,
   "addendum_C09": "explicit lane_order, ascending default, no reassociation",

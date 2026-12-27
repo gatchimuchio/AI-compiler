@@ -1,0 +1,51 @@
+{
+  "source_file": "DP22_MigrationPlan.candidate.schema.json",
+  "source_sha256": "a11a17905310583510082053fc6498c0c4dbe801cb48042aa18ee5127d085dd0",
+  "replace_defs": {
+    "IdentityMapEntry": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "enum": [
+            "MODULE",
+            "FUNCTION",
+            "BLOCK",
+            "VALUE",
+            "EDGE",
+            "TYPE",
+            "CONSTANT",
+            "GLOBAL",
+            "SYMBOL",
+            "SIGNATURE",
+            "SIGNATURE_PARAMETER",
+            "TERMINATOR",
+            "EXPORT"
+          ]
+        },
+        "old_id": {
+          "$ref": "#/$defs/Text"
+        },
+        "new_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "old_scope": {
+          "$ref": "#/$defs/Text"
+        },
+        "new_scope": {
+          "$ref": "#/$defs/Text"
+        }
+      },
+      "required": [
+        "namespace",
+        "old_id",
+        "new_id",
+        "old_scope",
+        "new_scope"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "reason": "The new required signature, signature parameter, terminator and export identities have no exact old candidate map namespace. The migration map must record deterministic source-derived synthetic identities alongside actual legacy identifiers without pretending they were old wire IDs. Closed enum extension within the unfinalized design, not a change to R7 bytes or an adopted compatibility contract.",
+  "integration": "Parent replaces the candidate definition after checking DP04/05 identities. Retain all existing namespaces and fields; no silent aliasing or untyped extras. Validation enforces source and target scopes and uniqueness. No product implementation or QC."
+}

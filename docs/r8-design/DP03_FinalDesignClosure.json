@@ -10,17 +10,17 @@
     {
       "id": "DP02",
       "path": "docs/r8-design/DP02_FinalDesignClosure.json",
-      "sha256": "85c36c03b73b0a5beb62937a579844460c7bb5f712348f27fdb3a49bec8d5daa"
+      "sha256": "17ea1884e35fd1679253ea4f84a5bb7b3e2a5da01c371a804b9f5de7af8434a3"
     },
     {
       "id": "DP04",
       "path": "docs/r8-design/DP04_FinalDesignClosure.json",
-      "sha256": "b53dd96278b14ac15266d0e3d72938ab62278a943048fa00cd5e7caca75e058d"
+      "sha256": "a0ff3fa12f9f33c7cc0267f2347928e724fabe4dded00fb71f123139f5007e49"
     },
     {
       "id": "DP19",
       "path": "docs/r8-design/DP19_LocalDesignClosure.json",
-      "sha256": "a835090ad05ce720eeef1e9d921b0e1c80f53650cf10deba4683d724d47a07c1"
+      "sha256": "4aeb2fa88342f5e5ab7492e690758430a5b8a8afb9f54e37bfe5169c0994c7d4"
     },
     {
       "id": "DP20",
@@ -67,7 +67,7 @@
     },
     {
       "path": "docs/r8-design/DP04_FinalCodecContract.jsonl",
-      "sha256": "a2bb691750d8b02eff3e5c7dce1990e724548dfb7c4519397efbadeef03c8e1e"
+      "sha256": "89c964a521fb0afaccfc9c0b9568f27103c626cffac7c920d4327673b5c9cd1c"
     }
   ],
   "files": [
@@ -227,5 +227,10 @@
     "path": "docs/r8-design/DP03_FinalRoleBindings.jsonl",
     "sha256": "8a9bd5f9f83892ef8f3e93fba2ad29221453d6e0cdfddda7f2a4348fae37efc8"
   },
-  "actual_capacity_feasibility": "UNKNOWN_NOT_TESTED; R8 complete semantic card mandatory; if required card exceeds cap, design return with E_LIMIT/BLOCKED; no partial card accepted."
+  "actual_capacity_feasibility": "UNKNOWN_NOT_TESTED; R8 complete semantic card mandatory; if required card exceeds cap, design return with E_LIMIT/BLOCKED; no partial card accepted.",
+  "DP09_card_downstream_rebind": {
+    "rule": "Complete semantic card includes DP09 exact reference_rule and row_predicates; existing deterministic lossless renderer includes same semantic domain references; no budget or format contract relaxation.",
+    "DP04_closure_sha256": "423bedf2b39f56a780c0f332984e6eb035356b3bc592d67f4f0acc678136574b",
+    "quality": "NOT_RUN"
+  }
 }

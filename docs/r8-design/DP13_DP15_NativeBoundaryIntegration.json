@@ -1,0 +1,92 @@
+{
+  "id": "DP13-DP15-NATIVE-TLS-EXCEPTION-INTEGRATION",
+  "state": "CONCRETE_DESIGN_PENDING_FULL_ABI_PROVIDER_AND_NATIVE_DOMAIN_BINDING",
+  "prior_base_form_catalog_sha256": "5431b52752d25b094acbd3fa6f0f55935f947ce9e1c6daf5a33fd4209dbb8809",
+  "current_form_catalog": {
+    "path": "docs/r8-design/DP13_EncodingRows.candidate.jsonl",
+    "sha256": "adfbd03b3b21976f83c5d948cf8608ad1b59191df60f43c20da7eac5d9e5b602"
+  },
+  "added_forms": [
+    {
+      "encoding_id": "tls.gd.lea.lp64",
+      "catalog_line": 308,
+      "state": "ABI_OBJECT_TRANSITION_ONLY"
+    },
+    {
+      "encoding_id": "tls.gd.call.lp64",
+      "catalog_line": 309,
+      "state": "ABI_OBJECT_TRANSITION_ONLY"
+    },
+    {
+      "encoding_id": "linux.tls.add_tp_rax.fs0",
+      "catalog_line": 310,
+      "state": "REVIEWED_SPECIALIZED_FORM_CANDIDATE_PENDING_NATIVE_WITNESS"
+    },
+    {
+      "encoding_id": "windows.tls.teb_vector.gs58",
+      "catalog_line": 311,
+      "state": "REVIEWED_SPECIALIZED_FORM_CANDIDATE_PENDING_NATIVE_WITNESS"
+    }
+  ],
+  "prior_relocation_map_sha256": "c342750cb2e31ebd01ec2203bd802aec3a3e274af11f501e29d6b14f59344980",
+  "current_relocation_map": {
+    "path": "docs/r8-design/DP13_DP14_RelocationMap.candidate.jsonl",
+    "sha256": "d718ca93ab06ef82af0f8be171ade3c38c61339303eb971e6ebeb0831c00d7dd"
+  },
+  "added_relocations": [
+    "R_X86_64_GOTPC32_TLSDESC",
+    "R_X86_64_TLSDESC_CALL"
+  ],
+  "source_refs": [
+    {
+      "path": "docs/r8-design/DP13_NativeTLSFormsAddendum.jsonl",
+      "sha256": "2af172e43570b7527650013c08151618ee6486cc1455a61a5d721ed75ca120f4"
+    },
+    {
+      "path": "docs/r8-design/DP14_NativeTLSRelocationAdditions.jsonl",
+      "sha256": "5f68ec7b227c571ae9dcccfd4f524a42f509517970a41851c42d6d9ce306580e"
+    },
+    {
+      "path": "docs/r8-design/DP15_NativeTLSAccessRecipes.jsonl",
+      "sha256": "e756fa1d639650c46b8ecbe5510ae9482333a4a6677f75e989c444bd47e1bae2"
+    },
+    {
+      "path": "docs/r8-design/DP14_DarwinAssociationContract.jsonl",
+      "sha256": "6a0d97d685a957397bfda4af95eb7b580fe0af86ef6b0766c507c9d8288ed780"
+    },
+    {
+      "path": "docs/r8-design/DP14_NativeExceptionMetadataBindings.jsonl",
+      "sha256": "0bdf3bbe296738d6fe275e1bf161159cf9b6e45c38791a9eb0bff03e2acc6e42"
+    },
+    {
+      "path": "docs/r8-design/DP15_NativeExceptionBridgeContract.jsonl",
+      "sha256": "cf024cbe93cbdfa1946434bc93fb384fb5b138f66756641fd4b76f100cab60fb"
+    },
+    {
+      "path": "docs/r8-design/DP14_NativeSpecialUnwindFrames.jsonl",
+      "sha256": "302fabe6f5bf4f6fdc247931cdfc552e69f66e31298d34622cb9c99d0a840ac1"
+    },
+    {
+      "path": "docs/r8-design/DP15_NativeBoundarySourceEvidence.json",
+      "sha256": "1f9c852293bb8252b51da7d56d7c9dbc3e0d2ffc661073f615171bf3883a3e16"
+    }
+  ],
+  "current_writer_common": {
+    "path": "docs/r8-design/DP14_FinalObjectWriterCommon.jsonl",
+    "sha256": "ec50a90247d23045a7cba86e7147764e0ac43e732a3910cebcbda8d77976b23f"
+  },
+  "current_writer_elf": {
+    "path": "docs/r8-design/DP14_FinalELF64Writer.jsonl",
+    "sha256": "7500987dc9c6dc6c0265faf47e454d11fa1ab2d9d5dff9df6ae08e08910ef8ab"
+  },
+  "current_mir": {
+    "path": "docs/r8-design/DP12_MirContract.candidate.schema.json",
+    "sha256": "e8990b52aa8f87578d5401755346a814619e8d4d3cdc5d9759708f1f9929da56"
+  },
+  "remaining": [
+    "Specific provider exception type/capture/release/authority contract",
+    "Mach arbitrary independent public multi-section group all-or-none representation",
+    "Whole 2443 domain and native witnesses; GD duplicate-prefix object pair cannot execute unrelaxed on common CPU baseline."
+  ],
+  "quality": "NOT_RUN"
+}

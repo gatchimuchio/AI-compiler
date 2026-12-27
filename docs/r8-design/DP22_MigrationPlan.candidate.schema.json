@@ -209,7 +209,11 @@
             "TYPE",
             "CONSTANT",
             "GLOBAL",
-            "SYMBOL"
+            "SYMBOL",
+            "SIGNATURE",
+            "SIGNATURE_PARAMETER",
+            "TERMINATOR",
+            "EXPORT"
           ]
         },
         "old_id": {

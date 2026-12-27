@@ -4,7 +4,7 @@
   "state": "CONCRETE_DESIGN_PENDING_FORMAL_DP09_DP10_DP11",
   "canonical_basis": {
     "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
-    "sha256": "5861f427767cc6076cf444e6fdfaf2a58bcbd2780e8c5fee49869d31e278aa7d"
+    "sha256": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16"
   },
   "prior_reference_metadata_basis": {
     "path": "docs/r8-design/DP10_DP11_RefTypesAndCoverage.json",
@@ -22,7 +22,8 @@
     "service_slot_canonical_exact": "46/46 PASS",
     "generated_nominal_type_id_ref_checks": "20/20 PASS, no duplicate conflicting ProcessInfo identity",
     "TypeDecl_Draft2020_12_projection": "20/20 PASS",
-    "actual_runtime_authority": "UNKNOWN"
+    "actual_runtime_authority": "UNKNOWN",
+    "post_DP09_input_slot_revalidation": "46/46 exact, 0 source digest updates, final foreign service and DP10/11 registry pending"
   },
   "assets": [
     {
@@ -35,7 +36,7 @@
     },
     {
       "path": "docs/r8-design/DP10_ServiceInputBindings.jsonl",
-      "sha256": "f296df05bc2debd0af93252ac6d613ebbf80be91a4f6e6358a0f4880f8dc1b9a"
+      "sha256": "41bdecd43f2a17838a7704e1861a4dae7abb93c650f96279413f854d024d5414"
     },
     {
       "path": "docs/r8-design/DP10_ServiceInputProducerContract.jsonl",
@@ -53,5 +54,9 @@
     "DP10 and DP11 formal prerequisite closure, D24 complete domain audit"
   ],
   "quality": "NOT_RUN",
-  "implementation": "NOT_STARTED"
+  "implementation": "NOT_STARTED",
+  "prior_canonical_basis": {
+    "path": "docs/r8-design/OpcodeSchema.normalized.jsonl",
+    "sha256": "023af8636a7e58fc1293b76aed19141d2c801171e57e070d4b3c729ab5901c16"
+  }
 }

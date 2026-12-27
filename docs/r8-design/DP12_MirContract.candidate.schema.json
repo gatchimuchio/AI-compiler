@@ -618,6 +618,39 @@
             "properties": {
               "bitfield": {
                 "maxItems": 0
+              },
+              "kind": {
+                "const": "R_X86_64_TLSDESC_CALL"
+              },
+              "addend": {
+                "const": "0"
+              },
+              "signedness": {
+                "const": "BIT_PATTERN"
+              },
+              "pc_anchor": {
+                "properties": {
+                  "kind": {
+                    "const": "INSTRUCTION_START"
+                  }
+                }
+              },
+              "range": {
+                "properties": {
+                  "min": {
+                    "const": "0"
+                  },
+                  "max": {
+                    "const": "0"
+                  }
+                }
+              },
+              "pair_group": {
+                "properties": {
+                  "state": {
+                    "const": "KNOWN"
+                  }
+                }
               }
             }
           },
