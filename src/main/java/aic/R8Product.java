@@ -18,6 +18,11 @@ final class R8Product {
     static final String HANDOFF_SHA256 = "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140";
     static final String DP07_EVIDENCE_SUPPLEMENT_SHA256 = "7cf651a7d0ec5f3835c3210d30007563effdea189ffcf5748e4eb55c71f9f7aa";
     static final String DP08_LEDGER_SUPPLEMENT_SHA256 = "272a86a457648b0902a024225ce2f277be0fa81b9cf5a793ca16aa93544be2a9";
+    static final String DP12_OCCURRENCE_SUPPLEMENT_SHA256 = "8f533c7d2bc5878b23b08313ba55125cac5ed8d5baeed3ebc647642dbd794566";
+    static final String DP08_REFERENCE_PATH_SUPPLEMENT_SHA256 = "eeb90b4ac0d71b95f3a2fde822e2934f56283417bca95f8199c99170128941f4";
+    static final String DP12_ACTOR_OUTCOME_SUPPLEMENT_SHA256 = "8c692afd88739906563809e2d8d7d2c2c0941d7c07703cb6fab6851c98fbe7c5";
+    static final String DP12_ARENA_BINDING_SUPPLEMENT_SHA256 = "677407638930a4cb5c543d62c92000970e2bb60e73db985c025d9ef54bcddd44";
+    static final String DP09_PRIVATE_FUNCTION_SUPPLEMENT_SHA256 = "4a44cf47fef4f28c9d8caa7555f6b9afa5f67b9474f97282c7278556d049b885";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -157,6 +162,41 @@ final class R8Product {
             require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental ledger design basis mismatch");
         }
         require(hashes.putIfAbsent("DP08_NativeLedgerDescriptorSupplement.json",DP08_LEDGER_SUPPLEMENT_SHA256)==null,"Duplicate supplemental ledger evidence");
+        byte[] occurrenceSupplement=readResource("DP12_NativeOccurrenceRecordSupplement.json");
+        requireHash(occurrenceSupplement,DP12_OCCURRENCE_SUPPLEMENT_SHA256,"DP12 positive occurrence geometry supplement");
+        Map<String,Object> occurrenceCorrection=object(Json.parse(occurrenceSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(occurrenceCorrection.get("schema"))&&HANDOFF_SHA256.equals(occurrenceCorrection.get("basis_handoff_sha256")),"Invalid supplemental occurrence identity");
+        for(Object raw:Json.array(occurrenceCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental occurrence basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeOccurrenceRecordSupplement.json",DP12_OCCURRENCE_SUPPLEMENT_SHA256)==null,"Duplicate supplemental occurrence evidence");
+        byte[] pathSupplement=readResource("DP08_NativeReferencePathSupplement.json");
+        requireHash(pathSupplement,DP08_REFERENCE_PATH_SUPPLEMENT_SHA256,"DP08 reference path association supplement");
+        Map<String,Object> pathCorrection=object(Json.parse(pathSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(pathCorrection.get("schema"))&&HANDOFF_SHA256.equals(pathCorrection.get("basis_handoff_sha256")),"Invalid supplemental reference path identity");
+        for(Object raw:Json.array(pathCorrection.get("source_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental path association basis mismatch");}
+        require(hashes.putIfAbsent("DP08_NativeReferencePathSupplement.json",DP08_REFERENCE_PATH_SUPPLEMENT_SHA256)==null,"Duplicate supplemental reference path evidence");
+        byte[] actorSupplement=readResource("DP12_NativeActorOutcomeBindingsSupplement.json");
+        requireHash(actorSupplement,DP12_ACTOR_OUTCOME_SUPPLEMENT_SHA256,"DP12 native actor and observation binding supplement");
+        Map<String,Object> actorCorrection=object(Json.parse(actorSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(actorCorrection.get("schema"))&&HANDOFF_SHA256.equals(actorCorrection.get("basis_handoff_sha256")),"Invalid supplemental actor binding identity");
+        for(Object raw:Json.array(actorCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental actor binding basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeActorOutcomeBindingsSupplement.json",DP12_ACTOR_OUTCOME_SUPPLEMENT_SHA256)==null,"Duplicate supplemental actor binding evidence");
+        byte[] arenaSupplement=readResource("DP12_NativeArenaBindingSupplement.json");
+        requireHash(arenaSupplement,DP12_ARENA_BINDING_SUPPLEMENT_SHA256,"DP12 native arena binding supplement");
+        Map<String,Object> arenaCorrection=object(Json.parse(arenaSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(arenaCorrection.get("schema"))&&HANDOFF_SHA256.equals(arenaCorrection.get("basis_handoff_sha256")),"Invalid supplemental arena binding identity");
+        for(Object raw:Json.array(arenaCorrection.get("source_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental arena binding basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeArenaBindingSupplement.json",DP12_ARENA_BINDING_SUPPLEMENT_SHA256)==null,"Duplicate supplemental arena binding evidence");
+        byte[] callSupplement=readResource("DP09_PrivateFunctionPlanSupplement.json");
+        requireHash(callSupplement,DP09_PRIVATE_FUNCTION_SUPPLEMENT_SHA256,"DP09 typed private function plan and completion packet supplement");
+        Map<String,Object> callCorrection=object(Json.parse(callSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(callCorrection.get("schema"))&&HANDOFF_SHA256.equals(callCorrection.get("basis_handoff_sha256")),"Invalid supplemental private call identity");
+        for(Object raw:Json.array(callCorrection.get("source_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental private call basis mismatch");}
+        require(hashes.putIfAbsent("DP09_PrivateFunctionPlanSupplement.json",DP09_PRIVATE_FUNCTION_SUPPLEMENT_SHA256)==null,"Duplicate supplemental private call evidence");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

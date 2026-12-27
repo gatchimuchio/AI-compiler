@@ -77,6 +77,8 @@ final class R8VectorMath {
     }
     static Set<String> opcodes(){return Holder.INSTANCE.rows.keySet();}
     static boolean supports(String opcode){return Holder.INSTANCE.rows.containsKey(opcode);}
+    record NativeRule(String kind,String scalar,boolean floating,boolean flagged){}
+    static NativeRule nativeRule(String opcode){Rule rule=rule(opcode);return new NativeRule(rule.kind().name(),rule.scalar(),rule.floating(),rule.flagged());}
 
     /** The caller charges one source-semantic step before entering this evaluator.
      * Lane expansion, including a trapping lane, is not a new source operation. */

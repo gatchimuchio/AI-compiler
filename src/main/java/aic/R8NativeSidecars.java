@@ -69,6 +69,14 @@ final class R8NativeSidecars {
                 if(rows.putIfAbsent(id,geometry)!=null||index!=null&&indexed.putIfAbsent(index,geometry)!=null)throw defect("Duplicate protected metadata identity");
             }
             if(rows.size()!=37||indexed.size()!=19)throw defect("Protected metadata population differs");
+            Map<String,Object> stepCorrection=Json.object(product.objectAsset("DP12_NativeOccurrenceRecordSupplement.json").get("correction"));
+            if(integer(stepCorrection.get("existing_geometry_record_count"))!=37||integer(stepCorrection.get("existing_memory_directory_table_count"))!=19||integer(stepCorrection.get("existing_ledger_prefix_bytes"))!=152)throw defect("Occurrence supplement changed adopted native geometry");
+            Map<String,Object> occurrence=Json.object(stepCorrection.get("record"));String occurrenceId=Json.text(occurrence.get("id"));
+            if(!"StepOccurrenceRecord".equals(occurrenceId)||integer(occurrence.get("record_words"))!=12||integer(occurrence.get("stride_bytes"))!=96||integer(occurrence.get("alignment_bytes"))!=8)throw defect("Supplemental positive occurrence geometry differs");
+            List<Field> occurrenceFields=new ArrayList<>();int stepOrdinal=0;for(Object raw:Json.array(occurrence.get("fields"))){Map<String,Object> f=Json.object(raw);String name=Json.text(f.get("name"));int offset=integer(f.get("offset_bytes"));
+                if(integer(f.get("word_index"))!=stepOrdinal||integer(f.get("width_bytes"))!=8||offset!=stepOrdinal*8||occurrenceFields.stream().anyMatch(v->v.name().equals(name)))throw defect("Invalid supplemental occurrence field");
+                occurrenceFields.add(new Field(name,offset,Json.text(f.get("encoding"))));stepOrdinal++;}
+            if(stepOrdinal!=12||rows.putIfAbsent(occurrenceId,new Geometry(occurrenceId,96,8,null,occurrenceFields))!=null)throw defect("Supplemental occurrence field population differs");
             List<Geometry> ordered=new ArrayList<>();for(int i=0;i<19;i++){Geometry geometry=indexed.get(i);if(geometry==null)throw defect("Missing table ordinal");ordered.add(geometry);}
             geometries=Collections.unmodifiableMap(rows);tables=List.copyOf(ordered);
             List<Map<String,Object>> encodingRows=product.linesAsset(ENCODINGS);
@@ -76,6 +84,7 @@ final class R8NativeSidecars {
             Map<String,Object> encoding=encodingRows.get(0);
             if(!Archive.sha256(product.asset(LAYOUT)).equals(encoding.get("source_layout_sha256")))throw defect("Protected encoding registry layout digest differs");
             Map<String,Map<String,Object>> e=new LinkedHashMap<>();Json.object(encoding.get("enum_codes")).forEach((name,value)->e.put(name,Json.object(value)));
+            if(!e.get("ENUM_EVENT_OBSERVATION").equals(stepCorrection.get("existing_event_observation_codes")))throw defect("Supplemental occurrence changed event observation code population");
             Map<String,Object> correction=Json.object(product.objectAsset("DP08_NativeLedgerDescriptorSupplement.json").get("correction"));
             if(integer(correction.get("existing_memory_directory_table_count"))!=19||integer(correction.get("existing_geometry_record_count"))!=37||integer(correction.get("existing_table_descriptor_stride"))!=80)
                 throw defect("Ledger descriptor supplement changed original geometry");
@@ -100,6 +109,9 @@ final class R8NativeSidecars {
                     !Json.array(bootstrap.get("table_order")).equals(tables.stream().map(Geometry::id).toList()))
                 throw defect("Protected directory geometry differs");
             sliceStrides=Json.object(contract(product,"SIDECAR-SLICES-IDENTITY-TYPE").get("slice_element_strides"));
+            Map<String,Object> pathAssociation=Json.object(product.objectAsset("DP08_NativeReferencePathSupplement.json").get("association"));
+            if(!"ReferencePayload".equals(pathAssociation.get("record"))||!"reference_identity".equals(pathAssociation.get("field"))||!"ID".equals(pathAssociation.get("existing_encoding"))||!"SliceDescriptor".equals(pathAssociation.get("association_domain"))||!"PATH_STEP".equals(pathAssociation.get("element_kind"))||integer(pathAssociation.get("element_stride_bytes"))!=rows.get("PathStepRecord").stride()||integer(sliceStrides.get("PATH_STEP"))!=rows.get("PathStepRecord").stride())
+                throw defect("Reference path association differs from protected existing geometry");
             for(Geometry geometry:rows.values())for(Field f:geometry.fields())verifyEncoding(f.encoding());
         }
         private void verifyEncoding(String name){
@@ -252,6 +264,25 @@ final class R8NativeSidecars {
             case "FrameDepthRecord"->{
                 BigInteger limit=image.word("limit"),used=image.word("current_depth"),reserved=image.word("reserved_depth"),unknown=image.word("unknown_hold");
                 if(limit.compareTo(number(1024))>0||used.add(reserved).add(unknown).compareTo(limit)>0)throw invalid("Protected worker depth exceeds adopted limit");
+            }
+            case "StepOccurrenceRecord"->{
+                String state=enumValue("ENUM_EVENT_OBSERVATION",image.word("evidence_state"));
+                BigInteger amount=image.word("intended_amount"),ordinal=image.word("observed_admission_ordinal"),observation=image.word("observation_id");
+                if(image.word("slot_id").signum()==0||image.word("charge_id").signum()==0||image.word("worker_id").signum()==0||image.word("worker_generation").signum()==0)
+                    throw invalid("Protected step occurrence lacks its pre-reserved worker and charge identity");
+                if(state.equals("NOT_STARTED")){
+                    if(amount.signum()!=0||ordinal.signum()!=0)throw invalid("Unstarted step carries admission evidence");
+                    if(observation.signum()!=0&&(image.word("owner_actor").signum()==0||image.word("actor_generation").signum()==0||image.word("semantic_site").signum()==0||image.word("semantic_sequence").signum()==0))throw invalid("Observed unstarted step lacks actual denial identity");
+                }else{
+                    if(!amount.equals(ONE)||image.word("owner_actor").signum()==0||image.word("actor_generation").signum()==0||image.word("semantic_site").signum()==0||image.word("semantic_sequence").signum()==0)
+                        throw invalid("Step occurrence lacks exact prepared semantic identity");
+                    if(state.equals("PREPARED")){
+                        if(ordinal.signum()!=0||observation.signum()!=0)throw invalid("Prepared step falsely carries observed admission");
+                    }else if(state.equals("STARTED")){
+                        if(ordinal.signum()==0||observation.signum()!=0)throw invalid("Started step has inconsistent admission or terminal evidence");
+                    }else if(ordinal.signum()==0||observation.signum()==0)throw invalid("Terminal step lacks observed admission and outcome evidence");
+                    if(ordinal.compareTo(number(100_000_000))>0)throw invalid("Step ordinal exceeds the adopted limit");
+                }
             }
             case "DynamicArrayPayload"->ordered(image,"length","capacity");
             default->{/* Additional cross-table semantics require the actual native state/authority. */}
