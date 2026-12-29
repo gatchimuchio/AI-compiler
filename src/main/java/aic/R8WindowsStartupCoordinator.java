@@ -1,0 +1,223 @@
+package aic;
+
+import aic.R8GuardChannel.Ref;
+import aic.R8NativeLedgerBootstrap.Allocation;
+import aic.R8NativeManagedLedgerBacking.RuntimeTransactions;
+import aic.R8NativeReceiptBootstrap.Role;
+import aic.R8ProtectedNativeManagedPlan.*;
+import java.nio.file.Path;
+import java.util.*;
+
+/** Compose the actual Windows pre-payload startup stages for one protected native execution lease. */
+final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.Bootstrap {
+    enum State { NEW, LOCAL_PREPARING, LOCAL_INITIALIZED, RESERVATION_OBSERVED, TARGET_INITIALIZING, TARGET_READY, UNKNOWN }
+
+    record LocalPlan(R8WindowsStartupAllocator.ReceiptSelection receipts,long directoryMaximumCharge,List<R8WindowsMemoryBootstrapController.TableSelection> memoryTables,
+                     R8WindowsRuntimeTablesController.Selection runtime,List<R8NativeLocalLedgerController.WorkerSeed> workers,long stopSignal,Ref actualStop){
+        LocalPlan{
+            Objects.requireNonNull(receipts);Objects.requireNonNull(runtime);Objects.requireNonNull(actualStop);
+            memoryTables=List.copyOf(memoryTables);workers=List.copyOf(workers);
+            require(directoryMaximumCharge>=1600&&stopSignal>0&&!workers.isEmpty(),"Actual native startup selection unavailable");
+            Set<Worker> selected=new HashSet<>(runtime.workers().stream().map(R8WindowsRuntimeTablesController.WorkerSelection::worker).toList());
+            require(workers.size()==selected.size()&&selected.equals(new HashSet<>(workers.stream().map(R8NativeLocalLedgerController.WorkerSeed::worker).toList())),"Actual initial runtime worker pre-admission population differs");
+        }
+    }
+    record Preallocation(Binding binding,LeaseIdentity lease,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,
+                         R8WindowsStartupAllocator allocator,LocalPlan plan,R8WindowsStartupAllocator.LocalPrepared receiptBacking,
+                         R8WindowsMemoryBootstrapController.Preallocated memory,R8WindowsRuntimeTablesController.Preallocated runtime){
+        Preallocation{for(Object value:List.of(binding,lease,heap,supervisor,allocator,plan,receiptBacking,memory,runtime))Objects.requireNonNull(value);}
+    }
+    record Local(Preallocation preallocation,R8NativeMappedLedgerFactory.Initialized ledger){
+        Local{Objects.requireNonNull(preallocation);Objects.requireNonNull(ledger);}
+    }
+    record TargetScope(Local local,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,
+                       R8WindowsStartupAllocator.TargetPrepared receiptMappings,
+                       Map<Allocation,R8WindowsProtectedMapping.TargetView> runtimeTargets,Ref actualPrimaryThread){
+        TargetScope{
+            for(Object value:List.of(local,gate,root,receiptMappings,actualPrimaryThread))Objects.requireNonNull(value);
+            runtimeTargets=Map.copyOf(runtimeTargets);
+        }
+    }
+    record RuntimeInputs(R8NativeRuntimeTablesBootstrap.Sources sources,R8WindowsRuntimeTablesController.ActualSource actual){
+        RuntimeInputs{Objects.requireNonNull(sources);Objects.requireNonNull(actual);}
+    }
+    record TargetMaterial(TargetScope scope,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
+                          R8WindowsNativeLedgerCustody.Result ledgerCustody,R8NativeReceiptBootstrap.TargetGrant receipts){
+        TargetMaterial{for(Object value:List.of(scope,memory,runtime,ledgerCustody,receipts))Objects.requireNonNull(value);}
+    }
+    record Ready(TargetMaterial material,Ref actualNativeStartupEndpoint){
+        Ready{Objects.requireNonNull(material);Objects.requireNonNull(actualNativeStartupEndpoint);}
+    }
+
+    /** Installed implementation only. Each source or endpoint must be an actual protected occurrence
+     * supplied by the authorized provider. The coordinator does not manufacture opaque runtime rows. */
+    interface InstalledSource {
+        LocalPlan select(Binding binding,LeaseIdentity lease,R8NativeBootstrapHeap heap,R8NativeBudgetBridge.Prior prior,List<R8EffectBroker.FileAllowance> files,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        Map<Allocation,Ref> allocateOtherRoles(Preallocation actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        RuntimeTransactions runtimeTransactions(Local actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        void prepareOpaqueTargetRoots(TargetScope actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        R8WindowsMemoryBootstrapController.InitialRows initialMemory(TargetScope actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        RuntimeInputs initialRuntime(TargetScope actual,R8NativeMemoryBootstrap.Result memory,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        Ref retentionEndpoint(TargetScope actual,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        /** Actually install and observe the protected startup endpoint used by generated native code. */
+        Ref publishStartup(TargetMaterial actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+    }
+
+    private final Binding binding;
+    private final R8GuardSupervisor supervisor;
+    private final R8HostProviders.Bound host;
+    private final Path root;
+    private final Ref actualExclusiveRoot,actualApprovedPins;
+    private final R8NativeMappedLedgerFactory.Windows windows;
+    private final InstalledSource provider;
+    private final R8SymbolJson.Checkpoint baseCheck;
+    private State state=State.NEW;
+    private LeaseIdentity lease;
+    private R8NativeBootstrapHeap heap;
+    private R8WindowsStartupAllocator allocator;
+    private Local local;
+    private RuntimeTransactions delegate;
+    private R8NativeLocalLedgerReservation.Result reservation;
+    private R8WindowsMemoryBootstrapController memoryController;
+    private R8WindowsRuntimeTablesController runtimeController;
+    private TargetMaterial material;
+    private Ready ready;
+    private R8SymbolJson.Checkpoint check;
+
+    R8WindowsStartupCoordinator(Binding binding,R8GuardSupervisor supervisor,R8HostProviders.Bound host,Path root,Ref actualExclusiveRoot,
+                                Ref actualApprovedPins,R8NativeMappedLedgerFactory.Windows windows,InstalledSource provider,R8SymbolJson.Checkpoint check){
+        this.binding=Objects.requireNonNull(binding);this.supervisor=Objects.requireNonNull(supervisor);this.host=Objects.requireNonNull(host);
+        this.root=Objects.requireNonNull(root);this.actualExclusiveRoot=Objects.requireNonNull(actualExclusiveRoot);this.actualApprovedPins=Objects.requireNonNull(actualApprovedPins);
+        this.windows=Objects.requireNonNull(windows);this.provider=Objects.requireNonNull(provider);baseCheck=Objects.requireNonNull(check);
+        require(host.grant==binding.grant()&&host.grant.host()==R8Product.Host.WINDOWS,"Actual Windows startup coordinator grant differs");
+    }
+    synchronized State state(){return state;}
+    synchronized Local local(){return local;}
+    synchronized R8WindowsMemoryBootstrapController memoryController(){return memoryController;}
+    synchronized R8WindowsRuntimeTablesController runtimeController(){return runtimeController;}
+    synchronized TargetMaterial material(){return material;}
+    synchronized Ready ready(){require(state==State.TARGET_READY&&ready!=null,"Actual Windows startup endpoint not ready");return ready;}
+
+    @Override public synchronized R8NativeManagedLedgerBacking.Prepared prepare(LeaseIdentity actualLease,Binding requested,R8NativeBudgetBridge.Prior prior,
+                                List<R8EffectBroker.FileAllowance> files,long deadlineNanos)throws R8ExecutionGuard.GuardFailure{
+        require(state==State.NEW&&requested.equals(binding)&&prior.matches(actualLease)&&System.nanoTime()-deadlineNanos<0,"Actual Windows startup local preparation unavailable");
+        lease=actualLease;files=List.copyOf(files);state=State.LOCAL_PREPARING;
+        check=()->{baseCheck.check();require(System.nanoTime()-deadlineNanos<0,"Actual Windows startup lease deadline elapsed");};
+        try{
+            check.check();heap=new R8NativeBootstrapHeap(binding,lease,supervisor);
+            allocator=new R8WindowsStartupAllocator(heap,supervisor,host,root,actualExclusiveRoot,actualApprovedPins,windows);
+            LocalPlan plan=Objects.requireNonNull(provider.select(binding,lease,heap,prior,files,check));
+            R8WindowsStartupAllocator.LocalPrepared receipt=allocator.prepareLocal(plan.receipts(),check);
+            var memory=R8WindowsMemoryBootstrapController.preallocate(allocator,heap,supervisor,plan.directoryMaximumCharge(),plan.memoryTables(),check);
+            var runtime=R8WindowsRuntimeTablesController.preallocate(allocator,heap,supervisor,plan.runtime(),check);
+            Preallocation preallocation=new Preallocation(binding,lease,heap,supervisor,allocator,plan,receipt,memory,runtime);
+            Map<Allocation,Ref> roles=new LinkedHashMap<>();addRoles(roles,memory.roles());addRoles(roles,runtime.roles());
+            addRoles(roles,Objects.requireNonNull(provider.allocateOtherRoles(preallocation,check)));
+            var initialized=allocator.initializeLedger(roles,prior,plan.workers(),plan.stopSignal(),plan.actualStop(),check);
+            local=new Local(preallocation,initialized);
+            delegate=Objects.requireNonNull(provider.runtimeTransactions(local,check));state=State.LOCAL_INITIALIZED;
+            return new R8NativeManagedLedgerBacking.Prepared(supervisor,heap,receipt.ledger(),initialized,new ActualTransactions(delegate),check);
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){
+            state=State.UNKNOWN;if(failure instanceof R8ExecutionGuard.GuardFailure guard)throw guard;throw guard("Actual Windows startup local preparation unresolved",true,failure);
+        }
+    }
+    private static void addRoles(Map<Allocation,Ref> expected,Map<Allocation,Ref> actual){
+        actual.forEach((allocation,ref)->require(expected.putIfAbsent(Objects.requireNonNull(allocation),Objects.requireNonNull(ref))==null,"Actual startup allocation appears in more than one role population"));
+    }
+    private final class ActualTransactions implements RuntimeTransactions {
+        private final RuntimeTransactions actual;
+        ActualTransactions(RuntimeTransactions actual){this.actual=actual;}
+        @Override public void attach(LeaseIdentity actualLease,Binding requested,R8NativeLocalLedgerReservation.Result actualReservation)throws R8ExecutionGuard.GuardFailure{
+            synchronized(R8WindowsStartupCoordinator.this){
+                require(state==State.LOCAL_INITIALIZED&&lease.equals(actualLease)&&binding.equals(requested)&&reservation==null,"Actual Windows startup managed reservation occurrence differs");
+                actualReservation.verify(lease,binding,actualReservation.receipt(),supervisor);
+                require(heap.localLedgerTransactionCompletion(heap.reservationFor(local.preallocation().receiptBacking().ledger().allocation())).equals(actualReservation.actualMutation()),"Actual Windows startup reservation mutation proof differs");
+                reservation=actualReservation;state=State.RESERVATION_OBSERVED;
+            }
+            try{actual.attach(actualLease,requested,actualReservation);}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){synchronized(R8WindowsStartupCoordinator.this){state=State.UNKNOWN;}throw failure;}
+        }
+        @Override public Receipt observation(LeaseIdentity actualLease,Ref receipt,String observationId){return actual.observation(actualLease,receipt,observationId);}
+        @Override public Receipt settleKnownUnused(LeaseIdentity actualLease,String nativeReservation,String settlementId,Ref priorReceipt){return actual.settleKnownUnused(actualLease,nativeReservation,settlementId,priorReceipt);}
+        @Override public Receipt holdUnknown(LeaseIdentity actualLease,String nativeReservation,String observationId,Ref priorReceipt){return actual.holdUnknown(actualLease,nativeReservation,observationId,priorReceipt);}
+        @Override public void verifyPhysicalTransaction(LeaseIdentity actualLease,Binding requested,Receipt receipt){actual.verifyPhysicalTransaction(actualLease,requested,receipt);}
+        @Override public NativeCapture capture(LeaseIdentity actualLease,Ref snapshot){return actual.capture(actualLease,snapshot);}
+    }
+
+    /** Invoked by the actual Windows controller only after its protected native-root birth and gate. */
+    synchronized Ready initializeTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord actor)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(gate);Objects.requireNonNull(actor);
+        require(state==State.RESERVATION_OBSERVED&&local!=null&&reservation!=null,"Actual local common ledger reservation not ready for startup");
+        var proof=gate.proof();require("SUSPENDED_NATIVE_IMAGE".equals(proof.phase())&&proof.root().equals(actor),"Actual Windows startup gate/root differs");
+        supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),proof);
+        require(supervisor.nativeActorAuthority().nativeGateAccess(binding.plan().operationId())==gate,"Actual Windows startup does not own the selected native gate");
+        state=State.TARGET_INITIALIZING;
+        try{
+            Ready result=gate.withSuspendedRoot(actor,(ownedProcess,gateRef)->{
+                check.check();require(gateRef.equals(proof.evidence()),"Actual startup native root gate changed");
+                Preallocation pre=local.preallocation();
+                var receiptMappings=allocator.mapTargets(gate,actor,check);
+                R8NativeLedgerBootstrap.Result ledger=local.ledger().result();
+
+                // The RuntimeContext backing must be an observed target allocation before D08
+                // source rows may register its actual owner, scope, lifetime and native address.
+                runtimeController=new R8WindowsRuntimeTablesController(pre.runtime(),ledger,receiptMappings.ledger(),gate,actor,check);
+                Map<Allocation,R8WindowsProtectedMapping.TargetView> runtimeTargets=runtimeController.mapFreshTargets();
+                Worker worker=pre.runtime().workerBackings().get(0).worker();
+                Ref primary=R8WindowsRuntimeTablesController.retainPrimaryWorkerThread(pre.runtime(),gate,actor,worker);
+                TargetScope scope=new TargetScope(local,gate,actor,receiptMappings,runtimeTargets,primary);
+                provider.prepareOpaqueTargetRoots(scope,check);
+                var memorySource=Objects.requireNonNull(provider.initialMemory(scope,check));
+                memoryController=new R8WindowsMemoryBootstrapController(pre.memory(),ledger,receiptMappings.ledger(),gate,actor,memorySource,check);
+                R8NativeMemoryBootstrap.Result memory=memoryController.initialize();
+                RuntimeInputs runtimeInputs=Objects.requireNonNull(provider.initialRuntime(scope,memory,check));
+                R8NativeRuntimeTablesBootstrap.Result runtime=runtimeController.initialize(memory,runtimeInputs.sources(),runtimeInputs.actual());
+                require(runtime.admission().activeWorkers().size()==1&&runtime.admission().activeWorkers().get(0).worker().equals(worker)
+                        &&runtime.admission().activeWorkers().get(0).nativeThreadObservation().equals(primary),"Actual runtime main worker differs from the observed primary native thread");
+
+                var receiptBacking=pre.receiptBacking();
+                Ref retentionEndpoint=Objects.requireNonNull(provider.retentionEndpoint(scope,memory,runtime,check));
+                Ref retentionAdmission=receiptBacking.retention().admit(receiptBacking.receiptBootstrap(),receiptMappings.receiptMappings().get(Role.RETENTION),actor,memory,retentionEndpoint);
+                // Custody transfers only after every snapshot allocation has an actual observed
+                // current-target view and each gated-initialized allocation has its new readback.
+                R8WindowsNativeLedgerCustody.Result custody=R8WindowsNativeLedgerCustody.bind(binding,heap,supervisor,proof,ledger,reservation);
+                R8NativeReceiptBootstrap.TargetGrant receipts=R8NativeReceiptBootstrap.bindTarget(receiptBacking.receiptBootstrap(),heap,supervisor,heap.initialAccounting(),ledger,memory,runtime,worker,
+                        receiptMappings.receiptMappings().get(Role.DIRECTORY),receiptMappings.receiptMappings().get(Role.RECORDS),receiptMappings.receiptMappings().get(Role.RETENTION),
+                        custody.custody(),retentionAdmission,check);
+                receiptBacking.retention().attach(receipts);
+                material=new TargetMaterial(scope,memory,runtime,custody,receipts);
+                Ref startup=Objects.requireNonNull(provider.publishStartup(material,check));
+                verifyStartupPublication(material,startup);
+                supervisor.nativeActorAuthority().registerWindowsStartup(proof,startup);
+                return new Ready(material,startup);
+            });
+            ready=result;state=State.TARGET_READY;return result;
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){
+            state=State.UNKNOWN;
+            if(local!=null)try{local.preallocation().receiptBacking().retention().holdUnknown();}catch(RuntimeException hold){failure.addSuppressed(hold);}
+            throw guard("Actual Windows native startup endpoint or custody unresolved; payload must not release",true,failure);
+        }
+    }
+    private void verifyStartupPublication(TargetMaterial actual,Ref startup){
+        supervisor.verifyControllerNativeProof(startup);Map<String,Object> proof=supervisor.readNativeAdmissionContent(startup);
+        var scope=actual.scope();var root=scope.gate().proof();var worker=actual.receipts().worker();var workerRoot=actual.runtime().publication().roots().get(worker);
+        require(workerRoot!=null,"Actual startup root observation missing");
+        same(proof,"kind","ACTUAL_NATIVE_WINDOWS_STARTUP_ENDPOINT");same(proof,"identity",binding.plan().identity());same(proof,"lease_id",lease.leaseId());
+        same(proof,"actual_root_gate_ref",root.evidence().wire());same(proof,"actual_root_birth_ref",scope.root().birth().observation().wire());
+        same(proof,"actual_primary_thread_ref",scope.actualPrimaryThread().wire());same(proof,"actual_worker_root_ref",workerRoot.actualObservation().wire());
+        same(proof,"actual_memory_publication_ref",actual.memory().publication().observed().wire());same(proof,"actual_runtime_publication_ref",actual.runtime().publication().observed().wire());
+        same(proof,"actual_ledger_custody_ref",actual.ledgerCustody().custody().wire());same(proof,"actual_actor_meter_binding_ref",actual.ledgerCustody().meterBinding().wire());
+        same(proof,"actual_actor_prior_ref",actual.ledgerCustody().actualActorPrior().wire());same(proof,"actual_receipt_target_grant_ref",actual.receipts().observed().wire());
+        same(proof,"actual_native_payload_unstarted",true);
+        supervisor.verifyControllerNativeProof(Ref.read(proof.get("actual_endpoint_observation_ref")));
+        supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),root);
+    }
+
+    /** Actual pre-root cleanup retains the authoritative ledger until managed settlement. */
+    synchronized R8WindowsStartupAllocator.Closeout closeBeforeRoot(){
+        require(allocator!=null&&material==null,"Actual local startup custody unavailable");
+        return allocator.closeBeforeRoot(baseCheck);
+    }
+    private static void same(Map<String,Object> proof,String key,Object expected){require(Objects.equals(proof.get(key),expected),"Actual Windows startup endpoint proof differs: "+key);}
+    private static void require(boolean condition,String reason){if(!condition)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
+    private static R8ExecutionGuard.GuardFailure guard(String reason,boolean unknown,Throwable cause){var error=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE",reason,unknown);error.addSuppressed(cause);return error;}
+}

@@ -43,7 +43,7 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         volatile ActorRecord root;
         volatile R8ManagedMeter.RunIdentity meter;
         volatile Ref meterBinding;
-        NativeGate gate;Object hostGateAccess;
+        NativeGate gate;Object hostGateAccess;Ref startupPublication;
         boolean uncertain,payloadReleaseStarted;
         NativeState(NativeAdmission slice,NativeSource source){this.slice=slice;this.source=source;next=slice.generation();}
     }
@@ -202,7 +202,23 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
     synchronized void verifyNativeGate(String operation,NativeGate gate){require(currentNativeGate(operation).equals(gate),"Actual native root gate occurrence differs");}
     synchronized void attachNativeGateAccess(NativeGate gate,Object actualHostAccess){String operation=gate.root().admission().intent().operationId();verifyNativeGate(operation,gate);NativeState n=nativeState(activeNativeAdmission(operation));require(n.hostGateAccess==null&&actualHostAccess!=null,"Actual native gate access already attached or unavailable");n.hostGateAccess=actualHostAccess;}
     synchronized Object nativeGateAccess(String operation){currentNativeGate(operation);NativeState n=nativeState(activeNativeAdmission(operation));require(n.hostGateAccess!=null,"Actual host-owned native gate access unavailable");return n.hostGateAccess;}
-    synchronized void beginNativePayloadRelease(NativeAdmission slice){NativeState n=nativeState(slice);NativeGate gate=currentNativeGate(slice.operationId());require(n.meter!=null&&n.meterBinding!=null&&slice.meterClaimed(n.meter),"Actual native root ledger and actor meter claim unavailable before payload release");n.payloadReleaseStarted=true;emit("actor-native-root-release-start",Json.obj("kind","ACTUAL_NATIVE_ROOT_PAYLOAD_RELEASE_START","run_id",runId,"operation_id",slice.operationId(),"actual_gate_ref",gate.evidence().wire(),"actual_meter_binding_ref",n.meterBinding.wire(),"actual_root_birth_ref",gate.root().birth().observation().wire()));}
+    synchronized void registerWindowsStartup(NativeGate gate,Ref actualStartup){
+        String operation=gate.root().admission().intent().operationId();
+        verifyNativeGate(operation,gate);
+        NativeState n=nativeState(activeNativeAdmission(operation));
+        require(host==R8Product.Host.WINDOWS&&n.meterBinding!=null&&n.startupPublication==null&&n.meter!=null&&n.slice.meterClaimed(n.meter),"Actual Windows startup admission or meter claim unavailable");
+        Map<String,Object> proof=read(actualStartup);
+        require("ACTUAL_NATIVE_WINDOWS_STARTUP_ENDPOINT".equals(proof.get("kind"))&&gate.evidence().wire().equals(proof.get("actual_root_gate_ref"))&&gate.root().birth().observation().wire().equals(proof.get("actual_root_birth_ref"))&&n.meterBinding.wire().equals(proof.get("actual_actor_meter_binding_ref"))&&Boolean.TRUE.equals(proof.get("actual_native_payload_unstarted")),"Actual native startup endpoint does not bind the same guarded root and meter");
+        read(Ref.read(proof.get("actual_endpoint_observation_ref")));
+        n.startupPublication=actualStartup;
+    }
+    synchronized void beginNativePayloadRelease(NativeAdmission slice){
+        NativeState n=nativeState(slice);NativeGate gate=currentNativeGate(slice.operationId());
+        require(n.meter!=null&&n.meterBinding!=null&&slice.meterClaimed(n.meter),"Actual native root ledger and actor meter claim unavailable before payload release");
+        if(host==R8Product.Host.WINDOWS){require(n.startupPublication!=null,"Actual verified Windows startup endpoint unavailable before payload release");read(n.startupPublication);}
+        n.payloadReleaseStarted=true;
+        emit("actor-native-root-release-start",Json.obj("kind","ACTUAL_NATIVE_ROOT_PAYLOAD_RELEASE_START","run_id",runId,"operation_id",slice.operationId(),"actual_gate_ref",gate.evidence().wire(),"actual_meter_binding_ref",n.meterBinding.wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),"actual_startup_publication_ref",n.startupPublication==null?null:n.startupPublication.wire()));
+    }
     /** Trusted host provider must reserve each actual native child before creation. */
     synchronized ChildReservation nativeChildReserve(NativeAdmission slice,LaunchIntent intent,Ref preflight){
         NativeState n=nativeState(slice);verifyPreflight(intent,preflight);

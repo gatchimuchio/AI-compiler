@@ -109,7 +109,7 @@ final class R8NativeProtectedCalls {
             for(var call:material.actorWorkerCandidates(operation)){
                 FunctionEntry entry=call.actual().entry();require(call.local()!=null?actual.get(entry.function().id())==entry:material.externalCallback(call.actual())==call.external(),"Actual selected actor callback belongs to another accepted registry");
                 require(call.actual().authority().siteId().equals(operation.id()),"Actual actor source lacks exact registered callback candidate: "+entry.function().id());verifyRegisteredCallback(call.actual(),"ACTOR_CALLBACK");
-                registered.add(R8NativeActorWorkerThunk.register(producer,graph,operation,kind,call,Objects.requireNonNull(material.actorWorker(operation,kind,call)),ids,check));
+                var caller=Objects.requireNonNull(actual.get(operation.source().function()),"Actual accepted actor source function absent");var terminalSource=caller.actorTerminalSource(operation,call.actual());registered.add(R8NativeActorWorkerThunk.register(producer,graph,operation,kind,call,terminalSource,Objects.requireNonNull(material.actorWorker(operation,kind,call)),ids,check));
             }
             require(!registered.isEmpty(),"Actual actor spawn source has no registered callback body candidate");actorWorkers.put(operation,List.copyOf(registered));
         }

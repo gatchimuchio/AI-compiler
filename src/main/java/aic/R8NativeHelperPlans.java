@@ -85,8 +85,15 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
             Type result=function.signature().resultType();String id=R8ResultTypes.helperId("ActorTerminalValue",List.of(result==null||result.isVoid()?"void":result.id()));
             Type declared=owner.graph.types().get(id);return declared==null?null:owner.actorTerminalFrame(declared);
         }
+        ActorTerminalSource actorTerminalSource(R8LegalIR.Operation operation,FunctionCall selected){return owner.actorTerminalSource(this,operation,selected);}
         List<Piece> transportPieces(LogicalId logical,Type type){return owner.transportPieces(logical,type);}
         ContentRef retainVariadic(Map<String,Object> actual){return owner.json("private-variadic-binding",actual);}
+    }
+    /** The caller's actual registered typed frame governs canonical actor result packets, independently of the owning callee. */
+    static final class ActorTerminalSource {
+        private final FunctionEntry caller;private final FunctionCall selected;private final R8LegalIR.Operation operation;private final FrameShape layout;private final ContentRef ref;
+        private ActorTerminalSource(FunctionEntry caller,FunctionCall selected,R8LegalIR.Operation operation,FrameShape layout,ContentRef ref){this.caller=caller;this.selected=selected;this.operation=operation;this.layout=layout;this.ref=ref;}
+        FunctionEntry caller(){return caller;}FunctionCall selected(){return selected;}R8LegalIR.Operation operation(){return operation;}FrameShape layout(){return layout;}ContentRef ref(){return ref;}
     }
     record CallAuthority(String siteId,R8AbiEvidence.CalleeKind calleeKind,ContentRef source,ContentRef calleeIdentity,ContentRef moduleVersion,ContentRef resource,ContentRef effect,List<ContentRef> passBorrowOwner,List<ContentRef> cleanup,ContentRef success,ContentRef error,ContentRef unwind,ContentRef guard,ContentRef variadicBinding){
         CallAuthority(String siteId,R8AbiEvidence.CalleeKind calleeKind,ContentRef source,ContentRef calleeIdentity,ContentRef moduleVersion,ContentRef resource,ContentRef effect,List<ContentRef> passBorrowOwner,List<ContentRef> cleanup,ContentRef success,ContentRef error,ContentRef unwind,ContentRef guard){this(siteId,calleeKind,source,calleeIdentity,moduleVersion,resource,effect,passBorrowOwner,cleanup,success,error,unwind,guard,null);}
@@ -215,6 +222,12 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
         // A spawn-only or detached caller need not declare a user-facing terminal variant.
         if(!graph.types().containsKey(id))return null;
         return actorTerminalFrame(new R8ResultTypes(graph,null,checkpoint).instantiate("ActorTerminalValue",List.of(result)));
+    }
+    private synchronized ActorTerminalSource actorTerminalSource(FunctionEntry caller,R8LegalIR.Operation operation,FunctionCall selected){
+        checkpoint.check();if(caller.owner!=this||entries.get(caller.function().id())!=caller||!graph.moduleId().equals(operation.source().module())||!caller.function().id().equals(operation.source().function())||operation.node()==null||caller.function().nodes().get(operation.node().id())!=operation.node()||!Set.of("thread.spawn","task.spawn").contains(R8ServiceRegistry.selected(operation.node()))||!operation.id().equals(selected.authority().siteId()))throw invalid("Actual registered actor terminal caller/source differs");
+        var callee=selected.entry().function().signature();var callerSignature=graph.signatures().get(callee.id());if(callerSignature==null||!R8ForeignBinding.signatureHash(callerSignature,checkpoint).equals(R8ForeignBinding.signatureHash(callee,checkpoint)))throw invalid("Actual registered actor terminal signature differs");
+        Type result=callerSignature.resultType();String terminalId=R8ResultTypes.helperId("ActorTerminalValue",List.of(result==null||result.isVoid()?"void":result.id()));Type terminal=graph.types().get(terminalId);FrameShape layout=terminal==null?null:actorTerminalFrame(terminal);
+        ContentRef ref=json("actor-terminal-source",Json.obj("kind","NATIVE_REGISTERED_ACTOR_TERMINAL_SOURCE","state","COMPILE_PLAN","caller_entry_ref",caller.ref().wire(),"source",operation.source().wire(),"typed_ir_ref",accepted.typedRef().wire(),"native_type_registry_ref",indices.registryRef().wire(),"selected_call_plan_ref",selected.ref().wire(),"selected_function_entry_ref",selected.entry().ref().wire(),"signature_sha256",R8ForeignBinding.signatureHash(callerSignature,checkpoint),"canonical_terminal_layout_ref",layout==null?ContentRef.notCreated("Spawn-only actor private completion").wire():layout.ref().wire()));return new ActorTerminalSource(caller,selected,operation,layout,ref);
     }
     synchronized FrameShape actorTerminalFrame(Type terminal){
         checkpoint.check();if(terminal==null||graph.types().get(terminal.id())!=terminal||terminal.kind()!=TypeKind.VARIANT)throw invalid("Exact accepted actor terminal TypeId required");

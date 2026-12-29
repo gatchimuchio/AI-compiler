@@ -1,0 +1,1811 @@
+{
+  "schema": "AIC.DP15ServiceTerminalTransportProposal/1",
+  "id": "DP15-SERVICE-TERMINAL-TRANSPORT-PROPOSAL",
+  "subject": "AICompiler",
+  "state": "PROPOSAL_UNADOPTED",
+  "adoption_required": true,
+  "quality": "NOT_RUN",
+  "scope": {
+    "purpose": "R8採用済みD10/D12/D15/D19/D20の実service terminal effect証拠のnative result組立への不足境界を確定する候補。",
+    "changes": "既存private HelperPlan/ValueFrameの内部protected terminal observer roleと実receipt/保持を具体化。公開service/API/意味命令/対象/資源上限/品質基準/権限/providerの追加変更なし。",
+    "population": "DP15_FinalStandardServicePlanBindings 413行、59 recipe×7 target。dispatcher7行は元選定serviceの既存意味実行を使用。RuntimeServiceBindings 490行の他専用runtime境界とR7互換を保持。",
+    "targets": [
+      "T-LX",
+      "T-LA",
+      "T-LR",
+      "T-WX",
+      "T-WA",
+      "T-MX",
+      "T-MA"
+    ]
+  },
+  "original_refs": [
+    {
+      "path": "docs/r8-design/DP15_RuntimeInterface.jsonl",
+      "sha256": "af4bc4812dbaa200ea60862f9fba2e55a49517bb39be01cd73b86dfa519d9c6c",
+      "selector": "DP15-RUNTIME-PRIVATE-ABI",
+      "role": "既存HelperPlan160/ValueFrame64/RuntimeContext112"
+    },
+    {
+      "path": "docs/r8-design/DP15_PrivateCallReceiptSupplement.json",
+      "sha256": "5129be25392a911a7aad97659960b89bf738133c662ca7dfb206816482a981a7",
+      "selector": "correction",
+      "role": "private-function receipt、source kind/phase/保持"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl",
+      "sha256": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234",
+      "selector": "STD-PLAN-SUPPLY,STD-TYPES-AND-NATIVE-STATUS",
+      "role": "製品recipe、実endpoint、result/partial/error、guard settlement"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl",
+      "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1",
+      "selector": "413行全",
+      "role": "対象母集団"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsRecipes.jsonl",
+      "sha256": "71ef27317b80b9bc80b0b3a2f28178b8efee876601d97d7ba730bc82a9acdbea",
+      "selector": "59 recipe全",
+      "role": "service形状"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalRuntimeServiceBindings.jsonl",
+      "sha256": "38b5edfaba7f376921b91466bd96e606070bec37047d7f3504f859bee9bb9ad3",
+      "selector": "490行全",
+      "role": "既存専用runtime境界を保持"
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeActorOutcomeBindingsSupplement.json",
+      "sha256": "8c692afd88739906563809e2d8d7d2c2c0941d7c07703cb6fab6851c98fbe7c5",
+      "selector": "NativeOccurrenceBinding,NativeOutcomeDirectory,NativeOutcomeObservation",
+      "role": "元意味PREPARED予約/terminal"
+    },
+    {
+      "path": "docs/r8-design/DP12_FinalNativeServicePlanContract.jsonl",
+      "sha256": "3f435d39cf3a405e8ab36431b176371b96b681e7f4ec3b47edef8f0d05bd64f4",
+      "selector": "DP12-NATIVE-SERVICE-PLAN-VALIDATOR",
+      "role": "実provider/guard/result/D19 ServiceObservation"
+    },
+    {
+      "path": "docs/r8-design/DP12_FinalNativeServicePlan.schema.json",
+      "sha256": "10c0d40be43764b5261871973b31ffdf41b2e8e8642067ac454ccbbcb98cb95e",
+      "selector": "AIC.NativeServicePlan/1",
+      "role": "既存plan"
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceArtifacts.schema.json",
+      "sha256": "34ae5d9d4f38d1d79e590b46d41c43d78ee7667d66f7bedb90e789c463c18390",
+      "selector": "ServiceObservation",
+      "role": "既存22必須field"
+    },
+    {
+      "path": "docs/r8-design/DP10_ServiceTokenModuleContract.jsonl",
+      "sha256": "507a4d60f6917c9b792f3844a4c3b1aeab3970f9d3db35466c5ebe860b7a0b1b",
+      "selector": "C14-EFFECT-TOKEN",
+      "role": "tokenの開始/settlement/継続"
+    },
+    {
+      "path": "docs/r8-design/DP07_ResultTypeRegistry.jsonl",
+      "sha256": "0631844adef9da39955288f766a994ea70c9fb60a731dc46ab5a8c7d86fdbf85",
+      "selector": "EffectOutcome,EffectValue,EffectObservation,全具体補助型",
+      "role": "既存論理tag/payload"
+    },
+    {
+      "path": "docs/r8-design/DP07_ResultServiceRegistry.jsonl",
+      "sha256": "845be2c20d0d0d57e8616af31382a4ed8e8acd1c6fcee64d778f1ce19b3c54ed",
+      "selector": "全service結果束縛",
+      "role": "T/E/P/D型"
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarLayout.jsonl",
+      "sha256": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce",
+      "selector": "DescriptorHeader,EffectTokenPayload,AllocationHeader,OwnerScopeRecord,TableDescriptor",
+      "role": "実memory/所有/token"
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarContract.jsonl",
+      "sha256": "9fa67254f756436ac523448eacd5ffe2bdd59a0a8959b48395e6d10381ca0451",
+      "selector": "全保護memory・lock ordering",
+      "role": "資源/保持/保護"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderProtocol.schema.json",
+      "sha256": "a5339b3d6dbd220d69303332ddba1f18a4ff04f5d4791d89ca765cf06431c950",
+      "selector": "実provider protocol",
+      "role": "実効果証拠"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedGuardProtocol.schema.json",
+      "sha256": "2e9ae1df394458c90c54c7db4ae21745ea6e1ba17f110d93120f49f6b3a7df10",
+      "selector": "RESERVE_ACTION,START_ACTION,REPORT_EFFECT,OBSERVE,SETTLE_ACTION",
+      "role": "予約/開始/実観測/settlement"
+    }
+  ],
+  "quality_refs": [
+    {
+      "path": "docs/r8/03_AICompiler_R8_品質仕様.jsonl",
+      "sha256": "367b708f4e007f3ec1f123dd312a2580519ffb1e48ccd2acb186fcfab1cb9101",
+      "selector": "Q10,Q12,Q15,Q16,Q19,Q20"
+    },
+    {
+      "path": "docs/r8/05_AICompiler_R8_品質工程.jsonl",
+      "sha256": "be55da20a584bb482ae89f15b93e4b366d032542b0465664313939daa25f3a28",
+      "selector": "QP10,QP12,QP15,QP16,QP19,QP20"
+    },
+    {
+      "path": "docs/r8/07_AICompiler_R8_品質指示書.jsonl",
+      "sha256": "9065b51d1aa90588c81c87ca0efcf1ccab7522439992ac8247a08ff2c563bdc5",
+      "selector": "QI10,QI12,QI15,QI16,QI19,QI20"
+    }
+  ],
+  "observed_design_gap": [
+    "採用済み1120B private-call receiptはcallee/function/module、親ticket/depth、六source kind、frame/custody/cleanup/return receipt。実service effect開始・event ID・typed result・token settlement・実resource/authorityの共通native fieldはない。NativeOutcomeObservation152Bは元意味実行reservation/terminal用、service核実行中はPREPARED。実terminal effectへ同一視できない。",
+    "HelperPlan160/ValueFrame64は既存。登録private result returnのactual frame/transport receiptは物理helper returnを示すが、status0、bitmap、private receiptから実service effect開始・確定を推定できない。",
+    "D10 ServiceObservation22必須fieldは既存R8EffectRuntime.retainObservation及びR8ServiceEvidence.verifyServiceObservationに論理生成/検証がある。actual provider terminal dataをnative workerのtyped result consumerへ渡す保護carrier・実ownership/lifetime・retention具体契約が不足。",
+    "現行R8NativeServiceTerminalReceipt.capture/verifyは元PREPARED予約と実token pre/post sidecarを独立照合。R8NativeServiceResultAssembler.Factsの実effect event/start/sequence、E/detail/continuation等のactual producer/readbackは未接続。物理providerの不存在または未知を完成証拠にしない。"
+  ],
+  "observed_source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeActorLowering.java",
+      "sha256": "856d21a4817a023a13c8dfff80627f7030144f743bb08b5a890e38a01bef7bad",
+      "observation_scope": "元意味reservationのactual read",
+      "state": "OBSERVED_SOURCE_NOT_ADOPTED_DESIGN"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceTerminalReceipt.java",
+      "sha256": "453b0ffddd6ae1bf3660c764e241b0cf5124784a22ed6ac9f985c346b28b1511",
+      "observation_scope": "実pre/post snapshot照合",
+      "state": "OBSERVED_SOURCE_NOT_ADOPTED_DESIGN"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceResultAssembler.java",
+      "sha256": "0dc58dd0a93047474b2c18e9aefebfc88e2b1e0faf4f4000549dc1af1d7205a1",
+      "observation_scope": "terminal factsとtyped組立",
+      "state": "OBSERVED_SOURCE_NOT_ADOPTED_DESIGN"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceAdapterCall.java",
+      "sha256": "ef51d134691a7e104457900438eac615987575d284154f2e044832061d20224d",
+      "observation_scope": "既存登録private ValueFrame transport",
+      "state": "OBSERVED_SOURCE_NOT_ADOPTED_DESIGN"
+    },
+    {
+      "path": "src/main/java/aic/R8NativePrivateReceipts.java",
+      "sha256": "175c38409515efde682e67d0da25166434cba2ce1a0786aa516c25733c4f853f",
+      "observation_scope": "private-call receipt/phase所管",
+      "state": "OBSERVED_SOURCE_NOT_ADOPTED_DESIGN"
+    },
+    {
+      "path": "src/main/java/aic/R8EffectRuntime.java",
+      "sha256": "0fb685b4c788658777dd0e5113895af2329bb9a6652dfcc29be1eabaa88f6857",
+      "observation_scope": "既存D10論理証拠生成",
+      "state": "OBSERVED_SOURCE_NOT_ADOPTED_DESIGN"
+    },
+    {
+      "path": "src/main/java/aic/R8ServiceEvidence.java",
+      "sha256": "0c549899868021941e407fa0ca9aa9324c91fc0a4fe17a799f8e8595a993dd11",
+      "observation_scope": "実canonical証拠・continuation検証",
+      "state": "OBSERVED_SOURCE_NOT_ADOPTED_DESIGN"
+    }
+  ],
+  "correction_candidate": {
+    "transport_selection": [
+      "product-owned NativeServicePlanの選定recipeから固定の内部read-only terminal observer helperを選択。既存u32 helper(RuntimeContext*,const HelperPlan*,const ValueFrame* args,ValueFrame* result) ABIを使用。実provider artifact/ABI/signature/guard/recipe/登録を厳密照合。任意user native symbol・別provider fallback禁止。",
+      "observerは新しい意味実行やAIC関数calleeではなく元admission内の実事後観測。既存D15/D20のhelper物理stack/heap/frame/bitmap/evidence/回数を事前確保する。私有function CallPlan/receiptにSEMANTIC_CALLを擬装しない。",
+      "RuntimeContext112/HelperPlan160/ValueFrame64を変更しない。services context pointer@88の既存登録providerにbounded ticket lookupを結び付け、そのmaterialで独立actual backingを解決。ID/hash/raw address/期待値を権限にしない。異なるcontroller ABIからtarget nativeへraw pointer/HANDLE/structを渡さず、既存実認証guard/protocolと保護mapping/readbackを必要とする。",
+      "同一保護runtimeで既存実evidence frameを直接読取できる場合は、immutable planに結び付いたactual FrameAdmission/read-only backingで読取する。登録private helperが必要なproviderではrequest frameと独立caller-owned result frameを既存4-pointer ABIで事前確保する。result frameはevidence frameと完全同一のgeometry、初期化mapは空で入場し、実providerがcoherent terminal frameのmetadataのみに限って一回観測copyする。actual providerのterminal/control frameが原本であり、observer result frameはcopy先。コピーで新たなeffect/token/ownershipを生成しない。実resource予約は必要な双方のframe/bitmap/copy extentを合算し、直接読取不能の代わりに無認可copyを許さない。",
+      "observer helperの物理status3がobserver入場拒否を示しても、既に元service effectが開始していればwhole-service NOT_STARTEDへ変換しない。実terminal dataが読取不能なら元serviceの既知effect証拠を保存してUNKNOWN/CLOSED、又は実開始前に限りBLOCKEDとする。"
+    ],
+    "frame_geometry": {
+      "byte_order": "LITTLE_ENDIAN",
+      "header": {
+        "bytes": 64,
+        "alignment": 8,
+        "field_columns": [
+          "name",
+          "offset_bytes",
+          "width_bytes",
+          "value_or_meaning"
+        ],
+        "fields": [
+          [
+            "version",
+            0,
+            4,
+            1
+          ],
+          [
+            "bytes",
+            4,
+            4,
+            64
+          ],
+          [
+            "layout_digest",
+            8,
+            32,
+            "AIC.ValueFrameLayout/1 exact SHA-256"
+          ],
+          [
+            "payload_bytes",
+            40,
+            8
+          ],
+          [
+            "init_bitmap_ptr",
+            48,
+            8
+          ],
+          [
+            "runtime_instance_id",
+            56,
+            8
+          ]
+        ]
+      },
+      "helper_plan": {
+        "bytes": 160,
+        "alignment": 8,
+        "field_columns": [
+          "name",
+          "offset_bytes",
+          "width_bytes",
+          "value_or_meaning"
+        ],
+        "fields": [
+          [
+            "version",
+            0,
+            4,
+            1
+          ],
+          [
+            "bytes",
+            4,
+            4,
+            160
+          ],
+          [
+            "op_ordinal",
+            8,
+            8,
+            "元service ordinal"
+          ],
+          [
+            "signature_sha256",
+            16,
+            32
+          ],
+          [
+            "argument_layout_sha256",
+            48,
+            32
+          ],
+          [
+            "result_layout_sha256",
+            80,
+            32
+          ],
+          [
+            "effect_guard_sha256",
+            112,
+            32
+          ],
+          [
+            "args_total_bytes",
+            144,
+            8
+          ],
+          [
+            "result_total_bytes",
+            152,
+            8
+          ]
+        ],
+        "rule": "既存helper ABI、実provider symbol/signature/recipe/guard、各layout exact digestと予約前確定したimmutable planを一意照合。"
+      },
+      "payload_rule": "各slotは既存u64 TypeIdのcompiler-private evidence slot、8B幅、8B alignment、payloadStart64、offset=64+8*i。全word明示書込み、1 wordにつき初期化bitmap byte=0xff、inactive=canonical zeroかつpresence0。checked totalBytes=64+8*word_count。実frame/bitmap backingの別extent/identity/世代/charge/排他/範囲を既存admissionで確認。",
+      "request_frame": {
+        "word_count": 19,
+        "payload_bytes": 152,
+        "total_bytes": 216,
+        "init_bitmap_bytes": 19,
+        "fields": [
+          {
+            "name": "format_version",
+            "type": "u64",
+            "offset_bytes": 64,
+            "width_bytes": 8,
+            "meaning": "1"
+          },
+          {
+            "name": "ticket_id",
+            "type": "u64",
+            "offset_bytes": 72,
+            "width_bytes": 8,
+            "meaning": "実予約terminal ticket、lookup条件"
+          },
+          {
+            "name": "provider_registration_id",
+            "type": "u64",
+            "offset_bytes": 80,
+            "width_bytes": 8,
+            "meaning": "実選定provider/recipe/ABIの登録"
+          },
+          {
+            "name": "runtime_instance",
+            "type": "u64",
+            "offset_bytes": 88,
+            "width_bytes": 8,
+            "meaning": "実runtime instance"
+          },
+          {
+            "name": "run_ledger_identity",
+            "type": "u64",
+            "offset_bytes": 96,
+            "width_bytes": 8,
+            "meaning": "実run ledger"
+          },
+          {
+            "name": "ledger_generation",
+            "type": "u64",
+            "offset_bytes": 104,
+            "width_bytes": 8,
+            "meaning": "実ledger世代"
+          },
+          {
+            "name": "authority_id",
+            "type": "u64",
+            "offset_bytes": 112,
+            "width_bytes": 8,
+            "meaning": "実権限主体"
+          },
+          {
+            "name": "actor_id",
+            "type": "u64",
+            "offset_bytes": 120,
+            "width_bytes": 8,
+            "meaning": "実actor"
+          },
+          {
+            "name": "actor_generation",
+            "type": "u64",
+            "offset_bytes": 128,
+            "width_bytes": 8,
+            "meaning": "実actor世代"
+          },
+          {
+            "name": "actor_scope",
+            "type": "u64",
+            "offset_bytes": 136,
+            "width_bytes": 8,
+            "meaning": "実actor scope"
+          },
+          {
+            "name": "worker_id",
+            "type": "u64",
+            "offset_bytes": 144,
+            "width_bytes": 8,
+            "meaning": "実worker"
+          },
+          {
+            "name": "worker_generation",
+            "type": "u64",
+            "offset_bytes": 152,
+            "width_bytes": 8,
+            "meaning": "実worker世代"
+          },
+          {
+            "name": "source_site",
+            "type": "u64",
+            "offset_bytes": 160,
+            "width_bytes": 8,
+            "meaning": "元意味site"
+          },
+          {
+            "name": "semantic_sequence",
+            "type": "u64",
+            "offset_bytes": 168,
+            "width_bytes": 8,
+            "meaning": "元意味sequence"
+          },
+          {
+            "name": "admission_ordinal",
+            "type": "u64",
+            "offset_bytes": 176,
+            "width_bytes": 8,
+            "meaning": "元意味admission"
+          },
+          {
+            "name": "semantic_outcome_reservation_id",
+            "type": "u64",
+            "offset_bytes": 184,
+            "width_bytes": 8,
+            "meaning": "元PREPARED予約identity"
+          },
+          {
+            "name": "semantic_outcome_sequence",
+            "type": "u64",
+            "offset_bytes": 192,
+            "width_bytes": 8,
+            "meaning": "元PREPARED予約sequence"
+          },
+          {
+            "name": "input_token_id",
+            "type": "u64",
+            "offset_bytes": 200,
+            "width_bytes": 8,
+            "meaning": "開始前の実元token"
+          },
+          {
+            "name": "transition_observation_id",
+            "type": "u64",
+            "offset_bytes": 208,
+            "width_bytes": 8,
+            "meaning": "実kernel/provider terminal observation lookup"
+          }
+        ],
+        "rule": "元実root/token/reservation/kernelの期待lookup条件。providerは自らの実terminal recordを読んで照合し、入力期待値のcopy backを観測として返さない。"
+      },
+      "control_frame": {
+        "word_count": 33,
+        "payload_bytes": 264,
+        "total_bytes": 328,
+        "init_bitmap_bytes": 33,
+        "fields": [
+          {
+            "name": "format_version",
+            "type": "u64",
+            "offset_bytes": 64,
+            "width_bytes": 8,
+            "meaning": "1"
+          },
+          {
+            "name": "ticket_id",
+            "type": "u64",
+            "offset_bytes": 72,
+            "width_bytes": 8,
+            "meaning": "実ledgerで単調確保、再利用なし"
+          },
+          {
+            "name": "record_generation",
+            "type": "u64",
+            "offset_bytes": 80,
+            "width_bytes": 8,
+            "meaning": "実control backing世代"
+          },
+          {
+            "name": "provider_registration_id",
+            "type": "u64",
+            "offset_bytes": 88,
+            "width_bytes": 8,
+            "meaning": "実選定provider登録"
+          },
+          {
+            "name": "provider_generation",
+            "type": "u64",
+            "offset_bytes": 96,
+            "width_bytes": 8,
+            "meaning": "実provider世代"
+          },
+          {
+            "name": "runtime_instance",
+            "type": "u64",
+            "offset_bytes": 104,
+            "width_bytes": 8,
+            "meaning": "実runtime instance"
+          },
+          {
+            "name": "run_ledger_identity",
+            "type": "u64",
+            "offset_bytes": 112,
+            "width_bytes": 8,
+            "meaning": "実run ledger"
+          },
+          {
+            "name": "ledger_generation",
+            "type": "u64",
+            "offset_bytes": 120,
+            "width_bytes": 8,
+            "meaning": "実ledger世代"
+          },
+          {
+            "name": "authority_id",
+            "type": "u64",
+            "offset_bytes": 128,
+            "width_bytes": 8,
+            "meaning": "実権限主体"
+          },
+          {
+            "name": "actor_id",
+            "type": "u64",
+            "offset_bytes": 136,
+            "width_bytes": 8,
+            "meaning": "実actor"
+          },
+          {
+            "name": "actor_generation",
+            "type": "u64",
+            "offset_bytes": 144,
+            "width_bytes": 8,
+            "meaning": "実actor世代"
+          },
+          {
+            "name": "worker_id",
+            "type": "u64",
+            "offset_bytes": 152,
+            "width_bytes": 8,
+            "meaning": "実worker"
+          },
+          {
+            "name": "worker_generation",
+            "type": "u64",
+            "offset_bytes": 160,
+            "width_bytes": 8,
+            "meaning": "実worker世代"
+          },
+          {
+            "name": "semantic_outcome_reservation_id",
+            "type": "u64",
+            "offset_bytes": 168,
+            "width_bytes": 8,
+            "meaning": "元意味予約identity"
+          },
+          {
+            "name": "semantic_outcome_sequence",
+            "type": "u64",
+            "offset_bytes": 176,
+            "width_bytes": 8,
+            "meaning": "元意味予約sequence"
+          },
+          {
+            "name": "reservation_receipt_id",
+            "type": "u64",
+            "offset_bytes": 184,
+            "width_bytes": 8,
+            "meaning": "全資源/証拠事前確保の実receipt"
+          },
+          {
+            "name": "evidence_frame_allocation_id",
+            "type": "u64",
+            "offset_bytes": 192,
+            "width_bytes": 8,
+            "meaning": "実frame保護allocation"
+          },
+          {
+            "name": "evidence_frame_allocation_generation",
+            "type": "u64",
+            "offset_bytes": 200,
+            "width_bytes": 8,
+            "meaning": "実frame allocation世代"
+          },
+          {
+            "name": "evidence_frame_extent",
+            "type": "u64",
+            "offset_bytes": 208,
+            "width_bytes": 8,
+            "meaning": "実frame subrange extent"
+          },
+          {
+            "name": "evidence_frame_charge_id",
+            "type": "u64",
+            "offset_bytes": 216,
+            "width_bytes": 8,
+            "meaning": "実frame charge"
+          },
+          {
+            "name": "evidence_frame_backing_receipt",
+            "type": "u64",
+            "offset_bytes": 224,
+            "width_bytes": 8,
+            "meaning": "実frame subrange backing receipt"
+          },
+          {
+            "name": "bitmap_allocation_id",
+            "type": "u64",
+            "offset_bytes": 232,
+            "width_bytes": 8,
+            "meaning": "実bitmap allocation"
+          },
+          {
+            "name": "bitmap_allocation_generation",
+            "type": "u64",
+            "offset_bytes": 240,
+            "width_bytes": 8,
+            "meaning": "実bitmap世代"
+          },
+          {
+            "name": "bitmap_extent",
+            "type": "u64",
+            "offset_bytes": 248,
+            "width_bytes": 8,
+            "meaning": "実bitmap extent"
+          },
+          {
+            "name": "bitmap_charge_id",
+            "type": "u64",
+            "offset_bytes": 256,
+            "width_bytes": 8,
+            "meaning": "実bitmap charge"
+          },
+          {
+            "name": "bitmap_backing_receipt",
+            "type": "u64",
+            "offset_bytes": 264,
+            "width_bytes": 8,
+            "meaning": "実bitmap subrange receipt"
+          },
+          {
+            "name": "phase",
+            "type": "u64",
+            "offset_bytes": 272,
+            "width_bytes": 8,
+            "meaning": "後記のprotected phase"
+          },
+          {
+            "name": "start_observation_id",
+            "type": "u64",
+            "offset_bytes": 280,
+            "width_bytes": 8,
+            "meaning": "実START観測。一時的開始意図ではない。未開始0"
+          },
+          {
+            "name": "terminal_commit_receipt_id",
+            "type": "u64",
+            "offset_bytes": 288,
+            "width_bytes": 8,
+            "meaning": "coherent frame公開の実receipt"
+          },
+          {
+            "name": "consumer_claim_receipt_id",
+            "type": "u64",
+            "offset_bytes": 296,
+            "width_bytes": 8,
+            "meaning": "SSA公開一回限りの実claim"
+          },
+          {
+            "name": "retention_ack_id",
+            "type": "u64",
+            "offset_bytes": 304,
+            "width_bytes": 8,
+            "meaning": "独立保存確認済み実ack"
+          },
+          {
+            "name": "retirement_receipt_id",
+            "type": "u64",
+            "offset_bytes": 312,
+            "width_bytes": 8,
+            "meaning": "実backing/charge解放receipt"
+          },
+          {
+            "name": "unknown_observation_id",
+            "type": "u64",
+            "offset_bytes": 320,
+            "width_bytes": 8,
+            "meaning": "不明の実観測、未発生0"
+          }
+        ],
+        "rule": "実guard/provider所有の保護制御frame。immutable effect dataとは別subrange/charge receipt。変更は既存protected gate内のphase/claim/ack/releaseのみ。"
+      },
+      "evidence_frame": {
+        "common_words": 55,
+        "common_bytes": 440,
+        "fields": [
+          {
+            "name": "format_version",
+            "type": "u64",
+            "offset_bytes": 64,
+            "width_bytes": 8,
+            "meaning": "1"
+          },
+          {
+            "name": "ticket_id",
+            "type": "u64",
+            "offset_bytes": 72,
+            "width_bytes": 8,
+            "meaning": "controlと同一実ticket"
+          },
+          {
+            "name": "terminal_receipt_id",
+            "type": "u64",
+            "offset_bytes": 80,
+            "width_bytes": 8,
+            "meaning": "実provider terminal settlement receipt。private helper return receiptと別"
+          },
+          {
+            "name": "provider_registration_id",
+            "type": "u64",
+            "offset_bytes": 88,
+            "width_bytes": 8,
+            "meaning": "実provider登録"
+          },
+          {
+            "name": "provider_generation",
+            "type": "u64",
+            "offset_bytes": 96,
+            "width_bytes": 8,
+            "meaning": "実provider世代"
+          },
+          {
+            "name": "provider_admission_id",
+            "type": "u64",
+            "offset_bytes": 104,
+            "width_bytes": 8,
+            "meaning": "実authority/guard admission"
+          },
+          {
+            "name": "terminal_observation_id",
+            "type": "u64",
+            "offset_bytes": 112,
+            "width_bytes": 8,
+            "meaning": "kernelから受領した実terminal observation identity"
+          },
+          {
+            "name": "runtime_instance",
+            "type": "u64",
+            "offset_bytes": 120,
+            "width_bytes": 8,
+            "meaning": "実runtime instance"
+          },
+          {
+            "name": "run_ledger_identity",
+            "type": "u64",
+            "offset_bytes": 128,
+            "width_bytes": 8,
+            "meaning": "実run ledger"
+          },
+          {
+            "name": "ledger_generation",
+            "type": "u64",
+            "offset_bytes": 136,
+            "width_bytes": 8,
+            "meaning": "実ledger世代"
+          },
+          {
+            "name": "authority_id",
+            "type": "u64",
+            "offset_bytes": 144,
+            "width_bytes": 8,
+            "meaning": "実権限主体"
+          },
+          {
+            "name": "actor_id",
+            "type": "u64",
+            "offset_bytes": 152,
+            "width_bytes": 8,
+            "meaning": "実actor"
+          },
+          {
+            "name": "actor_generation",
+            "type": "u64",
+            "offset_bytes": 160,
+            "width_bytes": 8,
+            "meaning": "実actor世代"
+          },
+          {
+            "name": "actor_scope",
+            "type": "u64",
+            "offset_bytes": 168,
+            "width_bytes": 8,
+            "meaning": "実actor scope"
+          },
+          {
+            "name": "worker_id",
+            "type": "u64",
+            "offset_bytes": 176,
+            "width_bytes": 8,
+            "meaning": "実worker"
+          },
+          {
+            "name": "worker_generation",
+            "type": "u64",
+            "offset_bytes": 184,
+            "width_bytes": 8,
+            "meaning": "実worker世代"
+          },
+          {
+            "name": "source_site",
+            "type": "u64",
+            "offset_bytes": 192,
+            "width_bytes": 8,
+            "meaning": "元意味site"
+          },
+          {
+            "name": "semantic_sequence",
+            "type": "u64",
+            "offset_bytes": 200,
+            "width_bytes": 8,
+            "meaning": "元意味sequence"
+          },
+          {
+            "name": "admission_ordinal",
+            "type": "u64",
+            "offset_bytes": 208,
+            "width_bytes": 8,
+            "meaning": "元意味ordinal"
+          },
+          {
+            "name": "semantic_outcome_reservation_id",
+            "type": "u64",
+            "offset_bytes": 216,
+            "width_bytes": 8,
+            "meaning": "元PREPARED予約identity"
+          },
+          {
+            "name": "semantic_outcome_sequence",
+            "type": "u64",
+            "offset_bytes": 224,
+            "width_bytes": 8,
+            "meaning": "元意味予約sequence"
+          },
+          {
+            "name": "effect_event_id",
+            "type": "u64",
+            "offset_bytes": 232,
+            "width_bytes": 8,
+            "meaning": "実effect event/terminal観測の登録identity。未開始でも実予約・正の未開始証拠に属する記録ID、物理開始を主張しない"
+          },
+          {
+            "name": "event_sequence",
+            "type": "u64",
+            "offset_bytes": 240,
+            "width_bytes": 8,
+            "meaning": "当該実effect/terminal観測sequence。未開始記録も記録順序、作用開始数ではない"
+          },
+          {
+            "name": "start_code",
+            "type": "u64",
+            "offset_bytes": 248,
+            "width_bytes": 8,
+            "meaning": "既存ENUM_EVENT_OBSERVATION NOT_STARTED/STARTED/UNKNOWN実code"
+          },
+          {
+            "name": "outcome_tag",
+            "type": "u64",
+            "offset_bytes": 256,
+            "width_bytes": 8,
+            "meaning": "DP07 EffectValue 0..4"
+          },
+          {
+            "name": "observed_state",
+            "type": "u64",
+            "offset_bytes": 264,
+            "width_bytes": 8,
+            "meaning": "DP07 ObservedState 0..2"
+          },
+          {
+            "name": "progress",
+            "type": "u64",
+            "offset_bytes": 272,
+            "width_bytes": 8,
+            "meaning": "DP07 EffectProgress 0..4"
+          },
+          {
+            "name": "count_present",
+            "type": "u64",
+            "offset_bytes": 280,
+            "width_bytes": 8,
+            "meaning": "実観測有無0/1"
+          },
+          {
+            "name": "actual_count",
+            "type": "u64",
+            "offset_bytes": 288,
+            "width_bytes": 8,
+            "meaning": "実観測量、欠測時0かつpresence0。単位はrecipeに固定"
+          },
+          {
+            "name": "original_token_id",
+            "type": "u64",
+            "offset_bytes": 296,
+            "width_bytes": 8,
+            "meaning": "開始前の実元token"
+          },
+          {
+            "name": "original_sequence",
+            "type": "u64",
+            "offset_bytes": 304,
+            "width_bytes": 8,
+            "meaning": "開始前実sequence"
+          },
+          {
+            "name": "original_predecessor",
+            "type": "u64",
+            "offset_bytes": 312,
+            "width_bytes": 8,
+            "meaning": "開始前実前件event ID、chain entryのみ0"
+          },
+          {
+            "name": "original_state",
+            "type": "u64",
+            "offset_bytes": 320,
+            "width_bytes": 8,
+            "meaning": "settlement後の実元DescriptorHeader.state"
+          },
+          {
+            "name": "effect_domain",
+            "type": "u64",
+            "offset_bytes": 328,
+            "width_bytes": 8,
+            "meaning": "実EffectTokenPayload.domain"
+          },
+          {
+            "name": "continuation_code",
+            "type": "u64",
+            "offset_bytes": 336,
+            "width_bytes": 8,
+            "meaning": "1 ORIGINAL,2 SUCCESSOR,3 CLOSED"
+          },
+          {
+            "name": "continuation_token_id",
+            "type": "u64",
+            "offset_bytes": 344,
+            "width_bytes": 8,
+            "meaning": "実継続token descriptor、CLOSED=0"
+          },
+          {
+            "name": "error_present",
+            "type": "u64",
+            "offset_bytes": 352,
+            "width_bytes": 8,
+            "meaning": "実typed E有無0/1"
+          },
+          {
+            "name": "native_error_code_present",
+            "type": "u64",
+            "offset_bytes": 360,
+            "width_bytes": 8,
+            "meaning": "実native diagnostic観測有無0/1"
+          },
+          {
+            "name": "native_error_code",
+            "type": "u64",
+            "offset_bytes": 368,
+            "width_bytes": 8,
+            "meaning": "実native code、型付き幅のbit pattern、欠測時0"
+          },
+          {
+            "name": "error_word_count",
+            "type": "u64",
+            "offset_bytes": 376,
+            "width_bytes": 8,
+            "meaning": "受理済みE固定legal piece数"
+          },
+          {
+            "name": "detail_kind",
+            "type": "u64",
+            "offset_bytes": 384,
+            "width_bytes": 8,
+            "meaning": "選定profile code"
+          },
+          {
+            "name": "detail_word_count",
+            "type": "u64",
+            "offset_bytes": 392,
+            "width_bytes": 8,
+            "meaning": "選定型から事前確定するword数"
+          },
+          {
+            "name": "authority_receipt_id",
+            "type": "u64",
+            "offset_bytes": 400,
+            "width_bytes": 8,
+            "meaning": "実D10/D20権限判定receipt"
+          },
+          {
+            "name": "reservation_receipt_id",
+            "type": "u64",
+            "offset_bytes": 408,
+            "width_bytes": 8,
+            "meaning": "実D20事前資源予約"
+          },
+          {
+            "name": "start_observation_receipt_id",
+            "type": "u64",
+            "offset_bytes": 416,
+            "width_bytes": 8,
+            "meaning": "実開始観測、未開始0、UNKNOWNは実取得分"
+          },
+          {
+            "name": "actual_effects_receipt_id",
+            "type": "u64",
+            "offset_bytes": 424,
+            "width_bytes": 8,
+            "meaning": "実効果の観測証拠"
+          },
+          {
+            "name": "actual_resource_receipt_id",
+            "type": "u64",
+            "offset_bytes": 432,
+            "width_bytes": 8,
+            "meaning": "実資源settlement証拠"
+          },
+          {
+            "name": "native_diagnostic_receipt_id",
+            "type": "u64",
+            "offset_bytes": 440,
+            "width_bytes": 8,
+            "meaning": "実native diagnostic provenance、該当なし0"
+          },
+          {
+            "name": "typed_result_receipt_id",
+            "type": "u64",
+            "offset_bytes": 448,
+            "width_bytes": 8,
+            "meaning": "実T/P/E carrier型・内容・所有・結果証拠、無payloadも実証拠"
+          },
+          {
+            "name": "result_carrier_kind",
+            "type": "u64",
+            "offset_bytes": 456,
+            "width_bytes": 8,
+            "meaning": "0無payload/1既存登録ValueFrame/2実typed kernel transition"
+          },
+          {
+            "name": "result_carrier_identity",
+            "type": "u64",
+            "offset_bytes": 464,
+            "width_bytes": 8,
+            "meaning": "実carrier登録identity、無payload0"
+          },
+          {
+            "name": "result_carrier_generation",
+            "type": "u64",
+            "offset_bytes": 472,
+            "width_bytes": 8,
+            "meaning": "実carrier世代、無payload0"
+          },
+          {
+            "name": "result_custody_receipt_id",
+            "type": "u64",
+            "offset_bytes": 480,
+            "width_bytes": 8,
+            "meaning": "実所有/借用/移動receipt、該当なし0"
+          },
+          {
+            "name": "service_observation_retention_ticket_id",
+            "type": "u64",
+            "offset_bytes": 488,
+            "width_bytes": 8,
+            "meaning": "実D19 evidence保存事前確保/同一ticket"
+          },
+          {
+            "name": "provider_terminal_commit_receipt_id",
+            "type": "u64",
+            "offset_bytes": 496,
+            "width_bytes": 8,
+            "meaning": "coherent terminal frame実公開receipt"
+          }
+        ],
+        "error_tail": {
+          "base_formula": "64+8*55",
+          "word_count": "K_E=実受理済みEのlegal piece数、compile時固定。各wordはcanonical typed piece、width<=64、上位未使用bit zero、128bitは下位→上位、inactive zero。error_presentでE有無を分離。実protected immutable descriptorの所有/lifetime/receipt、active pathをR8NativeValueFrame.validateRegisters相当で照合し、追加所有を発行しない。"
+        },
+        "detail_tail": {
+          "base_formula": "detail_base=64+8*(55+K_E)",
+          "word_count": "D=選定detail profileの固定数。COUNTEDはinner E尾部を含む。VECTORは受理済みL/Wにより固定。"
+        },
+        "total_formula": "word_count=55+K_E+D; total_bytes=64+8*word_count; init_bitmap_bytes=word_count",
+        "rule": "実受理型/recipeからgeometryを事前生成、immutable digestで拘束。provider count/sizeで新規領域を無検査確保しない。terminal data frameは公開後immutable。"
+      }
+    },
+    "detail_profiles": {
+      "population_rule": "59 recipe一意、各targetの実row/provider/bindingと対応。dispatcherに専用effectなし。",
+      "profiles": [
+        {
+          "code": 1,
+          "id": "DIRECT_TYPED",
+          "service_ids": [
+            "call.foreign",
+            "io.file.open",
+            "io.file.delete",
+            "os.process.info",
+            "os.process.spawn",
+            "os.process.wait",
+            "os.network.request",
+            "process.handle.close",
+            "file.identity.observe"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "既存実kernel normal/partial carrierを一度だけ消費。provider terminal receiptと実result/custody証拠で同一性を照合。"
+          ]
+        },
+        {
+          "code": 2,
+          "id": "STREAM_SEEK",
+          "service_ids": [
+            "io.stream.seek"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "実kernelの位置、Pは共通EffectObservation。"
+          ]
+        },
+        {
+          "code": 3,
+          "id": "STREAM_FLUSH",
+          "service_ids": [
+            "io.stream.flush"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "実flush状態/delivered count optionを同一実terminal証拠に結ぶ。"
+          ]
+        },
+        {
+          "code": 4,
+          "id": "STREAM_CLOSE",
+          "service_ids": [
+            "io.handle.close"
+          ],
+          "detail_word_count": 1,
+          "detail_fields": [
+            {
+              "name": "close_flush_present",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実flush観測有無0/1"
+            }
+          ],
+          "rules": [
+            "close/flush別観測。未試行flushはNONE。"
+          ]
+        },
+        {
+          "code": 5,
+          "id": "COUNTED_READ",
+          "service_ids": [
+            "io.stream.read",
+            "io.console.read"
+          ],
+          "fixed_detail_word_count": 5,
+          "detail_word_count_formula": "5+K_E",
+          "detail_fields": [
+            {
+              "name": "read_eof",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実EOF bool"
+            },
+            {
+              "name": "read_temporary",
+              "type": "u64",
+              "offset_formula": "detail_base+8",
+              "meaning": "実temporary bool"
+            },
+            {
+              "name": "inner_error_present",
+              "type": "u64",
+              "offset_formula": "detail_base+16",
+              "meaning": "実ReadOutcome.error option"
+            },
+            {
+              "name": "inner_error_word_count",
+              "type": "u64",
+              "offset_formula": "detail_base+24",
+              "meaning": "Eの固定word数"
+            },
+            {
+              "name": "inner_error_base",
+              "type": "u64",
+              "offset_formula": "detail_base+32",
+              "meaning": "同一evidence frame内inner E tail word index"
+            }
+          ],
+          "rules": [
+            "実確定prefix bytes。EOF/temporaryを推定せず内側Eは実観測、外側Eから合成しない。"
+          ]
+        },
+        {
+          "code": 6,
+          "id": "COUNTED_WRITE",
+          "service_ids": [
+            "io.stream.write",
+            "io.console.write"
+          ],
+          "fixed_detail_word_count": 3,
+          "detail_word_count_formula": "3+K_E",
+          "detail_fields": [
+            {
+              "name": "inner_error_present",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実WriteOutcome.error option"
+            },
+            {
+              "name": "inner_error_word_count",
+              "type": "u64",
+              "offset_formula": "detail_base+8",
+              "meaning": "Eの固定word数"
+            },
+            {
+              "name": "inner_error_base",
+              "type": "u64",
+              "offset_formula": "detail_base+16",
+              "meaning": "同一evidence frame内inner E tail word index"
+            }
+          ],
+          "rules": [
+            "実accepted prefix bytes。内側E独立。"
+          ]
+        },
+        {
+          "code": 7,
+          "id": "ENTROPY",
+          "service_ids": [
+            "os.random.bytes"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "観測済みprefixの実bytes descriptor/length/custodyのみ。"
+          ]
+        },
+        {
+          "code": 8,
+          "id": "REGION_EFFECT",
+          "service_ids": [
+            "memory.allocate",
+            "memory.release",
+            "extern.region.register",
+            "extern.region.release",
+            "load.volatile",
+            "store.volatile",
+            "raw.load",
+            "raw.store"
+          ],
+          "detail_word_count": 2,
+          "detail_fields": [
+            {
+              "name": "region_registered",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実ObservedState 0/1/2"
+            },
+            {
+              "name": "region_released",
+              "type": "u64",
+              "offset_formula": "detail_base+8",
+              "meaning": "実ObservedState 0/1/2"
+            }
+          ],
+          "rules": [
+            "Pのaccess_progress/actual_bytesは共通実観測。RegionEffectObservationによる新規ref/owner発行なし。"
+          ]
+        },
+        {
+          "code": 9,
+          "id": "VECTOR_REGION",
+          "service_ids": [
+            "vector.load",
+            "vector.store",
+            "vector.masked_load",
+            "vector.masked_store"
+          ],
+          "detail_word_count_formula": "3+L*(7+W)",
+          "detail_header": [
+            {
+              "name": "lane_count",
+              "type": "u64",
+              "offset_formula": "detail_base",
+              "meaning": "受理済みL"
+            },
+            {
+              "name": "lane_value_word_count",
+              "type": "u64",
+              "offset_formula": "detail_base+8",
+              "meaning": "loadならceil(width_bits/64)、storeは0=W"
+            },
+            {
+              "name": "lane_mask_observation_receipt_id",
+              "type": "u64",
+              "offset_formula": "detail_base+16",
+              "meaning": "元mask/全active preflightの実receipt"
+            }
+          ],
+          "lane_fields": [
+            {
+              "name": "lane_index",
+              "type": "u64",
+              "offset_formula": "detail_base+8*(3+i*(7+W)+0)",
+              "meaning": "i"
+            },
+            {
+              "name": "lane_receipt",
+              "type": "u64",
+              "offset_formula": "detail_base+8*(3+i*(7+W)+1)",
+              "meaning": "実lane状態receipt"
+            },
+            {
+              "name": "active",
+              "type": "u64",
+              "offset_formula": "detail_base+8*(3+i*(7+W)+2)",
+              "meaning": "元mask照合済み0/1"
+            },
+            {
+              "name": "state",
+              "type": "u64",
+              "offset_formula": "detail_base+8*(3+i*(7+W)+3)",
+              "meaning": "DP07 lane state 0..4"
+            },
+            {
+              "name": "count_present",
+              "type": "u64",
+              "offset_formula": "detail_base+8*(3+i*(7+W)+4)",
+              "meaning": "実count有無0/1"
+            },
+            {
+              "name": "actual_bytes",
+              "type": "u64",
+              "offset_formula": "detail_base+8*(3+i*(7+W)+5)",
+              "meaning": "実観測量、欠測0"
+            },
+            {
+              "name": "value_present",
+              "type": "u64",
+              "offset_formula": "detail_base+8*(3+i*(7+W)+6)",
+              "meaning": "active COMPLETE loadのみ1"
+            }
+          ],
+          "lane_value_words": {
+            "count": "W",
+            "offset_formula": "detail_base+8*(3+i*(7+W)+7+j), 0<=j<W",
+            "meaning": "実scalar bit words、128bit下位→上位、presence0は全zero、storeは返さない"
+          },
+          "rules": [
+            "lane昇順の確定状態、inactive/NOT_STARTEDはcount/valueなし。COMPLETEは型のwidth bytes、PARTIALは実確認量。UNKNOWN started laneがあればouter UNKNOWN/CLOSED。complete inactive logical merge/zeroは元operandに基づき観測値と区別。"
+          ]
+        },
+        {
+          "code": 10,
+          "id": "IDENTITY",
+          "service_ids": [
+            "thread.current",
+            "owner.recipient"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "DP07採用済みidentity producerは実行可能PARTIAL無し。実retained identityを照合。"
+          ]
+        },
+        {
+          "code": 11,
+          "id": "SYNC_BASIC",
+          "service_ids": [
+            "mutex.create",
+            "mutex.destroy",
+            "condition.create",
+            "sync.condition.destroy",
+            "sync.once.create",
+            "sync.once.destroy",
+            "once.run",
+            "semaphore.create",
+            "semaphore.acquire",
+            "semaphore.release",
+            "sync.semaphore.destroy"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "実monitor transition/event/capability/once結果。PのEffectObservationは共通field。"
+          ]
+        },
+        {
+          "code": 12,
+          "id": "SYNC_MUTEX",
+          "service_ids": [
+            "mutex.lock",
+            "mutex.unlock"
+          ],
+          "detail_word_count": 1,
+          "detail_fields": [
+            {
+              "name": "mutex_owner",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実MutexObservedOwner tag0..2"
+            }
+          ],
+          "rules": [
+            "実owner generation、owner UNKNOWNの継続CLOSED。"
+          ]
+        },
+        {
+          "code": 13,
+          "id": "SYNC_WAIT",
+          "service_ids": [
+            "condition.wait"
+          ],
+          "detail_word_count": 3,
+          "detail_fields": [
+            {
+              "name": "mutex_owner",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実MutexObservedOwner tag"
+            },
+            {
+              "name": "wake_present",
+              "type": "u64",
+              "offset_formula": "detail_base+8",
+              "meaning": "実wake reason有無0/1"
+            },
+            {
+              "name": "wake_reason",
+              "type": "u64",
+              "offset_formula": "detail_base+16",
+              "meaning": "実WakeReason tag0..2"
+            }
+          ],
+          "rules": [
+            "通常は実mutex再取得、部分はknown release/wake状態。未知ownerから再lock/推定継続しない。"
+          ]
+        },
+        {
+          "code": 14,
+          "id": "SYNC_NOTIFY",
+          "service_ids": [
+            "condition.notify_one",
+            "condition.notify_all"
+          ],
+          "detail_word_count": 3,
+          "detail_fields": [
+            {
+              "name": "notify_occurred",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実ObservedState"
+            },
+            {
+              "name": "awakened_count_present",
+              "type": "u64",
+              "offset_formula": "detail_base+8",
+              "meaning": "実観測有無0/1"
+            },
+            {
+              "name": "awakened_count",
+              "type": "u64",
+              "offset_formula": "detail_base+16",
+              "meaning": "実論理waiter count"
+            }
+          ],
+          "rules": [
+            "notify_one既知count<=1。物理broadcastから論理wake数を推定しない。"
+          ]
+        },
+        {
+          "code": 15,
+          "id": "ACTOR_SPAWN",
+          "service_ids": [
+            "thread.spawn",
+            "task.spawn"
+          ],
+          "detail_word_count": 4,
+          "detail_fields": [
+            {
+              "name": "actor_created",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実ObservedState"
+            },
+            {
+              "name": "actor_id_present",
+              "type": "u64",
+              "offset_formula": "detail_base+8",
+              "meaning": "実runtime actor identity有無0/1"
+            },
+            {
+              "name": "actor_identity",
+              "type": "u64",
+              "offset_formula": "detail_base+16",
+              "meaning": "実runtime actor identity"
+            },
+            {
+              "name": "created_handle_descriptor",
+              "type": "u64",
+              "offset_formula": "detail_base+24",
+              "meaning": "COMPLETED時の実発行handle descriptor、その他0"
+            }
+          ],
+          "rules": [
+            "作成/handle発行は別。部分でhandle偽造なし。birth/activation/custody不明はUNKNOWN。"
+          ]
+        },
+        {
+          "code": 16,
+          "id": "ACTOR_JOIN",
+          "service_ids": [
+            "thread.join",
+            "task.await"
+          ],
+          "detail_word_count": 3,
+          "detail_fields": [
+            {
+              "name": "terminal_packet_identity",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実recipient terminal packet"
+            },
+            {
+              "name": "terminal_transfer_receipt_id",
+              "type": "u64",
+              "offset_formula": "detail_base+8",
+              "meaning": "実元所有/handle消費とrecipient packet移転receipt"
+            },
+            {
+              "name": "terminal_metadata_retirement_receipt_id",
+              "type": "u64",
+              "offset_formula": "detail_base+16",
+              "meaning": "実metadata retirement観測"
+            }
+          ],
+          "rules": [
+            "JOINED/READY又はknown PARTIALは実Publication.typedの取得一回限り。TIMEOUTはpacketなし、handle未消費。未知release/transferはUNKNOWN。"
+          ]
+        },
+        {
+          "code": 17,
+          "id": "ACTOR_DETACH",
+          "service_ids": [
+            "thread.detach"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "実retirement/cleanup転送を保持。終了を推定しない。"
+          ]
+        },
+        {
+          "code": 18,
+          "id": "ACTOR_CANCEL",
+          "service_ids": [
+            "task.cancel"
+          ],
+          "detail_word_count": 1,
+          "detail_fields": [
+            {
+              "name": "cancel_observation",
+              "type": "u64",
+              "offset_formula": "detail_base+0",
+              "meaning": "実CancelObservation tag0..3"
+            }
+          ],
+          "rules": [
+            "REQUESTEDと終了別、未知cancelから再送しない。"
+          ]
+        },
+        {
+          "code": 19,
+          "id": "TLS",
+          "service_ids": [
+            "tls.address",
+            "tls.load",
+            "tls.store"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "実TLS slot/worker/初期化/所有、P共通EffectObservation。未確認をknown partial化しない。"
+          ]
+        },
+        {
+          "code": 20,
+          "id": "TIME_ENVIRONMENT",
+          "service_ids": [
+            "os.time.now",
+            "os.environment.get"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "実native source/sample/変換/bytes evidence、P共通EffectObservation。"
+          ]
+        },
+        {
+          "code": 0,
+          "id": "DISPATCH_ONLY",
+          "service_ids": [
+            "service.call"
+          ],
+          "detail_word_count": 0,
+          "detail_fields": [],
+          "rules": [
+            "選定既存serviceの元意味admission/terminal receipt/tokenを使用。追加effect/semantic step/receiptを発行しない。"
+          ]
+        }
+      ],
+      "inner_error_tail": "COUNTED_READ/WRITEのD=固定detail数+K_E。inner_error_baseは同一evidence frame内のpayload word index 55+K_E+固定detail数。inner E absentは全zero。inner E型・activationはouter Eと同様だがactual sourceは別。"
+    },
+    "protected_backing_and_publication": [
+      "既存AllocationHeader/OwnerScopeRecord・実FrameAdmission等でcontrol/data/bitmapの独立領域・実charge・physical extent/世代/lifetime/排他・provider ownership scopeを確認。caller/source/result/他ticketとの全byte非重複。actual provider登録材料から保護backingを解決する。",
+      "外部作用前にcontrol/data/bitmap/既存carrier/最大E・detail/物理stack・heap/evidence/record/file/writeを既存D20 cap内で予約。actual guard/資源/保持の不足は開始前BLOCKED。巨大T/Pの二重所有・複製を要求せず、元実kernelの型付きcarrier又は既存登録ValueFrameを実lifetimeで保全してtyped_result_receiptに結ぶ。",
+      "START_INTENTと実START_OBSERVEDを分離。実providerからnative endpoint status/count/error/部分/所有/cleanup/actual effect/resourceの証拠を取得し、観測未確認を結果として補わない。gateを保持したまま外部IPC/保存/待機を行わず、既存ledger/monitor/atomic/directory orderingを維持。",
+      "排他actual frame/bitmapを書込み実全内容/bitmap/identity/世代/source proofを再読。release fenceと実commit receiptによってTERMINAL_COMMITTEDを最後に公開。読者は既存gate/acquireの下で同一control/frame/世代/extentとcoherent immutable公開receiptを照合。",
+      "read-only observerは同一元semantic PREPARED予約と元token snapshot、actual terminal receipt、event identity/sequenceを独立照合。actual original post header又は認可historical/tombstoneを確認、retired payloadを読まない。actual継続token domain/seq/predecessor/owner/lifetimeを照合。既存helper status0はtransport成功でありinner effect COMPLETEDとは別。",
+      "SSA結果公開はTERMINAL_COMMITTEDの一回限りclaim後に実typed carrier/custodyをpublish。readbackは再作用・二重ownership発行と別。claim以後不明は保持し再通常publishしない。既存helper status1/2/3の意味を維持し、欠損transportから効果結果を推定しない。"
+    ],
+    "phase_codes": {
+      "0": "UNPUBLISHED",
+      "1": "RESERVED",
+      "2": "START_INTENT",
+      "3": "START_OBSERVED",
+      "4": "TERMINAL_PREPARED",
+      "5": "TERMINAL_COMMITTED",
+      "6": "CLAIMED",
+      "7": "DURABLY_RETAINED",
+      "8": "RELEASE_PENDING",
+      "9": "RETIRED",
+      "10": "UNKNOWN_HELD"
+    },
+    "phase_rules": [
+      "UNPUBLISHED→RESERVEDは全実資源/権限/route/identityの事前予約成功。START_INTENTは一回限り開始許可、実観測でSTART_OBSERVED。正の未開始証拠があればRESERVED/START_INTENTからTERMINAL_PREPARED。未知開始はUNKNOWN_HELD、coherentな実UNKNOWN terminal観測が可能ならUNKNOWN outerを準備。",
+      "実terminal disposition/actual effects/resources/continuation/型・receiptが揃ってTERMINAL_PREPARED、実frame/bitmap公開読戻しでTERMINAL_COMMITTED、元admissionの一回限り実claimでCLAIMED。UNKNOWNも閉継続の実証拠を保持可、通常値なし。",
+      "実ServiceObservation canonical bytes/ContentRef/parentsの保存slot force+readback+SHA一致を独立確認してDURABLY_RETAINED。実frame/bitmap/charge解放開始でRELEASE_PENDING、実解放観測でRETIRED。途中不明はUNKNOWN_HELD。停止でcoherent terminal snapshotが取れない場合は既に予約した実証拠slotの範囲で独立controllerがpartial raw observationと最後に確定したphase/identity/世代/開始事実を保全し、torn frameをtyped成功にしない。再実行・二重解放なし、未観測を成功へ変換せず既知先行証拠・元確定物を保全。"
+    ],
+    "terminal_semantics": [
+      "DP07 EffectValue: COMPLETED=0,KNOWN_ERROR=1,PARTIAL=2,NOT_STARTED=3,UNKNOWN=4。startは既存ENUM_EVENT_OBSERVATION実asset code。0 raw statusを勝手に成功tagとしない。",
+      "ORIGINAL=1は正にNOT_STARTEDかつouter NOT_STARTED/COMPLETED、元LIVE tokenとpre snapshot一致。SUCCESSOR=2はSTARTEDかつCOMPLETED/KNOWN_ERROR/PARTIAL、元実retirement、別descriptor、同じdomain/actor/owner、sequence+1、predecessor=actual effect event。CLOSED=3 tokenなし、実凍結/retirement確認。UNKNOWNはCLOSED。",
+      "PARTIALは実開始・実確定したprefix/state/効果のみ、採用Pの正確なactive fieldを公開。未確定作用・ownership/開始/解放/custodyからknown partialを作らない。Pの個別UNKNOWNが許される場合は他の既知確定効果と区別し安全継続のみ。既存identityのPARTIAL禁止を維持。",
+      "Eは選定具体ServiceError/ForeignError等の実typed値、実登録diagnostic sourceと結ぶ。KNOWN_ERROR/NOT_STARTEDはE必須、PARTIALはE option。既知errorでも実開始/効果を消さない。T/Pは同一実carrier/layout/custody/typed sourceに拘束、actual handle/ref/ownerを一度だけ使用、observerから追加発行なし。",
+      "EffectObservationのevent sequence、observed_state、progress、actual_countは実event/実量の観測、欠測を0・割合・EOFに推定変換しない。未確認はUNKNOWN。実providerのavailabilityは環境証明であり、設計済みやtyped frameの存在から継続許可を発行しない。"
+    ],
+    "durable_observation_binding": {
+      "schema": "DP10_FinalServiceArtifacts.schema.json#ServiceObservation",
+      "fields": {
+        "kind": "ServiceObservation",
+        "run": "実run登録/ledger世代",
+        "actor_id": "実actor登録",
+        "actor_generation": "実actor世代",
+        "site": "受理TypedIR元意味source",
+        "effect_id": "実effectの承認済みbinding",
+        "service_binding": "実選定binding ContentRef profile",
+        "input_token": "実pre snapshot canonical token",
+        "input_values": "実accepted argument carrier証拠",
+        "authority_evidence": "実authority receipt証拠",
+        "reservation_evidence": "実事前予約receipt/grant",
+        "start": "actual start code",
+        "outcome": "actual outcome tag",
+        "actual_result": "実typed result carrier/custody証拠ref又は既存availability",
+        "native_diagnostic": "実native status/source/観測",
+        "actual_effects": "実効果receipt証拠ref",
+        "actual_resource": "実資源settlement receipt証拠ref",
+        "continuation": "実continuation code",
+        "token_out": "実継続descriptor canonical token、CLOSEDは既存NONE",
+        "predecessor_event": "元実前件event identityのcanonical ID、chain entryのみNONE",
+        "observation_evidence": "実terminal receipt/phase/source/guard/custody/commit/retention証拠"
+      },
+      "identity_rule": "numeric runtime-local IDとD19 string/ContentRefは実protected identity/guard/provider登録で解決。数値からartifact/hashを合成しない。元semantic予約とactual effect eventは別identity。保存するServiceObservation IDとの対応は先に実予約し、実bytes確定前にhash/observed artifactを発行しない。後継tokenのpredecessorは同じ実eventと正規artifact lineage。",
+      "retention": "既存R8ServiceEvidence.verifyServiceObservation、D19 manifest/canonical/parent/readback適用。保護backingと実chargeを独立durable evidence ackまで保持。Java参照実行器をnative実観測の代用にしない。"
+    }
+  },
+  "quality_coverage": {
+    "state": "NOT_RUN",
+    "rule": "既存QP/QI、113必須条項/57成立断言、3 host×7 target / 7 target×4成果物、品質合格下限維持。この候補のcaseは既存要求の具体的検証割当であり品質実行・PASSではない。実装引渡し後の独立品質工程で実観測する。",
+    "cases": [
+      {
+        "case_id": "STO-01",
+        "quality": [
+          "Q10",
+          "Q12",
+          "Q15"
+        ],
+        "assertions": [
+          "R10-A01",
+          "R10-A02",
+          "R12-A01",
+          "R12-A02",
+          "R15-A01",
+          "R15-A02"
+        ],
+        "population": "413行全、59 recipe×7 target。dispatcherは元選定経路対応。",
+        "independent_expected": "正規service/ABI/型/endpoint/guardとframe/planを独立照合、未知経路拒否。既存Q15実機証拠維持。"
+      },
+      {
+        "case_id": "STO-02",
+        "quality": [
+          "Q10",
+          "Q16",
+          "Q19",
+          "Q20"
+        ],
+        "assertions": [
+          "R10-A01",
+          "R10-A02",
+          "R16-A01",
+          "R16-A02",
+          "R19-A01",
+          "R19-A02",
+          "R20-A01",
+          "R20-A02"
+        ],
+        "population": "各recipeの全到達するstart/outcome/continuationと矛盾負例",
+        "independent_expected": "実開始/event/E/T/P/token前後/actual effect/resourceを独立oracle照合。再送なし、UNKNOWN/CLOSED。"
+      },
+      {
+        "case_id": "STO-03",
+        "quality": [
+          "Q10",
+          "Q12",
+          "Q19",
+          "Q20"
+        ],
+        "assertions": [
+          "R10-A02",
+          "R12-A01",
+          "R12-A02",
+          "R19-A01",
+          "R19-A02",
+          "R20-A01",
+          "R20-A02"
+        ],
+        "population": "各targetのframe/plan/layout/bitmap/backing、欠損/他run/actor/provider/ticket/世代/charge/型/hash/範囲/alias",
+        "independent_expected": "実正本の独立読戻し。未初期化/型偽造/raw address/別receiptを通常結果化しない。"
+      },
+      {
+        "case_id": "STO-04",
+        "quality": [
+          "Q10",
+          "Q16",
+          "Q19",
+          "Q20"
+        ],
+        "assertions": [
+          "R10-A01",
+          "R10-A02",
+          "R16-A01",
+          "R16-A02",
+          "R19-A01",
+          "R19-A02",
+          "R20-A01",
+          "R20-A02"
+        ],
+        "population": "全detail profileの適用service/target/実部分/count/owner/lane/不明負例",
+        "independent_expected": "独立実native/guard oracleでprefix/owner/resources及びDP07型T/E/Pを照合。inactive/不明laneから値を発行しない。"
+      },
+      {
+        "case_id": "STO-05",
+        "quality": [
+          "Q19",
+          "Q20"
+        ],
+        "assertions": [
+          "R19-A01",
+          "R19-A02",
+          "R20-A01",
+          "R20-A02"
+        ],
+        "population": "全protected phase前後の中断/torn frame/claim競合/二重公開/retention失敗/stack/heap/evidence上限境界",
+        "independent_expected": "実元証拠保全、二重新規作用/解放を禁止、欠損UNKNOWN、実quota開始前確認。"
+      },
+      {
+        "case_id": "STO-06",
+        "quality": [
+          "Q15",
+          "Q19",
+          "Q20"
+        ],
+        "assertions": [
+          "R15-A01",
+          "R15-A02",
+          "R19-A01",
+          "R19-A02",
+          "R20-A01",
+          "R20-A02"
+        ],
+        "population": "7 target実機、既存3 host×7 object、7 target×4成果物matrix維持",
+        "independent_expected": "実ABI/guard/provider/readbackからServiceObservation出自逆引き。補助環境で実機PASSを代用しない。"
+      }
+    ]
+  },
+  "remaining_before_adoption": [
+    "設計担当がframe各field/geometry/identity/phase/release/all route対応を現行D08/D10/D12/D15/D19/D20と照合し採否とpinを確定。候補の状態でnative wire採用・完成としない。",
+    "actual native providerごとに実T/E/P carrier、実start/event/receipt/detail/資源settlement、known partialの可達実証拠、保持lifetime/physical guardを具体化し、未確認は保持。全能力と上限維持。"
+  ]
+}

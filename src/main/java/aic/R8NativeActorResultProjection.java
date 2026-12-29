@@ -22,8 +22,11 @@ import static aic.R8NativeGuardLowering.*;
 final class R8NativeActorResultProjection {
     private R8NativeActorResultProjection(){}
 
-    record Source(FunctionEntry function,FrameShape layout,PacketChoice choice){
-        Source{Objects.requireNonNull(function);Objects.requireNonNull(layout);}
+    record Source(FunctionEntry function,FrameShape layout,PacketChoice choice,R8NativeHelperPlans.ActorTerminalSource canonical){
+        Source(FunctionEntry function,FrameShape layout,PacketChoice choice){this(function,layout,choice,null);}
+        Source{Objects.requireNonNull(function);Objects.requireNonNull(layout);if(canonical!=null&&(canonical.selected().entry()!=function||canonical.layout()!=layout||choice!=null))throw invalid("Exact registered caller canonical terminal packet source differs");}
+        FunctionEntry packetOwner(){return canonical==null?function:canonical.caller();}
+        boolean canonicalPacket(){return canonical!=null||layout==function.actorTerminal();}
     }
     record Plan(Source actual,Environment source,FrameShape destination,List<Integer> wordMap,int tag,boolean failure){
         Plan(Source actual,Environment source,FrameShape destination,List<Integer> wordMap,int tag){this(actual,source,destination,wordMap,tag,false);}
@@ -42,12 +45,13 @@ final class R8NativeActorResultProjection {
         constant(b,join.functionIndex(b),function.functionIndex(),unknown);
         R8NativeActorResultTransport.verifyLayout(b,join,selected,unknown);
         if(function.graph().target()!=recipient.graph().target()||function.graph().functions().get(function.function().id())!=function.function())throw invalid("Exact accepted producer function and target required");
-        Environment source=new Environment(function.graph(),function.layouts(),function.typeIndices(),recipient.context(),escrow.child(),escrow.sourceScope());
+        FunctionEntry packetOwner=supplied.packetOwner();Environment source=new Environment(packetOwner.graph(),packetOwner.layouts(),packetOwner.typeIndices(),recipient.context(),escrow.child(),escrow.sourceScope());
         registry(source,recipient);
         Type terminal=destination.slots().get(0).type();Type result=function.function().signature().resultType();String resultId=result==null||result.isVoid()?"void":result.id();
         if(!terminal.id().equals(R8ResultTypes.helperId("ActorTerminalValue",List.of(resultId))))throw invalid("Recipient actor terminal type differs from selected producer signature");
+        if(packetOwner!=function){Environment callee=new Environment(function.graph(),function.layouts(),function.typeIndices(),recipient.context(),escrow.child(),escrow.sourceScope());verifySharedType(callee,source,resultId);}
         types(source,recipient,resultId,new HashSet<>());
-        if(selected==function.actorTerminal()){
+        if(supplied.canonicalPacket()){
             if(choice!=null||selected.packet()!=null||selected.slots().size()!=1)throw invalid("Exact actual producer terminal variant required");
             types(source,recipient,selected.slots().get(0).type().id(),new HashSet<>());
             return new Plan(supplied,source,destination,map(recipient,selected.slots().get(0),destination.slots().get(0),null),-1);
