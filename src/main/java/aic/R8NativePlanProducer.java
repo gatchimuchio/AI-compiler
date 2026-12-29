@@ -44,18 +44,26 @@ final class R8NativePlanProducer {
     private final R8EvidenceStore store;private final R8SemanticValidation.Accepted accepted;private final R8NativeSectionProducer sections;
     private final R8Budget.Profile budget;private final Map<String,Object> abi;private final ContentRef abiRef,runtimeProfile;
     private final String prefix;private final R8SymbolJson.Checkpoint check;private final Target target;
+    private final R8ModuleResolver.ResolvedGraph resolved;
     private final Registry registry;private final Map<String,Body> bodies=new LinkedHashMap<>();
     private final Map<ContentRef,Call> calls=new LinkedHashMap<>();private final Map<ContentRef,Helper> helpers=new LinkedHashMap<>();private final Map<String,List<Call>> sourceCalls=new LinkedHashMap<>();private final Map<String,List<FunctionCall>> externalCalls=new LinkedHashMap<>();private boolean callerRegistryFrozen;private long ordinal;
     R8NativePlanProducer(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8NativeSectionProducer sections,
                          R8Budget.Profile budget,Map<String,Object> abi,ContentRef abiRef,ContentRef runtimeProfile,String prefix,R8SymbolJson.Checkpoint check){
+        this(store,accepted,sections,budget,abi,abiRef,runtimeProfile,null,prefix,check);
+    }
+    R8NativePlanProducer(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8NativeSectionProducer sections,
+                         R8Budget.Profile budget,Map<String,Object> abi,ContentRef abiRef,ContentRef runtimeProfile,R8ModuleResolver.ResolvedGraph resolved,String prefix,R8SymbolJson.Checkpoint check){
         this.store=Objects.requireNonNull(store);this.accepted=Objects.requireNonNull(accepted);this.sections=Objects.requireNonNull(sections);this.budget=Objects.requireNonNull(budget);this.abi=Map.copyOf(abi);this.abiRef=abiRef;this.runtimeProfile=runtimeProfile;this.prefix=prefix;this.check=Objects.requireNonNull(check);target=accepted.graph().target();
+        this.resolved=resolved;
         present(accepted.typedRef());present(abiRef);present(runtimeProfile);
         require(abi.get("sha256").equals(abiRef.sha256())&&("DP09-ABI-"+target.id).equals(abi.get("id")),"Actual native ABI registry profile differs");
         registry=buildRegistry();
     }
     private Registry buildRegistry(){
-        Map<String,Long> opcodes=indices(R8Product.current().opcodeIds().stream().sorted().toList(),0),types=indices(accepted.graph().types().keySet().stream().sorted().toList(),1),functions=indices(accepted.graph().functions().keySet().stream().sorted().toList(),1);
-        ContentRef actual=evidence("native-registry",Json.obj("kind","NATIVE_COMPILED_IDENTITY_REGISTRY","state","COMPILE_PLAN","typed_ir_ref",accepted.typedRef().wire(),"runtime_profile_ref",runtimeProfile.wire(),"target_abi",abi,"target_abi_ref",abiRef.wire(),"opcode_ordinals",decimal(opcodes),"type_indices",decimal(types),"function_indices",decimal(functions),"packet_kinds",Json.obj("NORMAL_RESULT","1","TYPED_EXCEPTION","2"),"runtime_registration","NOT_RUN"));
+        Map<String,Long> opcodes=indices(R8Product.current().opcodeIds().stream().sorted().toList(),0),types,functions;ContentRef resolvedProof;
+        if(resolved==null){types=indices(accepted.graph().types().keySet().stream().sorted().toList(),1);functions=indices(accepted.graph().functions().keySet().stream().sorted().toList(),1);resolvedProof=ContentRef.notCreated("Standalone single-module registry");}
+        else{var population=R8NativeResolvedIndices.build(store,resolved,accepted.graph(),budget,id("resolved-native-registry"),check);types=population.local().types();functions=population.local().functions();resolvedProof=population.proof();}
+        ContentRef actual=evidence("native-registry",Json.obj("kind","NATIVE_COMPILED_IDENTITY_REGISTRY","state","COMPILE_PLAN","typed_ir_ref",accepted.typedRef().wire(),"runtime_profile_ref",runtimeProfile.wire(),"target_abi",abi,"target_abi_ref",abiRef.wire(),"resolved_protected_population_ref",resolvedProof.wire(),"opcode_ordinals",decimal(opcodes),"type_indices",decimal(types),"function_indices",decimal(functions),"packet_kinds",Json.obj("NORMAL_RESULT","1","TYPED_EXCEPTION","2"),"runtime_registration","NOT_RUN"));
         return new Registry(new R8NativeHelperPlans.RegistryBinding(opcodes,types,abi,actual),new R8NativeHelperPlans.FunctionRegistry(functions,1,2,actual),actual);
     }
     private static Map<String,Long> indices(List<String> identities,long first){

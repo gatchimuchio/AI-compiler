@@ -287,7 +287,10 @@ final class R8WindowsProtectedMapping {
                 }finally{gatedInitializationThread=null;}
             });
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){
-            gatedInitializationThread=null;peer=PeerState.UNKNOWN;throw unresolved(failure);
+            gatedInitializationThread=null;
+            if(failure instanceof R8ExecutionGuard.GuardFailure known&&!known.startedUnknown()
+                    &&state==State.ALLOCATED&&start==null&&peer==PeerState.RETIRED&&peerRetirement!=null)throw known;
+            peer=PeerState.UNKNOWN;throw unresolved(failure);
         }
     }
     synchronized void finishGated(Claim claim,Ref actualPublication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{

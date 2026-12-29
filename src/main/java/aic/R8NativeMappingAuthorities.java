@@ -208,6 +208,7 @@ final class R8NativeMappingAuthorities {
             Map<String,Object> result=targetScope("ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW",e);
             result.putAll(targetFacts(target));result.put("actual_complete_target_zero_readback",e.windowsFresh!=null);
             e.windowsTarget=target;e.windowsObserved=c.supervisor.retainMetadata("native-bootstrap-windows-target-view",result);
+            c.heap.observeWindowsTargetView(e.reservation,e.windowsAdmission,e.windowsGate,e.windowsObserved);
             return e.windowsObserved;
         }
         @Override public synchronized void verifyGatedPublication(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Claim claim,Ref actualPublication,String actualFullBackingSha256){
@@ -223,6 +224,7 @@ final class R8NativeMappingAuthorities {
             Map<String,Object> result=targetScope("ACTUAL_NATIVE_BOOTSTRAP_TARGET_INITIALIZED_VIEW",e);
             result.putAll(targetFacts(target));result.put("observed_content","GATED_INITIALIZED");result.put("initial_target_view_ref",initial.observed().wire());result.put("actual_gated_initialization_publication_ref",actualPublication.wire());
             e.windowsInitializedTarget=c.supervisor.retainMetadata("native-bootstrap-windows-initialized-target-view",result);
+            c.heap.observeWindowsInitializedView(e.reservation,e.windowsAdmission,e.windowsGate,e.windowsInitializedTarget);
             return e.windowsInitializedTarget;
         }
         @Override public synchronized Ref observeTargetUnstarted(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Ref admission,R8ActorLedger.Identity root,Ref gateProof,int error){
@@ -230,6 +232,7 @@ final class R8NativeMappingAuthorities {
             Map<String,Object> result=targetScope("ACTUAL_NATIVE_BOOTSTRAP_MAPPING_RETIREMENT",e);
             result.putAll(Json.obj("all_references_retired",true,"actual_target_view_not_created",true,"actual_target_free_extent_observed",true,"map_win32_error",Integer.toUnsignedString(error),"actual_native_payload_unstarted",true));
             e.windowsRetirement=c.supervisor.retainMetadata("native-bootstrap-windows-target-unstarted",result);
+            c.heap.observeWindowsTargetRetirement(e.reservation,e.windowsRetirement);
             return e.windowsRetirement;
         }
         @Override public synchronized Ref observeTargetRetirement(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,R8WindowsProtectedMapping.TargetView target,Ref gateProof){
@@ -238,6 +241,7 @@ final class R8NativeMappingAuthorities {
             Map<String,Object> result=targetScope("ACTUAL_NATIVE_BOOTSTRAP_MAPPING_RETIREMENT",e);
             result.putAll(Json.obj("all_references_retired",true,"target_view_ref",target.observed().wire(),"actual_target_view_unmapped",true,"actual_target_free_extent_observed",true,"actual_native_payload_unstarted",true));
             e.windowsRetirement=c.supervisor.retainMetadata("native-bootstrap-windows-target-retired",result);
+            c.heap.observeWindowsTargetRetirement(e.reservation,e.windowsRetirement);
             return e.windowsRetirement;
         }
         @Override public synchronized Ref observeTargetProcessRetirement(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,R8WindowsProtectedMapping.TargetView target,Ref actualNativeTerminalHistory){
@@ -248,6 +252,7 @@ final class R8NativeMappingAuthorities {
             Map<String,Object> result=targetScope("ACTUAL_NATIVE_BOOTSTRAP_MAPPING_RETIREMENT",e);
             result.putAll(Json.obj("all_references_retired",true,"target_view_ref",target.observed().wire(),"actual_native_terminal_history_ref",actualNativeTerminalHistory.wire()));
             e.windowsRetirement=c.supervisor.retainMetadata("native-bootstrap-windows-target-process-retired",result);
+            c.heap.observeWindowsTargetRetirement(e.reservation,e.windowsRetirement);
             return e.windowsRetirement;
         }
         @Override public synchronized void verifyRetirement(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Ref retirement){
@@ -264,6 +269,7 @@ final class R8NativeMappingAuthorities {
                             &&Boolean.TRUE.equals(proof.get("all_references_retired"))&&proof.get("actual_native_terminal_history_ref")!=null,"Actual Windows post-run retirement evidence differs");
                     Ref history=Ref.read(proof.get("actual_native_terminal_history_ref"));
                     c.supervisor.nativeActorAuthority().verifyClosedNativeHistory(history,c.binding.plan().operationId(),e.windowsGate.root());
+                    c.heap.observeWindowsTargetRetirement(e.reservation,retirement);
                     e.windowsRetirement=retirement;
                 }
             }
