@@ -398,7 +398,7 @@ final class R8HostProviders {
                 c.put("osVersion",i.facts().osVersion());require(l.macIsolation()!=null,"Actual scoped Darwin isolation unavailable");
                 c.put("macHostIsolation",l.macIsolation());
             }
-            if(grant.host()!=R8Product.Host.WINDOWS&&!l.effects().isEmpty()){
+            if(grant.host()!=R8Product.Host.WINDOWS&&(!l.effects().isEmpty()||l.kind()==LaunchKind.LINK_TOOL||l.kind()==LaunchKind.NATIVE_ARTIFACT)){
                 require(adapters.posixBroker()!=null,"Actual POSIX effect broker unavailable");c.put("posixBrokerBinding",adapters.posixBroker());
             }
             List<String> argv=new ArrayList<>(List.of(l.executionPath().toString()));argv.addAll(l.arguments());

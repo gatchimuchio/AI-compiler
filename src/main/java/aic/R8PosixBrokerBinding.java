@@ -84,7 +84,7 @@ interface R8PosixBrokerBinding {
 
     static Admission authorize(R8ExecutionGuard.Spec spec, String providerId)
             throws R8ExecutionGuard.GuardFailure {
-        if (spec.allowedEffects().isEmpty()) return null;
+        if (spec.allowedEffects().isEmpty()&&!spec.control().containsKey("actualNativeEffectLease")) return null;
         if (!(spec.control().get("posixBrokerBinding") instanceof R8PosixBrokerBinding binding))
             throw new R8ExecutionGuard.GuardFailure("E_GUARD_BLOCKED","actual typed POSIX effect broker binding unavailable", false);
         Admission proof=binding.preflight(spec,providerId);

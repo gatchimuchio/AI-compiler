@@ -48,7 +48,8 @@ final class R8NativeProcessBrokerProvider implements Provider {
         require(!closed&&deadline-System.nanoTime()>0,"Native effect admissions closed or expired");
         Admission admitted=authority.resolve(plan,grant,deadline);R8Policy.Action permission=R8Policy.Action.valueOf(plan.operation().name());
         grant.require(permission);same(permission,admitted.reservation().permission(),"permission");same(plan.identity().get("run_id"),admitted.launch().runId(),"run");same(plan.operationId(),admitted.launch().operationId(),"operation");
-        ReservationPlan reservation=admitted.reservation();require(reservation.endpoint()==null&&reservation.maximumCost().signum()==0&&!reservation.filesManaged(),"Native process has unsupported counter ownership or endpoint reservation");
+        ReservationPlan reservation=admitted.reservation();require(reservation.endpoint()==null&&reservation.maximumCost().signum()==0,"Native process has unsupported endpoint or cost reservation");
+        if(permission==R8Policy.Action.EXECUTE||permission==R8Policy.Action.VERIFY)require(reservation.managed()!=null&&reservation.managed().mode()==ManagedMode.PROTECTED_NATIVE,"Actual native runtime protected managed admission missing");
         long bytes=0,writes=0;Map<String,Output> outputs=new LinkedHashMap<>();
         for(Output output:admitted.outputs()){
             require(outputs.putIfAbsent(output.slot(),output)==null,"Repeated native output slot");
@@ -63,7 +64,7 @@ final class R8NativeProcessBrokerProvider implements Provider {
                 &&Math.addExact(stdout.extent(),stderr.extent())<=reservation.counters().getOrDefault("io_bytes",0L)
                 &&Math.addExact(stdout.extent(),stderr.extent())<=admitted.launch().outputLimit(),"Native stream slots lack exact independently counted stdout/stderr/io reservations");
         for(FileAllowance file:reservation.files())if(file.writeSlot())require(outputs.containsKey(file.slotId()),"Native process write permission has no controlled output slot");
-        Set<String> effects=reservation.effects().keySet().stream().map(EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());require(!effects.isEmpty(),"Native process requires an explicit measured effect scope before launch");same(effects,admitted.launch().effects(),"allowed effect population");
+        Set<String> effects=reservation.effects().keySet().stream().map(EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());same(effects,admitted.launch().effects(),"allowed typed service effect population");
         same(host.grant,grant,"installed host grant");
         R8Product.Stage stageKind=permission==R8Policy.Action.LINK?R8Product.Stage.LINK:R8Product.Stage.EXECUTE;host.spec(permission,stageKind,admitted.launch());
         require(plans.putIfAbsent(plan.ref(),new Active(admitted))==null,"Native action plan already admitted");return reservation;
@@ -95,7 +96,7 @@ final class R8NativeProcessBrokerProvider implements Provider {
             actual.terminalRef=retainTerminal(actual);return actual.terminalRef;
         }
     }
-    private static void observeTerminal(Active active){
+    private void observeTerminal(Active active){
         Lease lease=active.lease;R8ExecutionGuard.Outcome actual=active.outcome;
         require(actual.started()&&actual.stop()!=null&&actual.stop().complete()&&actual.stop().quiescent(),"Actual native terminal containment observation unavailable");
         Map<String,Object> broker=Json.object(actual.stop().evidence().get("effectBroker"));Map<String,Object> counters=Json.object(broker.get("observations"));
@@ -104,10 +105,19 @@ final class R8NativeProcessBrokerProvider implements Provider {
         Map<String,Long> count=amounts(counters.get("cumulativeCounters")),files=amounts(counters.get("cumulativeFileEntries"));Map<EffectKey,Usage> effects=new LinkedHashMap<>();
         for(Object entry:Json.array(counters.get("cumulativeEffects"))){Map<String,Object> effect=Json.object(entry);EffectKey key=new EffectKey(Json.text(effect.get("effectId")),Json.text(effect.get("serviceId")),(String)effect.get("resourceId"));require(effects.putIfAbsent(key,new Usage(exactAmount(effect.get("uses")),exactAmount(effect.get("bytes"))))==null,"Repeated actual native effect count");}
         List<R8GuardedWriteReceipt> writes=new ArrayList<>();for(Object receipt:Json.array(broker.get("writeReceipts")))writes.add(readReceipt(Json.object(receipt)));
-        require(count.keySet().equals(lease.reservation.counters().keySet())&&files.keySet().equals(lease.reservation.files().stream().map(FileAllowance::slotId).collect(java.util.stream.Collectors.toUnmodifiableSet()))&&effects.keySet().equals(lease.reservation.effects().keySet()),"Incomplete actual native cumulative accounting");
+        Set<String> allowedSlots=lease.reservation.files().stream().map(FileAllowance::slotId).collect(java.util.stream.Collectors.toUnmodifiableSet());
+        require(count.keySet().equals(lease.reservation.counters().keySet())&&files.keySet().equals(lease.reservation.filesManaged()?Set.of():allowedSlots)&&effects.keySet().equals(lease.reservation.effects().keySet()),"Incomplete actual native cumulative accounting");
+        ManagedObservation managed=null;
+        if(lease.reservation.managed()!=null){
+            R8GuardChannel.Ref actualLedger=R8GuardChannel.Ref.read(counters.get("managedLedgerRef"));supervisor().verifyNativeAdmissionReference(actualLedger);
+            Map<String,Long> managedCounters=amounts(counters.get("managedCumulativeCounters")),managedFiles=amounts(counters.get("managedCumulativeFileEntries"));
+            require(managedCounters.keySet().containsAll(lease.reservation.managed().cumulativeFields())&&managedFiles.keySet().equals(lease.reservation.filesManaged()?allowedSlots:Set.of()),"Actual protected native managed count population incomplete");
+            managed=new ManagedObservation(actualLedger,null,managedCounters,managedFiles);
+        }
         String state=Json.text(broker.get("state"));R8GuardChannel.Effect terminal=actual.status()==R8ExecutionGuard.Status.UNKNOWN||state.equals("UNKNOWN")?R8GuardChannel.Effect.UNKNOWN:state.equals("KNOWN_COMPLETE")&&actual.status()==R8ExecutionGuard.Status.COMPLETE?R8GuardChannel.Effect.COMPLETED:R8GuardChannel.Effect.PARTIAL;
         active.unusedProved=Boolean.TRUE.equals(counters.get("unusedProved"))&&terminal!=R8GuardChannel.Effect.UNKNOWN;
-        active.terminal=observation(lease,1,terminal,count,files,effects,writes);
+        Observation common=observation(lease,1,terminal,count,files,effects,writes);
+        active.terminal=new Observation(common.observationId(),common.runId(),common.operationId(),common.actionId(),common.leaseId(),common.actorId(),common.guardIdentity(),common.sequence(),common.effect(),count,files,effects,writes,managed);
     }
     private static long exactAmount(Object value){
         if(value instanceof Number number){long actual=new BigDecimal(number.toString()).longValueExact();require(actual>=0,"Negative actual native cumulative amount");return actual;}

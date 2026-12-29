@@ -31,7 +31,7 @@ final class R8NativePublicWrapper {
     record Finished(R8NativeAbiTransfer.Image image,Reg evidence,boolean nativeReturnPermitted){Finished{Objects.requireNonNull(evidence);}}
     /** Actual provider controls native caller admission, typed boundary conversion, ownership and terminal settlement. */
     interface Provider extends R8NativeAbiTransfer.CopyOutAuthority {
-        Admission admit(R8WordBuilder b,Binding binding,Label denied,Label unknown);
+        Admission admit(R8WordBuilder b,Binding binding,Root independentlyAdmitted,Label denied,Label unknown);
         Prepared prepare(R8WordBuilder b,Binding binding,Admission admission,R8NativeAbiTransfer.Arguments arguments,Label denied,Label unknown);
         Started start(R8WordBuilder b,Binding binding,Admission admission,Prepared prepared,NativeContext context,EntryFrames frames,Label unknown);
         Returned observeReturn(R8WordBuilder b,Binding binding,Admission admission,Prepared prepared,Started start,NativeContext context,Reg actualStatus,Label unknown);
@@ -59,7 +59,7 @@ final class R8NativePublicWrapper {
     }
     /** The provider's immutable CallPlan must already be registered for the exact same private FunctionEntry. */
     static R8NativeSelector.FunctionBody select(R8LegalIR.Result legal,R8EvidenceStore store,R8NativeSectionProducer sections,
-                                               R8NativePlanProducer plans,Binding binding,Provider provider,Supplier<String> ids,R8SymbolJson.Checkpoint check){
+                                               R8NativePlanProducer plans,R8NativeProtectedCalls protectedCalls,Binding binding,Provider provider,Supplier<String> ids,R8SymbolJson.Checkpoint check){
         check.check();Objects.requireNonNull(provider);var graph=legal.graph();FunctionEntry entry=binding.call().actual().entry();
         require(entry.graph()==graph&&binding.abi().target()==graph.target()&&!binding.abi().variadic(),"Actual fixed public entry and private callee graph/target must agree");
         var declaration=graph.exports().get(binding.exportId());if(declaration==null)throw invalid("Public wrapper has no accepted export declaration");
@@ -77,7 +77,8 @@ final class R8NativePublicWrapper {
         R8WordBuilder b=new R8WordBuilder(graph.target(),prefix,fn.section(),List.of(source),scratch,status,epilogue,null,null,check);
         long outgoing=Math.max(fn.outgoingBytes(),R8NativePrivateCalls.homeBytes(graph.target())),scratchOffset=Math.addExact(outgoing,15)&-16L;
         scratchBase(b,scratch,scratchOffset);var captured=R8NativeAbiTransfer.capture(b,binding.abi());
-        Admission admission=Objects.requireNonNull(provider.admit(b,binding,deny,unknown));
+        Root current=protectedCalls.root(b,null,deny);Admission admission=Objects.requireNonNull(provider.admit(b,binding,current,deny,unknown));
+        require(admission.root().equals(current),"Actual wrapper provider must consume independent current-worker root material");
         require(admission.physical().callerContract().equals(binding.exportProof())&&admission.physical().physicalAdmissionPlan().equals(binding.placement()),"Actual native caller authority differs from declared wrapper");
         var incoming=R8NativeAbiTransfer.read(b,captured,admission.physical(),store,provider,deny,unknown);
         Prepared prepared=Objects.requireNonNull(provider.prepare(b,binding,admission,incoming,deny,unknown));
@@ -94,7 +95,11 @@ final class R8NativePublicWrapper {
         Reg observed=R8NativePrivateCalls.emit(b,candidate.target(),new R8NativePrivateCalls.Pointers(context.context(),context.plan(),context.arguments(),context.stagedResult()),ids);
         Returned returned=Objects.requireNonNull(provider.observeReturn(b,binding,admission,prepared,started,context,observed,unknown));
         nonzero(b,returned.evidence(),unknown);equal(b,returned.status(),observed,unknown);
-        Label completed=b.label("wrapper-private-completed");b.branchZero(returned.status(),completed);b.jump(noncomplete);b.mark(completed);
+        Label completed=b.label("wrapper-private-completed");b.branchZero(returned.status(),completed);
+        Label childUnknown=b.label("wrapper-child-unknown");b.branchZero(b.binary("OR",eq(b,returned.status(),b.literal(1)),eq(b,returned.status(),b.literal(3))),childUnknown);
+        R8NativeFrameAdmission.failedReturn(b,context,admission.root(),prepared.ticket(),returned.evidence(),false,unknown);b.jump(noncomplete);
+        b.mark(childUnknown);R8NativeFrameAdmission.failedReturn(b,context,admission.root(),prepared.ticket(),returned.evidence(),true,unknown);b.jump(unknown);
+        b.mark(completed);R8NativeFrameAdmission.callerRestored(b,context,admission.root(),prepared.ticket(),unknown);
         var header=R8NativeValueFrame.readPacketHeader(b,frames.result(),unknown);
         for(var choice:entry.result().packet().choices()){
             Label next=b.label("next-wrapper-packet-alternative");

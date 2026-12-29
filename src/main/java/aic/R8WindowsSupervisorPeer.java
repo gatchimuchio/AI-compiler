@@ -167,6 +167,15 @@ final class R8WindowsSupervisorPeer {
         return Json.obj("pid",Long.toUnsignedString(p.pid()),"creation_100ns_ticks",Long.toUnsignedString(p.creationTicks()),
                 "generation",p.generation(),"image",p.image().toString());
     }
+    /** Native creation generation for one actual live process, under the installed pinned Win32 binding. */
+    static String actorGeneration(long pid,R8HostProviders.WindowsFacilities facilities){
+        Win win=new Win(facilities);MemoryAddress handle=process(win,pid,QUERY|SYNCHRONIZE);
+        try{
+            ProcessIdentity first=identity(win,handle),last=identity(win,handle);
+            same(pid,first.pid(),"Actual actor PID differs");same(first,last,"Actual actor generation changed");
+            return Long.toUnsignedString(first.creationTicks());
+        }finally{win.close(handle);}
+    }
     private static void verifyIdentity(ProcessIdentity identity,long pid,String generation,Path image){
         same(pid,identity.pid(),"Actual process PID differs");
         same(generation,identity.generation(),"Actual process generation differs");

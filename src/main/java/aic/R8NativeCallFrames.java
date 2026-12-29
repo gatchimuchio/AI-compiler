@@ -37,17 +37,19 @@ final class R8NativeCallFrames {
         Reg instance=b.loadWord(context.context(),48);nonzero(b,instance,invalid);FrameAccess args=initialize(b,arguments,instance,invalid),out=initialize(b,result,instance,invalid);
         R8NativeValueFrame.disjoint(b,args,out,invalid);R8NativeValueFrame.validateRegisters(b,graph,arguments,input,invalid);return new Staging(args,out,instance);
     }
-    static void helper(R8WordBuilder b,Graph graph,NativeContext context,Invocation invocation,List<Slot> operands,Slot result,R8NativeSelector.Continuation continuation,Label invalid,Supplier<String> ids){
-        Compiled plan=invocation.compiled();Staging frames=stage(b,graph,context,plan.args(),plan.result(),operands,invalid);
+    static void helper(R8WordBuilder b,Graph graph,NativeContext context,R8LegalIR.Operation operation,long site,R8NativeProtectedCalls authority,Invocation invocation,List<Slot> operands,Slot result,R8NativeSelector.Continuation continuation,Label invalid,Supplier<String> ids){
+        Compiled plan=invocation.compiled();var reservation=authority.reserveHelper(b,context,operation,plan,site,invocation.immutablePlan(),operands,invalid);var frames=reservation.frames();
         Reg observed=R8NativePrivateCalls.emit(b,invocation.target(),new R8NativePrivateCalls.Pointers(context.context(),invocation.immutablePlan(),frames.arguments().base(),frames.result().base()),ids);
+        Reg observation=authority.observeHelper(b,context,operation,plan,reservation,observed,invalid);
         Label completed=b.label("helper-completed"),trapped=b.label("helper-trapped"),unknown=b.label("helper-unknown"),blocked=b.label("helper-blocked");
         R8NativePrivateCalls.dispatchStatus(b,observed,new R8NativePrivateCalls.StatusEdges(completed,trapped,unknown,blocked));
         b.mark(trapped);continuation.observedHelperTrap();
         b.mark(unknown);continuation.terminal(2,"UNKNOWN",null,null);
         b.mark(blocked);continuation.observedHelperBlocked();
         b.mark(completed);
-        FrameAccess returned=R8NativeValueFrame.bindFrame(b,plan.result(),frames.result().base(),frames.instance(),"STACK","STACK",invalid);
+        FrameAccess returned=R8NativeValueFrame.bindFrame(b,plan.result(),frames.result().base(),frames.instance(),frames.result().frameSpace(),frames.result().bitmapSpace(),invalid);
         equal(b,returned.bitmap(),frames.result().bitmap(),invalid);R8NativeValueFrame.disjoint(b,frames.arguments(),returned,invalid);
         R8NativeValueFrame.loadFrame(b,graph,returned,result==null?List.of():List.of(result),invalid);
+        authority.releaseHelper(b,context,operation,plan,reservation,observation,invalid);
     }
 }

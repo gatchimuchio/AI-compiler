@@ -86,15 +86,27 @@ final class R8NativeLinkCommand {
             fact(startup.sdkIdentity().present()&&startup.loaderIdentity().present()&&startup.sdkRoot()!=null,"Actual selected Apple SDK/loader binding unavailable");store.verifyPresent(startup.sdkIdentity());store.verifyPresent(startup.loaderIdentity());
             require(shared||"_main".equals(startup.entry()),"Actual Mach-O startup does not bind exact _main");
         }
+        Map<String,Object> qualification=store.readJson(tool.actualQualification());
+        List<String> arguments=exactArguments(target,kind,startup.entry(),startup.imageName(),startup.sdkRoot(),startup.exportFile()==null?null:startup.exportFile().argumentPath(),ordered.stream().map(Input::argumentPath).toList(),destination,mapDestination,qualification);
+        return new Command(target,kind,tool,arguments,ordered,startup,destination,mapDestination);
+    }
+
+    /** Reconstructed again by the trusted controller from actual retained inputs and installed tool qualification. */
+    static List<String> exactArguments(Target target,ArtifactKind kind,String entry,String imageName,Path sdkRoot,Path exports,
+                                       List<Path> ordered,Path destination,Path mapDestination,Map<String,Object> qualification){
+        require(kind==ArtifactKind.EXE||kind==ArtifactKind.SHARED_LIBRARY,"Native tool link applies only to executable/shared image");
+        boolean shared=kind==ArtifactKind.SHARED_LIBRARY,elf=target==Target.T_LX||target==Target.T_LA||target==Target.T_LR,windows=target==Target.T_WX||target==Target.T_WA;
+        require(!ordered.isEmpty()&&!destination.equals(mapDestination),"Native link requires exact inputs and distinct outputs");
+        if(shared){atom(imageName);path(exports);}else require(exports==null,"Executable link contains an undeclared export file");
+        if(elf)require(shared||"_start".equals(entry),"Actual ELF startup entry differs");else if(windows)require(shared?entry!=null:"mainCRTStartup".equals(entry),"Actual Windows startup entry differs");else{path(sdkRoot);require(shared||"_main".equals(entry),"Actual Mach startup entry differs");}
         Map<String,Object> row=Json.object(Json.parse(R8Product.current().exactRowAsset(TABLE,"id",target.id+"/"+kind.name())));
         require("OS_NATIVE_LINKER".equals(row.get("link_mode")),"Artifact target row has no admitted native linker");Map<String,Object> args=Json.object(row.get("target_specific_args"));
         Map<String,String> values=new LinkedHashMap<>();
         values.put("<output>",path(destination));
-        if(elf){values.put("<emulation>",Json.text(args.get("emulation")));values.put("<approved_interpreter>",Json.text(args.get("interpreter")));if(shared){values.put("<approved_name>",startup.imageName());values.put("<exact_exports_file>",path(startup.exportFile().argumentPath()));}}
-        else if(windows){values.put("<machine>",Json.text(args.get("machine")));if(shared){values.put("<exact_approved_DLL_CRT_entry>",startup.entry());values.put("<explicit_exports>",path(startup.exportFile().argumentPath()));}}
-        else{values.put("<arch>",Json.text(args.get("arch")));values.put("<exact_approved_SDK>",path(startup.sdkRoot()));if(shared){values.put("<approved_install_name>",startup.imageName());values.put("<exact_exports_file>",path(startup.exportFile().argumentPath()));}}
+        if(elf){values.put("<emulation>",Json.text(args.get("emulation")));values.put("<approved_interpreter>",Json.text(args.get("interpreter")));if(shared){values.put("<approved_name>",imageName);values.put("<exact_exports_file>",path(exports));}}
+        else if(windows){values.put("<machine>",Json.text(args.get("machine")));if(shared){values.put("<exact_approved_DLL_CRT_entry>",entry);values.put("<explicit_exports>",path(exports));}}
+        else{values.put("<arch>",Json.text(args.get("arch")));values.put("<exact_approved_SDK>",path(sdkRoot));if(shared){values.put("<approved_install_name>",imageName);values.put("<exact_exports_file>",path(exports));}}
         String mapFlag=elf?"-Map=":windows?"/MAP:":"-map";
-        Map<String,Object> qualification=store.readJson(tool.actualQualification());
         String mapFormat=elf?"GNU_LD_MAP/1":windows?"MSVC_LINK_MAP/1":"LD64_MAP/1";
         fact(mapFlag.equals(qualification.get("actual_link_map_option"))&&mapFormat.equals(qualification.get("actual_link_map_format")),"Actual native linker map option and format qualification unavailable");
         List<String> arguments=new ArrayList<>();boolean addedInputs=false,extraAdded=false;
@@ -103,24 +115,32 @@ final class R8NativeLinkCommand {
             if(token.startsWith("<ordered_")||token.startsWith("<generated_objects_")){
                 require(!addedInputs,"Native linker profile repeats ordered input population");
                 if(elf||windows)arguments.add(mapFlag+path(mapDestination));else{arguments.add(mapFlag);arguments.add(path(mapDestination));}
-                for(Input input:ordered)arguments.add(path(input.argumentPath()));addedInputs=true;continue;
+                for(Path input:ordered)arguments.add(path(input));addedInputs=true;continue;
             }
             if(elf&&token.equals("-o")){
                 require(!extraAdded,"Native linker target extra-option placement repeated");for(Object flag:Json.array(args.get("extra_flags")))arguments.add(Json.text(flag));extraAdded=true;
             }
-            for(var entry:values.entrySet())token=token.replace(entry.getKey(),entry.getValue());
+            for(var substitution:values.entrySet())token=token.replace(substitution.getKey(),substitution.getValue());
             require(!token.contains("<")&&!token.contains(">")&&token.indexOf(0)<0,"Unbound native linker template argument");arguments.add(token);
         }
         require(addedInputs&&(!elf||extraAdded),"Actual native linker arguments omit adopted target input or extra-option population");
-        return new Command(target,kind,tool,arguments,ordered,startup,destination,mapDestination);
+        return List.copyOf(arguments);
     }
 
     /** Materialize an explicit export script from actual approved declarations, with no ambient exports. */
     static byte[] exportBytes(R8EvidenceStore store,Target target,String image,List<Export> exports){
-        atom(image);Set<String> keys=new LinkedHashSet<>();Set<Integer> ordinals=new LinkedHashSet<>();
         for(Export export:exports){
             store.verifyPresent(export.actualDeclaration());Map<String,Object> declaration=store.readJson(export.actualDeclaration());
-            require(export.name().equals(declaration.get("native_name"))&&export.targetName().equals(declaration.get("actual_symbol_name"))&&Objects.equals(export.version(),declaration.get("version"))&&Objects.equals(export.ordinal()==null?null:Integer.toString(export.ordinal()),declaration.get("ordinal"))&&Boolean.valueOf(export.noName()).equals(declaration.get("noname")),"Actual native export declaration differs from retained public linkage");
+            verifyExportDeclaration(export,declaration);
+        }
+        return renderExports(target,image,exports);
+    }
+    static void verifyExportDeclaration(Export export,Map<String,Object> declaration){
+        require(export.name().equals(declaration.get("native_name"))&&export.targetName().equals(declaration.get("actual_symbol_name"))&&Objects.equals(export.version(),declaration.get("version"))&&Objects.equals(export.ordinal()==null?null:Integer.toString(export.ordinal()),declaration.get("ordinal"))&&Boolean.valueOf(export.noName()).equals(declaration.get("noname")),"Actual native export declaration differs from retained public linkage");
+    }
+    static byte[] renderExports(Target target,String image,List<Export> exports){
+        atom(image);Set<String> keys=new LinkedHashSet<>();Set<Integer> ordinals=new LinkedHashSet<>();
+        for(Export export:exports){
             require(keys.add(export.name()+"\u0000"+Objects.toString(export.version(),"")),"Duplicate actual native export identity");if(export.ordinal()!=null)require(ordinals.add(export.ordinal()),"Duplicate PE export ordinal");
         }
         StringBuilder result=new StringBuilder();switch(target){

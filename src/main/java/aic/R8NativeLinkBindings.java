@@ -166,6 +166,8 @@ final class R8NativeLinkBindings {
                 case "STATIC"->{
                     observation=R8NativeArchive.read(target,bytes,maximum,check);
                     boolean imports=Json.array(observation.get("members")).stream().map(Json::object).anyMatch(member->"SHORT_IMPORT".equals(member.get("member_kind")));
+                    if(target==Target.T_WX||target==Target.T_WA){List<R8CoffLongImport.Binding> longImports=R8CoffLongImport.observe(target,bytes,observation,check);Map<String,Object> enriched=new LinkedHashMap<>(observation);
+                        enriched.put("long_form_import_bindings",longImports.stream().map(R8CoffLongImport.Binding::wire).toList());observation=enriched;imports|=!longImports.isEmpty();}
                     role=imports?"IMPORT_LIBRARY":"ARCHIVE";
                     Set<String> indexed=new HashSet<>();for(Object raw:Json.array(observation.get("primary_index")))indexed.add(Json.text(Json.object(raw).get("symbol")));
                     for(Object raw:Json.array(registered.get("symbols"))){Map<String,Object> symbol=Json.object(raw);require(indexed.contains(Json.text(symbol.get("native_name"))),"Registered native archive symbol is absent from actual member index");}
@@ -215,6 +217,12 @@ final class R8NativeLinkBindings {
                     if(required)require(dependency!=null,"Selected required import-library symbol identifies DLL outside exact admitted loader dependency lock: "+dll);
                     if(dependency!=null&&!providers.contains(dependency.lock().id()))providers.add(dependency.lock().id());
                 }
+                for(Object raw:Json.array(actual.observation().getOrDefault("long_form_import_bindings",List.of()))){
+                    Map<String,Object> binding=Json.object(raw);String dll=Json.text(binding.get("dll"));ActualLock dependency=loaders.get(dll.toLowerCase(Locale.ROOT));
+                    boolean required=Json.array(binding.get("eligible_symbols")).stream().map(Json::text).anyMatch(needed::contains);
+                    if(required)require(dependency!=null,"Required actual long-form import binding identifies DLL outside admitted loader dependency lock: "+dll);
+                    if(dependency!=null&&!providers.contains(dependency.lock().id()))providers.add(dependency.lock().id());
+                }
             }
             result.add(new LockedArtifact(actual.lock().id(),actual.role(),actual.artifact(),actual.proof(),actual.resolution(),actual.observation(),providers));
         }
@@ -226,6 +234,10 @@ final class R8NativeLinkBindings {
                 Map<String,Object> member=Json.object(raw);if(!"SHORT_IMPORT".equals(member.get("member_kind")))continue;
                 Map<String,Object> binding=Json.object(member.get("import_binding"));ActualLock dll=loaders.get(Json.text(binding.get("dll")).toLowerCase(Locale.ROOT));
                 if(dll!=null&&dll.lock().id().equals(provider.lock().id())&&Json.array(member.get("eligible_symbols")).contains(declaration.symbol().name()))matched=true;
+            }
+            for(LockedArtifact candidate:result)if(candidate.role().equals("IMPORT_LIBRARY"))for(Object raw:Json.array(candidate.nativeObservation().getOrDefault("long_form_import_bindings",List.of()))){
+                Map<String,Object> binding=Json.object(raw);ActualLock dll=loaders.get(Json.text(binding.get("dll")).toLowerCase(Locale.ROOT));
+                if(dll!=null&&dll.lock().id().equals(provider.lock().id())&&Json.array(binding.get("eligible_symbols")).contains(declaration.symbol().name()))matched=true;
             }
             if(!matched&&declaration.linkage().required())throw unavailable("Required PE DLL declaration lacks actual admitted import-library member binding: "+declaration.symbol().name());
         }

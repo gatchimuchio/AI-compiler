@@ -157,6 +157,33 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     void bindMachTlvBootstrap(String actualSymbolId){
         mutable();require(mach()&&tlvBootstrap==null,"Unexpected or repeated native Mach TLS bootstrap");id(actualSymbolId);tlvBootstrap=actualSymbolId;
     }
+    void registerRuntimeRootDependency(SymbolSpec symbol,boolean machBootstrap){
+        mutable();SymbolSpec prior=externals.get(symbol.id());if(prior==null)prior=imports.values().stream().filter(item->item.id().equals(symbol.id())).findFirst().orElse(null);
+        if(prior==null)registerExternal(symbol);else require(prior.equals(symbol),"Actual root lookup dependency differs from registered native identity");
+        if(machBootstrap){if(tlvBootstrap==null)bindMachTlvBootstrap(symbol.id());else require(tlvBootstrap.equals(symbol.id()),"Actual root lookup and module TLS share different Mach bootstrap symbols");}
+    }
+    record RuntimeTlsStorage(String addressSymbol,String templateSymbol,String sectionOffsetSymbol,ContentRef source){}
+    /** Actual internal native TLS cell holds a worker-local pointer, never a process-global mutable root pointer. */
+    RuntimeTlsStorage runtimeRootTls(String symbolId,ContentRef source){
+        mutable();id(symbolId);proof(source);String ordinary=sectionId("TLS_DATA",ORDINARY),template=mach()?symbolId+"-template":symbolId;
+        Map<String,Object> attributes=Json.obj("native_metadata_role","TLS_TEMPLATE","runtime_root_tls",true);
+        SymbolSpec slot=internalData(template,"TLS",source,attributes);
+        registerData(new DataSpec(ordinary,"TLS_DATA",ORDINARY,8,8,zeroTemplate(8,"runtime-root-tls"),null,source,List.of(new DataEntity(slot,0,8,8)),List.of(),Map.of(),Map.of(),List.of()));
+        if(mach()){
+            SymbolSpec logical=internalData(symbolId,"TLS",source,Json.obj("runtime_root_tls",true));
+            machDescriptor(logical,template,source,Json.obj("runtime_root_tls",true));
+        }
+        String offsetSymbol=null;
+        if(windows()){
+            // The exact u32 SECREL metadata relocation yields the same TLS offset consumed by both selected Windows recipes.
+            String section=sectionId("RODATA",ORDINARY),field=next("runtime-root-tls-offset-field");offsetSymbol=symbolId+"-secrel";
+            String relocation=target==Target.T_WX?"IMAGE_REL_AMD64_SECREL":"IMAGE_REL_ARM64_SECREL";
+            Fixup fixup=new Fixup(next("native-tls-offset-relocation"),Json.obj("kind","DATA","section_id",section,"data_field_id",field,"field_role","WINDOWS_TLS_SECTION_OFFSET"),relocation,symbolId,BigInteger.ZERO,"SECTION_BASE",null,false);
+            SymbolSpec literal=internalData(offsetSymbol,"OBJECT",source,Json.obj("native_metadata_role","TLS_SECTION_OFFSET","runtime_root_tls",true));
+            registerData(new DataSpec(section,"RODATA",ORDINARY,4,4,zeroTemplate(4,"runtime-root-tls-offset"),null,source,List.of(new DataEntity(literal,0,4,4)),List.of(),Map.of(field,new R8BranchPlacement.DataField(section,0,32,4,"UNSIGNED")),Map.of(),List.of(fixup)));
+        }
+        return new RuntimeTlsStorage(symbolId,template,offsetSymbol,source);
+    }
     private boolean declared(SymbolKind kind,String logical){return switch(kind){case FUNCTION->graph.functions().containsKey(logical);case GLOBAL->graph.globals().containsKey(logical);case IMPORT->graph.imports().containsKey(logical);};}
     private SymbolSpec sourceSpec(SymbolKind kind,String logical){
         return switch(kind){case FUNCTION->{Body b=logicalBodies.get(logical);yield b==null?null:b.symbol();}case GLOBAL->globals.get(logical);case IMPORT->imports.get(logical);};
@@ -367,13 +394,18 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         return new SymbolSpec(source.id(),source.name(),source.binding(),source.visibility(),source.kind(),source.source(),source.dependency(),source.signature(),source.required(),merged,source.abiProfile());
     }
     private void machDescriptor(String globalId,SymbolSpec declared,String template,ContentRef source){
+        machDescriptor(declared,template,source,Json.obj("global_id",globalId));
+    }
+    private void machDescriptor(SymbolSpec declared,String template,ContentRef source,Map<String,Object> identity){
         SymbolSpec helper=externals.get(tlvBootstrap);if(helper==null)helper=imports.values().stream().filter(s->Objects.equals(s.id(),tlvBootstrap)).findFirst().orElse(null);
         if(helper==null||!helper.name().equals("__tlv_bootstrap")||!helper.kind().equals("FUNCTION")||!helper.dependency().present()||!helper.signature().present())throw unavailable("Actual approved Mach SDK __tlv_bootstrap import unavailable");
         String section=sectionId("TLS_DATA",MACH_TLV_DESCRIPTOR),thunk=next("tlv-thunk"),dataField=next("tlv-template");
         Map<String,R8BranchPlacement.DataField> dataFields=Map.of(thunk,new R8BranchPlacement.DataField(section,0,64,8,"UNSIGNED"),dataField,new R8BranchPlacement.DataField(section,16,64,8,"UNSIGNED"));
         List<Fixup> relocations=List.of(pointer(section,thunk,helper.id(),BigInteger.ZERO,"MACH_TLV_BOOTSTRAP"),pointer(section,dataField,template,BigInteger.ZERO,"MACH_TLV_TEMPLATE"));
-        SymbolSpec actual=withAttributes(declared,Json.obj("global_id",globalId,"native_metadata_role","TLS_DESCRIPTOR","template_symbol_id",template));
-        contribute(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),null,source,List.of(new DataEntity(actual,0,24,8)),List.of(),dataFields,Map.of(),relocations));
+        Map<String,Object> attributes=new LinkedHashMap<>(identity);attributes.put("native_metadata_role","TLS_DESCRIPTOR");attributes.put("template_symbol_id",template);
+        SymbolSpec actual=withAttributes(declared,attributes);
+        if(identity.containsKey("global_id"))contribute(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),null,source,List.of(new DataEntity(actual,0,24,8)),List.of(),dataFields,Map.of(),relocations));
+        else registerData(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),null,source,List.of(new DataEntity(actual,0,24,8)),List.of(),dataFields,Map.of(),relocations));
     }
     private void validateBody(FunctionBody body,Body actual){
         require(body.function().id().equals(actual.bodyId())&&body.function().signatureRef().equals(actual.symbol().signature())&&body.function().abiProfile().equals(symbolAbi(actual.symbol())),"Actual selected machine body signature or ABI differs from registered native plan");

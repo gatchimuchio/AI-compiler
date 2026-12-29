@@ -281,7 +281,7 @@ final class R8EffectBroker {
         void requireNativeSlot(String runId,R8PrivateStage.Reservation slot){
             synchronized(owner){
                 owner.own(this);
-                if(state!=State.ACTIVATING||!nativeProcessActivation||!plan.identity().get("run_id").equals(runId)||reservation.filesManaged())
+                if(state!=State.ACTIVATING||!nativeProcessActivation||!plan.identity().get("run_id").equals(runId))
                     throw invalid("Native staging slot is outside its active global reservation");
                 FileAllowance allowance=reservation.files().stream().filter(file->file.slotId().equals(slot.slot())).findFirst()
                         .orElseThrow(()->invalid("Native write slot has no pre-reserved file allowance"));
@@ -305,8 +305,8 @@ final class R8EffectBroker {
             synchronized(owner){owner.own(this);if(!settled||unknown||terminalEffect!=R8GuardChannel.Effect.PROVED_UNSTARTED)throw invalid("Native action lacks proved-unstarted settlement");}
         }
         void requireSettledNativeAbsent(R8PrivateStage.Reservation slot){
-            synchronized(owner){owner.own(this);if(!settled||unknown||knownViolation||!Set.of(R8GuardChannel.Effect.COMPLETED,R8GuardChannel.Effect.PARTIAL).contains(terminalEffect)
-                    ||!actualFiles.containsKey(slot.slot())||actualFiles.get(slot.slot())!=0||writes.containsKey(slot.slot()))throw invalid("Native output lacks exact settled zero-creation evidence");}
+            synchronized(owner){owner.own(this);Map<String,Long> entries=reservation.filesManaged()?managedFiles:actualFiles;if(!settled||unknown||knownViolation||!Set.of(R8GuardChannel.Effect.COMPLETED,R8GuardChannel.Effect.PARTIAL).contains(terminalEffect)
+                    ||!entries.containsKey(slot.slot())||entries.get(slot.slot())!=0||writes.containsKey(slot.slot()))throw invalid("Native output lacks exact settled zero-creation evidence");}
         }
 
         private Lease(R8EffectBroker owner, String id, Plan plan, ReservationPlan reservation) {

@@ -57,7 +57,6 @@ final class R8NativeFrameAdmission {
         private final Map<R8WordBuilder,Authorized> bindings=new IdentityHashMap<>();
         EntryAuthority(FunctionEntry entry,List<R8NativePlanProducer.Call> candidates,EntrySource source,Supplier<String> ids){
             this.entry=entry;this.candidates=List.copyOf(candidates);this.source=Objects.requireNonNull(source);this.ids=Objects.requireNonNull(ids);
-            if(candidates.isEmpty())throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual finite immutable private caller-plan registry is unavailable");
             for(var candidate:candidates)if(candidate.actual().entry()!=entry)throw invalid("Native caller-plan candidate targets another exact FunctionEntry");
         }
         @Override public AuthorizedCall authorize(R8WordBuilder b,NativeContext context,FunctionEntry actual,Label refused){
@@ -144,12 +143,15 @@ final class R8NativeFrameAdmission {
     }
     /** Actual caller reservation owns these four disjoint regions until the private boundary is settled. */
     static EntryFrames initializeCallerFrames(R8WordBuilder b,NativeContext context,Root root,Frames actual,FunctionEntry entry,Label refused){
+        return initializeCallerFrames(b,context,root,actual,entry.args(),entry.result(),refused);
+    }
+    static EntryFrames initializeCallerFrames(R8WordBuilder b,NativeContext context,Root root,Frames actual,FrameShape input,FrameShape output,Label refused){
         verifyRoot(b,context,root,refused);
-        Regions regions=verifyFrames(b,context,root,actual,entry.args(),entry.result(),true,refused);
+        Regions regions=verifyFrames(b,context,root,actual,input,output,true,refused);
         Reg aBitmap=actual.argumentsBitmap()==null?b.literal(0):actual.argumentsBitmap().address();
         Reg rBitmap=actual.resultBitmap()==null?b.literal(0):actual.resultBitmap().address();
-        var args=R8NativeValueFrame.initializeFrame(b,entry.args(),context.arguments(),aBitmap,root.instance(),regions.args(),regions.argsBitmap(),refused);
-        var result=R8NativeValueFrame.initializeFrame(b,entry.result(),context.stagedResult(),rBitmap,root.instance(),regions.result(),regions.resultBitmap(),refused);
+        var args=R8NativeValueFrame.initializeFrame(b,input,context.arguments(),aBitmap,root.instance(),regions.args(),regions.argsBitmap(),refused);
+        var result=R8NativeValueFrame.initializeFrame(b,output,context.stagedResult(),rBitmap,root.instance(),regions.result(),regions.resultBitmap(),refused);
         return new EntryFrames(root.instance(),args,result);
     }
     private static Reg bitmap(R8WordBuilder b,Reg directory,Root root,Region actual,long size,boolean write,Label bad){
@@ -171,6 +173,10 @@ final class R8NativeFrameAdmission {
         Reg base=field(b,allocation,ALLOCATION,"physical_base"),extent=field(b,allocation,ALLOCATION,"size_bytes"),charged=field(b,allocation,ALLOCATION,"charged_extent_bytes");
         pointer(b,base,1,bad);atMost(b,extent,charged,bad);
         Reg end=checkedAdd(b,base,extent,bad);atMost(b,base,actual.address(),bad);atMost(b,checkedAdd(b,actual.address(),b.literal(size),bad),end,bad);
+    }
+    static void verifyRegisteredBacking(R8WordBuilder b,Root root,Region actual,long size,long alignment,boolean write,Label refused){
+        Reg gate=directoryLock(b,root.directory());Label bad=b.label("runtime-owned-backing-invalid"),ready=b.label("runtime-owned-backing-ready");
+        acquire(b,gate);region(b,root.directory(),root,actual,size,alignment,write,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(refused);b.mark(ready);
     }
     private static void scope(R8WordBuilder b,Reg directory,Reg actor,Reg id,Reg identity,Reg lifetime,String kind,Label bad){
         nonzero(b,id,bad);nonzero(b,identity,bad);nonzero(b,lifetime,bad);Reg row=lookup(b,table(b,directory,SCOPE,bad),id,bad);
@@ -244,5 +250,26 @@ final class R8NativeFrameAdmission {
         Reg gate=ledgerLock(b,root.ledger());Label bad=b.label("private-unentered-depth-invalid"),done=b.label("private-unentered-depth-settled");
         acquire(b,gate);PrivateFrameRows rows=R8NativeActorLowering.privateFrameRows(b,context,bad);verifyActor(b,rows,root,bad);equal(b,rows.activeScope(),ticket.parentScope(),bad);verifyDepth(b,rows,ticket,true,bad);
         settleFrame(b,rows.depthRow(),false,unresolved,bad);physicalFence(b);release(b,gate);b.jump(done);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(done);
+    }
+    static void callerRestored(R8WordBuilder b,NativeContext context,Root root,FrameTicket ticket,Label unknown){
+        verifyRoot(b,context,root,unknown);Reg gate=ledgerLock(b,root.ledger());Label bad=b.label("private-caller-depth-not-restored"),done=b.label("private-caller-depth-restored");
+        acquire(b,gate);PrivateFrameRows rows=R8NativeActorLowering.privateFrameRows(b,context,bad);verifyActor(b,rows,root,bad);
+        equal(b,rows.activeScope(),ticket.parentScope(),bad);verifyDepth(b,rows,ticket,false,bad);
+        release(b,gate);b.jump(done);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(done);
+    }
+    /** After protected child-terminal reconciliation, distinguish an unentered reservation from actual restored/held frames. */
+    static void failedReturn(R8WordBuilder b,NativeContext context,Root root,FrameTicket ticket,Reg actualObservation,boolean unresolved,Label unknown){
+        verifyRoot(b,context,root,unknown);nonzero(b,actualObservation,unknown);Reg gate=ledgerLock(b,root.ledger());
+        Label bad=b.label("private-child-terminal-depth-invalid"),entered=b.label("private-child-terminal-entered"),restored=b.label("private-child-terminal-restored"),done=b.label("private-child-terminal-depth-settled");
+        acquire(b,gate);PrivateFrameRows rows=R8NativeActorLowering.privateFrameRows(b,context,bad);verifyActor(b,rows,root,bad);
+        Reg depth=field(b,rows.depthRow(),DEPTH,"current_depth"),reserved=field(b,rows.depthRow(),DEPTH,"reserved_depth"),held=field(b,rows.depthRow(),DEPTH,"unknown_hold");
+        b.branchZero(eq(b,depth,ticket.parentDepth()),entered);equal(b,rows.activeScope(),ticket.parentScope(),bad);
+        b.branchZero(eq(b,reserved,checkedAdd(b,ticket.reservedBefore(),b.literal(1),bad)),restored);
+        equal(b,held,ticket.unknownHold(),bad);settleFrame(b,rows.depthRow(),false,unresolved,bad);physicalFence(b);b.jump(done);
+        b.mark(restored);equal(b,reserved,ticket.reservedBefore(),bad);equal(b,held,ticket.unknownHold(),bad);b.jump(done);
+        b.mark(entered);
+        if(unresolved){require(b,ult(b,ticket.parentDepth(),depth),bad);require(b,not(b,eq(b,rows.activeScope(),ticket.parentScope())),bad);atMost(b,ticket.unknownHold(),held,bad);b.jump(done);}
+        else b.jump(bad);
+        b.mark(done);release(b,gate);Label ready=b.label("private-child-terminal-depth-ready");b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
 }

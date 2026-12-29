@@ -233,6 +233,18 @@ final class R8EvidenceStore {
         return putMetadata(artifactId,Json.canonicalBytes(Json.obj("schema","AIC.NativeProcessObservationScope/1","operation_id",operationId,"binding_ref",worker.scope().workerBinding().wire(),"lease_ref",guardRef(lease).wire(),"phase",phase),profile.cap("per_file_bytes")),null);
     }
 
+    synchronized ContentRef putNativeWitness(String artifactId,Map<String,Object> payload){
+        if(worker==null||!Set.of("ActualNativeOS","ActualNativeCPU","ActualNativeLoader","ActualNativeABI","ActualNativeRuntimeExit").contains(payload.get("kind")))throw invalid("Unregistered guarded native witness kind");
+        ContentRef admission=ContentRef.read(payload.get("admission_ref")),terminal=ContentRef.read(payload.get("actual_terminal_ref"));verifyPresent(admission);verifyPresent(terminal);
+        Map<String,Object> run=readJson(admission);R8Schema.ofAsset(R8NativeLinkCommand.SCHEMA).validate("RunAdmission",run);same(identity.wire(),run.get("identity"),"native witness run");
+        Map<String,Object> actual=readJson(terminal);same("AIC.NativeProcessTerminal/1",actual.get("schema"),"native witness terminal");same(identity.runId(),actual.get("run_id"),"native witness terminal run");
+        return putMetadata(artifactId,Json.canonicalBytes(payload,profile.cap("per_file_bytes")),null);
+    }
+    synchronized ContentRef putNativeLaunchProposal(String artifactId,Map<String,Object> payload){
+        if(worker==null||!"AIC.NativeLaunchProposal/1".equals(payload.get("schema")))throw invalid("Native launch proposal requires guarded worker control metadata");
+        same(identity.wire(),payload.get("identity"),"native launch proposal identity");return putMetadata(artifactId,Json.canonicalBytes(payload,profile.cap("per_file_bytes")),null);
+    }
+
     private ContentRef putTypedJson(String artifactId,TypedSchema typed,Map<String,Object> payload){
         Objects.requireNonNull(payload);typed.validate(payload);
         byte[] bytes=Json.canonicalBytes(payload,profile.cap("per_file_bytes"));

@@ -71,6 +71,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private final AdmissionControl admission;
     private final BrokerFactory brokerFactory;
     private final Map<R8GuardChannel.Ref,Entry> entries=new HashMap<>();
+    private final Set<R8GuardChannel.Ref> controllerProducedMetadata=new HashSet<>();
     private final Map<String,WorkerSlot> workerSlots=new LinkedHashMap<>();
     private final Map<String,WorkerPayloadSlot> workerPayloadSlots=new LinkedHashMap<>();
     private final Map<R8GuardChannel.Ref,R8GuardChannel.Ref> workerPayloadReceipts=new LinkedHashMap<>();
@@ -236,7 +237,8 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         String slot="guard-"+(++serial)+"-"+id()+".data";
         R8PrivateStage target=(budget.limitViolated()||stopRequested||!Instant.now().isBefore(grant.expiry()))&&restrictedEvidence!=null
                 ?restrictedEvidence:evidence;
-        return register(target,target.write(slot,bytes),name+"-"+serial,media,metadata);
+        R8GuardChannel.Ref ref=register(target,target.write(slot,bytes),name+"-"+serial,media,metadata);
+        if(metadata)controllerProducedMetadata.add(ref);return ref;
     }
     private synchronized Entry requireEntry(R8GuardChannel.Ref r) {
         Entry e=entries.get(r);
@@ -329,6 +331,35 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         Map<String,Object> v=Json.object(Json.parse(readVerifiedMetadata(r,budget.profile().cap("per_file_bytes"),controller)));
         if (asset!=null) schema(asset,type,v);
         return v;
+    }
+
+    /** Actual control-plane reads used by the registered native-action authority. */
+    synchronized Map<String,Object> readNativeAdmissionMetadata(R8GuardChannel.Ref ref,String asset,String definition){return metadata(ref,asset,definition);}
+    synchronized Map<String,Object> readNativeAdmissionContent(R8GuardChannel.Ref ref){
+        return Json.object(Json.parse(readNativeAdmissionBytes(ref)));
+    }
+    synchronized byte[] readNativeAdmissionBytes(R8GuardChannel.Ref ref){verifyReference(ref,controller);if(ref.sizeBytes()>budget.profile().cap("per_file_bytes"))throw blocked("Native control content exceeds metadata bound");byte[] bytes=R8FileIdentity.read(requireEntry(ref).item().path(),ref.sizeBytes());if(!Archive.sha256(bytes).equals(ref.sha256()))throw rejected("Native control content changed");return bytes;}
+    synchronized Path nativeAdmissionPath(R8GuardChannel.Ref ref){verifyReference(ref,controller);return requireEntry(ref).item().path();}
+    synchronized void verifyNativeAdmissionReference(R8GuardChannel.Ref ref){verifyReference(ref,controller);}
+    synchronized void verifyControllerNativeProof(R8GuardChannel.Ref ref){
+        if(!controllerProducedMetadata.contains(ref))throw blocked("Actual native authority proof is not a controller-produced occurrence");verifyReference(ref,controller);
+    }
+    synchronized void requireNativeControlIds(Set<String> mandatory,List<String> declared){
+        if(capability==null)throw blocked("Actual guard control capability unavailable");Map<String,Object> actual=metadata(capability,PROTOCOL,"CapabilitySnapshot");
+        Set<String> provided=Set.copyOf(Json.array(actual.get("available_control_ids")).stream().map(Json::text).toList());
+        if(new HashSet<>(declared).size()!=declared.size()||!declared.containsAll(mandatory)||!provided.containsAll(declared))throw blocked("Native action omits required or unavailable actual guard controls");
+    }
+    synchronized R8GuardChannel.Ref retainNativeActorPermit(String operationId,String activeStageOperation){
+        R8GuardChannel.Scope scope=nativeAdmissionScope();Stage parent=stages.get(activeStageOperation);
+        if(parent==null||!Set.of(R8Product.Stage.LINK,R8Product.Stage.EXECUTE,R8Product.Stage.AUTHORIZATION).contains(parent.stage())||actorLedger==null)
+            throw blocked("Actual active native stage and common actor ledger unavailable");
+        R8ActorLedger.Snapshot snapshot=actorLedger.snapshot();R8ActorLedger.ActorView worker=snapshot.actors().stream().filter(a->a.state()==R8ActorLedger.State.LIVE&&a.actor().admission().intent().role()==R8ActorLedger.Role.WORKER&&a.actor().birth().identity().pid()==workerPipe.pid()&&a.actor().birth().identity().generation().equals(workerPipe.processGeneration())).findFirst().orElseThrow(()->blocked("Actual live requesting worker actor not established"));
+        if(snapshot.unresolved()||snapshot.knownLimitViolation()||snapshot.admissionsClosed())throw blocked("Actual actor ledger cannot admit native request");
+        return retainMetadata("native-actor-permit",Json.obj("schema","AIC.NativeActorPermit/1","run_id",scope.identity().get("run_id"),"operation_id",operationId,"actor_id",Long.toString(workerPipe.pid()),"actor_generation",workerPipe.processGeneration(),"stage_operation_id",activeStageOperation,"stage",parent.stage().name(),"actual_worker_birth_ref",worker.actor().birth().observation().wire(),"actual_worker_admission_ref",worker.actor().priorAdmission().wire(),"state","ADMITTED"));
+    }
+    synchronized R8GuardChannel.Scope nativeAdmissionScope(){
+        if(binding==null||workerPipe==null||stopRequested)throw blocked("Actual live native action control binding unavailable");
+        return new R8GuardChannel.Scope(controller.identity(),R8GuardChannel.Kind.WORKER,controller.providerProfile(),controller.authorization(),controller.resourceProfile(),controller.hostProfile(),binding);
     }
     synchronized R8GuardChannel.Ref authorizeDeadline(Set<R8GuardChannel.Command> commands,long expiresNanos) {
         grant.require(R8Policy.Action.WRITE_STAGING); before(expiresNanos);

@@ -56,7 +56,7 @@ final class R8NativeLinkObservation {
             Object interpreter=Json.object(row.get("target_specific_args")).get("interpreter");same(shared?null:interpreter,loader.get("interpreter"),"Native ELF interpreter differs from frozen target");
             require(loader.get("rpath")==null&&loader.get("runpath")==null,"Native ELF image contains ambient dynamic search path");if(shared)same(command.startup().imageName(),loader.get("soname"),"Native ELF SONAME differs");
         }else if(windows(target)){
-            if(shared){Object name=loader.get("export_library");require(name instanceof String actual&&command.startup().imageName().toLowerCase(Locale.ROOT).equals(actual.toLowerCase(Locale.ROOT)),"Native PE export library identity differs");}
+            if(shared){Object name=loader.get("export_library");require(name==null&&command.startup().exports().isEmpty()||name instanceof String actual&&command.startup().imageName().toLowerCase(Locale.ROOT).equals(actual.toLowerCase(Locale.ROOT)),"Native PE export library identity differs");}
         }else{
             require(Json.array(loader.get("rpaths")).isEmpty(),"Native Mach-O image contains an unapproved runtime search path");
             if(shared)same(command.startup().imageName(),loader.get("install_name"),"Native Mach-O install name differs");

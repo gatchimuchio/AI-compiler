@@ -359,7 +359,7 @@ final class R8NativeArchive {
             require(member != null && offset >= previous, "Archive first linker record does not refer to ascending actual member header");
             previous = offset;
             Text text = textAt(payload, positions, payload.length);
-            safeSymbol(text.value()); positions = text.end();
+            if(format.equals(COFF))safeCoffIndexSymbol(text.value());else safeSymbol(text.value()); positions = text.end();
             result.add(new IndexEntry(text.value(), offset, member, null));
         }
         long expected = format.equals(GNU) ? align(positions, wide ? 8 : 2, payload.length) : positions;
@@ -393,7 +393,7 @@ final class R8NativeArchive {
             int nativeIndex = (int) reader.unsigned(indexOffset + 2L * i, 2);
             require(nativeIndex > 0 && nativeIndex <= count, "COFF linker symbol has invalid one-based member index");
             int member = nativeIndex - 1;
-            Text text = textAt(payload, textOffset, payload.length); textOffset = text.end(); safeSymbol(text.value());
+            Text text = textAt(payload, textOffset, payload.length); textOffset = text.end(); safeCoffIndexSymbol(text.value());
             require(previousName == null || compareText(previousName, text.value()) < 0
                             || previousName.equals(text.value()) && member >= previousMember,
                     "COFF second linker symbol names are not in lexical/member order");
@@ -630,7 +630,7 @@ final class R8NativeArchive {
                     while (stop < start + 8 && bytes[stop] != 0) stop++;
                     name = decode(bytes, start, stop - start);
                 }
-                safeSymbol(name); eligible.add(name);
+                safeCoffIndexSymbol(name); eligible.add(name);
             }
             i += 1 + aux;
         }
@@ -816,6 +816,11 @@ final class R8NativeArchive {
     private static void safeSymbol(String value) {
         require(value != null && !value.isEmpty() && StandardCharsets.UTF_8.newEncoder().canEncode(value)
                         && value.codePoints().noneMatch(Character::isISOControl), "Archive index symbol is empty, malformed or contains controls");
+    }
+    /** Native COFF import library null-thunk sentinel is an actual symbol, never a path or generated user name. */
+    private static void safeCoffIndexSymbol(String value) {
+        if(value!=null&&value.startsWith("\u007f")&&value.substring(1).matches("[A-Za-z0-9_.$?@-]+_NULL_THUNK_DATA"))return;
+        safeSymbol(value);
     }
     private static void safeName(String name) {
         safeSymbol(name);

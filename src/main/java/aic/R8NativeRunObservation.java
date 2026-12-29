@@ -84,12 +84,12 @@ final class R8NativeRunObservation {
             if(type.equals("EXCEPTION"))return Json.obj("kind","EXCEPTION","native_code",R8EvidenceStore.known(Json.text(report.get("native_code"))),"evidence_ref",witness.runtimeExit().wire());
             if(type.equals("NORMAL_EXIT")&&witness.typedResult().present()){
                 same(witness.typedResult().wire(),report.get("typed_result_ref"),"Actual native typed terminal result differs from runtime witness");
-                if(!"SIGNAL".equals(os.get("kind"))&&Boolean.TRUE.equals(report.get("normal_return_proved"))&&Objects.equals(report.get("native_code"),os.get("native_status")))return Json.obj("kind","NORMAL_EXIT","native_code",Json.text(report.get("native_code")),"typed_result_ref",witness.typedResult().wire());
+                boolean actualNormal="NORMAL_EXIT".equals(os.get("kind"))||"UNKNOWN".equals(os.get("kind"))&&"NORMAL_EXIT".equals(report.get("os_exit_kind"))&&report.get("actual_os_exit_source_ref")!=null;
+                if(actualNormal&&Boolean.TRUE.equals(report.get("normal_return_proved"))&&Objects.equals(report.get("native_code"),os.get("native_status")))return Json.obj("kind","NORMAL_EXIT","native_code",Json.text(report.get("native_code")),"typed_result_ref",witness.typedResult().wire());
             }
         }
         if("SIGNAL".equals(os.get("kind")))return Json.obj("kind","SIGNAL","signal",R8EvidenceStore.known(Json.text(os.get("native_status"))),"evidence_ref",terminalRef.wire());
-        if("NORMAL_EXIT".equals(os.get("kind")))return Json.obj("kind","NORMAL_EXIT","native_code",Json.text(os.get("native_status")),"typed_result_ref",witness.typedResult().wire());
-        return abnormal("UNKNOWN","OS native exit cause not independently identified",terminalRef);
+        return abnormal("UNKNOWN","OS native exit category or typed return witness not fully established",terminalRef);
     }
     private static Map<String,Object> abnormal(String kind,String reason,ContentRef evidence){return Json.obj("kind",kind,"reason",reason,"evidence_ref",evidence.wire());}
 }

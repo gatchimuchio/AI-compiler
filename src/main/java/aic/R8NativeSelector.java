@@ -42,6 +42,7 @@ final class R8NativeSelector {
         Reg observedFailureExit(R8WordBuilder b,NativeContext context,Admission admission,R8CallRuntime.Cause cause,Label invalid);
         void verifyCallTerminal(R8WordBuilder b,NativeContext context,Admission admission,int status,Reg callerObservation,Label invalid);
         void leave(R8WordBuilder b,Function function,NativeContext context,Slot result,Admission admission,Continuation continuation,Label invalid);
+        void finalizeFrame(R8WordBuilder b,NativeContext context,int status,Label unknown);
         void symbolicConstant(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8LogicalValue.Value value,Slot result,Label invalid);
         void runtime(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Registers values,Admission admission,Continuation continuation,Label invalid);
         void control(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,Registers values,Admission admission,Continuation continuation,Label invalid);
@@ -119,6 +120,7 @@ final class R8NativeSelector {
         // Emission builds both dynamic paths. Preserve the compile-time ticket for the nontrapping continuation.
         Admission saved=active;finishAdmission("TRAPPED",code,lane);active=saved;
         knownFailureExit(saved,R8CallRuntime.Cause.TRAP_EXIT,1);
+        boundary.finalizeFrame(builder,context,1,invalid);
     }
     private void knownFailureExit(Admission actual,R8CallRuntime.Cause cause,int primaryStatus){
         Reg closure=boundary.observedFailureExit(builder,context,actual,cause,invalid);
@@ -127,12 +129,12 @@ final class R8NativeSelector {
         builder.status(2);builder.mark(known);
     }
     private final Continuation continuation=new Continuation(){
-        @Override public void terminal(int status,String outcome,String diagnostic,Reg lane){Admission saved=active;finishAdmission(outcome,diagnostic,lane);active=saved;builder.status(status);}
-        @Override public void observedHelperTrap(){if(active==null)throw defect("Actual helper trap lacks caller admission");boundary.verifyHelperTrap(builder,context,active,invalid);knownFailureExit(active,R8CallRuntime.Cause.TRAP_EXIT,1);builder.status(1);}
-        @Override public void observedHelperBlocked(){if(active==null)throw defect("Actual helper refusal lacks caller admission");Admission saved=active;finishAdmission("BLOCKED",null,null);active=saved;knownFailureExit(saved,R8CallRuntime.Cause.BLOCKED,3);builder.status(3);}
+        @Override public void terminal(int status,String outcome,String diagnostic,Reg lane){Admission saved=active;finishAdmission(outcome,diagnostic,lane);active=saved;boundary.finalizeFrame(builder,context,status,invalid);builder.status(status);}
+        @Override public void observedHelperTrap(){if(active==null)throw defect("Actual helper trap lacks caller admission");boundary.verifyHelperTrap(builder,context,active,invalid);knownFailureExit(active,R8CallRuntime.Cause.TRAP_EXIT,1);boundary.finalizeFrame(builder,context,1,invalid);builder.status(1);}
+        @Override public void observedHelperBlocked(){if(active==null)throw defect("Actual helper refusal lacks caller admission");Admission saved=active;finishAdmission("BLOCKED",null,null);active=saved;knownFailureExit(saved,R8CallRuntime.Cause.BLOCKED,3);boundary.finalizeFrame(builder,context,3,invalid);builder.status(3);}
         @Override public void observedCallTerminal(int status,Reg callerObservation,boolean unknown){
             if(active==null||status<1||status>3||unknown!=(status==2))throw defect("Actual nested call terminal outcome differs");
-            boundary.verifyCallTerminal(builder,context,active,status,callerObservation,invalid);R8NativeGuardLowering.settleOccurrence(builder,active.slot(),active.ordinal(),callerObservation,unknown,invalid);builder.status(status);
+            boundary.verifyCallTerminal(builder,context,active,status,callerObservation,invalid);R8NativeGuardLowering.settleOccurrence(builder,active.slot(),active.ordinal(),callerObservation,unknown,invalid);boundary.finalizeFrame(builder,context,status,invalid);builder.status(status);
         }
         @Override public void completedEdge(String target){Admission saved=active;finishAdmission("COMPLETED",null,null);active=saved;builder.jump(edge(target));}
     };
@@ -173,7 +175,7 @@ final class R8NativeSelector {
                 }
                 builder.jump(edge(attr(node,"default_edge")));
             }
-            case "ret"->{List<Slot> inputs=registers.operands(node);boundary.leave(builder,function,context,inputs.isEmpty()?null:inputs.get(0),admission,continuation,invalid);finishAdmission("COMPLETED",null,null);builder.status(0);}
+            case "ret"->{List<Slot> inputs=registers.operands(node);boundary.leave(builder,function,context,inputs.isEmpty()?null:inputs.get(0),admission,continuation,invalid);finishAdmission("COMPLETED",null,null);boundary.finalizeFrame(builder,context,0,invalid);builder.status(0);}
             case "trap","error.return","exception.raise","resume","invoke"->{boundary.control(builder,context,function,op,registers,admission,continuation,invalid);active=null;}
             default->throw defect("Absent exact native terminator lowering "+node.opId());
         }
