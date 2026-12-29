@@ -210,6 +210,10 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         Map<String,Object> proof=read(actualStartup);
         require("ACTUAL_NATIVE_WINDOWS_STARTUP_ENDPOINT".equals(proof.get("kind"))&&gate.evidence().wire().equals(proof.get("actual_root_gate_ref"))&&gate.root().birth().observation().wire().equals(proof.get("actual_root_birth_ref"))&&n.meterBinding.wire().equals(proof.get("actual_actor_meter_binding_ref"))&&Boolean.TRUE.equals(proof.get("actual_native_payload_unstarted")),"Actual native startup endpoint does not bind the same guarded root and meter");
         read(Ref.read(proof.get("actual_endpoint_observation_ref")));
+        Map<String,Object> meter=read(n.meterBinding);
+        require(Objects.equals(meter.get("actual_root_accounting_completion_ref"),proof.get("actual_root_accounting_completion_ref")),"Actual startup endpoint omitted the accounted native root");
+        Map<String,Object> managed=read(Ref.read(proof.get("actual_root_managed_accounting_ref")));
+        require("ACTUAL_NATIVE_WINDOWS_ROOT_MANAGED_ACCOUNTING_ADMISSION".equals(managed.get("kind"))&&Objects.equals(proof.get("actual_root_accounting_completion_ref"),managed.get("actual_root_accounting_completion_ref")),"Actual startup endpoint lacks its managed root accounting lineage");
         n.startupPublication=actualStartup;
     }
     synchronized void beginNativePayloadRelease(NativeAdmission slice){
@@ -253,6 +257,11 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
             require(gate.evidence().wire().equals(proof.get("actual_guard_root_gate_ref"))&&Objects.equals(guard.get("actual_primary_thread_id"),proof.get("actual_primary_thread_id"))&&Objects.equals(guard.get("actual_primary_thread_creation_ticks"),proof.get("actual_primary_thread_creation_ticks"))&&guard.get("actual_primary_thread_id") instanceof String&&guard.get("actual_primary_thread_creation_ticks") instanceof String&&Boolean.TRUE.equals(guard.get("actual_primary_thread_live")),"Actual Windows native root meter binding lacks its observed primary thread");
             Map<String,Object> custody=read(Ref.read(proof.get("actual_ledger_custody_ref")));
             require("ACTUAL_NATIVE_BOOTSTRAP_LEDGER_CUSTODY".equals(custody.get("kind"))&&gate.evidence().wire().equals(custody.get("actual_root_gate_ref"))&&gate.root().birth().observation().wire().equals(custody.get("actual_root_birth_ref"))&&Boolean.TRUE.equals(custody.get("actual_native_counter_readback_verified")),"Actual Windows native root meter binding lacks its common ledger custody");
+            require(Objects.equals(custody.get("actual_root_accounting_completion_ref"),proof.get("actual_root_accounting_completion_ref"))&&Objects.equals(custody.get("actual_root_accounting_after_snapshot_ref"),proof.get("actual_root_accounting_after_snapshot_ref")),"Actual Windows native meter lacks the same physically accounted root");
+            Map<String,Object> accounting=read(Ref.read(proof.get("actual_root_accounting_completion_ref")));
+            require("ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_ACCOUNTING_COMPLETE".equals(accounting.get("kind"))&&gate.evidence().wire().equals(accounting.get("actual_root_gate_ref"))&&gate.root().birth().observation().wire().equals(accounting.get("actual_root_birth_ref"))
+                    &&Objects.equals(guard.get("actual_primary_thread_id"),accounting.get("actual_primary_thread_id"))&&Objects.equals(guard.get("actual_primary_thread_creation_ticks"),accounting.get("actual_primary_thread_creation_ticks"))
+                    &&"1".equals(accounting.get("bootstrap_primary_thread_consumed"))&&Boolean.TRUE.equals(accounting.get("all_other_ledger_bytes_verified_preserved"))&&Boolean.TRUE.equals(accounting.get("actual_native_payload_unstarted")),"Actual Windows root slot conversion proof is unavailable");
         }
         n.meter=runtime;n.meterBinding=actualBinding;
     }

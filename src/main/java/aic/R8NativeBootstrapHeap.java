@@ -8,6 +8,9 @@ import aic.R8NativeLedgerBootstrap.ClaimState;
 import aic.R8NativeLedgerBootstrap.Publication;
 import aic.R8NativeLedgerBootstrap.Region;
 import aic.R8NativeLedgerReservationAccess.Span;
+import aic.R8ManagedMeter.CounterKey;
+import aic.R8ManagedMeter.Metric;
+import aic.R8NativeSidecars.RecordImage;
 import aic.R8ProtectedNativeManagedPlan.Binding;
 import aic.R8ProtectedNativeManagedPlan.LeaseIdentity;
 import java.math.BigInteger;
@@ -25,9 +28,19 @@ final class R8NativeBootstrapHeap {
     record Snapshot(long used,long reserved,long unknown,long nextIdentity,Ref actual,List<Allocation> allocations){Snapshot{Objects.requireNonNull(actual);allocations=List.copyOf(allocations);}}
     enum LocalTransactionKind { RESERVE, SETTLE }
     record LocalLedgerTransaction(LocalTransactionKind kind,Allocation allocation,List<Region> readRegions,List<Span> writeSpans,Ref evidence){LocalLedgerTransaction{Objects.requireNonNull(kind);Objects.requireNonNull(allocation);readRegions=List.copyOf(readRegions);writeSpans=List.copyOf(writeSpans);Objects.requireNonNull(evidence);}}
+    enum RootCounterSource { LEASE_PROCESS, LEASE_CHILD, BOOTSTRAP_PRIMARY_THREAD }
+    record RootCounterDelta(CounterKey key,RootCounterSource source,Span used,long usedBefore,long usedAfter,Span reserved,long reservedBefore,long reservedAfter){
+        RootCounterDelta{Objects.requireNonNull(key);Objects.requireNonNull(source);Objects.requireNonNull(used);Objects.requireNonNull(reserved);require(used.region().equals(reserved.region())&&used.offset()!=reserved.offset()&&used.bytes()==8&&reserved.bytes()==8&&usedBefore>=0&&reservedBefore>0&&usedAfter==Math.addExact(usedBefore,1)&&reservedAfter==reservedBefore-1,"Actual native root counter conversion differs");}
+        Map<String,Object> wire(){return Json.obj("metric",key.metric().field,"scope_identity",Long.toString(key.scopeIdentity()),"source",source.name(),"counter_table_address",used.region().address().toString(),"counter_charge",Long.toString(used.region().charge()),"used_offset",Long.toString(used.offset()),"reserved_offset",Long.toString(reserved.offset()),"used_before",Long.toString(usedBefore),"used_after",Long.toString(usedAfter),"reserved_before",Long.toString(reservedBefore),"reserved_after",Long.toString(reservedAfter));}
+    }
+    record RootLedgerTransaction(Allocation allocation,List<Region> readRegions,List<RootCounterDelta> deltas,Ref reserveCompletion,Ref originalTargetView,Ref reserveSnapshot,
+                                 String expectedBeforeSha256,R8ProtectedActorAuthority.NativeGate gate,R8WindowsGuard.RootThreadIdentity primaryThread,Ref evidence){
+        RootLedgerTransaction{for(Object value:List.of(allocation,reserveCompletion,originalTargetView,reserveSnapshot,expectedBeforeSha256,gate,primaryThread,evidence))Objects.requireNonNull(value);readRegions=List.copyOf(readRegions);deltas=List.copyOf(deltas);require(expectedBeforeSha256.matches("[0-9a-f]{64}")&&(deltas.size()==2||deltas.size()==3),"Actual root ledger transaction population differs");}
+        List<Span> writeSpans(){List<Span> spans=new ArrayList<>();for(RootCounterDelta delta:deltas){spans.add(delta.used());spans.add(delta.reserved());}return List.copyOf(spans);}
+    }
     private static final class Entry {
         final Reservation reservation;State state=State.RESERVED;Physical physical;Allocation allocation;Ref last;
-        Claim initialization;R8ProtectedActorAuthority.NativeGate initializationGate;Publication localPublication;LocalLedgerTransaction ledgerTransaction,settlementTransaction;Ref ledgerTransactionCompletion,settlementTransactionCompletion;Ref knownRetirement,delegation,roleAssignment,targetObservation,targetInitializedObservation,gatedPublication,targetRetirement;boolean delegated;
+        Claim initialization;R8ProtectedActorAuthority.NativeGate initializationGate;Publication localPublication;LocalLedgerTransaction ledgerTransaction,settlementTransaction;RootLedgerTransaction rootAccounting;Ref ledgerTransactionCompletion,settlementTransactionCompletion,rootAccountingTarget,rootAccountingCompletion;Ref knownRetirement,delegation,roleAssignment,targetObservation,targetInitializedObservation,gatedPublication,targetRetirement;boolean delegated;
         Entry(Reservation reservation){this.reservation=reservation;last=reservation.receipt();}
     }
     private final Binding binding;private final LeaseIdentity lease;private final R8GuardSupervisor supervisor;
@@ -117,6 +130,106 @@ final class R8NativeBootstrapHeap {
     synchronized void finishLocalLedgerTransaction(Reservation reservation,LocalLedgerTransaction transaction,Ref completion){Entry e=entry(reservation);verifyLocalLedgerTransaction(reservation,e.physical,transaction);supervisor.verifyControllerNativeProof(completion);Map<String,Object> source=supervisor.readNativeAdmissionContent(completion);String kind=transaction.kind()==LocalTransactionKind.RESERVE?"ACTUAL_NATIVE_LEDGER_PREPAYLOAD_RESERVATION_COMPLETE":"ACTUAL_NATIVE_LEDGER_LOCAL_UNUSED_SETTLEMENT_COMPLETE";require(kind.equals(source.get("kind"))&&binding.plan().identity().equals(source.get("identity"))&&lease.leaseId().equals(source.get("lease_id"))&&transaction.evidence().wire().equals(source.get("transaction_ref"))&&e.allocation.receipt().wire().equals(source.get("allocation_ref")),"Actual native ledger transaction completion differs");if(transaction.kind()==LocalTransactionKind.RESERVE)e.ledgerTransactionCompletion=completion;else e.settlementTransactionCompletion=completion;}
     synchronized void acceptVerifiedManagedSettlement(Ref receipt){require(verifiedManagedSettlement==null,"Actual native managed settlement already accepted");supervisor.verifyControllerNativeProof(receipt);Map<String,Object> proof=supervisor.readNativeAdmissionContent(receipt);require("AIC.ProtectedNativeManagedReceipt/1".equals(proof.get("schema"))&&lease.wire().equals(proof.get("lease"))&&"SETTLE".equals(proof.get("transition"))&&Boolean.TRUE.equals(proof.get("unused_proved")),"Actual verified native managed settlement scope differs");verifiedManagedSettlement=receipt;}
     synchronized Ref localLedgerTransactionCompletion(Reservation reservation){Entry e=entry(reservation);require(e.state==State.COMMITTED&&e.ledgerTransactionCompletion!=null,"Actual completed native ledger reservation unavailable");supervisor.verifyControllerNativeProof(e.ledgerTransactionCompletion);return e.ledgerTransactionCompletion;}
+    private record CounterLocation(Region region,int rowOffset,RecordImage row){}
+    private CounterLocation rootCounter(Admission admission,R8NativeInitialLedgerCapture capture,Metric metric){
+        List<CounterKey> keys=admission.initialCounters().keySet().stream().sorted(Comparator.comparingInt((CounterKey key)->key.metric().code).thenComparingLong(CounterKey::scopeIdentity)).toList();
+        CounterKey key=new CounterKey(metric,binding.runtime().ledgerId());int ordinal=keys.indexOf(key);require(ordinal>=0,"Actual native root counter absent");
+        Region region=admission.counters().backing();int offset=Math.multiplyExact(ordinal,R8NativeSidecars.stride("BudgetCounterRecord"));
+        RecordImage row=R8NativeSidecars.decode("BudgetCounterRecord",capture.read(region.address(),Math.toIntExact(region.bytes()),BigInteger.valueOf(region.charge())),offset);
+        R8NativeSidecars.verifyBudgetCounter(row,capture);
+        require(row.word("metric_code").equals(BigInteger.valueOf(metric.code))&&row.word("scope_identity").equals(BigInteger.valueOf(binding.runtime().ledgerId()))
+                &&row.word("counter_id").equals(BigInteger.valueOf(admission.initialCounters().get(key).id())),"Actual native root counter identity or ordinal differs");
+        return new CounterLocation(region,offset,row);
+    }
+    private static long counterValue(CounterLocation location,String field){return location.row().word(field).longValueExact();}
+    private long ownedHold(R8NativeLocalLedgerReservation.Result actual,Metric metric){
+        var amount=actual.receipt().counters().get(new CounterKey(metric,binding.runtime().ledgerId()));
+        if(amount==null)return 0;
+        require(amount.spent()==0&&amount.live()==0&&amount.unknown()==0,"Actual root lease counter reservation was previously consumed");
+        return amount.held();
+    }
+    private RootCounterDelta rootDelta(Metric metric,RootCounterSource source,CounterLocation location){
+        long used=counterValue(location,"used"),held=counterValue(location,"reserved"),unknown=counterValue(location,"unknown_hold"),limit=counterValue(location,"limit");
+        require(used>=0&&held>0&&unknown==0&&used<limit&&held<=limit-used,"Actual root counter conversion exceeds existing hold or selected cap");
+        Span usedSpan=new Span(location.region(),Math.addExact(location.rowOffset(),R8NativeSidecars.fieldOffset("BudgetCounterRecord","used")),8);
+        Span heldSpan=new Span(location.region(),Math.addExact(location.rowOffset(),R8NativeSidecars.fieldOffset("BudgetCounterRecord","reserved")),8);
+        return new RootCounterDelta(new CounterKey(metric,binding.runtime().ledgerId()),source,usedSpan,used,Math.addExact(used,1),heldSpan,held,held-1);
+    }
+    /** One exact root/thread conversion, only after the reserve bytes are mapped into the actual suspended native root. */
+    synchronized RootLedgerTransaction beginWindowsRootAccounting(Reservation reserved,Admission admission,Publication publication,R8NativeLocalLedgerReservation.Result reserve,
+                        R8ProtectedActorAuthority.NativeGate gate,R8WindowsGuard.RootThreadIdentity primary)throws R8ExecutionGuard.GuardFailure{
+        Entry e=entry(reserved);checkOpen();verifyGate(gate);
+        require("SUSPENDED_NATIVE_IMAGE".equals(gate.phase())&&e.state==State.COMMITTED&&e.delegated&&e.rootAccounting==null&&e.rootAccountingTarget==null&&e.rootAccountingCompletion==null&&e.targetRetirement==null&&e.targetInitializedObservation==null
+                &&e.targetObservation!=null&&e.ledgerTransactionCompletion!=null&&e.ledgerTransactionCompletion.equals(reserve.actualMutation())&&e.settlementTransaction==null
+                &&e.localPublication!=null&&e.localPublication.equals(publication)&&e.allocation.equals(admission.ledger().allocation()),"Actual guarded common ledger root accounting unavailable or already attempted");
+        require("COMMON_LEDGER".equals(supervisor.readNativeAdmissionContent(bootstrapRoleAssignment(reserved)).get("role")),"Actual root accounting allocation role differs");
+        reserve.verify(lease,binding,reserve.receipt(),supervisor);
+        R8ProtectedActorAuthority actors=supervisor.nativeActorAuthority();R8ActorLedger.NativeAdmission slice=actors.activeNativeAdmission(binding.plan().operationId());
+        require(actors.actualNativeRoot(slice).equals(gate.root())&&!slice.meterClaimed(binding.runtime())&&slice.rootCharge()!=null,"Actual native root meter was previously bound or root differs");
+        Object actualHostGate=actors.nativeGateAccess(binding.plan().operationId());
+        require(actualHostGate instanceof R8WindowsGuard.NativeRootGate,"Actual Windows primary thread gate unavailable");
+        R8WindowsGuard.NativeRootGate hostGate=(R8WindowsGuard.NativeRootGate)actualHostGate;
+        require(hostGate.proof().equals(gate)&&hostGate.primaryThread(gate.root()).equals(primary)&&primary.processId()==gate.root().birth().identity().pid()&&primary.threadId()>0&&primary.creationTicks()!=0,"Actual guarded primary thread identity differs");
+        Map<String,Object> target=targetProof(e,gate,e.targetObservation,"ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW"),completion=supervisor.readNativeAdmissionContent(e.ledgerTransactionCompletion);
+        String digest=Json.text(completion.get("actual_full_backing_sha256"));
+        require(digest.matches("[0-9a-f]{64}")&&e.ledgerTransactionCompletion.wire().equals(target.get("actual_ledger_reservation_completion_ref"))&&digest.equals(target.get("local_and_target_sha256")),"Actual root target does not hold the completed reservation bytes");
+        CounterLocation process=rootCounter(admission,reserve.after(),Metric.PROCESS_TREE_LIMIT),child=rootCounter(admission,reserve.after(),Metric.CHILD_COUNT),thread=rootCounter(admission,reserve.after(),Metric.NATIVE_THREADS);
+        CounterLocation preThread=rootCounter(admission,reserve.before(),Metric.NATIVE_THREADS);
+        require(counterValue(process,"used")==slice.priorProcessCount()&&counterValue(child,"used")==slice.priorChildCount()
+                &&ownedHold(reserve,Metric.PROCESS_TREE_LIMIT)>=1&&counterValue(process,"reserved")>=ownedHold(reserve,Metric.PROCESS_TREE_LIMIT),"Actual root process slot not held by this lease");
+        require(admission.frames().size()==1&&counterValue(preThread,"used")==0&&counterValue(preThread,"reserved")==1&&counterValue(preThread,"unknown_hold")==0
+                &&counterValue(thread,"used")==0&&counterValue(thread,"reserved")==Math.addExact(1,ownedHold(reserve,Metric.NATIVE_THREADS))&&counterValue(thread,"unknown_hold")==0,
+                "Actual root primary thread does not have the unique bootstrap pre-admission hold");
+        var frame=admission.frames().get(0);supervisor.verifyControllerNativeProof(frame.admission());Map<String,Object> worker=supervisor.readNativeAdmissionContent(frame.admission());
+        require("ACTUAL_NATIVE_WORKER_PRE_ADMISSION".equals(worker.get("kind"))&&binding.plan().identity().equals(worker.get("identity"))&&lease.leaseId().equals(worker.get("lease_id"))
+                &&Long.toString(frame.worker().id()).equals(worker.get("worker_id"))&&Long.toString(frame.worker().generation()).equals(worker.get("worker_generation"))
+                &&"RESERVED".equals(worker.get("physical_thread_slot_state")),"Actual root primary thread worker pre-admission proof differs");
+        List<RootCounterDelta> deltas=new ArrayList<>();deltas.add(rootDelta(Metric.PROCESS_TREE_LIMIT,RootCounterSource.LEASE_PROCESS,process));
+        if(slice.rootCharge()==R8ActorLedger.Charge.PROCESS_AND_CHILD){
+            require(ownedHold(reserve,Metric.CHILD_COUNT)>=1&&counterValue(child,"reserved")>=ownedHold(reserve,Metric.CHILD_COUNT),"Actual root child slot not held by this lease");
+            deltas.add(rootDelta(Metric.CHILD_COUNT,RootCounterSource.LEASE_CHILD,child));
+        }
+        deltas.add(rootDelta(Metric.NATIVE_THREADS,RootCounterSource.BOOTSTRAP_PRIMARY_THREAD,thread));
+        Ref start=retain("native-windows-root-ledger-accounting-start",Json.obj("kind","ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_ACCOUNTING_START","identity",binding.plan().identity(),"lease_id",lease.leaseId(),
+                "allocation_ref",e.allocation.receipt().wire(),"actual_ledger_reservation_completion_ref",reserve.actualMutation().wire(),"actual_reserved_snapshot_ref",reserve.after().snapshotRef().wire(),"actual_reservation_receipt_ref",reserve.receipt().evidence().wire(),"initial_target_view_ref",e.targetObservation.wire(),
+                "actual_root_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),"native_admission_ref",slice.priorAdmission().wire(),"actual_primary_thread_id",Long.toUnsignedString(primary.threadId()),"actual_primary_thread_creation_ticks",Long.toUnsignedString(primary.creationTicks()),
+                "expected_before_full_sha256",digest,"counter_deltas",deltas.stream().map(RootCounterDelta::wire).toList(),"actual_native_payload_unstarted",true));
+        e.rootAccounting=new RootLedgerTransaction(e.allocation,e.ledgerTransaction.readRegions(),deltas,reserve.actualMutation(),e.targetObservation,reserve.after().snapshotRef(),digest,gate,primary,start);
+        return e.rootAccounting;
+    }
+    synchronized void verifyWindowsRootAccounting(Reservation reservation,Physical physical,RootLedgerTransaction transaction){
+        Entry e=entry(reservation);checkOpen();verifyGate(transaction.gate());supervisor.verifyControllerNativeProof(transaction.evidence());
+        require(e.state==State.COMMITTED&&e.physical.equals(physical)&&e.allocation.equals(transaction.allocation())&&e.rootAccounting==transaction&&e.rootAccountingCompletion==null
+                &&e.delegated&&e.targetRetirement==null&&e.targetObservation.equals(transaction.originalTargetView())&&e.ledgerTransactionCompletion.equals(transaction.reserveCompletion()),"Actual root ledger accounting no longer exclusive");
+    }
+    synchronized void observeWindowsRootAccountingTarget(Reservation reservation,Physical physical,RootLedgerTransaction tx,Ref actualTarget){
+        verifyWindowsRootAccounting(reservation,physical,tx);Entry e=entry(reservation);
+        Map<String,Object> proof=targetProof(e,tx.gate(),actualTarget,"ACTUAL_NATIVE_BOOTSTRAP_ROOT_ACCOUNTING_TARGET_VIEW");
+        require(e.rootAccountingTarget==null&&tx.evidence().wire().equals(proof.get("actual_root_accounting_transaction_ref"))&&tx.originalTargetView().wire().equals(proof.get("initial_target_view_ref"))&&tx.reserveCompletion().wire().equals(proof.get("actual_ledger_reservation_completion_ref"))
+                &&tx.expectedBeforeSha256().equals(proof.get("before_full_backing_sha256"))&&proof.get("local_and_target_sha256") instanceof String digest&&digest.matches("[0-9a-f]{64}"),"Actual root target accounting view differs");
+        e.rootAccountingTarget=actualTarget;
+    }
+    synchronized void finishWindowsRootAccounting(Reservation reservation,RootLedgerTransaction tx,R8WindowsRootLedgerAccounting.Result actual){
+        Entry e=entry(reservation);verifyWindowsRootAccounting(reservation,e.physical,tx);
+        require(e.rootAccountingTarget!=null&&e.rootAccountingTarget.equals(actual.actualTargetView())&&tx.expectedBeforeSha256().equals(actual.beforeFullSha256()),"Actual root target accounting observation unavailable");
+        supervisor.verifyControllerNativeProof(actual.completion());actual.before().verifyCaptured(lease,binding.actualControllerAdmission());actual.after().verifyCaptured(lease,binding.actualControllerAdmission());
+        Map<String,Object> source=supervisor.readNativeAdmissionContent(actual.completion());
+        Map<String,Object> target=targetProof(e,tx.gate(),actual.actualTargetView(),"ACTUAL_NATIVE_BOOTSTRAP_ROOT_ACCOUNTING_TARGET_VIEW");
+        Map<CounterKey,Long> consumed=new LinkedHashMap<>();for(RootCounterDelta delta:tx.deltas())if(delta.source()!=RootCounterSource.BOOTSTRAP_PRIMARY_THREAD)consumed.put(delta.key(),1L);
+        Map<String,Object> consumedWire=new LinkedHashMap<>();consumed.forEach((key,value)->consumedWire.put(key.metric().field+"/"+key.scopeIdentity(),Long.toString(value)));
+        require(consumed.equals(actual.leaseConsumed())&&actual.bootstrapPrimaryThreadConsumed()==1&&"ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_ACCOUNTING_COMPLETE".equals(source.get("kind"))
+                &&binding.plan().identity().equals(source.get("identity"))&&lease.leaseId().equals(source.get("lease_id"))&&e.allocation.receipt().wire().equals(source.get("allocation_ref"))
+                &&tx.evidence().wire().equals(source.get("transaction_ref"))&&tx.reserveCompletion().wire().equals(source.get("actual_ledger_reservation_completion_ref"))
+                &&tx.originalTargetView().wire().equals(source.get("initial_target_view_ref"))&&actual.actualTargetView().wire().equals(source.get("actual_root_accounted_target_view_ref"))
+                &&actual.before().snapshotRef().wire().equals(source.get("before_snapshot_ref"))&&actual.after().snapshotRef().wire().equals(source.get("after_snapshot_ref"))
+                &&actual.beforeFullSha256().equals(source.get("before_full_backing_sha256"))&&actual.afterFullSha256().equals(source.get("actual_full_backing_sha256"))
+                &&actual.afterFullSha256().equals(target.get("local_and_target_sha256"))&&tx.deltas().stream().map(RootCounterDelta::wire).toList().equals(source.get("counter_deltas"))
+                &&tx.gate().evidence().wire().equals(source.get("actual_root_gate_ref"))&&tx.gate().root().birth().observation().wire().equals(source.get("actual_root_birth_ref"))
+                &&consumedWire.equals(source.get("lease_owned_consumed_counters"))&&"1".equals(source.get("bootstrap_primary_thread_consumed"))
+                &&Long.toUnsignedString(tx.primaryThread().threadId()).equals(source.get("actual_primary_thread_id"))&&Long.toUnsignedString(tx.primaryThread().creationTicks()).equals(source.get("actual_primary_thread_creation_ticks"))
+                &&Boolean.TRUE.equals(source.get("all_other_ledger_bytes_verified_preserved"))&&Boolean.TRUE.equals(source.get("actual_native_payload_unstarted")),"Actual Windows root accounting completion differs");
+        e.rootAccountingCompletion=actual.completion();
+    }
 
     /** Actual initial accounting is exported once to the native ledger; after transfer no local budget substitute may admit payload allocation. */
     synchronized Snapshot snapshot(){
@@ -136,10 +249,11 @@ final class R8NativeBootstrapHeap {
         Entry entry=entry(reservation);
         verifyGate(gate);
         require(entry.state==State.COMMITTED&&entry.delegated&&entry.targetRetirement==null&&entry.targetObservation!=null,"Actual live Windows protected target mapping unavailable");
-        boolean initialized=entry.targetInitializedObservation!=null;
-        Ref current=initialized?entry.targetInitializedObservation:entry.targetObservation;
+        boolean rootAccounted=entry.rootAccounting!=null,initialized=entry.targetInitializedObservation!=null;
+        require(!rootAccounted||entry.rootAccountingCompletion!=null&&entry.rootAccountingTarget!=null,"Actual Windows common ledger root accounting is in progress");
+        Ref current=rootAccounted?entry.rootAccountingTarget:initialized?entry.targetInitializedObservation:entry.targetObservation;
         require(current.equals(exact),"Actual Windows target observation is stale or belongs to another backing");
-        targetProof(entry,gate,current,initialized?"ACTUAL_NATIVE_BOOTSTRAP_TARGET_INITIALIZED_VIEW":"ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW");
+        targetProof(entry,gate,current,rootAccounted?"ACTUAL_NATIVE_BOOTSTRAP_ROOT_ACCOUNTING_TARGET_VIEW":initialized?"ACTUAL_NATIVE_BOOTSTRAP_TARGET_INITIALIZED_VIEW":"ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW");
     }
     synchronized Snapshot initialAccounting(){require(lastSnapshot!=null&&lastSnapshot.used()==used&&lastSnapshot.reserved()==0&&reserved==0&&unknown==0&&lastSnapshot.unknown()==0&&lastSnapshot.nextIdentity()==nextIdentity,"Actual initial coherent native accounting differs from current allocation identity population");return lastSnapshot;}
     private List<Ref> actualTargetViews(Snapshot snapshot){
@@ -152,8 +266,9 @@ final class R8NativeBootstrapHeap {
             require(entry.roleAssignment.wire().equals(observed.get("actual_role_assignment_ref")),"Actual target observation belongs to another startup role");
             String role=Json.text(assigned.get("role"));
             if("COMMON_LEDGER".equals(role)){
-                require(entry.ledgerTransactionCompletion!=null&&entry.gatedPublication==null&&entry.targetInitializedObservation==null&&"LOCALLY_INITIALIZED".equals(observed.get("source_content")),"Actual common ledger startup reservation proof missing");
-                views.add(entry.targetObservation);
+                require(entry.ledgerTransactionCompletion!=null&&entry.rootAccounting!=null&&entry.rootAccountingCompletion!=null&&entry.rootAccountingTarget!=null
+                        &&entry.gatedPublication==null&&entry.targetInitializedObservation==null&&"LOCALLY_INITIALIZED".equals(observed.get("source_content")),"Actual common ledger startup root accounting proof missing");
+                views.add(entry.rootAccountingTarget);
             }else if(Set.of("PRIVATE_CALL_DIRECTORY","PRIVATE_CALL_RECORDS","PRIVATE_CALL_RETENTION").contains(role)){
                 // These three backings have a separate trusted native initialization after the
                 // guarded ledger handoff. Their first mapping must still have remained virgin.
@@ -166,12 +281,15 @@ final class R8NativeBootstrapHeap {
         }
         return List.copyOf(views);
     }
-    synchronized Ref publishWindowsCustody(Snapshot snapshot,R8ProtectedActorAuthority.NativeGate gate,Allocation ledger,R8NativeLocalLedgerReservation.Result reservation){
+    synchronized Ref publishWindowsCustody(Snapshot snapshot,R8ProtectedActorAuthority.NativeGate gate,Allocation ledger,R8NativeLocalLedgerReservation.Result reservation,R8WindowsRootLedgerAccounting.Result rootAccounting){
         checkOpen();verifyGate(gate);require("SUSPENDED_NATIVE_IMAGE".equals(gate.phase())&&snapshot.equals(initialAccounting()),"Actual native custody gate or accounting differs");Entry root=entry(reservationFor(ledger));require(root.ledgerTransactionCompletion!=null&&root.ledgerTransactionCompletion.equals(reservation.actualMutation())&&root.targetObservation!=null&&root.targetRetirement==null,"Actual common ledger target reservation observation unavailable");reservation.verify(lease,binding,reservation.receipt(),supervisor);
         Map<String,Object> target=targetProof(root,gate,root.targetObservation,"ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW"),completion=supervisor.readNativeAdmissionContent(root.ledgerTransactionCompletion);require(root.ledgerTransactionCompletion.wire().equals(target.get("actual_ledger_reservation_completion_ref"))&&Objects.equals(completion.get("actual_full_backing_sha256"),target.get("local_and_target_sha256")),"Actual target ledger bytes differ from the verified local lease reservation");
-        List<Ref> views=actualTargetViews(snapshot);Ref proof=retain("native-bootstrap-ledger-custody",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_LEDGER_CUSTODY","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"initial_accounting_ref",snapshot.actual().wire(),"actual_root_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),"actual_ledger_target_view_ref",root.targetObservation.wire(),"actual_ledger_reservation_completion_ref",root.ledgerTransactionCompletion.wire(),"actual_target_view_refs",views.stream().map(Ref::wire).toList(),"actual_native_counter_readback_verified",true));transferToNative(snapshot,proof);return proof;
+        require(root.rootAccounting!=null&&root.rootAccounting.gate().equals(gate)&&rootAccounting.completion().equals(root.rootAccountingCompletion)&&rootAccounting.actualTargetView().equals(root.rootAccountingTarget)&&rootAccounting.beforeFullSha256().equals(target.get("local_and_target_sha256")),"Actual common ledger native root accounting lineage unavailable");
+        Map<String,Object> accounted=targetProof(root,gate,root.rootAccountingTarget,"ACTUAL_NATIVE_BOOTSTRAP_ROOT_ACCOUNTING_TARGET_VIEW");
+        require(root.rootAccounting.evidence().wire().equals(accounted.get("actual_root_accounting_transaction_ref"))&&rootAccounting.afterFullSha256().equals(accounted.get("local_and_target_sha256")),"Actual post-root common ledger target readback differs");
+        List<Ref> views=actualTargetViews(snapshot);Ref proof=retain("native-bootstrap-ledger-custody",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_LEDGER_CUSTODY","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"initial_accounting_ref",snapshot.actual().wire(),"actual_root_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),"actual_ledger_target_view_ref",root.rootAccountingTarget.wire(),"actual_ledger_reservation_target_view_ref",root.targetObservation.wire(),"actual_ledger_reservation_completion_ref",root.ledgerTransactionCompletion.wire(),"actual_root_accounting_completion_ref",root.rootAccountingCompletion.wire(),"actual_root_accounting_target_view_ref",root.rootAccountingTarget.wire(),"actual_root_accounting_before_snapshot_ref",rootAccounting.before().snapshotRef().wire(),"actual_root_accounting_after_snapshot_ref",rootAccounting.after().snapshotRef().wire(),"actual_target_view_refs",views.stream().map(Ref::wire).toList(),"actual_native_counter_readback_verified",true));transferToNative(snapshot,proof);return proof;
     }
-    synchronized void transferToNative(Snapshot snapshot,Ref actualLedgerCustody){checkOpen();supervisor.verifyControllerNativeProof(actualLedgerCustody);require(snapshot.equals(initialAccounting()),"Actual bootstrap accounting differs from the coherent native ledger handoff");List<Ref> views=actualTargetViews(snapshot);Map<String,Object> proof=supervisor.readNativeAdmissionContent(actualLedgerCustody);require("ACTUAL_NATIVE_BOOTSTRAP_LEDGER_CUSTODY".equals(proof.get("kind"))&&snapshot.actual().wire().equals(proof.get("initial_accounting_ref"))&&binding.plan().identity().equals(proof.get("identity"))&&lease.leaseId().equals(proof.get("lease_id"))&&views.stream().map(Ref::wire).toList().equals(proof.get("actual_target_view_refs"))&&Boolean.TRUE.equals(proof.get("actual_native_counter_readback_verified")),"Actual native ledger did not observe the selected bootstrap charge population");transferred=true;}
+    private void transferToNative(Snapshot snapshot,Ref actualLedgerCustody){checkOpen();supervisor.verifyControllerNativeProof(actualLedgerCustody);require(snapshot.equals(initialAccounting()),"Actual bootstrap accounting differs from the coherent native ledger handoff");List<Ref> views=actualTargetViews(snapshot);Map<String,Object> proof=supervisor.readNativeAdmissionContent(actualLedgerCustody);require("ACTUAL_NATIVE_BOOTSTRAP_LEDGER_CUSTODY".equals(proof.get("kind"))&&snapshot.actual().wire().equals(proof.get("initial_accounting_ref"))&&binding.plan().identity().equals(proof.get("identity"))&&lease.leaseId().equals(proof.get("lease_id"))&&views.stream().map(Ref::wire).toList().equals(proof.get("actual_target_view_refs"))&&Boolean.TRUE.equals(proof.get("actual_native_counter_readback_verified")),"Actual native ledger did not observe the selected bootstrap charge population");transferred=true;}
 
     synchronized Ref localRetirement(Reservation reservation){Entry entry=entry(reservation);checkNoNativePayload();require(!entry.delegated&&entry.state==State.COMMITTED,"Actual mapping has native references or is not known live");Ref proof=retain("native-heap-bootstrap-local-retirement",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_MAPPING_RETIREMENT","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"allocation_ref",entry.allocation.receipt().wire(),"all_references_retired",true,"local_only_never_delegated",true));entry.knownRetirement=proof;return proof;}
     synchronized Ref gatedLocalRetirement(Reservation reservation,R8ProtectedActorAuthority.NativeGate gate){Entry entry=entry(reservation);verifyGate(gate);require(!entry.delegated&&entry.state==State.COMMITTED&&entry.knownRetirement==null,"Actual local backing has native references or retirement already attempted");Ref proof=retain("native-heap-bootstrap-gated-local-retirement",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_MAPPING_RETIREMENT","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"allocation_ref",entry.allocation.receipt().wire(),"actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),"all_references_retired",true,"local_only_never_delegated",true));entry.knownRetirement=proof;return proof;}

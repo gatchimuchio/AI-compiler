@@ -42,8 +42,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         RuntimeInputs{Objects.requireNonNull(sources);Objects.requireNonNull(actual);}
     }
     record TargetMaterial(TargetScope scope,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
-                          R8WindowsNativeLedgerCustody.Result ledgerCustody,R8NativeReceiptBootstrap.TargetGrant receipts){
-        TargetMaterial{for(Object value:List.of(scope,memory,runtime,ledgerCustody,receipts))Objects.requireNonNull(value);}
+                          R8WindowsNativeLedgerCustody.Result ledgerCustody,R8NativeReceiptBootstrap.TargetGrant receipts,Ref actualRootManagedAccounting){
+        TargetMaterial{for(Object value:List.of(scope,memory,runtime,ledgerCustody,receipts,actualRootManagedAccounting))Objects.requireNonNull(value);}
     }
     record Ready(TargetMaterial material,Ref actualNativeStartupEndpoint){
         Ready{Objects.requireNonNull(material);Objects.requireNonNull(actualNativeStartupEndpoint);}
@@ -59,6 +59,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         R8WindowsMemoryBootstrapController.InitialRows initialMemory(TargetScope actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         RuntimeInputs initialRuntime(TargetScope actual,R8NativeMemoryBootstrap.Result memory,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         Ref retentionEndpoint(TargetScope actual,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        /** Bind the physically observed root conversion into the same actual native managed transaction source. */
+        Ref attachRootAccounting(Local actual,RuntimeTransactions transactions,R8WindowsRootLedgerAccounting.Result rootAccounting,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         /** Actually install and observe the protected startup endpoint used by generated native code. */
         Ref publishStartup(TargetMaterial actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
     }
@@ -179,12 +181,19 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 Ref retentionAdmission=receiptBacking.retention().admit(receiptBacking.receiptBootstrap(),receiptMappings.receiptMappings().get(Role.RETENTION),actor,memory,retentionEndpoint);
                 // Custody transfers only after every snapshot allocation has an actual observed
                 // current-target view and each gated-initialized allocation has its new readback.
-                R8WindowsNativeLedgerCustody.Result custody=R8WindowsNativeLedgerCustody.bind(binding,heap,supervisor,proof,ledger,reservation);
+                R8WindowsNativeLedgerCustody.Result custody=R8WindowsNativeLedgerCustody.bind(binding,heap,supervisor,proof,local.ledger(),((R8NativeMappedLedgerFactory.WindowsView)receiptBacking.ledger().localView()).actual(),reservation,check);
+                Ref rootManaged=Objects.requireNonNull(provider.attachRootAccounting(local,delegate,custody.rootAccounting(),check));
+                supervisor.verifyControllerNativeProof(rootManaged);Map<String,Object> rootProof=supervisor.readNativeAdmissionContent(rootManaged);
+                same(rootProof,"kind","ACTUAL_NATIVE_WINDOWS_ROOT_MANAGED_ACCOUNTING_ADMISSION");same(rootProof,"identity",binding.plan().identity());same(rootProof,"lease_id",lease.leaseId());
+                same(rootProof,"actual_root_accounting_completion_ref",custody.rootAccounting().completion().wire());
+                same(rootProof,"actual_preceding_reservation_ref",reservation.receipt().evidence().wire());
+                same(rootProof,"actual_root_accounting_before_snapshot_ref",custody.rootAccounting().before().snapshotRef().wire());
+                same(rootProof,"actual_root_accounting_after_snapshot_ref",custody.rootAccounting().after().snapshotRef().wire());
                 R8NativeReceiptBootstrap.TargetGrant receipts=R8NativeReceiptBootstrap.bindTarget(receiptBacking.receiptBootstrap(),heap,supervisor,heap.initialAccounting(),ledger,memory,runtime,worker,
                         receiptMappings.receiptMappings().get(Role.DIRECTORY),receiptMappings.receiptMappings().get(Role.RECORDS),receiptMappings.receiptMappings().get(Role.RETENTION),
                         custody.custody(),retentionAdmission,check);
                 receiptBacking.retention().attach(receipts);
-                material=new TargetMaterial(scope,memory,runtime,custody,receipts);
+                material=new TargetMaterial(scope,memory,runtime,custody,receipts,rootManaged);
                 Ref startup=Objects.requireNonNull(provider.publishStartup(material,check));
                 verifyStartupPublication(material,startup);
                 supervisor.nativeActorAuthority().registerWindowsStartup(proof,startup);
@@ -207,6 +216,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         same(proof,"actual_memory_publication_ref",actual.memory().publication().observed().wire());same(proof,"actual_runtime_publication_ref",actual.runtime().publication().observed().wire());
         same(proof,"actual_ledger_custody_ref",actual.ledgerCustody().custody().wire());same(proof,"actual_actor_meter_binding_ref",actual.ledgerCustody().meterBinding().wire());
         same(proof,"actual_actor_prior_ref",actual.ledgerCustody().actualActorPrior().wire());same(proof,"actual_receipt_target_grant_ref",actual.receipts().observed().wire());
+        same(proof,"actual_root_accounting_completion_ref",actual.ledgerCustody().rootAccounting().completion().wire());
+        same(proof,"actual_root_managed_accounting_ref",actual.actualRootManagedAccounting().wire());
         same(proof,"actual_native_payload_unstarted",true);
         supervisor.verifyControllerNativeProof(Ref.read(proof.get("actual_endpoint_observation_ref")));
         supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),root);

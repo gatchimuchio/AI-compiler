@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -69,6 +70,8 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
         private final R8NativeHelperPlans owner;private final String id;private final ContentRef ref,signature,guard,algorithm,resource,planBytes;private final FrameShape args,result;private final byte[] exact;private final long opcodeOrdinal;private final List<Compiled> nested;
         private Compiled(R8NativeHelperPlans owner,String id,ContentRef ref,ContentRef signature,ContentRef guard,ContentRef algorithm,ContentRef resource,ContentRef planBytes,FrameShape args,FrameShape result,byte[] exact,long opcodeOrdinal,List<Compiled> nested){this.owner=owner;this.id=id;this.ref=ref;this.signature=signature;this.guard=guard;this.algorithm=algorithm;this.resource=resource;this.planBytes=planBytes;this.args=args;this.result=result;this.exact=exact.clone();this.opcodeOrdinal=opcodeOrdinal;this.nested=List.copyOf(nested);}
         String id(){return id;}ContentRef ref(){return ref;}ContentRef signature(){return signature;}ContentRef guard(){return guard;}ContentRef algorithm(){return algorithm;}ContentRef resource(){return resource;}ContentRef planBytes(){return planBytes;}FrameShape args(){return args;}FrameShape result(){return result;}byte[] bytes(){return exact.clone();}long opcodeOrdinal(){return opcodeOrdinal;}List<Compiled> nested(){return nested;}
+        FrameShape terminalWordFrame(String role,List<String> wordIds){return owner.serviceTerminalWords(this,role,wordIds);}
+        FrameShape terminalTypedFrame(String role,Type type){return owner.serviceTerminalTyped(this,role,type);}
     }
     record FunctionRegistry(Map<String,Long> functionIndices,long normalKind,long typedExceptionKind,ContentRef registryRef){
         FunctionRegistry{functionIndices=Map.copyOf(functionIndices);distinctIndices(functionIndices);if(functionIndices.values().stream().anyMatch(n->n<=0)||normalKind<=0||typedExceptionKind<=0||normalKind==typedExceptionKind)throw invalid("Actual positive distinct protected function/outcome indices required");Objects.requireNonNull(registryRef);}
@@ -196,7 +199,7 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
     }
     synchronized Compiled compiled(ContentRef ref){Compiled plan=compiled.get(ref);if(plan==null)throw invalid("Actual local generated helper plan unavailable");store.verifyPresent(ref);store.verifyPresent(plan.planBytes());return plan;}
     synchronized List<Compiled> compiled(){return List.copyOf(compiled.values());}
-    private void transportPiece(LogicalId logical,Type type,long offset,int width,String representation,List<PathStep> path,List<Piece> out){ContentRef layout=layouts.reference(type.id());store.verifyPresent(layout);ContentRef owned=json("function-packet-piece",Json.obj("kind","PRIVATE_FUNCTION_PACKET_PIECE","typed_ir_ref",accepted.typedRef().wire(),"logical_scope",logical.scope(),"logical_kind",logical.kind(),"logical_id",logical.id(),"type_id",type.id(),"type_registry_index",dec(indices.type(type.id())),"layout_ref",layout.wire(),"path",path.stream().map(PathStep::wire).toList(),"linear",type.linear()));out.add(new Piece(prefix+"-packet-piece-"+(next++),logical,type,offset,width,representation,path,owned));}
+    private void transportPiece(LogicalId logical,Type type,long offset,int width,String representation,List<PathStep> path,List<Piece> out){ContentRef layout=layouts.reference(type.id());store.verifyPresent(layout);boolean serviceTerminal=logical.kind().startsWith("PRIVATE_SERVICE_TERMINAL_");String purpose=serviceTerminal?"service-terminal-piece":"function-packet-piece",kind=serviceTerminal?"PRIVATE_SERVICE_TERMINAL_PIECE":"PRIVATE_FUNCTION_PACKET_PIECE";ContentRef owned=json(purpose,Json.obj("kind",kind,"typed_ir_ref",accepted.typedRef().wire(),"logical_scope",logical.scope(),"logical_kind",logical.kind(),"logical_id",logical.id(),"type_id",type.id(),"type_registry_index",dec(indices.type(type.id())),"layout_ref",layout.wire(),"path",path.stream().map(PathStep::wire).toList(),"linear",type.linear()));out.add(new Piece(prefix+(serviceTerminal?"-service-terminal-piece-":"-packet-piece-")+(next++),logical,type,offset,width,representation,path,owned));}
     private static List<PathStep> append(List<PathStep> path,PathStep step){List<PathStep> copy=new ArrayList<>(path);copy.add(step);return List.copyOf(copy);}
     private void splitTransport(LogicalId logical,Type type,long offset,List<PathStep> path,boolean component,List<Piece> out){checkpoint.check();Layout layout=layouts.get(type.id());String representation=component?"TYPED_COMPONENT":"RAW_BITS";switch(type.kind()){
         case VOID->{ }
@@ -209,6 +212,19 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
     private synchronized List<Piece> transportPieces(LogicalId logical,Type type){
         if(graph.type(type.id())!=type||type.isVoid())throw invalid("Exact accepted private variadic carrier required");long amount=count(type);
         if(amount>budget.cap("per_file_bytes"))throw new AicException("E_LIMIT","Private variadic carrier piece extent exceeds admitted bound");List<Piece> pieces=new ArrayList<>();splitTransport(logical,type,0,List.of(),false,pieces);if(pieces.size()!=amount)throw invalid("Private variadic carrier piece population differs");return List.copyOf(pieces);
+    }
+    private synchronized FrameShape serviceTerminalWords(Compiled source,String role,List<String> wordIds){
+        checkpoint.check();if(source.owner!=this||compiled.get(source.ref())!=source||!Set.of("request","control","evidence").contains(role)||wordIds.isEmpty()||new HashSet<>(wordIds).size()!=wordIds.size())throw invalid("Exact adopted private service terminal word population required");
+        Type word=graph.type("u64");if(word.kind()!=TypeKind.INT||word.width()!=64||word.signed())throw invalid("Actual service terminal u64 geometry differs");
+        long count=wordIds.size(),expected=Math.addExact(64,Math.multiplyExact(count,8));if(Math.addExact(expected,count)>budget.cap("native_memory"))throw new AicException("E_LIMIT","Actual service terminal frame exceeds admitted native memory");
+        List<Occurrence> occurrences=new ArrayList<>();for(int i=0;i<wordIds.size();i++){checkpoint.check();LogicalId logical=new LogicalId(source.id(),"PRIVATE_SERVICE_TERMINAL_"+role.toUpperCase(Locale.ROOT),wordIds.get(i));occurrences.add(new Occurrence(i,0,logical,word,transportPieces(logical,word)));}
+        FrameShape result=frame("service-terminal-"+role,occurrences);if(result.payloadStart()!=64||result.alignment()!=8||result.totalBytes()!=expected||result.initBitmapBytes()!=count||result.slots().size()!=count)throw invalid("Actual adopted service terminal ValueFrame geometry differs");
+        for(int i=0;i<result.slots().size();i++){var slot=result.slots().get(i);long offset=64+8L*i;if(slot.pieces().size()!=1||slot.offset()!=offset||slot.bytes()!=8||slot.pieces().get(0).offset()!=offset)throw invalid("Actual adopted service terminal word offset differs");}
+        return result;
+    }
+    private synchronized FrameShape serviceTerminalTyped(Compiled source,String role,Type type){
+        checkpoint.check();if(source.owner!=this||compiled.get(source.ref())!=source||!Set.of("error","normal","partial").contains(role)||graph.type(type.id())!=type||type.isVoid())throw invalid("Exact accepted service terminal typed projection required");
+        LogicalId logical=new LogicalId(source.id(),"PRIVATE_SERVICE_TERMINAL_"+role.toUpperCase(Locale.ROOT),type.id());return frame("service-terminal-"+role,List.of(new Occurrence(0,0,logical,type,transportPieces(logical,type))));
     }
     /** Canonical protected actor-terminal packet layout shared by the actual producer and join consumer. */
     synchronized FrameShape actorTerminalFrameForHandle(Type handle){

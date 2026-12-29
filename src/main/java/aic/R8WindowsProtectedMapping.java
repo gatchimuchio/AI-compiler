@@ -61,9 +61,10 @@ final class R8WindowsProtectedMapping {
                              String localAndTargetSha256){ }
     record TargetView(Ref admission,Ref observed,TargetObservation actual){ }
     record InitializedTargetView(TargetView mapped,Ref initializedPublication,Ref observed,TargetObservation actual){ }
+    record RootLedgerView<T>(T value,Ref actualTargetView,String beforeFullSha256,String afterFullSha256){ }
     record TargetCustody(String state,R8ActorLedger.Identity root,Ref gateProof,Ref admission,Ref observed,
                          Ref retirement,BigInteger address,long mappedBytes,boolean mappingInvoked,boolean unmappingInvoked,
-                         Ref freshRole,String freshHash,Ref initializedPublication,Ref initializedObservation){ }
+                         Ref freshRole,String freshHash,Ref initializedPublication,Ref initializedObservation,Ref rootAccountingTransaction,Ref rootAccountingTarget){ }
     record Custody(BigInteger handle,BigInteger proofHandle,BigInteger address,long mappedBytes,boolean viewObserved,boolean localUnmapped,boolean handleClosed,boolean proofClosed,TargetCustody target){
         Custody(BigInteger h,BigInteger p,BigInteger a,long n,boolean observed,boolean unmapped,boolean closed,boolean proofClosed){this(h,p,a,n,observed,unmapped,closed,proofClosed,null);}
     }
@@ -79,6 +80,8 @@ final class R8WindowsProtectedMapping {
         void verifyExclusiveStart(Request request,Reservation reservation,Observation actual,Claim claim)throws R8ExecutionGuard.GuardFailure;
         void verifyLocalPublication(Request request,Reservation reservation,Observation actual,Claim claim,Publication publication)throws R8ExecutionGuard.GuardFailure;
         void verifyLocalLedgerTransaction(Request request,Reservation reservation,Observation actual,R8NativeBootstrapHeap.LocalLedgerTransaction actualTransaction)throws R8ExecutionGuard.GuardFailure;
+        void verifyRootLedgerAccounting(Request request,Reservation reservation,Observation actual,R8NativeBootstrapHeap.RootLedgerTransaction actualTransaction)throws R8ExecutionGuard.GuardFailure;
+        Ref observeRootLedgerAccountingTarget(Request request,Reservation reservation,Observation actual,R8NativeBootstrapHeap.RootLedgerTransaction actualTransaction,TargetObservation target,String beforeFullSha256)throws R8ExecutionGuard.GuardFailure;
         Ref beginTargetDelegation(Request request,Reservation reservation,Observation actual,Publication local,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref gateProof)throws R8ExecutionGuard.GuardFailure;
         Ref beginFreshTargetDelegation(Request request,Reservation reservation,Observation actual,Ref exactRoleAssignment,String actualZeroSha256,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref gateProof)throws R8ExecutionGuard.GuardFailure;
         Ref observeTarget(Request request,Reservation reservation,Observation actual,Ref admission,TargetObservation target)throws R8ExecutionGuard.GuardFailure;
@@ -139,6 +142,7 @@ final class R8WindowsProtectedMapping {
     private BigInteger peerAddress;private TargetView peerView;private boolean peerMappingInvoked,peerUnmappingInvoked;
     private Ref freshRole,gatedPublication;private String freshHash,gatedHash;private Thread gatedInitializationThread;
     private InitializedTargetView initializedPeer;
+    private Ref rootAccountingTransaction,rootAccountingTarget;
     private R8WindowsProtectedMapping(Request request,Authority authority,Native api,HostMaterial host,Reservation reservation,Observation actual,Committed commit,Allocation allocation,ResourceScope scope,MemorySegment memory){
         this.request=request;this.authority=authority;this.api=api;this.host=host;this.reservation=reservation;this.actual=actual;this.commit=commit;this.allocation=allocation;this.scope=scope;this.memory=memory;
     }
@@ -213,6 +217,37 @@ final class R8WindowsProtectedMapping {
                     (offset,bytes)->memory.asSlice(offset,bytes.length).copyFrom(MemorySegment.ofArray(bytes)));
             observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);
             return result;
+        }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    /** Convert only the exact preadmitted root counters while the owning Windows birth gate is held. */
+    synchronized <T>RootLedgerView<T> mutateRootLedger(R8NativeBootstrapHeap.RootLedgerTransaction tx,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,
+                         R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(tx);Objects.requireNonNull(gate);Objects.requireNonNull(root);Objects.requireNonNull(mutation);Objects.requireNonNull(check);
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.MAPPED&&localPublication!=null&&freshRole==null&&peerView!=null
+                &&rootAccountingTransaction==null&&allocation.equals(tx.allocation())&&peerView.observed().equals(tx.originalTargetView())&&peerRoot.equals(root.birth().identity())
+                &&tx.gate().equals(gate.proof())&&ledgerMutations.containsKey(R8NativeBootstrapHeap.LocalTransactionKind.RESERVE)&&!ledgerMutations.containsKey(R8NativeBootstrapHeap.LocalTransactionKind.SETTLE),
+                "Actual guarded common ledger root conversion unavailable");
+        try{
+            return gate.withSuspendedRoot(root,(process,gateProof)->{
+                require(peerGate.equals(gateProof)&&tx.gate().evidence().equals(gateProof)&&gate.primaryThread(root).equals(tx.primaryThread()),"Actual root accounting gate or primary thread differs");
+                authority.verifyRootLedgerAccounting(request,reservation,actual,tx);rootAccountingTransaction=tx.evidence();
+                observe(check);targetIdentity(process,peerRoot);View beforeView=exactTargetView(process);
+                String before=targetReadback(process,check);
+                require(before.equals(tx.expectedBeforeSha256())&&before.equals(peerView.actual().localAndTargetSha256()),"Actual reserved common ledger changed before root accounting");
+                var result=R8NativeLedgerReservationAccess.performRoot(tx,allocation,mutation,check,
+                        (offset,bytes)->memory.asSlice(offset,bytes).toByteArray(),
+                        (offset,bytes)->memory.asSlice(offset,bytes.length).copyFrom(MemorySegment.ofArray(bytes)));
+                observe(check);targetIdentity(process,peerRoot);
+                require(beforeView.equals(exactTargetView(process))&&gate.primaryThread(root).equals(tx.primaryThread()),"Actual guarded root accounting view/generation changed");
+                String after=targetReadback(process,check);
+                require(result.beforeFullBackingSha256().equals(before)&&result.afterFullBackingSha256().equals(after),"Actual guarded root accounting local and target full readback differs");
+                observe(check);targetIdentity(process,peerRoot);View afterView=exactTargetView(process);
+                require(beforeView.equals(afterView),"Actual guarded common ledger target extent changed during conversion");
+                authority.verifyRootLedgerAccounting(request,reservation,actual,tx);
+                TargetObservation target=new TargetObservation(peerRoot,gateProof,peerAddress,actual.mappedBytes(),actual.sharedBackingIdentity(),afterView.allocationProtect(),afterView.protect(),afterView.state(),afterView.type(),after);
+                rootAccountingTarget=Objects.requireNonNull(authority.observeRootLedgerAccountingTarget(request,reservation,actual,tx,target,before));
+                return new RootLedgerView<>(result.value(),rootAccountingTarget,before,after);
+            });
         }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
     /** Share this exact initialized section at its existing local VA with the guarded native root.
@@ -438,7 +473,7 @@ final class R8WindowsProtectedMapping {
             authority.release(request,reservation,actual,commit,retirement,custody());state=State.RETIRED;
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
-    private Custody custody(){TargetCustody target=peer==PeerState.NONE?null:new TargetCustody(peer.name(),peerRoot,peerGate,peerAdmission,peerObserved,peerRetirement,peerAddress,actual.mappedBytes(),peerMappingInvoked,peerUnmappingInvoked,freshRole,freshHash,gatedPublication,initializedPeer==null?null:initializedPeer.observed());return new Custody(actual.handle(),actual.proofHandle(),actual.address(),actual.mappedBytes(),true,unmapped,closed,proofClosed,target);}
+    private Custody custody(){TargetCustody target=peer==PeerState.NONE?null:new TargetCustody(peer.name(),peerRoot,peerGate,peerAdmission,peerObserved,peerRetirement,peerAddress,actual.mappedBytes(),peerMappingInvoked,peerUnmappingInvoked,freshRole,freshHash,gatedPublication,initializedPeer==null?null:initializedPeer.observed(),rootAccountingTransaction,rootAccountingTarget);return new Custody(actual.handle(),actual.proofHandle(),actual.address(),actual.mappedBytes(),true,unmapped,closed,proofClosed,target);}
     private void holdPeer(){if(peer!=PeerState.NONE&&peer!=PeerState.NEVER_MAPPED&&peer!=PeerState.RETIRED)peer=PeerState.UNKNOWN;}
     private R8ExecutionGuard.GuardFailure unresolved(Throwable cause){state=State.UNKNOWN;holdPeer();var error=unavailable("Actual Windows protected mapping custody unresolved",true);error.addSuppressed(cause);try{authority.holdUnknown(request,reservation,custody());}catch(RuntimeException|R8ExecutionGuard.GuardFailure hold){error.addSuppressed(hold);}return error;}
     private void observe(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{

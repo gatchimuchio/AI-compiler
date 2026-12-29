@@ -48,7 +48,7 @@ final class R8NativeMappingAuthorities {
         final Verified verified;final R8NativeBootstrapHeap.Reservation reservation;Physical physical;Allocation allocation;FileAccounting.Slot file;Ref macNameProof;String macName;boolean unknown,fileSettled;
         final Map<R8NativeBootstrapHeap.LocalTransactionKind,Ref> localLedgerTransactions=new EnumMap<>(R8NativeBootstrapHeap.LocalTransactionKind.class);
         Publication windowsLocal;R8ProtectedActorAuthority.NativeGate windowsGate;Ref windowsAdmission,windowsObserved,windowsRetirement;
-        Ref windowsFresh,windowsRole,windowsGatedPublication,windowsInitializedTarget,windowsLedgerCompletion;String windowsFreshHash,windowsGatedHash,windowsLedgerHash;
+        Ref windowsFresh,windowsRole,windowsGatedPublication,windowsInitializedTarget,windowsLedgerCompletion,windowsRootTransaction,windowsRootTarget;String windowsFreshHash,windowsGatedHash,windowsLedgerHash;
         R8WindowsProtectedMapping.TargetObservation windowsTarget;
         Entry(Verified verified,R8NativeBootstrapHeap.Reservation reservation){this.verified=verified;this.reservation=reservation;}
     }
@@ -89,6 +89,8 @@ final class R8NativeMappingAuthorities {
             Ref settle=e.localLedgerTransactions.get(R8NativeBootstrapHeap.LocalTransactionKind.SETTLE);
             if(reserve!=null)evidence.put("actual_local_ledger_reservation_transaction_ref",reserve.wire());
             if(settle!=null)evidence.put("actual_local_ledger_settlement_transaction_ref",settle.wire());
+            if(e.windowsRootTransaction!=null)evidence.put("actual_root_accounting_transaction_ref",e.windowsRootTransaction.wire());
+            if(e.windowsRootTarget!=null)evidence.put("actual_root_accounted_target_view_ref",e.windowsRootTarget.wire());
             heap.holdUnknown(e.reservation,evidence);
         }
     }
@@ -119,6 +121,23 @@ final class R8NativeMappingAuthorities {
         @Override public void verifyExclusiveStart(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Claim claim){c.start(e(r,p,a),claim);}
         @Override public synchronized void verifyLocalPublication(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Claim claim,Publication publication){Entry e=e(r,p,a);require(e.windowsLocal==null,"Actual Windows mapping publication already retained");c.publish(e,claim,publication);e.windowsLocal=publication;}
         @Override public void verifyLocalLedgerTransaction(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,R8NativeBootstrapHeap.LocalLedgerTransaction tx){c.verifyLedgerTransaction(e(r,p,a),tx);}
+        @Override public synchronized void verifyRootLedgerAccounting(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,R8NativeBootstrapHeap.RootLedgerTransaction tx){
+            Entry e=e(r,p,a);
+            require(e.windowsGate!=null&&e.windowsGate.equals(tx.gate())&&e.windowsFresh==null&&e.windowsLedgerCompletion!=null&&e.windowsLedgerCompletion.equals(tx.reserveCompletion())
+                    &&e.windowsObserved!=null&&e.windowsObserved.equals(tx.originalTargetView())&&e.windowsLedgerHash.equals(tx.expectedBeforeSha256())
+                    &&(e.windowsRootTransaction==null||e.windowsRootTransaction.equals(tx.evidence())),"Actual Windows root accounting mapping lineage differs");
+            c.heap.verifyWindowsRootAccounting(e.reservation,e.physical,tx);e.windowsRootTransaction=tx.evidence();
+        }
+        @Override public synchronized Ref observeRootLedgerAccountingTarget(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,R8NativeBootstrapHeap.RootLedgerTransaction tx,R8WindowsProtectedMapping.TargetObservation target,String beforeFullSha256){
+            Entry e=e(r,p,a);verifyRootLedgerAccounting(r,p,a,tx);targetGeometry(a,target);
+            require(e.windowsRootTarget==null&&e.windowsGate.root().birth().identity().equals(target.root())&&e.windowsGate.evidence().equals(target.gateProof())&&tx.expectedBeforeSha256().equals(beforeFullSha256),"Actual Windows root accounting target view differs");
+            Map<String,Object> proof=targetScope("ACTUAL_NATIVE_BOOTSTRAP_ROOT_ACCOUNTING_TARGET_VIEW",e);
+            proof.putAll(targetFacts(target));proof.putAll(Json.obj("observed_content","ROOT_ACCOUNTED","initial_target_view_ref",e.windowsObserved.wire(),"actual_root_accounting_transaction_ref",tx.evidence().wire(),
+                    "before_full_backing_sha256",beforeFullSha256,"actual_primary_thread_id",Long.toUnsignedString(tx.primaryThread().threadId()),"actual_primary_thread_creation_ticks",Long.toUnsignedString(tx.primaryThread().creationTicks())));
+            e.windowsRootTarget=c.supervisor.retainMetadata("native-bootstrap-windows-root-accounted-target-view",proof);
+            c.heap.observeWindowsRootAccountingTarget(e.reservation,e.physical,tx,e.windowsRootTarget);
+            return e.windowsRootTarget;
+        }
         @Override public synchronized Ref beginTargetDelegation(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Publication local,R8WindowsGuard.NativeRootGate guard,R8ActorLedger.ActorRecord root,Ref gateProof){
             Entry e=e(r,p,a);c.requireScope();require(guard!=null&&e.windowsLocal!=null&&e.windowsLocal.equals(local)&&e.windowsAdmission==null&&e.windowsGate==null,"Actual Windows local publication or one-shot target delegation differs");
             R8ProtectedActorAuthority.NativeGate gate=currentGate(guard,root,gateProof);
@@ -342,6 +361,10 @@ final class R8NativeMappingAuthorities {
     private static Map<String,Object> windows(R8WindowsProtectedMapping.Custody a){
         var target=a.target();
         Map<String,Object> peer=target==null?null:Json.obj("state",target.state(),"root_pid",target.root()==null?null:Long.toString(target.root().pid()),"root_generation",target.root()==null?null:target.root().generation(),"actual_gate_ref",target.gateProof()==null?null:target.gateProof().wire(),"mapping_admission_ref",target.admission()==null?null:target.admission().wire(),"target_view_ref",target.observed()==null?null:target.observed().wire(),"target_retirement_ref",target.retirement()==null?null:target.retirement().wire(),"actual_returned_address",decimal(target.address()),"selected_target_extent",Long.toString(target.mappedBytes()),"target_mapping_invoked",target.mappingInvoked(),"target_unmapping_invoked",target.unmappingInvoked(),"actual_role_assignment_ref",target.freshRole()==null?null:target.freshRole().wire(),"initial_zero_sha256",target.freshHash(),"actual_gated_initialization_publication_ref",target.initializedPublication()==null?null:target.initializedPublication().wire(),"actual_initialized_target_view_ref",target.initializedObservation()==null?null:target.initializedObservation().wire());
+        if(peer!=null){
+            peer.put("actual_root_accounting_transaction_ref",target.rootAccountingTransaction()==null?null:target.rootAccountingTransaction().wire());
+            peer.put("actual_root_accounted_target_view_ref",target.rootAccountingTarget()==null?null:target.rootAccountingTarget().wire());
+        }
         return Json.obj("handle",decimal(a.handle()),"proof_handle",decimal(a.proofHandle()),"address",decimal(a.address()),"mapped_bytes",Long.toString(a.mappedBytes()),"view_observed",a.viewObserved(),"local_unmapped",a.localUnmapped(),"handle_closed",a.handleClosed(),"proof_closed",a.proofClosed(),"actual_target_custody",peer);
     }
     private static String zeroSha256(long bytes){
