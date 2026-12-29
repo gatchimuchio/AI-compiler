@@ -316,6 +316,8 @@ final class R8HostProviders {
             sources.add(retained.asset(SUPPLY,prepared.providerId));
             sources.add(retained.asset("DP20_RevisedProviderJavaConstruction.jsonl","same-jar-construction-design"));
             i.proofFiles().forEach((role,pin)->sources.add(retained.pin(pin,"host-proof-"+role.name())));
+            if(i.approvedPrograms().stream().anyMatch(program->program.role()==ProgramRole.LINK_TOOL))
+                sources.add(retained.metadata("native-link-host-inputs",nativeLinkInputs()));
             Map<String,Object> existing=i.facilities() instanceof LinuxFacilities l
                     ?Json.obj("state","KNOWN","value",retained.pin(l.systemdRun(),"systemd-run"))
                     :Json.obj("state","NOT_APPLICABLE","reason","Product same-JAR native OS adapter");
@@ -352,6 +354,15 @@ final class R8HostProviders {
                     "existing_os_service_ref",existing);
             R8Schema.ofAsset("DP20_RevisedProviderProtocol.schema.json").validate("ProviderProfile",profile);
             return profile;
+        }
+        private Map<String,Object> nativeLinkInputs(){
+            Installation i=prepared.install;List<Map<String,Object>> programs=new ArrayList<>();
+            for(ApprovedProgram program:i.approvedPrograms())if(program.role()==ProgramRole.LINK_TOOL){
+                verifyBound(program.file());programs.add(Json.obj("role",program.role().name(),"physical_path",program.file().path().toString(),"execution_path",program.executionPath().toString(),"size_bytes",Long.toString(program.file().sizeBytes()),"sha256",program.file().sha256(),"file_identity",R8Policy.stableFileIdentity(program.file().path()),"architecture",program.architecture().name()));
+            }
+            PinnedFile sdk=i.proofFiles().get(ProofRole.SDK_IDENTITY);verifyBound(sdk);
+            Map<String,Object> sdkPin=Json.obj("physical_path",sdk.path().toString(),"size_bytes",Long.toString(sdk.sizeBytes()),"sha256",sdk.sha256(),"file_identity",R8Policy.stableFileIdentity(sdk.path()));
+            return Json.obj("kind","ACTUAL_NATIVE_LINK_HOST_INPUTS","state","ADMITTED","provider_id",providerId(),"host_id",grant.host().id,"target_id",grant.target()==null?"NONE":grant.target().id,"authorization_sha256",grant.authorizationDigest(),"installation_sha256",prepared.installationDigest(),"approval_record",prepared.approvalRecord,"actual_os_build",i.facts().actualOsBuild(),"native_architecture",i.facts().nativeArchitecture().name(),"working_root",i.workingRoot().toString(),"linux_isolation_root",i.facilities() instanceof LinuxFacilities l?l.isolationRoot().toString():null,"programs",programs,"sdk_pin",sdkPin);
         }
         R8ExecutionGuard.Spec spec(R8Policy.Action action,R8Product.Stage stage,Launch l){
             Installation i=prepared.install;

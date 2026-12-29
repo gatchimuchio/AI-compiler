@@ -181,6 +181,10 @@ final class R8NativeFrameAdmission {
         Reg gate=directoryLock(b,root.directory());Label bad=b.label("runtime-owned-backing-invalid"),ready=b.label("runtime-owned-backing-ready");
         acquire(b,gate);region(b,root.directory(),root,actual,size,alignment,write,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(refused);b.mark(ready);
     }
+    /** Receipt directory already holds this same memory-directory gate. */
+    static void verifyBackingLocked(R8WordBuilder b,Root root,Region actual,long size,long alignment,boolean write,Label refused){
+        region(b,root.directory(),root,actual,size,alignment,write,refused);
+    }
     private static void scope(R8WordBuilder b,Reg directory,Reg actor,Reg id,Reg identity,Reg lifetime,String kind,Label bad){
         nonzero(b,id,bad);nonzero(b,identity,bad);nonzero(b,lifetime,bad);Reg row=lookup(b,table(b,directory,SCOPE,bad),id,bad);
         equal(b,field(b,row,SCOPE,"actor_id"),actor,bad);expectedField(b,row,SCOPE,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND",kind),bad);

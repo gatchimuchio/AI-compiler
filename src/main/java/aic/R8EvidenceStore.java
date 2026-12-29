@@ -211,6 +211,10 @@ final class R8EvidenceStore {
         same(worker.scope().authorization(),guardRef(authorization),"Actual worker authorization");
         same(worker.scope().resourceProfile(),guardRef(resources),"Actual worker resource profile");
     }
+    synchronized void requireGuardProviderProfile(ContentRef profile){
+        if(worker==null||!worker.active())throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual guarded provider scope unavailable");
+        verifyPresent(profile);same(worker.scope().providerProfile(),guardRef(profile),"actual worker provider profile");
+    }
 
     void checkpointGuarded(){
         if(worker==null||!worker.active())

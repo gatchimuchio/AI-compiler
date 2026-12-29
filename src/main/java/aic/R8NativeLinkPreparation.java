@@ -33,7 +33,13 @@ final class R8NativeLinkPreparation {
     record Probe(R8NativeProcessClient.Result actual,String stdoutSlot,String stderrSlot){
         Probe{Objects.requireNonNull(actual);identity(stdoutSlot);identity(stderrSlot);require(!stdoutSlot.equals(stderrSlot),"Native qualification output slots must be distinct");}
     }
-    record ToolWitness(R8HostProviders.Bound host,R8HostProviders.ApprovedProgram program,ContentRef executableBytes,Probe versionProbe,Probe optionProbe){
+    /** Value-only native input witness read from the actual scope's retained provider profile. */
+    record HostInputs(R8Policy.Grant grant,ContentRef proof,String providerId,String installationDigest,Map<String,Object> approvalRecord,
+                      String actualOsBuild,R8HostProviders.Architecture nativeArchitecture,Path workingRoot,Path linuxIsolationRoot,
+                      Map<R8HostProviders.ApprovedProgram,FileObservation> programs,R8HostProviders.PinnedFile sdkPin,FileObservation sdkObservation){
+        HostInputs{Objects.requireNonNull(grant);Objects.requireNonNull(proof);identity(providerId);identity(installationDigest);approvalRecord=Map.copyOf(approvalRecord);identity(actualOsBuild);Objects.requireNonNull(nativeArchitecture);exactPath(workingRoot);if(linuxIsolationRoot!=null)exactPath(linuxIsolationRoot);programs=Map.copyOf(programs);Objects.requireNonNull(sdkPin);Objects.requireNonNull(sdkObservation);}
+    }
+    record ToolWitness(HostInputs host,R8HostProviders.ApprovedProgram program,ContentRef executableBytes,Probe versionProbe,Probe optionProbe){
         ToolWitness{Objects.requireNonNull(host);Objects.requireNonNull(program);Objects.requireNonNull(executableBytes);Objects.requireNonNull(versionProbe);Objects.requireNonNull(optionProbe);}
     }
     /** Exact acquired physical file and immutable source bytes from the actual approved acquisition. */
@@ -59,11 +65,27 @@ final class R8NativeLinkPreparation {
     private record QualifiedLoader(ContentRef identity){}
     private record ActualExternal(R8NativeLinkBindings.LockedArtifact lock,FileObservation original,Input staged){}
 
+    static HostInputs hostInputs(R8EvidenceStore store,R8Policy.Grant grant,ContentRef actualProviderProfile){
+        store.checkpointGuarded();store.requireGuardProviderProfile(actualProviderProfile);Map<String,Object> provider=store.readJson(actualProviderProfile);
+        require("AIC.GuardProviderProfile/1".equals(provider.get("schema"))&&grant.host().id.equals(provider.get("host_id")),"Actual guarded provider profile differs from native link host");
+        R8GuardChannel.Ref reference=null;for(Object value:Json.array(provider.get("source_evidence_refs"))){R8GuardChannel.Ref candidate=R8GuardChannel.Ref.read(value);if(candidate.artifactId().equals("native-link-host-inputs")){require(reference==null,"Repeated native host input evidence");reference=candidate;}}
+        fact(reference!=null,"Actual provider's approved native linker/SDK input snapshot unavailable");
+        ContentRef proof=null;for(ContentRef existing:store.references())if(existing.present()&&existing.artifactId().equals(reference.artifactId())){require(reference.equals(store.guardRef(existing)),"Native host input reference differs from actual registered content");proof=existing;break;}
+        if(proof==null)proof=store.registerGuarded(reference,true,null);
+        Map<String,Object> raw=store.readJson(proof);fact("ACTUAL_NATIVE_LINK_HOST_INPUTS".equals(raw.get("kind"))&&"ADMITTED".equals(raw.get("state"))&&Objects.equals(provider.get("provider_id"),raw.get("provider_id"))&&grant.host().id.equals(raw.get("host_id"))&&grant.target().id.equals(raw.get("target_id"))&&grant.authorizationDigest().equals(raw.get("authorization_sha256"))&&Objects.equals(provider.get("actual_os_build"),raw.get("actual_os_build"))&&Objects.equals(provider.get("architecture"),raw.get("native_architecture")),"Actual native host input witness scope differs");
+        var architecture=R8HostProviders.Architecture.valueOf(Json.text(raw.get("native_architecture")));Map<R8HostProviders.ApprovedProgram,FileObservation> programs=new LinkedHashMap<>();
+        for(Object value:Json.array(raw.get("programs"))){Map<String,Object> row=Json.object(value);R8HostProviders.PinnedFile pin=pin(row);var program=new R8HostProviders.ApprovedProgram(R8HostProviders.ProgramRole.valueOf(Json.text(row.get("role"))),pin,Path.of(Json.text(row.get("execution_path"))),R8HostProviders.Architecture.valueOf(Json.text(row.get("architecture"))));require(program.role()==R8HostProviders.ProgramRole.LINK_TOOL&&program.architecture()==architecture&&programs.putIfAbsent(program,observation(pin,row))==null,"Actual approved native program population differs");}
+        Map<String,Object> sdk=Json.object(raw.get("sdk_pin"));var sdkFile=pin(sdk);
+        return new HostInputs(grant,proof,Json.text(raw.get("provider_id")),Json.text(raw.get("installation_sha256")),Json.object(raw.get("approval_record")),Json.text(raw.get("actual_os_build")),architecture,Path.of(Json.text(raw.get("working_root"))),raw.get("linux_isolation_root")==null?null:Path.of(Json.text(raw.get("linux_isolation_root"))),programs,sdkFile,observation(sdkFile,sdk));
+    }
+    private static R8HostProviders.PinnedFile pin(Map<String,Object> value){return new R8HostProviders.PinnedFile(Path.of(Json.text(value.get("physical_path"))),Json.text(value.get("sha256")),R8Budget.unsigned(value.get("size_bytes")));}
+    private static FileObservation observation(R8HostProviders.PinnedFile pin,Map<String,Object> value){return new FileObservation(pin.path(),Json.text(value.get("file_identity")),null,pin.sizeBytes(),pin.sha256());}
+
     static Prepared prepare(R8EvidenceStore store,Target target,ArtifactKind kind,R8NativeLinkStaging.Result staging,
                             R8NativeLinkBindings.Bound dependencies,ToolWitness witness,StartupOrder order,Sdk sdk,Loader loader,
                             R8Budget.Profile budget,String prefix,Checkpoint check){
         check.check();store.checkpointGuarded();identity(prefix);require(kind==ArtifactKind.EXE||kind==ArtifactKind.SHARED_LIBRARY,"Native linker preparation requires EXE or shared library");
-        R8Policy.Grant grant=witness.host().grant;require(grant.target()==target&&grant.profile()==budget,"Actual host grant target/resource profile differs from native linker preparation");
+        R8Policy.Grant grant=witness.host().grant();require(grant.target()==target&&grant.profile()==budget,"Actual host grant target/resource profile differs from native linker preparation");store.verifyPresent(witness.host().proof());
         grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.WRITE_STAGING);
         for(ContentRef ref:List.of(staging.selection(),staging.groupSelection(),staging.ordersAndSymbols(),staging.sections(),staging.relocations(),dependencies.evidence()))store.verifyPresent(ref);
         Tool tool=tool(store,target,witness,budget,prefix,check);
@@ -115,14 +137,14 @@ final class R8NativeLinkPreparation {
     }
 
     private static Tool tool(R8EvidenceStore store,Target target,ToolWitness witness,R8Budget.Profile budget,String prefix,Checkpoint check){
-        var host=witness.host();var install=host.prepared.install;var program=witness.program();
-        require(program.role()==R8HostProviders.ProgramRole.LINK_TOOL&&install.approvedPrograms().contains(program)&&program.architecture()==install.facts().nativeArchitecture(),"Native linker is outside actual host-approved executable scope");
+        var host=witness.host();var program=witness.program();
+        require(program.role()==R8HostProviders.ProgramRole.LINK_TOOL&&host.programs().containsKey(program)&&program.architecture()==host.nativeArchitecture(),"Native linker is outside actual host-approved executable scope");
         Path physical=executionPhysical(host,program.executionPath());require(physical.equals(program.file().path()),"Approved linker execution path does not map to pinned physical file");
         store.verifyPresent(witness.executableBytes());require(witness.executableBytes().sha256().equals(program.file().sha256())&&witness.executableBytes().sizeBytes()==program.file().sizeBytes(),"Retained linker executable bytes differ from host-approved file pin");
         // Program image was independently authorized by Prepared host control scope, including physical path and hash.
-        FileObservation observed=observePinned(program.file(),witness.executableBytes(),host.prepared.installationDigest(),budget,check);
-        ContentRef installation=evidence(store,budget,prefix+"-tool-installation",Json.obj("kind","ACTUAL_HOST_LINKER_INSTALLATION","host",host.grant.host().id,"target",target.id,"host_approval",host.prepared.approvalRecord,"installation_sha256",host.prepared.installationDigest(),
-                "actual_program",observed.wire(),"actual_executable_ref",witness.executableBytes().wire(),"execution_path",program.executionPath().toString(),"actual_host_build",install.facts().actualOsBuild(),"actual_host_architecture",program.architecture().name()),check);
+        FileObservation observed=host.programs().get(program);
+        ContentRef installation=evidence(store,budget,prefix+"-tool-installation",Json.obj("kind","ACTUAL_HOST_LINKER_INSTALLATION","host",host.grant().host().id,"target",target.id,"host_approval",host.approvalRecord(),"installation_sha256",host.installationDigest(),"native_host_inputs_ref",host.proof().wire(),
+                "actual_program",observed.wire(),"actual_executable_ref",witness.executableBytes().wire(),"execution_path",program.executionPath().toString(),"actual_host_build",host.actualOsBuild(),"actual_host_architecture",program.architecture().name()),check);
         String versionText=probe(store,host,program,witness.versionProbe(),versionArgs(target),budget,check);
         String version=version(target,versionText);String usage=probe(store,host,program,witness.optionProbe(),helpArgs(target),budget,check);
         String flag=elf(target)?"-Map=":windows(target)?"/MAP:":"-map",format=elf(target)?"GNU_LD_MAP/1":windows(target)?"MSVC_LINK_MAP/1":"LD64_MAP/1";
@@ -136,7 +158,7 @@ final class R8NativeLinkPreparation {
         return new Tool(program.executionPath(),identity,witness.executableBytes(),qualification);
     }
 
-    private static String probe(R8EvidenceStore store,R8HostProviders.Bound host,R8HostProviders.ApprovedProgram program,Probe probe,List<String> allowedArguments,R8Budget.Profile budget,Checkpoint check){
+    private static String probe(R8EvidenceStore store,HostInputs host,R8HostProviders.ApprovedProgram program,Probe probe,List<String> allowedArguments,R8Budget.Profile budget,Checkpoint check){
         var actual=probe.actual();for(ContentRef ref:List.of(actual.action(),actual.lease(),actual.start(),actual.terminal(),actual.settlement(),actual.actualOutputRecord()))store.verifyPresent(ref);
         Map<String,Object> terminal=store.readJson(actual.terminal()),settlement=store.readJson(actual.settlement()),outputs=store.readJson(actual.actualOutputRecord());
         require("AIC.NativeProcessTerminal/1".equals(terminal.get("schema"))&&"COMPLETE".equals(terminal.get("guard_status"))&&Boolean.TRUE.equals(terminal.get("started"))&&actual.effect()==R8GuardChannel.Effect.COMPLETED
@@ -162,15 +184,15 @@ final class R8NativeLinkPreparation {
         Matcher match=Pattern.compile(regex).matcher(text);require(match.find(),"Actual observed linker version/family differs from adopted native toolchain");return match.group(1);
     }
 
-    private static QualifiedSdk sdk(R8EvidenceStore store,Target target,R8HostProviders.Bound host,Sdk sdk,R8Budget.Profile budget,String prefix,Checkpoint check){
-        fact(sdk!=null,"Actual selected SDK/sysroot identity unavailable");R8Policy.Grant grant=host.grant;grant.require(R8Policy.Action.READ_INPUT);
+    private static QualifiedSdk sdk(R8EvidenceStore store,Target target,HostInputs host,Sdk sdk,R8Budget.Profile budget,String prefix,Checkpoint check){
+        fact(sdk!=null,"Actual selected SDK/sysroot identity unavailable");R8Policy.Grant grant=host.grant();grant.require(R8Policy.Action.READ_INPUT);
         R8Policy.Root root=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,sdk.physicalRoot(),true);
         require(Files.isDirectory(sdk.physicalRoot(),NOFOLLOW)&&sdk.physicalRoot().equals(executionPhysical(host,sdk.executionRoot())),"Actual SDK root and execution root binding differ");
         require(sdk.versionFile().file().path().startsWith(sdk.physicalRoot()),"SDK version file outside exact selected SDK directory");
         FileObservation version=observeAcquired(store,grant,sdk.versionFile(),budget,check);
-        store.verifyPresent(sdk.actualQualification());R8HostProviders.PinnedFile approvedSdk=host.prepared.install.proofFiles().get(R8HostProviders.ProofRole.SDK_IDENTITY);
+        store.verifyPresent(sdk.actualQualification());R8HostProviders.PinnedFile approvedSdk=host.sdkPin();
         fact(approvedSdk!=null&&approvedSdk.sha256().equals(sdk.actualQualification().sha256())&&approvedSdk.sizeBytes()==sdk.actualQualification().sizeBytes(),"SDK qualification is not the exact host-approved SDK identity proof");
-        FileObservation sdkProofReadback=observePinned(approvedSdk,sdk.actualQualification(),host.prepared.installationDigest(),budget,check);
+        FileObservation sdkProofReadback=host.sdkObservation();
         Map<String,Object> actual=store.readJson(sdk.actualQualification());
         fact("ACTUAL_NATIVE_SDK_QUALIFICATION".equals(actual.get("kind"))&&"OBSERVED".equals(actual.get("state"))&&target.id.equals(actual.get("target_id"))
                         &&sdk.physicalRoot().toString().equals(actual.get("physical_root"))&&sdk.executionRoot().toString().equals(actual.get("execution_root"))
@@ -207,8 +229,8 @@ final class R8NativeLinkPreparation {
         return new QualifiedSdk(identity,sdk.executionRoot(),stubs,libSystemId);
     }
 
-    private static QualifiedLoader loader(R8EvidenceStore store,Target target,R8HostProviders.Bound host,Loader loader,R8Budget.Profile budget,String prefix,Checkpoint check){
-        fact(loader!=null,"Actual pinned target loader identity unavailable");FileObservation observed=observeAcquired(store,host.grant,loader.file(),budget,check);
+    private static QualifiedLoader loader(R8EvidenceStore store,Target target,HostInputs host,Loader loader,R8Budget.Profile budget,String prefix,Checkpoint check){
+        fact(loader!=null,"Actual pinned target loader identity unavailable");FileObservation observed=observeAcquired(store,host.grant(),loader.file(),budget,check);
         store.verifyPresent(loader.actualQualification());Map<String,Object> proof=store.readJson(loader.actualQualification());
         fact("ADMITTED_NATIVE_LOADER".equals(proof.get("kind"))&&"OBSERVED".equals(proof.get("state"))&&target.id.equals(proof.get("target_id"))&&loader.nativePath().equals(proof.get("native_path"))
                         &&loader.file().artifact().wire().equals(proof.get("actual_file_ref"))&&proof.get("version") instanceof String version&&!version.isBlank(),"Actual target loader qualification/version is unavailable or differs");
@@ -251,12 +273,12 @@ final class R8NativeLinkPreparation {
                 &&(u32(bytes,p+8)&0xffffff)==(target==Target.T_MX?3:0)&&u32(bytes,p+12)==7,"Actual Mach loader slice is not selected MH_DYLINKER");
     }
 
-    private static List<Input> startupOrder(R8EvidenceStore store,R8HostProviders.Bound host,ArtifactKind kind,Target target,StartupOrder order,
+    private static List<Input> startupOrder(R8EvidenceStore store,HostInputs host,ArtifactKind kind,Target target,StartupOrder order,
                                             R8NativeLinkStaging.Result staging,Map<String,ActualExternal> external,Map<String,Input> available,
                                             Map<String,Input> generated,String libSystemId,Checkpoint check){
         store.verifyPresent(order.approvedOrder());Map<String,Object> actual=store.readJson(order.approvedOrder());
         fact("APPROVED_NATIVE_STARTUP_ORDER".equals(actual.get("kind"))&&"ADMITTED".equals(actual.get("state"))&&target.id.equals(actual.get("target_id"))&&kind.name().equals(actual.get("artifact_kind"))
-                        &&host.grant.authorizationDigest().equals(actual.get("authorization_sha256"))&&Objects.equals(order.entry(),actual.get("entry"))&&Objects.equals(order.imageName(),actual.get("image_name"))
+                        &&host.grant().authorizationDigest().equals(actual.get("authorization_sha256"))&&Objects.equals(order.entry(),actual.get("entry"))&&Objects.equals(order.imageName(),actual.get("image_name"))
                         &&order.initialCrt().equals(actual.get("initial_crt"))&&order.runtimeAndLibraries().equals(actual.get("runtime_and_libraries"))&&order.finalCrt().equals(actual.get("final_crt")),"Actual approved CRT/runtime/library startup order unavailable or differs");
         boolean shared=kind==ArtifactKind.SHARED_LIBRARY;
         if(shared&&!windows(target))require(order.entry()==null,"Shared ELF/Mach link has no native executable entry override");
@@ -316,9 +338,6 @@ final class R8NativeLinkPreparation {
         require(R8Policy.stableFileIdentity(path).equals(claimed.get("file_identity"))&&Archive.fileAttributes(path).size()==expected.sizeBytes(),"Actual native input file identity or extent changed after acquisition");
         R8Policy.verifyIdentity(root);
     }
-    private static FileObservation observePinned(R8HostProviders.PinnedFile pin,ContentRef ref,String authority,R8Budget.Profile budget,Checkpoint check){
-        identity(authority);require(pin.sha256().equals(ref.sha256())&&pin.sizeBytes()==ref.sizeBytes(),"Pinned approved executable extent differs from retained content");return readFile(pin.path(),null,ref,budget,check);
-    }
     private static FileObservation readFile(Path path,String root,ContentRef expected,R8Budget.Profile budget,Checkpoint check){
         exactPath(path);fact(expected.present()&&expected.sizeBytes()<=budget.cap("artifact_bytes"),"Actual observed native input extent unavailable or outside reservation");
         try{
@@ -332,8 +351,8 @@ final class R8NativeLinkPreparation {
             return new FileObservation(path,first,root,count,digest);
         }catch(AicException e){throw e;}catch(Exception e){throw blocked("Actual native input file readback unavailable: "+path.getFileName());}
     }
-    private static Path executionPhysical(R8HostProviders.Bound host,Path execution){exactPath(execution);if(host.prepared.install.facilities() instanceof R8HostProviders.LinuxFacilities linux&&!execution.startsWith(host.prepared.install.workingRoot())){
-            Path actual=linux.isolationRoot().resolve(execution.toString().substring(1)).normalize();require(actual.startsWith(linux.isolationRoot()),"Native execution path escapes approved isolated filesystem");return actual;}
+    private static Path executionPhysical(HostInputs host,Path execution){exactPath(execution);if(host.linuxIsolationRoot()!=null&&!execution.startsWith(host.workingRoot())){
+            Path actual=host.linuxIsolationRoot().resolve(execution.toString().substring(1)).normalize();require(actual.startsWith(host.linuxIsolationRoot()),"Native execution path escapes approved isolated filesystem");return actual;}
         return execution;
     }
     private static int u16(byte[] bytes,int offset){return(bytes[offset]&255)|((bytes[offset+1]&255)<<8);}
