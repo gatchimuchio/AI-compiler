@@ -17,6 +17,19 @@ final class R8AbiVariadic {
     enum Binding { IMPORT_ONLY,TYPED_PACK,NATIVE_CURSOR_ADAPTER }
     enum Area { REGISTER_SAVE,ENTRY_STACK,INCOMING_HOME }
     record Promotion(String sourceTypeId,String promotedTypeId,String operation) {}
+    /** The declared extra_types population is the exact post-promotion set. Rules authorize only their explicit sources. */
+    record CPolicy(Set<String> permitted,Map<String,Promotion> declared){
+        CPolicy{permitted=Set.copyOf(permitted);declared=Map.copyOf(declared);}
+        Promotion resolve(Type source){
+            Promotion explicit=declared.get(source.id());if(explicit!=null)return explicit;
+            if(requiredPromotion(source)!=null||!permitted.contains(source.id()))throw invalid("C variadic source has neither exact admitted identity nor explicitly declared default promotion");
+            return new Promotion(source.id(),source.id(),"IDENTITY");
+        }
+        boolean admits(Type source,Promotion actual){
+            if(requiredPromotion(source)==null&&permitted.contains(source.id())&&actual.equals(new Promotion(source.id(),source.id(),"IDENTITY")))return true;
+            return resolve(source).equals(actual);
+        }
+    }
     record Save(String register,String areaId,long byteOffset,long bytes) {}
     record SaveArea(String id,long size,long alignment,boolean incomingContiguous) {
         SaveArea {if(size<0||alignment<=0||(alignment&(alignment-1))!=0)throw invalid("Invalid variadic save extent");}
@@ -32,15 +45,16 @@ final class R8AbiVariadic {
     }
     /** All offsets are relative to actual saved area or entry SP. */
     static final class CursorPlan {
-        private final Target target;private final String id,signatureId,abiHash;private final Plan caller;
+        private final Graph graph;private final Signature signature;private final Target target;private final String id,signatureId,signatureHash,abiHash;private final Plan caller;
+        private final List<Promotion> promotions;
         private final int fixedCount;private final List<SaveArea> saveAreas;private final List<Save> saves;private final List<TailArgument> tail;
         private final Map<String,Long> cursor;private final long stackExtent,scratchBytes;
-        private CursorPlan(Target target,String id,String signatureId,String abiHash,Plan caller,int fixedCount,List<SaveArea> saveAreas,List<Save> saves,
+        private CursorPlan(Graph graph,Signature signature,String id,String signatureHash,Plan caller,List<Promotion> promotions,int fixedCount,List<SaveArea> saveAreas,List<Save> saves,
                            List<TailArgument> tail,Map<String,Long> cursor,long stackExtent,long scratchBytes){
-            this.target=target;this.id=id;this.signatureId=signatureId;this.abiHash=abiHash;this.caller=caller;this.fixedCount=fixedCount;this.saveAreas=List.copyOf(saveAreas);
+            this.graph=graph;this.signature=signature;this.target=caller.target();this.id=id;this.signatureId=signature.id();this.signatureHash=signatureHash;this.abiHash=caller.abiHash();this.caller=caller;this.promotions=List.copyOf(promotions);this.fixedCount=fixedCount;this.saveAreas=List.copyOf(saveAreas);
             this.saves=List.copyOf(saves);this.tail=List.copyOf(tail);this.cursor=Map.copyOf(cursor);this.stackExtent=stackExtent;this.scratchBytes=scratchBytes;
         }
-        Target target(){return target;}String id(){return id;}String signatureId(){return signatureId;}String abiHash(){return abiHash;}Plan caller(){return caller;}
+        Graph graph(){return graph;}Signature signature(){return signature;}Target target(){return target;}String id(){return id;}String signatureId(){return signatureId;}String signatureHash(){return signatureHash;}String abiHash(){return abiHash;}Plan caller(){return caller;}List<Promotion> promotions(){return promotions;}
         int fixedCount(){return fixedCount;}List<SaveArea> saveAreas(){return saveAreas;}List<Save> saves(){return saves;}List<TailArgument> tail(){return tail;}
         Map<String,Long> initialCursor(){return cursor;}long stackExtent(){return stackExtent;}long scratchBytes(){return scratchBytes;}
         List<R8AbiFramePlan.SlotDemand> frameSlotDemands(){return saveAreas.stream().filter(a->a.size()!=0).map(SaveArea::slotDemand).toList();}
@@ -53,31 +67,56 @@ final class R8AbiVariadic {
             }
         }
     }
+    static String requiredPromotion(Type source){
+        if(source.kind()==TypeKind.BOOL||source.kind()==TypeKind.INT&&source.width()<32)return "i32";
+        if(source.kind()==TypeKind.FLOAT&&source.width()==32)return "f64";return null;
+    }
     static void validatePromotion(Graph graph,Type source,Type promoted,String conversion){
         if(graph.type(source.id())!=source||graph.type(promoted.id())!=promoted)throw invalid("Foreign TypeId in variadic promotion");
         boolean narrow=source.kind()==TypeKind.BOOL||source.kind()==TypeKind.INT&&source.width()<32;
         if(narrow){
-            if(promoted.kind()!=TypeKind.INT||promoted.width()!=32||!promoted.signed())throw invalid("C default promotion must represent all narrow integer values in i32");
+            if(!promoted.id().equals("i32")||promoted.kind()!=TypeKind.INT||promoted.width()!=32||!promoted.signed())throw invalid("C default promotion must represent all narrow integer values in exact i32");
             if(!Set.of("SIGN_EXTEND","ZERO_EXTEND","INTEGER_VALUE_PRESERVING").contains(conversion)
                     ||conversion.equals("SIGN_EXTEND")&&(source.kind()==TypeKind.BOOL||!source.signed())
                     ||conversion.equals("ZERO_EXTEND")&&source.kind()==TypeKind.INT&&source.signed())
                 throw invalid("Explicit C integer promotion differs from source value semantics");
         }else if(source.kind()==TypeKind.FLOAT&&source.width()==32){
-            if(promoted.kind()!=TypeKind.FLOAT||promoted.width()!=64||!conversion.equals("FLOAT_WIDEN"))throw invalid("C f32 promotion requires explicit f64 widening");
-        }else if(!source.equals(promoted)||!conversion.equals("IDENTITY"))throw invalid("Already promoted variadic values require exact identity or separately admitted native conversion");
+            if(!promoted.id().equals("f64")||promoted.kind()!=TypeKind.FLOAT||promoted.width()!=64||!conversion.equals("FLOAT_WIDEN"))throw invalid("C f32 promotion requires explicit exact f64 widening");
+        }else if(!source.equals(promoted)||!(conversion.equals("IDENTITY")||source.kind()==TypeKind.INT&&conversion.equals("INTEGER_VALUE_PRESERVING")))
+            throw invalid("Already promoted variadic values require exact identity or separately admitted native conversion");
+    }
+    static CPolicy cPolicy(Graph graph,Signature signature,R8SymbolJson.Checkpoint checkpoint){
+        RecordValue policy=R8TypedCore.record(signature.syntax().field("variadic_policy"));
+        if(!R8TypedCore.text(policy,"kind").equals("C_ABI_VARIADIC"))throw invalid("Exact declared C_ABI variadic mode required");
+        Set<String> permitted=R8TypedCore.set(policy,"extra_types");
+        for(String id:permitted){
+            checkpoint.check();Type type=graph.type(id);if(type==null||type.isVoid()||requiredPromotion(type)!=null)throw invalid("C extra_types must contain only exact admissible post-promotion TypeIds");
+        }
+        Map<String,Promotion> rules=new LinkedHashMap<>();
+        for(RecordValue rule:R8TypedCore.records(policy,"default_promotion_rules")){
+            checkpoint.check();String sourceId=R8TypedCore.text(rule,"source_type"),targetId=R8TypedCore.text(rule,"promoted_type"),conversion=R8TypedCore.text(rule,"conversion");
+            Type source=graph.type(sourceId),target=graph.type(targetId);if(source==null||target==null||source.isVoid()||target.isVoid()||!permitted.contains(targetId))throw invalid("C promotion source or admitted post-promotion destination is absent");
+            if(conversion.equals("IDENTITY"))throw invalid("A declared C default-promotion rule must use its exact authored conversion kind");
+            validatePromotion(graph,source,target,conversion);Promotion declared=new Promotion(sourceId,targetId,conversion);
+            if(rules.putIfAbsent(sourceId,declared)!=null)throw invalid("C promotion source has multiple declared rules");
+        }
+        return new CPolicy(permitted,rules);
     }
     static CursorPlan plan(Graph graph,Signature signature,Plan caller,int fixedCount,List<Promotion> actualPromotions,long trustedExtraBound,
                            R8SymbolJson.Checkpoint checkpoint){
         Objects.requireNonNull(graph);Objects.requireNonNull(signature);Objects.requireNonNull(caller);Objects.requireNonNull(checkpoint);
+        actualPromotions=List.copyOf(actualPromotions);
         if(graph.signatures().get(signature.id())!=signature||graph.target()!=caller.target())throw invalid("Cursor signature/target differs from accepted graph");
         RecordValue policy=R8TypedCore.record(signature.syntax().field("variadic_policy"));
         Mode mode=Mode.valueOf(R8TypedCore.text(policy,"kind"));
-        if(mode==Mode.FIXED)throw invalid("FIXED does not create a variadic cursor");
+        if(mode!=Mode.C_ABI_VARIADIC)throw invalid("Native cursor requires C_ABI_VARIADIC mode");
+        if(!signature.abi().equals("DP09-ABI-"+graph.target().id)||!signature.callingConvention().equals(signature.abi()))throw invalid("Native cursor requires the exact selected native signature ABI");
         RecordValue binding=R8TypedCore.record(policy.field("callee_binding"));
         if(Binding.valueOf(R8TypedCore.text(binding,"kind"))!=Binding.NATIVE_CURSOR_ADAPTER)throw invalid("Native cursor requires explicit NATIVE_CURSOR_ADAPTER");
         String pack=R8TypedCore.text(binding,"pack_param_id");
-        var fixed=signature.parameters().stream().filter(p->!p.id().equals(pack)).toList();
-        if(fixedCount!=fixed.size()||fixedCount<0||fixedCount>caller.arguments().size())throw invalid("Exact fixed native parameter prefix differs");
+        var fixed=signature.parameters();
+        if(fixed.stream().anyMatch(p->p.id().equals(pack))||fixedCount!=fixed.size()||fixedCount<0||fixedCount>caller.arguments().size())throw invalid("Exact fixed native parameter prefix differs");
+        if(!caller.variadic()||caller.fixedCount()!=fixedCount)throw invalid("Actual native classifier must use this exact variadic fixed prefix");
         for(int i=0;i<fixedCount;i++){
             var actual=caller.arguments().get(i).argument();var expected=fixed.get(i);
             if(!actual.paramId().equals(expected.id())||!actual.typeId().equals(expected.type().id()))throw invalid("Native fixed prefix TypeId/order differs");
@@ -87,22 +126,18 @@ final class R8AbiVariadic {
         RecordValue max=R8TypedCore.record(policy.field("max_extra_args"));
         if(R8TypedCore.text(max,"kind").equals("SOME")&&BigInteger.valueOf(extras).compareTo(new BigInteger(R8TypedCore.text(max,"value")))>0)
             throw invalid("Variadic argument count exceeds declared bound");
-        Set<String> allowed=new HashSet<>();for(var type:R8TypedCore.seq(policy.field("extra_types")))allowed.add(R8TypedCore.text(type));
+        CPolicy admitted=cPolicy(graph,signature,checkpoint);
         if(actualPromotions.size()!=extras)throw invalid("Missing exact promoted native tail identities");
-        Set<Promotion> declared=new HashSet<>();
-        if(mode==Mode.C_ABI_VARIADIC)for(var rule:R8TypedCore.seq(policy.field("default_promotion_rules"))){
-            RecordValue p=R8TypedCore.record(rule);declared.add(new Promotion(R8TypedCore.text(p,"source_type"),R8TypedCore.text(p,"promoted_type"),R8TypedCore.text(p,"conversion")));
-        }
         for(int i=0;i<extras;i++){
             checkpoint.check();Promotion p=actualPromotions.get(i);String type=caller.arguments().get(fixedCount+i).argument().typeId();
             Type source=graph.type(p.sourceTypeId()),promoted=graph.type(p.promotedTypeId());
-            if(source==null||promoted==null||!type.equals(promoted.id())||!allowed.contains(type))throw invalid("Variadic promoted TypeId outside exact signature");
-            if(mode==Mode.C_ABI_VARIADIC){validatePromotion(graph,source,promoted,p.operation());if(!p.operation().equals("IDENTITY")&&!declared.contains(p))throw invalid("C conversion is not explicitly declared");}
-            else if(source!=promoted||!p.operation().equals("IDENTITY"))throw invalid("Typed variadic tail conversion must be explicit before call");
+            if(source==null||promoted==null||!type.equals(promoted.id())||!admitted.permitted().contains(type))throw invalid("Variadic promoted TypeId outside exact signature");
+            if(!admitted.admits(source,p))throw invalid("Actual C promotion differs from the exact declared source and destination contract");
+            validatePromotion(graph,source,promoted,p.operation());
         }
-        return geometry(signature.id(),caller,fixedCount,checkpoint);
+        return geometry(graph,signature,caller,fixedCount,actualPromotions,checkpoint);
     }
-    private static CursorPlan geometry(String signatureId,Plan caller,int fixed,R8SymbolJson.Checkpoint checkpoint){
+    private static CursorPlan geometry(Graph graph,Signature signature,Plan caller,int fixed,List<Promotion> actualPromotions,R8SymbolJson.Checkpoint checkpoint){
         Target target=caller.target();Cursor n=caller.named();List<SaveArea> areas=new ArrayList<>();List<Save> saves=new ArrayList<>();Map<String,Long> cursor=new LinkedHashMap<>();
         long bias=exact(caller.entryStackBias()),stack=add(bias,exact(caller.stackBytes())),namedStack=add(bias,exact(n.stackEnd()));
         switch(target){
@@ -145,10 +180,12 @@ final class R8AbiVariadic {
             if(indirect!=null)scratch=add(scratch,Math.multiplyExact(2,exact(indirect.extent())));
             tail.add(new TailArgument(i-fixed,arg,reads,indirect));
         }
-        String id=Archive.sha256(Json.canonicalMetadataBytes(Json.obj("target",target.id,"abi",caller.abiHash(),"signature",signatureId,"fixed",fixed,"cursor",cursor,
+        String signatureHash=R8ForeignBinding.signatureHash(signature,checkpoint);
+        String id=Archive.sha256(Json.canonicalMetadataBytes(Json.obj("target",target.id,"abi",caller.abiHash(),"signature",signature.id(),"signature_sha256",signatureHash,"fixed",fixed,"classified_variadic",caller.variadic(),"cursor",cursor,
+                "promotions",actualPromotions.stream().map(p->Json.obj("source_type",p.sourceTypeId(),"promoted_type",p.promotedTypeId(),"conversion",p.operation())).toList(),
                 "save",saves.stream().map(s->Json.obj("register",s.register(),"area",s.areaId(),"offset",s.byteOffset(),"size",s.bytes())).toList(),
                 "tail",tail.stream().map(t->Json.obj("type",t.typeId(),"pieces",t.pieces().stream().map(p->Json.obj("piece",p.callerPiece().wire(),"extension",p.callerPiece().extension().name())).toList())).toList(),"stack",stack,"scratch",scratch),16_777_216,128,checkpoint::check));
-        return new CursorPlan(target,id,signatureId,caller.abiHash(),caller,fixed,areas,saves,tail,cursor,stack,scratch);
+        return new CursorPlan(graph,signature,id,signatureHash,caller,actualPromotions,fixed,areas,saves,tail,cursor,stack,scratch);
     }
     private static List<ReadPiece> reads(Placement arg,Target target,Map<String,Save> registerSave,long bias,long stack,long namedStack){
         List<ReadPiece> reads=new ArrayList<>();

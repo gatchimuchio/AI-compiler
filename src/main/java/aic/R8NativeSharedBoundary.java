@@ -29,9 +29,10 @@ final class R8NativeSharedBoundary {
         Leaf{path=List.copyOf(path);if(argumentOrdinal<0||pieceOrdinal<0||source.type()!=type||source.pieces().size()!=1)
             throw invalid("Exact shared carrier path required");if(controlMove&&(!control(type)||!type.linear()||!type.movable()||returned!=null))throw invalid("Exact movable linear shared control required");}
     }
-    record Plan(int ordinal,ParamSpec parameter,Slot original,Slot snapshot,List<Leaf> leaves,ReturnSpec returned){
-        Plan(int ordinal,ParamSpec parameter,Slot original,Slot snapshot,List<Leaf> leaves){this(ordinal,parameter,original,snapshot,leaves,null);}
-        Plan{leaves=List.copyOf(leaves);if((parameter==null)==(returned==null))throw invalid("Actual parameter or declared return policy required");}
+    record Plan(int ordinal,ParamSpec parameter,Slot original,Slot snapshot,List<Leaf> leaves,ReturnSpec returned,boolean movedReturn){
+        Plan(int ordinal,ParamSpec parameter,Slot original,Slot snapshot,List<Leaf> leaves){this(ordinal,parameter,original,snapshot,leaves,null,false);}
+        Plan(int ordinal,ParamSpec parameter,Slot original,Slot snapshot,List<Leaf> leaves,ReturnSpec returned){this(ordinal,parameter,original,snapshot,leaves,returned,false);}
+        Plan{leaves=List.copyOf(leaves);if((parameter==null?0:1)+(returned==null?0:1)+(movedReturn?1:0)!=1)throw invalid("Exactly one actual parameter or declared return boundary required");}
     }
     /** One mechanical replacement for each active leaf. Inactive alternatives carry no descriptor or observation. */
     record Replacement(Leaf leaf,Reg descriptor,Reg observation){}
@@ -88,13 +89,16 @@ final class R8NativeSharedBoundary {
     }
     static Plan plan(R8WordBuilder b,Environment env,int ordinal,ParamSpec parameter,Slot source,Label invalid){
         Objects.requireNonNull(parameter);if(ordinal<0||!source.type().id().equals(parameter.type().id()))throw invalid("Exact private parameter TypeId differs");
-        boolean shared=needsTransport(source);if(shared&&!Set.of("BORROW","SHARE_SYNC","MOVE").contains(parameter.passMode()))throw invalid("Shared argument requires its explicit scoped parameter policy");
+        boolean shared=needsTransport(source);if(shared&&!Set.of("BORROW","SHARE_SYNC","MOVE","COPY").contains(parameter.passMode()))throw invalid("Shared argument requires its explicit scoped parameter policy");
         Slot snapshot=new Slot(source.id(),source.type(),source.pieces(),R8NativeValueLowering.snapshotActive(b,env.graph(),source,invalid));
         List<Leaf> leaves=new ArrayList<>();
         for(int i=0;i<source.pieces().size();i++){
             var piece=source.pieces().get(i);Type type=piece.type();
             if(!control(type)&&!qualified(type))continue;
             Reg active=activePath(b,env.graph(),snapshot,piece.path(),type);
+            if(R8TypedCore.bool(type.definition(),"nullable"))active=and(b,active,not(b,eq(b,snapshot.registers().get(i),b.literal(0))));
+            // A new shared user scope requires the expressly admitted synchronization/borrow policy.
+            if(parameter.passMode().equals("COPY")){constant(b,active,0,invalid);continue;}
             if(control(type)){
                 if(!parameter.passMode().equals("MOVE")){constant(b,active,0,invalid);continue;}
                 if(!type.linear()||!type.movable()||piece.bitWidth()!=64)throw invalid("Shared lease control MOVE must consume the exact unique control carrier");
@@ -126,8 +130,32 @@ final class R8NativeSharedBoundary {
         ReturnSpec returned=new ReturnSpec(function,policy,sourceKind,sourceId,R8TypedCore.record(policy.field("lifetime_policy_ref")),R8TypedCore.record(policy.field("sync_policy_ref")));
         if(source.pieces().size()!=1||source.pieces().get(0).bitWidth()!=64||!source.pieces().get(0).path().isEmpty())throw invalid("Exact reference return must be one protected carrier");
         Slot snapshot=new Slot(source.id(),source.type(),source.pieces(),R8NativeValueLowering.snapshotActive(b,env.graph(),source,invalid));
-        Leaf leaf=new Leaf(0,0,List.of(),source.type(),snapshot.managed(),b.literal(1),returned,false);
+        Reg active=R8TypedCore.bool(source.type().definition(),"nullable")?not(b,eq(b,snapshot.registers().get(0),b.literal(0))):b.literal(1);
+        Leaf leaf=new Leaf(0,0,List.of(),source.type(),snapshot.managed(),active,returned,false);
         return new Plan(0,null,source,snapshot,List.of(leaf),returned);
+    }
+    /** A normal MOVE result or an explicitly escaping typed exception can rebind only the actual unique control holder. */
+    static Plan planMoveReturn(R8WordBuilder b,Environment env,Function function,Slot source,boolean typedException,Label invalid){
+        if(env.graph().functions().get(function.id())!=function||source==null)throw invalid("Actual declared shared control return required");
+        if(!typedException){RecordValue policy=R8TypedCore.record(R8TypedCore.record(function.syntax().field("attributes")).field("result_policy"));if(!R8TypedCore.text(policy,"kind").equals("MOVE")||function.signature().resultType()!=source.type())throw invalid("Exact MOVE result policy required for a returned shared control");}
+        Slot snapshot=new Slot(source.id(),source.type(),source.pieces(),R8NativeValueLowering.snapshotActive(b,env.graph(),source,invalid));List<Leaf> leaves=new ArrayList<>();
+        for(int i=0;i<source.pieces().size();i++){
+            var piece=source.pieces().get(i);Type type=piece.type();if(!control(type)&&!qualified(type))continue;
+            Reg active=activePath(b,env.graph(),snapshot,piece.path(),type);Reg descriptor=snapshot.registers().get(i);
+            if(R8TypedCore.bool(type.definition(),"nullable"))active=and(b,active,not(b,eq(b,descriptor,b.literal(0))));
+            if(!control(type)){constant(b,active,0,invalid);continue;}
+            if(!type.linear()||!type.movable()||piece.bitWidth()!=64)throw invalid("Exact movable unique shared control word required");
+            ValueShape value=new ValueShape(type,List.of(new Piece(descriptor,0,64,List.of())));leaves.add(new Leaf(0,i,piece.path(),type,value,active,null,true));
+        }
+        return new Plan(0,null,source,snapshot,leaves,null,true);
+    }
+    /** An ordinary copied result or borrowed ordinary result must not manufacture a new shared user in the receiving scope. */
+    static void rejectUndeclaredReturn(R8WordBuilder b,Environment env,Slot source,Label invalid){
+        if(!needsTransport(source))return;Slot snapshot=new Slot(source.id(),source.type(),source.pieces(),R8NativeValueLowering.snapshotActive(b,env.graph(),source,invalid));
+        for(int i=0;i<source.pieces().size();i++){
+            var piece=source.pieces().get(i);Type type=piece.type();if(!qualified(type)&&!control(type))continue;
+            Reg active=activePath(b,env.graph(),snapshot,piece.path(),type);if(R8TypedCore.bool(type.definition(),"nullable"))active=and(b,active,not(b,eq(b,snapshot.registers().get(i),b.literal(0))));constant(b,active,0,invalid);
+        }
     }
     /** Each explicit active control MOVE consumes one distinct original SSA carrier. Never reserve the same control twice. */
     private static void uniqueControlMoves(R8WordBuilder b,List<Plan> arguments,Label denied,Label invalid){
@@ -212,20 +240,29 @@ final class R8NativeSharedBoundary {
         }
         if(matches.size()!=1)throw invalid("Exact recipient aggregate shared carrier occurrence absent or ambiguous");return matches.get(0);
     }
+    private static void verifyUntransported(R8WordBuilder b,Graph graph,Plan plan,Slot receiving,Label unknown){
+        for(int i=0;i<plan.snapshot().pieces().size();i++){
+            var source=plan.snapshot().pieces().get(i);if(!qualified(source.type())&&!control(source.type()))continue;int ordinal=i;
+            if(plan.leaves().stream().anyMatch(leaf->leaf.pieceOrdinal()==ordinal))continue;
+            int target=-1;for(int j=0;j<receiving.pieces().size();j++){var piece=receiving.pieces().get(j);if(piece.type().id().equals(source.type().id())&&piece.path().equals(source.path())&&piece.bitWidth()==source.bitWidth()){if(target>=0)throw invalid("Ambiguous untransported shared path");target=j;}}
+            if(target<0)throw invalid("Missing untransported shared path");equal(b,activePath(b,graph,plan.snapshot(),source.path(),source.type()),activePath(b,graph,receiving,source.path(),source.type()),unknown);
+            constant(b,plan.snapshot().registers().get(i),0,unknown);constant(b,receiving.registers().get(target),0,unknown);
+        }
+    }
     /** Build the actual argument slot bank from minted child views; the subsequent envelope receipt binds this bank. */
     static List<Slot> replaceSpawn(R8WordBuilder b,Graph graph,SpawnBatch batch,List<Slot> prepared,List<R8NativeSharedTransport.PublishedStart> shared,Label unknown){
         List<Slot> result=new ArrayList<>(prepared);int prior=0;
         for(Plan argument:batch.arguments()){
             if(argument.ordinal()<0||argument.ordinal()>=result.size())throw invalid("Actual staged actor argument slot absent");
             Slot target=result.get(argument.ordinal());if(!argument.original().type().id().equals(target.type().id()))throw invalid("Actual staged actor argument TypeId differs");
-            List<Reg> staged=new ArrayList<>(R8NativeValueLowering.snapshotActive(b,graph,target,unknown));Slot output=new Slot(target.id(),target.type(),target.pieces(),staged);
+            List<Reg> staged=new ArrayList<>(R8NativeValueLowering.snapshotActive(b,graph,target,unknown));Slot output=new Slot(target.id(),target.type(),target.pieces(),staged);verifyUntransported(b,graph,argument,output,unknown);
             for(Leaf leaf:argument.leaves()){
                 if(prior>=shared.size())throw invalid("Missing actual actor shared path result");var actual=shared.get(prior++);if(actual.pending().argument().leaf()!=leaf)throw invalid("Actor shared path result population differs");
-                int index=destinationIndex(target,leaf);Reg active=activePath(b,graph,output,leaf.path(),leaf.type());equal(b,active,leaf.active(),unknown);
-                Label inactive=b.label("actor-share-rebind-inactive"),done=b.label("actor-share-rebind");b.branchZero(active,inactive);
+                int index=destinationIndex(target,leaf);Reg selected=activePath(b,graph,output,leaf.path(),leaf.type());equal(b,selected,activePath(b,graph,argument.snapshot(),leaf.path(),leaf.type()),unknown);
+                Label inactive=b.label("actor-share-rebind-inactive"),done=b.label("actor-share-rebind");b.branchZero(leaf.active(),inactive);
                 nonzero(b,actual.actual().descriptorId(),unknown);nonzero(b,actual.actual().leaseId(),unknown);nonzero(b,actual.actual().sharedScopeId(),unknown);
                 b.move(staged.get(index),actual.actual().descriptorId());b.jump(done);
-                b.mark(inactive);constant(b,actual.actual().descriptorId(),0,unknown);b.mark(done);
+                b.mark(inactive);constant(b,actual.actual().descriptorId(),0,unknown);constant(b,staged.get(index),0,unknown);b.mark(done);
             }
             result.set(argument.ordinal(),output);
         }
@@ -235,14 +272,14 @@ final class R8NativeSharedBoundary {
     static Slot replace(R8WordBuilder b,Graph graph,Plan actual,Slot prepared,List<Replacement> replacements,Label unknown){
         if(!actual.original().type().id().equals(prepared.type().id())||replacements.size()!=actual.leaves().size())throw invalid("Actual shared boundary slot type/replacement population differs");
         List<Reg> staged=new ArrayList<>(R8NativeValueLowering.snapshotActive(b,graph,prepared,unknown));
-        Slot output=new Slot(prepared.id(),prepared.type(),prepared.pieces(),staged);
+        Slot output=new Slot(prepared.id(),prepared.type(),prepared.pieces(),staged);verifyUntransported(b,graph,actual,output,unknown);
         for(int i=0;i<actual.leaves().size();i++){
             Leaf expected=actual.leaves().get(i);Replacement observed=replacements.get(i);if(observed.leaf()!=expected)throw invalid("Actual shared replacement path order differs");
-            int index=destinationIndex(prepared,expected);Reg selected=activePath(b,graph,output,expected.path(),expected.type());equal(b,selected,expected.active(),unknown);
+            int index=destinationIndex(prepared,expected);Reg selected=activePath(b,graph,output,expected.path(),expected.type());equal(b,selected,activePath(b,graph,actual.snapshot(),expected.path(),expected.type()),unknown);
             Label inactive=b.label("shared-boundary-inactive-replacement"),done=b.label("shared-boundary-replacement");
-            b.branchZero(selected,inactive);nonzero(b,observed.descriptor(),unknown);nonzero(b,observed.observation(),unknown);
+            b.branchZero(expected.active(),inactive);nonzero(b,observed.descriptor(),unknown);nonzero(b,observed.observation(),unknown);
             b.move(staged.get(index),observed.descriptor());b.jump(done);
-            b.mark(inactive);constant(b,observed.descriptor(),0,unknown);constant(b,observed.observation(),0,unknown);b.mark(done);
+            b.mark(inactive);constant(b,observed.descriptor(),0,unknown);constant(b,observed.observation(),0,unknown);constant(b,staged.get(index),0,unknown);b.mark(done);
         }
         return output;
     }

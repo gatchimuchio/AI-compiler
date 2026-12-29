@@ -41,7 +41,7 @@ final class R8NativeOrdinaryDispatch {
         R8NativeStorageCustody.Grant storageCustody(R8WordBuilder b,R8NativeStorageCustody.Context context,List<R8NativeOwnerForest.Root> roots,
                                                    Label capacity,Label unavailable,Label denied,Label invalid);
         R8NativeStorageCustody.GateGrant storageAtomicGate(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label invalid);
-        R8NativeStorageCustody.SharedLeafGrant storageSharedLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
+        R8NativeStorageCustody.SharedLeafGrant storageSharedLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
         R8NativeStorageCustody.Start storageCustodyStarted(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant grant,Reg outerStart,Label unknown);
         /** Actual protected raw storage scope/escape policy, selected before effects and checked under the directory gate. */
         RawStorageGrant rawStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg bits,boolean read,boolean move,Label unavailable,Label denied,Label invalid);

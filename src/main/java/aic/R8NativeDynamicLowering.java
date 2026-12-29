@@ -14,7 +14,7 @@ import static aic.R8NativeGuardLowering.*;
 /** Protected dynamic-array allocation and exact element access for representation-only copyable elements. */
 final class R8NativeDynamicLowering {
     record View(Reg descriptor,Reg payload,Reg allocation,Reg allocationId,Reg generation,
-                Reg base,Reg length,Reg capacity,Reg initMap,Reg ownerBinding){}
+                Reg base,Reg length,Reg capacity,Reg initMap,Reg ownerBinding,Reg borrowed,Reg loanAccess){}
     private R8NativeDynamicLowering(){}
     static boolean supports(Graph graph,Node node,List<Type> operands){
         Type array=switch(node.opId()){
@@ -43,7 +43,9 @@ final class R8NativeDynamicLowering {
         expectedField(b,backing,a,"state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),fail);
         expectedField(b,backing,a,"kind",R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","HEAP"),fail);
         equal(b,field(b,backing,a,"generation"),generation,fail);
-        equal(b,field(b,backing,a,"owner_actor_id"),e.actor(),fail);equal(b,field(b,backing,a,"scope_id"),e.scope(),fail);
+        equal(b,field(b,backing,a,"owner_actor_id"),e.actor(),fail);
+        Reg borrowed=not(b,eq(b,field(b,backing,a,"scope_id"),e.scope())),loanAccess=b.fresh();
+        b.literal(loanAccess,R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"));
         expectedField(b,backing,a,"rights_mask",3,fail);
         expectedField(b,backing,a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),fail);
         long stride=e.layouts().get(value.type().elementTypeId()).stride().longValueExact(),alignment=e.layouts().get(value.type().elementTypeId()).alignment().longValueExact();
@@ -53,21 +55,59 @@ final class R8NativeDynamicLowering {
         Reg init=lookup(b,table(b,directory,"InitMapRecord",fail),field(b,backing,a,"init_bitmap_ref"),fail);
         equal(b,field(b,init,"InitMapRecord","byte_size"),bytes,fail);
         Label lease=b.label("array-owner-lease-binding"),ready=b.label("array-owner-ready");
-        b.branchZero(eq(b,ownerBinding,id),lease);b.jump(ready);
-        // A separately allocated owner lease must resolve the exact current whole backing and holder.
-        b.mark(lease);Reg row=lookup(b,table(b,directory,"LeaseRecord",fail),ownerBinding,fail);
+        b.branchZero(eq(b,ownerBinding,id),lease);constant(b,borrowed,0,fail);b.jump(ready);
+        // An actual whole backing lease may be a current owner lease or a scoped private-frame loan.
+        b.mark(lease);Table leases=table(b,directory,"LeaseRecord",fail);Reg row=lookup(b,leases,ownerBinding,fail);
         equal(b,field(b,row,"LeaseRecord","allocation_id"),allocationId,fail);
         equal(b,field(b,row,"LeaseRecord","generation"),generation,fail);
         equal(b,field(b,row,"LeaseRecord","holder_scope"),e.scope(),fail);
         expectedField(b,row,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),fail);
-        expectedField(b,row,"LeaseRecord","access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"),fail);
-        constant(b,field(b,row,"LeaseRecord","parent_lease"),0,fail);constant(b,field(b,row,"LeaseRecord","lower"),0,fail);
-        equal(b,field(b,row,"LeaseRecord","upper"),bytes,fail);
-        b.mark(ready);
-        return new View(desc,payload,backing,allocationId,generation,base,length,capacity,init,ownerBinding);
+        constant(b,field(b,row,"LeaseRecord","shared_scope"),0,fail);constant(b,field(b,row,"LeaseRecord","lower"),0,fail);
+        equal(b,field(b,row,"LeaseRecord","upper"),bytes,fail);b.move(loanAccess,field(b,row,"LeaseRecord","access"));
+        Label scopedLoan=b.label("array-scoped-lease"),chain=b.label("array-loan-parent-check"),chainDone=b.label("array-loan-parent-ready");
+        b.branchZero(not(b,borrowed),scopedLoan);
+        constant(b,loanAccess,R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"),fail);constant(b,field(b,row,"LeaseRecord","parent_lease"),0,fail);b.jump(ready);
+        b.mark(scopedLoan);
+        require(b,binary(b,"OR",eq(b,loanAccess,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ"))),eq(b,loanAccess,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE")))),fail);
+        Reg parent=b.fresh(),visited=b.fresh();b.move(parent,field(b,row,"LeaseRecord","parent_lease"));b.literal(visited,0);
+        b.mark(chain);b.branchZero(parent,chainDone);require(b,ult(b,visited,leases.used()),fail);Reg ancestor=lookup(b,leases,parent,fail);
+        equal(b,field(b,ancestor,"LeaseRecord","allocation_id"),allocationId,fail);equal(b,field(b,ancestor,"LeaseRecord","generation"),generation,fail);
+        expectedField(b,ancestor,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),fail);
+        constant(b,field(b,ancestor,"LeaseRecord","lower"),0,fail);equal(b,field(b,ancestor,"LeaseRecord","upper"),bytes,fail);
+        b.move(parent,field(b,ancestor,"LeaseRecord","parent_lease"));b.move(visited,add(b,visited,b.literal(1)));b.jump(chain);
+        b.mark(chainDone);b.mark(ready);
+        return new View(desc,payload,backing,allocationId,generation,base,length,capacity,init,ownerBinding,borrowed,loanAccess);
+    }
+    static void requireOwner(R8WordBuilder b,View view,Label denied){constant(b,view.borrowed(),0,denied);}
+    static Reg ancestor(R8WordBuilder b,View view,Reg directory,Table leases,Reg wanted,Label invalid){
+        Reg result=b.fresh(),parent=b.fresh(),visited=b.fresh();b.literal(result,0);b.literal(parent,0);b.literal(visited,0);
+        Label loop=b.label("array-lease-ancestor"),found=b.label("array-lease-ancestor-found"),done=b.label("array-lease-ancestor-done");
+        b.branchZero(not(b,eq(b,view.ownerBinding(),field(b,view.descriptor(),"DescriptorHeader","descriptor_id"))),done);
+        b.move(parent,view.ownerBinding());b.mark(loop);b.branchZero(parent,done);b.branchZero(not(b,eq(b,parent,wanted)),found);
+        require(b,ult(b,visited,leases.used()),invalid);Reg lease=lookup(b,leases,parent,invalid);
+        equal(b,field(b,lease,"LeaseRecord","allocation_id"),view.allocationId(),invalid);equal(b,field(b,lease,"LeaseRecord","generation"),view.generation(),invalid);
+        expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),invalid);
+        b.move(parent,field(b,lease,"LeaseRecord","parent_lease"));b.move(visited,add(b,visited,b.literal(1)));b.jump(loop);
+        b.mark(found);b.literal(result,1);b.mark(done);return result;
+    }
+    /** A live whole dynamic-array loan owns every currently valid logical index, including stride zero. */
+    static Reg wholeLease(R8WordBuilder b,View view,Reg directory,Reg lease,Label invalid){
+        Table descriptors=table(b,directory,"DescriptorHeader",invalid);Reg index=b.fresh(),found=b.fresh();b.literal(index,0);b.literal(found,0);
+        Label loop=b.label("array-whole-loan-lookup"),next=b.label("array-whole-loan-next"),done=b.label("array-whole-loan-lookup-done");
+        b.mark(loop);b.branchZero(ult(b,index,descriptors.used()),done);Reg actual=row(b,descriptors,index,invalid);
+        b.branchZero(and(b,eq(b,field(b,actual,"DescriptorHeader","value_kind"),b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE","dynamic_array"))),
+                eq(b,field(b,actual,"DescriptorHeader","state"),b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE")))),next);
+        Reg payload=fixedPayload(b,directory,actual,"DYNAMIC_ARRAY_PAYLOAD",invalid);
+        b.branchZero(eq(b,field(b,payload,"DynamicArrayPayload","owner_lease"),lease),next);
+        equal(b,field(b,payload,"DynamicArrayPayload","allocation_id"),view.allocationId(),invalid);
+        equal(b,field(b,payload,"DynamicArrayPayload","generation"),view.generation(),invalid);
+        equal(b,field(b,payload,"DynamicArrayPayload","length"),view.length(),invalid);equal(b,field(b,payload,"DynamicArrayPayload","capacity"),view.capacity(),invalid);
+        constant(b,found,0,invalid);b.literal(found,1);
+        b.mark(next);b.move(index,add(b,index,b.literal(1)));b.jump(loop);b.mark(done);return found;
     }
     /** Compare live leases before a direct read/write. Read only tolerates an overlapping READ lease. */
     static void leaseAccess(R8WordBuilder b,View view,Reg directory,Reg lo,Reg size,boolean write,Label conflict,Label invalid){
+        if(write)constant(b,view.loanAccess(),R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"),conflict);
         String k="LeaseRecord";Table ids=slice(b,directory,field(b,view.allocation(),"AllocationHeader","lease_table_ref"),"ID_WORD",invalid);
         Table leases=table(b,directory,k,invalid);Reg i=b.fresh();b.literal(i,0);Reg hi=checkedAdd(b,lo,size,invalid);
         Label loop=b.label("array-lease-scan"),next=b.label("array-lease-next"),done=b.label("array-lease-clear");
@@ -81,6 +121,7 @@ final class R8NativeDynamicLowering {
         b.branchZero(overlap,next);
         b.branchZero(not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED")))),next);
         expectedField(b,record,k,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),invalid);
+        b.branchZero(not(b,ancestor(b,view,directory,leases,id,invalid)),next);
         if(write)b.jump(conflict);else expectedField(b,record,k,"access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ"),conflict);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);
     }
@@ -96,6 +137,11 @@ final class R8NativeDynamicLowering {
         b.branchZero(not(b,eq(b,id,view.ownerBinding())),next);Reg state=field(b,lease,l,"state");
         b.branchZero(not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED")))),next);
         expectedField(b,lease,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),invalid);
+        b.branchZero(not(b,ancestor(b,view,directory,leases,id,invalid)),next);
+        Label individual=b.label("array-zero-stride-element-lease");
+        b.branchZero(wholeLease(b,view,directory,id,invalid),individual);
+        if(write)b.jump(conflict);else expectedField(b,lease,l,"access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ"),conflict);
+        b.jump(next);b.mark(individual);
         Reg j=b.fresh(),found=b.fresh(),index=b.fresh();b.literal(j,0);b.literal(found,0);b.literal(index,0);
         Label viewScan=b.label("array-zero-stride-logical-view"),viewNext=b.label("array-zero-stride-other-view"),viewDone=b.label("array-zero-stride-view-ready");
         b.mark(viewScan);b.branchZero(ult(b,j,views.used()),viewDone);Reg candidate=row(b,views,j,invalid);
@@ -214,7 +260,7 @@ final class R8NativeDynamicLowering {
     static OwnerTransition mutate(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,
                                   Environment e,R8NativeArenaAllocator.Runtime runtime,Reg directory,Reg successor,
                                   Label growth,Label range,Label conflict,Label invalid){
-        ValueShape input=values.get(0);View view=view(b,input,e,directory,invalid);
+        ValueShape input=values.get(0);View view=view(b,input,e,directory,invalid);requireOwner(b,view,conflict);
         boolean pop=node.opId().equals("dynamic_array.pop");
         Reg index,newLength;
         if(pop){nonzero(b,view.length(),range);newLength=sub(b,view.length(),b.literal(1));index=newLength;}

@@ -280,7 +280,7 @@ final class R8NativeArenaDispatch {
                     protectedElement||aggregateElement,aggregateElement,ids,grow,range,conflict,bad);
             R8NativeGuardLowering.release(b,gate);binding.observation().leaseTransition(b,node,actual,unknown);b.move(result.single(),actual.descriptorId());
         }else if(lengthChange){
-            var plan=R8NativeDynamicLowering.lengthPlan(b,node,values,binding.managed(),directory,overflow,badInput,bad);
+            var plan=R8NativeDynamicLowering.lengthPlan(b,node,values,binding.managed(),directory,overflow,badInput,bad);R8NativeDynamicLowering.requireOwner(b,plan.source(),conflict);
             Label inPlace=b.label("array-capacity-sufficient");
             b.branchZero(R8NativeGuardLowering.ult(b,plan.source().capacity(),plan.newLength()),inPlace);
             if(plan.fill()==null)b.jump(badInput);

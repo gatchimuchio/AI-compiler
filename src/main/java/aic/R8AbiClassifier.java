@@ -43,8 +43,8 @@ final class R8AbiClassifier {
     record Copy(String paramId,BigInteger extent,BigInteger alignment,boolean returnBuffer){Copy{nonempty(paramId);u64(extent);power(alignment);}}
     record Cursor(int gp,int fp,int ordinal,BigInteger stackEnd,BigInteger imaginaryBytes,boolean rvVariadicStack){}
     record Plan(Target target,String abiHash,List<Placement> arguments,List<Piece> returns,Piece hiddenReturn,List<Copy> copies,
-                Cursor named,Cursor finalCursor,BigInteger stackBytes,BigInteger stackAlignment,BigInteger homeBytes,BigInteger entryStackBias,int sysvAl){
-        Plan{arguments=List.copyOf(arguments);returns=List.copyOf(returns);copies=List.copyOf(copies);}
+                Cursor named,Cursor finalCursor,BigInteger stackBytes,BigInteger stackAlignment,BigInteger homeBytes,BigInteger entryStackBias,int sysvAl,int fixedCount,boolean variadic){
+        Plan{arguments=List.copyOf(arguments);returns=List.copyOf(returns);copies=List.copyOf(copies);require(fixedCount>=0&&fixedCount<=arguments.size()&&(variadic||fixedCount==arguments.size()),"Exact native placement fixed/variadic provenance differs");}
     }
     private static AicException unavailable(String m){return new AicException("E_ENFORCEMENT_UNAVAILABLE",m);}
     private static final BigInteger B16=number(16),B32=number(32),B64=number(64);
@@ -201,7 +201,7 @@ final class R8AbiClassifier {
             allocator.arguments.add(placed);if(placed.indirect())allocator.addCopy(argument,false);
         }
         if(named==null)named=allocator.cursor();Cursor terminal=allocator.cursor();int al=variadic&&Set.of(Target.T_LX,Target.T_MX).contains(target)?terminal.fp():0;
-        return new Plan(target,Holder.REGISTRY.hashes.get(target),allocator.arguments,returns,hidden,allocator.copies,named,terminal,alignUp(allocator.stack,allocator.stackAlign),allocator.stackAlign,allocator.home,allocator.entryBias,al);
+        return new Plan(target,Holder.REGISTRY.hashes.get(target),allocator.arguments,returns,hidden,allocator.copies,named,terminal,alignUp(allocator.stack,allocator.stackAlign),allocator.stackAlign,allocator.home,allocator.entryBias,al,fixedCount,variadic);
     }
     private static List<Piece> returnPieces(Target target,Argument result,Classification c){
         List<Piece> resultPieces=new ArrayList<>();int gp=0,fp=0;String previousSse=null;

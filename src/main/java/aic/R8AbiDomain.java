@@ -125,41 +125,14 @@ final class R8AbiDomain implements R8SemanticValidation.DomainVerifier,R8ResultT
         String mode=R8TypedCore.text(policy,"kind");if(mode.equals("FIXED"))return;
         Set<String> extras=R8TypedCore.set(policy,"extra_types");
         if(mode.equals("C_ABI_VARIADIC")){
-            Map<String,RecordValue> rules=new LinkedHashMap<>();
-            for(RecordValue rule:R8TypedCore.records(policy,"default_promotion_rules")){
-                checkpoint.check();String source=R8TypedCore.text(rule,"source_type"),target=R8TypedCore.text(rule,"promoted_type");
-                Type from=graph.type(source),to=graph.type(target);
-                require(extras.contains(source)&&from!=null&&to!=null&&rules.putIfAbsent(source,rule)==null,"Variadic promotion source/type absent or repeated");
-                String conversion=R8TypedCore.text(rule,"conversion");
-                boolean compatible=switch(conversion){
-                    case "FLOAT_WIDEN"->from.kind()==TypeKind.FLOAT&&to.kind()==TypeKind.FLOAT&&from.width()==32&&to.width()==64;
-                    case "SIGN_EXTEND"->from.kind()==TypeKind.INT&&from.signed()&&to.kind()==TypeKind.INT&&to.signed()&&to.width()>from.width();
-                    case "ZERO_EXTEND"->(from.kind()==TypeKind.BOOL||from.kind()==TypeKind.INT&&!from.signed())&&to.kind()==TypeKind.INT&&to.width()> (from.kind()==TypeKind.BOOL?1:from.width());
-                    case "INTEGER_VALUE_PRESERVING"->from.kind()==TypeKind.BOOL&&to.kind()==TypeKind.INT||
-                            from.kind()==TypeKind.INT&&to.kind()==TypeKind.INT&&((from.signed()==to.signed()&&to.width()>=from.width())||(!from.signed()&&to.signed()&&to.width()>from.width()));
-                    default->false;
-                };
-                require(compatible,"Declared native variadic promotion is not value preserving");
-            }
-            for(String id:extras){
-                Type type=graph.type(id);require(type!=null&&!type.isVoid(),"Unknown variadic extra TypeRef");
-                String expected=type.kind()==TypeKind.BOOL||type.kind()==TypeKind.INT&&type.width()<32?"i32":type.kind()==TypeKind.FLOAT&&type.width()==32?"f64":null;
-                if(expected!=null){
-                    RecordValue rule=rules.get(id);
-                    require(rule!=null&&expected.equals(R8TypedCore.text(rule,"promoted_type")),"Required C default promotion must be declared explicitly");
-                }
-            }
+            try{R8AbiVariadic.cPolicy(graph,signature,checkpoint);}catch(AicException failure){if(!failure.code().equals("E_ABI_MISMATCH"))throw failure;throw invalid(failure.getMessage());}
         }
         RecordValue binding=R8TypedCore.record(policy.field("callee_binding"));
+        if(R8TypedCore.text(binding,"kind").equals("NATIVE_CURSOR_ADAPTER"))require(mode.equals("C_ABI_VARIADIC")&&signature.abi().equals("DP09-ABI-"+graph.target().id)&&signature.callingConvention().equals(signature.abi()),"Native cursor adapter requires exact selected native C ABI");
         if(!R8TypedCore.text(binding,"kind").equals("IMPORT_ONLY")){
             Type element=graph.type(R8TypedCore.text(binding,"element_variant_type")),pack=graph.type(R8TypedCore.text(binding,"pack_type"));
             require(element!=null&&element.kind()==TypeKind.VARIANT&&pack!=null&&!pack.isVoid(),"Variadic callee has no exact typed pack and element carrier");
-            Set<String> allowed=new LinkedHashSet<>(extras);
-            if(mode.equals("C_ABI_VARIADIC"))for(RecordValue rule:R8TypedCore.records(policy,"default_promotion_rules")){
-                allowed.remove(R8TypedCore.text(rule,"source_type"));allowed.add(R8TypedCore.text(rule,"promoted_type"));
-            }
-            Set<String> carriers=new LinkedHashSet<>();for(Component component:element.components())if(component.typeId()!=null)carriers.add(component.typeId());
-            require(carriers.containsAll(allowed),"Variadic element carrier lacks an allowed exact type");
+            for(String permitted:extras)require(element.components().stream().filter(component->permitted.equals(component.typeId())).count()==1,"Variadic element carrier requires one exact member per admitted type");
         }
     }
     private static String cleanupToken(){return R8ResultTypes.helperId("CleanupEntryHandle",List.of());}

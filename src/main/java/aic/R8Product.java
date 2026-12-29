@@ -39,11 +39,18 @@ final class R8Product {
     static final String DP12_PRIVATE_OWNER_PHI_SUPPLEMENT_SHA256 = "9770e97d7427dbb63829ba8c4b33c236bd6226d1fbe933c4d9516d65882c0e64";
     static final String DP12_ORDINARY_FRAME_BORROW_SUPPLEMENT_SHA256 = "f8e687a969bbe141a647f49483b90b419f5512f5c447f530d02bf59ab7529608";
     static final String DP12_REGISTERED_STORAGE_CUSTODY_SUPPLEMENT_SHA256 = "c868d6169478bde5b2a45dd8790437c1b2f5c193dbcfded9665dfff107a8e4aa";
+    static final String DP12_ORDINARY_FRAME_COPY_SUPPLEMENT_SHA256 = "3bf76c6314940325d6b57f86f693ed136ded7df0e1d59104ec9769003df57dcb";
     static final String DP12_OWNER_FOREST_R2_SUPPLEMENT_SHA256 = "568e3c79c124a0774e7ab4b765eee243109f75c9ca60e2c58a0c11f6bfbd908d";
     static final String DP12_SCOPE_LEASE_RETIREMENT_SUPPLEMENT_SHA256 = "db2b1b107f2d6c049c9088fa3ba17053716779837f515cb2fc827a958014bacf";
     static final String DP12_OWNER_FOREST_SUPPLEMENT_SHA256 = "6ed5cca057898868126c27f0e91ecfec7b5e3c01cd86e22307512d3265ea48ac";
     static final String DP12_ACTOR_SERVICES_SUPPLEMENT_SHA256 = "a82292a40605ae97347395710286cf675a1c26eaa2d6ab86bcad5edc523cf6e0";
     static final String DP12_EXTERNAL_REGION_SUPPLEMENT_SHA256 = "913c185853ceb42d5442890c05f837f26c53a996871fb86e85acf5820e9accb9";
+    static final String DP12_REGISTERED_STORAGE_CUSTODY_R2_SUPPLEMENT_SHA256 = "1d4a5126d5661d35288e6c28e386b998f62d225ab807ac28d98ae2904bac578a";
+    static final String DP12_REGISTERED_STORAGE_CUSTODY_R3_SUPPLEMENT_SHA256 = "41894148fc142a796fa43f355037a7b3a43f253db00f47420117084076008f12";
+    static final String DP12_NATIVE_CURSOR_ENTRY_SUPPLEMENT_SHA256 = "5ae963b9d9c77b28a94b8f60b4e0e13c1e3f069abe566a4a4ee59a87128aff10";
+    static final String DP12_DYNAMIC_FRAME_LOAN_SUPPLEMENT_SHA256 = "b5bc2b791d5d9a077029ddcecbb8abf161b6c11c964df12c84b72e3a6331f24b";
+    static final String DP12_SCOPED_FRAME_TRANSPORT_SUPPLEMENT_SHA256 = "bfa8d9c63e8ec8b0b008fc430c01dd47892350f61b0a2f51a24dd36e1b561df6";
+    static final String DP12_NATIVE_CURSOR_ENTRY_R2_SUPPLEMENT_SHA256 = "6a063b2fc2515ff437a07640bfd42889081846ee23aaff43312a8d7b8040ebe3";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -353,6 +360,48 @@ final class R8Product {
         require("AIC.DesignEvidenceSupplement/1".equals(registeredCustodyCorrection.get("schema"))&&HANDOFF_SHA256.equals(registeredCustodyCorrection.get("basis_handoff_sha256")),"Invalid supplemental registered storage custody identity");
         for(Object raw:Json.array(registeredCustodyCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental registered storage custody basis mismatch");}
         require(hashes.putIfAbsent("DP12_NativeRegisteredStorageCustodySupplement.json",DP12_REGISTERED_STORAGE_CUSTODY_SUPPLEMENT_SHA256)==null,"Duplicate supplemental registered storage custody");
+        byte[] ordinaryCopy=readResource("DP12_NativeOrdinaryFrameCopySupplement.json");
+        requireHash(ordinaryCopy,DP12_ORDINARY_FRAME_COPY_SUPPLEMENT_SHA256,"DP12 ordinary private frame copy supplement");
+        Map<String,Object> ordinaryCopyCorrection=object(Json.parse(ordinaryCopy));
+        require("AIC.DesignEvidenceSupplement/1".equals(ordinaryCopyCorrection.get("schema"))&&HANDOFF_SHA256.equals(ordinaryCopyCorrection.get("basis_handoff_sha256")),"Invalid supplemental ordinary frame copy identity");
+        for(Object raw:Json.array(ordinaryCopyCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental ordinary frame copy basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeOrdinaryFrameCopySupplement.json",DP12_ORDINARY_FRAME_COPY_SUPPLEMENT_SHA256)==null,"Duplicate supplemental ordinary frame copy");
+        byte[] registeredCustodyR2=readResource("DP12_NativeRegisteredStorageCustodySupplement_r2.json");
+        requireHash(registeredCustodyR2,DP12_REGISTERED_STORAGE_CUSTODY_R2_SUPPLEMENT_SHA256,"DP12_NativeRegisteredStorageCustodySupplement_r2.json");
+        Map<String,Object> registeredCustodyR2Correction=object(Json.parse(registeredCustodyR2));
+        require("AIC.DesignEvidenceSupplement/1".equals(registeredCustodyR2Correction.get("schema"))&&HANDOFF_SHA256.equals(registeredCustodyR2Correction.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeRegisteredStorageCustodySupplement_r2.json");
+        for(Object raw:Json.array(registeredCustodyR2Correction.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeRegisteredStorageCustodySupplement_r2.json");}
+        require(hashes.putIfAbsent("DP12_NativeRegisteredStorageCustodySupplement_r2.json",DP12_REGISTERED_STORAGE_CUSTODY_R2_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeRegisteredStorageCustodySupplement_r2.json");
+        byte[] registeredCustodyR3=readResource("DP12_NativeRegisteredStorageCustodySupplement_r3.json");
+        requireHash(registeredCustodyR3,DP12_REGISTERED_STORAGE_CUSTODY_R3_SUPPLEMENT_SHA256,"DP12_NativeRegisteredStorageCustodySupplement_r3.json");
+        Map<String,Object> registeredCustodyR3Correction=object(Json.parse(registeredCustodyR3));
+        require("AIC.DesignEvidenceSupplement/1".equals(registeredCustodyR3Correction.get("schema"))&&HANDOFF_SHA256.equals(registeredCustodyR3Correction.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeRegisteredStorageCustodySupplement_r3.json");
+        for(Object raw:Json.array(registeredCustodyR3Correction.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeRegisteredStorageCustodySupplement_r3.json");}
+        require(hashes.putIfAbsent("DP12_NativeRegisteredStorageCustodySupplement_r3.json",DP12_REGISTERED_STORAGE_CUSTODY_R3_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeRegisteredStorageCustodySupplement_r3.json");
+        byte[] cursorEntry=readResource("DP12_NativeCursorEntrySupplement.json");
+        requireHash(cursorEntry,DP12_NATIVE_CURSOR_ENTRY_SUPPLEMENT_SHA256,"DP12_NativeCursorEntrySupplement.json");
+        Map<String,Object> cursorEntryCorrection=object(Json.parse(cursorEntry));
+        require("AIC.DesignEvidenceSupplement/1".equals(cursorEntryCorrection.get("schema"))&&HANDOFF_SHA256.equals(cursorEntryCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeCursorEntrySupplement.json");
+        for(Object raw:Json.array(cursorEntryCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeCursorEntrySupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeCursorEntrySupplement.json",DP12_NATIVE_CURSOR_ENTRY_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeCursorEntrySupplement.json");
+        byte[] dynamicFrameLoan=readResource("DP12_NativeDynamicFrameLoanSupplement.json");
+        requireHash(dynamicFrameLoan,DP12_DYNAMIC_FRAME_LOAN_SUPPLEMENT_SHA256,"DP12_NativeDynamicFrameLoanSupplement.json");
+        Map<String,Object> dynamicFrameLoanCorrection=object(Json.parse(dynamicFrameLoan));
+        require("AIC.DesignEvidenceSupplement/1".equals(dynamicFrameLoanCorrection.get("schema"))&&HANDOFF_SHA256.equals(dynamicFrameLoanCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeDynamicFrameLoanSupplement.json");
+        for(Object raw:Json.array(dynamicFrameLoanCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeDynamicFrameLoanSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeDynamicFrameLoanSupplement.json",DP12_DYNAMIC_FRAME_LOAN_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeDynamicFrameLoanSupplement.json");
+        byte[] scopedFrameTransport=readResource("DP12_NativeScopedFrameTransportSupplement.json");
+        requireHash(scopedFrameTransport,DP12_SCOPED_FRAME_TRANSPORT_SUPPLEMENT_SHA256,"DP12_NativeScopedFrameTransportSupplement.json");
+        Map<String,Object> scopedFrameTransportCorrection=object(Json.parse(scopedFrameTransport));
+        require("AIC.DesignEvidenceSupplement/1".equals(scopedFrameTransportCorrection.get("schema"))&&HANDOFF_SHA256.equals(scopedFrameTransportCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeScopedFrameTransportSupplement.json");
+        for(Object raw:Json.array(scopedFrameTransportCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeScopedFrameTransportSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeScopedFrameTransportSupplement.json",DP12_SCOPED_FRAME_TRANSPORT_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeScopedFrameTransportSupplement.json");
+        byte[] cursorR2=readResource("DP12_NativeCursorEntrySupplement_r2.json");
+        requireHash(cursorR2,DP12_NATIVE_CURSOR_ENTRY_R2_SUPPLEMENT_SHA256,"DP12_NativeCursorEntrySupplement_r2.json");
+        Map<String,Object> cursorR2Correction=object(Json.parse(cursorR2));
+        require("AIC.DesignEvidenceSupplement/1".equals(cursorR2Correction.get("schema"))&&HANDOFF_SHA256.equals(cursorR2Correction.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeCursorEntrySupplement_r2.json");
+        for(Object raw:Json.array(cursorR2Correction.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeCursorEntrySupplement_r2.json");}
+        require(hashes.putIfAbsent("DP12_NativeCursorEntrySupplement_r2.json",DP12_NATIVE_CURSOR_ENTRY_R2_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeCursorEntrySupplement_r2.json");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

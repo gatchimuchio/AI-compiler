@@ -28,10 +28,14 @@ final class R8NativeStorageCustody {
     record Context(R8NativeOrdinaryDispatch.Binding binding,Reg directory,Node node,AccessPlan access,
                    R8NativeActorLowering.IdentityCurrent current,Scope source,Scope recipient,Environment sourceEnvironment,Reg crossScope,Reg atomicGate,Reg memoryReservation,Reg memoryObservation){}
     record Grant(R8NativeAddressLowering.Admission admission,Reg allocation,Reg generation,Reg lower,Reg upper,Reg lifetime,
-                 Reg cell,Reg path,Reg pathGeneration,Reg sourceScope,Reg recipientScope,Reg memoryReservation,Reg memoryObservation,Reg evidence,OwnerGrant owner,IdentityRange identities,R8NativeScopedForestShares.Material shares){}
+                 Reg cell,Reg path,Reg pathGeneration,Reg sourceScope,Reg recipientScope,Reg memoryReservation,Reg memoryObservation,Reg evidence,OwnerGrant owner,IdentityRange identities,NestedMaterial shares){}
     record GateGrant(R8NativeAddressLowering.Admission admission,Reg gate,Reg evidence){}
-    record SharedLeafGrant(R8NativeOrdinaryDispatch.StorageGrant storage,SharedTransportGrant pending,IdentityRange identities,Reg evidence){}
-    record Start(R8NativeAddressLowering.Admission admission,Reg memoryReservation,Reg memoryObservation,Reg outerStart,Reg boundaryObservation){}
+    record ReceiptBinding(Reg custodyEvidence,Reg memoryReservation,Reg memoryObservation){}
+    record SharedLeafGrant(R8NativeOrdinaryDispatch.StorageGrant storage,SharedTransportGrant pending,IdentityRange identities,ReceiptBinding binding,Reg evidence){}
+    record NestedGrant(R8NativeActorOwnerTransport.CellMaterial material,ReceiptBinding binding){}
+    interface NestedAuthority {NestedGrant material(R8WordBuilder b,R8NativeOwnerForest.ExternalCell cell,Type type,boolean retained,Label unknown);}
+    record NestedMaterial(R8NativeRaceLowering.Region receipts,NestedAuthority authority){NestedMaterial{Objects.requireNonNull(receipts);Objects.requireNonNull(authority);}}
+    record Start(R8NativeAddressLowering.Admission admission,ReceiptBinding binding,Reg outerStart,Reg boundaryObservation){}
     record SharedLeaf(Leaf leaf,ValueShape original,Reg active,SharedLeafGrant grant,Reg predicted,Reg sourceCell,boolean control){}
     record Prepared(Context context,Grant grant,Runtime source,Reg sameActor,List<R8NativeOwnerForest.Root> roots,R8NativeScopedForestShares.Pending scoped,List<SharedLeaf> shared,List<Reg> expected){Prepared{roots=List.copyOf(roots);shared=List.copyOf(shared);expected=List.copyOf(expected);}}
     record LeafStore(Prepared custody,R8NativeManagedLowering.ProtectedTransaction transaction){}
@@ -53,6 +57,15 @@ final class R8NativeStorageCustody {
         List<Reg> found=List.of(admission.runtimeInstance(),admission.runLedger(),admission.ledgerGeneration(),admission.authority(),admission.actor(),admission.actorGeneration(),admission.scope(),admission.sourceSite(),admission.occurrenceSequence(),admission.admissionOrdinal());
         List<Reg> expected=List.of(current.runtimeInstance(),current.runLedgerIdentity(),current.ledgerGeneration(),current.authority(),current.actorId(),current.actorGeneration(),current.actorScope(),sourceSite,current.occurrenceSequence(),current.admissionOrdinal());
         for(int i=0;i<found.size();i++)equal(b,found.get(i),expected.get(i),invalid);nonzero(b,admission.authorizationEvidence(),unavailable);
+    }
+    private static void verifyReceipt(R8WordBuilder b,Context context,Grant grant,ReceiptBinding material,Label invalid){
+        equal(b,material.custodyEvidence(),grant.evidence(),invalid);equal(b,material.memoryReservation(),context.memoryReservation(),invalid);equal(b,material.memoryObservation(),context.memoryObservation(),invalid);
+    }
+    private static R8NativeScopedForestShares.Material nested(Context context,Grant grant){
+        if(grant.shares()==null)return null;NestedMaterial material=grant.shares();
+        return new R8NativeScopedForestShares.Material(material.receipts(),(b,cell,type,retained,unknown)->{
+            NestedGrant actual=material.authority().material(b,cell,type,retained,unknown);verifyReceipt(b,context,grant,actual.binding(),unknown);return actual.material();
+        });
     }
     static Reg atomicGate(R8WordBuilder b,R8NativeOrdinaryDispatch.Binding binding,Node node,Label unavailable,Label invalid){
         GateGrant grant=binding.authority().storageAtomicGate(b,binding.runtime(),node,unavailable,invalid);
@@ -132,21 +145,24 @@ final class R8NativeStorageCustody {
         @Override public void verify(R8WordBuilder b,Runtime source,Reg directory,SharedTransportGrant pending,Label denied,Label unknown){
             Context c=context;var current=R8NativeActorLowering.currentIdentity(b,source.context(),unknown);
             verifyAdmission(b,current,c.binding().sourceSite(),grant.admission(),unknown,unknown);
-            equal(b,source.actor(),c.source().actor(),denied);equal(b,source.scope(),c.source().scope(),denied);equal(b,source.actor(),c.recipient().actor(),denied);
-            equal(b,c.source().generation(),c.recipient().generation(),denied);equal(b,pending.sourceUse().atomicGate(),c.atomicGate(),unknown);
+            equal(b,source.actor(),c.source().actor(),denied);equal(b,source.scope(),c.source().scope(),denied);equal(b,pending.sourceUse().atomicGate(),c.atomicGate(),unknown);
             List<Reg> found=List.of(pending.sourceUse().actorGeneration(),pending.recipientActor(),pending.recipientActorGeneration(),pending.recipientScope(),pending.recipientScopeKind(),pending.recipientScopeIdentity(),pending.recipientLifetime(),pending.boundaryIdentity(),pending.authorityEvidence());
             List<Reg> expected=List.of(c.source().generation(),c.recipient().actor(),c.recipient().generation(),c.recipient().scope(),c.recipient().kind(),c.recipient().identity(),c.recipient().lifetime(),grant.owner().boundaryIdentity(),grant.owner().authorityEvidence());
             for(int i=0;i<found.size();i++)equal(b,found.get(i),expected.get(i),denied);
-            for(Reg absent:List.of(pending.sourceClock(),pending.recipientClock(),pending.handoffEvent()))constant(b,absent,0,unknown);
+            Label interactor=b.label("storage-shared-interactor-hb"),ready=b.label("storage-shared-scope-admitted");b.branchZero(eq(b,c.source().actor(),c.recipient().actor()),interactor);
+            equal(b,c.source().generation(),c.recipient().generation(),denied);for(Reg absent:List.of(pending.sourceClock(),pending.recipientClock(),pending.handoffEvent()))constant(b,absent,0,unknown);b.jump(ready);
+            b.mark(interactor);equal(b,pending.handoffEvent(),grant.owner().handoffEvent(),denied);equal(b,pending.sourceClock(),grant.owner().sourceClock(),denied);equal(b,pending.recipientClock(),grant.owner().recipientClock(),denied);
+            nonzero(b,pending.handoffEvent(),denied);clockHasActor(b,directory,pending.sourceClock(),c.source(),denied,unknown);clockHasActor(b,directory,pending.recipientClock(),c.recipient(),denied,unknown);
+            clockBefore(b,directory,pending.sourceClock(),pending.recipientClock(),denied,unknown);b.mark(ready);
             expectedField(b,lookup(b,table(b,directory,"IdentityRecord",unknown),pending.boundaryIdentity(),unknown),"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","BOUNDARY_CONTRACT"),unknown);
         }
     }
     private static SharedLeaf stageShared(R8WordBuilder b,Context c,Runtime source,Leaf leaf,Grant grant,StorageAdmission admitted,Label capacity,Label unavailable,Label denied,Label invalid){
         ValueShape original=copyValue(b,leaf.value());boolean control="SHARED_SYNC".equals(leaf.value().type().field("ownership"));
         Reg active=and(b,leaf.active(),not(b,eq(b,leaf.descriptor(),b.literal(0))));Label inactive=b.label("storage-custody-shared-inactive");
-        Reg predicted=b.fresh();b.literal(predicted,0);b.branchZero(active,inactive);equal(b,c.source().actor(),c.recipient().actor(),unavailable);
+        Reg predicted=b.fresh();b.literal(predicted,0);b.branchZero(active,inactive);
         if(control&&!(c.access().write()&&leaf.value().type().linear()))b.jump(denied);
-        SharedLeafGrant actual=c.binding().authority().storageSharedLeaf(b,c,leaf,unavailable,denied,invalid);var proof=actual.storage();var current=c.current();var ref=c.access().reference();
+        SharedLeafGrant actual=c.binding().authority().storageSharedLeaf(b,c,grant,leaf,unavailable,denied,invalid);verifyReceipt(b,c,grant,actual.binding(),invalid);var proof=actual.storage();var current=c.current();var ref=c.access().reference();
         Table base=referencePath(b,c.directory(),ref,invalid);Reg type=c.sourceEnvironment().index(b,leaf.value().type()),lower=checkedAdd(b,ref.offset(),b.literal(leaf.offset()),invalid),upper=checkedAdd(b,lower,b.literal(c.sourceEnvironment().layouts().get(leaf.value().type().id()).size()),invalid);
         List<Reg> found=List.of(proof.runtimeInstance(),proof.runLedger(),proof.ledgerGeneration(),proof.authority(),proof.actor(),proof.actorGeneration(),proof.scope(),proof.sourceSite(),proof.occurrence(),proof.admissionOrdinal(),proof.allocation(),proof.allocationGeneration(),proof.lower(),proof.upper(),proof.lifetime(),proof.basePathId(),proof.basePathGeneration(),proof.typeIndex(),proof.bits());
         List<Reg> expected=List.of(current.runtimeInstance(),current.runLedgerIdentity(),current.ledgerGeneration(),current.authority(),current.actorId(),current.actorGeneration(),current.actorScope(),c.binding().sourceSite(),current.occurrenceSequence(),current.admissionOrdinal(),ref.allocationId(),ref.generation(),lower,upper,ref.life(),field(b,base.descriptor(),"SliceDescriptor","slice_id"),field(b,base.descriptor(),"SliceDescriptor","generation"),type,original.single());
@@ -155,11 +171,12 @@ final class R8NativeStorageCustody {
         for(int i=0;i<proof.path().size();i++){var a=proof.path().get(i);var p=leaf.path().get(i);for(int j=0;j<4;j++)equal(b,List.of(a.kind(),a.low(),a.high(),a.tagType()).get(j),List.of(p.kind(),p.low(),p.high(),p.tagType()).get(j),invalid);}
         nonzero(b,proof.evidence(),unavailable);nonzero(b,actual.evidence(),unavailable);equal(b,actual.pending().sourceDescriptor(),original.single(),invalid);
         Reg sourceCell=c.access().read()?leaf.cell():b.literal(0);
-        if(control){R8NativeArenaAllocator.stageSharedScopedControlMoveLocked(b,source,c.directory(),c.sourceEnvironment(),original,original.type(),actual.pending(),admitted,sourceCell,denied,denied,invalid);
+        R8NativeArenaAllocator.stageSharedRegisteredLocked(b,source,c.directory(),c.sourceEnvironment(),original,actual.pending(),admitted,sourceCell,denied,denied,invalid);
+        if(control){
             b.move(predicted,R8NativeArenaAllocator.reservedSharedControlDescriptor(b,actual.identities(),capacity,invalid));}
-        else{R8NativeArenaAllocator.stageSharedScopedLocked(b,source,c.directory(),c.sourceEnvironment(),original,original.type(),actual.pending(),admitted,denied,denied,invalid);
+        else{
             b.move(predicted,R8NativeArenaAllocator.reservedSharedViewDescriptor(b,actual.identities(),capacity,invalid));}
-        b.move(leaf.value().single(),predicted);b.move(leaf.descriptor(),predicted);if(control)b.move(leaf.owner(),c.recipient().scope());b.mark(inactive);
+        b.move(leaf.value().single(),predicted);b.move(leaf.descriptor(),predicted);if(original.type().linear())b.move(leaf.owner(),c.recipient().scope());b.mark(inactive);
         return new SharedLeaf(leaf,original,active,actual,predicted,sourceCell,control);
     }
     private static Prepared prepare(R8WordBuilder b,Context c,List<Leaf> leaves,Label capacity,Label unavailable,Label denied,Label invalid){
@@ -188,11 +205,14 @@ final class R8NativeStorageCustody {
         Runtime runtime=c.binding().runtime(),source=new Runtime(runtime.context(),runtime.arenaDirectory(),c.source().actor(),c.source().scope());
         StorageAdmission admitted=new StorageAdmission(c,grant);List<SharedLeaf> shared=new ArrayList<>();
         for(Leaf leaf:qualified)shared.add(stageShared(b,c,source,leaf,grant,admitted,capacity,unavailable,denied,invalid));
+        List<R8NativeScopedForestShares.ActiveRange> excluded=new ArrayList<>();var forestRange=new R8NativeScopedForestShares.ActiveRange(b.literal(1),grant.identities());
+        for(SharedLeaf leaf:shared){var range=new R8NativeScopedForestShares.ActiveRange(leaf.active(),leaf.grant().identities());
+            R8NativeScopedForestShares.disjoint(b,range,forestRange,invalid);for(var earlier:excluded)R8NativeScopedForestShares.disjoint(b,range,earlier,invalid);excluded.add(range);}
         List<Reg> expected=new ArrayList<>();for(int i=0;i<roots.size();i++)expected.add(b.fresh());
         R8NativeScopedForestShares.Pending scoped=null;
         if(c.atomicGate()!=null){
             Label interactor=b.label("storage-custody-interactor-forest"),ready=b.label("storage-custody-forest-staged");b.branchZero(sameActor,interactor);
-            scoped=R8NativeScopedForestShares.stageLocked(b,c.sourceEnvironment(),source,c.directory(),roots,grant.owner(),grant.identities(),c.atomicGate(),grant.shares(),admitted,capacity,denied,unavailable,invalid);
+            scoped=R8NativeScopedForestShares.stageLocked(b,c.sourceEnvironment(),source,c.directory(),roots,grant.owner(),grant.identities(),c.atomicGate(),nested(c,grant),admitted,excluded,capacity,denied,unavailable,invalid);
             for(int i=0;i<roots.size();i++)b.move(expected.get(i),scoped.replacements().get(i));b.jump(ready);b.mark(interactor);
             var direct=R8NativeOwnerForest.stageLocked(b,source,c.directory(),roots,grant.owner(),grant.identities(),capacity,denied,denied,unavailable,invalid);
             for(int i=0;i<roots.size();i++)b.move(expected.get(i),direct.replacements().get(i));b.mark(ready);
@@ -224,21 +244,20 @@ final class R8NativeStorageCustody {
     static Reg start(R8WordBuilder b,Prepared prepared,Reg outerStart,Label unknown){
         if(prepared==null)return b.literal(0);Context c=prepared.context();Label done=b.label("storage-custody-start-ready");Reg evidence=b.fresh();b.literal(evidence,0);b.branchZero(c.crossScope(),done);
         Start start=c.binding().authority().storageCustodyStarted(b,c,prepared.grant(),outerStart,unknown);verifyAdmission(b,c.current(),c.binding().sourceSite(),start.admission(),unknown,unknown);
-        equal(b,start.memoryReservation(),c.memoryReservation(),unknown);equal(b,start.memoryObservation(),c.memoryObservation(),unknown);equal(b,start.outerStart(),outerStart,unknown);nonzero(b,start.boundaryObservation(),unknown);
+        verifyReceipt(b,c,prepared.grant(),start.binding(),unknown);equal(b,start.outerStart(),outerStart,unknown);nonzero(b,start.boundaryObservation(),unknown);
         b.move(evidence,start.boundaryObservation());b.mark(done);return evidence;
     }
     static void commit(R8WordBuilder b,Prepared prepared,Reg boundaryObservation,Label unknown){
         if(prepared==null)return;Context c=prepared.context();Label done=b.label("storage-custody-complete");b.branchZero(c.crossScope(),done);nonzero(b,boundaryObservation,unknown);
         OwnerGrant grant=prepared.grant().owner();
+        StorageAdmission admitted=new StorageAdmission(c,prepared.grant());
+        for(SharedLeaf leaf:prepared.shared()){
+            Label inactive=b.label("storage-custody-publish-inactive-view");b.branchZero(leaf.active(),inactive);
+            var actual=R8NativeArenaAllocator.sharedRegisteredLocked(b,prepared.source(),c.directory(),c.sourceEnvironment(),leaf.original(),leaf.grant().pending(),admitted,leaf.sourceCell(),leaf.grant().identities(),unknown,unknown,unknown,unknown);
+            equal(b,actual.descriptorId(),leaf.predicted(),unknown);b.mark(inactive);
+        }
         if(prepared.scoped()!=null){
             Label interactor=b.label("storage-custody-publish-interactor"),ready=b.label("storage-custody-publish-forest-ready");b.branchZero(prepared.sameActor(),interactor);
-            StorageAdmission admitted=new StorageAdmission(c,prepared.grant());
-            for(SharedLeaf leaf:prepared.shared()){
-                Label inactive=b.label("storage-custody-publish-inactive-view");b.branchZero(leaf.active(),inactive);
-                var actual=leaf.control()?R8NativeArenaAllocator.sharedScopedControlMoveLocked(b,prepared.source(),c.directory(),c.sourceEnvironment(),leaf.original(),leaf.original().type(),leaf.grant().pending(),admitted,leaf.sourceCell(),leaf.grant().identities(),unknown,unknown,unknown,unknown):
-                        R8NativeArenaAllocator.sharedScopedLocked(b,prepared.source(),c.directory(),c.sourceEnvironment(),leaf.original(),leaf.original().type(),leaf.grant().pending(),admitted,leaf.grant().identities(),unknown,unknown,unknown,unknown);
-                equal(b,actual.descriptorId(),leaf.predicted(),unknown);b.mark(inactive);
-            }
             OwnerGrant exact=R8NativeScopedForestShares.publishLocked(b,prepared.scoped(),boundaryObservation,unknown);
             publishForest(b,prepared,exact,unknown);b.jump(ready);b.mark(interactor);publishForest(b,prepared,grant,unknown);b.mark(ready);
         }else publishForest(b,prepared,grant,unknown);

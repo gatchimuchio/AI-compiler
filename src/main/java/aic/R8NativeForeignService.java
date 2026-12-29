@@ -44,7 +44,7 @@ final class R8NativeForeignService {
     private static Object cursor(R8AbiClassifier.Cursor c){return Json.obj("gp",Integer.toString(c.gp()),"fp",Integer.toString(c.fp()),"ordinal",Integer.toString(c.ordinal()),"stack_end",c.stackEnd().toString(),"imaginary_bytes",c.imaginaryBytes().toString(),"rv_variadic_stack",c.rvVariadicStack());}
     /** Immutable description of the actual privately issued native classification, including extensions and duplicate/hidden placements. */
     static Map<String,Object> nativePlacement(R8AbiClassifier.Plan plan){
-        return Json.obj("kind","ForeignNativePlacement/1","target",plan.target().id,"abi_hash",plan.abiHash(),
+        return Json.obj("kind","ForeignNativePlacement/2","target",plan.target().id,"abi_hash",plan.abiHash(),"fixed_count",Integer.toString(plan.fixedCount()),"variadic",plan.variadic(),
             "arguments",plan.arguments().stream().map(p->Json.obj("parameter_id",p.argument().paramId(),"type_id",p.argument().typeId(),"layout_ref",p.argument().nativeLayoutRef().wire(),"indirect",p.indirect(),"pieces",p.pieces().stream().map(R8NativeForeignService::placementPiece).toList())).toList(),
             "returns",plan.returns().stream().map(R8NativeForeignService::placementPiece).toList(),"hidden_return",plan.hiddenReturn()==null?null:placementPiece(plan.hiddenReturn()),
             "copies",plan.copies().stream().map(c->Json.obj("parameter_id",c.paramId(),"extent",c.extent().toString(),"alignment",c.alignment().toString(),"return_buffer",c.returnBuffer())).toList(),

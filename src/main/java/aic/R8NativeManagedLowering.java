@@ -260,7 +260,7 @@ final class R8NativeManagedLowering {
             ImmutableView view=immutable(b,value,e,directory,invalid);
             if(type.kind()==TypeKind.STRING)validateUtf8(b,view,invalid);
         }else if(type.kind()==TypeKind.DYNAMIC_ARRAY){
-            var view=R8NativeDynamicLowering.view(b,value,e,directory,invalid);
+            var view=R8NativeDynamicLowering.view(b,value,e,directory,invalid);R8NativeDynamicLowering.requireOwner(b,view,denied);
             guardLinearRegion(b,directory,view.allocation(),view.allocationId(),view.generation(),view.ownerBinding(),true,denied,invalid);
             b.move(ownerScope,e.scope());
         }else if(type.kind()==TypeKind.REFERENCE){

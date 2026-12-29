@@ -22,6 +22,15 @@ final class R8NativeScopedForestShares {
     private R8NativeScopedForestShares(){}
     interface CellAuthority {CellMaterial material(R8WordBuilder b,ExternalCell cell,Type type,boolean retained,Label unknown);}
     record Material(Region receipts,CellAuthority authority){Material{Objects.requireNonNull(receipts);Objects.requireNonNull(authority);}}
+    /** A reserved identity range may belong to an inactive logical branch. Its registers are used only if active. */
+    record ActiveRange(Reg active,IdentityRange identities){ActiveRange{Objects.requireNonNull(active);Objects.requireNonNull(identities);}}
+    static void disjoint(R8WordBuilder b,ActiveRange first,ActiveRange second,Label invalid){
+        Label done=b.label("scoped-identity-ranges-disjoint");atMost(b,first.active(),b.literal(1),invalid);atMost(b,second.active(),b.literal(1),invalid);
+        b.branchZero(and(b,first.active(),second.active()),done);IdentityRange a=first.identities(),c=second.identities();
+        nonzero(b,a.cursor(),invalid);nonzero(b,c.cursor(),invalid);atMost(b,a.cursor(),a.end(),invalid);atMost(b,c.cursor(),c.end(),invalid);
+        b.branchZero(ult(b,a.cursor(),a.end()),done);b.branchZero(ult(b,c.cursor(),c.end()),done);
+        constant(b,and(b,ult(b,a.cursor(),c.end()),ult(b,c.cursor(),a.end())),0,invalid);b.mark(done);
+    }
     /** All roots/descendants have been independently discovered; no successor has been published. */
     record Pending(Environment env,Runtime source,Reg directory,List<R8NativeOwnerForest.Root> roots,OwnerGrant grant,IdentityRange identities,
                    Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,Reg owners,Reg cells,List<Reg> replacements){Pending{roots=List.copyOf(roots);replacements=List.copyOf(replacements);}}
@@ -36,6 +45,10 @@ final class R8NativeScopedForestShares {
     /** Must run before any view/owner mutation and under atomic-domain gate then directory gate. */
     static Pending stageLocked(R8WordBuilder b,Environment env,Runtime source,Reg directory,List<R8NativeOwnerForest.Root> roots,OwnerGrant grant,IdentityRange identities,
                                Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,Label grow,Label denied,Label unavailable,Label invalid){
+        return stageLocked(b,env,source,directory,roots,grant,identities,atomicGate,material,admission,List.of(),grow,denied,unavailable,invalid);
+    }
+    static Pending stageLocked(R8WordBuilder b,Environment env,Runtime source,Reg directory,List<R8NativeOwnerForest.Root> roots,OwnerGrant grant,IdentityRange identities,
+                               Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,List<ActiveRange> excluded,Label grow,Label denied,Label unavailable,Label invalid){
         equal(b,source.actor(),grant.recipientActor(),denied);equal(b,grant.sourceActorGeneration(),grant.recipientActorGeneration(),denied);pointer(b,atomicGate,4,invalid);
         equal(b,source.actor(),env.actor(),invalid);equal(b,source.scope(),env.scope(),invalid);R8NativeOwnerForest.boundaryScope(b,source,directory,grant,denied,invalid);
         if(material!=null)R8NativeOwnerForest.externalScratchGeometry(b,directory,grant.forest(),material.receipts(),CELL_STRIDE,invalid);
@@ -47,6 +60,7 @@ final class R8NativeScopedForestShares {
                 Reg row=receipt(b,material.receipts(),cells,grow);CellMaterial actual=Objects.requireNonNull(material.authority().material(b,cell,type,false,invalid));binding(b,source,grant,atomicGate,cell,actual,invalid);
                 R8NativeArenaAllocator.reservedSharedViewDescriptor(b,actual.identities(),grow,invalid);
                 distinctRange(b,material.receipts(),cells,identities,actual.identities(),invalid);
+                ActiveRange nested=new ActiveRange(b.literal(1),actual.identities());for(ActiveRange range:excluded)disjoint(b,nested,range,invalid);
                 R8NativeArenaAllocator.stageSharedScopedLocked(b,source,directory,env,value,type,actual.grant(),admission,denied,denied,invalid);
                 List<Reg> values=fields(cell,actual);for(int i=0;i<values.size();i++)b.storeWord(row,8L*i,values.get(i));for(int i=values.size();i<CELL_WORDS;i++)b.storeWord(row,8L*i,b.literal(0));
                 b.move(cells,add(b,cells,b.literal(1)));

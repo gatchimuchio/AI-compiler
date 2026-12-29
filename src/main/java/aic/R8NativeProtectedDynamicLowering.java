@@ -100,7 +100,7 @@ final class R8NativeProtectedDynamicLowering {
     static R8NativeDynamicLowering.OwnerTransition mutate(R8WordBuilder b,aic.R8TypedCore.Node node,List<ValueShape> values,ValueShape result,
                                                         Environment env,R8NativeArenaAllocator.Runtime runtime,Reg directory,Reg successor,
                                                         R8NativeContainedRetirement.Work retirement,Label growth,Label range,Label conflict,Label needsCleanup,Label invalid){
-        ValueShape input=values.get(0);View view=R8NativeDynamicLowering.view(b,input,env,directory,invalid);outerOwner(b,env,directory,input,conflict,invalid);
+        ValueShape input=values.get(0);View view=R8NativeDynamicLowering.view(b,input,env,directory,invalid);R8NativeDynamicLowering.requireOwner(b,view,conflict);outerOwner(b,env,directory,input,conflict,invalid);
         boolean pop=node.opId().equals("dynamic_array.pop");
         ValueShape component=pop?R8NativeDynamicLowering.tupleComponent(env,result,"value"):values.get(2);
         Reg index,newLength;if(pop){nonzero(b,view.length(),range);newLength=sub(b,view.length(),b.literal(1));index=newLength;}
