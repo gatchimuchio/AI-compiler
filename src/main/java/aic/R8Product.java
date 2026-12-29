@@ -26,6 +26,7 @@ final class R8Product {
     static final String DP12_ATOMIC_OBSERVATION_SUPPLEMENT_SHA256 = "f53e74c4c1053b79c99187b6a5bcc9c99b3a0d5973b412623fbf4c02ba23c104";
     static final String DP12_RAW_BINDING_SUPPLEMENT_SHA256 = "81fcb2b2c467a5a3eeb55084c5972bc2e607eda0bee91c203c0d81cd30aa425e";
     static final String DP12_SYNC_SUPPLEMENT_SHA256 = "cad4c937b8aba63a148fecc95c7b969b254afaffcc24b38910f1ae7829b69925";
+    static final String DP12_CONTAINED_RETIREMENT_SUPPLEMENT_SHA256 = "bce8a545f687580f9fa19e59f299dea6988996abadb3c374785c78b0f7c037ea";
     static final String DP12_OWNER_FOREST_SUPPLEMENT_SHA256 = "6ed5cca057898868126c27f0e91ecfec7b5e3c01cd86e22307512d3265ea48ac";
     static final String DP12_ACTOR_SERVICES_SUPPLEMENT_SHA256 = "a82292a40605ae97347395710286cf675a1c26eaa2d6ab86bcad5edc523cf6e0";
     static final String DP12_EXTERNAL_REGION_SUPPLEMENT_SHA256 = "913c185853ceb42d5442890c05f837f26c53a996871fb86e85acf5820e9accb9";
@@ -245,6 +246,13 @@ final class R8Product {
         for(Object raw:Json.array(ownerForestCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
             require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental native ownership forest basis mismatch");}
         require(hashes.putIfAbsent("DP12_NativeOwnershipForestAndShareSupplement.json",DP12_OWNER_FOREST_SUPPLEMENT_SHA256)==null,"Duplicate supplemental native ownership forest registry");
+        byte[] containedRetirementSupplement=readResource("DP12_NativeContainedRetirementSupplement.json");
+        requireHash(containedRetirementSupplement,DP12_CONTAINED_RETIREMENT_SUPPLEMENT_SHA256,"DP12 native contained retirement supplement");
+        Map<String,Object> containedRetirementCorrection=object(Json.parse(containedRetirementSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(containedRetirementCorrection.get("schema"))&&HANDOFF_SHA256.equals(containedRetirementCorrection.get("basis_handoff_sha256")),"Invalid supplemental contained retirement identity");
+        for(Object raw:Json.array(containedRetirementCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental contained retirement basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeContainedRetirementSupplement.json",DP12_CONTAINED_RETIREMENT_SUPPLEMENT_SHA256)==null,"Duplicate supplemental contained retirement geometry");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

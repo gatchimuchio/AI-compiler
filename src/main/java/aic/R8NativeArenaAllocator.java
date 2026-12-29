@@ -389,10 +389,16 @@ final class R8NativeArenaAllocator {
         PreparedInsertion slices=insert(b,table(b,directory,"SliceDescriptor",invalid),"slice_id",plan.slices(),invalid);
         writeImmutable(b,plan);commitMetadataBacking(b,backing);R8NativeMemoryTransaction.applyInsertion(b,slices);publishImmutable(b,plan);return plan.allocation();
     }
+    private record DynamicCells(Reg firstCell,Reg firstPath,Reg cellList,Reg pathBase,Reg count,Reg elementType,long elementSize,long stride,
+                                R8NativeCellLowering.Block cellBlock,R8NativeCellLowering.Block pathBlock){}
     private record DynamicBacking(Allocation allocation,Fit fit,IntervalChange interval,Reg payload,Reg bitmap,Reg bitmapBytes,
-                                  Reg usedBytes,Reg length,Reg capacity,List<PreparedInsertion> insertions){}
+                                  Reg usedBytes,Reg length,Reg capacity,List<PreparedInsertion> insertions,DynamicCells cells){}
     private static DynamicBacking prepareDynamicBacking(R8WordBuilder b,Runtime rt,Reg directory,Reg resultType,Reg length,Reg capacity,
                                                          long stride,long alignment,IdentityRange ids,Label grow,Label overflow,Label invalid){
+        return prepareDynamicBacking(b,rt,directory,resultType,length,capacity,stride,alignment,null,0,ids,grow,overflow,invalid);
+    }
+    private static DynamicBacking prepareDynamicBacking(R8WordBuilder b,Runtime rt,Reg directory,Reg resultType,Reg length,Reg capacity,
+                                                         long stride,long alignment,Reg elementType,long elementSize,IdentityRange ids,Label grow,Label overflow,Label invalid){
         Reg allocationId=ids.next(b,invalid),descriptorId=ids.next(b,invalid),payloadId=ids.next(b,invalid),
                 bitmapId=ids.next(b,invalid),cellListId=ids.next(b,invalid),leaseListId=ids.next(b,invalid),
                 initId=ids.next(b,invalid),intervalId=ids.next(b,invalid);
@@ -408,6 +414,17 @@ final class R8NativeArenaAllocator {
         Reg payloadOffset=alignDynamic(b,bytes,b.literal(8),overflow),bitmapOffset=checkedAdd(b,payloadOffset,b.literal(payloadBytes),overflow);
         Reg bitmapBytes=add(b,binary(b,"LSHR",bytes,b.literal(3)),not(b,eq(b,and(b,bytes,b.literal(7)),zero)));
         Reg total=checkedAdd(b,bitmapOffset,bitmapBytes,overflow);
+        Reg cellListOffset=zero,pathOffset=zero,cellBytes=zero,pathBytes=zero;
+        if(elementType!=null){
+            nonzero(b,capacity,invalid);
+            Reg element=lookup(b,table(b,directory,"TypeLayoutRecord",invalid),elementType,invalid);
+            constant(b,field(b,element,"TypeLayoutRecord","size_bytes"),elementSize,invalid);
+            constant(b,field(b,element,"TypeLayoutRecord","stride_bytes"),stride,invalid);
+            cellListOffset=alignDynamic(b,total,b.literal(8),overflow);cellBytes=checkedMultiply(b,capacity,8,overflow);
+            pathOffset=checkedAdd(b,cellListOffset,cellBytes,overflow);
+            pathBytes=checkedMultiply(b,capacity,R8NativeSidecars.stride("PathStepRecord"),overflow);
+            total=checkedAdd(b,pathOffset,pathBytes,overflow);
+        }
         Table a=table(b,directory,"AllocationHeader",invalid),d=table(b,directory,"DescriptorHeader",invalid),
                 slices=table(b,directory,"SliceDescriptor",invalid),m=table(b,directory,"InitMapRecord",invalid);
         capacity(b,a,1,grow,invalid);capacity(b,d,1,grow,invalid);capacity(b,slices,4,grow,invalid);capacity(b,m,1,grow,invalid);
@@ -418,10 +435,11 @@ final class R8NativeArenaAllocator {
         IntervalChange interval=prepareInterval(b,fit,intervalId,grow,invalid);
         Reg base=fit.address(),charge=fit.arena().charge(),payload=checkedAdd(b,base,payloadOffset,invalid),
                 bitmap=checkedAdd(b,base,bitmapOffset,invalid),live=code(b,"ENUM_ALLOC_STATE","LIVE");
+        Reg cellBase=elementType==null?zero:checkedAdd(b,base,cellListOffset,invalid);
         PreparedInsertion sliceInsert=insert(b,slices,"slice_id",List.of(
                 slice(b,payloadId,"DYNAMIC_ARRAY_PAYLOAD",one,payload,b.literal(payloadBytes),charge),
                 slice(b,bitmapId,"INIT_BITMAP",bitmapBytes,bitmap,bitmapBytes,charge),
-                slice(b,cellListId,"ID_WORD",zero,zero,zero,charge),
+                slice(b,cellListId,"ID_WORD",elementType==null?zero:capacity,cellBase,cellBytes,charge),
                 slice(b,leaseListId,"ID_WORD",zero,zero,zero,charge)),invalid);
         NewRecord allocation=record("AllocationHeader","allocation_id",allocationId,"generation",one,"kind",code(b,"ENUM_ALLOCATION_KIND","HEAP"),
                 "state",live,"size_bytes",bytes,"alignment_bytes",b.literal(alignment),"physical_base",base,"charged_extent_bytes",total,
@@ -437,7 +455,14 @@ final class R8NativeArenaAllocator {
                 "evidence",code(b,"ENUM_INIT_EVIDENCE","KNOWN"),"charge_id",field(b,m.descriptor(),"TableDescriptor","charge_id"));
         PreparedInsertion initInsert=insert(b,m,"init_map_id",List.of(init),invalid);
         Allocation actual=new Allocation(descriptorId,allocationId,base,bytes,fit.arena().id(),charge);
-        return new DynamicBacking(actual,fit,interval,payload,bitmap,bitmapBytes,usedBytes,length,capacity,List.of(sliceInsert,initInsert,allocInsert,descInsert));
+        DynamicCells protectedCells=null;
+        if(elementType!=null){
+            Reg firstCell=ids.block(b,capacity,invalid),firstPath=ids.block(b,capacity,invalid),paths=checkedAdd(b,base,pathOffset,invalid);
+            var cellBlock=R8NativeCellLowering.prepareBlock(b,table(b,directory,"TypedCellRecord",invalid),firstCell,capacity,0,grow,invalid);
+            var pathBlock=R8NativeCellLowering.prepareBlock(b,slices,firstPath,capacity,4,grow,invalid);
+            protectedCells=new DynamicCells(firstCell,firstPath,cellBase,paths,capacity,elementType,elementSize,stride,cellBlock,pathBlock);
+        }
+        return new DynamicBacking(actual,fit,interval,payload,bitmap,bitmapBytes,usedBytes,length,capacity,List.of(sliceInsert,initInsert,allocInsert,descInsert),protectedCells);
     }
     /** Newly reserved backing is private; initialized logical elements acquire canonical padding, unused capacity stays uninitialized. */
     private static void initializeDynamicBacking(R8WordBuilder b,DynamicBacking prepared){
@@ -457,6 +482,38 @@ final class R8NativeArenaAllocator {
         applyInterval(b,prepared.fit(),prepared.interval());
         for(PreparedInsertion insertion:prepared.insertions())R8NativeMemoryTransaction.applyInsertion(b,insertion);
     }
+    /** Populate an actual protected root cell and exact INDEX path for every allocated capacity slot. */
+    private static void materializeDynamicCells(R8WordBuilder b,DynamicBacking prepared){
+        DynamicCells cells=Objects.requireNonNull(prepared.cells());String c="TypedCellRecord",s="SliceDescriptor";
+        Reg i=b.fresh(),zero=b.literal(0),one=b.literal(1);b.literal(i,0);
+        Label scan=b.label("protected-array-cell-initialize"),done=b.label("protected-array-cell-ready");
+        R8NativeCellLowering.shiftBlock(b,cells.cellBlock());R8NativeCellLowering.shiftBlock(b,cells.pathBlock());
+        b.mark(scan);b.branchZero(ult(b,i,cells.count()),done);
+        Reg cellId=add(b,cells.firstCell(),i),pathId=add(b,cells.firstPath(),i),
+                row=add(b,cells.cellBlock().start(),binary(b,"MULLO",i,b.literal(R8NativeSidecars.stride(c)))),
+                slice=add(b,cells.pathBlock().start(),binary(b,"MULLO",i,b.literal(R8NativeSidecars.stride(s)))),
+                path=add(b,cells.pathBase(),binary(b,"MULLO",i,b.literal(R8NativeSidecars.stride("PathStepRecord")))),
+                lower=binary(b,"MULLO",i,b.literal(cells.stride()));
+        b.storeWord(add(b,cells.cellList(),binary(b,"SHL",i,b.literal(3))),0,cellId);
+        for(var item:Map.of("slice_id",pathId,"generation",one,"element_kind",code(b,"ENUM_SLICE_KIND","PATH_STEP"),
+                "element_stride",b.literal(R8NativeSidecars.stride("PathStepRecord")),"used_count",one,"capacity_count",one,
+                "base",path,"backing_extent",b.literal(R8NativeSidecars.stride("PathStepRecord")),"charge_id",prepared.allocation().arenaCharge(),
+                "state",code(b,"ENUM_ALLOC_STATE","LIVE")).entrySet())setField(b,slice,s,item.getKey(),item.getValue());
+        setField(b,path,"PathStepRecord","step_kind",code(b,"ENUM_PATH_KIND","INDEX"));setField(b,path,"PathStepRecord","tag_type_index",zero);
+        setField(b,path,"PathStepRecord","value_lo",i);setField(b,path,"PathStepRecord","value_hi",zero);
+        for(var item:Map.ofEntries(Map.entry("cell_id",cellId),Map.entry("allocation_id",prepared.allocation().allocationId()),Map.entry("generation",one),
+                Map.entry("type_index",cells.elementType()),Map.entry("path_slice",pathId),Map.entry("lower",lower),
+                Map.entry("upper",add(b,lower,b.literal(cells.elementSize()))),Map.entry("value_state",code(b,"ENUM_VALUE_STATE","UNINITIALIZED")),
+                Map.entry("initialized",code(b,"ENUM_INIT_STATE","UNINITIALIZED")),Map.entry("active_member",zero),Map.entry("tag_present",zero),
+                Map.entry("tag_type",zero),Map.entry("tag_lo",zero),Map.entry("tag_hi",zero),Map.entry("owner_scope",zero),Map.entry("descriptor_id",zero),
+                Map.entry("charge_id",field(b,cells.cellBlock().table().descriptor(),"TableDescriptor","charge_id"))).entrySet())
+            setField(b,row,c,item.getKey(),item.getValue());
+        b.move(i,add(b,i,one));b.jump(scan);b.mark(done);
+        R8NativeCellLowering.sealBlock(b,cells.cellBlock());R8NativeCellLowering.sealBlock(b,cells.pathBlock());
+    }
+    private static Reg dynamicPreparedCell(R8WordBuilder b,DynamicCells cells,Reg index){
+        return add(b,cells.cellBlock().start(),binary(b,"MULLO",index,b.literal(R8NativeSidecars.stride("TypedCellRecord"))));
+    }
     /** Dynamic array own backing and initialized-extent publication, including zero-byte buffers. */
     static Allocation dynamicNewLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg resultType,Reg length,Reg capacity,
                                        long stride,long alignment,List<R8NativeManagedLowering.ValueShape> initial,
@@ -467,6 +524,25 @@ final class R8NativeArenaAllocator {
         Reg base=prepared.allocation().address();
         for(int i=0;i<initial.size();i++)R8NativeDynamicLowering.writeElement(b,add(b,base,b.literal(Math.multiplyExact(i,stride))),initial.get(i));
         publishDynamicBacking(b,prepared);return prepared.allocation();
+    }
+    static Allocation protectedDynamicNewLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg resultType,Reg length,Reg capacity,
+                                                long stride,long alignment,long elementSize,Reg elementType,List<R8NativeManagedLowering.ValueShape> initial,
+                                                R8NativeManagedLowering.Environment env,IdentityRange ids,Label grow,Label overflow,Label conflict,Label invalid){
+        equal(b,length,b.literal(initial.size()),invalid);
+        var admitted=R8NativeProtectedDynamicLowering.prepareInitial(b,env,directory,initial,conflict,invalid);
+        Reg descriptor=b.fresh(),allocation=b.fresh(),address=b.fresh(),size=b.fresh(),arena=b.fresh(),charge=b.fresh();
+        Label empty=b.label("protected-array-empty-capacity"),complete=b.label("protected-array-new-published");b.branchZero(capacity,empty);
+        DynamicBacking prepared=prepareDynamicBacking(b,rt,directory,resultType,length,capacity,stride,alignment,elementType,elementSize,ids,grow,overflow,invalid);
+        initializeDynamicBacking(b,prepared);
+        for(int i=0;i<initial.size();i++)R8NativeDynamicLowering.writeElement(b,add(b,prepared.allocation().address(),b.literal(Math.multiplyExact(i,stride))),initial.get(i));
+        publishDynamicBacking(b,prepared);materializeDynamicCells(b,prepared);
+        for(int i=0;i<admitted.size();i++)R8NativeProtectedDynamicLowering.publishCell(b,dynamicPreparedCell(b,prepared.cells(),b.literal(i)),admitted.get(i),true);
+        var actual=prepared.allocation();b.move(descriptor,actual.descriptorId());b.move(allocation,actual.allocationId());b.move(address,actual.address());
+        b.move(size,actual.size());b.move(arena,actual.arenaId());b.move(charge,actual.arenaCharge());b.jump(complete);
+        b.mark(empty);constant(b,length,0,invalid);
+        Allocation zero=dynamicNewLocked(b,rt,directory,resultType,length,capacity,stride,alignment,List.of(),ids,grow,overflow,invalid);
+        b.move(descriptor,zero.descriptorId());b.move(allocation,zero.allocationId());b.move(address,zero.address());b.move(size,zero.size());b.move(arena,zero.arenaId());b.move(charge,zero.arenaCharge());b.mark(complete);
+        return new Allocation(descriptor,allocation,address,size,arena,charge);
     }
     record DynamicRenew(R8NativeDynamicLowering.View source,Reg original,Reg descriptorId,Reg newLength,
                         Reg newOwnerBinding,PreparedInsertion insertion){}
@@ -498,8 +574,11 @@ final class R8NativeArenaAllocator {
     private record ReturnedExtent(Table table,Reg lower,Reg upper,Reg left,Reg right,Reg rightUpper,Reg removeSource,Reg removeBytes,Reg reducedCount,
                                   PreparedInsertion insertion){}
     private static ReturnedExtent prepareReturn(R8WordBuilder b,Reg directory,Arena arena,Reg lower,Reg upper,Reg newId,Label grow,Label fail){
+        return prepareReturn(b,table(b,directory,"FreeIntervalRecord",fail),arena,lower,upper,newId,grow,fail);
+    }
+    private static ReturnedExtent prepareReturn(R8WordBuilder b,Table table,Arena arena,Reg lower,Reg upper,Reg newId,Label grow,Label fail){
         require(b,ult(b,lower,upper),fail);atMost(b,upper,arena.extent(),fail);
-        Table table=table(b,directory,"FreeIntervalRecord",fail);String k=table.kind();
+        String k=table.kind();
         Reg i=b.fresh(),left=b.fresh(),right=b.fresh(),rightIndex=b.fresh(),rightUpper=b.fresh();
         for(Reg r:List.of(i,left,right,rightIndex,rightUpper))b.literal(r,0);
         Label scan=b.label("return-interval-scan"),next=b.label("return-interval-next"),rightCase=b.label("return-interval-right"),found=b.label("return-neighbors");
@@ -572,12 +651,16 @@ final class R8NativeArenaAllocator {
                                                     Reg resultType,Reg newLength,long stride,long alignment,
                                                     R8NativeManagedLowering.ValueShape fillValue,R8NativeManagedLowering.Environment env,
                                                     IdentityRange ids,Label grow,Label overflow,Label conflict,Label invalid){
+        boolean protectedElement=R8NativeManagedLowering.supportsProtectedLeaf(fillValue.type());
         require(b,ult(b,view.capacity(),newLength),invalid);
         String a="AllocationHeader",h="DescriptorHeader";Reg oldRecord=view.allocation(),oldId=field(b,view.descriptor(),h,"descriptor_id");
         constant(b,field(b,oldRecord,a,"pin_count"),0,conflict);
         noCleanup(b,directory,view.descriptor(),view.allocationId(),view.generation(),conflict,invalid);
         Reg ownerLease=dynamicRetirementLeases(b,directory,view,conflict,invalid);
-        AllocationIdentity old=allocationOf(view);noLiveAtomic(b,directory,old,conflict,invalid);noStoredOwners(b,directory,old,conflict,invalid);
+        AllocationIdentity old=allocationOf(view);noLiveAtomic(b,directory,old,conflict,invalid);
+        R8NativeProtectedDynamicLowering.Relocation protectedPlan=null;
+        if(protectedElement)protectedPlan=R8NativeProtectedDynamicLowering.prepareRelocation(b,env,directory,view,newLength,fillValue,conflict,invalid);
+        else noStoredOwners(b,directory,old,conflict,invalid);
         Directory arenas=arenaDirectory(b,rt,invalid);
         Arena original=arena(b,arenas,field(b,oldRecord,a,"region_contract_id"),invalid);
         equal(b,original.charge(),field(b,oldRecord,a,"charge_id"),invalid);
@@ -594,7 +677,9 @@ final class R8NativeArenaAllocator {
         Table races=table(b,directory,"RaceIntervalRecord",invalid),views=table(b,directory,"LogicalViewRecord",invalid);
         Reg oldUsed=checkedMultiply(b,view.length(),stride,invalid);
         initialized(b,directory,new R8NativeGuardLowering.Access(view.base(),b.literal(0),oldUsed,oldRecord,view.initMap()),invalid);
-        DynamicBacking next=prepareDynamicBacking(b,rt,directory,resultType,newLength,newLength,stride,alignment,ids,grow,overflow,invalid);
+        DynamicBacking next=protectedElement?
+                prepareDynamicBacking(b,rt,directory,resultType,newLength,newLength,stride,alignment,env.index(b,fillValue.type()),env.layouts().get(fillValue.type().id()).size().longValueExact(),ids,grow,overflow,invalid):
+                prepareDynamicBacking(b,rt,directory,resultType,newLength,newLength,stride,alignment,ids,grow,overflow,invalid);
         Reg retiredIntervalId=ids.next(b,invalid),nextBase=next.allocation().address(),nextEnd=checkedAdd(b,nextBase,sub(b,next.fit().end(),next.fit().start()),invalid);
         Reg oldEnd=checkedAdd(b,view.base(),oldExtent,invalid);
         constant(b,and(b,ult(b,nextBase,oldEnd),ult(b,view.base(),nextEnd)),0,invalid);
@@ -604,6 +689,16 @@ final class R8NativeArenaAllocator {
         R8NativeDynamicLowering.fillElements(b,nextBase,view.length(),newLength,stride,fillValue);
         // Every guard, old retirement proof and both capacity changes have been prepared before mutating any live record.
         publishDynamicBacking(b,next);
+        if(protectedPlan!=null){
+            materializeDynamicCells(b,next);Reg i=b.fresh();b.literal(i,0);
+            Label scan=b.label("protected-relocation-cells"),filled=b.label("protected-relocation-fill-cell"),then=b.label("protected-relocation-cell-next"),ready=b.label("protected-relocation-cells-ready");
+            b.mark(scan);b.branchZero(ult(b,i,newLength),ready);Reg target=dynamicPreparedCell(b,next.cells(),i);
+            b.branchZero(ult(b,i,view.length()),filled);
+            Reg source=R8NativeProtectedDynamicLowering.trustedCell(b,protectedPlan.source(),i);
+            R8NativeProtectedDynamicLowering.publishCell(b,target,new R8NativeManagedLowering.ProtectedValue(field(b,source,"TypedCellRecord","descriptor_id"),field(b,source,"TypedCellRecord","owner_scope")),true);
+            b.jump(then);b.mark(filled);R8NativeProtectedDynamicLowering.publishCell(b,target,protectedPlan.fill(),true);
+            b.mark(then);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(ready);
+        }
         Label unresolved=b.label("replacement-publication-unknown"),complete=b.label("replacement-commit-ready");
         ReturnedExtent returned=prepareReturn(b,directory,original,oldLo,oldHi,retiredIntervalId,unresolved,unresolved);
         cellPaths(b,directory,slices.cellIds(),old,arenas,original,oldLo,oldHi,true,unresolved);
@@ -637,6 +732,86 @@ final class R8NativeArenaAllocator {
         b.mark(leftOnly);setField(b,r.left(),k,"upper",r.upper());b.jump(done);
         b.mark(withoutLeft);b.branchZero(r.right(),insert);setField(b,r.right(),k,"lower",r.lower());b.jump(done);
         b.mark(insert);R8NativeMemoryTransaction.applyInsertion(b,r.insertion());b.mark(done);
+    }
+    record RetirementShadow(Table original,Reg descriptor,Reg base,Reg capacity,Reg extent){}
+    static void requireRetirementScratchDisjointFreeLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeRaceLowering.Region scratch,Label invalid){
+        Directory arenas=arenaDirectory(b,rt,invalid);Table free=table(b,directory,"FreeIntervalRecord",invalid);
+        Reg end=checkedAdd(b,scratch.base(),scratch.extent(),invalid),i=b.fresh();b.literal(i,0);
+        Label scan=b.label("retirement-scratch-free-scan"),next=b.label("retirement-scratch-free-next"),done=b.label("retirement-scratch-free-clear");
+        b.branchZero(scratch.extent(),done);b.mark(scan);b.branchZero(ult(b,i,free.used()),done);
+        Reg row=row(b,free,i,invalid);
+        b.branchZero(eq(b,field(b,row,free.kind(),"state"),code(b,"ENUM_ALLOC_STATE","LIVE")),next);
+        Arena arena=arena(b,arenas,field(b,row,free.kind(),"arena_id"),invalid);
+        Reg lo=field(b,row,free.kind(),"lower"),hi=field(b,row,free.kind(),"upper");require(b,ult(b,lo,hi),invalid);atMost(b,hi,arena.extent(),invalid);
+        Reg first=checkedAdd(b,arena.base(),lo,invalid),last=checkedAdd(b,arena.base(),hi,invalid);
+        constant(b,and(b,ult(b,scratch.base(),last),ult(b,first,end)),0,invalid);
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
+    }
+    static RetirementShadow prepareRetirementShadow(R8WordBuilder b,Reg directory,R8NativeRaceLowering.Region region,Label growth,Label invalid){
+        Table original=table(b,directory,"FreeIntervalRecord",invalid);Reg rows=checkedMultiply(b,region.capacity(),original.stride(),invalid);
+        long header=R8NativeSidecars.stride("TableDescriptor");equal(b,region.extent(),checkedAdd(b,b.literal(header),rows,invalid),invalid);
+        pointer(b,region.base(),8,invalid);nonzero(b,region.chargeId(),invalid);checkedAdd(b,region.base(),region.extent(),invalid);
+        Reg capacity=b.fresh();Label bounded=b.label("retirement-shadow-capacity"),ready=b.label("retirement-shadow-ready");
+        b.branchZero(ult(b,region.capacity(),original.capacity()),bounded);b.move(capacity,region.capacity());b.jump(ready);
+        b.mark(bounded);b.move(capacity,original.capacity());b.mark(ready);atMost(b,original.used(),capacity,growth);
+        Reg base=checkedAdd(b,region.base(),b.literal(header),invalid),extent=checkedMultiply(b,capacity,original.stride(),invalid);
+        copy(b,region.base(),original.descriptor(),b.literal(header));setField(b,region.base(),"TableDescriptor","base",base);
+        setField(b,region.base(),"TableDescriptor","capacity_count",capacity);setField(b,region.base(),"TableDescriptor","backing_extent",extent);
+        setField(b,region.base(),"TableDescriptor","lock_owner",b.literal(0));
+        copy(b,base,original.base(),checkedMultiply(b,original.used(),original.stride(),invalid));
+        return new RetirementShadow(original,region.base(),base,capacity,extent);
+    }
+    private static Table retirementShadowTable(R8WordBuilder b,RetirementShadow shadow){
+        return new Table(shadow.descriptor(),shadow.base(),field(b,shadow.descriptor(),"TableDescriptor","used_count"),shadow.capacity(),shadow.extent(),shadow.original().kind(),shadow.original().stride());
+    }
+    /** Actual forest owner already validated, directory gate held. All original table and backing guards precede publication. */
+    static void stageContainedReturn(R8WordBuilder b,Runtime runtime,Reg directory,RetirementShadow shadow,Reg descriptor,Reg allocation,Reg id,
+                                     Reg generation,Reg valueKind,Reg intervalId,Label growth,Label conflict,Label invalid){
+        String a="AllocationHeader",d="DescriptorHeader";Directory arenas=arenaDirectory(b,runtime,invalid);
+        Arena backing=arena(b,arenas,field(b,allocation,a,"region_contract_id"),invalid);
+        equal(b,backing.charge(),field(b,allocation,a,"charge_id"),invalid);
+        constant(b,backing.kind(),R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","HEAP"),invalid);
+        constant(b,backing.state(),R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),invalid);
+        Reg lower=checkedSubtract(b,field(b,allocation,a,"physical_base"),backing.base(),invalid);
+        Reg upper=checkedAdd(b,lower,field(b,allocation,a,"charged_extent_bytes"),invalid);
+        atMost(b,field(b,allocation,a,"size_bytes"),checkedSubtract(b,upper,lower,invalid),invalid);
+        AllocationIdentity identity=new AllocationIdentity(allocation,id,generation);
+        RetireSlices slices=retireSlices(b,directory,identity,arenas,invalid);
+        matchingReferences(b,directory,identity,(alias,payload,ps,path)->{noCleanupForDescriptor(b,directory,field(b,alias,d,"descriptor_id"),conflict,invalid);
+            preflightSliceRange(b,arenas,ps,invalid);preflightSliceRange(b,arenas,path,invalid);},invalid);
+        Label reference=b.label("contained-retirement-reference-owner");b.branchZero(eq(b,valueKind,code(b,"TYPE_KIND_CODE","dynamic_array")),reference);
+        Table payload=R8NativeGuardLowering.slice(b,directory,field(b,descriptor,d,"payload_ref"),"DYNAMIC_ARRAY_PAYLOAD",invalid);preflightSliceRange(b,arenas,payload,invalid);
+        b.mark(reference);cellPaths(b,directory,slices.cellIds(),identity,arenas,backing,lower,upper,false,invalid);
+        table(b,directory,"RaceIntervalRecord",invalid);table(b,directory,"LogicalViewRecord",invalid);
+        applyReturn(b,prepareReturn(b,retirementShadowTable(b,shadow),backing,lower,upper,intervalId,growth,invalid));
+    }
+    /** Commit only prepared logical owner retirement; the shared free table is published once after all owners. */
+    static void commitContainedOwner(R8WordBuilder b,Runtime runtime,Reg directory,Reg descriptor,Reg allocation,Reg id,Reg generation,
+                                     Reg valueKind,Reg ownerLease,Label unknown){
+        String a="AllocationHeader",d="DescriptorHeader";Directory arenas=arenaDirectory(b,runtime,unknown);
+        Arena backing=arena(b,arenas,field(b,allocation,a,"region_contract_id"),unknown);
+        Reg lower=checkedSubtract(b,field(b,allocation,a,"physical_base"),backing.base(),unknown);
+        Reg upper=checkedAdd(b,lower,field(b,allocation,a,"charged_extent_bytes"),unknown);
+        AllocationIdentity identity=new AllocationIdentity(allocation,id,generation);RetireSlices slices=retireSlices(b,directory,identity,arenas,unknown);
+        cellPaths(b,directory,slices.cellIds(),identity,arenas,backing,lower,upper,true,unknown);
+        matchingReferences(b,directory,identity,(alias,payload,ps,path)->{
+            setField(b,alias,d,"state",code(b,"ENUM_VALUE_STATE","INVALIDATED"));retireSlice(b,ps,backing,lower,upper,unknown);retireSlice(b,path,backing,lower,upper,unknown);
+        },unknown);
+        Label reference=b.label("contained-owner-reference-retired");b.branchZero(eq(b,valueKind,code(b,"TYPE_KIND_CODE","dynamic_array")),reference);
+        Table payload=R8NativeGuardLowering.slice(b,directory,field(b,descriptor,d,"payload_ref"),"DYNAMIC_ARRAY_PAYLOAD",unknown);
+        retireSlice(b,payload,backing,lower,upper,unknown);b.mark(reference);
+        Label noLease=b.label("contained-owner-no-lease");b.branchZero(ownerLease,noLease);setField(b,ownerLease,"LeaseRecord","state",code(b,"ENUM_LEASE_STATE","RELEASED"));b.mark(noLease);
+        retireSlice(b,slices.bitmap(),backing,lower,upper,unknown);Label noKnown=b.label("contained-owner-no-known-bits");
+        b.branchZero(slices.known().descriptor(),noKnown);retireSlice(b,slices.known(),backing,lower,upper,unknown);b.mark(noKnown);
+        retireSlice(b,slices.cellIds(),backing,lower,upper,unknown);retireSlice(b,slices.leaseIds(),backing,lower,upper,unknown);
+        setField(b,slices.initRecord(),"InitMapRecord","evidence",code(b,"ENUM_INIT_EVIDENCE","UNKNOWN"));
+        compactAllocationRecords(b,table(b,directory,"RaceIntervalRecord",unknown),"allocation_id","generation",identity);
+        compactAllocationRecords(b,table(b,directory,"LogicalViewRecord",unknown),"allocation_id","generation",identity);
+        setField(b,descriptor,d,"state",code(b,"ENUM_VALUE_STATE","INVALIDATED"));setField(b,allocation,a,"state",code(b,"ENUM_ALLOC_STATE","RETIRED"));
+    }
+    static void publishRetirementShadow(R8WordBuilder b,RetirementShadow shadow,Reg count,Reg bytes){
+        copy(b,shadow.original().base(),shadow.base(),bytes);
+        setField(b,shadow.original().descriptor(),"TableDescriptor","used_count",count);
     }
     private static void noLeases(R8WordBuilder b,Reg directory,Reference reference,Label borrow,Label invalid){
         Table ids=R8NativeGuardLowering.slice(b,directory,field(b,reference.allocation(),"AllocationHeader","lease_table_ref"),"ID_WORD",invalid);
@@ -1128,7 +1303,7 @@ final class R8NativeArenaAllocator {
         b.literal(same,1);b.mark(done);return same;
     }
     private static Reg existingCell(R8WordBuilder b,Reg directory,RefPlan plan,Reg targetType,Reg end,Table ids,Label invalid){
-        String k="TypedCellRecord";Table cells=table(b,directory,k,invalid);Reg i=b.fresh(),found=b.fresh();b.literal(i,0);b.literal(found,0);
+        String k="TypedCellRecord";Table cells=table(b,directory,k,invalid);Reg i=b.fresh(),found=b.fresh(),live=b.fresh();b.literal(i,0);b.literal(found,0);b.literal(live,0);
         Label loop=b.label("derived-cell-scan"),next=b.label("derived-cell-next"),done=b.label("derived-cell-current");
         b.mark(loop);b.branchZero(ult(b,i,ids.used()),done);
         Reg cell=lookup(b,cells,loadWord(b,row(b,ids,i,invalid),0),invalid);
@@ -1137,7 +1312,9 @@ final class R8NativeArenaAllocator {
         b.branchZero(and(b,eq(b,field(b,cell,k,"lower"),plan.offset()),eq(b,field(b,cell,k,"upper"),end)),next);
         Table path=R8NativeGuardLowering.slice(b,directory,field(b,cell,k,"path_slice"),"PATH_STEP",invalid);
         b.branchZero(plannedPathEqual(b,plan,path,invalid),next);
-        constant(b,found,0,invalid);b.move(found,cell);
+        Reg state=field(b,cell,k,"value_state");constant(b,eq(b,state,code(b,"ENUM_VALUE_STATE","UNKNOWN")),0,invalid);
+        Label prior=b.label("derived-cell-historical");b.branchZero(eq(b,state,code(b,"ENUM_VALUE_STATE","VALID")),prior);constant(b,live,0,invalid);b.literal(live,1);b.move(found,cell);b.jump(next);
+        b.mark(prior);b.branchZero(not(b,live),next);Reg restorable=binary(b,"OR",eq(b,state,code(b,"ENUM_VALUE_STATE","UNINITIALIZED")),binary(b,"OR",eq(b,state,code(b,"ENUM_VALUE_STATE","MOVED")),eq(b,state,code(b,"ENUM_VALUE_STATE","INVALIDATED"))));b.branchZero(restorable,next);b.move(found,cell);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);return found;
     }
     private static Reg retainedLogicalAccess(R8WordBuilder b,Reg directory,RefPlan plan,Label invalid){
@@ -2106,7 +2283,7 @@ final class R8NativeArenaAllocator {
         setField(b,address,k,"value_lo",index);setField(b,address,k,"value_hi",b.literal(0));setField(b,address,k,"tag_type_index",b.literal(0));
     }
     private static Reg dynamicElementCell(R8WordBuilder b,Reg directory,R8NativeDynamicLowering.View view,Table ids,
-                                          Reg index,Reg lower,Reg upper,Reg elementType,Label invalid){
+                                          Reg index,Reg lower,Reg upper,Reg elementType,boolean protectedElement,Label invalid){
         String k="TypedCellRecord";Table cells=table(b,directory,k,invalid);Reg i=b.fresh(),found=b.fresh();b.literal(i,0);b.literal(found,0);
         Label scan=b.label("array-element-cell-scan"),next=b.label("array-element-cell-next"),done=b.label("array-element-cell-found");
         b.mark(scan);b.branchZero(ult(b,i,ids.used()),done);
@@ -2118,9 +2295,10 @@ final class R8NativeArenaAllocator {
         b.branchZero(eq(b,path.used(),b.literal(1)),next);Reg step=row(b,path,b.literal(0),invalid);
         b.branchZero(eq(b,field(b,step,"PathStepRecord","step_kind"),code(b,"ENUM_PATH_KIND","INDEX")),next);
         b.branchZero(eq(b,field(b,step,"PathStepRecord","value_lo"),index),next);
+        constant(b,field(b,step,"PathStepRecord","value_hi"),0,invalid);constant(b,field(b,step,"PathStepRecord","tag_type_index"),0,invalid);
         expectedField(b,cell,k,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),invalid);
         expectedField(b,cell,k,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),invalid);
-        constant(b,field(b,cell,k,"descriptor_id"),0,invalid);constant(b,field(b,cell,k,"owner_scope"),0,invalid);
+        if(!protectedElement){constant(b,field(b,cell,k,"descriptor_id"),0,invalid);constant(b,field(b,cell,k,"owner_scope"),0,invalid);}
         constant(b,field(b,cell,k,"tag_present"),0,invalid);constant(b,field(b,cell,k,"active_member"),0,invalid);
         constant(b,found,0,invalid);b.move(found,cell);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);return found;
@@ -2212,6 +2390,11 @@ final class R8NativeArenaAllocator {
     static LeaseTransition borrowElementLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeDynamicLowering.View view,
                                                Reg index,Reg targetType,Reg elementType,long stride,long size,boolean write,
                                                IdentityRange range,Label grow,Label bounds,Label conflict,Label invalid){
+        return borrowElementLocked(b,rt,directory,view,index,targetType,elementType,stride,size,write,false,range,grow,bounds,conflict,invalid);
+    }
+    static LeaseTransition borrowElementLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeDynamicLowering.View view,
+                                               Reg index,Reg targetType,Reg elementType,long stride,long size,boolean write,boolean protectedElement,
+                                               IdentityRange range,Label grow,Label bounds,Label conflict,Label invalid){
         require(b,ult(b,index,view.length()),bounds);
         Reg lower=checkedMultiply(b,index,stride,invalid),upper=checkedAdd(b,lower,b.literal(size),invalid);
         atMost(b,upper,field(b,view.allocation(),"AllocationHeader","size_bytes"),invalid);
@@ -2228,7 +2411,11 @@ final class R8NativeArenaAllocator {
         Table leases=R8NativeGuardLowering.slice(b,directory,field(b,view.allocation(),"AllocationHeader","lease_table_ref"),"ID_WORD",invalid),
                 cells=R8NativeGuardLowering.slice(b,directory,field(b,view.allocation(),"AllocationHeader","cell_table_ref"),"ID_WORD",invalid);
         preflightSliceRange(b,arenas,leases,invalid);preflightSliceRange(b,arenas,cells,invalid);
-        Reg existing=dynamicElementCell(b,directory,view,cells,index,lower,upper,elementType,invalid),access=b.fresh();
+        Reg existing=dynamicElementCell(b,directory,view,cells,index,lower,upper,elementType,protectedElement,invalid),access=b.fresh();
+        if(protectedElement){
+            nonzero(b,existing,invalid);
+            return borrowElementOne(b,rt,directory,view,targetType,elementType,index,lower,upper,stride,write,ids,arenas,leases,cells,false,grow,invalid);
+        }
         Label makeCell=b.label("array-borrow-new-cell"),done=b.label("array-borrow-published");
         b.branchZero(existing,makeCell);
         LeaseTransition reuse=borrowElementOne(b,rt,directory,view,targetType,elementType,index,lower,upper,stride,write,ids,arenas,leases,cells,false,grow,invalid);
@@ -2357,6 +2544,10 @@ final class R8NativeArenaAllocator {
     record IdentityRange(Reg cursor,Reg end){
         Reg next(R8WordBuilder b,Label fail){
             require(b,ult(b,cursor,end),fail);Reg result=b.fresh();b.move(result,cursor);b.move(cursor,add(b,cursor,b.literal(1)));return result;
+        }
+        Reg block(R8WordBuilder b,Reg count,Label fail){
+            Reg result=b.fresh();b.move(result,cursor);Reg after=checkedAdd(b,cursor,count,fail);
+            atMost(b,after,end,fail);b.move(cursor,after);return result;
         }
     }
     static IdentityRange reserveIdentityRange(R8WordBuilder b,Runtime runtime,Reg count,Label invalid){

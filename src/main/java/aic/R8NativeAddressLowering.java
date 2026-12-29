@@ -96,10 +96,10 @@ final class R8NativeAddressLowering {
             return R8NativeOrdinaryDispatch.emitGlobal(b,node,read?result:operands.get(0),decl.type(),read,ordinary,(builder,directory,unavailable,denied,invalid)->{
                 equal(builder,binding.actorGeneration(),ordinary.actorGeneration(),invalid);equal(builder,binding.sourceSite(),ordinary.sourceSite(),invalid);
                 Reference ref=selectGlobal(builder,directory,node,decl,binding,unavailable,denied,invalid).reference();
-                if(R8NativeManagedLowering.supportsProtectedLeaf(decl.type())){
+                if(R8NativeManagedLowering.supportsProtectedLeaf(decl.type())||R8NativeAggregateMemory.supports(graph,decl.type())){
                     // A cross-scope mutable owner/reference needs a real custody transfer. The existing leaf mutation keeps the actor scope;
                     // therefore a mismatched destination must remain BLOCKED until the actual rebind/escape transition is supplied.
-                    if(decl.type().linear()||decl.type().kind()==TypeKind.REFERENCE)
+                    if(R8NativeAggregateMemory.scopeBound(graph,decl.type()))
                         equal(builder,field(builder,ref.allocation(),"AllocationHeader","scope_id"),binding.runtime().scope(),unavailable);
                     binding.authority().globalValue(builder,binding.runtime(),directory,current(builder,binding,invalid),decl,ref,read,read?null:operands.get(0),unavailable,denied,invalid);
                 }

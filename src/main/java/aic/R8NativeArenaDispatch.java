@@ -44,8 +44,16 @@ final class R8NativeArenaDispatch {
         void sharedReleaseCommitted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.SharedRetirementGrant grant,R8NativeArenaAllocator.ShareRetirement actual,Label unknown);
         void sharedReleaseNotStarted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.SharedRetirementGrant grant,Label unknown);
     }
-    record RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership){
-        RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth){this(runtime,managed,observation,growth,null);}
+    /** Actual charged scratch and observation authority for a same-actor nonfailing managed retirement forest. */
+    interface RetirementAuthority {
+        R8NativeContainedRetirement.Reservation prepare(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,Node node,List<ValueShape> operands,Label unavailable,Label unknown);
+        void committed(R8WordBuilder builder,Node node,R8NativeContainedRetirement.Reservation reservation,Reg count,R8NativeDynamicLowering.OwnerTransition actual,Label unknown);
+        void notStarted(R8WordBuilder builder,Node node,R8NativeContainedRetirement.Reservation reservation,Label unknown);
+        void unresolved(R8WordBuilder builder,Node node,R8NativeContainedRetirement.Reservation reservation,Label unknown);
+    }
+    record RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership,RetirementAuthority retirement){
+        RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth){this(runtime,managed,observation,growth,null,null);}
+        RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership){this(runtime,managed,observation,growth,ownership,null);}
         RuntimeBinding {
             Objects.requireNonNull(runtime);Objects.requireNonNull(managed);Objects.requireNonNull(observation);
             if(!runtime.context().equals(managed.context())||!runtime.actor().equals(managed.actor())||!runtime.scope().equals(managed.scope()))
@@ -190,27 +198,54 @@ final class R8NativeArenaDispatch {
     private static Reg dynamic(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
         Label attempt=b.label("array-attempt"),grow=b.label("array-backing-growth"),range=b.label("array-index-range"),
                 overflow=b.label("array-size-overflow"),conflict=b.label("array-lease-conflict"),
-                bad=b.label("array-invalid-descriptor"),badInput=b.label("array-invalid-input"),done=b.label("array-result");
+                bad=b.label("array-invalid-descriptor"),badInput=b.label("array-invalid-input"),done=b.label("array-result"),
+                cleanupBlocked=b.label("array-managed-cleanup-unavailable"),reserveOverflow=b.label("array-reserved-size-overflow"),
+                retirementUnavailable=b.label("array-retirement-scratch-unavailable");
+        Reg status=b.fresh();b.literal(status,0);
         b.mark(attempt);var runtime=binding.runtime();boolean create=node.opId().equals("dynamic_array.new"),
                 mutate=Set.of("dynamic_array.set","dynamic_array.pop").contains(node.opId()),lengthChange=Set.of("dynamic_array.push","dynamic_array.resize").contains(node.opId()),
                 borrow=node.opId().equals("dynamic_array.borrow_element");
-        var ids=create||mutate||lengthChange||borrow?R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(create?8:mutate?1:lengthChange?9:10),unknown):null;
+        Type element=binding.managed().graph().type((create?result.type():values.get(0).type()).elementTypeId());
+        boolean protectedElement=R8NativeManagedLowering.supportsProtectedLeaf(element);
+        boolean retirementSelected=protectedElement&&element.linear()&&binding.retirement()!=null&&
+                (node.opId().equals("dynamic_array.set")||node.opId().equals("dynamic_array.resize")&&values.size()==2);
+        var elementLayout=binding.managed().layouts().get(element.id());
+        Reg count=b.fresh();b.literal(count,create?8:mutate?1:lengthChange?9:10);
+        if(protectedElement&&create)b.move(count,R8NativeGuardLowering.checkedAdd(b,count,R8NativeGuardLowering.checkedMultiply(b,values.get(0).single(),2,reserveOverflow),reserveOverflow));
+        if(protectedElement&&lengthChange){
+            Reg requested=node.opId().equals("dynamic_array.push")?R8NativeGuardLowering.checkedAdd(b,values.get(0).word(8,64),b.literal(1),reserveOverflow):values.get(1).single();
+            Label reserveReady=b.label("array-identity-reserve-ready");b.branchZero(R8NativeGuardLowering.ult(b,values.get(0).word(16,64),requested),reserveReady);
+            b.move(count,R8NativeGuardLowering.checkedAdd(b,count,R8NativeGuardLowering.checkedMultiply(b,requested,2,reserveOverflow),reserveOverflow));b.mark(reserveReady);
+        }
+        var ids=create||mutate||lengthChange||borrow?R8NativeArenaAllocator.reserveIdentityRange(b,runtime,count,unknown):null;
+        var reservation=retirementSelected?binding.retirement().prepare(b,runtime,node,values,retirementUnavailable,unknown):null;
+        R8NativeArenaAllocator.IdentityRange retirementIds=null;
+        if(retirementSelected){
+            Reg identityCount=b.fresh();b.move(identityCount,reservation.owners().capacity());Label haveIds=b.label("array-retirement-identity-capacity");
+            b.branchZero(R8NativeGuardLowering.eq(b,identityCount,b.literal(0)),haveIds);b.literal(identityCount,1);
+            b.mark(haveIds);retirementIds=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,identityCount,unknown);
+        }
         Reg directory=R8NativeGuardLowering.directory(b,runtime.context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory);
         R8NativeGuardLowering.acquire(b,gate);
+        var retirement=retirementSelected?R8NativeContainedRetirement.begin(b,runtime,directory,reservation,retirementIds,grow,bad):null;
         if(create){
             Reg capacity=values.get(0).single(),length=b.literal(values.size()-1);
             R8NativeGuardLowering.atMost(b,length,capacity,range);
             var layout=binding.managed().layouts().get(result.type().elementTypeId());
-            var actual=R8NativeArenaAllocator.dynamicNewLocked(b,runtime,directory,binding.managed().index(b,result.type()),length,capacity,
+            var actual=protectedElement?R8NativeArenaAllocator.protectedDynamicNewLocked(b,runtime,directory,binding.managed().index(b,result.type()),length,capacity,
+                    layout.stride().longValueExact(),layout.alignment().longValueExact(),layout.size().longValueExact(),binding.managed().index(b,element),
+                    values.subList(1,values.size()),binding.managed(),ids,grow,overflow,conflict,bad):
+                    R8NativeArenaAllocator.dynamicNewLocked(b,runtime,directory,binding.managed().index(b,result.type()),length,capacity,
                     layout.stride().longValueExact(),layout.alignment().longValueExact(),values.subList(1,values.size()),ids,grow,overflow,bad);
             R8NativeGuardLowering.release(b,gate);binding.observation().allocation(b,node,actual,unknown);
             b.move(result.word(0,64),actual.descriptorId());b.move(result.word(8,64),length);b.move(result.word(16,64),capacity);
         }else if(borrow){
             ValueShape input=values.get(0);var view=R8NativeDynamicLowering.view(b,input,binding.managed(),directory,bad);
-            Type element=binding.managed().graph().types().get(input.type().elementTypeId());var layout=binding.managed().layouts().get(element.id());
+            var layout=elementLayout;
+            if(protectedElement)R8NativeManagedLowering.guardStoredOwner(b,directory,input.word(0,64),b.literal(0),conflict,bad);
             var actual=R8NativeArenaAllocator.borrowElementLocked(b,runtime,directory,view,values.get(1).single(),binding.managed().index(b,result.type()),
                     binding.managed().index(b,element),layout.stride().longValueExact(),layout.size().longValueExact(),attr(node,"borrow_kind").equals("write"),
-                    ids,grow,range,conflict,bad);
+                    protectedElement,ids,grow,range,conflict,bad);
             R8NativeGuardLowering.release(b,gate);binding.observation().leaseTransition(b,node,actual,unknown);b.move(result.single(),actual.descriptorId());
         }else if(lengthChange){
             var plan=R8NativeDynamicLowering.lengthPlan(b,node,values,binding.managed(),directory,overflow,badInput,bad);
@@ -228,23 +263,33 @@ final class R8NativeArenaDispatch {
                 b.jump(done);
             }
             b.mark(inPlace);
-            var actual=R8NativeDynamicLowering.renewLength(b,plan,values.get(0),result,binding.managed(),runtime,directory,ids.next(b,bad),grow,conflict,bad);
-            R8NativeGuardLowering.release(b,gate);binding.observation().dynamicOwnerTransition(b,node,actual,unknown);
+            var actual=protectedElement?R8NativeProtectedDynamicLowering.renewLength(b,plan,values.get(0),result,binding.managed(),runtime,directory,ids.next(b,bad),retirement,grow,conflict,cleanupBlocked,bad):
+                    R8NativeDynamicLowering.renewLength(b,plan,values.get(0),result,binding.managed(),runtime,directory,ids.next(b,bad),grow,conflict,bad);
+            R8NativeGuardLowering.release(b,gate);
+            if(retirementSelected)binding.retirement().committed(b,node,reservation,retirement.count(),actual,unknown);
+            binding.observation().dynamicOwnerTransition(b,node,actual,unknown);
         }else if(mutate){
-            var actual=R8NativeDynamicLowering.mutate(b,node,values,result,binding.managed(),runtime,directory,ids.next(b,bad),grow,range,conflict,bad);
-            R8NativeGuardLowering.release(b,gate);binding.observation().dynamicOwnerTransition(b,node,actual,unknown);
+            var actual=protectedElement?R8NativeProtectedDynamicLowering.mutate(b,node,values,result,binding.managed(),runtime,directory,ids.next(b,bad),retirement,grow,range,conflict,cleanupBlocked,bad):
+                    R8NativeDynamicLowering.mutate(b,node,values,result,binding.managed(),runtime,directory,ids.next(b,bad),grow,range,conflict,bad);
+            R8NativeGuardLowering.release(b,gate);
+            if(retirementSelected)binding.retirement().committed(b,node,reservation,retirement.count(),actual,unknown);
+            binding.observation().dynamicOwnerTransition(b,node,actual,unknown);
         }else{
-            R8NativeDynamicLowering.get(b,values.get(0),values.get(1).single(),result,binding.managed(),directory,range,conflict,bad);
+            if(protectedElement)R8NativeProtectedDynamicLowering.get(b,values.get(0),values.get(1).single(),result,binding.managed(),directory,range,conflict,bad);
+            else R8NativeDynamicLowering.get(b,values.get(0),values.get(1).single(),result,binding.managed(),directory,range,conflict,bad);
             R8NativeGuardLowering.release(b,gate);
         }
         b.jump(done);
-        b.mark(grow);R8NativeGuardLowering.release(b,gate);growth(b,node,binding,attempt,unknown);
-        b.mark(range);R8NativeGuardLowering.release(b,gate);b.trap("INDEX_RANGE_OR_EMPTY",null);
-        b.mark(overflow);R8NativeGuardLowering.release(b,gate);b.trap("SIZE_OVERFLOW",null);
-        b.mark(conflict);R8NativeGuardLowering.release(b,gate);b.trap("REFERENCE_RIGHTS_FAILURE",null);
-        if(lengthChange){b.mark(badInput);R8NativeGuardLowering.release(b,gate);b.trap("INVALID_DESCRIPTOR",null);}
-        b.mark(bad);R8NativeGuardLowering.release(b,gate);b.jump(unknown);
-        b.mark(done);return b.literal(0);
+        b.mark(grow);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);growth(b,node,binding,attempt,unknown);
+        b.mark(range);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.trap("INDEX_RANGE_OR_EMPTY",null);
+        b.mark(overflow);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.trap("SIZE_OVERFLOW",null);
+        b.mark(conflict);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.trap("REFERENCE_RIGHTS_FAILURE",null);
+        if(protectedElement&&(mutate||lengthChange)){b.mark(cleanupBlocked);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.literal(status,3);b.jump(done);}
+        if(protectedElement&&(create||lengthChange)){b.mark(reserveOverflow);b.trap("SIZE_OVERFLOW",null);}
+        if(lengthChange){b.mark(badInput);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.trap("INVALID_DESCRIPTOR",null);}
+        b.mark(bad);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().unresolved(b,node,reservation,unknown);b.jump(unknown);
+        if(retirementSelected){b.mark(retirementUnavailable);b.literal(status,3);b.jump(done);}
+        b.mark(done);return status;
     }
     private static Reg lease(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
         ValueShape source=values.get(0);

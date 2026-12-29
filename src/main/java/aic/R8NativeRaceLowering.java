@@ -53,6 +53,11 @@ final class R8NativeRaceLowering {
         Reg count=checkedAdd(b,checkedAdd(b,staging.intervals().capacity(),staging.slices().capacity(),invalid),b.literal(Math.addExact(1,additional)),invalid);
         return R8NativeArenaAllocator.reserveIdentityRange(b,runtime,count,invalid);
     }
+    /** One new cell per actually reserved PATH_STEP slice, plus the ordinary race/slice population and interval identity. */
+    static IdentityRange reserveAggregate(R8WordBuilder b,Runtime runtime,Staging staging,Label invalid){
+        Reg count=checkedAdd(b,checkedAdd(b,staging.intervals().capacity(),checkedMultiply(b,staging.slices().capacity(),2,invalid),invalid),b.literal(1),invalid);
+        return R8NativeArenaAllocator.reserveIdentityRange(b,runtime,count,invalid);
+    }
     static IdentityRange reserveLanes(R8WordBuilder b,Runtime runtime,Staging staging,int lanes,Label invalid){
         if(lanes<=0)throw invalid("Actual adopted vector lane population required");
         Reg count=checkedAdd(b,checkedAdd(b,checkedMultiply(b,staging.intervals().capacity(),lanes,invalid),staging.slices().capacity(),invalid),b.literal(1),invalid);
@@ -88,7 +93,11 @@ final class R8NativeRaceLowering {
     }
     private static Build stageSingle(R8WordBuilder b,Runtime runtime,Reg directory,Reference reference,Reg length,List<Reg> dataAddresses,
                                      Reg actorGeneration,Reg clock,Reg event,Reg observation,boolean write,Staging staging,IdentityRange ids,Label unavailable,Label invalid){
-        nonzero(b,length,invalid);nonzero(b,event,invalid);nonzero(b,clock,invalid);nonzero(b,runtime.actor(),invalid);nonzero(b,actorGeneration,invalid);
+        return stageSingle(b,runtime,directory,reference,length,dataAddresses,actorGeneration,clock,event,observation,write,staging,ids,true,unavailable,invalid);
+    }
+    private static Build stageSingle(R8WordBuilder b,Runtime runtime,Reg directory,Reference reference,Reg length,List<Reg> dataAddresses,
+                                     Reg actorGeneration,Reg clock,Reg event,Reg observation,boolean write,Staging staging,IdentityRange ids,boolean memoryEvent,Label unavailable,Label invalid){
+        if(memoryEvent){nonzero(b,length,invalid);nonzero(b,event,invalid);nonzero(b,clock,invalid);}else{constant(b,length,0,invalid);constant(b,event,0,invalid);constant(b,clock,0,invalid);}nonzero(b,runtime.actor(),invalid);nonzero(b,actorGeneration,invalid);
         nonzero(b,observation,invalid);
         region(b,staging.intervals(),INTERVAL_BYTES,invalid);region(b,staging.slices(),SLICE_BYTES,invalid);
         Table intervals=table(b,directory,INTERVAL,invalid),slices=table(b,directory,SLICE,invalid);
@@ -105,6 +114,22 @@ final class R8NativeRaceLowering {
         return state;
     }
     record ImmutableRead(Prepared race,R8NativeArenaAllocator.ImmutablePlan result){}
+    record AggregateStore(Prepared race,R8NativeAggregateMemory.Publication result){}
+    /** Stage one actual arena interval and one sorted slice merge for all protected logical carriers and the memory occurrence. */
+    static AggregateStore prepareAggregateStore(R8WordBuilder b,Runtime runtime,Reg directory,Reference reference,Reg length,Reg dataAddress,
+                                                 Reg actorGeneration,Reg clock,Reg event,Reg observation,Staging staging,IdentityRange ids,
+                                                 boolean memoryEvent,R8NativeAggregateMemory.Values values,Label unavailable,Label invalid){
+        Build state=stageSingle(b,runtime,directory,reference,length,List.of(dataAddress),actorGeneration,clock,event,observation,true,staging,ids,memoryEvent,unavailable,invalid);
+        Reg newSlices=checkedAdd(b,state.sliceUsed(),checkedAdd(b,values.count(),b.literal(1),invalid),invalid);atMost(b,newSlices,staging.slices().capacity(),unavailable);atMost(b,checkedAdd(b,state.slices().used(),newSlices,invalid),state.slices().capacity(),unavailable);
+        Reg total=checkedAdd(b,state.backingBytes(),values.backingBytes(),invalid);MetadataBacking backing=selectBacking(b,runtime,state,staging,List.of(dataAddress),length,total);
+        materializeReaders(b,state,backing);Reg start=checkedAdd(b,backing.address(),state.backingBytes(),invalid);
+        var publication=R8NativeAggregateMemory.materialize(b,runtime,directory,values,ids,start,backing.charge(),(id,element,count,base,extent,charge)->{
+            require(b,ult(b,state.sliceUsed(),staging.slices().capacity()),unavailable);Reg row=address(b,staging.slices().base(),state.sliceUsed(),SLICE_BYTES);
+            Reg[] words={id,b.literal(1),b.literal(R8NativeSidecars.enumCode("ENUM_SLICE_KIND",element)),b.literal(R8NativeSidecars.sliceStride(element)),count,count,base,extent,charge,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"))};
+            for(int i=0;i<words.length;i++)b.storeWord(row,i*8L,words[i]);advance(b,state.sliceUsed());
+        },unavailable,invalid);
+        return new AggregateStore(finalizePrepared(b,state,observation,backing,publication),publication);
+    }
     /** Both the result storage and immutable ordinary read sets consume one actual arena free interval and one slice merge. */
     static ImmutableRead prepareImmutableRead(R8WordBuilder b,Runtime runtime,Reg directory,Reference source,Reg length,Reg sourceAddress,Reg resultType,
                                              Reg actorGeneration,Reg clock,Reg event,Reg observation,Staging staging,IdentityRange ids,
@@ -248,11 +273,20 @@ final class R8NativeRaceLowering {
         return backing;
     }
     private static Prepared finalizePrepared(R8WordBuilder b,Build state,Reg observation,MetadataBacking backing){
+        return finalizePrepared(b,state,observation,backing,null);
+    }
+    private static Prepared finalizePrepared(R8WordBuilder b,Build state,Reg observation,MetadataBacking backing,R8NativeAggregateMemory.Publication aggregate){
         Table intervals=state.intervals(),slices=state.slices();Label invalid=state.invalid(),unavailable=state.unavailable();
         Reg finalSlices=checkedAdd(b,slices.used(),state.sliceUsed(),invalid);atMost(b,finalSlices,slices.capacity(),unavailable);
         // New slice IDs must not collide with retained IDs, even if a concurrently admitted actor reserved earlier IDs.
         validateSliceMerge(b,state);
         Retirements retirements=prepareRetirements(b,state,observation);
+        if(aggregate!=null){
+            Label alreadyOwned=b.label("aggregate-prior-index-owned-backing");b.branchZero(eq(b,aggregate.retirement(),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","RELEASE_PENDING"))),alreadyOwned);
+            Reg slot=checkedAdd(b,state.sliceUsed(),retirements.count(),invalid);require(b,ult(b,slot,state.staging().slices().capacity()),unavailable);Reg out=address(b,retirements.base(),retirements.count(),SLICE_BYTES),old=aggregate.values().ids().descriptor();
+            Reg[] words={field(b,old,SLICE,"slice_id"),field(b,old,SLICE,"generation"),observation,field(b,old,SLICE,"charge_id"),old,aggregate.retirement()};
+            for(int i=0;i<words.length;i++)b.storeWord(out,i*8L,words[i]);advance(b,retirements.count());b.mark(alreadyOwned);
+        }
         return new Prepared(intervals,slices,state.staging().intervals(),state.staging().slices(),state.intervalUsed(),state.sliceUsed(),finalSlices,backing,retirements);
     }
     private static Reg intervalSlot(R8WordBuilder b,Build state){

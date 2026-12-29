@@ -22,11 +22,22 @@ final class R8NativeOrdinaryDispatch {
     record Occurrence(Reg eventId,Reg actorGeneration,Reg sourceSite,Reg reservationId,Reg observationId,Prepared clock){
         Occurrence{Objects.requireNonNull(eventId);Objects.requireNonNull(actorGeneration);Objects.requireNonNull(sourceSite);Objects.requireNonNull(reservationId);Objects.requireNonNull(observationId);}
     }
+    record StoragePathStep(Reg kind,Reg low,Reg high,Reg tagType){}
+    /** Actual carrier grant, bound to the same admitted ordinary access and precise logical subpath. */
+    record StorageGrant(Reg runtimeInstance,Reg runLedger,Reg ledgerGeneration,Reg authority,Reg actor,Reg actorGeneration,Reg scope,Reg sourceSite,Reg occurrence,Reg admissionOrdinal,
+                        Reg allocation,Reg allocationGeneration,Reg lower,Reg upper,Reg lifetime,Reg basePathId,Reg basePathGeneration,Reg typeIndex,Reg bits,Reg read,Reg move,List<StoragePathStep> path,Reg evidence){StorageGrant{path=List.copyOf(path);}}
+    /** Raw carriers may contain unproved address bits. An optional exact pin is retained separately, never reconstructed from bits. */
+    record RawStorageGrant(StorageGrant storage,Reg targetProfile,Reg unsafeScope,Reg scopeAuthority,Reg proofId,Reg proofGeneration,Reg proofAuthority,Reg pinLease,Reg pinHolderScope){}
+    record FunctionStorageGrant(StorageGrant storage,Reg codeIdentity,Reg moduleIdentity,Reg moduleGeneration,Reg functionIdentity,Reg signatureIdentity,Reg abiIdentity,Reg codeEvidence,Reg moduleLiveness){}
     interface Authority {
         /** Actual exclusively reserved race scratch, obtained before acquiring the directory gate. */
         R8NativeRaceLowering.Staging stage(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label invalid);
         /** Protected per-access authority (actual worker/TLS, live shared scope/held mutex, admitted region/pin); no provider call under gate. */
         void admitAccess(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Label denied,Label invalid);
+        /** Actual protected raw storage scope/escape policy, selected before effects and checked under the directory gate. */
+        RawStorageGrant rawStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg bits,boolean read,boolean move,Label unavailable,Label denied,Label invalid);
+        /** Actual current function/ABI/signature/module registry proof; raw descriptor bits alone confer no callable authority. */
+        FunctionStorageGrant functionStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg descriptor,boolean read,boolean move,Label unavailable,Label denied,Label invalid);
         /** Actual protected source occurrence; prepublish private clock storage but do not advance the actor clock. */
         Occurrence prepare(R8WordBuilder b,Runtime runtime,Reg directory,Node node,boolean nonempty,Label unavailable,Label invalid);
         /** Retain actual observed effect before normal continuation. No external provider call while a metadata gate is held. */
@@ -50,11 +61,11 @@ final class R8NativeOrdinaryDispatch {
         if(operands.size()!=(read?1:2)||operands.get(0).kind()!=TypeKind.REFERENCE)return false;
         Type reference=operands.get(0),pointee=graph.types().get(reference.referentTypeId());
         if(pointee==null||"SHARED_SYNC".equals(reference.field("ownership"))||"ATOMIC".equals(reference.field("access_mode")))return false;
-        boolean protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(pointee);
+        boolean protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(pointee),aggregate=R8NativeAggregateMemory.supports(graph,pointee);
         if(read&&"MOVE".equals(R8TypedCore.text(node.attributes(),"transfer")))
-            return (protectedLeaf||plain(graph,pointee,new HashSet<>()))&&pointee.movable()&&"OWNER".equals(reference.field("ownership"))&&"RW".equals(reference.field("rights"));
+            return (protectedLeaf||aggregate||plain(graph,pointee,new HashSet<>()))&&pointee.movable()&&"OWNER".equals(reference.field("ownership"))&&"RW".equals(reference.field("rights"));
         if(read&&!"COPY".equals(R8TypedCore.text(node.attributes(),"transfer")))return false;
-        if(protectedLeaf)return read?pointee.copyable():pointee.copyable()||pointee.linear()&&pointee.movable();
+        if(protectedLeaf||aggregate)return read?pointee.copyable():pointee.copyable()||pointee.linear()&&pointee.movable();
         return pointee.copyable()&&plain(graph,pointee,new HashSet<>());
     }
     private static boolean plain(Graph graph,Type type,Set<String> active){
@@ -67,7 +78,7 @@ final class R8NativeOrdinaryDispatch {
         };active.remove(type.id());return answer;
     }
     static boolean supportsGlobal(Graph graph,Type type,boolean read){
-        if(R8NativeManagedLowering.supportsProtectedLeaf(type))return read?type.copyable():type.copyable()||type.linear()&&type.movable();
+        if(R8NativeManagedLowering.supportsProtectedLeaf(type)||R8NativeAggregateMemory.supports(graph,type))return read?type.copyable():type.copyable()||type.linear()&&type.movable();
         return type.copyable()&&plain(graph,type,new HashSet<>());
     }
     static boolean supportsPlain(Graph graph,Type type){return type.copyable()&&plain(graph,type,new HashSet<>());}
@@ -88,20 +99,21 @@ final class R8NativeOrdinaryDispatch {
     private static Reg emitTyped(R8WordBuilder b,Node node,ValueShape ref,ValueShape value,Type referent,boolean read,boolean move,
                                  Binding binding,RegisteredGlobal registered,Label unknown){
         Environment env=binding.managed();boolean write=!read||move;
-        boolean protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(referent),plainRead=read&&!protectedLeaf,plainMove=move&&!protectedLeaf,plainStore=!read&&!protectedLeaf;
+        boolean protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(referent),aggregate=R8NativeAggregateMemory.supports(env.graph(),referent),
+                plainRead=read&&!protectedLeaf&&!aggregate,plainMove=move&&!protectedLeaf&&!aggregate,plainStore=!read&&!protectedLeaf&&!aggregate,aggregateStore=aggregate&&!read;
         long size=env.layouts().get(referent.id()).size().longValueExact(),alignment=env.layouts().get(referent.id()).alignment().longValueExact();
         Label attempt=b.label("ordinary-attempt"),capacity=b.label("ordinary-capacity"),lockedCapacity=b.label("ordinary-locked-capacity"),postCapacity=b.label("ordinary-staged-capacity"),unavailable=b.label("ordinary-registered-storage-unavailable"),
                 invalidLocked=b.label("ordinary-invalid-locked"),invalidStaged=b.label("ordinary-invalid-staged"),refDenied=b.label("ordinary-reference-denied"),ownerDenied=b.label("ordinary-owner-denied"),
-                initDenied=b.label("ordinary-uninitialized"),conflict=b.label("ordinary-race"),postOwner=b.label("ordinary-staged-owner"),nonnull=b.label("ordinary-nonnull"),done=b.label("ordinary-result");
+                initDenied=b.label("ordinary-uninitialized"),postInit=b.label("ordinary-staged-uninitialized"),postUnavailable=b.label("ordinary-storage-authority-unavailable"),postLimit=b.label("ordinary-storage-limit"),conflict=b.label("ordinary-race"),postOwner=b.label("ordinary-staged-owner"),nonnull=b.label("ordinary-nonnull"),done=b.label("ordinary-result");
         Reg status=b.fresh();b.mark(attempt);
         if(registered==null){b.branchZero(eq(b,ref.single(),b.literal(0)),nonnull);b.trap("NULL_REFERENCE",null);b.mark(nonnull);}
-        R8NativeRaceLowering.Staging stage=size==0&&!plainMove&&!plainStore?null:binding.authority().stage(b,binding.runtime(),node,capacity,unknown);
-        var ids=size==0?null:R8NativeRaceLowering.reserve(b,binding.runtime(),stage,unknown);
+        R8NativeRaceLowering.Staging stage=size==0&&!plainMove&&!plainStore&&!(aggregate&&write)?null:binding.authority().stage(b,binding.runtime(),node,capacity,unknown);
+        var ids=size==0&&!aggregateStore?null:aggregateStore?R8NativeRaceLowering.reserveAggregate(b,binding.runtime(),stage,unknown):R8NativeRaceLowering.reserve(b,binding.runtime(),stage,unknown);
         Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory);acquire(b,gate);
-        boolean typedCellRequired=!plainRead||move||size==0;
+        boolean typedCellRequired=(!plainRead&&!aggregate)||move||!read||size==0;
         R8NativeMemoryTransaction.AccessPlan access;
-        if(registered==null)access=R8NativeMemoryTransaction.ordinaryPreflight(b,directory,ref.single(),env.index(b,ref.type()),env.index(b,referent),env.actor(),env.scope(),b.literal(size),alignment,read,write,plainRead,typedCellRequired,move,refDenied,ownerDenied,initDenied,invalidLocked);
-        else access=R8NativeMemoryTransaction.registeredGlobalPreflight(b,directory,registered.resolve(b,directory,unavailable,ownerDenied,invalidLocked),env.index(b,referent),env.actor(),env.scope(),b.literal(size),alignment,read,write,plainRead,typedCellRequired,refDenied,ownerDenied,initDenied,invalidLocked);
+        if(registered==null)access=R8NativeMemoryTransaction.ordinaryPreflight(b,directory,ref.single(),env.index(b,ref.type()),env.index(b,referent),env.actor(),env.scope(),b.literal(size),alignment,read,write,plainRead||aggregate,typedCellRequired,move,refDenied,ownerDenied,initDenied,invalidLocked);
+        else access=R8NativeMemoryTransaction.registeredGlobalPreflight(b,directory,registered.resolve(b,directory,unavailable,ownerDenied,invalidLocked),env.index(b,referent),env.actor(),env.scope(),b.literal(size),alignment,read,write,plainRead||aggregate,typedCellRequired,refDenied,ownerDenied,initDenied,invalidLocked);
         binding.authority().admitAccess(b,binding.runtime(),directory,node,access,ownerDenied,invalidLocked);
         if(plainRead)R8NativeMemoryTransaction.initializedPlainPieces(b,directory,access,env,value,initDenied,invalidLocked);
         Occurrence occurrence=binding.authority().prepare(b,binding.runtime(),directory,node,size!=0,lockedCapacity,invalidLocked);
@@ -114,10 +126,19 @@ final class R8NativeOrdinaryDispatch {
             equal(b,occurrence.eventId(),occurrence.clock().eventId(),invalidStaged);
             equal(b,occurrence.clock().actorId(),env.actor(),invalidStaged);equal(b,occurrence.clock().actorGeneration(),binding.actorGeneration(),invalidStaged);
             racePreflight(b,directory,access.reference(),b.literal(size),occurrence.clock().clockId(),write,conflict,invalidStaged);
-            race=R8NativeRaceLowering.prepare(b,binding.runtime(),directory,access.reference(),b.literal(size),access.access().address(),occurrence.actorGeneration(),occurrence.clock().clockId(),occurrence.eventId(),occurrence.observationId(),write,stage,ids,postCapacity,invalidStaged);
+            if(!aggregateStore)race=R8NativeRaceLowering.prepare(b,binding.runtime(),directory,access.reference(),b.literal(size),access.access().address(),occurrence.actorGeneration(),occurrence.clock().clockId(),occurrence.eventId(),occurrence.observationId(),write,stage,ids,postCapacity,invalidStaged);
         }else constant(b,occurrence.eventId(),0,invalidStaged);
         MutationBinding mutation=new MutationBinding(directory,access,occurrence.reservationId(),occurrence.observationId(),List.of(),List.of());
-        if(protectedLeaf){
+        if(aggregate){
+            var prepared=R8NativeAggregateMemory.prepareValues(b,env,directory,access,value,read,move,binding,node,postUnavailable,postLimit,postOwner,postInit,invalidStaged);
+            if(aggregateStore){
+                var combined=R8NativeRaceLowering.prepareAggregateStore(b,binding.runtime(),directory,access.reference(),b.literal(size),access.access().address(),occurrence.actorGeneration(),size!=0?occurrence.clock().clockId():b.literal(0),occurrence.eventId(),occurrence.observationId(),stage,ids,size!=0,prepared,postCapacity,invalidStaged);
+                race=combined.race();var cells=R8NativeAggregateMemory.prepareStore(b,directory,prepared,race.remainingSliceScratch(b,invalidStaged),postCapacity,postOwner,invalidStaged);R8NativeAggregateMemory.applyStore(b,cells,combined.result());
+            }else if(move){
+                R8NativeRaceLowering.Region scratch=size!=0?race.remainingSliceScratch(b,invalidStaged):new R8NativeRaceLowering.Region(stage.slices().base(),binary(b,"LSHR",stage.slices().extent(),b.literal(3)),stage.slices().extent(),stage.slices().chargeId());
+                var cells=R8NativeAggregateMemory.prepareMove(b,directory,prepared,scratch,postCapacity,postOwner,invalidStaged);R8NativeAggregateMemory.applyMove(b,cells);
+            }
+        }else if(protectedLeaf){
             if(read)R8NativeManagedLowering.emitProtectedLoad(b,env,value,mutation,move,postOwner,invalidStaged);
             else R8NativeManagedLowering.emitProtectedStore(b,env,value,mutation,postOwner,invalidStaged);
         }else if(plainMove){
@@ -133,16 +154,20 @@ final class R8NativeOrdinaryDispatch {
             var cells=R8NativeMemoryTransaction.preparePlainStoreCells(b,directory,access,env,referent,scratch,postCapacity,postOwner,invalidStaged);
             R8NativeManagedLowering.emitPlainStore(b,env,value,mutation,invalidStaged);R8NativeMemoryTransaction.applyPlainStoreCells(b,cells);
         }
-        if(size!=0){R8NativeRaceLowering.commit(b,race);R8NativeClockLowering.commit(b,occurrence.clock());}
+        if(race!=null)R8NativeRaceLowering.commit(b,race);
+        if(size!=0)R8NativeClockLowering.commit(b,occurrence.clock());
         release(b,gate);binding.authority().committed(b,binding.runtime(),node,occurrence,race,unknown);b.literal(status,0);b.jump(done);
         b.mark(refDenied);release(b,gate);b.trap("STALE_OR_OUT_OF_BOUNDS_REFERENCE",null);
         b.mark(ownerDenied);release(b,gate);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);
         b.mark(initDenied);release(b,gate);b.trap("UNINITIALIZED_MEMORY",null);
-        if(protectedLeaf||plainMove||plainStore){b.mark(postOwner);release(b,gate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);}
+        if(protectedLeaf||plainMove||plainStore||aggregate){b.mark(postOwner);release(b,gate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);}
+        if(aggregate){b.mark(postInit);release(b,gate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.trap("UNINITIALIZED_MEMORY",null);
+            b.mark(postUnavailable);release(b,gate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.literal(status,3);b.jump(done);
+            b.mark(postLimit);release(b,gate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.trap("RESOURCE_LIMIT",null);}
         if(size!=0){b.mark(conflict);release(b,gate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.trap("RACE_GUARD_FAILURE",null);}
         b.mark(invalidLocked);release(b,gate);b.jump(unknown);
         b.mark(invalidStaged);release(b,gate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.jump(unknown);
-        if(size!=0||plainMove||plainStore){b.mark(postCapacity);release(b,gate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.jump(capacity);}
+        if(size!=0||plainMove||plainStore||aggregate&&write){b.mark(postCapacity);release(b,gate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.jump(capacity);}
         b.mark(lockedCapacity);release(b,gate);b.jump(capacity);
         if(registered!=null){b.mark(unavailable);release(b,gate);b.literal(status,3);b.jump(done);}
         b.mark(capacity);

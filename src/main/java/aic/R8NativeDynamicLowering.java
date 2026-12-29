@@ -24,6 +24,8 @@ final class R8NativeDynamicLowering {
         };
         if(array==null||array.kind()!=TypeKind.DYNAMIC_ARRAY)return false;
         Type element=graph.types().get(array.elementTypeId());
+        if(R8NativeManagedLowering.supportsProtectedLeaf(element))
+            return !node.opId().equals("dynamic_array.get")||element.copyable();
         return element.copyable()&&R8NativeManagedLowering.bitOnly(graph,element,new HashSet<>());
     }
     /** Actual descriptor, owner, generation, fixed private payload and exact element geometry. Directory gate held. */
@@ -112,7 +114,7 @@ final class R8NativeDynamicLowering {
             b.move(piece.register(),word);
         }
     }
-    private static ValueShape tupleComponent(Environment e,ValueShape whole,String position){
+    static ValueShape tupleComponent(Environment e,ValueShape whole,String position){
         Type component=e.graph().types().get(whole.type().components().stream().filter(c->c.id().equals(position))
                 .findFirst().orElseThrow(()->invalid("Exact dynamic pop tuple position absent")).typeId());
         long bitOffset=e.layouts().get(whole.type().id()).slots().stream().filter(slot->slot.id().equals(position))

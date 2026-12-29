@@ -119,11 +119,20 @@ final class R8NativeServiceLowering {
         }
         return new Template(row,recipe,R8Product.current().exactRowAsset(RECIPES,"service_id",id),List.copyOf(endpoints));
     }
+    private record ResultTags(int outcome,int continuation,int token){}
+    private static ResultTags resultTags(R8NativeHelperPlans.Compiled helper,R8ServiceDomain.Binding service){
+        var slots=helper.result().slots();if(slots.size()!=1||!slots.get(0).type().equals(service.resultType()))throw invalid("Exact typed EffectOutcome result slot required");int outcome=-1,continuation=-1,token=-1;var pieces=slots.get(0).pieces();
+        for(int i=0;i<pieces.size();i++){var logical=pieces.get(i).piece();var path=logical.path();if(path.size()!=2)continue;String field=path.get(0).id();var leaf=path.get(1);if(leaf.kind().equals("VARIANT_TAG")){
+            if(field.equals("outcome")){if(outcome>=0||logical.bitWidth()!=8)throw invalid("Exact EffectValue tag geometry differs");outcome=i;}
+            else if(field.equals("continuation")){if(continuation>=0||logical.bitWidth()!=8)throw invalid("Exact Continuation tag geometry differs");continuation=i;}
+        }else if(field.equals("continuation")&&leaf.id().equals("AVAILABLE")){if(token>=0||logical.bitWidth()!=64||!logical.type().equals(service.tokenType()))throw invalid("Exact Continuation effect token geometry differs");token=i;}}
+        if(outcome<0||continuation<0||token<0)throw invalid("Exact EffectOutcome observation/continuation entries missing");return new ResultTags(outcome,continuation,token);
+    }
     static final class BoundPlan {
         private final SelectedRecipe selection;private final R8ServiceDomain.Binding binding;
-        private final Map<String,Object> plan;private final ContentRef ref;private final Construction construction;private final KernelBindings kernels;
-        private BoundPlan(SelectedRecipe selection,R8ServiceDomain.Binding binding,Map<String,Object> plan,ContentRef ref,Construction construction,KernelBindings kernels){
-            this.selection=selection;this.binding=binding;this.plan=Map.copyOf(plan);this.ref=ref;this.construction=construction;this.kernels=kernels;
+        private final Map<String,Object> plan;private final ContentRef ref;private final Construction construction;private final KernelBindings kernels;private final ResultTags tags;private final String transitionStatus;
+        private BoundPlan(SelectedRecipe selection,R8ServiceDomain.Binding binding,Map<String,Object> plan,ContentRef ref,Construction construction,KernelBindings kernels,ResultTags tags,String transitionStatus){
+            this.selection=selection;this.binding=binding;this.plan=Map.copyOf(plan);this.ref=ref;this.construction=construction;this.kernels=kernels;this.tags=tags;this.transitionStatus=transitionStatus;
         }
         ContentRef reference(){return ref;}
         SelectedRecipe selection(){return selection;}
@@ -147,7 +156,7 @@ final class R8NativeServiceLowering {
         if(descriptor!=null&&(!Objects.equals(wire.get("plan_id"),descriptor.profile().get("id"))||!Objects.equals(wire.get("endpoints"),descriptor.document().get("selected_endpoints"))))throw invalid("Native plan does not implement the exact sealed standard route descriptor");
         var kernels=validate(store,budget,selected,binding,helper,registry,layouts,wire,actual,foreign);
         ContentRef plan=store.putJson(id,SCHEMA,"NativeServicePlan",wire);
-        return new BoundPlan(selected,binding,wire,plan,actual,kernels);
+        return new BoundPlan(selected,binding,wire,plan,actual,kernels,resultTags(helper,binding),materials.transitionResultIds().get(0));
     }
     private static List<String> resultIds(R8NativeHelperPlans.Compiled helper){
         int pieces=0;for(var slot:helper.result().slots())pieces=Math.addExact(pieces,slot.pieces().size());var result=new ArrayList<String>();result.add(RESULT_STATUS);for(int i=0;i<pieces;i++)result.add("typed-result-"+i);return List.copyOf(result);
@@ -496,6 +505,15 @@ final class R8NativeServiceLowering {
         var normal=payloadShape(values,kernel.resultIds(),3,kernel.normalType(),kernel.normalPieces());var partial=payloadShape(values,kernel.resultIds(),Math.addExact(3,kernel.normalPieces().size()),kernel.partialType(),kernel.partialPieces());var result=R8NativeForeignService.emit(b,runtime,new R8NativeForeignService.Request(environment,arguments,Objects.requireNonNull(capability),Objects.requireNonNull(token),normal,partial));
         List<Reg> outputs=new ArrayList<>(List.of(result.completion(),result.observation(),result.errorCode()));outputs.addAll(result.normal());outputs.addAll(result.partial());if(outputs.size()!=kernel.resultIds().size())throw invalid("Actual foreign observed result payload differs");for(int i=0;i<outputs.size();i++)b.move(one(values,kernel.resultIds().get(i)),outputs.get(i));
     }
+    private static void verifyAssembledOutcome(R8WordBuilder b,R8NativeManagedLowering.Environment environment,BoundPlan actual,ValueBank values,Outcome outcome,Label unresolved){
+        ResultTags shape=actual.tags;Reg tag=outcome.words().get(shape.outcome()),continuation=outcome.words().get(shape.continuation()),token=outcome.words().get(shape.token()),transition=one(values,actual.transitionStatus);
+        atMost(b,tag,b.literal(4),unresolved);atMost(b,continuation,b.literal(1),unresolved);Label known=b.label("service-known-typed-outcome"),verifiedTag=b.label("service-typed-tag-verified"),available=b.label("service-continuation-available"),lockedUnknown=b.label("service-continuation-mismatch"),checked=b.label("service-continuation-checked");
+        b.branchZero(eq(b,tag,b.literal(4)),known);constant(b,continuation,1,unresolved);b.jump(verifiedTag);
+        b.mark(known);String id=actual.selection.serviceId();if(observedService(id)||R8NativeStreamControl.supports(id)||R8NativeForeignService.supportsService(id))equal(b,tag,transition,unresolved);else require(b,not(b,eq(b,transition,b.literal(2))),unresolved);
+        b.mark(verifiedTag);b.branchZero(continuation,available);b.jump(checked);b.mark(available);nonzero(b,token,unresolved);Reg directory=directory(b,environment.context(),unresolved),gate=directoryLock(b,directory);acquire(b,gate);
+        Reg descriptor=valueDescriptor(b,directory,token,"effect_token",environment.index(b,actual.binding.tokenType()),lockedUnknown),payload=fixedPayload(b,directory,descriptor,"EFFECT_TOKEN_PAYLOAD",lockedUnknown);equal(b,field(b,descriptor,"DescriptorHeader","owner_actor_id"),environment.actor(),lockedUnknown);equal(b,field(b,descriptor,"DescriptorHeader","scope_id"),environment.scope(),lockedUnknown);nonzero(b,field(b,payload,"EffectTokenPayload","domain"),lockedUnknown);release(b,gate);b.jump(checked);
+        b.mark(lockedUnknown);release(b,gate);b.jump(unresolved);b.mark(checked);
+    }
     private static void emitRegion(R8WordBuilder b,R8NativeManagedLowering.Environment environment,R8NativeArenaAllocator.Runtime arena,List<R8NativeValueLowering.Slot> operands,BoundPlan actual,Map<String,Object> step,RegionKernel kernel,ValueBank values){
         var runtime=Objects.requireNonNull(actual.construction.regionRuntime(actual.selection,step,kernel.provider()));if(runtime.provider()!=kernel.provider()||arena==null)throw invalid("Actual external region runtime/arena provider differs");List<String> order=regionRoles(actual.selection.serviceId());if(operands.size()!=order.size())throw invalid("Actual external region original source operand population differs");Map<String,R8NativeManagedLowering.ValueShape> inputs=new LinkedHashMap<>();for(int i=0;i<order.size();i++)inputs.put(order.get(i),actualIdentitySlot(values,kernel.roles().get(order.get(i)),operands.get(i)));
         var request=new R8NativeExternalRegionLowering.Request(environment,arena,inputs.getOrDefault("raw",inputs.get("base")),inputs.get("size"),inputs.get("alignment"),inputs.get("capability"),inputs.get("effect"));
@@ -529,8 +547,8 @@ final class R8NativeServiceLowering {
                         Label completed=b.label("service-completed"),trap=b.label("service-trapped"),blocked=b.label("service-blocked");
                         b.branchZero(outcome.status(),completed);b.branchZero(eq(b,outcome.status(),b.literal(1)),blocked);b.literal(returned,1);b.jump(done);
                         b.mark(blocked);b.branchZero(eq(b,outcome.status(),b.literal(3)),trap);b.literal(returned,3);b.jump(done);
-                        b.mark(trap);b.literal(returned,2);b.jump(done);b.mark(completed);
-                        for(int i=0;i<values.result().size();i++)b.move(values.result().get(i),outcome.words().get(i));b.literal(returned,0);b.jump(done);
+                        b.mark(trap);b.literal(returned,2);b.jump(done);b.mark(completed);Label unresolved=b.label("service-result-evidence-mismatch");verifyAssembledOutcome(b,environment,actual,values,outcome,unresolved);
+                        for(int i=0;i<values.result().size();i++)b.move(values.result().get(i),outcome.words().get(i));b.literal(returned,0);b.jump(done);b.mark(unresolved);b.literal(returned,2);b.jump(done);
                     }
                     default->throw invalid("Nonvalidated native service plan opcode");
                 }

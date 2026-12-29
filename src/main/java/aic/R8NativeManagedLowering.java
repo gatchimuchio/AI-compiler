@@ -192,13 +192,13 @@ final class R8NativeManagedLowering {
         }
         b.mark(invalid);b.trap("INDEX_RANGE",null);b.mark(done);
     }
-    private static void stagePlain(R8WordBuilder b,ValueShape value,Reg address){
+    static void stagePlain(R8WordBuilder b,ValueShape value,Reg address){
         for(Piece p:value.pieces()){
             if((p.bitOffset()&7)!=0||(p.bitWidth()&7)!=0)throw invalid("Exact byte-aligned logical value piece required");
             for(int i=0;i<p.bitWidth()/8;i++)b.storeByte(address,p.bitOffset()/8+i,extract(b,p,i*8,8));
         }
     }
-    private static void restorePlain(R8WordBuilder b,ValueShape value,Reg address){
+    static void restorePlain(R8WordBuilder b,ValueShape value,Reg address){
         for(Piece p:value.pieces()){
             if((p.bitOffset()&7)!=0||(p.bitWidth()&7)!=0)throw invalid("Exact byte-aligned logical value piece required");
             Reg bits=b.fresh();b.literal(bits,0);
@@ -252,9 +252,9 @@ final class R8NativeManagedLowering {
             default->false;
         };
     }
-    private record ProtectedValue(Reg id,Reg ownerScope){}
+    record ProtectedValue(Reg id,Reg ownerScope){}
     /** An actual protected value resolves its private descriptor and the exact current logical carrier. */
-    private static ProtectedValue protectedValue(R8WordBuilder b,Environment e,Reg directory,ValueShape value,Label denied,Label invalid){
+    static ProtectedValue protectedValue(R8WordBuilder b,Environment e,Reg directory,ValueShape value,Label denied,Label invalid){
         Type type=value.type();Reg id=value.word(0,64),ownerScope=b.fresh();b.literal(ownerScope,0);
         if(type.kind()==TypeKind.BYTES||type.kind()==TypeKind.STRING){
             ImmutableView view=immutable(b,value,e,directory,invalid);
@@ -304,7 +304,7 @@ final class R8NativeManagedLowering {
         if(wholeOwner)equal(b,id,currentLease,denied);else constant(b,eq(b,field(b,lease,"LeaseRecord","parent_lease"),currentLease),0,denied);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);
     }
-    private static void guardStoredOwner(R8WordBuilder b,Reg directory,Reg descriptor,Reg permittedCell,Label denied,Label invalid){
+    static void guardStoredOwner(R8WordBuilder b,Reg directory,Reg descriptor,Reg permittedCell,Label denied,Label invalid){
         Label noOwner=b.label("protected-null-owner");b.branchZero(descriptor,noOwner);
         Table cells=table(b,directory,"TypedCellRecord",invalid);Reg i=b.fresh();b.literal(i,0);
         Label loop=b.label("protected-stored-owner-scan"),next=b.label("protected-stored-owner-next");
@@ -315,7 +315,7 @@ final class R8NativeManagedLowering {
         nonzero(b,field(b,cell,"TypedCellRecord","owner_scope"),invalid);equal(b,cell,permittedCell,denied);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(noOwner);
     }
-    private static void guardCleanup(R8WordBuilder b,Reg directory,Reg descriptor,Reg cellId,Label denied,Label invalid){
+    static void guardCleanup(R8WordBuilder b,Reg directory,Reg descriptor,Reg cellId,Label denied,Label invalid){
         Table reservations=table(b,directory,"CleanupReservationRecord",invalid),resources=table(b,directory,"CleanupResourceRecord",invalid);
         Reg i=b.fresh();b.literal(i,0);Label loop=b.label("protected-cleanup-scan"),next=b.label("protected-cleanup-next"),done=b.label("protected-cleanup-clear");
         b.mark(loop);b.branchZero(ult(b,i,reservations.used()),done);Reg row=row(b,reservations,i,invalid),state=field(b,row,"CleanupReservationRecord","state");

@@ -1,20 +1,20 @@
 {
   "schema": "AIC.R8.ImplementationCheckpoint/1",
-  "id": "DI12-DI17-NATIVE-CONSTRUCTION-4",
+  "id": "DI12-DI17-NATIVE-CONSTRUCTION-5",
   "subject": "AICompiler",
-  "basis_commit": "2885c3ff77527ba2b3b3160da4375fba2de45515",
-  "prior_checkpoint_sha256": "ad0dadd7c847902943eeab6d2fcca3cba6bbd3a6ed15867c6ae7ea18017d6a96",
+  "basis_commit": "852d9fea7965321d9493cd1d9ab235336770ffb2",
+  "prior_checkpoint_sha256": "9f519fc91880b6e12a61612f19e7ff75c8719c2197341c80af7aad797ddffb9c",
   "design_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
   "state": "IN_PROGRESS",
   "reason": "Active implementation construction batch, exact Java 17 index-build checkpoint",
   "units": {
     "DI12": {
       "implementation_state": "IN_PROGRESS",
-      "scope": "実typed legal IR/9 pass/MIR/数値/ABI/guard/actor/arena、通常typed/byte/vector/masked memory全有効lane事前検査・load.bytes grouped commitment・plain/protected leaf MOVE、nested typed ZERO/derived cell基盤、通常借用とbit-only dynamic array 9種・immutable bytes/string 13種、raw bit変換・実export/import pin/observed retirement、限定whole owner移管、managed atomic＋条件付きtagged/fence機械語、同期16種・identity2種・外部scalar4種実kernelと標準service route descriptor/typed plan結合の追加施工。追加施工：native address登録（local/global/TLS）、外部領域登録・解放、raw/volatile 64/128-bit physical-pieceとfence、外部vector有効lane全事前検査・順序、shared-sync lease/view/releaseの保護状態とatomic初期化、owner forestの子孫所有権・alias・carrierの保護された一括移動、管理heap allocate/releaseの実トークン開始hook、TLS address/load/store、stream/console/randomの有限confirmed-prefix、seek/flush/close、clock/environment、thread/task spawn/join/detach/await/cancel及びworker/reaper/cancellation checkpointの機械語構築と選択済みサービス経路の結線。。追加施工：guarded file open/delete/identity（root/path/identity/lease）、process spawn/wait/observer close、exact ProcessInfo 4 selector、network単一guarded exchange・送受信実prefix・immutable result、DP09実foreign import/ABI classifier/frame/bridgeと単一adapter dispatchの型付き観測kernel。選択済み標準native endpoint母集団の照合、製品内NativeServicePlanの固定構築・実transition/kernel素材と型付き結果assemblerの参照束縛を追加。",
+      "scope": "実typed legal IR/9 pass/MIR/数値/ABI/guard/actor/arena、通常typed/byte/vector/masked memory全有効lane事前検査・load.bytes grouped commitment・plain/protected leaf MOVE、nested typed ZERO/derived cell基盤、通常借用とbit-only dynamic array 9種・immutable bytes/string 13種、raw bit変換・実export/import pin/observed retirement、限定whole owner移管、managed atomic＋条件付きtagged/fence機械語、同期16種・identity2種・外部scalar4種実kernelと標準service route descriptor/typed plan結合の追加施工。追加施工：native address登録（local/global/TLS）、外部領域登録・解放、raw/volatile 64/128-bit physical-pieceとfence、外部vector有効lane全事前検査・順序、shared-sync lease/view/releaseの保護状態とatomic初期化、owner forestの子孫所有権・alias・carrierの保護された一括移動、管理heap allocate/releaseの実トークン開始hook、TLS address/load/store、stream/console/randomの有限confirmed-prefix、seek/flush/close、clock/environment、thread/task spawn/join/detach/await/cancel及びworker/reaper/cancellation checkpointの機械語構築と選択済みサービス経路の結線。。追加施工：guarded file open/delete/identity（root/path/identity/lease）、process spawn/wait/observer close、exact ProcessInfo 4 selector、network単一guarded exchange・送受信実prefix・immutable result、DP09実foreign import/ABI classifier/frame/bridgeと単一adapter dispatchの型付き観測kernel。選択済み標準native endpoint母集団の照合、製品内NativeServicePlanの固定構築・実transition/kernel素材と型付き結果assemblerの参照束縛を追加。。追加施工：nested protected aggregate普通メモリCOPY/MOVE/storeの実active union/variant pathとgrouped typed cell/race commit、raw pointer/function reference scope・code identity、zero-stride copyable論理pathの有限materialization。protected動的配列leaf（BYTES/STRING/ordinary ref/dynamic_array）の型付きcapacity cells、再配置・実owner保持、contained managed owner forestのset/shrink下降順retirement・free interval shadow、事前全検査とUNKNOWN凍結。製品内実EffectOutcome tag/Continuationをnative settlement後検査し、現在所有されるlive同型tokenだけ許可。",
       "known_remaining": [
         "DP15での実protected platform producer、全7ターゲットのguard/ABI/runtime/OS endpoint・D20 broker・TLS・worker/reaper entry・native allocation/drain、実typed result assemblerとsource grant・実証拠・settlementの供給（後続工程）。",
-        "管理領域全型のprotected aggregate（任意のunion/variant、複合linear葉、raw/function_ref）、全型dynamic array、packed alignment、typed cell生成、全普通/共有/TLS global状態の全組合せ実現。",
-        "全owner forest中の非owner scope/leaseの移動、cross-actor shared scope/view、全依存のcleanup authorityとlifetime/非HEAP・STACK所有権境界。",
+        "保護型SSA aggregate construct/copy/move/extract/insert/eq/selectとraw/function等の側面、動的配列の保護複合要素treeの全実現、packed alignment・全普通/共有/TLS global状態の組合せ。",
+        "全owner forest中の非owner scope/lease移動、cross-actor shared scope/view、外部/stack/TLS/cleanup予約を含む全lifetime/control境界、追加退役権限の整合（全要求の範囲を保持）。",
         "全標準サービスと専用foreignの実producer/consumerによる全typed planおよび実観測結線責任の照合、全opcode分岐の実装対応監査。",
         "DI12正式閉包の要求母集団・依存成果・実producer/consumer全数対応。未実現能力と後続工程責任を保持。"
       ]
@@ -31,12 +31,12 @@
   },
   "construction": {
     "jdk": "Microsoft OpenJDK 17.0.20.1",
-    "command": "javac --release 17 --add-modules jdk.incubator.foreign -encoding UTF-8 -d <private-index-class-output> <207 Java index blobs>",
+    "command": "javac --release 17 --add-modules jdk.incubator.foreign -encoding UTF-8 -d <private-index-class-output> <210 Java index blobs>",
     "exit_code": 0,
-    "sources": 207,
-    "class_files": 2184,
-    "class_bytes": 10790683,
-    "staged_sources_sha256": "7d3a83c26d7c66bd2bdb1f9eccdbeb6562c987ee506b523c4879e10ac40acdfc",
+    "sources": 210,
+    "class_files": 2215,
+    "class_bytes": 10988342,
+    "staged_sources_sha256": "3b8e9f475b40bb79115dc2632f27f8f96c4bd1a64301f3a62ea2fd1dbac0d3ed",
     "diagnostic": "jdk.incubator.foreign module warning",
     "product_execution": "NOT_RUN",
     "quality": "NOT_RUN"
@@ -134,20 +134,26 @@
     },
     {
       "path": "src/main/java/aic/R8NativeAddressLowering.java",
-      "sha256": "b6b235cbf6ca8598797705e9a049d71e78a90ee956b3bb406569bbbe5ff9108e",
-      "bytes": 27396,
+      "sha256": "3603c749e6c514d957017106c3ce486be554b5598c6efa2a78d46cdd28a9e618",
+      "bytes": 27442,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeAggregateMemory.java",
+      "sha256": "910c0d2adc8614f362f3cf6cfc1eb6dc9061a99a79838c3d3caf41c1413d6258",
+      "bytes": 51048,
       "unit": "DI12"
     },
     {
       "path": "src/main/java/aic/R8NativeArenaAllocator.java",
-      "sha256": "79b2dbd41e9686f25f11f0c1b7be5b748d0890cb8c226b00e2b5e11fed72cce1",
-      "bytes": 254372,
+      "sha256": "0031531c0344cb44efd03f07b0633cc1efa58b7c72221f1b78f796a1c7cc1101",
+      "bytes": 274403,
       "unit": "DI12"
     },
     {
       "path": "src/main/java/aic/R8NativeArenaDispatch.java",
-      "sha256": "76a11e3213d64df2cdd70ebb014b63aebe35403ce083a48163a2001163a20b19",
-      "bytes": 40277,
+      "sha256": "fdfc6d51e5bb71f8413f9617e69febf000492b839c077a902995ed5699082622",
+      "bytes": 45857,
       "unit": "DI12"
     },
     {
@@ -199,6 +205,12 @@
       "unit": "DI12"
     },
     {
+      "path": "src/main/java/aic/R8NativeContainedRetirement.java",
+      "sha256": "4050a861fc0896f58d730507877dcd7449999a34f543f327bce215dddb4615d1",
+      "bytes": 19939,
+      "unit": "DI12"
+    },
+    {
       "path": "src/main/java/aic/R8NativeCountedService.java",
       "sha256": "619ad66b8039b1ceab3914bcd51bc74005eb3adbfe65d2586d6d097ca74ff288",
       "bytes": 21265,
@@ -206,8 +218,8 @@
     },
     {
       "path": "src/main/java/aic/R8NativeDynamicLowering.java",
-      "sha256": "e3eb0f08c0ef0578f49b3516bd426798cadd0ec26cd64c578c2f7f57e2b74319",
-      "bytes": 21207,
+      "sha256": "6299122a17d091bef0d9dea8f7a580a8e793f5a95921259ea35cde3db16f2c5d",
+      "bytes": 21347,
       "unit": "DI12"
     },
     {
@@ -284,8 +296,8 @@
     },
     {
       "path": "src/main/java/aic/R8NativeManagedLowering.java",
-      "sha256": "57176853febd1c70cbb27a85cb49e6eb7c8278eeef4cd5f678b275d6f9ebbb99",
-      "bytes": 68264,
+      "sha256": "04c0c9cb5ff7c5badc7bba260ecb187517bb871ca76cbb23b63ba5d98fa449df",
+      "bytes": 68216,
       "unit": "DI12"
     },
     {
@@ -314,8 +326,8 @@
     },
     {
       "path": "src/main/java/aic/R8NativeOrdinaryDispatch.java",
-      "sha256": "484799b8aeae634b3fb1c4405ba46a2301b766961e27b73cd1ef052cd90310e1",
-      "bytes": 15264,
+      "sha256": "c459c6ecf2177c9b8c239fd2d20c8513b7d57038f9104e96d5fd4b9a0df5565f",
+      "bytes": 19686,
       "unit": "DI12"
     },
     {
@@ -343,9 +355,15 @@
       "unit": "DI12"
     },
     {
+      "path": "src/main/java/aic/R8NativeProtectedDynamicLowering.java",
+      "sha256": "839547f67df0975c4aa6351800dc8695ec5748e547e15724ebabd154d2404b21",
+      "bytes": 18070,
+      "unit": "DI12"
+    },
+    {
       "path": "src/main/java/aic/R8NativeRaceLowering.java",
-      "sha256": "1166258a3ee7cc9b73d3bb98f585f254bbf9e7d452e9066ecfb6843738836844",
-      "bytes": 39550,
+      "sha256": "19415b85f83c23b9d8c7ba9febaeb0578a1ba9dc990f1829395e5b9d952de2f8",
+      "bytes": 43892,
       "unit": "DI12"
     },
     {
@@ -356,8 +374,8 @@
     },
     {
       "path": "src/main/java/aic/R8NativeServiceLowering.java",
-      "sha256": "309dc8a38c56590aafbc8521290712a79a9be8abff1ac5daa443613af2477cb6",
-      "bytes": 94807,
+      "sha256": "8d391245504f6f67bf28937c7d00fb8cabb0cab387cd68c7d0dff4df83067528",
+      "bytes": 98566,
       "unit": "DI12"
     },
     {
@@ -434,8 +452,8 @@
     },
     {
       "path": "src/main/java/aic/R8Product.java",
-      "sha256": "059aa1f990b54e3c490079c59da16e85bc8cbede359dfb47ad1e9bee9296c58e",
-      "bytes": 34007,
+      "sha256": "9e1a1edca04f3cca62f9cd1cb7a31105beb184d39416390a203eda26df52d308",
+      "bytes": 35300,
       "unit": "DI12"
     },
     {
@@ -531,6 +549,11 @@
       "bytes": 9849
     },
     {
+      "path": "docs/r8-design/DP12_NativeContainedRetirementSupplement.json",
+      "sha256": "bce8a545f687580f9fa19e59f299dea6988996abadb3c374785c78b0f7c037ea",
+      "bytes": 5019
+    },
+    {
       "path": "docs/r8-design/DP12_NativeExternalRegionSupplement.json",
       "sha256": "913c185853ceb42d5442890c05f837f26c53a996871fb86e85acf5820e9accb9",
       "bytes": 6291
@@ -562,5 +585,5 @@
   },
   "implementation_handoff": "NOT_CREATED",
   "quality": "NOT_RUN",
-  "resume": "DI12の保護型memory/owner/scope/leaseの残実装と全opcode・型・service経路の閉包、DI17の生成修復履歴と残る証拠結線を施工。現行R8の全能力・資源上限・品質基準を保持し、DI12閉包後に依存工程へ進む。製品の実行・品質検査はDI24実装引渡し後。"
+  "resume": "DI12の保護複合型SSA・動的配列・cross-scope所有権/leaseと全opcode・型・service経路の実装閉包、DI17の生成修復履歴と残る証拠結線を施工。全要求・資源上限・品質基準を保持。製品の実行・品質検査はDI24実装引渡し後。"
 }
