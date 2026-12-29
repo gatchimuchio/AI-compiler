@@ -231,6 +231,12 @@ final class R8CoffObject {
                 require(relocation.pcAnchor().equals("FIELD_SITE")&&bias==0,"ARM64 REL32 exact catalog field anchor required"); // native catalog supplies P+4 once
             }else require(relocation.pcAnchor().equals(Json.text(Json.object(actual.get("geometry")).get("pc_anchor")))&&bias==0,"COFF data relocation anchor differs from selected native kind");
         }
+        // ADDR64 includes a signed mathematical A in a native 64-bit implicit word.
+        // Preserve its two's-complement bits; the linker and image reader own final address S+A.
+        if(Set.of("IMAGE_REL_AMD64_ADDR64","IMAGE_REL_ARM64_ADDR64").contains(kind)&&encoded.signum()<0){
+            require(geometry.width()==64&&fits(encoded,64,true),"COFF ADDR64 signed implicit addend outside s64");
+            encoded=encoded.add(ONE.shiftLeft(64));
+        }
         require(fits(encoded,geometry.width(),signed(actual)),"COFF implicit addend outside exact native field range");
         return new Patch(relocation,code,symbolIndex,encoded,geometry);
     }

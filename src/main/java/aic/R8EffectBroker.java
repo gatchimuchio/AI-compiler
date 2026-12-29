@@ -244,7 +244,19 @@ final class R8EffectBroker {
         private BigDecimal actualCost;
         private Boolean unusedProved;
         private boolean intentObserved, settling, settled, unknown, knownViolation;
+        private boolean nativeProcessActivation;
         private R8GuardChannel.Effect terminalEffect;
+
+        /** Only the admitted provider activation may consume this one native process start. */
+        void claimNativeProcessActivation(R8Policy.Action permission,String runId,String operationId){
+            synchronized(owner){
+                owner.own(this);
+                if(state!=State.ACTIVATING||nativeProcessActivation||unknown||settled||reservation.permission()!=permission
+                        ||!runId.equals(plan.identity().get("run_id"))||!operationId.equals(plan.operationId()))
+                    throw invalid("Native process activation is outside its single actual effect lease");
+                nativeProcessActivation=true;
+            }
+        }
 
         private Lease(R8EffectBroker owner, String id, Plan plan, ReservationPlan reservation) {
             this.owner = owner; this.id = id; this.plan = plan; this.reservation = reservation;

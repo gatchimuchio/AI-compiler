@@ -1,0 +1,147 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8Product.ArtifactKind;
+import aic.R8Product.Target;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/** D15 exact native linker arguments and explicit export files from the adopted target rows. */
+final class R8NativeLinkCommand {
+    static final String SCHEMA="DP15_NativeContracts.candidate.schema.json";
+    private static final String TABLE="DP15_FinalTargetArtifactBindings.jsonl";
+    private R8NativeLinkCommand(){ }
+    private static AicException invalid(String detail){return new AicException("E_LINK",detail);}
+    private static void require(boolean value,String detail){if(!value)throw invalid(detail);}
+    private static void fact(boolean value,String detail){if(!value)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",detail);}
+    private static String path(Path value){require(value!=null&&value.isAbsolute()&&value.equals(value.normalize()),"Native linker path must be absolute and normalized");String result=value.toString();require(result.indexOf(0)<0,"NUL in native linker path");return result;}
+    private static String atom(String value){require(value!=null&&!value.isBlank()&&value.codePoints().noneMatch(Character::isISOControl),"Invalid exact native linker symbol or image identity");return value;}
+
+    record Input(String id,String role,ContentRef artifact,Path argumentPath,ContentRef pathBinding){
+        Input{
+            atom(id);require(Set.of("OBJECT","ARCHIVE","RUNTIME_OBJECT","CRT","LOCKED_LIBRARY","IMPORT_LIBRARY","SDK_STUB","EXPORT_MAP").contains(role),"Unregistered native linker input role");
+            Objects.requireNonNull(artifact);Objects.requireNonNull(pathBinding);path(argumentPath);
+        }
+        Map<String,Object> wire(){return Json.obj("input_id",id,"role",role,"artifact_ref",artifact.wire(),"argument_path",path(argumentPath),"actual_path_binding_ref",pathBinding.wire());}
+    }
+    record Tool(Path executable,ContentRef identity,ContentRef executableBytes,ContentRef actualQualification){
+        Tool{path(executable);Objects.requireNonNull(identity);Objects.requireNonNull(executableBytes);Objects.requireNonNull(actualQualification);}
+    }
+    record Export(String name,String targetName,String version,Integer ordinal,boolean noName,ContentRef actualDeclaration){
+        Export{
+            atom(name);atom(targetName);if(version!=null)atom(version);Objects.requireNonNull(actualDeclaration);
+            require(ordinal==null||ordinal>0&&ordinal<=65535,"Native exported ordinal outside exact PE range");require(!noName||ordinal!=null,"NONAME export lacks actual ordinal");
+        }
+        Map<String,Object> wire(){return Json.obj("name",name,"target_name",targetName,"version",version,"ordinal",ordinal==null?null:Integer.toString(ordinal),"noname",noName,"declaration_ref",actualDeclaration.wire());}
+    }
+    record Startup(String entry,String imageName,Path sdkRoot,ContentRef sdkIdentity,ContentRef loaderIdentity,
+                   ContentRef startupAndExport,List<Export> exports,Input exportFile){
+        Startup{if(entry!=null)atom(entry);if(imageName!=null)atom(imageName);if(sdkRoot!=null)path(sdkRoot);for(ContentRef ref:List.of(sdkIdentity,loaderIdentity,startupAndExport))Objects.requireNonNull(ref);exports=List.copyOf(exports);}
+    }
+    record Command(Target target,ArtifactKind kind,Tool tool,List<String> arguments,List<Input> orderedInputs,Startup startup,Path destination){
+        Command{arguments=List.copyOf(arguments);orderedInputs=List.copyOf(orderedInputs);path(destination);}
+        List<String> argv(){List<String> all=new ArrayList<>();all.add(path(tool.executable()));all.addAll(arguments);return List.copyOf(all);}
+    }
+    record LinkEvidence(ContentRef dependencyLock,ContentRef ordersAndSymbols,ContentRef sectionPlan,ContentRef relocations,ContentRef runtimeRegistry,
+                        Map<String,Object> resourceProfile,ContentRef authorization,ContentRef guardProof){
+        LinkEvidence{for(ContentRef ref:List.of(dependencyLock,ordersAndSymbols,sectionPlan,relocations,runtimeRegistry,authorization,guardProof))Objects.requireNonNull(ref);resourceProfile=Map.copyOf(resourceProfile);}
+    }
+
+    private static void verifyInput(R8EvidenceStore store,Input input){
+        store.verifyPresent(input.artifact());Map<String,Object> binding=store.readJson(input.pathBinding());
+        require("LINK_INPUT_PATH".equals(binding.get("kind"))&&input.artifact().wire().equals(binding.get("source_ref"))&&path(input.argumentPath()).equals(binding.get("execution_path")),"Actual native linker input path binding differs from locked artifact");
+        ContentRef actual=ContentRef.read(binding.get("actual_file_observation_ref"));store.verifyPresent(actual);
+    }
+    private static void verifyTool(R8EvidenceStore store,Tool tool,Target target){
+        store.verifyPresent(tool.identity());store.verifyPresent(tool.executableBytes());Map<String,Object> proof=store.readJson(tool.actualQualification());
+        fact("ADMITTED_NATIVE_LINKER".equals(proof.get("kind"))&&target.id.equals(proof.get("target_id"))&&path(tool.executable()).equals(proof.get("execution_path"))&&tool.executableBytes().wire().equals(proof.get("actual_executable_ref")),"Actual installed target linker qualification unavailable");
+        fact("OBSERVED".equals(proof.get("state"))&&proof.get("actual_version") instanceof String version&&!version.isBlank(),"Actual installed linker version has no observation");
+        store.verifyPresent(ContentRef.read(proof.get("actual_installation_ref")));
+    }
+
+    /** Construct only exact approved standard linker flag populations; no source compiler is invoked. */
+    static Command create(R8EvidenceStore store,Target target,ArtifactKind kind,Tool tool,List<Input> ordered,Startup startup,Path destination){
+        require(kind==ArtifactKind.EXE||kind==ArtifactKind.SHARED_LIBRARY,"Native tool link applies only to executable/shared image");
+        verifyTool(store,tool,target);store.verifyPresent(startup.startupAndExport());
+        Set<String> seen=new LinkedHashSet<>();require(!ordered.isEmpty(),"Native link input population is empty");
+        for(Input input:ordered){require(seen.add(input.id())&&!input.role().equals("EXPORT_MAP"),"Repeated or invalid actual ordered native input");verifyInput(store,input);}
+        require(ordered.stream().anyMatch(i->i.role().equals("OBJECT")),"Native link requires actual AICompiler object bytes");
+        boolean shared=kind==ArtifactKind.SHARED_LIBRARY,elf=target==Target.T_LX||target==Target.T_LA||target==Target.T_LR,windows=target==Target.T_WX||target==Target.T_WA;
+        if(shared){atom(startup.imageName());require(startup.exportFile()!=null&&startup.exportFile().role().equals("EXPORT_MAP")&&seen.add(startup.exportFile().id()),"Shared native image requires distinct exact export file");verifyInput(store,startup.exportFile());byte[] actual=store.readVerified(startup.exportFile().artifact()),required=exportBytes(store,target,startup.imageName(),startup.exports());require(java.util.Arrays.equals(actual,required),"Actual linker export file differs from approved export declarations");}
+        else require(startup.exports().isEmpty()&&startup.exportFile()==null,"Executable native link carries unexpected dynamic export declarations");
+        if(elf){
+            fact(startup.loaderIdentity().present(),"Actual selected ELF loader identity unavailable");store.verifyPresent(startup.loaderIdentity());
+            require(shared||"_start".equals(startup.entry()),"Actual PIE startup does not bind exact _start");
+        }else if(windows){
+            fact(startup.sdkIdentity().present(),"Actual selected Windows SDK/CRT identity unavailable");store.verifyPresent(startup.sdkIdentity());
+            require(shared?startup.entry()!=null:"mainCRTStartup".equals(startup.entry()),"Actual Windows startup symbol differs from adopted entry contract");
+        }else{
+            fact(startup.sdkIdentity().present()&&startup.loaderIdentity().present()&&startup.sdkRoot()!=null,"Actual selected Apple SDK/loader binding unavailable");store.verifyPresent(startup.sdkIdentity());store.verifyPresent(startup.loaderIdentity());
+            require(shared||"_main".equals(startup.entry()),"Actual Mach-O startup does not bind exact _main");
+        }
+        Map<String,Object> row=Json.object(Json.parse(R8Product.current().exactRowAsset(TABLE,"id",target.id+"/"+kind.name())));
+        require("OS_NATIVE_LINKER".equals(row.get("link_mode")),"Artifact target row has no admitted native linker");Map<String,Object> args=Json.object(row.get("target_specific_args"));
+        Map<String,String> values=new LinkedHashMap<>();
+        values.put("<output>",path(destination));
+        if(elf){values.put("<emulation>",Json.text(args.get("emulation")));values.put("<approved_interpreter>",Json.text(args.get("interpreter")));if(shared){values.put("<approved_name>",startup.imageName());values.put("<exact_exports_file>",path(startup.exportFile().argumentPath()));}}
+        else if(windows){values.put("<machine>",Json.text(args.get("machine")));if(shared){values.put("<exact_approved_DLL_CRT_entry>",startup.entry());values.put("<explicit_exports>",path(startup.exportFile().argumentPath()));}}
+        else{values.put("<arch>",Json.text(args.get("arch")));values.put("<exact_approved_SDK>",path(startup.sdkRoot()));if(shared){values.put("<approved_install_name>",startup.imageName());values.put("<exact_exports_file>",path(startup.exportFile().argumentPath()));}}
+        List<String> arguments=new ArrayList<>();boolean addedInputs=false,extraAdded=false;
+        for(Object raw:Json.array(row.get("candidate_native_link_argv"))){
+            String token=Json.text(raw);
+            if(token.startsWith("<ordered_")||token.startsWith("<generated_objects_")){
+                require(!addedInputs,"Native linker profile repeats ordered input population");for(Input input:ordered)arguments.add(path(input.argumentPath()));addedInputs=true;continue;
+            }
+            if(elf&&token.equals("-o")){
+                require(!extraAdded,"Native linker target extra-option placement repeated");for(Object flag:Json.array(args.get("extra_flags")))arguments.add(Json.text(flag));extraAdded=true;
+            }
+            for(var entry:values.entrySet())token=token.replace(entry.getKey(),entry.getValue());
+            require(!token.contains("<")&&!token.contains(">")&&token.indexOf(0)<0,"Unbound native linker template argument");arguments.add(token);
+        }
+        require(addedInputs&&(!elf||extraAdded),"Actual native linker arguments omit adopted target input or extra-option population");
+        return new Command(target,kind,tool,arguments,ordered,startup,destination);
+    }
+
+    /** Materialize an explicit export script from actual approved declarations, with no ambient exports. */
+    static byte[] exportBytes(R8EvidenceStore store,Target target,String image,List<Export> exports){
+        atom(image);Set<String> keys=new LinkedHashSet<>();Set<Integer> ordinals=new LinkedHashSet<>();
+        for(Export export:exports){
+            store.verifyPresent(export.actualDeclaration());Map<String,Object> declaration=store.readJson(export.actualDeclaration());
+            require(export.name().equals(declaration.get("native_name"))&&export.targetName().equals(declaration.get("actual_symbol_name"))&&Objects.equals(export.version(),declaration.get("version"))&&Objects.equals(export.ordinal()==null?null:Integer.toString(export.ordinal()),declaration.get("ordinal"))&&Boolean.valueOf(export.noName()).equals(declaration.get("noname")),"Actual native export declaration differs from retained public linkage");
+            require(keys.add(export.name()+"\u0000"+Objects.toString(export.version(),"")),"Duplicate actual native export identity");if(export.ordinal()!=null)require(ordinals.add(export.ordinal()),"Duplicate PE export ordinal");
+        }
+        StringBuilder result=new StringBuilder();switch(target){
+            case T_LX,T_LA,T_LR->{
+                Map<String,List<Export>> groups=new LinkedHashMap<>();for(Export export:exports){require(export.ordinal()==null&&!export.noName()&&export.name().equals(export.targetName()),"ELF native export requires actual exact symbol name, no PE ordinal or hidden alias synthesis");String version=export.version()==null?"":export.version();groups.computeIfAbsent(version,unused->new ArrayList<>()).add(export);}
+                require(groups.isEmpty()||!groups.containsKey("")||groups.size()==1,"ELF versioned and anonymous export nodes need an exact approved version script plan");
+                if(groups.isEmpty())result.append("{ local: *; };\n");else {int remaining=groups.size();for(var entry:groups.entrySet()){
+                    if(!entry.getKey().isEmpty()){require(entry.getKey().matches("[A-Za-z_][A-Za-z0-9_.-]*"),"Native ELF version node cannot be represented by adopted script contract");result.append(entry.getKey()).append(' ');}
+                    result.append("{ global:\n");for(Export export:entry.getValue())result.append("  ").append(quoted(export.name())).append(";\n");if(--remaining==0)result.append(" local: *;");result.append(" };\n");
+                }}
+            }
+            case T_WX,T_WA->{
+                require(image.matches("[A-Za-z0-9_.-]+"),"Invalid exact PE library image name");result.append("LIBRARY ").append(image).append("\nEXPORTS\n");
+                for(Export export:exports){require(export.version()==null,"PE export cannot substitute ELF symbol version");result.append("  ").append(peName(export.name()));if(!export.name().equals(export.targetName()))result.append('=').append(peName(export.targetName()));if(export.ordinal()!=null)result.append(" @").append(export.ordinal());if(export.noName())result.append(" NONAME");result.append('\n');}
+            }
+            case T_MX,T_MA->{for(Export export:exports){require(export.version()==null&&export.ordinal()==null&&!export.noName()&&export.name().equals(export.targetName())&&!export.name().matches(".*[\\s*?\\[\\]]+.*"),"Mach-O export list requires exact literal native symbol name");result.append(export.name()).append('\n');}}
+        }
+        return result.toString().getBytes(StandardCharsets.UTF_8);
+    }
+    private static String quoted(String name){atom(name);return '"'+name.replace("\\","\\\\").replace("\"","\\\"")+'"';}
+    private static String peName(String name){require(name.matches("[A-Za-z0-9_.$?@-]+"),"PE export name requires exact native DEF token encoding");return name;}
+
+    static ContentRef retainPlan(R8EvidenceStore store,String id,Command command,Map<String,Object> targetProfile,LinkEvidence evidence){
+        for(ContentRef ref:List.of(evidence.dependencyLock(),evidence.ordersAndSymbols(),evidence.sectionPlan(),evidence.relocations(),evidence.runtimeRegistry(),evidence.authorization(),evidence.guardProof()))store.verifyPresent(ref);
+        require(command.target().id.equals(targetProfile.get("id")),"Link plan target differs from native command");
+        List<Map<String,Object>> objects=command.orderedInputs().stream().filter(i->Set.of("OBJECT","ARCHIVE","RUNTIME_OBJECT").contains(i.role())).map(i->i.artifact().wire()).toList();
+        Map<String,Object> wire=Json.obj("schema","AIC.LinkPlan/2","identity",store.identity().wire(),"target_profile",targetProfile,"artifact_kind",command.kind().name(),"input_objects",objects,"dependency_lock",evidence.dependencyLock().wire(),"orders_and_symbols_ref",evidence.ordersAndSymbols().wire(),"section_plan_ref",evidence.sectionPlan().wire(),"relocations_ref",evidence.relocations().wire(),"runtime_registry_ref",evidence.runtimeRegistry().wire(),"startup_and_export_ref",command.startup().startupAndExport().wire(),"mode","OS_NATIVE_LINKER","linker_tool_ref",command.tool().identity().wire(),"argv",command.argv(),"sdk_and_loader_refs",List.of(command.startup().sdkIdentity().wire(),command.startup().loaderIdentity().wire()),"resource_profile",evidence.resourceProfile(),"authorization_ref",evidence.authorization().wire(),"guard_proof_ref",evidence.guardProof().wire(),"output_ref",ContentRef.notCreated("Native image has not been produced").wire(),"destination_slot",command.destination().getFileName().toString());
+        return store.putJson(id,SCHEMA,"LinkPlan",wire);
+    }
+}

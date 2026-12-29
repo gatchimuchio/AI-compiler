@@ -195,6 +195,16 @@ final class R8ExecutionGuard {
     }
 
     static Outcome execute(Provider provider, Spec spec, MonitorControl control, Pending pending) {
+        return execute(provider,spec,control,pending,Long.MAX_VALUE,false);
+    }
+
+    /** Native tool/consumer payloads are released only from actual armed controls before their start deadline. */
+    static Outcome executeNative(Provider provider,Spec spec,MonitorControl control,long startDeadline){
+        return execute(provider,spec,control,null,startDeadline,true);
+    }
+
+    private static Outcome execute(Provider provider, Spec spec, MonitorControl control, Pending pending,
+                                   long startDeadline,boolean requireArmed){
         Map<String,Object> evidence = new LinkedHashMap<>();
         List<Sample> samples = new ArrayList<>();
         Preflight preflight;
@@ -214,6 +224,17 @@ final class R8ExecutionGuard {
         Session session;
         long began = System.nanoTime();
         try {
+            if(requireArmed){
+                if(startDeadline-began<=0||control.stopRequested()){
+                    evidence.put("reason","Native action deadline or admission closed before actual guard arm");
+                    return new Outcome(spec,Status.BLOCKED,false,null,samples,null,evidence);
+                }
+                pending=provider.arm(spec);evidence.put("armed",pending.evidence());
+                if(startDeadline-System.nanoTime()<=0||control.stopRequested()){
+                    Stop actual=pending.stop();pending.close();evidence.put("reason","Native payload release prevented after guard arm");
+                    return new Outcome(spec,actual.complete()&&actual.quiescent()?Status.BLOCKED:Status.UNKNOWN,false,null,samples,actual,evidence);
+                }
+            }
             session = pending==null ? provider.start(spec) : pending.release();
         } catch (GuardFailure e) {
             evidence.put("code", e.code());

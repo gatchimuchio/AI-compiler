@@ -1,0 +1,519 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8MachineIR.Fixup;
+import aic.R8NativeSelector.FunctionBody;
+import aic.R8ObjectModel.Group;
+import aic.R8ObjectModel.Symbol;
+import aic.R8Product.Target;
+import aic.R8TypedCore.Decl;
+import aic.R8TypedCore.Graph;
+import aic.R8LogicalValue.SymbolKind;
+import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/** Actual DI15 section, relocated static-template, symbol and frame-demand producer. */
+final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver {
+    private static final String MEDIA="application/octet-stream",REGISTRY="DP13_FinalRelocationRegistry.jsonl";
+    private static final String ORDINARY="ORDINARY",MACH_TLV_DESCRIPTOR="MACH_TLV_DESCRIPTOR",MACH_TLS_INIT="MACH_TLS_INIT";
+    private static final ContentRef NONE=ContentRef.notCreated("No applicable native dependency or signature");
+    record SymbolSpec(String id,String name,String binding,String visibility,String kind,ContentRef source,ContentRef dependency,
+                      ContentRef signature,boolean required,Map<String,Object> attributes,Map<String,Object> abiProfile){
+        SymbolSpec{
+            R8NativeSectionProducer.id(id);R8ObjectModel.name(name);require(R8ObjectModel.BINDINGS.contains(binding)&&R8ObjectModel.VISIBILITIES.contains(visibility)&&R8ObjectModel.SYMBOL_KINDS.contains(kind),"Invalid exact native symbol declaration");
+            Objects.requireNonNull(source);Objects.requireNonNull(dependency);Objects.requireNonNull(signature);
+            attributes=R8ObjectModel.freezeMap(attributes);abiProfile=abiProfile==null?null:Map.copyOf(abiProfile);
+        }
+        SymbolSpec(String id,String name,String binding,String visibility,String kind,ContentRef source,ContentRef dependency,ContentRef signature,boolean required,Map<String,Object> attributes){
+            this(id,name,binding,visibility,kind,source,dependency,signature,required,attributes,null);
+        }
+    }
+    record FrameAuthority(ContentRef entryProof,ContentRef cleanup,ContentRef continuation,long entryModulus,long entryResidue,
+                          long stackBound,long pageBytes,long outgoingBytes,long outgoingAlignment,R8NativeFrameLowering.ProbeBinding probe,boolean framePointer){
+        FrameAuthority{
+            Objects.requireNonNull(entryProof);Objects.requireNonNull(cleanup);Objects.requireNonNull(continuation);
+            require(power(entryModulus)&&entryResidue>=0&&entryResidue<entryModulus&&stackBound>=0&&power(pageBytes)&&outgoingBytes>=0&&outgoingBytes%8==0&&power(outgoingAlignment),"Invalid actual frame authority geometry");
+        }
+    }
+    record DataEntity(SymbolSpec symbol,long offset,long size,long alignment){
+        DataEntity{Objects.requireNonNull(symbol);require(offset>=0&&size>=0&&power(alignment),"Invalid registered data entity extent");}
+    }
+    record DataSpec(String sectionId,String kind,String variant,long alignment,long logicalSize,ContentRef payload,Group group,ContentRef source,
+                    List<DataEntity> entities,List<R8DirectEncoder.Range> ranges,Map<String,R8BranchPlacement.DataField> fields,
+                    Map<String,R8BranchPlacement.DataLabel> labels,List<Fixup> fixups){
+        DataSpec{
+            id(sectionId);id(kind);id(variant);Objects.requireNonNull(source);require(power(alignment)&&logicalSize>=0,"Invalid registered data contribution extent");
+            require((payload==null)==Set.of("BSS","TLS_BSS").contains(kind),"Registered data payload does not match zero-fill kind");
+            entities=List.copyOf(entities);ranges=List.copyOf(ranges);fields=Map.copyOf(fields);labels=Map.copyOf(labels);fixups=List.copyOf(fixups);
+        }
+    }
+    record ExportBinding(String declarationId,String symbolId,String nativeName,ContentRef proof){}
+    private record Body(String logicalId,String bodyId,SymbolSpec symbol,FrameAuthority frame,Group group){}
+    private record Export(String declaration,String actualSymbol,ContentRef proof){}
+    private record AddressKey(SymbolKind kind,String logicalId){}
+    private record AddressTarget(String symbol,ContentRef proof){}
+    private record BoundSymbol(SymbolSpec spec,String section,long offset,long size,long alignment){}
+    private record NativeName(String name,String segment,Set<String> permissions){}
+    private final R8EvidenceStore store;private final R8SemanticValidation.Accepted accepted;private final Graph graph;private final R8Budget.Profile budget;
+    private final Map<String,Object> abi;private final String prefix;private final R8SymbolJson.Checkpoint check;private final Target target;
+    private final Map<String,Body> bodies=new LinkedHashMap<>(),logicalBodies=new LinkedHashMap<>();
+    private final Map<String,SymbolSpec> globals=new LinkedHashMap<>(),imports=new LinkedHashMap<>(),externals=new LinkedHashMap<>(),labelSymbols=new LinkedHashMap<>();
+    private final Map<String,Group> globalGroups=new LinkedHashMap<>();
+    private final Map<String,ContentRef> serviceImports=new LinkedHashMap<>(),exceptionRefs=new LinkedHashMap<>();
+    private final Map<String,Export> exports=new LinkedHashMap<>();private final Map<AddressKey,AddressTarget> addressTargets=new LinkedHashMap<>();
+    private final List<DataSpec> data=new ArrayList<>();private final Map<String,Buffer> sections=new LinkedHashMap<>();
+    private final Map<String,BoundSymbol> materialized=new LinkedHashMap<>();private final Map<String,R8BranchPlacement.DataField> fields=new LinkedHashMap<>();
+    private final Map<String,R8BranchPlacement.DataLabel> labels=new LinkedHashMap<>();private final List<Fixup> fixups=new ArrayList<>();
+    private final Map<String,Map<String,Object>> relocationRows=new LinkedHashMap<>();
+    private final Map<String,R8ConstantData.NativeRelocationBinding> relocationProfiles=new LinkedHashMap<>();
+    private final Map<String,ContentRef> globalProofs=new LinkedHashMap<>();private final List<ContentRef> globalRefs=new ArrayList<>(),importRefs=new ArrayList<>();
+    private final Map<String,R8ConstantData.GlobalImage> staticImages=new LinkedHashMap<>();
+    private final List<ExportBinding> exportBindings=new ArrayList<>();
+    private String tlvBootstrap;private long ordinal,totalLogical,totalPhysical;private R8Lowering.Sections produced;private List<R8ObjectWriter.SymbolInput> finalSymbols;
+    R8NativeSectionProducer(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8Budget.Profile budget,Map<String,Object> abiProfile,String prefix,R8SymbolJson.Checkpoint check){
+        this.store=Objects.requireNonNull(store);this.accepted=Objects.requireNonNull(accepted);graph=accepted.graph();this.budget=Objects.requireNonNull(budget);abi=Map.copyOf(abiProfile);this.prefix=prefix;this.check=Objects.requireNonNull(check);target=graph.target();
+        store.verifyPresent(accepted.typedRef());profile(abi);
+        for(var row:R8Product.current().linesAsset(REGISTRY))if(target.id.equals(row.get("target")))require(relocationRows.putIfAbsent(Json.text(row.get("name")),row)==null,"Duplicate adopted target relocation row");
+    }
+    private static void id(String value){R8ObjectModel.id(value);}
+    private static boolean power(long a){return a>0&&(a&(a-1))==0;}
+    private static void require(boolean b,String reason){if(!b)throw new AicException("E_LOWERING",reason);}
+    private static AicException unavailable(String reason){return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
+    private static AicException limit(String reason){return new AicException("E_LIMIT",reason);}
+    private static long add(long a,long b){try{return Math.addExact(a,b);}catch(ArithmeticException e){throw limit("Native section extent overflow");}}
+    private static long align(long n,long a){return add(n,a-1)&-a;}
+    private static String digest(String s){return Archive.sha256(s.getBytes(StandardCharsets.UTF_8));}
+    private String next(String kind){return prefix+"-"+kind+"-"+ordinal++;}
+    private void mutable(){require(produced==null,"Actual native section registry is already frozen");}
+    private void proof(ContentRef ref){if(ref==null||!ref.present())throw unavailable("Actual native declaration/provider proof unavailable");store.verifyPresent(ref);}
+    private Map<String,Object> profile(Map<String,Object> p){R8Schema.ofAsset("DP02_FinalRequestEnvelope.schema.json").validate("ProfileRef",p);return p;}
+    private Map<String,Object> symbolAbi(SymbolSpec s){return s.abiProfile()==null?abi:profile(s.abiProfile());}
+    private void registered(SymbolSpec s){proof(s.source());if(s.signature().present())proof(s.signature());if(s.dependency().present())proof(s.dependency());symbolAbi(s);}
+    private ContentRef evidence(String part,Object value){check.check();return store.putBytes(next(part),"application/json",Json.canonicalBytes(value,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));}
+    private boolean mach(){return target==Target.T_MX||target==Target.T_MA;}
+    private boolean windows(){return target==Target.T_WX||target==Target.T_WA;}
+    private long codeAlignment(){return target==Target.T_LX||target==Target.T_MX||target==Target.T_WX?1:4;}
+    String sectionId(String kind,String variant){id(kind);id(variant);return "native-"+digest(target.id+"/"+graph.moduleId()+"/"+kind+"/"+variant);}
+    String staticBackingSymbolId(String globalId,int ordinal){return "static-backing-"+digest(graph.moduleId()+"/"+globalId+"/"+ordinal);}
+    String tlsTemplateSymbolId(String globalId){return "static-tls-template-"+digest(graph.moduleId()+"/"+globalId);}
+    void registerBody(String logicalFunctionId,String bodyId,SymbolSpec symbol,FrameAuthority frame){registerBody(logicalFunctionId,bodyId,symbol,frame,null);}
+    void registerBody(String logicalFunctionId,String bodyId,SymbolSpec symbol,FrameAuthority frame,Group group){
+        mutable();check.check();id(bodyId);registered(symbol);require(symbol.kind().equals("FUNCTION")&&!symbol.binding().equals("IMPORT")&&symbol.signature().present(),"Actual generated body requires defined function symbol/signature");
+        if(logicalFunctionId!=null)require(graph.functions().containsKey(logicalFunctionId),"Body has unknown accepted logical function ID");
+        Objects.requireNonNull(frame);proof(frame.entryProof());proof(frame.cleanup());proof(frame.continuation());
+        Body actual=new Body(logicalFunctionId,bodyId,symbol,frame,group);require(bodies.putIfAbsent(bodyId,actual)==null,"Duplicate actual machine body registration");
+        if(logicalFunctionId!=null)require(logicalBodies.putIfAbsent(logicalFunctionId,actual)==null,"Duplicate actual private logical function body");
+    }
+    void registerGlobal(String globalId,SymbolSpec symbol){registerGlobal(globalId,symbol,null);}
+    void registerGlobal(String globalId,SymbolSpec symbol,Group group){
+        mutable();registered(symbol);Decl global=graph.globals().get(globalId);require(global!=null&&!symbol.binding().equals("IMPORT")&&symbol.kind().equals(R8TypedCore.text(global.syntax(),"storage").equals("TLS")?"TLS":"OBJECT"),"Actual global native symbol kind differs");
+        require(globals.putIfAbsent(globalId,symbol)==null,"Duplicate native global declaration");
+        if(group!=null)globalGroups.put(globalId,group);
+    }
+    void registerImport(String importId,SymbolSpec symbol){
+        mutable();registered(symbol);Decl imported=graph.imports().get(importId);require(imported!=null&&!R8TypedCore.text(imported.syntax(),"kind").equals("SERVICE"),"Logical service import does not directly declare an ordinary native symbol");
+        require(symbol.kind().equals(imported.signature()==null?"OBJECT":"FUNCTION")&&Set.of("IMPORT","GLOBAL","WEAK").contains(symbol.binding())&&symbol.dependency().present()&&symbol.signature().present(),"Actual import lacks target dependency and typed symbol contract");
+        require(imports.putIfAbsent(importId,symbol)==null,"Duplicate actual native import occurrence");
+    }
+    void registerImport(R8ModuleResolver.Import resolution,SymbolSpec symbol){
+        require(resolution.owner()==graph&&resolution.declaration()==graph.imports().get(resolution.declaration().id()),"Native import is not from the actual resolved declaration graph");
+        proof(resolution.evidence());proof(resolution.dependency().proof());
+        if(resolution.nativeSymbol()!=null)require(resolution.nativeSymbol().nativeName().equals(symbol.name()),"Actual resolved native import ABI spelling differs");
+        require(symbol.source().equals(resolution.evidence())||symbol.dependency().equals(resolution.dependency().proof()),"Actual symbol does not retain its verified import resolution");
+        registerImport(resolution.declaration().id(),symbol);
+    }
+    void registerServiceImport(String importId,ContentRef resolution){
+        mutable();proof(resolution);Decl actual=graph.imports().get(importId);require(actual!=null&&R8TypedCore.text(actual.syntax(),"kind").equals("SERVICE")&&serviceImports.putIfAbsent(importId,resolution)==null,"Invalid or duplicate actual service import resolution");
+    }
+    void registerExternal(SymbolSpec symbol){
+        mutable();registered(symbol);require(Set.of("IMPORT","GLOBAL","WEAK").contains(symbol.binding())&&symbol.dependency().present()&&symbol.signature().present(),"Actual external native symbol lacks typed dependency/signature");require(externals.putIfAbsent(symbol.id(),symbol)==null,"Duplicate native external symbol");
+    }
+    void registerLabel(String labelId,SymbolSpec symbol){
+        mutable();id(labelId);registered(symbol);require(symbol.id().equals(labelId)&&symbol.binding().equals("LOCAL")&&symbol.kind().equals("NOTYPE")&&labelSymbols.putIfAbsent(labelId,symbol)==null,"Native placement label must bind its actual retained local symbol");
+    }
+    void registerExport(String exportId,String actualSymbolId,ContentRef proof){
+        mutable();proof(proof);require(graph.exports().containsKey(exportId)&&exports.putIfAbsent(exportId,new Export(exportId,actualSymbolId,proof))==null,"Invalid or duplicate actual export binding");
+    }
+    void registerAddressTarget(SymbolKind kind,String logicalId,String actualSymbolId,ContentRef proof){
+        mutable();proof(proof);id(actualSymbolId);require(declared(kind,logicalId),"Native address target does not bind accepted declared symbol");
+        require(addressTargets.putIfAbsent(new AddressKey(kind,logicalId),new AddressTarget(actualSymbolId,proof))==null,"Duplicate actual native symbolic target override");
+    }
+    void registerExceptionFrame(String bodyId,ContentRef proof){
+        mutable();proof(proof);Map<String,Object> row=store.readJson(proof);
+        require(bodyId.equals(row.get("function_id"))&&ContentRef.read(row.get("language_plan_ref")).present()&&exceptionRefs.putIfAbsent(bodyId,proof)==null,"Actual native exception frame source differs");
+    }
+    void registerData(DataSpec section){
+        mutable();proof(section.source());if(section.payload()!=null){proof(section.payload());require(section.payload().sizeBytes()==section.logicalSize()&&MEDIA.equals(section.payload().mediaType()),"Actual native data payload extent/media differs");}
+        for(DataEntity entity:section.entities())registered(entity.symbol());data.add(section);
+    }
+    void bindMachTlvBootstrap(String actualSymbolId){
+        mutable();require(mach()&&tlvBootstrap==null,"Unexpected or repeated native Mach TLS bootstrap");id(actualSymbolId);tlvBootstrap=actualSymbolId;
+    }
+    private boolean declared(SymbolKind kind,String logical){return switch(kind){case FUNCTION->graph.functions().containsKey(logical);case GLOBAL->graph.globals().containsKey(logical);case IMPORT->graph.imports().containsKey(logical);};}
+    private SymbolSpec sourceSpec(SymbolKind kind,String logical){
+        return switch(kind){case FUNCTION->{Body b=logicalBodies.get(logical);yield b==null?null:b.symbol();}case GLOBAL->globals.get(logical);case IMPORT->imports.get(logical);};
+    }
+    private String addressId(R8LogicalValue.SymbolicAddress address){
+        AddressTarget actual=addressTargets.get(new AddressKey(address.symbolKind(),address.symbolId()));
+        if(actual!=null)return actual.symbol();
+        SymbolSpec source=sourceSpec(address.symbolKind(),address.symbolId());
+        if(source==null)throw unavailable("Actual native symbol identity unavailable: "+address.symbolId());
+        if(address.symbolKind()==SymbolKind.FUNCTION&&!graph.functions().get(address.symbolId()).signature().abi().equals("DP09-PRIVATE-CALL"))throw unavailable("Native-address function requires actual public ABI wrapper symbol");
+        if(address.symbolKind()==SymbolKind.GLOBAL){
+            R8ConstantData.GlobalImage image=staticImages.get(address.symbolId());
+            require(image!=null,"Actual target static storage image is absent");
+            if(image.runtimeInitializer()!=null&&image.storage().equals("RODATA")||!image.fixups().isEmpty()||!image.activeMembers().isEmpty())throw unavailable("Native raw address requires actual initialized region symbol distinct from a protected template");
+        }
+        return source.id();
+    }
+    private String absoluteRelocation(){return switch(target){case T_LX->"R_X86_64_64";case T_LA->"R_AARCH64_ABS64";case T_LR->"R_RISCV_64";case T_WX->"IMAGE_REL_AMD64_ADDR64";case T_WA->"IMAGE_REL_ARM64_ADDR64";case T_MX->"X86_64_RELOC_UNSIGNED";case T_MA->"ARM64_RELOC_UNSIGNED";};}
+    @Override public R8ConstantData.NativeRelocationBinding resolve(Graph actual,R8ConstantData.GlobalImage global,R8ConstantData.Relocation relocation,R8SymbolJson.Checkpoint checkpoint){
+        checkpoint.check();require(actual==graph&&graph.globals().get(global.global().id())==global.global()&&relocation.width()==8&&relocation.address().moduleId().equals(graph.moduleId())&&declared(relocation.address().symbolKind(),relocation.address().symbolId()),"Actual static relocation origin differs");
+        if(relocation.address().symbolKind()==SymbolKind.GLOBAL&&R8TypedCore.text(graph.globals().get(relocation.address().symbolId()).syntax(),"storage").equals("TLS"))throw unavailable("Static native address of TLS instance requires actual thread-relative initializer binding");
+        return relocationProfile(absoluteRelocation());
+    }
+    private R8ConstantData.NativeRelocationBinding relocationProfile(String kind){
+        Map<String,Object> row=relocationRows.get(kind);require(row!=null&&!Json.array(row.get("metadata_producer_binding")).isEmpty(),"No adopted native data relocation row for "+kind);
+        return relocationProfiles.computeIfAbsent(kind,k->{
+            byte[] bytes=R8Product.current().exactRowAsset(REGISTRY,"name",kind);
+            require(bytes.length<=budget.cap("per_file_bytes"),"Actual native relocation registry row exceeds admitted evidence extent");
+            ContentRef ref=store.putBytes(next("native-relocation-profile"),"application/json",bytes);Map<String,Object> profile=R8ModuleResolver.profileRef(kind,"1",ref);
+            return new R8ConstantData.NativeRelocationBinding(profile,ref);
+        });
+    }
+    private final class Buffer {
+        final String id,kind,variant;final NativeName nativeName;final Group group;final boolean zero;
+        final ByteArrayOutputStream raw;final long maximum;final List<R8DirectEncoder.Range> ranges=new ArrayList<>();final List<String> entityOrder=new ArrayList<>();
+        final List<ContentRef> sources=new ArrayList<>();long size,alignment;
+        Buffer(String id,String kind,String variant,long alignment,Group group){
+            this.id=id;this.kind=kind;this.variant=variant;this.alignment=alignment;this.group=group;nativeName=nativeName(id,kind,variant);
+            zero=Set.of("BSS","TLS_BSS").contains(kind);raw=zero?null:new ByteArrayOutputStream();
+            maximum=zero?budget.cap("artifact_bytes"):store.payloadCapacity(payloadId(id),MEDIA);
+        }
+        long append(long length,long align,ContentRef payload,List<R8DirectEncoder.Range> declared,ContentRef source,List<String> order){
+            check.check();long start=align(size,align),end=add(start,length),delta=end-size;
+            if(end>maximum||delta>budget.cap("artifact_bytes")-totalLogical)throw limit("Native section aggregate extent exceeds admitted limit");
+            if(!zero&&(delta>budget.cap("compile_peak_memory")-totalPhysical||delta>budget.cap("total_artifact_bytes")-totalPhysical))throw limit("Actual materialized data exceeds compiler/aggregate byte bound");
+            alignment=Math.max(alignment,align);if(start>size){
+                ranges.add(new R8DirectEncoder.Range("PADDING",size,start-size,List.of()));
+                if(!zero)raw.writeBytes(new byte[Math.toIntExact(start-size)]);
+            }
+            List<R8DirectEncoder.Range> actual=declared;
+            if(length>0&&actual.isEmpty())actual=List.of(new R8DirectEncoder.Range("OTHER_DATA",0,length,List.of(source.artifactId())));
+            long cursor=0;for(var range:actual){
+                check.check();require(!range.kind().equals("INSTRUCTION_BYTES")&&range.offset()==cursor&&range.length()<=length-cursor,"Native initial contribution contains invalid source range");
+                ranges.add(new R8DirectEncoder.Range(range.kind(),add(start,range.offset()),range.length(),range.sourceIds()));cursor=add(cursor,range.length());
+            }
+            require(cursor==length,"Actual native initial ranges do not cover contribution");
+            if(!zero){proof(payload);byte[] bytes=store.readVerified(payload);require(bytes.length==length,"Actual native data extent changed");raw.writeBytes(bytes);totalPhysical=add(totalPhysical,delta);}
+            else require(payload==null,"Native zero-fill contribution carries bytes");
+            size=end;totalLogical=add(totalLogical,delta);sources.add(source);entityOrder.addAll(order);return start;
+        }
+    }
+    private String payloadId(String section){return prefix+"-initial-"+digest(section);}
+    private NativeName nativeName(String section,String kind,String variant){
+        String name,segment=null;Set<String> permissions;
+        if(mach()){
+            if(variant.equals(MACH_TLV_DESCRIPTOR)){require(kind.equals("TLS_DATA"),"Invalid Mach TLS descriptor kind");name="__thread_vars";segment="__DATA";permissions=Set.of("READ");}
+            else if(variant.equals(MACH_TLS_INIT)){require(kind.equals("INIT_ARRAY"),"Invalid Mach TLS initializer kind");name="__thread_init";segment="__DATA";permissions=Set.of("READ");}
+            else{
+                require(variant.equals(ORDINARY),"Unadmitted Mach-O native section variant");
+                name=switch(kind){case "CODE"->"__text";case "RODATA"->"__const";case "DATA"->"__data";case "BSS"->"__bss";case "TLS_DATA"->"__thread_data";case "TLS_BSS"->"__thread_bss";case "INIT_ARRAY"->"__mod_init_func";case "FINI_ARRAY"->"__mod_term_func";default->throw unavailable("Actual Mach-O section kind is outside admitted static layout: "+kind);};
+                segment=Set.of("CODE","RODATA").contains(kind)?"__TEXT":"__DATA";permissions=permissions(kind,false);
+            }
+        }else if(windows()){
+            if(variant.equals(ORDINARY)){
+                name=switch(kind){case "CODE"->".text";case "RODATA"->".rdata";case "DATA"->".data";case "BSS"->".bss";case "TLS_DATA"->".tls$AIC";default->throw unavailable("Actual Windows section kind requires exact initialized template or callback plan: "+kind);};
+                if(kind.equals("TLS_DATA"))name+=digest(section).substring(0,12);
+                else if(!section.equals(sectionId(kind,variant)))name+="$AIC"+digest(section).substring(0,12);
+            }else {
+                require(variant.matches("CRT_X[A-Z]{1,4}")&&Set.of("INIT_ARRAY","FINI_ARRAY").contains(kind),"Unadmitted actual Windows loader callback section variant");
+                name=".CRT$"+variant.substring(4);
+            }
+            permissions=permissions(kind,false);
+        }else {
+            require(variant.equals(ORDINARY),"Unadmitted actual ELF section variant");
+            name=switch(kind){case "CODE"->".text";case "RODATA"->".rodata";case "DATA"->".data";case "BSS"->".bss";case "TLS_DATA"->".tdata";case "TLS_BSS"->".tbss";case "INIT_ARRAY"->".init_array";case "FINI_ARRAY"->".fini_array";default->throw unavailable("Actual ELF section kind outside adopted static table: "+kind);};
+            if(!section.equals(sectionId(kind,variant)))name+=".aic."+digest(section).substring(0,12);
+            permissions=permissions(kind,true);
+        }
+        return new NativeName(name,segment,permissions);
+    }
+    private Set<String> permissions(String kind,boolean elf){
+        if(kind.equals("CODE"))return Set.of("READ","EXECUTE");
+        if(Set.of("DATA","BSS","TLS_DATA","TLS_BSS").contains(kind)||elf&&Set.of("INIT_ARRAY","FINI_ARRAY").contains(kind))return Set.of("READ","WRITE");
+        return Set.of("READ");
+    }
+    private Buffer buffer(String section,String kind,String variant,long alignment,Group group){
+        if(mach()&&group==null&&!kind.equals("CODE"))require(section.equals(sectionId(kind,variant)),"Mach ordinary data section ID must identify canonical coalesced native section");
+        Buffer prior=sections.get(section);if(prior!=null){require(prior.kind.equals(kind)&&prior.variant.equals(variant)&&Objects.equals(prior.group,group),"Actual contributions to native section have incompatible type/group");prior.alignment=Math.max(prior.alignment,alignment);return prior;}
+        Buffer actual=new Buffer(section,kind,variant,alignment,group);
+        for(Buffer existing:sections.values())require(!actual.nativeName.name().equals(existing.nativeName.name())||!Objects.equals(actual.nativeName.segment(),existing.nativeName.segment()),"Native section name collision requires actual coalesced plan");
+        sections.put(section,actual);return actual;
+    }
+    private void bind(SymbolSpec symbol,String section,long offset,long size,long alignment){
+        require(offset>=0&&size>=0&&power(alignment)&&offset%alignment==0&&materialized.putIfAbsent(symbol.id(),new BoundSymbol(symbol,section,offset,size,alignment))==null,"Duplicate or invalid actual defined data symbol");
+    }
+    private void contribute(DataSpec spec){
+        Buffer buffer=buffer(spec.sectionId(),spec.kind(),spec.variant(),spec.alignment(),spec.group());List<String> order=spec.entities().stream().map(e->e.symbol().id()).toList();
+        long start=buffer.append(spec.logicalSize(),spec.alignment(),spec.payload(),spec.ranges(),spec.source(),order);
+        for(DataEntity e:spec.entities()){
+            check.check();require(e.offset()<=spec.logicalSize()&&e.size()<=spec.logicalSize()-e.offset()&&e.alignment()<=spec.alignment(),"Registered actual data symbol escapes typed contribution");
+            bind(e.symbol(),spec.sectionId(),add(start,e.offset()),e.size(),e.alignment());
+        }
+        for(var item:spec.fields().entrySet()){
+            check.check();R8BranchPlacement.DataField field=item.getValue();long width=(field.widthBits()+7L)/8;
+            require(!buffer.zero&&field.sectionId().equals(spec.sectionId())&&field.offset()<=spec.logicalSize()-width&&field.offset()%field.alignmentBytes()==0&&field.alignmentBytes()<=spec.alignment(),"Actual typed data field escapes native contribution");
+            R8BranchPlacement.DataField rebased=new R8BranchPlacement.DataField(spec.sectionId(),add(start,field.offset()),field.widthBits(),field.alignmentBytes(),field.signedness());
+            require(fields.putIfAbsent(item.getKey(),rebased)==null,"Duplicate actual data field identity");
+        }
+        for(var item:spec.labels().entrySet()){
+            check.check();var label=item.getValue();var field=spec.fields().get(label.dataFieldId());
+            require(field!=null&&label.sectionId().equals(spec.sectionId())&&label.offset()==field.offset(),"Native data label has no actual typed initial field");
+            require(labels.putIfAbsent(item.getKey(),new R8BranchPlacement.DataLabel(spec.sectionId(),add(start,label.offset()),label.dataFieldId()))==null,"Duplicate actual data label identity");
+        }
+        for(Fixup fix:spec.fixups()){
+            check.check();Map<String,Object> origin=fix.origin(),row=relocationRows.get(fix.kind());String field=Json.text(origin.get("data_field_id"));
+            require(origin.keySet().equals(Set.of("kind","section_id","data_field_id","field_role"))&&"DATA".equals(origin.get("kind"))&&spec.sectionId().equals(origin.get("section_id"))&&spec.fields().containsKey(field)&&row!=null&&!Json.array(row.get("metadata_producer_binding")).isEmpty()&&!fix.relaxationAllowed(),"Actual native data relocation lacks adopted typed field origin");
+            fixups.add(fix);
+        }
+        if(Set.of("INIT_ARRAY","FINI_ARRAY").contains(spec.kind())){
+            require(spec.logicalSize()%8==0&&spec.alignment()>=8&&spec.fixups().size()==spec.logicalSize()/8,"Native loader callback contribution requires exact pointer fields for every registered callback");
+            Set<Long> callbacks=new LinkedHashSet<>();for(Fixup fix:spec.fixups()){
+                R8BranchPlacement.DataField field=spec.fields().get(Json.text(fix.origin().get("data_field_id")));
+                require(field!=null&&field.widthBits()==64&&field.offset()%8==0&&field.alignmentBytes()>=8&&fix.kind().equals(absoluteRelocation())&&fix.logicalAddend().signum()==0&&fix.pcAnchorKind().equals("ABSOLUTE")&&callbacks.add(field.offset()),"Native loader callback pointer must target exact registered function address");
+            }
+        }
+    }
+    private ContentRef zeroTemplate(long size,String role){
+        if(size>Integer.MAX_VALUE||size>budget.cap("compile_peak_memory")-totalPhysical)throw limit("Native zero template exceeds compiler bound");
+        String id=next(role);store.requirePayloadCapacity(id,MEDIA,size);return store.putBytes(id,MEDIA,new byte[Math.toIntExact(size)]);
+    }
+    private SymbolSpec internalData(String id,String kind,ContentRef source,Map<String,Object> attrs){
+        return new SymbolSpec(id,"aic_"+digest(id),"LOCAL","DEFAULT",kind,source,NONE,NONE,true,attrs);
+    }
+    private Fixup pointer(String section,String field,String targetSymbol,BigInteger addend,String role){
+        return new Fixup(next("native-data-relocation"),Json.obj("kind","DATA","section_id",section,"data_field_id",field,"field_role",role),absoluteRelocation(),targetSymbol,addend,"ABSOLUTE",null,false);
+    }
+    private void staticGlobals(R8AggregateDomain.StaticData actual){
+        require(actual.plan().graph()==graph,"Static data plan belongs to another accepted typed graph");proof(actual.evidence());Map<String,Object> document=store.readJson(actual.evidence());
+        require(document.get("validated_ir").equals(accepted.typedRef().wire()),"Actual static data evidence belongs to another accepted IR");
+        Map<String,Map<String,Object>> retained=new LinkedHashMap<>();for(Object item:Json.array(document.get("globals"))){Map<String,Object> row=Json.object(item);require(retained.putIfAbsent(Json.text(row.get("global_id")),row)==null,"Duplicate actual retained static global");}
+        require(retained.keySet().equals(graph.globals().keySet())&&globals.keySet().equals(graph.globals().keySet()),"Native global producer does not cover actual static declaration population");
+        for(R8ConstantData.GlobalImage image:actual.plan().globals())require(staticImages.putIfAbsent(image.global().id(),image)==null,"Duplicate actual global storage image");
+        for(R8ConstantData.GlobalImage image:actual.plan().globals()){
+            check.check();String id=image.global().id();Map<String,Object> row=retained.remove(id);require(row!=null&&image.storage().equals(row.get("storage"))&&image.mutability().equals(row.get("mutability"))&&image.initialization().name().equals(row.get("initialization")),"Actual retained static storage/initializer differs");
+            long size=R8Budget.unsigned(row.get("logical_size_bytes")),alignment=R8Budget.unsigned(row.get("alignment_bytes"));
+            require(image.layout().size().equals(BigInteger.valueOf(size))&&image.alignment().equals(BigInteger.valueOf(alignment))&&power(alignment),"Actual static template size or alignment differs");
+            ContentRef backing=ContentRef.read(row.get("physical_backing_ref"));boolean initialized=backing.present();require(initialized==image.hasBacking(),"Actual static backing disposition differs");
+            if(initialized){proof(backing);require(backing.sizeBytes()==size&&MEDIA.equals(backing.mediaType()),"Actual static backing extent differs");}
+            List<Object> retainedRelocs=Json.array(row.get("relocations")),protectedFixups=Json.array(row.get("protected_fixups"));
+            require(retainedRelocs.size()==image.relocations().size()&&protectedFixups.size()==image.fixups().size()&&Json.array(row.get("active_members")).size()==image.activeMembers().size(),"Actual static field/fixup/active-member population differs");
+            boolean tls=image.storage().equals("TLS"),zero=image.storage().equals("BSS")||tls&&!windows()&&image.initialization()==R8ConstantData.Initialization.TYPED_ZERO&&image.fixups().isEmpty()&&image.activeMembers().isEmpty()&&image.relocations().isEmpty();
+            String kind=tls?(zero?"TLS_BSS":"TLS_DATA"):image.storage();
+            if(zero&&initialized)for(byte value:store.readVerified(backing))require(value==0,"Typed zero static backing contains nonzero bytes");
+            boolean runtime=image.runtimeInitializer()!=null||!image.fixups().isEmpty()||!image.activeMembers().isEmpty();
+            Group group=globalGroups.get(id);if(mach()&&tls&&group!=null)throw unavailable("Mach native weak TLV template and descriptor need actual admitted coalesced atom binding");
+            String section=group==null?sectionId(kind,ORDINARY):"native-group-"+digest(kind+"/"+group.id()+"/"+id);
+            SymbolSpec registered=globals.get(id);String storageSymbol=mach()&&tls?tlsTemplateSymbolId(id):registered.id();
+            ContentRef staticProof=evidence("native-static-source",Json.obj("kind","NATIVE_STATIC_TEMPLATE_SOURCE","static_data_plan_ref",actual.evidence().wire(),"global_id",id,"actual_global",row,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"section_id",section,"runtime_registration_required",runtime,"native_initialization_state",runtime?"PENDING_TRUSTED_INITIALIZATION":"TYPED_TEMPLATE"));
+            globalProofs.put(id,staticProof);
+            ContentRef payload=zero?null:initialized?backing:zeroTemplate(size,"static-preinitialization-template");
+            Map<String,R8BranchPlacement.DataField> fieldMap=new LinkedHashMap<>();List<Fixup> typedRelocations=new ArrayList<>();
+            for(int j=0;j<image.relocations().size();j++){
+                check.check();R8ConstantData.Relocation relocation=image.relocations().get(j);Map<String,Object> retainedField=Json.object(retainedRelocs.get(j));
+                long offset=relocation.offset().longValueExact();require(!zero&&relocation.width()==8&&offset>=0&&offset<=size-8&&R8Budget.unsigned(retainedField.get("offset_bytes"))==offset&&R8Budget.unsigned(retainedField.get("width_bytes"))==8,"Actual static relocation lies outside native payload");
+                var profile=relocationProfile(absoluteRelocation());require(profile.profile().equals(retainedField.get("native_relocation_profile")),"Actual static native relocation profile differs from retained plan");
+                Map<String,Object> address=Json.object(retainedField.get("address"));require(address.equals(Json.obj("symbol",Json.obj("kind",relocation.address().symbolKind().name(),"id",relocation.address().symbolId()),"addend",relocation.address().addend().toString(),"type",relocation.address().type().id())),"Actual static symbolic address differs from retained plan");
+                String targetId=addressId(relocation.address()),field=next("static-pointer-field");int fieldAlignment=fieldAlignment(alignment,offset,8);
+                fieldMap.put(field,new R8BranchPlacement.DataField(section,offset,64,fieldAlignment,"UNSIGNED"));
+                typedRelocations.add(pointer(section,field,targetId,relocation.address().addend(),"STATIC_SYMBOL_ADDRESS"));
+            }
+            SymbolSpec nativeStorage=mach()&&tls?internalData(storageSymbol,"TLS",staticProof,Json.obj("global_id",id,"native_metadata_role","TLS_TEMPLATE")):withAttributes(registered,Json.obj("global_id",id,"static_source_ref",staticProof.wire(),"runtime_initialization_pending",runtime));
+            contribute(new DataSpec(section,kind,ORDINARY,alignment,size,payload,group,staticProof,List.of(new DataEntity(nativeStorage,0,size,alignment)),List.of(),fieldMap,Map.of(),typedRelocations));
+            List<Map<String,Object>> backingSymbols=new ArrayList<>();
+            for(int j=0;j<image.fixups().size();j++){
+                check.check();R8ConstantData.Fixup fix=image.fixups().get(j);Map<String,Object> retainedFix=Json.object(protectedFixups.get(j));
+                require(id.equals(retainedFix.get("global_id"))&&fix.kind().name().equals(retainedFix.get("kind"))&&fix.type().id().equals(retainedFix.get("type_id")),"Actual protected global fixup identity differs");
+                Object retainedBacking=R8ForeignBinding.optional(retainedFix.get("backing_or_symbol"));
+                if(fix.backing()!=null){
+                    ContentRef immutable=ContentRef.read(retainedBacking);proof(immutable);int length=fix.backing() instanceof R8LogicalValue.Bytes bytes?bytes.byteLength():fix.backing() instanceof R8LogicalValue.Text text?text.byteLength():-1;
+                    require(length>=0&&immutable.sizeBytes()==length&&MEDIA.equals(immutable.mediaType()),"Actual descriptor backing bytes differ from plan");
+                    String backingId=staticBackingSymbolId(id,j),s=sectionId("RODATA",ORDINARY);
+                    SymbolSpec symbol=internalData(backingId,"OBJECT",staticProof,Json.obj("global_id",id,"protected_fixup_ordinal",Integer.toString(j)));
+                    contribute(new DataSpec(s,"RODATA",ORDINARY,1,length,immutable,null,staticProof,List.of(new DataEntity(symbol,0,length,1)),List.of(),Map.of(),Map.of(),List.of()));
+                    backingSymbols.add(Json.obj("fixup_ordinal",Integer.toString(j),"symbol_id",backingId,"source_ref",immutable.wire()));
+                }else require(retainedBacking==null,"Retained protected fixup fabricates native backing bytes");
+            }
+            if(mach()&&tls)machDescriptor(id,registered,storageSymbol,staticProof);
+            globalRefs.add(evidence("native-global",Json.obj("kind","NATIVE_GLOBAL_PLAN","global_id",id,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"template_section_id",section,"static_source_ref",staticProof.wire(),"backing_symbols",backingSymbols,"runtime_initialization_pending",runtime,"logical_storage",image.storage(),"mutability",image.mutability(),"logical_size_bytes",Long.toString(size),"alignment_bytes",Long.toString(alignment))));
+        }
+        require(retained.isEmpty(),"Unaccounted retained static global occurrence");
+    }
+    private int fieldAlignment(long sectionAlignment,long offset,int width){
+        long actual=offset==0?sectionAlignment:Math.min(sectionAlignment,Long.lowestOneBit(offset));return Math.toIntExact(Math.min(width,actual));
+    }
+    private SymbolSpec withAttributes(SymbolSpec source,Map<String,Object> values){
+        Map<String,Object> merged=new LinkedHashMap<>(source.attributes());
+        values.forEach((k,v)->{if(merged.containsKey(k))require(Objects.equals(merged.get(k),v),"Actual native symbol attribute conflicts with selected occurrence: "+k);else merged.put(k,v);});
+        return new SymbolSpec(source.id(),source.name(),source.binding(),source.visibility(),source.kind(),source.source(),source.dependency(),source.signature(),source.required(),merged,source.abiProfile());
+    }
+    private void machDescriptor(String globalId,SymbolSpec declared,String template,ContentRef source){
+        SymbolSpec helper=externals.get(tlvBootstrap);if(helper==null)helper=imports.values().stream().filter(s->Objects.equals(s.id(),tlvBootstrap)).findFirst().orElse(null);
+        if(helper==null||!helper.name().equals("__tlv_bootstrap")||!helper.kind().equals("FUNCTION")||!helper.dependency().present()||!helper.signature().present())throw unavailable("Actual approved Mach SDK __tlv_bootstrap import unavailable");
+        String section=sectionId("TLS_DATA",MACH_TLV_DESCRIPTOR),thunk=next("tlv-thunk"),dataField=next("tlv-template");
+        Map<String,R8BranchPlacement.DataField> dataFields=Map.of(thunk,new R8BranchPlacement.DataField(section,0,64,8,"UNSIGNED"),dataField,new R8BranchPlacement.DataField(section,16,64,8,"UNSIGNED"));
+        List<Fixup> relocations=List.of(pointer(section,thunk,helper.id(),BigInteger.ZERO,"MACH_TLV_BOOTSTRAP"),pointer(section,dataField,template,BigInteger.ZERO,"MACH_TLV_TEMPLATE"));
+        SymbolSpec actual=withAttributes(declared,Json.obj("global_id",globalId,"native_metadata_role","TLS_DESCRIPTOR","template_symbol_id",template));
+        contribute(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),null,source,List.of(new DataEntity(actual,0,24,8)),List.of(),dataFields,Map.of(),relocations));
+    }
+    private void validateBody(FunctionBody body,Body actual){
+        require(body.function().id().equals(actual.bodyId())&&body.function().signatureRef().equals(actual.symbol().signature())&&body.function().abiProfile().equals(symbolAbi(actual.symbol())),"Actual selected machine body signature or ABI differs from registered native plan");
+        proof(body.function().frameRef());proof(actual.symbol().source());
+        Map<String,Object> signature=store.readJson(body.function().signatureRef());String schema=String.valueOf(signature.get("schema"));
+        if(actual.logicalId()!=null){
+            require(schema.equals("AIC.PrivateFunctionSignature/1")&&actual.logicalId().equals(signature.get("function_id"))&&accepted.typedRef().wire().equals(signature.get("typed_ir_ref"))&&symbolAbi(actual.symbol()).equals(signature.get("target_abi"))&&!Boolean.TRUE.equals(actual.symbol().attributes().get("native_export_wrapper")),"Actual private function body is not its retained FunctionEntry signature occurrence");
+        }else if(schema.equals("AIC.NativeHelperSignature/1"))require(accepted.typedRef().wire().equals(signature.get("accepted_typed_ir"))&&symbolAbi(actual.symbol()).equals(signature.get("target_abi")),"Actual generated helper body signature does not bind accepted typed operation and target ABI");
+        long outgoing=Math.max(actual.frame().outgoingBytes(),R8NativePrivateCalls.homeBytes(target));
+        require(body.scratchOffset()==align(outgoing,16)&&body.scratchBytes()>=0&&body.scratchOffset()<=actual.frame().stackBound()-body.scratchBytes(),"Actual machine scratch/outgoing frame demand differs");
+    }
+    R8Lowering.FrameRequirements frame(FunctionBody body){
+        Body actual=bodies.get(body.function().id());if(actual==null)throw unavailable("Actual native frame authority missing for "+body.function().id());
+        validateBody(body,actual);FrameAuthority f=actual.frame();long expectedResidue=codeAlignment()==1?8:0;
+        require(f.entryModulus()>=Math.max(16,f.outgoingAlignment())&&f.entryResidue()%16==expectedResidue,"Granted native entry alignment differs from actual selected target ABI");
+        proof(f.entryProof());proof(f.cleanup());proof(f.continuation());
+        if(exceptionRefs.containsKey(actual.bodyId()))require(f.framePointer(),"Actual protected native exception frame requires stable admitted frame anchor");
+        if(f.probe()!=null){
+            require(windows(),"Native Windows helper probe applied outside its admitted target");
+            SymbolSpec helper=externals.get(f.probe().symbolId());if(helper==null)helper=imports.values().stream().filter(s->s.id().equals(f.probe().symbolId())).findFirst().orElse(null);
+            if(helper==null||!helper.name().equals("__chkstk")||!helper.kind().equals("FUNCTION")||!helper.signature().present()||!helper.dependency().present())throw unavailable("Actual typed __chkstk dependency is unavailable");
+            require(f.probe().relocationKind().equals(target==Target.T_WX?"IMAGE_REL_AMD64_REL32":"IMAGE_REL_ARM64_BRANCH26"),"Actual native probe relocation differs from target");
+        }
+        R8AbiFramePlan.EntryAlignment entry=new R8AbiFramePlan.EntryAlignment(f.entryModulus(),f.entryResidue(),f.entryProof().artifactId());
+        return new R8Lowering.FrameRequirements(entry,f.stackBound(),f.pageBytes(),f.outgoingBytes(),f.outgoingAlignment(),f.entryProof(),f.cleanup(),f.continuation(),f.probe(),f.framePointer());
+    }
+    R8Lowering.Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData staticData,List<FunctionBody> functions){
+        mutable();require(legal.graph()==graph&&logicalBodies.keySet().equals(graph.functions().keySet()),"Registered native function population does not cover actual legalization");
+        Set<String> actualIds=new LinkedHashSet<>();
+        for(FunctionBody body:functions){
+            check.check();String bodyId=body.function().id();Body declared=bodies.get(bodyId);require(declared!=null&&actualIds.add(bodyId)&&!body.function().blocks().isEmpty(),"Actual selected body lacks unique registered native symbol");
+            validateBody(body,declared);String section=body.function().blocks().get(0).sectionId();
+            require(body.function().blocks().stream().allMatch(b->b.sectionId().equals(section)),"Actual body requires explicit native discontiguous-frame section plan");
+            Buffer code=buffer(section,"CODE",ORDINARY,codeAlignment(),declared.group());
+            code.entityOrder.add(declared.symbol().id());code.sources.add(declared.symbol().source());
+        }
+        require(actualIds.equals(bodies.keySet())&&actualIds.containsAll(exceptionRefs.keySet()),"Native registered body/exception population differs from actual selected MIR");
+        staticGlobals(staticData);for(DataSpec contribution:data)contribute(contribution);
+        Set<String> expectedImports=new LinkedHashSet<>(imports.keySet());for(String imported:serviceImports.keySet())require(expectedImports.add(imported),"Duplicate logical and native import identity");require(expectedImports.equals(graph.imports().keySet()),"Actual resolved ordinary/service import population differs");
+        for(Decl declaration:graph.imports().values()){
+            check.check();SymbolSpec symbol=imports.get(declaration.id());ContentRef proof=symbol==null?serviceImports.get(declaration.id()):symbol.source();
+            importRefs.add(evidence("native-import",Json.obj("kind","NATIVE_IMPORT_PLAN","import_id",declaration.id(),"resolved_source_ref",proof.wire(),"symbol_id",symbol==null?null:symbol.id(),"dependency_ref",symbol==null?NONE.wire():symbol.dependency().wire(),"signature_ref",symbol==null?NONE.wire():symbol.signature().wire())));
+        }
+        if(sections.isEmpty())buffer(sectionId("CODE",ORDINARY),"CODE",ORDINARY,codeAlignment(),null);
+        List<R8DirectEncoder.SectionInput> plans=new ArrayList<>();Map<String,Long> sizes=new LinkedHashMap<>();
+        for(Buffer buffer:sections.values()){
+            check.check();ContentRef permission=evidence("native-section-permissions",R8ObjectWriter.permissions(buffer.nativeName.permissions()));
+            ContentRef payload=null;if(!buffer.zero){
+                require(buffer.raw.size()==buffer.size,"Actual native initial section byte extent differs");
+                store.requirePayloadCapacity(payloadId(buffer.id),MEDIA,buffer.size);payload=store.putBytes(payloadId(buffer.id),MEDIA,buffer.raw.toByteArray());
+            }
+            Map<String,Object> attrs=Json.obj("native_source_refs",buffer.sources.stream().map(ContentRef::wire).distinct().toList(),"initial_ranges",buffer.ranges.stream().map(R8DirectEncoder.Range::wire).toList());
+            ContentRef plan=evidence("native-section-plan",R8ObjectWriter.sectionPlan(buffer.id,buffer.nativeName.name(),buffer.nativeName.segment(),buffer.kind,buffer.alignment,buffer.size,permission,payload,buffer.group,attrs,List.copyOf(buffer.entityOrder),mach()?"MACH_OBJECT_ADDRESS":"SECTION_RELATIVE"));
+            R8DirectEncoder.SectionInput input=new R8DirectEncoder.SectionInput(plan,buffer.id,buffer.kind,buffer.alignment,buffer.size,permission,payload,buffer.zero,List.copyOf(buffer.ranges));
+            plans.add(input);sizes.put(buffer.id,buffer.size);
+        }
+        Set<String> ids=new LinkedHashSet<>();for(Fixup fix:fixups)require(ids.add(fix.id()),"Duplicate actual native initial relocation identity");
+        produced=new R8Lowering.Sections(plans.stream().map(R8DirectEncoder.SectionInput::planRef).toList(),globalRefs,importRefs,List.copyOf(exceptionRefs.values()),sizes,fields,labels,fixups,plans);
+        return produced;
+    }
+    private void appendActualSymbol(Map<String,R8ObjectWriter.SymbolInput> output,SymbolSpec spec,String definition,String section,long offset,long size,long alignment,Map<String,Object> attrs){
+        SymbolSpec actual=withAttributes(spec,attrs);String fallback=(String)actual.attributes().get("weak_fallback_symbol_id"),search=(String)actual.attributes().get("weak_search");
+        Symbol symbol=new Symbol(actual.id(),actual.name(),actual.binding(),actual.visibility(),actual.kind(),definition,section,offset,size,alignment,fallback,search,actual.attributes());
+        R8ObjectWriter.SymbolInput prior=output.get(symbol.id());if(prior!=null){
+            require(prior.symbol().equals(symbol)&&prior.sourceRef().equals(actual.source())&&prior.signature().equals(actual.signature())&&prior.dependency().equals(actual.dependency())&&prior.abiProfile().equals(symbolAbi(actual))&&prior.required()==actual.required(),"Native symbol ID has conflicting actual source/definition");
+            return;
+        }
+        registered(actual);ContentRef plan=evidence("native-symbol-plan",R8ObjectWriter.symbolPlan(symbol,actual.source(),symbolAbi(actual),actual.dependency(),actual.signature(),actual.required()));
+        output.put(symbol.id(),new R8ObjectWriter.SymbolInput(symbol,plan,actual.source(),symbolAbi(actual),actual.dependency(),actual.signature(),actual.required()));
+    }
+    List<R8ObjectWriter.SymbolInput> symbols(R8Lowering.Result lowering){
+        require(produced!=null&&lowering.sections()==produced&&lowering.legal().graph()==graph,"Final native symbol producer does not bind actual selected section/placement");
+        if(finalSymbols!=null)return finalSymbols;
+        var placement=lowering.machine().placement();Map<String,R8ObjectWriter.SymbolInput> output=new LinkedHashMap<>();
+        require(lowering.frames().keySet().equals(bodies.keySet()),"Placed native frame population differs from actual body registrations");
+        for(Body actual:bodies.values()){
+            check.check();R8AbiFramePlan.Plan frame=lowering.frames().get(actual.bodyId());
+            var begin=placement.labelSites().get(frame.request().beginLabel());var end=placement.labelSites().get(frame.request().endLabel());
+            require(begin!=null&&end!=null&&begin.sectionId().equals(end.sectionId())&&end.offset()>begin.offset()&&sections.containsKey(begin.sectionId())&&sections.get(begin.sectionId()).kind.equals("CODE"),"Final actual native body range is absent");
+            Map<String,Object> attrs=Json.obj("function_id",actual.bodyId(),"frame_plan_id",frame.id(),"placed_mir_ref",lowering.machine().mirRef().wire());
+            if(actual.logicalId()!=null)attrs.put("logical_function_id",actual.logicalId());
+            appendActualSymbol(output,actual.symbol(),"SECTION",begin.sectionId(),begin.offset(),end.offset()-begin.offset(),codeAlignment(),attrs);
+        }
+        for(BoundSymbol actual:materialized.values()){
+            check.check();Long size=placement.sectionBytes().get(actual.section());require(size!=null&&actual.offset()<=size&&actual.size()<=size-actual.offset(),"Actual native defined data extent escapes placed section");
+            appendActualSymbol(output,actual.spec(),"SECTION",actual.section(),actual.offset(),actual.size(),actual.alignment(),Map.of());
+        }
+        for(SymbolSpec actual:imports.values())appendActualSymbol(output,actual,"UNDEFINED",null,0,0,1,Map.of());
+        for(SymbolSpec actual:externals.values())appendActualSymbol(output,actual,"UNDEFINED",null,0,0,1,Map.of());
+        for(var entry:labelSymbols.entrySet()){
+            var label=placement.labelSites().get(entry.getKey());require(label!=null,"Registered native local label was not actually placed");
+            appendActualSymbol(output,entry.getValue(),"SECTION",label.sectionId(),label.offset(),0,1,Map.of());
+        }
+        // Layout-generated paired-anchor/veneer labels are actual physical placement occurrences, not provider guesses.
+        for(Map<String,Object> relocation:placement.relocationIntents()){
+            check.check();String id=Json.text(relocation.get("target_symbol_id"));if(output.containsKey(id)||sections.containsKey(id))continue;
+            var label=placement.labelSites().get(id);if(label==null)throw unavailable("Unbound actual native relocation target "+id);
+            SymbolSpec spec=internalData(id,"NOTYPE",lowering.machine().mirRef(),Json.obj("placement_label_id",id));
+            appendActualSymbol(output,spec,"SECTION",label.sectionId(),label.offset(),0,1,Map.of());
+        }
+        validateExportBindings(output);validateRegisteredPointers(output,placement);
+        for(AddressTarget selected:addressTargets.values())require(output.containsKey(selected.symbol()),"Actual native address-target override has no retained symbol");
+        for(Buffer section:sections.values())if(section.group!=null){
+            Group group=section.group;if(group.keySymbolId()!=null){
+                R8ObjectWriter.SymbolInput key=output.get(group.keySymbolId());Buffer owner=key==null?null:sections.get(key.symbol().sectionId());
+                require(owner!=null&&(windows()||mach()?section.id.equals(owner.id):owner.group!=null&&group.id().equals(owner.group.id())),"Actual section group lacks its retained key symbol");
+            }
+            if(group.parentSectionId()!=null)require(sections.containsKey(group.parentSectionId()),"Actual associated native section lacks its parent");
+        }
+        finalSymbols=List.copyOf(output.values());return finalSymbols;
+    }
+    private void validateExportBindings(Map<String,R8ObjectWriter.SymbolInput> output){
+        require(exports.keySet().equals(graph.exports().keySet()),"Actual public adapter/export symbol population differs from accepted export declarations");
+        for(Export export:exports.values()){
+            check.check();Decl declaration=graph.exports().get(export.declaration());var symbol=R8TypedCore.record(declaration.syntax().field("symbol"));String kind=R8TypedCore.text(symbol,"kind"),logical=R8TypedCore.text(symbol,"id");
+            R8ObjectWriter.SymbolInput input=output.get(export.actualSymbol());if(input==null)throw unavailable("Actual public native export symbol is unavailable: "+export.declaration());
+            String publicName=R8TypedCore.text(declaration.syntax(),"name");String nativeName=mach()?"_"+publicName:publicName;
+            require(input.symbol().name().equals(nativeName)&&!input.symbol().binding().equals("LOCAL")&&input.symbol().visibility().equals(R8TypedCore.text(declaration.syntax(),"visibility")),"Actual export native ABI name/linkage/visibility differs from declared export");
+            if(kind.equals("FUNCTION")){
+                require(input.symbol().kind().equals("FUNCTION")&&input.symbol().definition().equals("SECTION")&&Boolean.TRUE.equals(input.symbol().attributes().get("native_export_wrapper"))&&logical.equals(input.symbol().attributes().get("logical_function_id")),"Public function export lacks actual native ABI wrapper");
+                Body wrapper=bodies.get(input.symbol().attributes().get("function_id"));require(wrapper!=null&&wrapper.logicalId()==null,"Public ABI wrapper is not its distinct actual selected machine body");
+            }else if(kind.equals("GLOBAL")){
+                require(Set.of("OBJECT","TLS").contains(input.symbol().kind())&&logical.equals(input.symbol().attributes().get("global_id")),"Actual public data export differs from native storage binding");
+            }else require(kind.equals("IMPORT")&&imports.containsKey(logical)&&imports.get(logical).id().equals(input.symbol().id()),"Actual re-export lacks admitted native imported symbol");
+            proof(export.proof());
+            ContentRef actual=evidence("native-export-binding",Json.obj("kind","NATIVE_EXPORT_BINDING","declared_export_id",export.declaration(),"declared_symbol_kind",kind,"declared_symbol_id",logical,"actual_symbol_plan",input.planRef().wire(),"actual_binding_proof",export.proof().wire()));
+            exportBindings.add(new ExportBinding(export.declaration(),input.symbol().id(),input.symbol().name(),actual));
+        }
+    }
+    List<ExportBinding> exportBindings(){require(finalSymbols!=null,"Actual native export symbol plans have not been finalized");return List.copyOf(exportBindings);}
+    Map<String,ContentRef> globalTemplateSources(){require(produced!=null,"Actual native global templates have not been produced");return Map.copyOf(globalProofs);}
+    private void validateRegisteredPointers(Map<String,R8ObjectWriter.SymbolInput> output,R8BranchPlacement.Result placement){
+        for(Fixup fix:fixups){
+            check.check();Buffer source=sections.get(Json.text(fix.origin().get("section_id")));
+            var input=output.get(fix.targetSymbolId());if(input==null&&placement.labelSites().containsKey(fix.targetSymbolId()))continue;
+            require(source!=null&&(input!=null||sections.containsKey(fix.targetSymbolId())),"Actual static/native metadata data pointer target is missing");
+            if(Set.of("INIT_ARRAY","FINI_ARRAY").contains(source.kind)){
+                require(input!=null&&input.symbol().kind().equals("FUNCTION")&&input.signature().present()&&("DP09-ABI-"+target.id).equals(input.abiProfile().get("id")),"Native loader callback contribution lacks actual target native function ABI");
+                Map<String,Object> signature=store.readJson(input.signature());require(!Set.of("AIC.PrivateFunctionSignature/1","AIC.NativeHelperSignature/1").contains(String.valueOf(signature.get("schema"))),"Native loader callback cannot invoke an AIC private frame entry");
+            }
+        }
+    }
+}
