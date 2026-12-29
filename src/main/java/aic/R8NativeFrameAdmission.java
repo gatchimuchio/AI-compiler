@@ -49,14 +49,15 @@ final class R8NativeFrameAdmission {
         HelperMaterial{for(Reg r:List.of(planAddress,frameReservation,sourceSite,sourceSlot,sourceOrdinal))Objects.requireNonNull(r);Objects.requireNonNull(root);Objects.requireNonNull(frames);}
     }
     @FunctionalInterface interface EntrySource {EntryMaterial actual(R8WordBuilder b,NativeContext context,FunctionEntry entry,Label refused);}
+    @FunctionalInterface interface VerifiedInvocation {void reobserve(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryMaterial actual,Label refused);}
     @FunctionalInterface interface HelperSource {HelperMaterial actual(R8WordBuilder b,NativeContext context,Compiled plan,Label refused);}
     private record Authorized(EntryMaterial material,FunctionEntry entry,Regions regions){}
     /** Actual finite immutable C16 CallPlan address membership and registered backing admission. */
     static final class EntryAuthority implements R8NativeValueFrame.FunctionAdmission {
-        private final FunctionEntry entry;private final List<R8NativePlanProducer.Call> candidates;private final EntrySource source;private final Supplier<String> ids;
+        private final FunctionEntry entry;private final List<R8NativePlanProducer.Call> candidates;private final EntrySource source;private final VerifiedInvocation invocation;private final Supplier<String> ids;
         private final Map<R8WordBuilder,Authorized> bindings=new IdentityHashMap<>();
-        EntryAuthority(FunctionEntry entry,List<R8NativePlanProducer.Call> candidates,EntrySource source,Supplier<String> ids){
-            this.entry=entry;this.candidates=List.copyOf(candidates);this.source=Objects.requireNonNull(source);this.ids=Objects.requireNonNull(ids);
+        EntryAuthority(FunctionEntry entry,List<R8NativePlanProducer.Call> candidates,EntrySource source,VerifiedInvocation invocation,Supplier<String> ids){
+            this.entry=entry;this.candidates=List.copyOf(candidates);this.source=Objects.requireNonNull(source);this.invocation=Objects.requireNonNull(invocation);this.ids=Objects.requireNonNull(ids);
             for(var candidate:candidates)if(candidate.actual().entry()!=entry)throw invalid("Native caller-plan candidate targets another exact FunctionEntry");
         }
         @Override public AuthorizedCall authorize(R8WordBuilder b,NativeContext context,FunctionEntry actual,Label refused){
@@ -74,6 +75,7 @@ final class R8NativeFrameAdmission {
             b.jump(refused);b.mark(matched);
             verifyReserved(b,context,root,material.ticket(),true,refused);
             Regions regions=verifyFrames(b,context,root,material.frames(),entry.args(),entry.result(),refused);
+            invocation.reobserve(b,context,entry,material,refused);
             bindings.put(b,new Authorized(material,entry,regions));return new AuthorizedCall(digest,regions);
         }
         /** Invoke only after the existing product frame transport has validated actual arguments/loan custody. */

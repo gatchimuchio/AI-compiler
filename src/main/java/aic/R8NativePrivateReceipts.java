@@ -97,7 +97,7 @@ final class R8NativePrivateReceipts {
             Map.entry("memory_domain_generation",expected.memoryGeneration()),Map.entry("directory_identity",expected.identity()),Map.entry("directory_generation",expected.generation()),Map.entry("directory_charge",expected.charge()),Map.entry("record_table_identity",expected.tableIdentity()),Map.entry("record_table_generation",expected.tableGeneration()),
             Map.entry("records_base",expected.records()),Map.entry("records_capacity",expected.capacity()),Map.entry("records_extent",expected.recordsExtent()),Map.entry("records_charge",expected.recordsCharge()),Map.entry("directory_gate",gate),Map.entry("retention_authority",expected.retentionAuthority()),Map.entry("retention_charge",expected.retentionCharge()));
     }
-    private static void validateLocked(R8WordBuilder b,Handle handle,Label unknown){
+    static void validateLocked(R8WordBuilder b,Handle handle,Label unknown){
         Root root=handle.root();DirectoryGrant expected=handle.grant();Reg address=expected.address();equal(b,handle.gate(),directoryLock(b,root.directory()),unknown);
         constant(b,dir(b,address,"magic"),MAGIC,unknown);constant(b,loadWord(b,address,8),contract().directory.stride()<<32|1,unknown);
         for(var field:header(root,expected,handle.gate()).entrySet())equal(b,dir(b,address,field.getKey()),field.getValue(),unknown);
@@ -139,8 +139,19 @@ final class R8NativePrivateReceipts {
     /** Actual protected grants/observations are reobserved under the existing gates; no external provider invocation here. */
     interface Authority {
         void reservationLocked(R8WordBuilder b,Handle handle,Reservation actual,Label refused);
+        void entryLocked(R8WordBuilder b,Handle handle,Ticket ticket,EntryProof actual,Label unknown);
         void transitionLocked(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Phase to,Reg transitionObservation,Map<String,Reg> observed,Label unknown);
         void roleReleaseLocked(R8WordBuilder b,Handle handle,Ticket ticket,Role role,Reg actualObservation,Label unknown);
+    }
+    /** At an entry with multiple admitted CallPlans, the actual selected source identity is a native value. */
+    record EntryProof(Map<String,Reg> immutable,List<RoleBacking> backing){
+        EntryProof{
+            immutable=Map.copyOf(immutable);backing=List.copyOf(backing);
+            shape(immutable.keySet().equals(Set.of("ticket_id","row_generation","worker_id","worker_generation","actor_id","actor_generation","parent_depth","reserved_before","unknown_hold_before",
+                "parent_scope","parent_scope_identity","parent_lifetime","recipient_scope","recipient_scope_identity","recipient_lifetime","parent_ticket_id","source_kind","source_authority","source_site",
+                "source_occurrence_slot","source_semantic_sequence","source_admission_ordinal","source_observation","callee_function_registry_index","callee_module_id","callee_module_generation","immutable_call_plan_address",
+                "frame_resource_reservation","physical_stack_grant","cleanup_plan","continuation_plan","variadic_binding")),"Actual entry immutable receipt field population differs");
+        }
     }
     private static Reg rowAt(R8WordBuilder b,Handle handle,Reg index,Label bad){
         require(b,ult(b,index,handle.grant().capacity()),bad);Reg offset=checkedMultiply(b,index,contract().record.stride(),bad);atMost(b,checkedAdd(b,offset,b.literal(contract().record.stride()),bad),handle.grant().recordsExtent(),bad);Reg row=checkedAdd(b,handle.grant().records(),offset,bad);b.pointer(row,"HEAP");return row;
@@ -273,7 +284,8 @@ final class R8NativePrivateReceipts {
         Reg gate=handle.gate();Label bad=b.label("private-receipt-reobserve-invalid"),ready=b.label("private-receipt-reobserved");acquire(b,gate);verifyLocked(b,handle,expected,selected,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
     /** Resolve exact invocation by actual current worker and incoming four-place convention, without retaining a row address. */
-    static Ticket resolveEntry(R8WordBuilder b,Handle handle,NativeContext received,FrameTicket frame,Frames material,Reg functionIndex,Label unknown){
+    static Ticket resolveEntry(R8WordBuilder b,Handle handle,NativeContext received,FrameTicket frame,Frames material,Reg functionIndex,R8NativeHelperPlans.FunctionEntry entry,EntryProof proof,Authority authority,Label unknown){
+        for(Role key:Role.values()){RoleBacking backing=role(proof.backing(),key);long count=extent(entry.args(),entry.result(),key);shape(count==0?backing==null:backing!=null&&backing.extent()==count&&backing.alignment()==alignment(entry.args(),entry.result(),key),"Exact actual callee entry role shape differs");}
         Reg gate=handle.gate();Label bad=b.label("private-receipt-entry-invalid"),ready=b.label("private-receipt-entry-selected");acquire(b,gate);validateLocked(b,handle,bad);
         Root root=handle.root();equal(b,received.context(),root.context(),bad);
         var current=R8NativeActorLowering.privateFrameRows(b,received,bad);
@@ -287,6 +299,8 @@ final class R8NativePrivateReceipts {
         equal(b,cell(b,row,"recipient_scope"),frame.recipientScope(),bad);equal(b,cell(b,row,"recipient_scope_identity"),frame.recipientIdentity(),bad);equal(b,cell(b,row,"recipient_lifetime"),frame.recipientLifetime(),bad);
         equal(b,cell(b,row,"reserved_before"),frame.reservedBefore(),bad);equal(b,cell(b,row,"unknown_hold_before"),frame.unknownHold(),bad);equal(b,cell(b,row,"callee_function_registry_index"),functionIndex,bad);
         equal(b,cell(b,row,"immutable_call_plan_address"),received.plan(),bad);equal(b,cell(b,row,"argument_start"),frame.startObservation(),bad);equal(b,cell(b,row,"argument_custody_committed"),frame.argumentsObservation(),bad);
+        for(var value:proof.immutable().entrySet())equal(b,cell(b,row,value.getKey()),value.getValue(),bad);
+        for(Role key:Role.values())exactRoleLocked(b,handle,row,key,role(proof.backing(),key),bad);
         for(String observation:List.of("depth_reserved","argument_start","argument_custody_committed","argument_packet_staged","invocation_dispatch_intent"))nonzero(b,cell(b,row,observation),bad);
         equal(b,received.arguments(),material.arguments().address(),bad);equal(b,received.stagedResult(),material.result().address(),bad);
         Map<Role,Region> expected=new LinkedHashMap<>();expected.put(Role.ARGUMENT_FRAME,material.arguments());expected.put(Role.ARGUMENT_BITMAP,material.argumentsBitmap());expected.put(Role.RESULT_FRAME,material.result());expected.put(Role.RESULT_BITMAP,material.resultBitmap());
@@ -300,6 +314,7 @@ final class R8NativePrivateReceipts {
         }
         for(int j=0;j<4;j++)equal(b,loadWord(b,received.plan(),120+8L*j),loadWord(b,row,contract().record.field("callsite_authority_digest").offset()+8L*j),bad);
         b.move(id,cell(b,row,"ticket_id"));b.move(generation,cell(b,row,"row_generation"));b.binary("ADD",count,count,b.literal(1));
+        authority.entryLocked(b,handle,new Ticket(id,generation),proof,bad);
         b.mark(next);b.binary("ADD",cursor,cursor,b.literal(1));b.jump(loop);b.mark(done);constant(b,count,1,bad);nonzero(b,generation,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return new Ticket(id,generation);
     }
     private static void expectedFieldForRole(R8WordBuilder b,Reg tuple,String field,String domain,String name,Label bad){constant(b,part(b,tuple,field),R8NativeSidecars.enumCode(domain,name),bad);}
@@ -340,8 +355,8 @@ final class R8NativePrivateReceipts {
             case EXIT_PENDING->merged(TERMINAL,Set.of("cleanup_terminal","scope_retirement"));
             case CALLER_CLAIM_PENDING->from==Phase.INVOCATION_START_INTENT?merged(TERMINAL,Set.of("caller_claim","invocation_dispatch_observation")):Set.of("caller_claim");
             case BACKING_RELEASE_PENDING->Set.of("backing_release_start");
-            case CALLER_SETTLED->Set.of("backing_release","retained_evidence","caller_terminal_status");
-            case UNENTERED_REFUSED->from==Phase.BACKING_RELEASE_PENDING?Set.of("backing_release","retained_evidence","caller_terminal_status","caller_failure_record"):Set.of("retained_evidence","caller_terminal_status","caller_failure_record");
+            case CALLER_SETTLED->Set.of("backing_release","caller_terminal_status");
+            case UNENTERED_REFUSED->from==Phase.BACKING_RELEASE_PENDING?Set.of("backing_release","caller_terminal_status","caller_failure_record"):Set.of("caller_terminal_status","caller_failure_record");
             default->Set.of();
         };
     }
@@ -403,16 +418,38 @@ final class R8NativePrivateReceipts {
     static void advance(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Phase to,Reg transitionObservation,Map<String,Reg> observed,Authority authority,Label unknown){
         Reg gate=handle.gate();Label bad=b.label("private-receipt-transition-invalid"),ready=b.label("private-receipt-transition-published");acquire(b,gate);advanceLocked(b,handle,ticket,from,to,transitionObservation,observed,authority,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
+    static Reg currentPhaseLocked(R8WordBuilder b,Handle handle,Ticket ticket,Label unknown){
+        validateLocked(b,handle,unknown);Reg row=findLocked(b,handle,ticket,unknown);ownerLocked(b,handle,row,unknown);return cell(b,row,"phase");
+    }
+    static void confirmUnknownLocked(R8WordBuilder b,Handle handle,Ticket ticket,Label unknown){
+        validateLocked(b,handle,unknown);Reg row=findLocked(b,handle,ticket,unknown);ownerLocked(b,handle,row,unknown);require(b,is(b,row,Phase.UNKNOWN_HELD),unknown);
+        constant(b,cell(b,row,"caller_terminal_status"),2,unknown);nonzero(b,cell(b,row,"caller_failure_record"),unknown);
+    }
+    static void verifyClaimedPacket(R8WordBuilder b,Handle handle,Ticket ticket,Reg observedOrigin,Label unknown){
+        Reg gate=handle.gate();Label bad=b.label("private-receipt-claimed-packet-invalid"),ready=b.label("private-receipt-claimed-packet-ready");acquire(b,gate);validateLocked(b,handle,bad);
+        Reg row=findLocked(b,handle,ticket,bad);ownerLocked(b,handle,row,bad);require(b,is(b,row,Phase.CALLER_RECONCILE_PENDING),bad);constant(b,cell(b,row,"terminal_status"),0,bad);nonzero(b,cell(b,row,"caller_claim"),bad);nonzero(b,cell(b,row,"caller_reconciliation_start"),bad);
+        equal(b,cell(b,row,"terminal_origin"),observedOrigin,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+    }
+    static Reg phaseValue(R8WordBuilder b,Phase phase){return phase(b,phase);}
     /** Claim and check actual physical status before permitting any ordinary result read or owner consumption. */
     static void claim(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Reg physicalStatus,Reg claimObservation,Map<String,Reg> observed,Authority authority,Label unknown){
+        Reg gate=handle.gate();Label bad=b.label("private-receipt-claim-invalid"),ready=b.label("private-receipt-claim-published");acquire(b,gate);
+        claimLocked(b,handle,ticket,from,physicalStatus,claimObservation,observed,authority,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+    }
+    static void claimLocked(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Reg physicalStatus,Reg claimObservation,Map<String,Reg> observed,Authority authority,Label bad){
         shape(from==Phase.RETURN_READY||from==Phase.INVOCATION_START_INTENT,"Only a proved terminal call can be claimed");
         shape(observed.containsKey("caller_claim"),"Actual one-shot claim observation is required");
-        Reg gate=handle.gate();Label bad=b.label("private-receipt-claim-invalid"),ready=b.label("private-receipt-claim-published");acquire(b,gate);validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);
+        validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);
         Reg expected=from==Phase.RETURN_READY?cell(b,row,"terminal_status"):observed.get("terminal_status");
         shape(expected!=null,"Actual positive refusal observation required");equal(b,expected,physicalStatus,bad);equal(b,claimObservation,observed.get("caller_claim"),bad);
-        advanceLocked(b,handle,ticket,from,Phase.CALLER_CLAIM_PENDING,claimObservation,observed,authority,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        advanceLocked(b,handle,ticket,from,Phase.CALLER_CLAIM_PENDING,claimObservation,observed,authority,bad);
     }
     /** Exact per-role release observation follows actual release under the prior pending receipt; replay is forbidden. */
+    static void beforeRoleRelease(R8WordBuilder b,Handle handle,Ticket ticket,RoleBacking expected,Label unknown){
+        Reg gate=handle.gate();Label bad=b.label("private-receipt-release-claim-invalid"),ready=b.label("private-receipt-release-claim-ready");acquire(b,gate);validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);ownerLocked(b,handle,row,bad);
+        require(b,is(b,row,Phase.BACKING_RELEASE_PENDING),bad);nonzero(b,cell(b,row,"backing_release_start"),bad);constant(b,cell(b,row,releaseField(expected.role())),0,bad);
+        exactRoleLocked(b,handle,row,expected.role(),expected,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+    }
     static void roleReleased(R8WordBuilder b,Handle handle,Ticket ticket,Role role,Reg actualObservation,Authority authority,Label unknown){
         Reg gate=handle.gate();Label bad=b.label("private-receipt-release-invalid"),ready=b.label("private-receipt-role-released");acquire(b,gate);validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);ownerLocked(b,handle,row,bad);
         require(b,is(b,row,Phase.BACKING_RELEASE_PENDING),bad);nonzero(b,cell(b,row,"backing_release_start"),bad);nonzero(b,part(b,tuple(b,row,role,bad),"extent_bytes"),bad);constant(b,cell(b,row,releaseField(role)),0,bad);nonzero(b,actualObservation,bad);
@@ -421,8 +458,8 @@ final class R8NativePrivateReceipts {
     /** Known terminal rows remain charged until the independently retained exact full evidence is acknowledged. */
     static void recycle(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Reg durableAck,Authority authority,Label unknown){
         shape(from==Phase.CALLER_SETTLED||from==Phase.UNENTERED_REFUSED,"Unresolved receipts cannot be recycled");Reg gate=handle.gate();Label bad=b.label("private-receipt-recycle-invalid"),ready=b.label("private-receipt-recycled");acquire(b,gate);validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);
-        require(b,is(b,row,from),bad);nonzero(b,durableAck,bad);equal(b,cell(b,row,"retained_evidence"),durableAck,bad);
+        require(b,is(b,row,from),bad);nonzero(b,durableAck,bad);Reg prior=cell(b,row,"retained_evidence");require(b,binary(b,"OR",eq(b,prior,b.literal(0)),eq(b,prior,durableAck)),bad);
         if(from==Phase.CALLER_SETTLED){nonzero(b,cell(b,row,"backing_release"),bad);requireReleased(b,row,bad);}
-        authority.transitionLocked(b,handle,ticket,from,Phase.FREE,durableAck,Map.of(),bad);zero(b,row,b.literal(contract().record.stride()));physicalFence(b);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        authority.transitionLocked(b,handle,ticket,from,Phase.FREE,durableAck,Map.of("retained_evidence",durableAck),bad);put(b,row,"retained_evidence",durableAck);physicalFence(b);zero(b,row,b.literal(contract().record.stride()));physicalFence(b);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
 }

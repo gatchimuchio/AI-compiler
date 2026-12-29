@@ -71,6 +71,10 @@ final class R8NativeCallBorrow {
                  Reg lower,Reg upper,Reg parentLease,Reg sourceScope,Reg recipientScope,Reg recipientLifetime,
                  Reg access,Reg rights,Reg boundary,Reg authority,Reg reservation,R8NativeArenaAllocator.OrdinaryGroupClaim group,GroupBinding groupBinding){}
     record Start(Reg status,Reg evidence){}
+    @FunctionalInterface interface ArgumentReceipt {
+        /** Common directory gate remains held. Start is before the first custody mutation, commit after common actual receipt publication. */
+        void observe(R8WordBuilder b,Reg directory,Reg gate,boolean start,Reg observation,Label unknown);
+    }
     record PreparedReceipt(Reg identity,Reg row){}
     record LoanReceipt(Leaf leaf,Reg descriptor,Reg lease,Reg allocation,Reg generation,Reg originalSource,Reg access,Reg active,Reg present,R8NativeFixedBorrowGroup.Receipt group){}
     record Result(Reg status,Reg observation,List<Slot> arguments,List<LoanReceipt> loans,R8NativeFunctionTransport.OwnerFrameResult ownerReceipt,
@@ -195,6 +199,9 @@ final class R8NativeCallBorrow {
         if(monitor!=null){Label same=b.label("private-frame-monitor-release-alias");b.branchZero(not(b,eq(b,monitor,atomic)),same);release(b,monitor);b.mark(same);}
     }
     static Result emit(R8WordBuilder b,Environment env,Frame frame,Reservation reserved,List<Slot> preparedArguments,List<Plan> plans,R8NativePrivateMixedOwner.Material mixed,R8NativePrivateArgumentBoundary.Material all,Label invalid){
+        return emit(b,env,frame,reserved,preparedArguments,plans,mixed,all,null,invalid);
+    }
+    static Result emit(R8WordBuilder b,Environment env,Frame frame,Reservation reserved,List<Slot> preparedArguments,List<Plan> plans,R8NativePrivateMixedOwner.Material mixed,R8NativePrivateArgumentBoundary.Material all,ArgumentReceipt callReceipt,Label invalid){
         Runtime rt=reserved.runtime();Authority authority=Objects.requireNonNull(reserved.authority());
         if(!rt.context().equals(env.context())||!rt.actor().equals(env.actor())||!rt.scope().equals(env.scope()))throw invalid("Exact current private call loan runtime required");
         List<Slot> arguments=new ArrayList<>(preparedArguments);List<LoanReceipt> loans=new ArrayList<>();List<Candidate> candidates=new ArrayList<>();
@@ -288,6 +295,7 @@ final class R8NativeCallBorrow {
                 owner==null?Objects.requireNonNull(authority.startLocked(b,frame,reserved,count,uncertain)):R8NativePrivateMixedOwner.startArguments(b,owner,frame,reserved,loans,totalPresent,uncertain);b.move(startEvidence,start.evidence());
         Label started=b.label("frame-borrow-started");b.branchZero(start.status(),started);
         constant(b,start.status(),1,postStart);nonzero(b,start.evidence(),postStart);b.jump(refused);b.mark(started);nonzero(b,start.evidence(),postStart);
+        if(callReceipt!=null)callReceipt.observe(b,directory,gate,true,start.evidence(),postStart);
         var observedPrefix=argumentPrefix(b,env,rt,directory,frame,reserved,owner,group,groupRange,candidates,prefix,postStart,postStart);
         R8NativePrivateArgumentBoundary.preview(b,env,frame,additional,rt,directory,atomic,observedPrefix,startEvidence,postStart,postStart);
         var nested=owner==null?null:new R8NativeScopedMetadataPrefix.Nested(b,scoped,observedPrefix,extraReservation==null?null:extraReservation.shared(),additional==null?null:additional.dynamic(),postStart,postStart);
@@ -328,6 +336,7 @@ final class R8NativeCallBorrow {
         PreparedReceipt actual=Objects.requireNonNull(all==null?authority.prepareReceiptLocked(b,frame,reserved,loans,start.evidence(),postStart):
                 authority.prepareAllReceiptLocked(b,frame,reserved,loans,ownerActual,additionalActual,start.evidence(),postStart));
         nonzero(b,actual.identity(),postStart);pointer(b,actual.row(),8,postStart);authority.commitReceiptLocked(b,actual);
+        if(callReceipt!=null)callReceipt.observe(b,directory,gate,false,actual.identity(),postStart);
         releaseArguments(b,gate,atomic,monitor);var ownerReceipt=R8NativePrivateMixedOwner.finish(b,owner,ownerActual,startEvidence,held);b.move(observation,actual.identity());b.literal(status,0);b.jump(done);
         b.mark(refused);releaseArguments(b,gate,atomic,monitor);b.mark(earlyRefused);
         if(all==null){R8NativePrivateMixedOwner.refused(b,mixed,held);b.move(observation,authority.refused(b,frame,reserved,startEvidence));}
@@ -452,7 +461,10 @@ final class R8NativeCallBorrow {
         }
         return List.copyOf(sources);
     }
-    record ReturnReservation(Runtime runtime,Reg ticket,Reg atomicGate,Reg reservationEvidence,IdentityRange identities,ReturnAuthority authority){}
+    record ReturnReservation(Runtime runtime,Reg ticket,Reg atomicGate,Reg reservationEvidence,IdentityRange identities,ReturnAuthority authority,ArgumentReceipt callReceipt){
+        ReturnReservation(Runtime runtime,Reg ticket,Reg atomicGate,Reg reservationEvidence,IdentityRange identities,ReturnAuthority authority){this(runtime,ticket,atomicGate,reservationEvidence,identities,authority,null);}
+        ReturnReservation withCallReceipt(ArgumentReceipt receipt){return new ReturnReservation(runtime,ticket,atomicGate,reservationEvidence,identities,authority,Objects.requireNonNull(receipt));}
+    }
     /** Actual retained whole-array source loan and its surviving caller ancestor; no reconstructed lease from serialized bits. */
     record NestedReadReturnSource(Reg readRootLease,Reg group,Reg readEvent,Reg readObservation,Reg originalDescriptor,Reg originalType,
                                   Reg referentAllocation,Reg generation,Reg originalParent,Reg lower,Reg upper,Reg lifetimeEvidence,Reg sourcePolicyEvidence,Reg leaseEvidence,
@@ -627,6 +639,7 @@ final class R8NativeCallBorrow {
         b.mark(complete);
         PreparedReceipt receipt=Objects.requireNonNull(authority.prepareReceiptLocked(b,frame,reserved,plan,descriptor,lease,nestedRoot,nestedGroup,startEvidence,postStart));
         nonzero(b,receipt.identity(),postStart);pointer(b,receipt.row(),8,postStart);authority.commitReceiptLocked(b,receipt);
+        if(reserved.callReceipt()!=null)reserved.callReceipt().observe(b,directory,gate,false,receipt.identity(),postStart);
         release(b,gate);release(b,atomic);b.move(observation,receipt.identity());b.literal(status,0);b.jump(done);
         b.mark(denied);release(b,gate);release(b,atomic);b.move(observation,authority.refused(b,frame,reserved,startEvidence));nonzero(b,observation,held);
         b.literal(descriptor,0);b.literal(lease,0);b.literal(status,3);b.jump(done);
@@ -802,6 +815,7 @@ final class R8NativeCallBorrow {
     private static void returnStart(R8WordBuilder b,Frame frame,ReturnReservation reserved,ReturnPlan plan,Reg descriptor,Reg lease,Reg nestedRoot,Reg nestedGroup,Reg evidence,Label denied,Label unknown){
         Start actual=Objects.requireNonNull(reserved.authority().startLocked(b,frame,reserved,plan,descriptor,lease,nestedRoot,nestedGroup,unknown));b.move(evidence,actual.evidence());
         Label started=b.label("return-borrow-started");b.branchZero(actual.status(),started);constant(b,actual.status(),1,unknown);nonzero(b,evidence,unknown);b.jump(denied);b.mark(started);nonzero(b,evidence,unknown);
+        if(reserved.callReceipt()!=null){Reg directory=directory(b,reserved.runtime().context(),unknown);reserved.callReceipt().observe(b,directory,directoryLock(b,directory),true,evidence,unknown);}
     }
 
     record CopyReturnLeaf(int pieceOrdinal,List<R8LegalIR.PathStep> path,Type type,Reg source,Reg active){
@@ -940,6 +954,10 @@ final class R8NativeCallBorrow {
     }
     static CopyReturnResult emitScopedReturn(R8WordBuilder b,Environment env,Frame frame,CopyReturnReservation reserved,CopyReturnPlan plan,
                                             Slot preparedValue,R8NativePrivateMixedOwner.Material mixed,R8NativePrivateArgumentBoundary.Material all,Label invalid){
+        return emitScopedReturn(b,env,frame,reserved,plan,preparedValue,mixed,all,null,invalid);
+    }
+    static CopyReturnResult emitScopedReturn(R8WordBuilder b,Environment env,Frame frame,CopyReturnReservation reserved,CopyReturnPlan plan,
+                                            Slot preparedValue,R8NativePrivateMixedOwner.Material mixed,R8NativePrivateArgumentBoundary.Material all,ArgumentReceipt callReceipt,Label invalid){
         Runtime rt=reserved.runtime();CopyReturnAuthority authority=Objects.requireNonNull(reserved.authority());
         if(!rt.context().equals(env.context())||!rt.actor().equals(env.actor())||!rt.scope().equals(env.scope())||
                 !preparedValue.type().equals(plan.original().type())||!preparedValue.pieces().equals(plan.original().pieces()))throw invalid("Actual ordinary COPY return context/shape differs");
@@ -1036,6 +1054,7 @@ final class R8NativeCallBorrow {
         Start start=all!=null?Objects.requireNonNull(authority.startAllReturnLocked(b,frame,reserved,plan,copies,scoped,additional,checkedAdd(b,totalPresent,extraDescriptors,uncertain),uncertain)):
                 owner==null?Objects.requireNonNull(authority.startLocked(b,frame,reserved,plan,count,uncertain)):R8NativePrivateMixedOwner.startReturn(b,owner,frame,reserved,plan,copies,totalPresent,uncertain);b.move(startEvidence,start.evidence());
         Label started=b.label("copy-return-started");b.branchZero(start.status(),started);constant(b,start.status(),1,postStart);nonzero(b,start.evidence(),postStart);b.jump(denied);b.mark(started);nonzero(b,start.evidence(),postStart);
+        if(callReceipt!=null)callReceipt.observe(b,directory,gate,true,start.evidence(),postStart);
         var observedPrefix=returnPrefix(b,env,rt,directory,frame,reserved,plan,owner,group,groupRange,staged,prefix,postStart,postStart);
         R8NativePrivateArgumentBoundary.preview(b,env,frame,additional,rt,directory,atomic,observedPrefix,startEvidence,postStart,postStart);
         var nested=owner==null?null:new R8NativeScopedMetadataPrefix.Nested(b,scoped,observedPrefix,extraReservation==null?null:extraReservation.shared(),postStart,postStart);
@@ -1074,6 +1093,7 @@ final class R8NativeCallBorrow {
         PreparedReceipt receipt=Objects.requireNonNull(all==null?authority.prepareReceiptLocked(b,frame,reserved,plan,copies,start.evidence(),postStart):
                 authority.prepareAllReceiptLocked(b,frame,reserved,plan,copies,ownerActual,additionalActual,start.evidence(),postStart));
         nonzero(b,receipt.identity(),postStart);pointer(b,receipt.row(),8,postStart);authority.commitReceiptLocked(b,receipt);
+        if(callReceipt!=null)callReceipt.observe(b,directory,gate,false,receipt.identity(),postStart);
         releaseArguments(b,gate,atomic,monitor);var ownerReceipt=R8NativePrivateMixedOwner.finish(b,owner,ownerActual,startEvidence,held);b.move(observation,receipt.identity());b.literal(status,0);b.jump(done);
         b.mark(denied);releaseArguments(b,gate,atomic,monitor);b.mark(earlyRefused);
         if(all==null){R8NativePrivateMixedOwner.refused(b,mixed,held);b.move(observation,authority.refused(b,frame,reserved,startEvidence));}

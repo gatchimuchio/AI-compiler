@@ -316,8 +316,8 @@ final class R8HostProviders {
             sources.add(retained.asset(SUPPLY,prepared.providerId));
             sources.add(retained.asset("DP20_RevisedProviderJavaConstruction.jsonl","same-jar-construction-design"));
             i.proofFiles().forEach((role,pin)->sources.add(retained.pin(pin,"host-proof-"+role.name())));
-            if(i.approvedPrograms().stream().anyMatch(program->program.role()==ProgramRole.LINK_TOOL))
-                sources.add(retained.metadata("native-link-host-inputs",nativeLinkInputs()));
+            if(grant.permittedActions().contains(R8Policy.Action.LINK)&&i.approvedPrograms().stream().anyMatch(program->program.role()==ProgramRole.LINK_TOOL))
+                sources.add(retained.metadata("native-link-host-inputs",nativeLinkInputs(retained,sources)));
             Map<String,Object> existing=i.facilities() instanceof LinuxFacilities l
                     ?Json.obj("state","KNOWN","value",retained.pin(l.systemdRun(),"systemd-run"))
                     :Json.obj("state","NOT_APPLICABLE","reason","Product same-JAR native OS adapter");
@@ -355,10 +355,11 @@ final class R8HostProviders {
             R8Schema.ofAsset("DP20_RevisedProviderProtocol.schema.json").validate("ProviderProfile",profile);
             return profile;
         }
-        private Map<String,Object> nativeLinkInputs(){
+        private Map<String,Object> nativeLinkInputs(ProviderEvidence retained,List<Map<String,Object>> sources){
             Installation i=prepared.install;List<Map<String,Object>> programs=new ArrayList<>();
             for(ApprovedProgram program:i.approvedPrograms())if(program.role()==ProgramRole.LINK_TOOL){
-                verifyBound(program.file());programs.add(Json.obj("role",program.role().name(),"physical_path",program.file().path().toString(),"execution_path",program.executionPath().toString(),"size_bytes",Long.toString(program.file().sizeBytes()),"sha256",program.file().sha256(),"file_identity",R8Policy.stableFileIdentity(program.file().path()),"architecture",program.architecture().name()));
+                verifyBound(program.file());Map<String,Object> binary=retained.pin(program.file(),"native-linker-binary-"+(programs.size()+1));sources.add(binary);
+                programs.add(Json.obj("role",program.role().name(),"physical_path",program.file().path().toString(),"execution_path",program.executionPath().toString(),"size_bytes",Long.toString(program.file().sizeBytes()),"sha256",program.file().sha256(),"file_identity",R8Policy.stableFileIdentity(program.file().path()),"architecture",program.architecture().name(),"actual_binary_ref",binary));
             }
             PinnedFile sdk=i.proofFiles().get(ProofRole.SDK_IDENTITY);verifyBound(sdk);
             Map<String,Object> sdkPin=Json.obj("physical_path",sdk.path().toString(),"size_bytes",Long.toString(sdk.sizeBytes()),"sha256",sdk.sha256(),"file_identity",R8Policy.stableFileIdentity(sdk.path()));

@@ -127,7 +127,7 @@ final class R8NativeSelector {
         Reg closure=boundary.observedFailureExit(builder,context,actual,cause,invalid);
         Label known=builder.label("known-frame-failure-closed");
         builder.branchZero(builder.binary("XOR",closure,builder.literal(primaryStatus)),known);
-        builder.status(2);builder.mark(known);
+        boundary.finalizeFrame(builder,context,2,invalid);builder.status(2);builder.mark(known);
     }
     private final Continuation continuation=new Continuation(){
         @Override public void terminal(int status,String outcome,String diagnostic,Reg lane){Admission saved=active;finishAdmission(outcome,diagnostic,lane);active=saved;boundary.finalizeFrame(builder,context,status,invalid);builder.status(status);}
