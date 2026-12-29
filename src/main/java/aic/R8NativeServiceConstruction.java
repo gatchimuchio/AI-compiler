@@ -177,7 +177,8 @@ final class R8NativeServiceConstruction implements Construction {
         if(R8NativeActorServices.supportsService(service)){
             if(service.endsWith(".spawn")){require(!c.binding().argumentTypes().isEmpty(),"Actual actor entry argument unavailable");roles=new ArrayList<>(List.of("entry"));for(int i=1;i<c.binding().argumentTypes().size();i++)roles.add("arg"+(i-1));roles.addAll(List.of("capability","effect"));}
             else{roles=switch(service){case "thread.join","task.await"->List.of("handle","deadline","effect");case "thread.detach"->List.of("handle","effect");case "task.cancel"->List.of("handle","reason","effect");default->throw unavailable("Unknown selected actor service");};primary="handle";}
-            return new Shape(Family.ACTOR,roles,primary,6);
+            int terminal=Set.of("thread.join","task.await").contains(service)?payloadCount(c.binding().p(),List.of("outcome","PARTIAL","observed")):0;
+            return new Shape(Family.ACTOR,roles,primary,Math.addExact(6,terminal));
         }
         if(R8NativeMemoryService.supportsService(service))return new Shape(Family.MEMORY,service.equals("memory.allocate")?List.of("size","alignment","capability","effect"):List.of("base","capability","effect"),primary,4);
         count=Math.addExact(3,Math.addExact(payloadCount(c.binding().t(),List.of("outcome","COMPLETED")),payloadCount(c.binding().p(),List.of("outcome","PARTIAL","observed"))));
@@ -252,15 +253,22 @@ final class R8NativeServiceConstruction implements Construction {
         else verifySymbol(actual.resultAssembler(),SymbolRole.RESULT_ASSEMBLER,materials.transitionResultIds().size(),typedIds().size());
     }
     @Override public String kernelSymbol(SelectedRecipe recipe,Map<String,Object> step){verifyKernel(recipe,step,ContentRef.read(step.get("kernel_ref")));require(actual.resultAssembler()!=null,"Product-owned typed result assembly does not require an external symbol");return actual.resultAssembler().helperKey();}
-    @Override public void emitRegisteredKernel(R8WordBuilder b,NativeContext caller,SelectedRecipe recipe,Map<String,Object> step,R8NativeProtectedCalls protectedCalls,R8NativeSelector.Admission original,ValueBank values,List<Slot> operands,List<Reg> input,List<Reg> output,R8MachineIR.Label unresolved){
+    @Override public R8NativeServiceTerminalReceipt.Snapshot captureTerminalSource(R8WordBuilder b,NativeContext caller,SelectedRecipe recipe,R8NativeProtectedCalls protectedCalls,R8NativeSelector.Admission original,ValueBank values,List<Slot> operands,R8MachineIR.Label unavailable){
+        ready(recipe);if(productAssembler==null)return null;
+        Reg token=originalEffectToken(values,operands);var root=protectedCalls.root(b,caller.context(),unavailable);
+        return R8NativeServiceTerminalReceipt.capture(b,caller,root,original,token,c.registry().type(c.binding().tokenType().id()),unavailable);
+    }
+    @Override public void emitRegisteredKernel(R8WordBuilder b,NativeContext caller,SelectedRecipe recipe,Map<String,Object> step,R8NativeProtectedCalls protectedCalls,R8NativeSelector.Admission original,R8NativeServiceTerminalReceipt.Snapshot terminalSource,ValueBank values,List<Slot> operands,List<Reg> input,List<Reg> output,R8MachineIR.Label unresolved){
         if(productAssembler!=null){
             verifyKernel(recipe,step,ContentRef.read(step.get("kernel_ref")));
-            String effectRole=roleIds.get(roleIds.containsKey("effect")?"effect":"token");OriginalOperand token=values.original(effectRole,operands);
-            require(token.piece()==-1&&token.actual().type().equals(c.binding().tokenType())&&token.registers().size()==1,"Actual original effect token source occurrence differs");
             R8NativeServiceResultAssembler.VectorInputs vector=R8NativeExternalVector.supports(recipe.serviceId())?new R8NativeServiceResultAssembler.VectorInputs(optionalOriginal("mask",values,operands),optionalOriginal("merge",values,operands)):null;
-            R8NativeServiceResultAssembler.emit(b,caller,protectedCalls,original,productAssembler,token.registers().get(0),vector,input,output,unresolved);return;
+            R8NativeServiceResultAssembler.emit(b,caller,protectedCalls,original,productAssembler,originalEffectToken(values,operands),Objects.requireNonNull(terminalSource),vector,input,output,unresolved);return;
         }
         String key=kernelSymbol(recipe,step);R8NativeServiceAdapterCall.Registered adapter=adapterCalls.get(key);require(adapter!=null&&adapter.inputIds().equals(step.get("argument_value_refs"))&&adapter.outputIds().equals(step.get("result_value_refs")),"Actual registered native result assembler transport unavailable");R8NativeServiceAdapterCall.emit(b,caller,protectedCalls,original,adapter,input,output,unresolved);
+    }
+    private Reg originalEffectToken(ValueBank values,List<Slot> operands){
+        String effectRole=roleIds.get(roleIds.containsKey("effect")?"effect":"token");OriginalOperand token=values.original(effectRole,operands);
+        require(token.piece()==-1&&token.actual().type().equals(c.binding().tokenType())&&token.registers().size()==1,"Actual original effect token source occurrence differs");return token.registers().get(0);
     }
     private Slot optionalOriginal(String role,ValueBank values,List<Slot> operands){
         String id=roleIds.get(role);if(id==null)return null;

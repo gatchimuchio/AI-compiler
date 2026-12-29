@@ -181,6 +181,16 @@ final class R8NativeActorLowering {
         equal(b,get(b,row,OUTCOME,"sequence"),seq,bad);equal(b,get(b,row,OUTCOME,"outcome_id"),id,bad);expected(b,row,OUTCOME,"evidence_state",PREPARED,bad);equal(b,get(b,row,OUTCOME,"actor_id"),c.actorId(),bad);equal(b,get(b,row,OUTCOME,"actor_generation"),c.actorGen(),bad);equal(b,get(b,row,OUTCOME,"worker_id"),c.workerId(),bad);equal(b,get(b,row,OUTCOME,"worker_generation"),c.workerGen(),bad);
         equal(b,get(b,row,OUTCOME,"occurrence_slot_id"),field(b,slot,STEP,"slot_id"),bad);equal(b,get(b,row,OUTCOME,"occurrence_charge_id"),field(b,slot,STEP,"charge_id"),bad);equal(b,get(b,row,OUTCOME,"ring_charge_id"),ring.table().charge(),bad);equal(b,get(b,row,OUTCOME,"ledger_generation"),field(b,c.ledger(),LEDGER,"ledger_generation"),bad);equal(b,get(b,row,OUTCOME,"semantic_site"),field(b,slot,STEP,"semantic_site"),bad);equal(b,get(b,row,OUTCOME,"semantic_sequence"),field(b,slot,STEP,"semantic_sequence"),bad);return new Reservation(id,seq,row);
     }
+    /** Read the existing PREPARED semantic outcome reservation. It is not a service effect completion. */
+    record ServiceReservation(Reg identity,Reg sequence){}
+    static ServiceReservation activeServiceReservation(R8WordBuilder b,NativeContext context,Admission admission,Label invalid){
+        Current c=current(b,context,invalid);StepSlot ticket=admission.slot();Reg slot=slotAtDepth(b,c,actualDepth(b,c,invalid),invalid);
+        equal(b,slot,ticket.occurrenceRecord(),invalid);expectedField(b,slot,STEP,"evidence_state",STARTED,invalid);equal(b,ticket.actorId(),c.actorId(),invalid);equal(b,ticket.actorGeneration(),c.actorGen(),invalid);equal(b,ticket.workerId(),c.workerId(),invalid);equal(b,ticket.workerGeneration(),c.workerGen(),invalid);
+        equal(b,field(b,slot,STEP,"semantic_site"),ticket.semanticSite(),invalid);equal(b,field(b,slot,STEP,"semantic_sequence"),ticket.eventSequence(),invalid);nonzero(b,admission.ordinal(),invalid);equal(b,field(b,slot,STEP,"observed_admission_ordinal"),admission.ordinal(),invalid);
+        Reg lock=ledgerLock(b,c.ledger()),identity=b.fresh("service-active-outcome-reservation"),sequence=b.fresh("service-active-outcome-sequence");Label bad=b.label("service-outcome-reservation-invalid"),done=b.label("service-outcome-reservation-read");
+        acquire(b,lock);Reservation existing=reservation(b,c,ring(b,c,bad),slot,bad);constant(b,get(b,existing.row(),OUTCOME,"admission_ordinal"),0,bad);b.move(identity,existing.id());b.move(sequence,existing.sequence());release(b,lock);b.jump(done);b.mark(bad);release(b,lock);b.jump(invalid);b.mark(done);
+        return new ServiceReservation(identity,sequence);
+    }
     private static long outcomeCode(String value){Long id=Holder.GEOMETRY.outcomes.get(value);if(id==null)throw defect("Unknown exact native occurrence outcome "+value);return id;}
     Reg observation(R8WordBuilder b,NativeContext context,Admission admission,String outcome,String diagnostic,Reg lane,Label invalid){
         if(outcome.equals("NOT_STARTED"))throw defect("An admitted observation cannot use the unstarted outcome");long code=outcomeCode(outcome),diag=catalog.diagnostic(diagnostic);if(outcome.equals("TRAPPED")&&diag==0)throw defect("Actual trapped outcome requires exact diagnostic");

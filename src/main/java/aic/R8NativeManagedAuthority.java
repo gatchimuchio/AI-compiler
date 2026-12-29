@@ -1,0 +1,27 @@
+package aic;
+
+import aic.R8ManagedMeter.CounterKey;
+import aic.R8ManagedMeter.Metric;
+import aic.R8ProtectedNativeManagedPlan.Binding;
+import java.util.*;
+import java.util.function.Supplier;
+
+/** Product managed admission bridge from the independently admitted native runtime to the real ledger backend. */
+final class R8NativeManagedAuthority implements R8NativeProcessAuthority.ManagedAuthority {
+    record Registration(Binding binding,R8NativeManagedLedgerBacking.Bootstrap actualBootstrap){Registration{Objects.requireNonNull(binding);Objects.requireNonNull(actualBootstrap);}}
+    @FunctionalInterface interface AdmissionProducer {
+        Registration admit(R8EffectBroker.Plan plan,R8HostProviders.Launch launch,R8Policy.Grant grant,Map<String,Long> verifiedBounds,List<R8EffectBroker.FileAllowance> verifiedFiles,Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> verifiedEffects,long deadline);
+    }
+    private final Supplier<R8GuardSupervisor> supervisor;private final AdmissionProducer producer;
+    R8NativeManagedAuthority(Supplier<R8GuardSupervisor> supervisor,AdmissionProducer producer){this.supervisor=Objects.requireNonNull(supervisor);this.producer=Objects.requireNonNull(producer);}
+    @Override public R8EffectBroker.ManagedPlan authorize(R8EffectBroker.Plan plan,R8HostProviders.Launch launch,R8Policy.Grant grant,Map<String,Long> bounds,List<R8EffectBroker.FileAllowance> files,Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effects,long deadline){
+        require(System.nanoTime()-deadline<0&&Set.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(plan.operation())&&plan.operationId().equals(launch.operationId())&&plan.identity().get("run_id").equals(launch.runId()),"Actual protected native runtime admission scope differs");
+        R8GuardSupervisor guard=Objects.requireNonNull(supervisor.get());var scope=guard.nativeAdmissionScope();require(scope.identity().equals(plan.identity())&&scope.authorization().equals(plan.authorization())&&scope.resourceProfile().equals(plan.resourceProfile())&&scope.workerBinding().equals(plan.binding()),"Actual guarded worker native runtime scope differs");
+        Registration actual=Objects.requireNonNull(producer.admit(plan,launch,grant,bounds,files,effects,deadline));Binding binding=actual.binding();require(binding.plan().equals(plan)&&binding.grant()==grant,"Actual independently admitted managed runtime differs from native launch plan");guard.verifyControllerNativeProof(binding.actualControllerAdmission());
+        for(Metric metric:Metric.values())if(metric.cumulative&&!metric.actorMetric()&&metric!=Metric.PER_PATH_FILE_COUNT&&metric!=Metric.TOTAL_FILE_COUNT&&bounds.containsKey(metric.field))require(Objects.equals(bounds.get(metric.field),binding.demand().get(new CounterKey(metric,binding.runtime().ledgerId()))),"Actual native leased cumulative amount differs from verified launch bound: "+metric.field);
+        Map<Long,Long> rooted=new LinkedHashMap<>();long total=0;for(var file:files){total=Math.addExact(total,file.maximumEntries());for(String root:file.coveringRoots()){Long id=binding.nativeRootScopes().get(root);require(id!=null,"Actual native output root scope not assigned");rooted.merge(id,file.maximumEntries(),Math::addExact);}}
+        if(!files.isEmpty()){require(binding.demand().getOrDefault(new CounterKey(Metric.TOTAL_FILE_COUNT,binding.runtime().ledgerId()),-1L)==total,"Actual total file entry reservation differs");Map<Long,Long> actualRoots=new LinkedHashMap<>();binding.demand().forEach((k,v)->{if(k.metric()==Metric.PER_PATH_FILE_COUNT)actualRoots.put(k.scopeIdentity(),v);});require(rooted.equals(actualRoots),"Actual per-root file reservation differs");}
+        return new R8ProtectedNativeManagedPlan(binding,new R8NativeManagedLedgerBacking(binding,actual.actualBootstrap()),ref->{guard.verifyControllerNativeProof(ref);return guard.readNativeAdmissionBytes(ref);});
+    }
+    private static void require(boolean ok,String message){if(!ok)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",message);}
+}
