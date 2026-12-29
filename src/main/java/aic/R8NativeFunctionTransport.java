@@ -1,5 +1,6 @@
 package aic;
 
+import aic.R8EvidenceStore.ContentRef;
 import aic.R8MachineIR.Label;
 import aic.R8MachineIR.Reg;
 import aic.R8NativeGuardLowering.NativeContext;
@@ -36,7 +37,11 @@ final class R8NativeFunctionTransport {
     }
     record Candidate(FunctionCall plan,R8NativePrivateCalls.CallTarget target,R8NativeSymbolAddress.Binding planAddress){Candidate{Objects.requireNonNull(plan);Objects.requireNonNull(target);Objects.requireNonNull(planAddress);}}
     record Resolution(List<Candidate> candidates,Reg selectedIndex){Resolution{candidates=List.copyOf(candidates);if(candidates.isEmpty()||selectedIndex==null&&candidates.size()!=1)throw invalid("Actual finite private callee resolution required");}}
-    record PreparedCall(List<Slot> arguments,Reg actualTicket){PreparedCall{arguments=List.copyOf(arguments);Objects.requireNonNull(actualTicket);}}
+    record VariadicPack(ContentRef ref,int fixedCount,Slot pack,List<Slot> elements,boolean dynamic){VariadicPack{elements=List.copyOf(elements);Objects.requireNonNull(ref);Objects.requireNonNull(pack);}}
+    record PreparedCall(List<Slot> arguments,Reg actualTicket,ContentRef variadicPlan){PreparedCall(List<Slot> arguments,Reg actualTicket){this(arguments,actualTicket,null);}PreparedCall{arguments=List.copyOf(arguments);Objects.requireNonNull(actualTicket);}}
+    @FunctionalInterface interface PackAllocation {
+        void emit(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,VariadicPack pack,Label blocked,Label unknown);
+    }
     /** A status other than zero carries an independently observed caller terminal identity. */
     record Terminal(Reg status,Reg callerObservation){Terminal{Objects.requireNonNull(status);Objects.requireNonNull(callerObservation);}}
     record Received(Slot value,Reg origin,Reg actualObservation){Received{Objects.requireNonNull(origin);Objects.requireNonNull(actualObservation);}}
@@ -51,8 +56,13 @@ final class R8NativeFunctionTransport {
         List<Slot> enter(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryFrames frames,List<Slot> decoded,Label preflightFailure,Label unknown);
         /** For VALUE callees, validates the live exact descriptor and returns actual protected function registry index. */
         Resolution resolve(R8WordBuilder b,NativeContext context,Function caller,R8LegalIR.Operation operation,Signature expected,RecordValue callee,Slot descriptor,Admission admission,Label invalid);
-        /** Pre-reservation, typed variadic binding and staged copies/moves; actual target argument slot identities. */
-        PreparedCall prepare(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Candidate selected,List<Slot> operands,Admission admission,Label invalid);
+        /** Reserve the complete private call and stage fixed arguments; the admitted tail stays live until product pack materialization. */
+        PreparedCall prepare(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Candidate selected,List<Slot> operands,VariadicPack variadic,Admission admission,Label invalid);
+        /** Bind the actual product-created pack and original fixed arguments to the selected recipient frame. */
+        PreparedCall attachVariadic(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,VariadicPack actual,Admission admission,Label invalid);
+        /** Close an unstarted call reservation or hold it if pack allocation/materialization is unresolved; no callee was invoked. */
+        Reg reconcilePackFailure(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,VariadicPack actual,boolean unknown,Admission admission,Label invalid);
+        Terminal finishPackFailure(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,VariadicPack actual,boolean unknown,Reg observation,R8NativeCleanupLowering.ExitResult cleanup,Admission admission,Label invalid);
         void start(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,R8NativeCallFrames.Staging staging,Reg planAddress,Admission admission,Label invalid);
         /** Reconcile the exact observed callee and its ownership/loans before caller cleanup. Does not close the caller frame. */
         Reg reconcileFailedCall(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Reg actualCalleeStatus,int classification,Admission admission,Label invalid);
@@ -75,9 +85,9 @@ final class R8NativeFunctionTransport {
         Terminal cleanupTerminal(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryFrames frames,R8LegalIR.Operation operation,R8CallRuntime.Cause primary,Slot primaryValue,Reg primaryOrigin,R8NativeCleanupLowering.ExitResult cleanup,Admission admission,Label invalid);
     }
     private record Entered(FunctionEntry entry,EntryFrames frames){}
-    private final Graph graph;private final R8LogicalLayout.Layouts layouts;private final Map<String,FunctionEntry> entries;private final Environment authority;private final Cleanup cleanup;private final Supplier<String> ids;private final R8SymbolJson.Checkpoint checkpoint;
+    private final Graph graph;private final R8LogicalLayout.Layouts layouts;private final Map<String,FunctionEntry> entries;private final Environment authority;private final Cleanup cleanup;private final PackAllocation packs;private final Supplier<String> ids;private final R8SymbolJson.Checkpoint checkpoint;
     private final Map<String,EntryBinding> bindings=new LinkedHashMap<>();private final Map<R8WordBuilder,Entered> active=new java.util.IdentityHashMap<>();
-    R8NativeFunctionTransport(Graph graph,R8LogicalLayout.Layouts layouts,Map<String,FunctionEntry> entries,Environment authority,Cleanup cleanup,Supplier<String> ids,R8SymbolJson.Checkpoint checkpoint){this.graph=Objects.requireNonNull(graph);this.layouts=Objects.requireNonNull(layouts);this.entries=Map.copyOf(entries);this.authority=Objects.requireNonNull(authority);this.cleanup=Objects.requireNonNull(cleanup);this.ids=Objects.requireNonNull(ids);this.checkpoint=Objects.requireNonNull(checkpoint);if(layouts.graph()!=graph||!this.entries.keySet().equals(graph.functions().keySet()))throw invalid("Actual accepted function entry population differs");for(var item:this.entries.entrySet())if(item.getValue().graph()!=graph||item.getValue().function()!=graph.functions().get(item.getKey()))throw invalid("Private entry bound to different graph/function");}
+    R8NativeFunctionTransport(Graph graph,R8LogicalLayout.Layouts layouts,Map<String,FunctionEntry> entries,Environment authority,Cleanup cleanup,PackAllocation packs,Supplier<String> ids,R8SymbolJson.Checkpoint checkpoint){this.graph=Objects.requireNonNull(graph);this.layouts=Objects.requireNonNull(layouts);this.entries=Map.copyOf(entries);this.authority=Objects.requireNonNull(authority);this.cleanup=Objects.requireNonNull(cleanup);this.packs=Objects.requireNonNull(packs);this.ids=Objects.requireNonNull(ids);this.checkpoint=Objects.requireNonNull(checkpoint);if(layouts.graph()!=graph||!this.entries.keySet().equals(graph.functions().keySet()))throw invalid("Actual accepted function entry population differs");for(var item:this.entries.entrySet())if(item.getValue().graph()!=graph||item.getValue().function()!=graph.functions().get(item.getKey()))throw invalid("Private entry bound to different graph/function");}
     private FunctionEntry entry(Function function){FunctionEntry entry=entries.get(function.id());if(entry==null||entry.function()!=function)throw invalid("Actual local function entry unavailable");return entry;}
     private EntryBinding bound(Function function){return bindings.computeIfAbsent(function.id(),id->{FunctionEntry actual=entry(function);EntryBinding binding=Objects.requireNonNull(authority.entry(actual));if(!binding.function().signature().equals(actual.signature()))throw invalid("Private function machine signature differs from the actual retained entry plan");return binding;});}
     R8NativeSelector.FunctionBinding binding(Function function){return bound(function).function();}
@@ -166,8 +176,56 @@ final class R8NativeFunctionTransport {
         if(operation.opcode().equals("invoke")){normalInvoke(b,context,function,operation,values,expected,actual,observed.origin(),admission,continuation,invalid);return;}
         Slot destination=operation.node().resultType()==null?null:values.value(operation.node().id());if((destination==null)!=(actual==null))throw invalid("Actual private call result/void differs");Slot projected=actual==null?null:R8NativeValueFrame.rebind(actual,destination.id(),destination.type(),destination.pieces());publish(b,context,operation,actual,projected,destination,observed.origin(),admission,invalid);b.jump(join);
     }
+    private Slot privateShape(R8WordBuilder b,Function function,String site,String label,Type type){
+        R8LegalIR.LogicalId logical=new R8LegalIR.LogicalId(function.id(),"PRIVATE_VARIADIC",site+"/"+label);List<R8LegalIR.Piece> pieces=entry(function).transportPieces(logical,type);List<Reg> registers=new ArrayList<>();for(var ignored:pieces){Reg reg=b.fresh("variadic-carrier");b.literal(reg,0);registers.add(reg);}return new Slot(logical,type,pieces,registers);
+    }
+    private void insertVariadicElement(R8WordBuilder b,Slot pack,Slot value,R8LegalIR.PathStep path,long offset){
+        int copied=0;for(int i=0;i<pack.pieces().size();i++){
+            var to=pack.pieces().get(i);if(to.path().isEmpty()||!to.path().get(0).equals(path))continue;
+            int found=-1;for(int j=0;j<value.pieces().size();j++){var from=value.pieces().get(j);if(from.type()==to.type()&&from.bitWidth()==to.bitWidth()&&from.byteOffset()+offset==to.byteOffset()&&from.path().equals(to.path().subList(1,to.path().size()))){if(found!=-1)throw invalid("Ambiguous variadic element carrier piece");found=j;}}
+            if(found<0)throw invalid("Missing exact variadic element carrier piece");b.move(pack.registers().get(i),value.registers().get(found));copied++;
+        }if(copied!=value.pieces().size())throw invalid("Incomplete typed variadic pack element projection");
+    }
+    private VariadicPack variadic(R8WordBuilder b,Function function,R8LegalIR.Operation operation,Signature expected,Candidate selected,List<Slot> operands){
+        RecordValue policy=R8TypedCore.record(expected.syntax().field("variadic_policy"));String mode=R8TypedCore.text(policy,"kind");int fixed=expected.parameters().size();
+        if(operands.size()<fixed)throw invalid("Private call lacks its fixed parameter prefix");for(int i=0;i<fixed;i++)if(!expected.parameters().get(i).type().equals(operands.get(i).type()))throw invalid("Private fixed argument TypeId differs");
+        if(mode.equals("FIXED")){if(operands.size()!=fixed)throw invalid("Fixed private call contains surplus arguments");return null;}
+        RecordValue binding=R8TypedCore.record(policy.field("callee_binding"));if(!mode.equals("TYPED_VARIADIC")||!R8TypedCore.text(binding,"kind").equals("TYPED_PACK"))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Native cursor/promotion entry must bind its exact separately admitted D09 adapter");
+        String packId=R8TypedCore.text(binding,"pack_param_id"),packType=R8TypedCore.text(binding,"pack_type"),elementType=R8TypedCore.text(binding,"element_variant_type");Type pack=graph.type(packType),element=graph.type(elementType);
+        if(pack==null||element==null||element.kind()!=TypeKind.VARIANT)throw invalid("Exact typed variadic pack and element TypeIds required");
+        var target=selected.plan().entry();if(target.args().slots().size()!=fixed+1||!target.args().slots().get(fixed).logical().id().equals(packId)||!target.args().slots().get(fixed).type().id().equals(packType))throw invalid("Actual selected callee pack frame slot differs");
+        int count=operands.size()-fixed;Value maximum=R8TypedCore.option(policy.field("max_extra_args"));if(maximum!=null&&R8CoreTypes.unsigned(maximum,64).compareTo(BigInteger.valueOf(count))<0)throw invalid("Actual typed variadic argument count exceeds declared bound");
+        Set<String> permitted=R8TypedCore.set(policy,"extra_types");List<Slot> tagged=new ArrayList<>();List<Map<String,Object>> rows=new ArrayList<>();
+        for(int i=0;i<count;i++){
+            Slot source=operands.get(fixed+i);if(!permitted.contains(source.type().id()))throw invalid("Actual variadic argument TypeId outside signature");
+            List<Component> matches=element.components().stream().filter(c->source.type().id().equals(c.typeId())).toList();if(matches.size()!=1)throw invalid("Typed variadic element requires one exact variant tag for the actual TypeId");Component alternative=matches.get(0);
+            Slot carrier=privateShape(b,function,operation.id(),"element-"+i,element);Slot value=construct(b,source,carrier,alternative.tag());tagged.add(value);
+            rows.add(Json.obj("ordinal",Integer.toString(i),"source_logical_id",source.id().id(),"source_type",source.type().id(),"carrier_type",element.id(),"variant_member",alternative.id(),"variant_tag",alternative.tag().toString(),"linear",source.type().linear()));
+        }
+        Slot materialized=privateShape(b,function,operation.id(),"pack",pack);boolean dynamic=pack.kind()==TypeKind.DYNAMIC_ARRAY;
+        var layout=layouts.get(pack.id());if(dynamic){if(!pack.elementTypeId().equals(element.id())||!R8NativeAggregateDynamic.supports(graph,element))throw invalid("Typed dynamic variadic pack element has no storable tagged representation");}
+        else if(pack.kind()==TypeKind.ARRAY){if(!pack.elementTypeId().equals(element.id())||!layout.repeat().count().equals(BigInteger.valueOf(count)))throw invalid("Fixed variadic array arity and element TypeId differ");for(int i=0;i<count;i++)insertVariadicElement(b,materialized,tagged.get(i),new R8LegalIR.PathStep("ARRAY",element.id(),Integer.toString(i),""),Math.multiplyExact(layout.repeat().stride().longValueExact(),i));}
+        else if(Set.of(TypeKind.RECORD,TypeKind.TUPLE).contains(pack.kind())){List<R8LogicalLayout.Slot> fields=layout.slots().stream().filter(slot->slot.typeId()!=null).toList();if(fields.size()!=count)throw invalid("Fixed structural variadic pack arity differs");for(int i=0;i<count;i++){var field=fields.get(i);if(!field.typeId().equals(element.id()))throw invalid("Fixed structural variadic pack field TypeId differs");insertVariadicElement(b,materialized,tagged.get(i),new R8LegalIR.PathStep(field.kind(),field.id(),"",""),field.offset().longValueExact());}}
+        else throw invalid("Typed variadic pack requires admitted dynamic or fixed structural representation");
+        ContentRef evidence=entry(function).retainVariadic(Json.obj("kind","PrivateTypedVariadicPack/1","source_operation",operation.id(),"callsite_ref",selected.plan().callsite().wire(),"binding_plan_ref",selected.plan().authority().variadicBinding().wire(),"entry_ref",target.ref().wire(),"pack_param_id",packId,"pack_type",packType,"element_variant_type",elementType,"fixed_count",Integer.toString(fixed),"actual_extra_count",Integer.toString(count),"dynamic",dynamic,"elements",rows));
+        return new VariadicPack(evidence,fixed,materialized,tagged,dynamic);
+    }
+    private void packFailure(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,VariadicPack actual,boolean unresolved,Admission admission,Continuation continuation,Label invalid){
+        Reg observation=authority.reconcilePackFailure(b,context,operation,selected,prepared,actual,unresolved,admission,invalid);nonzero(b,observation,invalid);
+        R8NativeCleanupLowering.ExitResult cleanup=unresolved?null:emitCleanup(b,context,function,operation,R8CallRuntime.Cause.BLOCKED,null,invalid);
+        Terminal stopped=Objects.requireNonNull(authority.finishPackFailure(b,context,operation,selected,prepared,actual,unresolved,observation,cleanup,admission,invalid));if(unresolved)equal(b,stopped.status(),b.literal(2),invalid);else checkKnownFailureClosure(b,3,stopped.status(),cleanup,invalid);terminal(b,stopped,continuation,invalid,false);
+    }
     private void invokeCandidate(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,Registers values,Signature expected,Candidate selected,List<Slot> operands,Admission admission,Continuation continuation,Label join,Label invalid){
-        FunctionCall call=selected.plan();FunctionEntry target=call.entry();PreparedCall prepared=Objects.requireNonNull(authority.prepare(b,context,operation,selected,operands,admission,invalid));nonzero(b,prepared.actualTicket(),invalid);R8NativeCallFrames.Staging staged=R8NativeCallFrames.stage(b,target.graph(),context,target.args(),target.result(),prepared.arguments(),invalid);Reg immutablePlan=b.fresh("validated-private-call-plan");R8NativeSymbolAddress.emitPrivate(b,immutablePlan,selected.planAddress(),ids,invalid);authority.start(b,context,operation,selected,prepared,staged,immutablePlan,admission,invalid);
+        FunctionCall call=selected.plan();FunctionEntry target=call.entry();VariadicPack pack=variadic(b,function,operation,expected,selected,operands);PreparedCall prepared=Objects.requireNonNull(authority.prepare(b,context,operation,selected,operands,pack,admission,invalid));nonzero(b,prepared.actualTicket(),invalid);
+        if(pack!=null){
+            if(!pack.ref().equals(prepared.variadicPlan())||prepared.arguments().size()!=pack.fixedCount())throw invalid("Prepared private call does not bind the exact typed pack plan");
+            if(pack.dynamic()){
+                Label denied=b.label("variadic-pack-not-started"),unresolved=b.label("variadic-pack-unresolved"),materialized=b.label("variadic-pack-bound");packs.emit(b,context,operation,pack,denied,unresolved);b.jump(materialized);
+                b.mark(denied);packFailure(b,context,function,operation,selected,prepared,pack,false,admission,continuation,invalid);b.mark(unresolved);packFailure(b,context,function,operation,selected,prepared,pack,true,admission,continuation,invalid);b.mark(materialized);
+            }
+            PreparedCall completed=Objects.requireNonNull(authority.attachVariadic(b,context,operation,selected,prepared,pack,admission,invalid));if(!pack.ref().equals(completed.variadicPlan()))throw invalid("Actual attached pack lineage differs");equal(b,completed.actualTicket(),prepared.actualTicket(),invalid);prepared=completed;
+        }else if(prepared.variadicPlan()!=null)throw invalid("Fixed call contains unexpected typed variadic material");
+        if(prepared.arguments().size()!=target.args().slots().size())throw invalid("Actual final private argument population differs");R8NativeCallFrames.Staging staged=R8NativeCallFrames.stage(b,target.graph(),context,target.args(),target.result(),prepared.arguments(),invalid);Reg immutablePlan=b.fresh("validated-private-call-plan");R8NativeSymbolAddress.emitPrivate(b,immutablePlan,selected.planAddress(),ids,invalid);authority.start(b,context,operation,selected,prepared,staged,immutablePlan,admission,invalid);
         Reg observed=R8NativePrivateCalls.emit(b,selected.target(),new R8NativePrivateCalls.Pointers(context.context(),immutablePlan,staged.arguments().base(),staged.result().base()),ids);Label completed=b.label("private-call-returned"),trapped=b.label("private-call-trapped"),unknown=b.label("private-call-unknown"),blocked=b.label("private-call-blocked");R8NativePrivateCalls.dispatchStatus(b,observed,new R8NativePrivateCalls.StatusEdges(completed,trapped,unknown,blocked));
         b.mark(trapped);failedCall(b,context,function,operation,selected,prepared,observed,1,admission,continuation,invalid);b.mark(unknown);failedCall(b,context,function,operation,selected,prepared,observed,2,admission,continuation,invalid);b.mark(blocked);failedCall(b,context,function,operation,selected,prepared,observed,3,admission,continuation,invalid);b.mark(completed);
         FrameAccess returned=R8NativeValueFrame.bindFrame(b,target.result(),staged.result().base(),staged.instance(),"STACK","STACK",invalid);equal(b,returned.bitmap(),staged.result().bitmap(),invalid);R8NativeValueFrame.disjoint(b,staged.arguments(),returned,invalid);PacketHeader packet=R8NativeValueFrame.readPacketHeader(b,returned,invalid);List<PacketChoice> choices=target.result().packet().choices();List<Label> destinations=new ArrayList<>();for(PacketChoice choice:choices){Label label=b.label("private-completion-choice");destinations.add(label);Reg match=and(b,eq(b,packet.kind(),b.literal(choice.code())),eq(b,packet.typeIndex(),b.literal(choice.typeIndex())));b.branchZero(not(b,match),label);}b.jump(invalid);

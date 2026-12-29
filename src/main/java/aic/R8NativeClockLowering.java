@@ -58,6 +58,22 @@ final class R8NativeClockLowering {
         if(prepared.committed)throw invalid("Native clock publication emitted twice");prepared.committed=true;
         Reg state=prepared.storage.actorClockState();actorField(b,state,"current_clock",prepared.clockId());actorField(b,state,"last_event",prepared.eventId());actorField(b,state,"last_tick",prepared.tick);
     }
+    /** A later gated boundary may use this event only after its actual actor clock has been published. */
+    static void verifyCommitted(R8WordBuilder b,Reg directory,Prepared prepared,Label unknown){
+        if(!prepared.committed)throw invalid("Native boundary precedes clock commit emission");
+        Reg state=prepared.storage.actorClockState(),ledger=field(b,directory,"MemoryDirectoryPrefix","shared_ledger_ptr");
+        pointer(b,state,8,unknown);pointer(b,ledger,8,unknown);
+        for(String name:List.of("runtime_instance","domain_generation"))equal(b,actorField(b,state,name),field(b,directory,"MemoryDirectoryPrefix",name),unknown);
+        for(String name:List.of("run_ledger_identity","ledger_generation","authority_id"))equal(b,actorField(b,state,name),field(b,ledger,"LedgerDirectoryPrefix",name),unknown);
+        equal(b,actorField(b,state,"actor_id"),prepared.actorId(),unknown);equal(b,actorField(b,state,"actor_generation"),prepared.actorGeneration(),unknown);
+        equal(b,actorField(b,state,"current_clock"),prepared.clockId(),unknown);equal(b,actorField(b,state,"last_event"),prepared.eventId(),unknown);
+        equal(b,actorField(b,state,"last_tick"),prepared.tick,unknown);
+        constant(b,actorField(b,state,"state"),R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),unknown);
+        Reg clock=lookup(b,table(b,directory,CLOCK,unknown),prepared.clockId(),unknown);
+        Table entries=slice(b,directory,field(b,clock,CLOCK,"clock_entries"),"CLOCK_ENTRY",unknown);
+        equal(b,entries.used(),field(b,clock,CLOCK,"entry_count"),unknown);
+        verifyPriorTick(b,entries,prepared.actorId(),prepared.actorGeneration(),prepared.tick,unknown);
+    }
     private static Reg actorField(R8WordBuilder b,Reg state,String name){return loadWord(b,state,R8NativeAtomicWitness.offset(ACTOR_CLOCK,name));}
     private static void actorField(R8WordBuilder b,Reg state,String name,Reg value){b.storeWord(state,R8NativeAtomicWitness.offset(ACTOR_CLOCK,name),value);}
     private static void disjoint(R8WordBuilder b,Reg base,Reg extent,Reg other,Reg otherExtent,Label refused){

@@ -29,7 +29,9 @@ final class R8Product {
     static final String DP12_PARTIAL_DYNAMIC_DISCARD_SUPPLEMENT_SHA256 = "ab2e47bce543bb7812c630369e60f97c266ddb5e40397827180ba5ab9837beaf";
     static final String DP12_MODULE_LIFECYCLE_SUPPLEMENT_SHA256 = "9498c5d5da38450ccf6098f9f954a43ac1169a02b20e55bd0ca3fb5f00023080";
     static final String DP12_CONTAINED_RETIREMENT_SUPPLEMENT_SHA256 = "bce8a545f687580f9fa19e59f299dea6988996abadb3c374785c78b0f7c037ea";
-    static final String DP12_OWNER_FOREST_SUPPLEMENT_SHA256 = "7cdee1a0e5e3649c13e7aeac8153f51347aa75dca22162f4cd97bcf39a5ca4c7";
+    static final String DP12_OWNER_FOREST_R2_SUPPLEMENT_SHA256 = "568e3c79c124a0774e7ab4b765eee243109f75c9ca60e2c58a0c11f6bfbd908d";
+    static final String DP12_SCOPE_LEASE_RETIREMENT_SUPPLEMENT_SHA256 = "db2b1b107f2d6c049c9088fa3ba17053716779837f515cb2fc827a958014bacf";
+    static final String DP12_OWNER_FOREST_SUPPLEMENT_SHA256 = "6ed5cca057898868126c27f0e91ecfec7b5e3c01cd86e22307512d3265ea48ac";
     static final String DP12_ACTOR_SERVICES_SUPPLEMENT_SHA256 = "a82292a40605ae97347395710286cf675a1c26eaa2d6ab86bcad5edc523cf6e0";
     static final String DP12_EXTERNAL_REGION_SUPPLEMENT_SHA256 = "913c185853ceb42d5442890c05f837f26c53a996871fb86e85acf5820e9accb9";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
@@ -248,6 +250,12 @@ final class R8Product {
         for(Object raw:Json.array(ownerForestCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
             require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental native ownership forest basis mismatch");}
         require(hashes.putIfAbsent("DP12_NativeOwnershipForestAndShareSupplement.json",DP12_OWNER_FOREST_SUPPLEMENT_SHA256)==null,"Duplicate supplemental native ownership forest registry");
+        byte[] forestR2=readResource("DP12_NativeOwnershipForestAndShareSupplement_r2.json");
+        requireHash(forestR2,DP12_OWNER_FOREST_R2_SUPPLEMENT_SHA256,"DP12 native ownership forest and share successor");
+        Map<String,Object> forestR2Correction=object(Json.parse(forestR2));
+        require("AIC.DesignEvidenceSupplement/1".equals(forestR2Correction.get("schema"))&&HANDOFF_SHA256.equals(forestR2Correction.get("basis_handoff_sha256")),"Invalid supplemental forest successor identity");
+        for(Object raw:Json.array(forestR2Correction.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental forest successor basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeOwnershipForestAndShareSupplement_r2.json",DP12_OWNER_FOREST_R2_SUPPLEMENT_SHA256)==null,"Duplicate supplemental forest successor");
         byte[] containedRetirementSupplement=readResource("DP12_NativeContainedRetirementSupplement.json");
         requireHash(containedRetirementSupplement,DP12_CONTAINED_RETIREMENT_SUPPLEMENT_SHA256,"DP12 native contained retirement supplement");
         Map<String,Object> containedRetirementCorrection=object(Json.parse(containedRetirementSupplement));
@@ -269,6 +277,12 @@ final class R8Product {
         for(Object raw:Json.array(partialDiscardCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
             require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental partial dynamic discard basis mismatch");}
         require(hashes.putIfAbsent("DP12_NativePartialDynamicDiscardSupplement.json",DP12_PARTIAL_DYNAMIC_DISCARD_SUPPLEMENT_SHA256)==null,"Duplicate supplemental partial dynamic discard geometry");
+        byte[] scopeLeaseSupplement=readResource("DP12_NativeScopeAndLeaseRetirementSupplement.json");
+        requireHash(scopeLeaseSupplement,DP12_SCOPE_LEASE_RETIREMENT_SUPPLEMENT_SHA256,"DP12 native scope and lease retirement supplement");
+        Map<String,Object> scopeLeaseCorrection=object(Json.parse(scopeLeaseSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(scopeLeaseCorrection.get("schema"))&&HANDOFF_SHA256.equals(scopeLeaseCorrection.get("basis_handoff_sha256")),"Invalid supplemental scope lease retirement identity");
+        for(Object raw:Json.array(scopeLeaseCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental scope lease retirement basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeScopeAndLeaseRetirementSupplement.json",DP12_SCOPE_LEASE_RETIREMENT_SUPPLEMENT_SHA256)==null,"Duplicate supplemental scope lease retirement geometry");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

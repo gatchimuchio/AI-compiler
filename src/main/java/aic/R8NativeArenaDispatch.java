@@ -196,6 +196,20 @@ final class R8NativeArenaDispatch {
         b.mark(bad);R8NativeGuardLowering.release(b,gate);b.jump(unknown);
         b.mark(done);return b.literal(0);
     }
+    /** A private typed variadic pack uses the same charged managed arena and exact typed aggregate publication. */
+    static void allocateVariadicPack(R8WordBuilder b,Node call,List<ValueShape> elements,ValueShape result,RuntimeBinding binding,Label blocked,Label unknown){
+        if(!Set.of("call.direct","call.indirect","invoke").contains(call.opId())||result.type().kind()!=TypeKind.DYNAMIC_ARRAY)throw invalid("Exact private variadic dynamic pack required");
+        Type element=binding.managed().graph().type(result.type().elementTypeId());if(element==null||element.kind()!=TypeKind.VARIANT||!R8NativeAggregateDynamic.supports(binding.managed().graph(),element)||elements.stream().anyMatch(v->!v.type().equals(element)))throw invalid("Variadic pack requires exact storable tagged elements");
+        var layout=binding.managed().layouts().get(element.id());var runtime=binding.runtime();
+        Label attempt=b.label("variadic-pack-attempt"),grow=b.label("variadic-pack-growth"),denied=b.label("variadic-pack-denied"),invalid=b.label("variadic-pack-unknown"),done=b.label("variadic-pack-materialized");
+        Reg length=b.literal(elements.size());b.mark(attempt);Reg identities=R8NativeGuardLowering.checkedAdd(b,b.literal(8),R8NativeAggregateDynamic.reservePopulation(b,binding.managed().graph(),element,length,blocked),blocked);
+        var reserved=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,identities,unknown);Reg directory=R8NativeGuardLowering.directory(b,runtime.context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory);R8NativeGuardLowering.acquire(b,gate);
+        var carriers=new R8NativeAggregateMemory.DynamicBinding(binding.dynamicCarriers(),call,denied);
+        var actual=R8NativeArenaAllocator.aggregateDynamicNewLocked(b,runtime,directory,binding.managed().index(b,result.type()),length,length,layout.stride().longValueExact(),layout.alignment().longValueExact(),layout.size().longValueExact(),binding.managed().index(b,element),elements,binding.managed(),reserved,carriers,grow,denied,denied,invalid);
+        R8NativeGuardLowering.release(b,gate);binding.observation().allocation(b,call,actual,unknown);b.move(result.word(0,64),actual.descriptorId());b.move(result.word(8,64),length);b.move(result.word(16,64),length);b.jump(done);
+        b.mark(grow);R8NativeGuardLowering.release(b,gate);if(binding.growth()==null)b.jump(blocked);else{Reg response=binding.growth().grow(b,runtime,call,unknown);b.branchZero(response,attempt);Reg known=b.literal(0);for(int code:List.of(1,2,3,5))known=b.binary("OR",known,R8NativeGuardLowering.eq(b,response,b.literal(code)));b.branchZero(known,unknown);b.jump(blocked);}
+        b.mark(denied);R8NativeGuardLowering.release(b,gate);b.jump(blocked);b.mark(invalid);R8NativeGuardLowering.release(b,gate);b.jump(unknown);b.mark(done);
+    }
     private static Reg dynamic(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
         Label attempt=b.label("array-attempt"),grow=b.label("array-backing-growth"),range=b.label("array-index-range"),
                 overflow=b.label("array-size-overflow"),conflict=b.label("array-lease-conflict"),

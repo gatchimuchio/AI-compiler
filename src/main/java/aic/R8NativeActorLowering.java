@@ -68,6 +68,16 @@ final class R8NativeActorLowering {
                 c.actorId(),c.actorGen(),get(b,c.actor(),ACTOR,"actor_scope"),get(b,c.actor(),ACTOR,"lifecycle_evidence_id"),depth,field(b,slot,STEP,"slot_id"),seq,ordinal);
     }
 
+    /** Scope retirement runs during closure, including trap paths whose original occurrence is already observed. */
+    record ClosingIdentity(Reg runtimeInstance,Reg runLedger,Reg ledgerGeneration,Reg authority,Reg worker,Reg workerGeneration,Reg workerScope,Reg workerLifetime,Reg nativeIdentity,
+                           Reg actor,Reg actorGeneration,Reg actorScope,Reg frameDepth,Reg frameSlot,Reg occurrenceOrdinal){}
+    static ClosingIdentity closingIdentity(R8WordBuilder b,NativeContext context,boolean frame,Label invalid){
+        Current c=current(b,context,invalid);Reg depth=b.literal(0),slotId=b.literal(0),ordinal=b.literal(0);
+        if(frame){depth=actualDepth(b,c,invalid);Reg slot=slotAtDepth(b,c,depth,invalid);String k="StepOccurrenceRecord";Reg state=field(b,slot,k,"evidence_state");
+            require(b,binary(b,"OR",eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION","STARTED"))),eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION","KNOWN")))),invalid);
+            equal(b,field(b,slot,k,"owner_actor"),c.actorId(),invalid);equal(b,field(b,slot,k,"actor_generation"),c.actorGen(),invalid);slotId=field(b,slot,k,"slot_id");ordinal=field(b,slot,k,"observed_admission_ordinal");nonzero(b,ordinal,invalid);}
+        return new ClosingIdentity(loadWord(b,context.context(),48),field(b,c.ledger(),LEDGER,"run_ledger_identity"),field(b,c.ledger(),LEDGER,"ledger_generation"),field(b,c.ledger(),LEDGER,"authority_id"),c.workerId(),c.workerGen(),get(b,c.worker(),WORKER,"worker_scope"),get(b,c.worker(),WORKER,"lifetime_id"),get(b,c.worker(),WORKER,"native_thread_identity"),c.actorId(),c.actorGen(),get(b,c.actor(),ACTOR,"actor_scope"),depth,slotId,ordinal);
+    }
     record NativeActorIdentity(Reg actor,Reg generation,Reg scope,Reg ownerWorker,Reg ownerWorkerGeneration,Reg lifecycleEvidence){}
     /** Current worker's actual native-thread actor is resolved independently from the current logical task/actor. */
     static NativeActorIdentity nativeActorIdentity(R8WordBuilder b,NativeContext context,Reg actorId,Reg actorGeneration,Label invalid){
