@@ -169,6 +169,8 @@ final class R8NativePrivateReceipts {
         void reservationLocked(R8WordBuilder b,Handle handle,Reservation actual,Label refused);
         void entryLocked(R8WordBuilder b,Handle handle,Ticket ticket,EntryProof actual,Label unknown);
         void transitionLocked(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Phase to,Reg transitionObservation,Map<String,Reg> observed,Label unknown);
+        /** Actual dynamic predecessor is retained on an unresolved call, without guessing which interrupted mutation finished. */
+        void holdUnknownLocked(R8WordBuilder b,Handle handle,Ticket ticket,Reg actualPriorPhase,Reg transitionObservation,Map<String,Reg> observed,Label unknown);
         void roleReleaseLocked(R8WordBuilder b,Handle handle,Ticket ticket,Role role,Reg actualObservation,Label unknown);
     }
     /** At an entry with multiple admitted CallPlans, the actual selected source identity is a native value. */
@@ -402,6 +404,14 @@ final class R8NativePrivateReceipts {
         b.jump(done);b.mark(success);
         constant(b,effective(b,row,observed,caller?"caller_failure_record":"terminal_detail"),0,bad);b.mark(done);
     }
+    private static void validateUpdates(R8WordBuilder b,Reg row,Map<String,Reg> observed,Label unknown){
+        for(var evidence:observed.entrySet()){
+            String key=evidence.getKey();Reg value=evidence.getValue(),old=cell(b,row,key);
+            if(STATUS.contains(key)){require(b,binary(b,"OR",eq(b,old,b.literal(UNSET)),eq(b,old,value)),unknown);}
+            else{require(b,binary(b,"OR",eq(b,old,b.literal(0)),eq(b,old,value)),unknown);if(!key.equals("terminal_origin")&&!key.equals("terminal_detail"))nonzero(b,value,unknown);}
+        }
+        validateStatus(b,row,observed,false,unknown);validateStatus(b,row,observed,true,unknown);
+    }
     private static void requireReleased(R8WordBuilder b,Reg row,Label bad){
         for(Role key:Role.values()){Reg base=tuple(b,row,key,bad),bytes=part(b,base,"extent_bytes"),released=cell(b,row,releaseField(key));Label absent=b.label("private-receipt-empty-role-release"),next=b.label("private-receipt-role-release-known");b.branchZero(bytes,absent);nonzero(b,released,bad);b.jump(next);b.mark(absent);constant(b,released,0,bad);b.mark(next);}
     }
@@ -414,12 +424,7 @@ final class R8NativePrivateReceipts {
         shape(from!=Phase.FREE&&to!=Phase.FREE&&contract().edges.get(from).contains(to),"Private receipt transition is not an adopted edge: "+from+" -> "+to);
         shape(permitted(from,to).containsAll(observed.keySet())&&observed.keySet().containsAll(required(from,to)),"Incorrect actual observation fields for receipt transition: "+from+" -> "+to);
         validateLocked(b,handle,unknown);Reg row=findLocked(b,handle,ticket,unknown);ownerLocked(b,handle,row,unknown);require(b,is(b,row,from),unknown);nonzero(b,transitionObservation,unknown);
-        for(var evidence:observed.entrySet()){
-            String key=evidence.getKey();Reg value=evidence.getValue(),old=cell(b,row,key);
-            if(STATUS.contains(key)){require(b,binary(b,"OR",eq(b,old,b.literal(UNSET)),eq(b,old,value)),unknown);}
-            else{require(b,binary(b,"OR",eq(b,old,b.literal(0)),eq(b,old,value)),unknown);if(!key.equals("terminal_origin")&&!key.equals("terminal_detail"))nonzero(b,value,unknown);}
-        }
-        validateStatus(b,row,observed,false,unknown);validateStatus(b,row,observed,true,unknown);
+        validateUpdates(b,row,observed,unknown);
         if(to==Phase.EXIT_PENDING){
             Reg status=observed.get("terminal_status");atMost(b,status,b.literal(1),unknown);
             if(from!=Phase.RESULT_PACKET_READY)nonzero(b,status,unknown);
@@ -449,6 +454,21 @@ final class R8NativePrivateReceipts {
     }
     static Reg currentPhaseLocked(R8WordBuilder b,Handle handle,Ticket ticket,Label unknown){
         validateLocked(b,handle,unknown);Reg row=findLocked(b,handle,ticket,unknown);ownerLocked(b,handle,row,unknown);return cell(b,row,"phase");
+    }
+    /** Exact adopted dynamic prior phase: one protected hold publication, never a guessed terminal transition. */
+    static void requireHoldAllowed(R8WordBuilder b,Reg actualPriorPhase,Label unknown){
+        List<Long> allowed=contract().edges.entrySet().stream().filter(e->e.getValue().contains(Phase.UNKNOWN_HELD)).map(e->contract().phases.get(e.getKey())).sorted().toList();
+        shape(!allowed.isEmpty(),"Actual adopted UNKNOWN_HELD predecessor population absent");
+        long first=allowed.get(0),last=allowed.get(allowed.size()-1);
+        shape(last-first+1==allowed.size(),"Actual adopted UNKNOWN_HELD predecessor interval is not contiguous");
+        atMost(b,b.literal(first),actualPriorPhase,unknown);atMost(b,actualPriorPhase,b.literal(last),unknown);
+    }
+    static void holdUnknownLocked(R8WordBuilder b,Handle handle,Ticket ticket,Reg actualPriorPhase,Reg transitionObservation,Map<String,Reg> observed,Authority authority,Label unknown){
+        shape(permitted(Phase.RESERVED,Phase.UNKNOWN_HELD).containsAll(observed.keySet())&&observed.containsKey("caller_terminal_status")&&observed.containsKey("caller_failure_record"),"Actual UNKNOWN_HELD observation population differs");
+        validateLocked(b,handle,unknown);Reg row=findLocked(b,handle,ticket,unknown);ownerLocked(b,handle,row,unknown);equal(b,cell(b,row,"phase"),actualPriorPhase,unknown);requireHoldAllowed(b,actualPriorPhase,unknown);nonzero(b,transitionObservation,unknown);
+        validateUpdates(b,row,observed,unknown);constant(b,observed.get("caller_terminal_status"),2,unknown);
+        authority.holdUnknownLocked(b,handle,ticket,actualPriorPhase,transitionObservation,Map.copyOf(observed),unknown);
+        for(var evidence:observed.entrySet())put(b,row,evidence.getKey(),evidence.getValue());fencePhase(b,row,Phase.UNKNOWN_HELD);
     }
     static void confirmUnknownLocked(R8WordBuilder b,Handle handle,Ticket ticket,Label unknown){
         validateLocked(b,handle,unknown);Reg row=findLocked(b,handle,ticket,unknown);ownerLocked(b,handle,row,unknown);require(b,is(b,row,Phase.UNKNOWN_HELD),unknown);

@@ -443,6 +443,25 @@ final class R8StageJournal {
     synchronized void startExternal(Operation operation,ContentRef actualStart,Instant observedStart,ContentRef resource){
         usable();State s=state(operation);if(!isExternal(operation.stage()))throw invalid("Unexpected external start for local stage");present(actualStart);start(s,actualStart,resource,observedStart);
     }
+    /** Attach a real guard START observation to the admitted native stage, including its separate tool probes and SIGN. */
+    synchronized void recordNativeStart(Operation operation,ContentRef action,ContentRef reservationPlan,ContentRef actualStart){
+        usable();State s=state(operation);requireOpen(s);present(action);present(reservationPlan);present(actualStart);present(s.resource);
+        Map<String,Object> plan=store.readJson(action),start=store.readJson(actualStart),proposal=store.readJson(reservationPlan);R8Schema.ofAsset("DP20_RevisedProviderProtocol.schema.json").validate("ActionPlan",plan);
+        same(identity.wire(),plan.get("identity"),"Native effect run identity");same(identity.runId(),start.get("run_id"),"Native START run");same(action.artifactId(),start.get("action_id"),"Actual native START action");same(plan.get("operation_id"),start.get("operation_id"),"Actual native START operation");same(plan.get("actor_id"),start.get("actor_id"),"Actual native START actor");same("START_OBSERVED",start.get("effect"),"Native physical start observation");same(store.guardRef(reservationPlan).wire(),plan.get("resource_reservation_plan_ref"),"Native START approved reservation source");
+        Map<String,Object> attempt=Json.object(plan.get("attempt_id"));if(operation.attemptId()==null)same("NOT_APPLICABLE",attempt.get("state"),"Run-level native START attempt");else{same("KNOWN",attempt.get("state"),"Actual native START attempt state");same(operation.attemptId(),attempt.get("value"),"Actual native START attempt");}
+        if("AIC.NativeLaunchProposal/1".equals(proposal.get("schema")))same(operation.id(),proposal.get("parent_stage_operation_id"),"Admitted native parent stage");
+        else if("AIC.NativeLaunchPermit/1".equals(proposal.get("schema"))){
+            R8GuardChannel.Ref actor=R8GuardChannel.Ref.read(proposal.get("actor_proof_ref"));ContentRef source=store.references().stream().filter(ContentRef::present).filter(r->r.artifactId().equals(actor.artifactId())&&store.guardRef(r).equals(actor)).findFirst().orElseThrow(()->invalid("Actual installed native permit actor source unavailable"));
+            same(operation.id(),store.readJson(source).get("stage_operation_id"),"Admitted native permit stage");
+        }else throw invalid("Actual native proposal or permit source unavailable");
+        String kind=Json.text(plan.get("operation_kind"));
+        if(operation.stage()==R8Product.Stage.LINK){if(!Set.of("LINK","SIGN").contains(kind))throw invalid("Unexpected native action in LINK");}
+        else if(operation.stage()==R8Product.Stage.EXECUTE){if(!Set.of("EXECUTE","VERIFY").contains(kind))throw invalid("Unexpected native action in EXECUTE");same(operation.id(),plan.get("operation_id"),"Actual native EXECUTE identity");}
+        else throw invalid("Native start belongs to another stage");
+        if(s.status==Status.READY)start(s,actualStart,s.resource,null);
+        else if(s.status==Status.RUNNING)persistEvent(s,EventKind.EFFECT_STARTED,actualStart);
+        else throw invalid("Actual native start outside admitted or running stage");
+    }
     private void start(State s,ContentRef actualStart,ContentRef resource){
         start(s,actualStart,resource,Instant.now());
     }

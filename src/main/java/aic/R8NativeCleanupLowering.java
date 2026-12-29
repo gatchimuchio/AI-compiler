@@ -10,6 +10,7 @@ import aic.R8NativeManagedLowering.ValueShape;
 import aic.R8NativeValueLowering.Slot;
 import aic.R8TypedCore.*;
 import aic.R8SymbolCodec.RecordValue;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -103,7 +104,19 @@ final class R8NativeCleanupLowering {
     record Token(Reg descriptor,Reg entry,Reg generation){}
     record Capture(Key key,Reg resource,Reg signatureProfile,Reg mode,Reg conditions,Reg handlerScope,Reg controlDescriptor,Reg immutableCapture,Reg callee,Reg calleeGeneration,Reg proof){}
     record PreparedDisarm(Reg preparation,Reg observation){}
-    record PreparedCall(Reg preparation,Reg capturePlan,Reg memoryReservation,Reg argumentPlan,Reg cleanupPlan,Reg startObservation){}
+    record CallbackCandidate(R8NativeHelperPlans.FunctionCall call,R8NativePrivateCalls.CallTarget target,Reg capturePlan,Reg callee,Reg moduleGeneration){
+        CallbackCandidate{Objects.requireNonNull(call);Objects.requireNonNull(target);Objects.requireNonNull(capturePlan);Objects.requireNonNull(callee);Objects.requireNonNull(moduleGeneration);}
+    }
+    record CallbackPopulation(List<CallbackCandidate> candidates,Reg evidence){
+        CallbackPopulation{candidates=List.copyOf(candidates);Objects.requireNonNull(evidence);}
+    }
+    record PreparedCall(Reg preparation,Reg capturePlan,Reg memoryReservation,Reg argumentPlan,Reg cleanupPlan,Reg startObservation,
+                        R8NativeFrameAdmission.Frames frames,R8NativeFrameAdmission.FrameTicket ticket,Reg planAddress,List<Slot> arguments){
+        PreparedCall{Objects.requireNonNull(frames);Objects.requireNonNull(ticket);Objects.requireNonNull(planAddress);arguments=List.copyOf(arguments);}
+    }
+    record CommittedArguments(List<Slot> arguments,Reg observation){
+        CommittedArguments{arguments=List.copyOf(arguments);Objects.requireNonNull(observation);}
+    }
     /** tag 0/2/3/4/5 exact cleanup outcome; disposition 0 retained,1 retired,2 unknown. */
     record ActualCall(Key key,Reg preparation,Reg startObservation,Reg tag,Reg observation,Reg closure,Reg resourceDisposition,Reg resourceProof,Reg packet,Reg starts){}
     record Settlement(Reg preparation,Reg observation){}
@@ -123,12 +136,17 @@ final class R8NativeCleanupLowering {
         PreparedDisarm prepareDisarmLocked(R8WordBuilder b,Environment env,Frame frame,Capture actual,String reason,Label denied,Label unknown);
         void commitDisarmLocked(R8WordBuilder b,Frame frame,Capture actual,PreparedDisarm prepared);
         /** Real finite call/stack/owner/borrow/callback resources reserved outside directory gate. */
-        PreparedCall reserveCall(R8WordBuilder b,Environment env,Frame frame,Capture actual,Label denied,Label unknown);
+        /** Actual finite registered callback population, with immutable capture-plan and code/generation resolution. */
+        CallbackPopulation callbackPopulation(R8WordBuilder b,Environment env,Frame frame,Capture actual,Label denied,Label unknown);
+        PreparedCall reserveCall(R8WordBuilder b,Environment env,Frame frame,Capture actual,CallbackCandidate selected,Label denied,Label unknown);
         void checkStartLocked(R8WordBuilder b,Environment env,Frame frame,Capture actual,PreparedCall prepared,Reg directory,Label denied,Label unknown);
         /** Activate exact registered transfer once, MOVE consumes original ownership, COPY/BORROW preserve it. */
-        void commitStartLocked(R8WordBuilder b,Environment env,Frame frame,Capture actual,PreparedCall prepared);
-        /** Exactly one actual approved typed private callback, outside directory gate, with independent actual terminal observation. */
-        ActualCall invokeOnce(R8WordBuilder b,Environment env,Frame frame,Capture actual,PreparedCall prepared);
+        CommittedArguments commitStartLocked(R8WordBuilder b,Environment env,Frame frame,Capture actual,PreparedCall prepared,Label unknown);
+        /** Exact already dispatched private callback terminal packet and disposition; this observer does not dispatch the callback. */
+        ActualCall observeInvocation(R8WordBuilder b,Environment env,Frame frame,Capture actual,PreparedCall prepared,Reg physicalStatus,
+                                     R8NativeHelperPlans.PacketChoice choice,R8NativeValueFrame.PacketHeader packet,Slot returned,Label unknown);
+        /** Positively unstarted private callback's unused custody reservation only. Product releases its independently admitted frame backing. */
+        Reg cancelPreparedCall(R8WordBuilder b,Environment env,Frame frame,Capture actual,PreparedCall prepared,Label unknown);
         Settlement prepareSettlementLocked(R8WordBuilder b,Environment env,Frame frame,Capture actual,PreparedCall prepared,ActualCall observed,Label unknown);
         void commitSettlementLocked(R8WordBuilder b,Environment env,Frame frame,Capture actual,ActualCall observed,Settlement settlement);
         /** Read actual typed CleanupOutcomeTyped from exact independently observed packet/TypeId, never fabricate a success payload. */
@@ -273,10 +291,10 @@ final class R8NativeCleanupLowering {
         return valueDescriptor(b,directory,actual.descriptor(),"capability_handle",env.index(b,type),rejected);
     }
     private static final class Flow {
-        final R8WordBuilder b;final Runtime runtime;final Environment env;final Frame frame;final Reg directory,gate,status,observation,entry,generation,semanticRejected;
+        final R8WordBuilder b;final Runtime runtime;final R8NativeProtectedCalls privateCalls;final Environment env;final Frame frame;final Reg directory,gate,status,observation,entry,generation,semanticRejected;
         final Label lockedDenied,lockedUnknown,denied,unknown,done;
-        Flow(R8WordBuilder b,Runtime runtime,Environment env,Frame frame,Reg directory,Reg gate,Label denied,Label unknown,Label done){
-            this.b=b;this.runtime=runtime;this.env=env;this.frame=frame;this.directory=directory;this.gate=gate;this.denied=denied;this.unknown=unknown;this.done=done;
+        Flow(R8WordBuilder b,Runtime runtime,R8NativeProtectedCalls privateCalls,Environment env,Frame frame,Reg directory,Reg gate,Label denied,Label unknown,Label done){
+            this.b=b;this.runtime=runtime;this.privateCalls=privateCalls;this.env=env;this.frame=frame;this.directory=directory;this.gate=gate;this.denied=denied;this.unknown=unknown;this.done=done;
             lockedDenied=b.label("cleanup-directory-rejected");lockedUnknown=b.label("cleanup-directory-unknown");status=b.fresh("cleanup-operation-status");observation=b.fresh("cleanup-actual-observation");entry=b.fresh("cleanup-observed-entry");generation=b.fresh("cleanup-observed-entry-generation");semanticRejected=b.fresh("cleanup-semantic-rejected");
             for(Reg value:List.of(status,observation,entry,generation,semanticRejected))b.literal(value,0);
         }
@@ -324,13 +342,18 @@ final class R8NativeCleanupLowering {
         setField(b,control,HEADER,"state",b.literal(enumCode("ENUM_VALUE_STATE","CLOSED")));runtime.commitDisarmLocked(b,frame,actual,disarm);return disarm.observation();
     }
     /** No effect before exact RUNNING/consumed transition. Call occurs outside the metadata gate. */
-    private static void startLocked(R8WordBuilder b,Runtime runtime,Environment env,Frame frame,Reg row,Capture actual,PreparedCall prepared,Flow f){
-        armed(b,row,f.lockedDenied,f.lockedUnknown);Reg descriptor=descriptor(b,env,frame,f.directory,actual,f.lockedDenied,f.lockedUnknown);
-        equal(b,prepared.capturePlan(),actual.immutableCapture(),f.lockedUnknown);for(Reg proof:List.of(prepared.preparation(),prepared.memoryReservation(),prepared.argumentPlan(),prepared.cleanupPlan(),prepared.startObservation()))nonzero(b,proof,f.lockedUnknown);
-        runtime.checkStartLocked(b,env,frame,actual,prepared,f.directory,f.lockedDenied,f.lockedUnknown);
+    private static CommittedArguments startLocked(R8WordBuilder b,Runtime runtime,Environment env,Frame frame,Reg row,Capture actual,PreparedCall prepared,Flow f,
+                                                  R8NativeCallBorrow.ArgumentReceipt receipt,Label denied,Label unknown){
+        armed(b,row,denied,unknown);Reg descriptor=descriptor(b,env,frame,f.directory,actual,denied,unknown);
+        equal(b,prepared.capturePlan(),actual.immutableCapture(),unknown);for(Reg proof:List.of(prepared.preparation(),prepared.memoryReservation(),prepared.argumentPlan(),prepared.cleanupPlan(),prepared.startObservation()))nonzero(b,proof,unknown);
+        runtime.checkStartLocked(b,env,frame,actual,prepared,f.directory,denied,unknown);
+        // The cleanup token/owner mutation and the private argument custody START have one actual common gate.
+        f.remember(actual.key());f.rememberObservation(prepared.startObservation());
+        receipt.observe(b,f.directory,f.gate,true,prepared.startObservation(),unknown);
         set(b,row,"state",b.literal(state("RUNNING")));set(b,row,"control_token",b.literal(control("CONSUMED")));set(b,row,"observation_id",prepared.startObservation());
         Label notMove=b.label("cleanup-borrow-or-copy");b.branchZero(eq(b,actual.mode(),b.literal(enumCode("ENUM_PASS_MODE","MOVE"))),notMove);set(b,row,"owner_state",b.literal(owner("MOVED")));b.mark(notMove);
-        setField(b,descriptor,HEADER,"state",b.literal(enumCode("ENUM_VALUE_STATE","CLOSED")));runtime.commitStartLocked(b,env,frame,actual,prepared);f.remember(actual.key());f.rememberObservation(prepared.startObservation());
+        setField(b,descriptor,HEADER,"state",b.literal(enumCode("ENUM_VALUE_STATE","CLOSED")));CommittedArguments committed=Objects.requireNonNull(runtime.commitStartLocked(b,env,frame,actual,prepared,unknown));
+        nonzero(b,committed.observation(),unknown);receipt.observe(b,f.directory,f.gate,false,committed.observation(),unknown);return committed;
     }
     private static void receipt(R8WordBuilder b,Capture actual,PreparedCall prepared,ActualCall receipt,Label unknown){
         sameKey(b,actual.key(),receipt.key(),unknown);equal(b,prepared.preparation(),receipt.preparation(),unknown);equal(b,prepared.startObservation(),receipt.startObservation(),unknown);
@@ -339,10 +362,10 @@ final class R8NativeCleanupLowering {
         atMost(b,receipt.starts(),b.literal(1),unknown);Label known=b.label("cleanup-receipt-known");b.branchZero(eq(b,receipt.tag(),b.literal(5)),known);
         Label ready=b.label("cleanup-receipt-ready");b.jump(ready);b.mark(known);constant(b,receipt.starts(),1,unknown);require(b,not(b,eq(b,receipt.resourceDisposition(),b.literal(2))),unknown);b.mark(ready);
     }
-    private static Settlement settleLocked(R8WordBuilder b,Runtime runtime,Environment env,Frame frame,Reg row,Capture actual,PreparedCall prepared,ActualCall receipt,Flow f){
-        constant(b,get(b,row,"state"),state("RUNNING"),f.lockedUnknown);constant(b,get(b,row,"control_token"),control("CONSUMED"),f.lockedUnknown);
-        equal(b,get(b,row,"observation_id"),prepared.startObservation(),f.lockedUnknown);sameKey(b,key(b,row),receipt.key(),f.lockedUnknown);
-        Settlement settled=runtime.prepareSettlementLocked(b,env,frame,actual,prepared,receipt,f.lockedUnknown);nonzero(b,settled.preparation(),f.lockedUnknown);nonzero(b,settled.observation(),f.lockedUnknown);
+    private static Settlement settleLocked(R8WordBuilder b,Runtime runtime,Environment env,Frame frame,Reg row,Capture actual,PreparedCall prepared,ActualCall receipt,Flow f,Label unknown){
+        constant(b,get(b,row,"state"),state("RUNNING"),unknown);constant(b,get(b,row,"control_token"),control("CONSUMED"),unknown);
+        equal(b,get(b,row,"observation_id"),prepared.startObservation(),unknown);sameKey(b,key(b,row),receipt.key(),unknown);
+        Settlement settled=runtime.prepareSettlementLocked(b,env,frame,actual,prepared,receipt,unknown);nonzero(b,settled.preparation(),unknown);nonzero(b,settled.observation(),unknown);
         Reg nextState=b.fresh("cleanup-terminal-state");b.literal(nextState,state("FAILED"));Label failed=b.label("cleanup-not-normal");b.branchZero(eq(b,receipt.tag(),zero(b)),failed);b.literal(nextState,state("COMPLETED"));b.mark(failed);
         Reg nextOwner=b.fresh("cleanup-resource-terminal-state");b.literal(nextOwner,owner("LIVE"));
         Label notMoved=b.label("cleanup-owner-retained-by-original"),notRetired=b.label("cleanup-owner-disposition");
@@ -356,6 +379,106 @@ final class R8NativeCleanupLowering {
         Reg tag=null;for(int i=0;i<actual.pieces().size();i++){var p=actual.pieces().get(i);if(p.path().size()==1&&p.path().get(0).kind().equals("VARIANT_TAG")&&p.bitWidth()==8){if(tag!=null)throw invalid("Ambiguous cleanup result tag");tag=actual.registers().get(i);}}
         if(tag==null)throw invalid("CleanupOutcomeTyped discriminator absent");equal(b,tag,expectedTag,unknown);
         R8NativeValueLowering.copy(b,to.registers(),actual.registers());
+    }
+    @FunctionalInterface private interface CompletedCallback {
+        void emit(PreparedCall prepared,ActualCall observed,Settlement settled,R8NativeProtectedCalls.Reservation reservation,int physicalStatus,Label unknown);
+    }
+    /** One actual selected cleanup callee, after the immutable capture resolves to exactly one registered code/generation. */
+    private static void invokeRegistered(R8WordBuilder b,Flow f,Capture captured,CompletedCallback completion){
+        Runtime runtime=f.runtime;Environment env=f.env;Frame frame=f.frame;R8NativeProtectedCalls calls=f.privateCalls;
+        CallbackPopulation population=Objects.requireNonNull(runtime.callbackPopulation(b,env,frame,captured,f.denied,f.unknown));nonzero(b,population.evidence(),f.unknown);
+        if(population.candidates().isEmpty()){b.jump(f.unknown);return;}
+        Set<R8EvidenceStore.ContentRef> unique=new HashSet<>();List<Reg> matches=new ArrayList<>();Reg count=b.literal(0);
+        for(CallbackCandidate candidate:population.candidates()){
+            if(!unique.add(candidate.call().ref()))throw invalid("Duplicate actual cleanup CallPlan candidate");
+            calls.verifyRegisteredCleanup(candidate.call());
+            Reg matchesCapture=and(b,eq(b,captured.immutableCapture(),candidate.capturePlan()),and(b,eq(b,captured.callee(),candidate.callee()),eq(b,captured.calleeGeneration(),candidate.moduleGeneration())));
+            matches.add(matchesCapture);b.move(count,checkedAdd(b,count,matchesCapture,f.unknown));
+        }
+        constant(b,count,1,f.denied);List<Label> selected=new ArrayList<>();for(Reg match:matches){Label label=b.label("cleanup-registered-callback");selected.add(label);b.branchZero(not(b,match),label);}b.jump(f.denied);
+        for(int i=0;i<selected.size();i++){b.mark(selected.get(i));invokeSelected(b,f,captured,population.candidates().get(i),completion);}
+    }
+    private static void invokeSelected(R8WordBuilder b,Flow f,Capture captured,CallbackCandidate candidate,CompletedCallback completion){
+        Runtime runtime=f.runtime;Environment env=f.env;Frame frame=f.frame;R8NativeProtectedCalls calls=f.privateCalls;var entry=candidate.call().entry();
+        PreparedCall prepared=Objects.requireNonNull(runtime.reserveCall(b,env,frame,captured,candidate,f.denied,f.unknown));
+        equal(b,prepared.capturePlan(),captured.immutableCapture(),f.unknown);equal(b,prepared.ticket().parentScope(),frame.frameScope(),f.unknown);
+        var root=calls.root(b,env.context().context(),f.unknown);equal(b,root.actor(),frame.actor(),f.unknown);equal(b,root.actorGeneration(),frame.actorGeneration(),f.unknown);
+        var reservation=calls.reserveAdapter(b,env.context(),root,candidate.call(),prepared.frames(),prepared.ticket(),prepared.planAddress(),
+                R8NativePrivateReceipts.SourceKind.ADMITTED_CLEANUP_CALL,captured.proof(),prepared.arguments(),f.unknown);
+        Label deniedLocked=b.label("cleanup-call-unstarted-locked"),unknownLocked=b.label("cleanup-call-unknown-locked"),unknown=b.label("cleanup-call-held");
+        var receipt=calls.argumentReceipt(b,env.context(),reservation,unknown);acquire(b,f.gate);
+        Reg row=entry(b,f.directory,captured.key().entry(),captured.key().generation(),frame.frameScope(),deniedLocked,unknownLocked),resource=resource(b,f.directory,row,unknownLocked);
+        capture(b,frame,row,resource,captured,unknownLocked);runtime.checkCapturedOwnerLocked(b,env,frame,captured,f.directory,resource,deniedLocked,unknownLocked);
+        signatureProfile(b,f.directory,captured.signatureProfile(),entry.function().signature(),deniedLocked);
+        equal(b,captured.immutableCapture(),candidate.capturePlan(),unknownLocked);equal(b,captured.callee(),candidate.callee(),unknownLocked);equal(b,captured.calleeGeneration(),candidate.moduleGeneration(),unknownLocked);
+        CommittedArguments committed=startLocked(b,runtime,env,frame,row,captured,prepared,f,receipt,deniedLocked,unknownLocked);release(b,f.gate);
+        R8NativeValueFrame.validateRegisters(b,entry.graph(),entry.args(),committed.arguments(),unknown);
+        for(int j=0;j<committed.arguments().size();j++)R8NativeFunctionTransport.preserveBits(b,entry.graph(),prepared.arguments().get(j),committed.arguments().get(j),unknown);
+        calls.verifyAdapterArguments(b,reservation,prepared.startObservation(),committed.observation(),unknown);
+        var frames=reservation.frames();R8NativeValueFrame.storeFrame(b,entry.graph(),frames.arguments(),committed.arguments(),unknown);
+        calls.argumentPacketReady(b,env.context(),reservation,committed.arguments(),entry.graph(),unknown);calls.invocationIntent(b,env.context(),reservation,unknown);
+        dispatchCallback(b,f,captured,candidate,prepared,reservation,completion,unknownLocked,unknown);
+        b.mark(deniedLocked);release(b,f.gate);calls.beginAdapterUnstarted(b,env.context(),reservation,unknown);
+        Reg cancelled=runtime.cancelPreparedCall(b,env,frame,captured,prepared,unknown);nonzero(b,cancelled,unknown);
+        calls.settleAdapterUnstarted(b,env.context(),reservation,cancelled,unknown);b.literal(f.semanticRejected,1);b.jump(f.denied);
+        b.mark(unknownLocked);release(b,f.gate);b.jump(unknown);
+        b.mark(unknown);calls.holdAdapter(b,env.context(),reservation,f.unknown);acquire(b,f.gate);b.jump(f.lockedUnknown);
+    }
+    private static void dispatchCallback(R8WordBuilder b,Flow f,Capture captured,CallbackCandidate candidate,PreparedCall prepared,R8NativeProtectedCalls.Reservation reservation,
+                                        CompletedCallback completion,Label unknownLocked,Label unknown){
+        R8NativeProtectedCalls calls=f.privateCalls;Environment env=f.env;var frames=reservation.frames();var entry=candidate.call().entry();
+        Label normal=b.label("cleanup-private-completed"),trap=b.label("cleanup-private-trapped"),blocked=b.label("cleanup-private-refused"),unresolved=b.label("cleanup-private-unknown");
+        Reg status=R8NativePrivateCalls.emit(b,calls.adapterTarget(b,candidate.call(),candidate.target(),unknown),
+                new R8NativePrivateCalls.Pointers(reservation.context().context(),reservation.context().plan(),frames.arguments().base(),frames.result().base()),()->b.label("cleanup-private-call-fixup").labelId());
+        R8NativePrivateCalls.dispatchStatus(b,status,new R8NativePrivateCalls.StatusEdges(normal,trap,unresolved,blocked));
+        b.mark(trap);calls.beginFailedReturn(b,env.context(),reservation,status,1,unknown);completeCallback(b,f,captured,prepared,reservation,entry,status,1,null,null,null,completion,unknownLocked,unknown);
+        b.mark(blocked);calls.beginFailedReturn(b,env.context(),reservation,status,3,unknown);completeCallback(b,f,captured,prepared,reservation,entry,status,3,null,null,null,completion,unknownLocked,unknown);
+        b.mark(unresolved);calls.beginFailedReturn(b,env.context(),reservation,status,2,unknown);completeCallback(b,f,captured,prepared,reservation,entry,status,2,null,null,null,completion,unknownLocked,unknown);
+        b.mark(normal);calls.claimReturned(b,env.context(),reservation,status,0,unknown);
+        var result=R8NativeValueFrame.bindFrame(b,entry.result(),frames.result().base(),frames.instance(),frames.result().frameSpace(),frames.result().bitmapSpace(),unknown);
+        equal(b,result.bitmap(),frames.result().bitmap(),unknown);R8NativeValueFrame.disjoint(b,frames.arguments(),result,unknown);
+        var packet=R8NativeValueFrame.readPacketHeader(b,result,unknown);calls.verifyClaimedPacket(b,reservation,packet.origin(),unknown);
+        for(var choice:entry.result().packet().choices()){
+            Label other=b.label("cleanup-other-packet");b.branchZero(and(b,eq(b,packet.kind(),b.literal(choice.code())),eq(b,packet.typeIndex(),b.literal(choice.typeIndex()))),other);
+            Slot returned=R8NativeValueFrame.loadPacketChoice(b,entry.graph(),result,packet,choice,unknown);
+            completeCallback(b,f,captured,prepared,reservation,entry,status,0,choice,packet,returned,completion,unknownLocked,unknown);b.mark(other);
+        }
+        b.jump(unknown);
+    }
+    private static Reg cleanupNormalTag(R8WordBuilder b,R8NativeHelperPlans.FunctionEntry entry,Slot returned){
+        var unwind=R8TypedCore.record(entry.function().signature().syntax().field("unwind_policy"));var policy=R8TypedCore.record(unwind.field("return_error"));
+        if(!"TYPED_RESULT_VARIANT".equals(R8TypedCore.text(policy,"kind")))return b.literal(0);
+        if(returned==null||returned.type().kind()!=TypeKind.VARIANT)throw invalid("Actual cleanup return error policy requires declared typed result variant");
+        int width=entry.graph().type(returned.type().field("tag_type")).width();long offset=entry.layouts().get(returned.type().id()).variant().tagOffset().longValueExact();
+        BigInteger error=new BigInteger(R8TypedCore.text(policy,"error_tag")).mod(BigInteger.ONE.shiftLeft(width));Reg match=b.literal(1);int bits=0;
+        for(int i=0;i<returned.pieces().size();i++){
+            var p=returned.pieces().get(i);if(p.path().size()!=1||!p.path().get(0).kind().equals("VARIANT_TAG"))continue;
+            int shift=Math.toIntExact(Math.multiplyExact(Math.subtractExact(p.byteOffset(),offset),8));BigInteger value=error.shiftRight(shift).and(BigInteger.ONE.shiftLeft(p.bitWidth()).subtract(BigInteger.ONE));
+            match=and(b,match,eq(b,returned.registers().get(i),b.literal(value)));bits+=p.bitWidth();
+        }
+        if(bits!=width)throw invalid("Actual cleanup result discriminator geometry differs");return b.binary("SHL",match,b.literal(1));
+    }
+    private static void completeCallback(R8WordBuilder b,Flow f,Capture captured,PreparedCall prepared,R8NativeProtectedCalls.Reservation reservation,R8NativeHelperPlans.FunctionEntry entry,
+                                         Reg status,int classification,R8NativeHelperPlans.PacketChoice choice,R8NativeValueFrame.PacketHeader packet,Slot returned,
+                                         CompletedCallback completion,Label unknownLocked,Label unknown){
+        Runtime runtime=f.runtime;Environment env=f.env;Frame frame=f.frame;
+        if(classification==2){
+            var current=R8NativeActorLowering.privateFrameRows(b,env.context(),unknown);equal(b,current.activeScope(),frame.frameScope(),unknown);
+            equal(b,field(b,current.depthRow(),"FrameDepthRecord","current_depth"),frame.frameDepth(),unknown);
+        }
+        ActualCall observed=Objects.requireNonNull(runtime.observeInvocation(b,env,frame,captured,prepared,status,choice,packet,returned,unknown));
+        f.rememberObservation(observed.observation());receipt(b,captured,prepared,observed,unknown);
+        if(classification==2)constant(b,observed.tag(),5,unknown);
+        else if(classification==1||classification==3)constant(b,observed.tag(),4,unknown);
+        else if(choice.exception())constant(b,observed.tag(),3,unknown);
+        else equal(b,observed.tag(),cleanupNormalTag(b,entry,returned),unknown);
+        acquire(b,f.gate);Reg row=entry(b,f.directory,captured.key().entry(),captured.key().generation(),frame.frameScope(),unknownLocked,unknownLocked);
+        Settlement settled=settleLocked(b,runtime,env,frame,row,captured,prepared,observed,f,unknownLocked);f.rememberObservation(settled.observation());release(b,f.gate);
+        completion.emit(prepared,observed,settled,reservation,classification,unknown);
+    }
+    private static void releaseCallback(R8WordBuilder b,Flow f,R8NativeProtectedCalls.Reservation reservation,Settlement settled,int physicalStatus,Label unknown){
+        if(physicalStatus==0)f.privateCalls.settleReturned(b,f.env.context(),reservation,settled.observation(),unknown);
+        else if(physicalStatus!=2)f.privateCalls.failedReturn(b,f.env.context(),reservation,settled.observation(),physicalStatus,unknown);
     }
 
     private static void request(Request request,BoundProvider bound){
@@ -385,25 +508,18 @@ final class R8NativeCleanupLowering {
         }
         signatureProfile(b,f.directory,captured.signatureProfile(),bound.signature,f.lockedDenied);constant(b,captured.mode(),bound.pass,f.lockedUnknown);
         release(b,f.gate);
-        PreparedCall prepared=runtime.reserveCall(b,env,frame,captured,f.denied,f.unknown);
-        acquire(b,f.gate);Reg currentRow=entry(b,f.directory,key.entry(),key.generation(),frame.frameScope(),f.lockedDenied,f.lockedUnknown);
-        Reg currentResource=resource(b,f.directory,currentRow,f.lockedUnknown);capture(b,frame,currentRow,currentResource,captured,f.lockedUnknown);
-        runtime.checkCapturedOwnerLocked(b,env,frame,captured,f.directory,currentResource,f.lockedDenied,f.lockedUnknown);
-        startLocked(b,runtime,env,frame,currentRow,captured,prepared,f);release(b,f.gate);
-        // This is the only actual call edge. Its classification is independent of a requested normal cleanup.
-        ActualCall observed=runtime.invokeOnce(b,env,frame,captured,prepared);f.rememberObservation(observed.observation());receipt(b,captured,prepared,observed,f.unknown);
-        acquire(b,f.gate);Reg returned=entry(b,f.directory,key.entry(),key.generation(),frame.frameScope(),f.lockedUnknown,f.lockedUnknown);
-        Settlement settled=settleLocked(b,runtime,env,frame,returned,captured,prepared,observed,f);
-        f.rememberObservation(settled.observation());release(b,f.gate);
-        Slot typed=runtime.explicitOutcome(b,request,frame,captured,observed,settled,f.unknown);
-        copyOutcome(b,typed,request.result(),observed.tag(),f.unknown);b.literal(f.status,0);b.jump(f.done);
+        invokeRegistered(b,f,captured,(prepared,observed,settled,reservation,status,unknown)->{
+            Slot typed=runtime.explicitOutcome(b,request,frame,captured,observed,settled,unknown);
+            copyOutcome(b,typed,request.result(),observed.tag(),unknown);releaseCallback(b,f,reservation,settled,status,unknown);
+            b.literal(f.status,0);b.jump(f.done);
+        });
     }
-    static Reg emit(R8WordBuilder b,Runtime runtime,Request request,Label callerUnknown){
+    static Reg emit(R8WordBuilder b,Runtime runtime,R8NativeProtectedCalls calls,Request request,Label callerUnknown){
         BoundProvider bound=Objects.requireNonNull(runtime.provider());request(request,bound);
         Environment env=request.environment();Label preDenied=b.label("cleanup-admission-denied"),preUnknown=b.label("cleanup-admission-unresolved"),denied=b.label("cleanup-proved-unstarted"),unknown=b.label("cleanup-actual-effect-unresolved"),done=b.label("cleanup-result");
         IdentityCurrent current=R8NativeActorLowering.currentIdentity(b,env.context(),preUnknown);
         Frame frame=runtime.admit(b,request,current,preDenied,preUnknown);
-        Reg directory=directory(b,env.context(),preUnknown),gate=directoryLock(b,directory);Flow f=new Flow(b,runtime,env,frame,directory,gate,denied,unknown,done);
+        Reg directory=directory(b,env.context(),preUnknown),gate=directoryLock(b,directory);Flow f=new Flow(b,runtime,calls,env,frame,directory,gate,denied,unknown,done);
         if(request.node().opId().equals("cleanup.register"))register(b,runtime,request,bound,current,f);
         else explicit(b,runtime,request,bound,frame,current,f);
         f.emitLockedFailures();
@@ -483,27 +599,22 @@ final class R8NativeCleanupLowering {
         Reg disarmed=disarmLocked(b,runtime,env,frame,row,captured,f,"exit-condition-not-selected/"+request.cause().name());
         f.rememberObservation(disarmed);release(b,f.gate);nonzero(b,runtime.recordAutomatic(b,request,frame,captured,b.literal(1),disarmed,zero(b)),f.unknown);b.jump(loop);
         b.mark(matching);release(b,f.gate);
-        PreparedCall prepared=runtime.reserveCall(b,env,frame,captured,f.denied,f.unknown);
-        acquire(b,f.gate);Reg selected=entry(b,f.directory,key.entry(),key.generation(),frame.frameScope(),f.lockedDenied,f.lockedUnknown);
-        Reg selectedResource=resource(b,f.directory,selected,f.lockedUnknown);capture(b,frame,selected,selectedResource,captured,f.lockedUnknown);
-        runtime.checkCapturedOwnerLocked(b,env,frame,captured,f.directory,selectedResource,f.lockedDenied,f.lockedUnknown);
-        startLocked(b,runtime,env,frame,selected,captured,prepared,f);release(b,f.gate);
-        ActualCall observed=runtime.invokeOnce(b,env,frame,captured,prepared);f.rememberObservation(observed.observation());receipt(b,captured,prepared,observed,f.unknown);
-        acquire(b,f.gate);Reg returned=entry(b,f.directory,key.entry(),key.generation(),frame.frameScope(),f.lockedUnknown,f.lockedUnknown);
-        Settlement settled=settleLocked(b,runtime,env,frame,returned,captured,prepared,observed,f);f.rememberObservation(settled.observation());release(b,f.gate);
-        Reg retained=runtime.recordAutomatic(b,request,frame,captured,observed.tag(),settled.observation(),observed.packet());nonzero(b,retained,f.unknown);
-        Label known=b.label("cleanup-exit-known-return");b.branchZero(eq(b,observed.tag(),b.literal(5)),known);b.jump(f.unknown);b.mark(known);
-        Label normal=b.label("cleanup-exit-normal-return");b.branchZero(observed.tag(),normal);b.move(x.secondary,retained);b.mark(normal);b.jump(loop);
+        invokeRegistered(b,f,captured,(prepared,observed,settled,reservation,status,unknown)->{
+            Reg retained=runtime.recordAutomatic(b,request,frame,captured,observed.tag(),settled.observation(),observed.packet());nonzero(b,retained,unknown);
+            releaseCallback(b,f,reservation,settled,status,unknown);
+            Label known=b.label("cleanup-exit-known-return");b.branchZero(eq(b,observed.tag(),b.literal(5)),known);b.jump(f.unknown);b.mark(known);
+            Label normal=b.label("cleanup-exit-normal-return");b.branchZero(observed.tag(),normal);b.move(x.secondary,retained);b.mark(normal);b.jump(loop);
+        });
         b.mark(noEntry);release(b,f.gate);b.jump(scopeDone);b.mark(scopeDone);
     }
     private record InternalExit(Runtime runtime,ExitRequest request,ExitPlan plan,Flow flow,Reg secondary){}
     /** The function-exit consumer supplies the actual semantic primary cause and already resolved exited handler scopes. */
-    static ExitResult emitExit(R8WordBuilder b,Runtime runtime,ExitRequest request,Label callerUnknown){
+    static ExitResult emitExit(R8WordBuilder b,Runtime runtime,R8NativeProtectedCalls calls,ExitRequest request,Label callerUnknown){
         BoundProvider provider=Objects.requireNonNull(runtime.provider());Environment env=request.environment();
         Label preBlocked=b.label("cleanup-exit-preblocked"),preUnknown=b.label("cleanup-exit-preunknown"),denied=b.label("cleanup-exit-unstarted"),unknown=b.label("cleanup-exit-unknown"),done=b.label("cleanup-exit-result");
-        IdentityCurrent current=R8NativeActorLowering.currentIdentity(b,env.context(),preUnknown);ExitPlan plan=runtime.admitExit(b,request,current,preBlocked,preUnknown);
+        IdentityCurrent current=R8NativeActorLowering.cleanupIdentity(b,env.context(),preUnknown);ExitPlan plan=runtime.admitExit(b,request,current,preBlocked,preUnknown);
         exitRequest(request,provider,plan);Frame frame=plan.frame();nonzero(b,plan.proof(),preUnknown);
-        Reg directory=directory(b,env.context(),preUnknown),gate=directoryLock(b,directory);Flow f=new Flow(b,runtime,env,frame,directory,gate,denied,unknown,done);
+        Reg directory=directory(b,env.context(),preUnknown),gate=directoryLock(b,directory);Flow f=new Flow(b,runtime,calls,env,frame,directory,gate,denied,unknown,done);
         Reg secondary=b.fresh("cleanup-exit-secondary-failure");b.literal(secondary,0);acquire(b,gate);checkFrame(b,env,current,frame,directory,f.lockedUnknown);release(b,gate);
         InternalExit x=new InternalExit(runtime,request,plan,f,secondary);
         for(Scope scope:plan.scopes()){

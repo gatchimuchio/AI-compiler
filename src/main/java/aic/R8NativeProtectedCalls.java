@@ -39,6 +39,7 @@ final class R8NativeProtectedCalls {
         R8NativePrivateReceipts.EntryProof incoming(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,EntryMaterial actual,Label refused);
         /** Consume only prior reserved evidence associated with the actual phase and provided facts; no external provider call under the gate. */
         PhaseEvidence phaseLocked(R8WordBuilder b,R8NativePrivateReceipts.Handle handle,NativeContext context,Ticket ticket,Phase from,Phase to,Map<String,Reg> facts,Label unknown);
+        PhaseEvidence unknownLocked(R8WordBuilder b,R8NativePrivateReceipts.Handle handle,NativeContext context,Ticket ticket,Reg actualPriorPhase,Label unknown);
         /** Apply one actual known release to the previously claimed role; no reset/retry on interruption. */
         Reg releaseRole(R8WordBuilder b,NativeContext context,Root root,Ticket ticket,R8NativePrivateReceipts.RoleBacking role,Label unknown);
     }
@@ -121,11 +122,9 @@ final class R8NativeProtectedCalls {
         var handle=directory(b,receipt.root(),unknown);Reg gate=handle.gate();Label bad=b.label("protected-call-hold-invalid"),done=b.label("protected-call-known-held"),existing=b.label("protected-call-already-held");
         acquire(b,gate);Reg from=R8NativePrivateReceipts.currentPhaseLocked(b,handle,receipt.ticket(),bad);
         b.branchZero(not(b,eq(b,from,R8NativePrivateReceipts.phaseValue(b,Phase.UNKNOWN_HELD))),existing);
-        List<Phase> allowed=List.of(Phase.RESERVED,Phase.DEPTH_RESERVE_PENDING,Phase.DEPTH_RESERVED,Phase.ARGUMENT_START,Phase.ARGUMENTS_COMMITTED,Phase.ARGUMENT_PACKET_READY,Phase.INVOCATION_START_INTENT,
-            Phase.ENTER_PENDING,Phase.ENTERED,Phase.USER_ENTRY_READY,Phase.RETURN_PREPARED,Phase.RETURN_STARTED,Phase.RETURN_CUSTODY_COMMITTED,Phase.RESULT_PACKET_READY,Phase.EXIT_PENDING,Phase.RETURN_READY,
-            Phase.CALLER_CLAIM_PENDING,Phase.CALLER_RECONCILE_PENDING,Phase.UNENTERED_RELEASE_PENDING,Phase.BACKING_RELEASE_PENDING);
-        List<Label> choices=new ArrayList<>();for(Phase candidate:allowed){Label choice=b.label("protected-call-hold-phase");choices.add(choice);b.branchZero(not(b,eq(b,from,R8NativePrivateReceipts.phaseValue(b,candidate))),choice);}b.jump(bad);
-        for(int i=0;i<allowed.size();i++){b.mark(choices.get(i));phaseLocked(b,handle,context,receipt.ticket(),allowed.get(i),Phase.UNKNOWN_HELD,Map.of("caller_terminal_status",b.literal(2)),bad);b.jump(done);}
+        R8NativePrivateReceipts.requireHoldAllowed(b,from,bad);
+        PhaseEvidence proof=Objects.requireNonNull(receipts().unknownLocked(b,handle,context,receipt.ticket(),from,bad));
+        R8NativePrivateReceipts.holdUnknownLocked(b,handle,receipt.ticket(),from,proof.observation(),proof.fields(),receipts(),bad);b.jump(done);
         b.mark(existing);R8NativePrivateReceipts.confirmUnknownLocked(b,handle,receipt.ticket(),bad);b.jump(done);
         b.mark(bad);release(b,gate);b.jump(unknown);b.mark(done);release(b,gate);
     }
@@ -186,6 +185,14 @@ final class R8NativeProtectedCalls {
         require(expected.entry() instanceof R8MachineIR.Symbol&&observed.entry() instanceof R8MachineIR.Symbol,"Actual local adapter requires registered selected callee code symbol");
         require(((R8MachineIR.Symbol)expected.entry()).symbolId().equals(((R8MachineIR.Symbol)observed.entry()).symbolId())&&Objects.equals(expected.relocationKind(),observed.relocationKind()),"Actual adapter local callee code symbol differs");
         return expected;
+    }
+    void verifyRegisteredCleanup(FunctionCall actual){
+        require(actual.entry().graph().target()==graph.target(),"Actual cleanup callback target differs");
+        if(actual.entry().graph()==graph)producer.call(actual);
+        producer.store().verifyPresent(actual.authority().source());Map<String,Object> source=producer.store().readJson(actual.authority().source());
+        require("AIC.NativeRegisteredIncoming/1".equals(source.get("schema"))&&"COMPILE_PLAN".equals(source.get("state"))&&"CLEANUP_CALLBACK".equals(source.get("kind"))
+                &&actual.authority().siteId().equals(source.get("site_id"))&&actual.entry().function().id().equals(source.get("function_id"))
+                &&actual.entry().ref().wire().equals(source.get("function_entry_ref")),"Actual cleanup callback source is absent from selected typed incoming registry");
     }
     private Reservation reserveActual(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg planAddress,R8NativePrivateReceipts.Reservation proof,R8NativePrivateReceipts.SourceKind kind,Label refused){
         FunctionEntry entry=call.entry();

@@ -57,7 +57,7 @@ final class R8NativeToolQualification {
             try{
                 active(store,journal,linkOperation,check);deadline(work.grant());
                 require(work.action().actorId().equals(client.physicalActorId()),"Actual qualification worker changed");
-                attempted=true;R8NativeProcessClient.Result actual=client.execute(work.action(),work.prefix()+"-process",work.grant().startDeadline(),work.grant().terminalDeadline());
+                attempted=true;R8NativeProcessClient.Result actual=client.execute(work.action(),work.prefix()+"-process",work.grant().startDeadline(),work.grant().terminalDeadline(),(plan,action,start)->journal.recordNativeStart(linkOperation,action,plan.reservation(),start));
                 Probe probe=new Probe(actual,work.grant().stdout().slot(),work.grant().stderr().slot());observed.add(probe);cause=actual.terminal();
                 recordEvents(journal,linkOperation,actual);
                 if(actual.effect()==R8GuardChannel.Effect.PROVED_UNSTARTED)return failure(State.BLOCKED,observed,cause,"Actual linker probe was proved unstarted");
@@ -122,7 +122,7 @@ final class R8NativeToolQualification {
     private static void recordEvents(R8StageJournal journal,R8StageJournal.Operation operation,R8NativeProcessClient.Result actual){
         journal.event(operation,R8StageJournal.EventKind.RESOURCE_RESERVED,actual.reservation());
         journal.event(operation,R8StageJournal.EventKind.EFFECT_OBSERVED,actual.terminal());
-        journal.event(operation,R8StageJournal.EventKind.RESOURCE_RELEASED,actual.settlement());
+        if(actual.settlement().present())journal.event(operation,R8StageJournal.EventKind.RESOURCE_RELEASED,actual.settlement());
     }
     private static String rawText(R8EvidenceStore store,HostInputs host,R8HostProviders.ApprovedProgram program,Prepared work,R8NativeProcessClient.Result actual,R8SymbolJson.Checkpoint check){
         for(ContentRef evidence:List.of(actual.action(),actual.reservation(),actual.lease(),actual.start(),actual.terminal(),actual.settlement(),actual.actualOutputRecord()))store.verifyPresent(evidence);
@@ -139,7 +139,7 @@ final class R8NativeToolQualification {
         }
         return text.toString();
     }
-    private static void active(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8SymbolJson.Checkpoint check){check.check();store.checkpointGuarded();var view=journal.view(operation);require(operation.stage()==R8Product.Stage.LINK&&view.status()==R8StageJournal.Status.RUNNING,"Actual running LINK operation required for native qualification");store.verifyPresent(view.latestStageRef());}
+    private static void active(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8SymbolJson.Checkpoint check){check.check();store.checkpointGuarded();var view=journal.view(operation);require(operation.stage()==R8Product.Stage.LINK&&Set.of(R8StageJournal.Status.READY,R8StageJournal.Status.RUNNING).contains(view.status()),"Actual admitted LINK operation required for native qualification");store.verifyPresent(view.latestStageRef());}
     private static void deadline(ProbeGrant p){if(!Instant.now().isBefore(p.expiry())||p.startDeadline()-System.nanoTime()<=0||p.terminalDeadline()-System.nanoTime()<=0)throw new AicException("E_DEADLINE","Native qualification deadline expired before START");}
     private static Path outputPath(ProbeGrant p,Output output){Path slot=Path.of(output.slot());require(!slot.isAbsolute()&&slot.getNameCount()==1&&slot.equals(slot.normalize())&&!slot.toString().equals(".")&&!slot.toString().equals(".."),"Actual qualification output slot is not a single relative name");Path result=p.approvedRoot().resolve(slot).normalize();require(p.approvedRoot().equals(result.getParent()),"Actual qualification output escapes approved root");return result;}
     private static Qualification failure(State state,List<Probe> observed,ContentRef cause,String diagnostic){return new Qualification(state,null,observed,cause,diagnostic==null||diagnostic.isBlank()?"Actual linker qualification unavailable":diagnostic);}

@@ -20,6 +20,7 @@ final class R8NativeProcessClient {
                   ContentRef actualOutputRecord,Map<String,ContentRef> outputs,R8GuardChannel.Effect effect,List<ContentRef> commandReceipts){
         Result{outputs=Map.copyOf(outputs);commandReceipts=List.copyOf(commandReceipts);}
     }
+    @FunctionalInterface interface StartObserver {void observed(Plan plan,ContentRef action,ContentRef start);}
     private final R8GuardWorker.Session worker;private final R8EvidenceStore store;
     R8NativeProcessClient(R8GuardWorker.Session worker,R8EvidenceStore store){this.worker=Objects.requireNonNull(worker);this.store=Objects.requireNonNull(store);}
     String physicalActorId(){return worker.physicalActorId();}
@@ -57,6 +58,9 @@ final class R8NativeProcessClient {
         receipt(response,receipts);return register(response.body().get("observation_ref"),true,null);
     }
     Result execute(Plan plan,String prefix,long startDeadline,long terminalDeadline){
+        return execute(plan,prefix,startDeadline,terminalDeadline,(ignoredPlan,ignoredAction,ignoredStart)->{});
+    }
+    Result execute(Plan plan,String prefix,long startDeadline,long terminalDeadline,StartObserver startObserver){
         store.checkpointGuarded();List<ContentRef> receipts=new ArrayList<>();ContentRef action=action(plan,prefix);
         var reserved=worker.requestEffect(R8GuardChannel.Command.RESERVE_ACTION,Json.obj("action_plan_ref",guard(action)),startDeadline);receipt(reserved,receipts);
         require(reserved.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED,"Actual native effect reservation unavailable");
@@ -73,11 +77,21 @@ final class R8NativeProcessClient {
         Map<String,Object> observedStart=store.readJson(start);same(leaseId,observedStart.get("lease_id"),"start lease");same(plan.operationId(),observedStart.get("operation_id"),"start operation");same(action.artifactId(),observedStart.get("action_id"),"start action");
         R8GuardChannel.Effect startedEffect=R8GuardChannel.Effect.valueOf(Json.text(observedStart.get("effect")));
         require(startedEffect==R8GuardChannel.Effect.START_OBSERVED||startedEffect==R8GuardChannel.Effect.PROVED_UNSTARTED,"Actual native start outcome unknown");
+        if(startedEffect==R8GuardChannel.Effect.START_OBSERVED){
+            try{startObserver.observed(plan,action,start);}
+            catch(RuntimeException unavailable){try{worker.close();}catch(RuntimeException stop){unavailable.addSuppressed(stop);}throw unavailable;}
+        }
         ContentRef terminal=observe(plan,lease,"TERMINAL",prefix,terminalDeadline,receipts);Map<String,Object> actualTerminal=store.readJson(terminal);same(leaseId,actualTerminal.get("lease_id"),"terminal lease");same(plan.operationId(),actualTerminal.get("operation_id"),"terminal operation");same(action.artifactId(),actualTerminal.get("action_id"),"terminal action");
         R8GuardChannel.Effect terminalEffect=R8GuardChannel.Effect.valueOf(Json.text(actualTerminal.get("effect")));
         if(startedEffect==R8GuardChannel.Effect.START_OBSERVED){
+            if(terminalEffect==R8GuardChannel.Effect.UNKNOWN){
+                try{var report=worker.requestEffect(R8GuardChannel.Command.REPORT_EFFECT,Json.obj("lease_ref",guard(lease),"effect_event_ref",guard(terminal),"observed_kind",terminalEffect.name()),terminalDeadline);if("KNOWN".equals(report.receipt().get("state")))receipt(report,receipts);}
+                catch(RuntimeException unresolved){/* Keep the already observed actual UNKNOWN terminal and its outstanding lease; no second report or settlement. */}
+                ContentRef unavailable=ContentRef.notCreated("Native effect settlement and ordinary output are unavailable after actual unknown terminal observation");
+                return new Result(action,reservation,lease,start,terminal,unavailable,unavailable,Map.of(),terminalEffect,receipts);
+            }
             var report=worker.requestEffect(R8GuardChannel.Command.REPORT_EFFECT,Json.obj("lease_ref",guard(lease),"effect_event_ref",guard(terminal),"observed_kind",terminalEffect.name()),terminalDeadline);
-            require(terminalEffect!=R8GuardChannel.Effect.UNKNOWN,"Native terminal evidence incomplete; supervisor retains the actual unknown outcome");receipt(report,receipts);require(report.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED,"Native terminal effect observation rejected");
+            receipt(report,receipts);require(report.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED,"Native terminal effect observation rejected");
             ContentRef actual=register(report.body().get("actual_observation_ref"),true,null);same(terminalEffect.name(),store.readJson(actual).get("effect"),"terminal effect kind");
         }else require(terminalEffect==R8GuardChannel.Effect.PROVED_UNSTARTED,"Native no-start proof differs");
         var settled=worker.requestEffect(R8GuardChannel.Command.SETTLE_ACTION,Json.obj("lease_ref",guard(lease),"settlement_evidence_ref",guard(terminal)),terminalDeadline);receipt(settled,receipts);require(settled.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED,"Native effect settlement unavailable");

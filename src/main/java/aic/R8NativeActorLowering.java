@@ -79,7 +79,20 @@ final class R8NativeActorLowering {
                            Reg actorId,Reg actorGeneration,Reg actorScope,Reg actorLifecycle,Reg frameDepth,Reg frameSlot,Reg occurrenceSequence,Reg admissionOrdinal){}
     static IdentityCurrent currentIdentity(R8WordBuilder b,NativeContext context,Label invalid){
         Current c=current(b,context,invalid);Reg depth=actualDepth(b,c,invalid),slot=slotAtDepth(b,c,depth,invalid);
-        expectedField(b,slot,STEP,"evidence_state",STARTED,invalid);Reg seq=field(b,slot,STEP,"semantic_sequence"),ordinal=field(b,slot,STEP,"observed_admission_ordinal");nonzero(b,seq,invalid);nonzero(b,ordinal,invalid);
+        expectedField(b,slot,STEP,"evidence_state",STARTED,invalid);return identityCurrent(b,context,c,depth,slot,invalid);
+    }
+    /** Cleanup of a known original source trap keeps the already settled observation and never restarts it. */
+    static IdentityCurrent cleanupIdentity(R8WordBuilder b,NativeContext context,Label invalid){
+        Current c=current(b,context,invalid);Reg depth=actualDepth(b,c,invalid),slot=slotAtDepth(b,c,depth,invalid);
+        Reg state=field(b,slot,STEP,"evidence_state");Label started=b.label("cleanup-original-source-started"),done=b.label("cleanup-original-source-observed");
+        b.branchZero(not(b,eq(b,state,b.literal(STARTED))),started);
+        constant(b,state,KNOWN,invalid);nonzero(b,field(b,slot,STEP,"observation_id"),invalid);
+        Reg gate=ledgerLock(b,c.ledger());Label bad=b.label("cleanup-original-observation-invalid");acquire(b,gate);expectedField(b,slot,STEP,"evidence_state",KNOWN,bad);
+        prior(b,c,ring(b,c,bad),slot,bad);release(b,gate);b.jump(done);b.mark(bad);release(b,gate);b.jump(invalid);b.mark(started);b.mark(done);
+        return identityCurrent(b,context,c,depth,slot,invalid);
+    }
+    private static IdentityCurrent identityCurrent(R8WordBuilder b,NativeContext context,Current c,Reg depth,Reg slot,Label invalid){
+        Reg seq=field(b,slot,STEP,"semantic_sequence"),ordinal=field(b,slot,STEP,"observed_admission_ordinal");nonzero(b,seq,invalid);nonzero(b,ordinal,invalid);
         return new IdentityCurrent(loadWord(b,context.context(),48),field(b,c.ledger(),LEDGER,"run_ledger_identity"),field(b,c.ledger(),LEDGER,"ledger_generation"),field(b,c.ledger(),LEDGER,"authority_id"),get(b,c.workerRoot(),WORKER_CONTEXT,"process_scope"),
                 c.workerId(),c.workerGen(),get(b,c.worker(),WORKER,"worker_scope"),get(b,c.worker(),WORKER,"lifetime_id"),get(b,c.worker(),WORKER,"native_thread_identity"),get(b,c.worker(),WORKER,"admission_evidence_id"),
                 c.actorId(),c.actorGen(),get(b,c.actor(),ACTOR,"actor_scope"),get(b,c.actor(),ACTOR,"lifecycle_evidence_id"),depth,field(b,slot,STEP,"slot_id"),seq,ordinal);
