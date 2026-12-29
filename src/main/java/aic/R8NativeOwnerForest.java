@@ -401,7 +401,10 @@ final class R8NativeOwnerForest {
         Reference old=reference(b,directory,descriptor,type,denied,invalid);Reg owner=findOwner(b,work,old.allocationId(),ALLOC_ID),result=b.fresh();
         Label external=b.label("forest-nonowner-external-referent"),done=b.label("forest-nonowner-rebound-descriptor");
         b.branchZero(owner,external);b.move(result,rebindMovingNonowner(b,rt,directory,grant,work,cell,descriptor,type,old,owner,b.literal(0),grow,unavailable,denied,invalid));b.jump(done);
-        b.mark(external);if(externalPending){referenceLease(b,directory,old,rt.actor(),rt.scope(),false,denied,invalid);b.move(result,descriptor);}
+        b.mark(external);Label crossing=b.label("forest-copyable-external-cross-scope");b.branchZero(eq(b,rt.scope(),grant.recipientScope()),crossing);
+        // Same-scope direct owner transfer leaves an external reference's actual holder unchanged.
+        liveReference(b,work.env(),directory,old,type,denied,invalid);b.move(result,descriptor);b.jump(done);
+        b.mark(crossing);if(externalPending){referenceLease(b,directory,old,rt.actor(),rt.scope(),false,denied,invalid);b.move(result,descriptor);}
         else b.move(result,rebindExternalNonowner(b,rt,directory,grant,work,cell,descriptor,type,old,unavailable,denied,invalid));b.mark(done);return result;
     }
     private static Reg retainedLinear(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant grant,Work work,Reg cell,Reg descriptor,Reg type,Reg role,Label unavailable,Label denied,Label invalid){
@@ -430,8 +433,8 @@ final class R8NativeOwnerForest {
         b.branchZero(eq(b,state,state(b,"LIVE")),moved);Reference old=reference(b,directory,descriptor,type,denied,invalid);liveReference(b,work.env(),directory,old,type,denied,invalid);
         Reg referent=findOwner(b,work,old.allocationId(),ALLOC_ID);b.branchZero(referent,external);constant(b,role,LINEAR_VIEW,denied);
         b.move(result,rebindMovingNonowner(b,rt,directory,grant,work,cell,descriptor,type,old,referent,b.literal(1),grow,unavailable,denied,invalid));b.jump(ready);
-        b.mark(external);if(externalPending){R8NativeManagedLowering.guardStoredOwner(b,directory,descriptor,cell,denied,invalid);R8NativeManagedLowering.guardCleanup(b,directory,descriptor,field(b,cell,"TypedCellRecord","cell_id"),denied,invalid);b.move(result,descriptor);}
-        else b.jump(unavailable);b.jump(ready);
+        b.mark(external);if(!externalPending){Label retained=b.label("forest-linear-external-retained-scope");b.branchZero(not(b,eq(b,rt.scope(),grant.recipientScope())),retained);b.jump(unavailable);b.mark(retained);}
+        R8NativeManagedLowering.guardStoredOwner(b,directory,descriptor,cell,denied,invalid);R8NativeManagedLowering.guardCleanup(b,directory,descriptor,field(b,cell,"TypedCellRecord","cell_id"),denied,invalid);b.move(result,descriptor);b.jump(ready);
         b.mark(moved);if(externalPending)b.jump(invalid);else b.move(result,retainedLinear(b,rt,directory,grant,work,cell,descriptor,type,role,unavailable,denied,invalid));b.mark(ready);return result;
     }
     private static void stageAliases(R8WordBuilder b,Runtime rt,Reg directory,Work work,Label grow,Label denied,Label invalid){
@@ -607,6 +610,8 @@ final class R8NativeOwnerForest {
         equal(b,readCarrier(b,carrier(b,directory,read(b,owner,ALLOC_ROW),field(b,cell,c,"lower"),field(b,cell,c,"upper"),8,invalid),0),descriptor,invalid);
         liveReference(b,env,directory,reference,typeIndex,denied,invalid);
         Reg pathSlice=field(b,cell,c,"path_slice");slice(b,directory,pathSlice,"PATH_STEP",invalid);
+        // Only an actual explicit owner boundary may admit equal scopes. External references then stay in their already verified scope.
+        b.branchZero(not(b,eq(b,rt.scope(),grant.recipientScope())),next);
         visitor.visit(new ExternalCell(cellId,descriptor,typeIndex,reference.allocationId(),reference.generation(),reference.leaseId(),
                 field(b,cell,c,"allocation_id"),field(b,cell,c,"generation"),pathSlice,field(b,cell,c,"lower"),field(b,cell,c,"upper"),role,
                 reference.offset(),reference.lower(),reference.upper(),reference.rights(),reference.life()));

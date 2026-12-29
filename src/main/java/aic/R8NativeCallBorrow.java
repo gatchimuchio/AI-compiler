@@ -213,7 +213,7 @@ final class R8NativeCallBorrow {
     }
 
     record ParameterSource(int pieceOrdinal,List<R8LegalIR.PathStep> path,Type type,Reg descriptor,Reg length,Reg capacity,Reg active,Reg capturedReceipt,
-                           R8NativeDynamicLoanEntry.EntryLoan capturedDynamic,Reg callerScope,Reg callerLifetime){
+                           R8NativeOrdinaryLoanEntry.EntryLoan capturedOrdinary,R8NativeDynamicLoanEntry.EntryLoan capturedDynamic,Reg callerScope,Reg callerLifetime){
         ParameterSource{path=List.copyOf(path);}
         boolean dynamic(){return type.kind()==TypeKind.DYNAMIC_ARRAY;}
     }
@@ -279,7 +279,7 @@ final class R8NativeCallBorrow {
             }
             Reg descriptor=source.registers().get(i),active=R8NativeSharedBoundary.activePath(b,env.graph(),source,piece.path(),type),capturedReceipt=null,
                     callerScope=null,callerLifetime=null;
-            R8NativeDynamicLoanEntry.EntryLoan capturedDynamic=null;
+            R8NativeDynamicLoanEntry.EntryLoan capturedDynamic=null;R8NativeOrdinaryLoanEntry.EntryLoan capturedOrdinary=null;
             boolean retained=ordinary(type)&&(parameter.passMode().equals("BORROW")||parameter.passMode().equals("COPY")&&type.copyable()&&type.field("ownership").equals("NONOWNING")||parameter.passMode().equals("MOVE")&&movingView(type));
             if(retained){
                 if(enteredLoans==null)throw invalid("Actual retained ordinary parameter source receipt unavailable");
@@ -290,7 +290,7 @@ final class R8NativeCallBorrow {
                 if(row==null||!row.type().equals(type)||!row.path().equals(piece.path())||!row.passMode().equals(parameter.passMode()))
                     throw invalid("Exact retained ordinary parameter source receipt differs");
                 equal(b,active,row.active(),invalid);equal(b,descriptor,row.descriptor(),invalid);
-                capturedReceipt=row.originalReceipt();
+                capturedReceipt=row.originalReceipt();capturedOrdinary=row;
             }
             if(dynamic){
                 if(enteredDynamic==null)throw invalid("Actual retained dynamic parameter source receipt unavailable");
@@ -304,7 +304,7 @@ final class R8NativeCallBorrow {
                 equal(b,length,capturedDynamic.length(),invalid);equal(b,capacity,capturedDynamic.capacity(),invalid);
                 capturedReceipt=capturedDynamic.originalReceipt();callerScope=enteredDynamic.callerScope();callerLifetime=enteredDynamic.callerLifetime();
             }
-            sources.add(new ParameterSource(i,piece.path(),type,descriptor,length,capacity,active,capturedReceipt,capturedDynamic,callerScope,callerLifetime));
+            sources.add(new ParameterSource(i,piece.path(),type,descriptor,length,capacity,active,capturedReceipt,capturedOrdinary,capturedDynamic,callerScope,callerLifetime));
         }
         return List.copyOf(sources);
     }
@@ -312,9 +312,12 @@ final class R8NativeCallBorrow {
     /** Actual retained whole-array source loan and its surviving caller ancestor; no reconstructed lease from serialized bits. */
     record DynamicReturnSource(Reg descriptor,Reg type,Reg length,Reg capacity,Reg wholeLoan,Reg originalReceipt,Reg survivingParent,
                                Reg sourceOwnerScope,Reg destinationProfile,Reg destinationEvidence,Reg chainEvidence){}
+    /** Exact retained original ordinary source and approved private receiving frame, including any ending parent-chain settlement. */
+    record OrdinaryReturnSource(Reg callerSource,Reg sourceType,Reg enteredLease,Reg originalReceipt,Reg survivingParent,Reg sourceOwnerScope,
+                                Reg destinationProfile,Reg destinationEvidence,Reg chainEvidence){}
     record ReturnGrant(Reg ticket,Reg sourceIdentity,Reg lifetimeProfile,Reg originalSource,Reg originalType,Reg sourceLifetime,
                        Reg returnedSource,Reg returnedType,Reg recipientScope,Reg recipientLifetime,Reg rights,Reg boundary,
-                       Reg authority,Reg reservation,Reg lifetimeEvidence,Reg sourcePieceOrdinal,Reg sourceReceipt,DynamicReturnSource dynamicSource){}
+                       Reg authority,Reg reservation,Reg lifetimeEvidence,Reg sourcePieceOrdinal,Reg sourceReceipt,DynamicReturnSource dynamicSource,OrdinaryReturnSource ordinarySource){}
     record ReturnResult(Reg status,Reg observation,Slot value,Reg descriptor,Reg lease){}
     interface ReturnAuthority {
         ReturnGrant grantLocked(R8WordBuilder b,Frame frame,ReturnReservation reserved,ReturnPlan plan,Label unavailable,Label denied,Label unknown);
@@ -423,12 +426,27 @@ final class R8NativeCallBorrow {
                                            ParameterSource selected,Reg directory,Reg original,Reg descriptor,Reg lease,Reg allocation,Reg published,Reg startEvidence,
                                            Label denied,Label uncertain,Label postStart,Label nullValue,Label complete){
         boolean dynamic=selected!=null&&selected.dynamic();
+        boolean ordinaryBorrow=selected!=null&&!dynamic&&plan.parameter().passMode().equals("BORROW")&&selected.capturedOrdinary()!=null;
         if(selected!=null){
             nonzero(b,selected.active(),denied);equal(b,actual.originalSource(),selected.descriptor(),denied);
             equal(b,actual.originalType(),env.index(b,selected.type()),denied);nonzero(b,actual.sourceReceipt(),uncertain);
             if(selected.capturedReceipt()!=null)equal(b,actual.sourceReceipt(),selected.capturedReceipt(),denied);
         }
         R8NativeManagedLowering.ValueShape sourceShape=null;DynamicReturnSource grant=actual.dynamicSource();
+        OrdinaryReturnSource ordinaryGrant=actual.ordinarySource();
+        if(ordinaryBorrow){
+            Objects.requireNonNull(ordinaryGrant,"Actual retained ordinary SOURCE_LIFETIME proof required");var saved=selected.capturedOrdinary();
+            equal(b,ordinaryGrant.callerSource(),saved.originalSource(),denied);equal(b,ordinaryGrant.sourceType(),env.index(b,selected.type()),denied);
+            equal(b,ordinaryGrant.enteredLease(),saved.lease(),denied);equal(b,ordinaryGrant.originalReceipt(),saved.originalReceipt(),denied);
+            nonzero(b,ordinaryGrant.destinationEvidence(),uncertain);var borrow=plan.parameter().borrowPolicy();
+            if(R8TypedCore.text(borrow,"escape").equals("DECLARED_DESTINATION")){
+                var profile=R8TypedCore.option(borrow.field("destination_policy_ref"));if(profile==null)throw invalid("Exact ordinary declared destination profile required");
+                R8NativeSharedTransport.exactProfile(b,directory,ordinaryGrant.destinationProfile(),R8TypedCore.record(profile),uncertain);
+            }else constant(b,ordinaryGrant.destinationProfile(),0,denied);
+            if(R8TypedCore.text(borrow,"kind").equals("READ"))constant(b,actual.rights(),1,denied);
+        }else if(ordinaryGrant!=null){
+            constant(b,ordinaryGrant.callerSource(),0,denied);constant(b,ordinaryGrant.enteredLease(),0,denied);constant(b,ordinaryGrant.originalReceipt(),0,denied);
+        }
         if(dynamic){
             Objects.requireNonNull(grant,"Actual retained dynamic source path required");
             equal(b,grant.descriptor(),selected.descriptor(),denied);equal(b,grant.type(),env.index(b,selected.type()),denied);
@@ -463,6 +481,18 @@ final class R8NativeCallBorrow {
             publishReturnBorrow(b,frame,reserved,plan,returned,leased,descriptor,lease,allocation,published,startEvidence,denied,postStart,complete);
         }else{
             verifyReturnSource(b,env,directory,actual,returned,denied,uncertain);
+            if(ordinaryBorrow){
+                var saved=selected.capturedOrdinary();nonzero(b,saved.lease(),denied);
+                equal(b,returned.allocationId(),saved.allocation(),denied);equal(b,returned.generation(),saved.generation(),denied);
+                R8NativeArenaAllocator.verifyOrdinaryReturnSourceLocked(b,rt,directory,selected.descriptor(),ordinaryGrant.sourceType(),ordinaryGrant.callerSource(),saved.lease(),
+                        ordinaryGrant.survivingParent(),ordinaryGrant.sourceOwnerScope(),frame.recipientScope(),actual.sourceLifetime(),actual.rights(),denied,uncertain);
+                Label direct=b.label("ordinary-return-original-source-loan");b.branchZero(not(b,eq(b,returned.leaseId(),saved.lease())),direct);
+                nonzero(b,ordinaryGrant.chainEvidence(),uncertain);
+                var nested=R8NativeArenaAllocator.prepareOrdinaryDescendantReturnLocked(b,rt,directory,original,env.index(b,plan.original().type()),selected.descriptor(),
+                        ordinaryGrant.sourceType(),saved.lease(),ordinaryGrant.survivingParent(),frame.recipientScope(),actual.rights(),reserved.identities(),denied,denied,uncertain);
+                publishReturnBorrow(b,frame,reserved,plan,returned,nested,descriptor,lease,allocation,published,startEvidence,denied,postStart,complete);
+                b.mark(direct);
+            }
             Label unleased=b.label("return-borrow-unleased");b.branchZero(returned.leaseId(),unleased);
             var leased=R8NativeArenaAllocator.prepareReturnBorrowLocked(b,rt,directory,original,env.index(b,plan.original().type()),frame.recipientScope(),actual.rights(),true,reserved.identities(),denied,denied,uncertain);
             publishReturnBorrow(b,frame,reserved,plan,returned,leased,descriptor,lease,allocation,published,startEvidence,denied,postStart,complete);

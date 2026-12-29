@@ -159,15 +159,19 @@ final class R8NativeActorLowering {
         Reg lock=ledgerLock(b,c.ledger());Label bad=b.label("observation-invalid"),done=b.label("observation-appended");Reg result=b.fresh();acquire(b,lock);Ring ring=ring(b,c,bad);Reservation reserved=reservation(b,c,ring,slot,bad);Reg row=reserved.row();set(b,row,OUTCOME,"admission_ordinal",admission.ordinal());set(b,row,OUTCOME,"outcome_code",b.literal(code));set(b,row,OUTCOME,"diagnostic_id",b.literal(diag));set(b,row,OUTCOME,"lane_plus_one",laneWord);physicalFence(b);set(b,row,OUTCOME,"evidence_state",b.literal(outcome.equals("UNKNOWN")?UNKNOWN:KNOWN));b.move(result,reserved.id());release(b,lock);b.jump(done);
         b.mark(bad);release(b,lock);b.jump(invalid);b.mark(done);return result;
     }
-    /** A generated private helper owns no additional source step. It closes its caller's exact active ticket on a trap. */
-    void helperTrap(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,String diagnostic,Reg lane,Label invalid){
+    /** Re-observe the original admitted semantic occurrence in a generated private helper, without charging a new source step. */
+    Admission activeAdmission(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Label invalid){
         Current current=current(b,context,invalid);Reg slot=slotAtDepth(b,current,actualDepth(b,current,invalid),invalid);
         expectedField(b,slot,STEP,"evidence_state",STARTED,invalid);
         Reg site=field(b,slot,STEP,"semantic_site"),sequence=field(b,slot,STEP,"semantic_sequence"),ordinal=field(b,slot,STEP,"observed_admission_ordinal");
         equal(b,site,b.literal(catalog.site(operation)),invalid);nonzero(b,sequence,invalid);nonzero(b,ordinal,invalid);
         StepSlot ticket=new StepSlot(current.workerId(),current.workerGen(),current.actorId(),current.actorGen(),site,sequence,b.literal(catalog.diagnostic("E_LIMIT")),current.denialOrdinal(),slot,current.denialCell());
-        Reg actual=observation(b,context,new Admission(operation,ticket,ordinal),"TRAPPED",diagnostic,lane,invalid);
-        settleOccurrence(b,ticket,ordinal,actual,false,invalid);
+        return new Admission(operation,ticket,ordinal);
+    }
+    /** A generated private helper owns no additional source step. It closes its caller's exact active ticket on a trap. */
+    void helperTrap(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,String diagnostic,Reg lane,Label invalid){
+        Admission admitted=activeAdmission(b,context,operation,invalid);Reg actual=observation(b,context,admitted,"TRAPPED",diagnostic,lane,invalid);
+        settleOccurrence(b,admitted.slot(),admitted.ordinal(),actual,false,invalid);
     }
     /** Consume a proved helper trap without appending another observation or debiting another step. */
     void verifyHelperTrap(R8WordBuilder b,NativeContext context,Admission admission,Label invalid){

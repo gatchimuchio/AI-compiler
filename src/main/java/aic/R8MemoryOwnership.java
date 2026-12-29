@@ -82,6 +82,8 @@ final class R8MemoryOwnership {
                     LeafId id=new LeafId(protectedValue.identity().runId(),protectedValue.identity().descriptorId());
                     if(!store.identity().runId().equals(id.runId())||!distinct.add(id))throw fault("Owner duplicated or foreign run descriptor");out.add(new Leaf(id,next.path()));
                 }
+            }else if(v instanceof R8LogicalValue.NullReference){
+                // A declared nullable value has no protected descriptor or owned backing to transfer.
             }else if(v instanceof R8LogicalValue.Sequence seq){
                 BigInteger count=BigInteger.valueOf(seq.values().size());capacity.admit(ZERO,n.add(count),p.add(count.multiply(BigInteger.valueOf(next.path().size()+1L))));
                 for(int i=seq.values().size()-1;i>=0;i--){checkpoint.check();PathStep step=v.type().kind()==TypeKind.ARRAY?new PathStep(PathKind.INDEX,null,BigInteger.valueOf(i)):new PathStep(v.type().kind()==TypeKind.RECORD?PathKind.FIELD:PathKind.POSITION,v.type().components().get(i).id(),null);pending.push(new Visit(seq.values().get(i),append(next.path(),step)));}
@@ -299,6 +301,28 @@ final class R8MemoryOwnership {
     }
     synchronized BoundaryBatch prepareStoreBoundary(Step step,Scope scope,Slot exactMove,Value value){
         return prepareStoreBoundary(step,scope,scope,exactMove,value);
+    }
+    static final class LoadBoundary {
+        private final R8MemoryOwnership owner;private final Step step;private final Scope scope;private final String resultId;private final Type type;private final boolean destructive;
+        private boolean settled;
+        private LoadBoundary(R8MemoryOwnership owner,Step step,Scope scope,String resultId,Type type,boolean destructive){this.owner=owner;this.step=step;this.scope=scope;this.resultId=resultId;this.type=type;this.destructive=destructive;}
+    }
+    void preflightResultType(Step step,Scope scope,String resultId,Type type){
+        synchronized(this){scope(step,scope);ValueDef definition=definition(step,resultId);if(!definition.type().equals(type))throw fault("Exact declared memory result TypeId required");
+            preflightDestination(new Key(scope,resultId),Set.of());admitOwnerState(ONE,ZERO);}
+    }
+    /** Reserve the SSA result before a destructive typed memory transfer. */
+    synchronized LoadBoundary prepareLoadBoundary(Step step,Scope scope,String resultId,Value selected,boolean destructive){
+        preflightResultType(step,scope,resultId,selected.type());List<Leaf> exact=leaves(selected);checkAvailable(exact,Set.of());
+        return new LoadBoundary(this,step,scope,resultId,selected.type(),destructive);
+    }
+    /** The actual committed successor from memory is the only value admitted as this SSA result. */
+    synchronized Slot settleLoadBoundary(LoadBoundary pending,Value result,ContentRef actualCommit){
+        if(pending==null||pending.owner!=this||pending.settled||!pending.type.equals(result.type()))throw fault("Actual pending typed load result required");
+        scope(pending.step,pending.scope);store.verifyPresent(actualCommit);result(pending.step,pending.resultId,result);
+        List<Leaf> exact=leaves(result);Key key=new Key(pending.scope,pending.resultId);preflightDestination(key,Set.of());checkAvailable(exact,Set.of());
+        if(pending.destructive)store.verifyPresent(authority.externalParcelSettlement(pending.scope,result,actualCommit));store.verifyPresent(authority.introduce(pending.step,pending.scope,pending.resultId,result));
+        pending.settled=true;return publish(key,pending.step,result,exact,null);
     }
     /** Registered storage recipient is selected by the actual guarded memory transaction. */
     synchronized BoundaryBatch prepareStoreBoundary(Step step,Scope source,Scope destination,Slot exactMove,Value value){

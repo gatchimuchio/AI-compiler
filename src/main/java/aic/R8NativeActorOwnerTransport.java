@@ -34,7 +34,7 @@ final class R8NativeActorOwnerTransport {
         /** Bind the same reserved owner grant and permission rows to the actual committed parent start event. */
         OwnerGrant startedOwnerArguments(R8WordBuilder b,R8NativeActorServices.Spawn spawn,Reservation reservation,Reg event,Reg clock,Label unknown);
     }
-    record Pending(List<R8NativeOwnerBoundary.Plan> plans,Reservation reservation,Reg cells,Reg linearCells){Pending{plans=List.copyOf(plans);}}
+    record Pending(List<R8NativeOwnerBoundary.Plan> plans,Reservation reservation,Reg cells,Reg linearCells,Reg successors){Pending{plans=List.copyOf(plans);}}
     record Publication(Pending pending,R8NativeOwnerForest.Prepared forest,List<Slot> arguments){Publication{arguments=List.copyOf(arguments);}}
     private static void binding(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,Reservation reservation,OwnerGrant grant,Label unknown){
         Runtime rt=reservation.runtime();if(!Objects.equals(rt.context(),env.context()))throw invalid("Actual actor owner runtime context differs");
@@ -104,7 +104,7 @@ final class R8NativeActorOwnerTransport {
         release(b,gate);release(b,reserved.atomicGate());b.jump(done);
         b.mark(refused);release(b,gate);release(b,reserved.atomicGate());b.jump(denied);
         b.mark(invalid);release(b,gate);release(b,reserved.atomicGate());b.jump(unknown);b.mark(done);
-        return new Pending(plans,reserved,count,linearCount);
+        return new Pending(plans,reserved,count,linearCount,discovered.successors());
     }
     private static void sameRegion(R8WordBuilder b,Region before,Region after,Label unknown){
         equal(b,before.base(),after.base(),unknown);equal(b,before.capacity(),after.capacity(),unknown);equal(b,before.extent(),after.extent(),unknown);equal(b,before.chargeId(),after.chargeId(),unknown);

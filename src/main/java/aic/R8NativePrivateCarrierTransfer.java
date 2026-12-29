@@ -125,6 +125,16 @@ final class R8NativePrivateCarrierTransfer {
     }
     static void registryExtent(R8WordBuilder b,Reg directory,Reg base,Reg extent,Reg row,long bytes,Reg charge,Label unknown){
         pointer(b,base,8,unknown);pointer(b,row,8,unknown);nonzero(b,charge,unknown);atMost(b,base,row,unknown);atMost(b,checkedAdd(b,row,b.literal(bytes),unknown),checkedAdd(b,base,extent,unknown),unknown);
+        metadataDisjoint(b,directory,base,extent,unknown);
+        for(String name:List.of("AllocationHeader","SliceDescriptor")){
+            Table actual=table(b,directory,name,unknown);Reg i=b.fresh();b.literal(i,0);Label scan=b.label("carrier-registry-user-overlap-scan"),next=b.label("carrier-registry-user-overlap-next"),done=b.label("carrier-registry-user-clear");
+            b.mark(scan);b.branchZero(ult(b,i,actual.used()),done);Reg item=row(b,actual,i,unknown);
+            b.branchZero(not(b,eq(b,field(b,item,name,"state"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","RETIRED")))),next);
+            disjoint(b,base,extent,field(b,item,name,name.equals("AllocationHeader")?"physical_base":"base"),field(b,item,name,name.equals("AllocationHeader")?"size_bytes":"backing_extent"),unknown);
+            b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
+        }
+    }
+    static void metadataDisjoint(R8WordBuilder b,Reg directory,Reg base,Reg extent,Label unknown){
         Reg directoryBytes=checkedAdd(b,b.literal(R8NativeSidecars.stride("MemoryDirectoryPrefix")),checkedMultiply(b,field(b,directory,"MemoryDirectoryPrefix","table_count"),R8NativeSidecars.stride("TableDescriptor"),unknown),unknown);
         disjoint(b,base,extent,directory,directoryBytes,unknown);Reg ledger=field(b,directory,"MemoryDirectoryPrefix","shared_ledger_ptr");disjoint(b,base,extent,ledger,b.literal(R8NativeSidecars.stride("LedgerDirectoryPrefix")),unknown);
         List<String> ledgerFields=List.of("counter_table","depth_table","denial_cells"),ledgerRows=List.of("BudgetCounterRecord","FrameDepthRecord","DenialCellRecord");
@@ -134,13 +144,6 @@ final class R8NativePrivateCarrierTransfer {
         }
         for(String name:List.of("AllocationHeader",H,"SliceDescriptor","IdentityRecord","TypeLayoutRecord","ProfileRecord","OwnerScopeRecord","TypedCellRecord","LeaseRecord","SharedScopeRecord","LogicalViewRecord","InitMapRecord","RawProofRecord","CleanupResourceRecord","CleanupReservationRecord","FreeIntervalRecord","ClockRecord","RaceIntervalRecord","AtomicLocationRecord")){
             Table actual=table(b,directory,name,unknown);disjoint(b,base,extent,actual.base(),actual.extent(),unknown);
-        }
-        for(String name:List.of("AllocationHeader","SliceDescriptor")){
-            Table actual=table(b,directory,name,unknown);Reg i=b.fresh();b.literal(i,0);Label scan=b.label("carrier-registry-user-overlap-scan"),next=b.label("carrier-registry-user-overlap-next"),done=b.label("carrier-registry-user-clear");
-            b.mark(scan);b.branchZero(ult(b,i,actual.used()),done);Reg item=row(b,actual,i,unknown);
-            b.branchZero(not(b,eq(b,field(b,item,name,"state"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","RETIRED")))),next);
-            disjoint(b,base,extent,field(b,item,name,name.equals("AllocationHeader")?"physical_base":"base"),field(b,item,name,name.equals("AllocationHeader")?"size_bytes":"backing_extent"),unknown);
-            b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
         }
     }
     private static Reg cell(R8WordBuilder b,RegistryRow row,String name,Label unknown){return checkedAdd(b,row.row(),b.literal(row.layout().offset(name)),unknown);}

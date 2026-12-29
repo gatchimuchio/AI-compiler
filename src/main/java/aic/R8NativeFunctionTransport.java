@@ -185,7 +185,7 @@ final class R8NativeFunctionTransport {
         }if(loans.isEmpty())return null;
         CapabilityEntryMaterial material=Objects.requireNonNull(authority.enteredCapabilityLoans(b,context,entry,frames,loans,unknown));Reg directory=directory(b,context,unknown),gate=directoryLock(b,directory);pointer(b,material.monitorGate(),4,unknown);constant(b,eq(b,material.monitorGate(),gate),0,unknown);
         Label uncertain=b.label("capability-entry-loan-unresolved"),ready=b.label("capability-entry-loan-ready");acquire(b,material.monitorGate());acquire(b,gate);
-        var actual=R8NativeCapabilityLoan.captureLocked(b,env,directory,material.frame(),loans,material.layout(),material.monitorEvidence(),material.authority(),uncertain);release(b,gate);release(b,material.monitorGate());b.jump(ready);
+        var actual=R8NativeCapabilityLoan.captureLocked(b,env,directory,entry,frames,material.frame(),loans,material.layout(),material.monitorEvidence(),material.authority(),uncertain);release(b,gate);release(b,material.monitorGate());b.jump(ready);
         b.mark(uncertain);release(b,gate);release(b,material.monitorGate());b.jump(unknown);b.mark(ready);return new EnteredCapability(actual,material.layout());
     }
     Reg holdGateDenial(R8WordBuilder b,NativeContext context,Reg originalStatus,Label invalid){
