@@ -25,9 +25,11 @@ final class R8NativeActorResultProjection {
     record Source(FunctionEntry function,FrameShape layout,PacketChoice choice){
         Source{Objects.requireNonNull(function);Objects.requireNonNull(layout);}
     }
-    record Plan(Source actual,Environment source,FrameShape destination,List<Integer> wordMap,int tag){
+    record Plan(Source actual,Environment source,FrameShape destination,List<Integer> wordMap,int tag,boolean failure){
+        Plan(Source actual,Environment source,FrameShape destination,List<Integer> wordMap,int tag){this(actual,source,destination,wordMap,tag,false);}
         Plan{wordMap=List.copyOf(wordMap);}
         Slot project(R8WordBuilder b,Slot value){
+            if(failure)throw invalid("Actual verified ServiceError material required for failure projection");
             var shape=destination.slots().get(0);List<Reg> words=new ArrayList<>();
             for(int index:wordMap){if(index>=0){if(value==null)throw invalid("Missing actual projected actor result word");words.add(value.registers().get(index));}else words.add(b.literal(index==-2?tag:0));}
             return new Slot(shape.logical(),shape.type(),shape.pieces().stream().map(R8NativeHelperPlans.PieceShape::piece).toList(),words);
@@ -53,14 +55,25 @@ final class R8NativeActorResultProjection {
         if(choice==null||selected.packet()==null||!selected.packet().choices().contains(choice))throw invalid("Actual selected private actor completion required");
         R8NativeActorResultTransport.internalTerminal(b,join.terminalKind(b),choice,unknown);
         if(selected==function.result()&&choice.equals(selected.packet().normal())){
+            // DP09 error.return carries the exact declared R variant in this normal machine packet. It remains RETURNED, even with the declared error tag.
             var payload=terminal.components().stream().filter(c->c.id().equals("RETURNED")).findFirst().orElseThrow(()->invalid("Exact RETURNED member required"));
             if(choice.slotIndex()<0){if(payload.typeId()!=null)throw invalid("Void producer completion cannot provide actor payload");return new Plan(supplied,source,destination,map(recipient,null,destination.slots().get(0),"RETURNED"),0);}
             var from=selected.slots().get(choice.slotIndex());if(!Objects.equals(payload.typeId(),from.type().id()))throw invalid("Actual private return payload TypeId differs");
             return new Plan(supplied,source,destination,map(recipient,from,destination.slots().get(0),"RETURNED"),0);
         }
         if(selected==function.actorStatus()&&choice.kind().equals("ACTOR_STATUS_CANCELLED"))return new Plan(supplied,source,destination,map(recipient,null,destination.slots().get(0),"CANCELLED"),2);
-        // Neither an escaping typed exception nor a bare observed failure status supplies ServiceError.
-        throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Visible actor failure requires actual registered typed diagnostic and preservation of any escaped payload");
+        if(selected==function.actorStatus()&&Set.of("ACTOR_STATUS_FAILED","ACTOR_STATUS_TRAPPED","ACTOR_STATUS_TIMEOUT","ACTOR_STATUS_LIMIT").contains(choice.kind()))
+            return new Plan(supplied,source,destination,List.of(),-1,true);
+        // A private escaping exception packet still in its original escrow cannot be silently discarded.
+        throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Visible actor failure requires actual status custody and a separately registered typed exception disposition");
+    }
+
+    /** Actual canonical producer RETURNED must wrap the complete normal machine R, including its declared error tag. */
+    static void verifyReturned(R8WordBuilder b,Environment env,R8NativeHelperPlans.FunctionEntry function,Slot privateValue,FrameShape destination,Slot canonical,Label unknown){
+        var choice=function.result().packet().normal();var from=choice.slotIndex()<0?null:function.result().slots().get(choice.slotIndex());
+        if((privateValue==null)!=(from==null))throw invalid("Actual private normal result payload presence differs");
+        var words=map(env,from,destination.slots().get(0),"RETURNED");
+        for(int i=0;i<words.size();i++){int index=words.get(i);Reg expected=index>=0?privateValue.registers().get(index):b.literal(0);equal(b,canonical.registers().get(i),expected,unknown);}
     }
 
     private static void registry(Environment source,Environment recipient){

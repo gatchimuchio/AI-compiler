@@ -2327,8 +2327,10 @@ final class R8NativeArenaAllocator {
     record OrdinaryGroupClaim(Reg group,Reg control,Reg lease,Reg populationEvidence,Reg destinationEvidence,R8NativeRaceLowering.Region freeScratch){
         OrdinaryGroupClaim{for(Reg required:List.of(group,control,lease,populationEvidence,destinationEvidence))Objects.requireNonNull(required);}
     }
-    record OrdinaryGroupMember(Reg active,R8NativeManagedLowering.ValueShape source,Reg actor,Reg scope,Reg lease,Reg sourceCell,IdentityRange identities,OrdinaryGroupClaim claim){
-        OrdinaryGroupMember{Objects.requireNonNull(source);Objects.requireNonNull(identities);for(Reg required:List.of(active,actor,scope,lease,sourceCell))Objects.requireNonNull(required);}
+    record OrdinaryGroupMember(Reg active,R8NativeManagedLowering.ValueShape source,Reg actor,Reg scope,Reg lease,Reg sourceCell,IdentityRange identities,OrdinaryGroupClaim claim,
+                               boolean frameBoundary,boolean sourceFrameSurvives){
+        OrdinaryGroupMember{Objects.requireNonNull(source);Objects.requireNonNull(identities);for(Reg required:List.of(active,actor,scope,lease,sourceCell))Objects.requireNonNull(required);if(sourceFrameSurvives&&!frameBoundary)throw invalid("Actual surviving private frame boundary required");}
+        OrdinaryGroupMember(Reg active,R8NativeManagedLowering.ValueShape source,Reg actor,Reg scope,Reg lease,Reg sourceCell,IdentityRange identities,OrdinaryGroupClaim claim){this(active,source,actor,scope,lease,sourceCell,identities,claim,false,false);}
     }
     private record RegisteredOrdinary(Reference reference,Reg descriptor,Reg type,Reg actor,Reg scope,Reg lease,boolean borrowed,boolean move){}
     private static Reg groupEnabled(R8WordBuilder b,OrdinaryGroupMember member){
@@ -2387,7 +2389,7 @@ final class R8NativeArenaAllocator {
             Label inactive=b.label("ordinary-group-resource-inactive");b.branchZero(groupEnabled(b,control),inactive);var scratch=control.claim().freeScratch();
             if(scratch==null)b.jump(unavailable);else{
                 requireRetirementScratchDisjointFreeLocked(b,rt,directory,scratch,invalid);RetirementShadow shadow=prepareRetirementShadow(b,directory,scratch,unavailable,invalid);Directory arenas=arenaDirectory(b,rt,invalid);Reg count=b.fresh(),views=b.fresh();b.literal(count,0);b.literal(views,0);
-                for(var member:members){Label absent=b.label("ordinary-group-reserve-inactive");b.branchZero(member.active(),absent);Reference ref=reference(b,directory,member.source().single(),env.index(b,member.source().type()),denied,invalid);Reg pathBytes=checkedMultiply(b,referencePath(b,directory,ref,invalid).used(),R8NativeSidecars.stride("PathStepRecord"),invalid);Reg total=checkedAdd(b,b.literal(R8NativeSidecars.stride("ReferencePayload")),pathBytes,invalid);
+                for(boolean controls:List.of(false,true))for(var member:members){if(borrowControl(member)!=controls)continue;Label absent=b.label("ordinary-group-reserve-inactive");b.branchZero(member.frameBoundary()?groupEnabled(b,member):member.active(),absent);Reference ref=reference(b,directory,member.source().single(),env.index(b,member.source().type()),denied,invalid);Reg pathBytes=checkedMultiply(b,referencePath(b,directory,ref,invalid).used(),R8NativeSidecars.stride("PathStepRecord"),invalid);Reg total=checkedAdd(b,b.literal(R8NativeSidecars.stride("ReferencePayload")),pathBytes,invalid);
                     Reg cursor=b.fresh();b.move(cursor,member.identities().cursor());Ids ids=rangeIds(b,new IdentityRange(cursor,member.identities().end()),invalid);Request metadata=new Request("HEAP",b.literal(0),b.literal(0),total,b.literal(8),8,0,false,false);Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,rt,metadata,total,b.literal(8),unavailable,invalid);applyInterval(b,fit,prepareInterval(b,fit,ids,unavailable,invalid));
                     b.move(count,checkedAdd(b,count,b.literal(1),invalid));b.move(views,checkedAdd(b,views,not(b,eq(b,field(b,ref.payload(),"ReferencePayload","logical_view_id"),b.literal(0))),invalid));b.mark(absent);}
                 for(var check:List.of(Map.entry("DescriptorHeader",count),Map.entry("SliceDescriptor",checkedMultiply(b,count,2,invalid)),Map.entry("LogicalViewRecord",views))){Table table=table(b,directory,check.getKey(),invalid);atMost(b,check.getValue(),checkedSubtract(b,table.capacity(),table.used(),invalid),unavailable);}
@@ -2402,21 +2404,34 @@ final class R8NativeArenaAllocator {
     private static RegisteredOrdinary registeredOrdinary(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
                                                          R8NativeManagedLowering.ValueShape source,Reg actor,Reg scope,Reg lease,Reg sourceCell,OrdinaryGroupProof group,OrdinaryGroupMember member,Label denied,Label invalid){
         Reg grouped=group==null?b.literal(0):group.enabled(b,member);
-        return registeredOrdinary(b,rt,directory,env,source,actor,scope,lease,sourceCell,grouped,denied,invalid);
+        return registeredOrdinary(b,rt,directory,env,source,actor,scope,lease,sourceCell,grouped,member!=null&&member.frameBoundary(),member!=null&&member.sourceFrameSurvives(),denied,invalid);
     }
     private static RegisteredOrdinary registeredOrdinary(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
                                                          R8NativeManagedLowering.ValueShape source,Reg actor,Reg scope,Reg lease,Reg sourceCell,Reg grouped,Label denied,Label invalid){
+        return registeredOrdinary(b,rt,directory,env,source,actor,scope,lease,sourceCell,grouped,false,false,denied,invalid);
+    }
+    private static RegisteredOrdinary registeredOrdinary(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
+                                                         R8NativeManagedLowering.ValueShape source,Reg actor,Reg scope,Reg lease,Reg sourceCell,Reg grouped,
+                                                         boolean frameBoundary,boolean sourceFrameSurvives,Label denied,Label invalid){
         var type=source.type();String qualifier=type.field("ownership"),a="AllocationHeader",l="LeaseRecord";
         if(!"ORDINARY".equals(type.field("access_mode"))||!Set.of("NONOWNING","BORROW_READ","BORROW_WRITE").contains(qualifier))throw invalid("Exact ordinary view or unique borrow control required");
         Reg typeIndex=env.index(b,type),id=source.single();Reference ref=reference(b,directory,id,typeIndex,denied,invalid);R8NativeManagedLowering.liveIdentity(b,ref,type,env,directory,denied,invalid);
         Reg allocationKind=field(b,ref.allocation(),a,"kind"),allocationScope=field(b,ref.allocation(),a,"scope_id"),allocationActor=field(b,ref.allocation(),a,"owner_actor_id");
         constant(b,eq(b,allocationKind,code(b,"ENUM_ALLOCATION_KIND","EXTERN_REGION")),0,denied);
         expectedField(b,ref.allocation(),a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),denied);
-        Label notStack=b.label("registered-view-not-stack");b.branchZero(eq(b,allocationKind,code(b,"ENUM_ALLOCATION_KIND","STACK")),notStack);equal(b,allocationScope,scope,denied);equal(b,allocationActor,actor,denied);b.mark(notStack);
         Table scopes=table(b,directory,"OwnerScopeRecord",invalid);Reg original=lookup(b,scopes,rt.scope(),invalid),owner=lookup(b,scopes,scope,invalid);
         equal(b,field(b,owner,"OwnerScopeRecord","actor_id"),actor,denied);nonzero(b,field(b,owner,"OwnerScopeRecord","lifetime_id"),invalid);
         Reg sourceFrame=eq(b,field(b,original,"OwnerScopeRecord","scope_kind"),code(b,"ENUM_SCOPE_KIND","FUNCTION_FRAME"));
-        constant(b,and(b,sourceFrame,eq(b,allocationScope,rt.scope())),0,denied);
+        if(frameBoundary){
+            nonzero(b,grouped,denied);constant(b,sourceFrame,1,denied);
+            expectedField(b,owner,"OwnerScopeRecord","scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),denied);
+            constant(b,eq(b,scope,rt.scope()),0,denied);
+            Reg backing=lookup(b,scopes,allocationScope,invalid);equal(b,field(b,backing,"OwnerScopeRecord","actor_id"),allocationActor,invalid);equal(b,field(b,backing,"OwnerScopeRecord","lifetime_id"),ref.life(),invalid);
+            if(!sourceFrameSurvives)constant(b,eq(b,allocationScope,rt.scope()),0,denied);
+        }else{
+            Label notStack=b.label("registered-view-not-stack");b.branchZero(eq(b,allocationKind,code(b,"ENUM_ALLOCATION_KIND","STACK")),notStack);equal(b,allocationScope,scope,denied);equal(b,allocationActor,actor,denied);b.mark(notStack);
+            constant(b,and(b,sourceFrame,eq(b,allocationScope,rt.scope())),0,denied);
+        }
         boolean borrowed=!"NONOWNING".equals(qualifier),move=type.linear();
         if(borrowed){
             nonzero(b,lease,denied);equal(b,source.single(),id,invalid);equal(b,lease,ref.leaseId(),denied);
@@ -2434,7 +2449,7 @@ final class R8NativeArenaAllocator {
             Table leases=table(b,directory,l,invalid);Reg parent=b.fresh(),visited=b.fresh();b.move(parent,field(b,prior.lease(),l,"parent_lease"));b.literal(visited,0);
             Label parents=b.label("registered-borrow-parent-check"),ready=b.label("registered-borrow-parents-live");b.mark(parents);b.branchZero(parent,ready);require(b,ult(b,visited,leases.used()),invalid);Reg rowParent=lookup(b,leases,parent,invalid);
             expectedField(b,rowParent,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);equal(b,field(b,rowParent,l,"allocation_id"),ref.allocationId(),invalid);equal(b,field(b,rowParent,l,"generation"),ref.generation(),invalid);
-            constant(b,eq(b,field(b,rowParent,l,"holder_scope"),rt.scope()),0,denied);b.move(parent,field(b,rowParent,l,"parent_lease"));b.move(visited,add(b,visited,b.literal(1)));b.jump(parents);b.mark(ready);
+            if(!sourceFrameSurvives)constant(b,eq(b,field(b,rowParent,l,"holder_scope"),rt.scope()),0,denied);b.move(parent,field(b,rowParent,l,"parent_lease"));b.move(visited,add(b,visited,b.literal(1)));b.jump(parents);b.mark(ready);
         }else{
             Label unleased=b.label("registered-view-target-unleased"),ready=b.label("registered-view-target-authorized");b.branchZero(lease,unleased);
             Reg recipientLease=lookup(b,table(b,directory,l,invalid),lease,denied);expectedField(b,recipientLease,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);

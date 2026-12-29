@@ -33,6 +33,9 @@ final class R8MemoryOwnership {
         ContentRef cleanup(Step step,Scope scope,Value selected,List<PathStep> path,ContentRef obligation,boolean disarm);
         ContentRef cleanupSettlement(Step step,Scope scope,Value selected,ContentRef obligation,ContentRef actualSettlement,boolean knownRetired);
         ContentRef externalParcelSettlement(Scope recipient,Value value,ContentRef actualSettlement);
+        ContentRef confirmPrivateHandoff(Step step,Scope source,Scope recipient,List<BoundaryInput> inputs,List<Value> received,ContentRef actualTransition);
+        ContentRef confirmPrivateParcel(Step step,Scope source,Scope recipient,Value original,Value received,ContentRef actualTransition);
+        ContentRef confirmCleanupHandoff(Step step,Scope source,Scope recipient,Value original,List<PathStep> path,BoundaryMode mode,ContentRef obligation,Value received,ContentRef actualTransition);
         ContentRef authorizeActorHandoff(Step step,Scope source,Scope recipient,List<BoundaryInput> inputs,ContentRef actualPlan);
         ContentRef confirmActorHandoff(Step step,Scope source,Scope recipient,List<BoundaryInput> inputs,List<Value> received,ContentRef actualTransition);
         ContentRef authorizeEscrowHandoff(Step step,Scope source,Scope escrow,List<BoundaryInput> inputs,ContentRef actualPlan);
@@ -363,22 +366,31 @@ final class R8MemoryOwnership {
             else{if(!moved.add(input.source()))throw fault("Cross-actor handoff duplicates owned source");preflightTransfer(step,input.source(),List.of(),value);}}
         store.verifyPresent(escrow?authority.authorizeEscrowHandoff(step,from,to,inputs,actualPlan):authority.authorizeActorHandoff(step,from,to,inputs,actualPlan));return new BoundaryBatch(this,step,from,to,inputs);
     }
+    private enum ObservedBoundary { PRIVATE,ACTOR,ESCROW }
+    synchronized List<CallParcel> startPrivateBoundary(BoundaryBatch batch,List<Value> received,ContentRef actualTransition){
+        if(batch==null||!batch.from.actor().equals(batch.to.actor())||batch.from.equals(batch.to)||batch.to.kind()!=R8MemoryState.ScopeKind.FUNCTION_FRAME)throw fault("Exact pending private frame ownership handoff required");
+        return startObservedBoundary(batch,received,actualTransition,ObservedBoundary.PRIVATE);
+    }
     synchronized List<CallParcel> startActorBoundary(BoundaryBatch batch,List<Value> received,ContentRef actualTransition){
-        if(batch==null||batch.from.actor().equals(batch.to.actor()))throw fault("Exact pending cross-actor ownership handoff required");return startObservedBoundary(batch,received,actualTransition,false);
+        if(batch==null||batch.from.actor().equals(batch.to.actor()))throw fault("Exact pending cross-actor ownership handoff required");return startObservedBoundary(batch,received,actualTransition,ObservedBoundary.ACTOR);
     }
     synchronized List<CallParcel> startEscrowBoundary(BoundaryBatch batch,List<Value> received,ContentRef actualTransition){
-        if(batch==null||!batch.from.actor().equals(batch.to.actor())||batch.from.equals(batch.to)||batch.to.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER)throw fault("Exact pending actor result escrow handoff required");return startObservedBoundary(batch,received,actualTransition,true);
+        if(batch==null||!batch.from.actor().equals(batch.to.actor())||batch.from.equals(batch.to)||batch.to.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER)throw fault("Exact pending actor result escrow handoff required");return startObservedBoundary(batch,received,actualTransition,ObservedBoundary.ESCROW);
     }
-    private List<CallParcel> startObservedBoundary(BoundaryBatch batch,List<Value> received,ContentRef actualTransition,boolean escrow){
+    private List<CallParcel> startObservedBoundary(BoundaryBatch batch,List<Value> received,ContentRef actualTransition,ObservedBoundary boundary){
         if(batch.owner!=this||batch.consumed||received.size()!=batch.inputs.size())throw fault("Exact pending ownership handoff required");scope(batch.step,batch.from);store.verifyPresent(actualTransition);
         for(int i=0;i<received.size();i++){BoundaryInput input=batch.inputs.get(i);Value value=received.get(i);verifyTransportedValue(input.actual(),value,batch.to);leaves(value);if(input.source()!=null){live(input.source(),List.of());if(input.mode()!=BoundaryMode.COPY)unreserved(input.source(),List.of());}}
-        store.verifyPresent(escrow?authority.confirmEscrowHandoff(batch.step,batch.from,batch.to,batch.inputs,received,actualTransition):authority.confirmActorHandoff(batch.step,batch.from,batch.to,batch.inputs,received,actualTransition));List<CallParcel> parcels=new ArrayList<>();
+        store.verifyPresent(switch(boundary){
+            case PRIVATE->authority.confirmPrivateHandoff(batch.step,batch.from,batch.to,batch.inputs,received,actualTransition);
+            case ACTOR->authority.confirmActorHandoff(batch.step,batch.from,batch.to,batch.inputs,received,actualTransition);
+            case ESCROW->authority.confirmEscrowHandoff(batch.step,batch.from,batch.to,batch.inputs,received,actualTransition);
+        });List<CallParcel> parcels=new ArrayList<>();
         for(int i=0;i<received.size();i++){BoundaryInput input=batch.inputs.get(i);Value value=received.get(i);if(input.mode()==BoundaryMode.MOVE)consume(input.source(),List.of());else if(input.mode()==BoundaryMode.LOAN&&!input.source().type().copyable()){suspendedLoans.add(input.source());for(Leaf leaf:input.source().leaves)owners.remove(leaf.id(),input.source());}
             parcels.add(new CallParcel(this,batch.to,input.source(),value,input.mode(),actualTransition));}
         batch.consumed=true;return List.copyOf(parcels);
     }
     synchronized List<CallParcel> startBoundary(BoundaryBatch batch,ContentRef actualStart){
-        if(batch==null||batch.owner!=this||batch.consumed)throw fault("Call ownership batch absent or already started");scope(batch.step,batch.from);store.verifyPresent(actualStart);
+        if(batch==null||batch.owner!=this||batch.consumed||!batch.from.equals(batch.to))throw fault("Local ownership batch absent, cross-scope or already started");scope(batch.step,batch.from);store.verifyPresent(actualStart);
         for(BoundaryInput input:batch.inputs)if(input.source()!=null){live(input.source(),List.of());if(input.mode()!=BoundaryMode.COPY)unreserved(input.source(),List.of());}
         List<CallParcel> parcels=new ArrayList<>();for(BoundaryInput input:batch.inputs)parcels.add(new CallParcel(this,batch.to,input.source(),input.actual(),input.mode(),actualStart));
         for(CallParcel p:parcels){if(p.mode==BoundaryMode.MOVE)consume(p.source,List.of());else if(p.mode==BoundaryMode.LOAN){suspendedLoans.add(p.source);for(Leaf leaf:p.source.leaves)owners.remove(leaf.id(),p.source);}}
@@ -389,8 +401,11 @@ final class R8MemoryOwnership {
         result(step,valueId,parcel.value);List<Leaf> ids=leaves(parcel.value);Key key=new Key(recipient,valueId);preflightDestination(key,Set.of());checkAvailable(ids,Set.of());store.verifyPresent(authority.introduce(step,recipient,valueId,parcel.value));
         Slot slot=publish(key,step,parcel.value,ids,null);parcel.bound=slot;return slot;
     }
-    synchronized CallParcel forwardParcel(CallParcel parcel,Scope destination,ContentRef actualTransfer){
-        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN||!parcel.recipient.actor().equals(destination.actor()))throw fault("Actual unbound private return transfer required");store.verifyPresent(actualTransfer);store.verifyPresent(authority.externalParcelSettlement(parcel.recipient,parcel.value,actualTransfer));parcel.closed=true;return new CallParcel(this,destination,parcel.source,parcel.value,parcel.mode,actualTransfer);
+    synchronized CallParcel forwardPrivateParcel(Step step,CallParcel parcel,Scope destination,Value received,ContentRef actualTransfer){
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN||!parcel.recipient.actor().equals(destination.actor())||parcel.recipient.equals(destination)||!step.actor.equals(destination.actor())||destination.kind()!=R8MemoryState.ScopeKind.FUNCTION_FRAME)throw fault("Actual unbound private return transfer required");
+        store.verifyPresent(actualTransfer);verifyTransportedValue(parcel.value,Objects.requireNonNull(received),destination);leaves(received);
+        store.verifyPresent(authority.confirmPrivateParcel(step,parcel.recipient,destination,parcel.value,received,actualTransfer));parcel.closed=true;
+        return new CallParcel(this,destination,parcel.source,received,parcel.mode,actualTransfer);
     }
     synchronized CallParcel forwardActorResult(Step step,CallParcel parcel,Scope destination,Value received,ContentRef actualTransfer){
         if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN||parcel.recipient.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||parcel.recipient.actor().equals(destination.actor())||!step.actor.equals(destination.actor()))throw fault("Actual unbound actor escrow result required");
@@ -436,7 +451,7 @@ final class R8MemoryOwnership {
             }else if(before instanceof Protected left&&after instanceof Protected right){
                 var a=left.identity();var b=right.identity();store.verifyPresent(b.evidence());identities.verifyCurrent(after.type(),b);
                 if(!a.runId().equals(b.runId())||!a.generation().equals(b.generation())||!Objects.equals(a.allocationIdentity(),b.allocationIdentity())||!Objects.equals(a.byteOffset(),b.byteOffset())||!Objects.equals(a.length(),b.length())||!Objects.equals(a.capacity(),b.capacity()))throw fault("Actual actor successor changed backing identity or typed extent");
-                if(Set.of(TypeKind.REFERENCE,TypeKind.DYNAMIC_ARRAY).contains(after.type().kind())&&!b.actorIdentity().equals(Long.toString(destination.actor().actorId())))throw fault("Actual memory successor holder differs from recipient");
+                if(Set.of(TypeKind.REFERENCE,TypeKind.DYNAMIC_ARRAY,TypeKind.TASK,TypeKind.THREAD).contains(after.type().kind())&&!b.actorIdentity().equals(Long.toString(destination.actor().actorId())))throw fault("Actual memory successor holder differs from recipient");
                 if(Set.of(TypeKind.FUNCTION_REF,TypeKind.TASK,TypeKind.THREAD).contains(after.type().kind())&&!a.objectIdentity().equals(b.objectIdentity()))throw fault("Actual actor transfer changed stable function or actor identity");
                 if(after.type().kind()==TypeKind.EFFECT_TOKEN&&!a.actorIdentity().equals(b.actorIdentity()))throw fault("Existing effect token chain cannot change actor");
             }else if(before instanceof R8LogicalValue.SymbolicAddress||after instanceof R8LogicalValue.SymbolicAddress||!before.equals(after))throw fault("Actual actor transfer changed logical value bits");
@@ -476,11 +491,16 @@ final class R8MemoryOwnership {
     synchronized void consumeProtectedControl(Step step,Scope scope,Protected control,ContentRef actual){
         ControlPath selected=protectedControl(step,scope,control,actual);consume(selected.owner(),selected.path());
     }
-    synchronized CallParcel startReservedCleanup(Step step,CleanupReservation entry,Scope recipient,BoundaryMode mode,ContentRef actualStart){
-        requireCleanup(entry);scope(step,entry.slot.scope());store.verifyPresent(actualStart);Value value=at(entry.slot,entry.path);
-        if(mode==BoundaryMode.COPY&&!value.type().copyable()||mode==BoundaryMode.LOAN&&!entry.path.isEmpty())throw fault("Cleanup resource transfer mode differs");
+    synchronized void preflightReservedCleanup(Step step,CleanupReservation entry,Scope recipient,BoundaryMode mode,Value original){
+        requireCleanup(entry);scope(step,entry.slot.scope());Value value=at(entry.slot,entry.path);
+        if(value!=original||!entry.slot.scope().actor().equals(recipient.actor())||entry.slot.scope().equals(recipient)||recipient.kind()!=R8MemoryState.ScopeKind.FUNCTION_FRAME||mode==BoundaryMode.COPY&&!value.type().copyable()||mode==BoundaryMode.LOAN&&!entry.path.isEmpty())throw fault("Cleanup resource transfer mode or scope differs");
         store.verifyPresent(authority.cleanup(step,entry.slot.scope(),value,entry.path,entry.obligation,false));admitOwnerState(ONE,BigInteger.valueOf(entry.path.size()));
-        CallParcel parcel=new CallParcel(this,recipient,entry.slot,value,mode,actualStart);
+    }
+    synchronized CallParcel startReservedCleanup(Step step,CleanupReservation entry,Scope recipient,BoundaryMode mode,Value received,ContentRef actualStart){
+        requireCleanup(entry);scope(step,entry.slot.scope());store.verifyPresent(actualStart);Value value=at(entry.slot,entry.path);
+        if(!entry.slot.scope().actor().equals(recipient.actor())||entry.slot.scope().equals(recipient)||recipient.kind()!=R8MemoryState.ScopeKind.FUNCTION_FRAME||mode==BoundaryMode.COPY&&!value.type().copyable()||mode==BoundaryMode.LOAN&&!entry.path.isEmpty())throw fault("Cleanup resource transfer mode or scope differs");
+        verifyTransportedValue(value,Objects.requireNonNull(received),recipient);leaves(received);store.verifyPresent(authority.confirmCleanupHandoff(step,entry.slot.scope(),recipient,value,entry.path,mode,entry.obligation,received,actualStart));
+        CallParcel parcel=new CallParcel(this,recipient,entry.slot,received,mode,actualStart);
         if(mode==BoundaryMode.MOVE){consume(entry.slot,entry.path);entry.active=false;cleanup.remove(entry);}
         else if(mode==BoundaryMode.LOAN){suspendedLoans.add(entry.slot);for(Leaf leaf:entry.slot.leaves)owners.remove(leaf.id(),entry.slot);}
         return parcel;

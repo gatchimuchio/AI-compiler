@@ -47,6 +47,7 @@ final class R8NativeOrdinaryDispatch {
         /** Actual captured current private-frame receipt registry. Protected lookup only; helper-local registers are independently reconstructed. */
         R8NativeOrdinaryLoanEntry.Retained retainedOrdinaryFrameLocked(R8WordBuilder b,Runtime runtime,R8NativeHelperPlans.FunctionEntry expected,Label unavailable,Label invalid);
         R8NativeDynamicLoanEntry.Retained retainedDynamicFrameLocked(R8WordBuilder b,Runtime runtime,R8NativeHelperPlans.FunctionEntry expected,Label unavailable,Label invalid);
+        R8NativeDynamicReadLoans.Binding retainedDynamicReadRegistryLocked(R8WordBuilder b,Runtime runtime,R8NativeHelperPlans.FunctionEntry expected,Label unavailable,Label invalid);
         R8NativeStorageCustody.Start storageCustodyStarted(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant grant,Reg outerStart,Label unknown);
         /** Actual protected raw storage scope/escape policy, selected before effects and checked under the directory gate. */
         RawStorageGrant rawStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg bits,boolean read,boolean move,Label unavailable,Label denied,Label invalid);

@@ -37,16 +37,19 @@ final class R8NativeManagedLowering {
         Reg single(){if(pieces.size()!=1||pieces.get(0).bitOffset()!=0)throw invalid("Exact one-piece value required");return pieces.get(0).register();}
     }
     /** Runtime metadata authority is an actual compiler-selected private ABI binding, never an operand-supplied pointer. */
-    record Environment(Graph graph,Layouts layouts,Map<String,Long> nativeTypeIndices,NativeContext context,Reg actor,Reg scope,R8NativeOrdinaryDispatch.FrameLoans frameLoans,R8NativeDynamicLoanEntry.FrameLoans dynamicFrameLoans){
+    record Environment(Graph graph,Layouts layouts,Map<String,Long> nativeTypeIndices,NativeContext context,Reg actor,Reg scope,R8NativeOrdinaryDispatch.FrameLoans frameLoans,R8NativeDynamicLoanEntry.FrameLoans dynamicFrameLoans,R8NativeDynamicReadLoans.FrameBinding dynamicReadFrame){
         Environment(Graph graph,Layouts layouts,Map<String,Long> nativeTypeIndices,NativeContext context,Reg actor,Reg scope){
-            this(graph,layouts,nativeTypeIndices,context,actor,scope,null,null);
+            this(graph,layouts,nativeTypeIndices,context,actor,scope,null,null,null);
         }
-        Environment(Graph graph,Layouts layouts,Map<String,Long> nativeTypeIndices,NativeContext context,Reg actor,Reg scope,R8NativeOrdinaryDispatch.FrameLoans frameLoans){this(graph,layouts,nativeTypeIndices,context,actor,scope,frameLoans,null);}
+        Environment(Graph graph,Layouts layouts,Map<String,Long> nativeTypeIndices,NativeContext context,Reg actor,Reg scope,R8NativeOrdinaryDispatch.FrameLoans frameLoans){this(graph,layouts,nativeTypeIndices,context,actor,scope,frameLoans,null,null);}
+        Environment(Graph graph,Layouts layouts,Map<String,Long> nativeTypeIndices,NativeContext context,Reg actor,Reg scope,R8NativeOrdinaryDispatch.FrameLoans frameLoans,R8NativeDynamicLoanEntry.FrameLoans dynamicFrameLoans){this(graph,layouts,nativeTypeIndices,context,actor,scope,frameLoans,dynamicFrameLoans,null);}
         Environment{Objects.requireNonNull(graph);Objects.requireNonNull(layouts);nativeTypeIndices=Map.copyOf(nativeTypeIndices);}
-        Environment withOrdinaryLoans(R8NativeOrdinaryLoanEntry.EntryRows rows){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,new R8NativeOrdinaryDispatch.FrameLoans(rows,null),dynamicFrameLoans);}
-        Environment withRetainedOrdinaryLoans(R8NativeHelperPlans.FunctionEntry entry){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,new R8NativeOrdinaryDispatch.FrameLoans(null,Objects.requireNonNull(entry)),dynamicFrameLoans);}
-        Environment withDynamicLoans(R8NativeDynamicLoanEntry.EntryRows rows){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,frameLoans,new R8NativeDynamicLoanEntry.FrameLoans(rows,null));}
-        Environment withRetainedDynamicLoans(R8NativeHelperPlans.FunctionEntry entry){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,frameLoans,new R8NativeDynamicLoanEntry.FrameLoans(null,Objects.requireNonNull(entry)));}
+        Environment withOrdinaryLoans(R8NativeOrdinaryLoanEntry.EntryRows rows){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,new R8NativeOrdinaryDispatch.FrameLoans(rows,null),dynamicFrameLoans,dynamicReadFrame);}
+        Environment withRetainedOrdinaryLoans(R8NativeHelperPlans.FunctionEntry entry){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,new R8NativeOrdinaryDispatch.FrameLoans(null,Objects.requireNonNull(entry)),dynamicFrameLoans,dynamicReadFrame);}
+        Environment withDynamicLoans(R8NativeDynamicLoanEntry.EntryRows rows){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,frameLoans,new R8NativeDynamicLoanEntry.FrameLoans(rows,null),dynamicReadFrame);}
+        Environment withRetainedDynamicLoans(R8NativeHelperPlans.FunctionEntry entry){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,frameLoans,new R8NativeDynamicLoanEntry.FrameLoans(null,Objects.requireNonNull(entry)),dynamicReadFrame);}
+        Environment withDynamicReadFrame(R8NativeDynamicReadLoans.Binding registry){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,frameLoans,dynamicFrameLoans,registry==null?null:new R8NativeDynamicReadLoans.FrameBinding(registry,null));}
+        Environment withRetainedDynamicReadFrame(R8NativeHelperPlans.FunctionEntry entry){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,frameLoans,dynamicFrameLoans,R8NativeDynamicReadLoans.needed(entry)?new R8NativeDynamicReadLoans.FrameBinding(null,entry):null);}
         Reg index(R8WordBuilder b,Type type){
             Long index=nativeTypeIndices.get(type.id());if(index==null||index<=0)throw invalid("Actual DP08 native TypeId registry entry absent: "+type.id());return b.literal(index);
         }

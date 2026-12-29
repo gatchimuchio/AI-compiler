@@ -32,7 +32,14 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
     record Birth(BirthState state,String nativeIdentity,long nativeGeneration,ContentRef actual,ContentRef startIntent){Birth{Objects.requireNonNull(state);Objects.requireNonNull(actual);if(state==BirthState.STARTED&&(nativeIdentity==null||nativeIdentity.isBlank()||nativeGeneration<=0))throw invalid("Actual worker birth identity missing");}}
     record Handoff(List<Value> received,ContentRef evidence){Handoff{received=List.copyOf(received);}}
     record WaitObservation(WaitState state,ContentRef actual,boolean workerQuiescent){WaitObservation{Objects.requireNonNull(state);Objects.requireNonNull(actual);}}
-    record TerminalValue(Value value,ContentRef evidence,boolean publicVariant,TerminalState kind,ContentRef cancellationProof){TerminalValue{Objects.requireNonNull(kind);Objects.requireNonNull(evidence);}}
+    record TerminalDiagnostic(String serviceId,String code,String category,String publicNativeCode,String visibleAlternative,ContentRef observation){
+        TerminalDiagnostic{Objects.requireNonNull(serviceId);Objects.requireNonNull(code);Objects.requireNonNull(category);Objects.requireNonNull(visibleAlternative);Objects.requireNonNull(observation);}
+    }
+    record TerminalValue(Value value,ContentRef evidence,boolean publicVariant,TerminalState kind,ContentRef cancellationProof,TerminalDiagnostic diagnostic){
+        TerminalValue{Objects.requireNonNull(kind);Objects.requireNonNull(evidence);}
+        TerminalValue(Value value,ContentRef evidence,boolean publicVariant,TerminalState kind,ContentRef cancellationProof){this(value,evidence,publicVariant,kind,cancellationProof,null);}
+    }
+    record FailureCustody(Scope supervisor,Value retained,ContentRef registration,ContentRef evidence){}
     record EscrowPlan(long backingBytes,ContentRef evidence){EscrowPlan{if(backingBytes<=0)throw invalid("Actual bounded actor result backing required");}}
     record ResultEscrow(Scope scope,long backingBytes,ContentRef registration){}
     record ResultTransfer(Value value,Value receivedPayload,ContentRef evidence,ContentRef escrowClosure){ResultTransfer(Value value,ContentRef evidence,ContentRef escrowClosure){this(value,value,evidence,escrowClosure);}}
@@ -54,6 +61,8 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
         ContentRef releaseGate(Entry entry,Protected childToken,List<R8MemoryOwnership.CallParcel> actualArguments,Birth birth);
         ContentRef verifyEntry(Entry entry,ContentRef actualSchedulerStart);
         TerminalValue terminalValue(Entry entry,R8CallRuntime.Completion completion,ContentRef actualExit);
+        ContentRef verifyTerminalDiagnostic(Entry entry,R8CallRuntime.Completion completion,TerminalDiagnostic diagnostic,ContentRef actualExit);
+        FailureCustody preserveFailurePayload(Entry entry,R8CallRuntime.Completion completion,Value source,R8MemoryOwnership.CallParcel parcel,ContentRef actualExit);
         ContentRef verifyTerminalEscrow(Entry entry,TerminalValue terminal,R8MemoryOwnership.CallParcel parcel,ContentRef actualExit);
         ContentRef verifyTerminal(Entry entry,ContentRef actualExit);
         WaitObservation observeWait(Step step,Scope scope,Entry entry,R8SyncRuntime.Deadline deadline);
@@ -73,11 +82,12 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
         private final R8ManagedMeter.Reservation held;private final R8MemoryState.ProtectedIssue issue;private final R8EffectRuntime.ChildIssue tokenIssue;
         private final R8MemoryOwnership.BoundaryBatch transfer;private final ContentRef admission,plan;private final ResultEscrow escrow;
         private State state=State.RESERVED;private JoinState join=JoinState.JOINABLE;private Birth birth;private Protected handle,childToken;private ProtectedIdentity identity;private PendingHandleTransfer handleTransfer;
-        private List<R8MemoryOwnership.CallParcel> args=List.of();private R8CallRuntime.Frame frame;private R8ConcurrencyLedger.Event startEvent,terminalEvent;private TerminalValue terminal;private R8CallRuntime.Completion completion;private R8MemoryOwnership.CallParcel resultParcel;
+        private List<R8MemoryOwnership.CallParcel> args=List.of();private R8CallRuntime.Frame frame;private R8ConcurrencyLedger.Event startEvent,terminalEvent;private TerminalValue terminal;private R8CallRuntime.Completion completion;private R8MemoryOwnership.CallParcel resultParcel;private Value escrowValue;private FailureCustody failureCustody;private ContentRef diagnosticRegistration;
         private ContentRef started,closed,finalWorker,resultRegistration;private long lifecycleSequence;private String terminalState;private R8ManagedMeter.Charge metadata;private boolean workerSettled,waiting,cancellationRequested,enterReady;
         private Entry(R8ActorRuntime owner,Kind kind,long id,Scope child,Scope holder,WorkerChoice choice,R8CallRuntime.Target target,R8ManagedMeter.Reservation held,R8MemoryState.ProtectedIssue issue,R8EffectRuntime.ChildIssue tokenIssue,R8MemoryOwnership.BoundaryBatch transfer,ContentRef admission,ContentRef plan,ResultEscrow escrow){this.owner=owner;this.kind=kind;this.id=id;this.child=child;this.holder=holder;this.choice=choice;this.target=target;this.held=held;this.issue=issue;this.tokenIssue=tokenIssue;this.transfer=transfer;this.admission=admission;this.plan=plan;this.escrow=Objects.requireNonNull(escrow);}
         long id(){return id;}Kind kind(){return kind;}Scope child(){return child;}Scope holder(){return holder;}State state(){return state;}JoinState joinState(){return join;}R8CallRuntime.Target target(){return target;}Protected childToken(){return childToken;}Birth birth(){return birth;}ContentRef started(){return started;}ContentRef closed(){return closed;}
         ResultEscrow escrow(){return escrow;}
+        Value escrowValue(){return escrowValue;} FailureCustody failureCustody(){return failureCustody;} ContentRef diagnosticRegistration(){return diagnosticRegistration;}
     }
     static final class PendingHandleTransfer {
         private final R8ActorRuntime owner;private final Step operation;private final Entry entry;private final Scope source,recipient;private final Protected original;private final R8MemoryState.ProtectedIssue issue;private final ContentRef admission;private boolean settled;
@@ -108,7 +118,7 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
         proof(actual);if(result.present())proof(result);long seq=++mainSequence;String eventId=prefix+"-main-actor-lifecycle-"+seq;Map<String,Object> row=Json.obj("kind","ActorEvent","run",store.identity().wire(),"event_id",eventId,"actor",ledger.actorIdentity(mainActor),"site",site,"sequence",Long.toString(seq),"actor_state",state,"handle_state","NONE","result",result.wire(),"guard_evidence",actual.wire(),"effect_evidence",none("Mechanical main actor lifecycle").wire(),"edge_refs",relations.stream().map(R8ConcurrencyLedger.Event::id).distinct().toList());ContentRef ref=store.putJson(eventId,"DP11_FinalConcurrencyArtifacts.schema.json","ActorEvent",row);proof(ref);synchronized(lock){lifecycleRows.add(Map.copyOf(row));lifecycleRefs.add(ref);}
     }
     synchronized void observeMainRunning(R8CallRuntime.Frame frame,ContentRef actual){if(mainRunning||mainTerminal||mainActor==null||!frame.scope().actor().equals(mainActor)||frame.parent()!=null)throw invalid("Exact actual main actor root frame required");proof(frame.start());mainEvent(frame.function().entry(),"RUNNING",none("Main actor result pending"),proof(actual),List.of());mainRunning=true;}
-    synchronized void observeMainTerminal(R8CallRuntime.Completion completion,ContentRef actual){if(!mainRunning||mainTerminal||completion==null||!completion.frame().scope().actor().equals(mainActor)||completion.frame().parent()!=null)throw invalid("Exact actual main actor terminal required");proof(completion.closure());String state=switch(completion.cause()){case NORMAL_RETURN->"RETURNED";case TRAP_EXIT->"TRAPPED";case RETURN_ERROR,TYPED_UNWIND,BLOCKED->"FAILED";case UNKNOWN->"UNKNOWN";};mainEvent(completion.terminalStep().site.node(),state,completion.closure(),proof(actual),List.of());mainTerminal=true;}
+    synchronized void observeMainTerminal(R8CallRuntime.Completion completion,ContentRef actual){if(!mainRunning||mainTerminal||completion==null||!completion.frame().scope().actor().equals(mainActor)||completion.frame().parent()!=null)throw invalid("Exact actual main actor terminal required");proof(completion.closure());String state=switch(completion.cause()){case NORMAL_RETURN,RETURN_ERROR->"RETURNED";case TRAP_EXIT->"TRAPPED";case TYPED_UNWIND,BLOCKED->"FAILED";case UNKNOWN->"UNKNOWN";};mainEvent(completion.terminalStep().site.node(),state,completion.closure(),proof(actual),List.of());mainTerminal=true;}
     private long actorMetadata(){long result=0;for(Map<String,Object> row:R8Product.current().linesAsset("DP08_FinalNativeSidecarLayout.jsonl")){String id=String.valueOf(row.get("id"));if(List.of("IdentityRecord","OwnerScopeRecord","ActorHandlePayload","TaggedEventSlot").contains(id)){long bytes=Long.parseLong(String.valueOf(row.get("stride_bytes")));result=Math.addExact(result,List.of("IdentityRecord","OwnerScopeRecord").contains(id)?Math.multiplyExact(bytes,2):bytes);}}if(result<=0)throw blocked("Frozen actor metadata geometry unavailable");return result;}
     SpawnOutcome spawn(SpawnRequest request,R8ServiceRuntime.StartReporter reporter){
         var invocation=request.invocation();Step step=invocation.step();Scope scope=invocation.scope();current(step,scope);if(!scope.equals(request.caller().scope())||request.kind()==Kind.THREAD&&request.resultType().kind()!=TypeKind.THREAD||request.kind()==Kind.TASK&&request.resultType().kind()!=TypeKind.TASK)throw invalid("Actual actor spawn signature/result differs");
@@ -165,6 +175,40 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
     void unknownHandleTransfer(PendingHandleTransfer pending,ContentRef actualUnknown){
         proof(actualUnknown);synchronized(lock){requireHandleTransfer(pending);pending.entry.join=JoinState.UNKNOWN;pending.entry.closed=actualUnknown;memory.unknownProtectedIssue(pending.issue,actualUnknown.artifactId());pending.entry.handleTransfer=null;pending.settled=true;}
     }
+    private static boolean failureTerminal(TerminalState kind){
+        return Set.of(TerminalState.FAILED,TerminalState.TRAPPED,TerminalState.TIMEOUT,TerminalState.LIMIT).contains(kind);
+    }
+    private Value diagnosticVariant(Graph graph,Type terminalType,TerminalValue terminal){
+        TerminalDiagnostic diagnostic=Objects.requireNonNull(terminal.diagnostic(),"Actual terminal diagnosis required");
+        if(!failureTerminal(terminal.kind())||!(diagnostic.visibleAlternative().equals("FAILED")||terminal.kind()==TerminalState.FAILED&&diagnostic.visibleAlternative().equals("RETURN_ERROR")))throw invalid("Actual selected diagnostic alternative differs from terminal cause");
+        Type errorType=R8ServiceValues.variantPayload(graph,terminalType,diagnostic.visibleAlternative());
+        Value error=R8ServiceValues.error(graph,diagnostic.serviceId(),errorType,diagnostic.code(),diagnostic.publicNativeCode(),checkpoint);
+        if(!R8ServiceValues.active(R8ServiceValues.field(error,"category")).equals(diagnostic.category()))throw invalid("Actual registered diagnostic category differs");
+        return R8ServiceValues.alternative(graph,terminalType,diagnostic.visibleAlternative(),error);
+    }
+    private ContentRef registerDiagnostic(Entry entry,R8CallRuntime.Completion completion,TerminalValue terminal,ContentRef actual){
+        TerminalDiagnostic diagnosis=terminal.diagnostic();
+        if(diagnosis==null){if(terminal.publicVariant()&&failureTerminal(terminal.kind()))throw invalid("Actual canonical failure requires observed registered ServiceError");return null;}
+        if(!failureTerminal(terminal.kind()))throw invalid("Nonfailure terminal cannot carry a failure diagnostic");
+        proof(diagnosis.observation());
+        Map<String,Object> selected=null;
+        for(Map<String,Object> row:R8Product.current().linesAsset("DP10_FinalServiceErrorRegistry.jsonl")){
+            checkpoint.check();if(diagnosis.code().equals(row.get("code"))&&Json.array(row.get("permitted_service_ids")).contains(diagnosis.serviceId())){if(selected!=null)throw invalid("Duplicate registered diagnostic");selected=row;}
+        }
+        if(selected==null||!diagnosis.category().equals(selected.get("category")))throw invalid("Actual registered diagnostic service, code or category differs");
+        if(!(diagnosis.visibleAlternative().equals("FAILED")||terminal.kind()==TerminalState.FAILED&&diagnosis.visibleAlternative().equals("RETURN_ERROR")))throw invalid("Actual diagnostic alternative differs from terminal");
+        return proof(authority.verifyTerminalDiagnostic(entry,completion,diagnosis,actual));
+    }
+    private void preserveFailureValue(Entry entry,R8CallRuntime.Completion completion,ContentRef actual){
+        Value original=completion.value();var parcel=entry.resultParcel;
+        if(original==null){if(parcel!=null)throw invalid("Unaccounted failure payload parcel");return;}
+        FailureCustody custody=Objects.requireNonNull(authority.preserveFailurePayload(entry,completion,original,parcel,actual),"Actual separate typed failure custody required");
+        proof(custody.registration());proof(custody.evidence());
+        if(custody.supervisor()==null||custody.supervisor().kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||custody.supervisor().actor().equals(entry.child.actor())||custody.retained()==null)throw invalid("Distinct actual typed failure supervisor custody required");
+        R8MemoryOwnership owner=parcel==null?authority.ownership(entry.escrow.scope()):parcel.producer();
+        if(owner==null||parcel==null&&owner.hasOwnedLeaves(original))throw invalid("Actual failure payload ownership unavailable");
+        owner.settleDetachedResult(parcel,entry.escrow.scope(),custody.supervisor(),original,custody.retained(),custody.evidence());entry.failureCustody=custody;entry.resultParcel=null;
+    }
     void terminal(Entry entry,R8CallRuntime.Completion completion,ContentRef actualExit){
         own(entry);if(completion==null||completion.frame()!=entry.frame)throw invalid("Actual child terminal completion differs");proof(completion.closure());ContentRef verified=proof(authority.verifyTerminal(entry,actualExit));Step step=completion.terminalStep();current(step,entry.child);
         synchronized(lock){
@@ -173,8 +217,8 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
             if(completion.cause()==R8CallRuntime.Cause.UNKNOWN){if(terminal.kind()!=TerminalState.UNKNOWN)throw invalid("Unresolved child completion cannot establish a known terminal cause");entry.state=State.UNKNOWN;entry.closed=terminal.evidence();actorEvent(entry,step.site.node(),"UNKNOWN","UNKNOWN",none("Unresolved actor terminal"),verified,terminal.evidence(),List.of(entry.startEvent));return;}
             try{
                 boolean compatible=switch(completion.cause()){
-                    case NORMAL_RETURN->terminal.kind()==TerminalState.RETURNED;
-                    case RETURN_ERROR,TYPED_UNWIND->terminal.kind()==TerminalState.FAILED;
+                    case NORMAL_RETURN,RETURN_ERROR->terminal.kind()==TerminalState.RETURNED;
+                    case TYPED_UNWIND->terminal.kind()==TerminalState.FAILED;
                     case TRAP_EXIT,BLOCKED->Set.of(TerminalState.FAILED,TerminalState.TRAPPED,TerminalState.TIMEOUT,TerminalState.LIMIT,TerminalState.CANCELLED).contains(terminal.kind());
                     case UNKNOWN->false;
                 };if(!compatible)throw invalid("Actual terminal cause differs from private completion");
@@ -184,11 +228,15 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
                     if(!terminal.publicVariant()||terminal.value()==null||!terminal.value().type().equals(publicType))throw invalid("Declared actor terminal variant differs");
                     String tag=R8ServiceValues.active(terminal.value());boolean tagMatches=switch(terminal.kind()){case RETURNED->tag.equals("RETURNED");case CANCELLED->tag.equals("CANCELLED");case FAILED->Set.of("RETURN_ERROR","FAILED").contains(tag);case TRAPPED,TIMEOUT,LIMIT->tag.equals("FAILED");case UNKNOWN->false;};if(!tagMatches||terminal.kind()==TerminalState.RETURNED&&!Objects.equals(R8ServiceValues.selected(terminal.value()),completion.value()))throw invalid("Typed actor return differs from actual child value or cause");
                 }else if(terminal.publicVariant()||completion.value()!=null&&!Objects.equals(terminal.value(),completion.value())||completion.cause()==R8CallRuntime.Cause.NORMAL_RETURN&&!Objects.equals(terminal.value(),completion.value()))throw invalid("Internal-only terminal value differs from actual private completion");
+                entry.diagnosticRegistration=registerDiagnostic(entry,completion,terminal,verified);
+                if(terminal.publicVariant()&&failureTerminal(terminal.kind())&&!diagnosticVariant(entry.target.graph(),publicType,terminal).equals(terminal.value()))throw invalid("Canonical actor failure differs from actual registered diagnostic");
                 R8MemoryOwnership.CallParcel parcel=completion.parcel();entry.resultParcel=parcel;
+                if(failureTerminal(terminal.kind())){preserveFailureValue(entry,completion,verified);parcel=null;entry.escrowValue=terminal.publicVariant()?terminal.value():null;}
+                else entry.escrowValue=terminal.value();
                 if(parcel!=null){
                     if(!parcel.recipient().equals(entry.escrow.scope()))throw invalid("Actor result parcel must be in its registered child escrow before terminal");
                     if(parcel.value()!=terminal.value())parcel=parcel.producer().reshapeParcel(parcel,Objects.requireNonNull(terminal.value()),terminal.evidence());
-                }else if(terminal.value()!=null){R8MemoryOwnership ownership=authority.ownership(entry.escrow.scope());if(ownership==null||ownership.hasOwnedLeaves(terminal.value()))throw invalid("Actual terminal value has unaccounted owner custody");}
+                }else if(entry.escrowValue!=null){R8MemoryOwnership ownership=authority.ownership(entry.escrow.scope());if(ownership==null||ownership.hasOwnedLeaves(entry.escrowValue))throw invalid("Actual terminal value has unaccounted owner custody");}
                 entry.resultParcel=parcel;entry.resultRegistration=proof(authority.verifyTerminalEscrow(entry,terminal,parcel,verified));
                 var permit=ledger.reserve(step,entry.child,"actor.terminal",R8ConcurrencyLedger.SemanticEvent.ACTOR,null,null,entry.resultRegistration);entry.terminalEvent=ledger.observe(permit,null,null,List.of(),List.of(),entry.resultRegistration);
                 entry.completion=completion;entry.terminal=terminal;entry.state=State.TERMINAL;entry.terminalState=terminal.kind().name();
@@ -205,7 +253,7 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
             DetachedDisposition actual=Objects.requireNonNull(authority.preserveDetached(entry,entry.terminal,entry.finalWorker),"Actual detached typed settlement required");
             proof(actual.evidence());proof(actual.escrowClosure());if(actual.supervisor()==null||actual.supervisor().actor().equals(entry.child.actor()))throw invalid("Actual distinct detached supervisor custody required");
             R8MemoryOwnership ownership=entry.resultParcel==null?authority.ownership(entry.escrow.scope()):entry.resultParcel.producer();if(ownership==null)throw blocked("Actual detached escrow ownership table unavailable");
-            ownership.settleDetachedResult(entry.resultParcel,entry.escrow.scope(),actual.supervisor(),entry.terminal.value(),actual.retained(),actual.evidence());
+            ownership.settleDetachedResult(entry.resultParcel,entry.escrow.scope(),actual.supervisor(),entry.escrowValue,actual.retained(),actual.evidence());
             meter.releaseConfirmed(entry.metadata,actual.escrowClosure().artifactId());entry.metadata=null;entry.resultParcel=null;entry.join=JoinState.RETIRED;
             actorEvent(entry,entry.completion.terminalStep().site.node(),entry.terminalState,"RETIRED",entry.terminal.evidence(),entry.finalWorker,actual.evidence(),List.of(entry.terminalEvent));
         }catch(RuntimeException failure){entry.join=JoinState.UNKNOWN;entry.closed=entry.finalWorker;if(entry.resultParcel!=null)entry.resultParcel.producer().holdActorResultUnknown(entry.resultParcel,entry.finalWorker);throw failure;}
@@ -222,20 +270,28 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
                     if(entry.terminal==null)entry.state=State.UNKNOWN;entry.join=JoinState.UNKNOWN;if(entry.resultParcel!=null)entry.resultParcel.producer().holdActorResultUnknown(entry.resultParcel,actual.actual());return new JoinOutcome(WaitState.UNKNOWN,null,null,actual.actual());
                 }
                 if(entry.state!=State.TERMINAL||entry.terminalEvent==null||entry.terminal==null||entry.resultRegistration==null||entry.join!=JoinState.JOINABLE||!actual.workerQuiescent())throw blocked("Join requires exact known quiescent actor terminal and result escrow");
-                if(!entry.terminal.publicVariant()&&!Set.of(TerminalState.RETURNED,TerminalState.CANCELLED).contains(entry.terminal.kind()))throw blocked("Actual visible diagnostic projection for internal actor failure unavailable");
+                boolean failedTerminal=failureTerminal(entry.terminal.kind());Value projectedFailure=null;
+                if(failedTerminal){
+                    if(entry.diagnosticRegistration==null)throw blocked("Actual visible registered actor diagnostic unavailable");
+                    projectedFailure=diagnosticVariant(recipientGraph,terminalType,entry.terminal);
+                }
                 ContentRef verified=proof(authority.verifyJoin(step,scope,entry,actual));R8MemoryOwnership source=authority.ownership(scope);if(source==null)throw blocked("Actual actor handle ownership state unavailable");
+                if(failedTerminal){ContentRef registration=registerDiagnostic(entry,entry.completion,entry.terminal,verified);if(!entry.diagnosticRegistration.equals(registration))throw invalid("Actual terminal diagnostic registration changed before join");}
                 source.preflightProtectedControl(step,scope,value,verified);
                 if(!entry.workerSettled){if(entry.choice.newWorker())meter.observeWorkerTerminated(entry.child.actor().worker(),verified.artifactId());entry.workerSettled=true;entry.finalWorker=verified;}
                 var permit=ledger.reserve(step,scope,"actor.join",R8ConcurrencyLedger.SemanticEvent.ACTOR,null,null,verified);var observed=ledger.observe(permit,null,null,List.of(new R8ConcurrencyLedger.SyncSource(entry.terminalEvent,R8ConcurrencyLedger.SyncKind.TERMINAL_JOIN,verified)),List.of(),verified);
                 ContentRef latest=observed.evidence();
                 try{
                     ResultTransfer transferred=Objects.requireNonNull(authority.transferResult(step,scope,entry,observed,recipientGraph,terminalType,verified),"Actual actor escrow result transfer required");latest=proof(transferred.evidence());proof(transferred.escrowClosure());Value received=Objects.requireNonNull(transferred.value(),"Actual terminal variant required");R8LogicalValue.actual(recipientGraph,received.type());if(!received.type().equals(terminalType))throw invalid("Actual projected actor result TypeId differs");
-                    Value receivedPayload=transferred.receivedPayload();if(entry.terminal.publicVariant()){if(!received.equals(receivedPayload))throw invalid("Actor result projection changed the actual transferred variant");}
+                    Value receivedPayload=transferred.receivedPayload();if(failedTerminal){
+                        if(!projectedFailure.equals(received)||!Objects.equals(entry.escrowValue,receivedPayload))throw invalid("Visible failure differs from registered diagnosis or actual source escrow");
+                        if(!entry.diagnosticRegistration.equals(registerDiagnostic(entry,entry.completion,entry.terminal,latest)))throw invalid("Actual terminal diagnostic registration changed during join");
+                    }else if(entry.terminal.publicVariant()){if(!received.equals(receivedPayload))throw invalid("Actor result projection changed the actual transferred variant");}
                     else if(entry.terminal.kind()==TerminalState.RETURNED){if(!R8ServiceValues.active(received).equals("RETURNED")||!Objects.equals(R8ServiceValues.selected(received),receivedPayload))throw invalid("Actual private completion projection changed the returned payload");}
                     else if(!R8ServiceValues.active(received).equals("CANCELLED")||receivedPayload!=null||R8ServiceValues.selected(received)!=null)throw invalid("Actual cancellation projection contains an unobserved payload");
                     R8MemoryOwnership.CallParcel parcel=entry.resultParcel;
                     if(parcel!=null){parcel=parcel.producer().forwardActorResult(step,parcel,scope,receivedPayload,latest);entry.resultParcel=parcel;parcel=parcel.producer().projectReceivedActorResult(parcel,source,received,latest);entry.resultParcel=parcel;}
-                    else source.confirmActorResultValue(step,entry.escrow.scope(),scope,entry.terminal.value(),receivedPayload,latest);
+                    else source.confirmActorResultValue(step,entry.escrow.scope(),scope,entry.escrowValue,receivedPayload,latest);
                     source.consumeProtectedControl(step,scope,value,latest);memory.retireDelegatedIdentity(value,this,latest);
                     entry.join=JoinState.RETIRED;actorEvent(entry,step.site.node(),entry.terminalState,"RETIRED",entry.terminal.evidence(),verified,latest,List.of(entry.terminalEvent,observed));
                     if(entry.metadata!=null){meter.releaseConfirmed(entry.metadata,transferred.escrowClosure().artifactId());entry.metadata=null;}entry.resultParcel=null;

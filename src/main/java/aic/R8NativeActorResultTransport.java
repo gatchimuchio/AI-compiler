@@ -30,7 +30,7 @@ final class R8NativeActorResultTransport {
         Reg packet();Reg event();Reg clock();Reg evidence();
         Reg child(R8WordBuilder b);Reg childGeneration(R8WordBuilder b);Reg childScope(R8WordBuilder b);Reg childLifetime(R8WordBuilder b);Reg terminalEvent(R8WordBuilder b);Reg terminalClock(R8WordBuilder b);Reg terminalKind(R8WordBuilder b);Reg quiescence(R8WordBuilder b);Reg entryPlan(R8WordBuilder b);
         Reg escrowScope(R8WordBuilder b);Reg escrowIdentity(R8WordBuilder b);Reg escrowLifetime(R8WordBuilder b);Reg packetCustody(R8WordBuilder b);Reg packetStorage(R8WordBuilder b);Reg packetRegistration(R8WordBuilder b);
-        List<Reg> layoutDigest(R8WordBuilder b);Reg functionIndex(R8WordBuilder b);
+        List<Reg> layoutDigest(R8WordBuilder b);Reg functionIndex(R8WordBuilder b);Reg diagnosticRegistration(R8WordBuilder b);
         void verify(R8WordBuilder b,Environment recipient,Reg directory,boolean committed,Label unknown);
     }
     record Backing(Reg packet,Reg frameSlice,Reg bitmapSlice,Reg frameBase,Reg bitmapBase,Reg frameGeneration,Reg bitmapGeneration,Reg frameCharge,Reg bitmapCharge,Reg evidence){}
@@ -50,18 +50,19 @@ final class R8NativeActorResultTransport {
         /** Independent existing backing/module lifetime retained through the exact joined recipient lifetime. */
         Retention retain(R8WordBuilder b,Environment source,Reg directory,Escrow escrow,Boundary join,ValueShape value,Label unavailable,Label unknown);
     }
-    record Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw,R8NativeActorResultCarrier.Material carriers,R8NativeOwnerForest.TopAliasAuthority topAuthority,R8NativeActorResultProjection.Source projection){
-        Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority){this(escrow,owner,ownerIds,atomicGate,nested,authority,null,null,null,null);}
-        Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw){this(escrow,owner,ownerIds,atomicGate,nested,authority,raw,null,null,null);}
-        Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw,R8NativeActorResultCarrier.Material carriers){this(escrow,owner,ownerIds,atomicGate,nested,authority,raw,carriers,null,null);}
-        Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw,R8NativeActorResultCarrier.Material carriers,R8NativeOwnerForest.TopAliasAuthority topAuthority){this(escrow,owner,ownerIds,atomicGate,nested,authority,raw,carriers,topAuthority,null);}
+    record Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw,R8NativeActorResultCarrier.Material carriers,R8NativeOwnerForest.TopAliasAuthority topAuthority,R8NativeActorResultProjection.Source projection,R8NativeActorFailureDiagnostic.Material diagnostic){
+        Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority){this(escrow,owner,ownerIds,atomicGate,nested,authority,null,null,null,null,null);}
+        Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw){this(escrow,owner,ownerIds,atomicGate,nested,authority,raw,null,null,null,null);}
+        Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw,R8NativeActorResultCarrier.Material carriers){this(escrow,owner,ownerIds,atomicGate,nested,authority,raw,carriers,null,null,null);}
+        Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw,R8NativeActorResultCarrier.Material carriers,R8NativeOwnerForest.TopAliasAuthority topAuthority){this(escrow,owner,ownerIds,atomicGate,nested,authority,raw,carriers,topAuthority,null,null);}
+        Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw,R8NativeActorResultCarrier.Material carriers,R8NativeOwnerForest.TopAliasAuthority topAuthority,R8NativeActorResultProjection.Source projection){this(escrow,owner,ownerIds,atomicGate,nested,authority,raw,carriers,topAuthority,projection,null);}
     }
     record RefPlan(ReferenceLeaf leaf,ReferenceGrant grant,Reg predicted){}
     record ReferenceReceipt(int piece,List<R8LegalIR.PathStep> path,Reg active,Reg source,Reg destination,Reg observation){ReferenceReceipt{path=List.copyOf(path);}}
     record Pending(Environment recipient,Environment source,Runtime sourceRuntime,Reg directory,Boundary join,Material material,TerminalAdmission admission,
                    R8NativeValueFrame.FrameAccess sourceFrame,R8NativeValueFrame.FrameAccess destinationFrame,Slot exact,
-                   R8NativeOwnerBoundary.Plan ownerPlan,R8NativeScopedForestShares.Pending ownerPending,List<RefPlan> references,List<R8NativeActorResultRaw.Prepared> raw,R8NativeActorResultCarrier.Group carriers,R8NativeHelperPlans.PacketChoice choice,Reg origin,R8NativeActorResultProjection.Plan projection){Pending{references=List.copyOf(references);raw=List.copyOf(raw);}}
-    record Publication(Reg packet,Reg observation,Slot typed,List<ReferenceReceipt> references,R8NativeArenaAllocator.ForestObservation forest,List<R8NativeActorResultRaw.Receipt> raw,List<R8NativeActorResultCarrier.Receipt> carriers,List<R8NativeOwnerForest.TopAliasResult> topAliases){Publication{references=List.copyOf(references);raw=List.copyOf(raw);carriers=List.copyOf(carriers);topAliases=List.copyOf(topAliases);}}
+                   R8NativeOwnerBoundary.Plan ownerPlan,R8NativeScopedForestShares.Pending ownerPending,List<RefPlan> references,List<R8NativeActorResultRaw.Prepared> raw,R8NativeActorResultCarrier.Group carriers,R8NativeHelperPlans.PacketChoice choice,Reg origin,R8NativeActorResultProjection.Plan projection,R8NativeActorFailureDiagnostic.Observed diagnosis,Slot projectedFailure){Pending{references=List.copyOf(references);raw=List.copyOf(raw);}}
+    record Publication(Reg packet,Reg observation,Slot typed,List<ReferenceReceipt> references,R8NativeArenaAllocator.ForestObservation forest,List<R8NativeActorResultRaw.Receipt> raw,List<R8NativeActorResultCarrier.Receipt> carriers,List<R8NativeOwnerForest.TopAliasResult> topAliases,R8NativeActorFailureDiagnostic.Observed diagnosis){Publication{references=List.copyOf(references);raw=List.copyOf(raw);carriers=List.copyOf(carriers);topAliases=List.copyOf(topAliases);}}
     static Type terminalType(Environment env,Type handle){
         if(handle.kind()!=TypeKind.TASK&&handle.kind()!=TypeKind.THREAD)throw invalid("Exact task/thread result type required");return new R8ResultTypes(env.graph(),null,()->{}).instantiate("ActorTerminalValue",List.of(handle.field("result_type")));
     }
@@ -149,7 +150,7 @@ final class R8NativeActorResultTransport {
         }
         if(grant.shared()!=null)throw invalid("Ordinary terminal reference cannot gain synchronization authority");return R8NativeArenaAllocator.stageOrdinaryRegisteredLocked(b,runtime,directory,source,leaf.value(),escrow.recipientActor(),escrow.recipientScope(),grant.recipientLease(),null,grant.identities(),grow,denied,unknown);
     }
-    private static void function(R8WordBuilder b,Environment source,Reg directory,ValueShape value,FunctionGrant actual,Label unknown){
+    static void function(R8WordBuilder b,Environment source,Reg directory,ValueShape value,FunctionGrant actual,Label unknown){
         equal(b,actual.descriptor(),value.single(),unknown);Reg d=valueDescriptor(b,directory,value.single(),"function_ref",source.index(b,value.type()),unknown),payload=fixedPayload(b,directory,d,"FUNCTION_REF_PAYLOAD",unknown);equal(b,field(b,payload,"FunctionRefPayload","code_identity"),actual.code(),unknown);equal(b,field(b,payload,"FunctionRefPayload","module_generation"),actual.moduleGeneration(),unknown);
         for(Reg proof:List.of(actual.code(),actual.codeEvidence(),actual.moduleLiveness(),actual.receipt()))nonzero(b,proof,unknown);Table identities=table(b,directory,"IdentityRecord",unknown);Reg module=lookup(b,identities,actual.module(),unknown),generation=lookup(b,identities,actual.moduleGeneration(),unknown),function=lookup(b,identities,actual.function(),unknown);expectedField(b,module,"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","MODULE"),unknown);expectedField(b,generation,"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","MODULE_GENERATION"),unknown);equal(b,field(b,generation,"IdentityRecord","module_index"),actual.module(),unknown);equal(b,field(b,function,"IdentityRecord","module_index"),actual.module(),unknown);Reg kind=field(b,function,"IdentityRecord","namespace_kind");require(b,binary(b,"OR",eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","FUNCTION"))),eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","IMPORT")))),unknown);
         for(var expected:List.of(java.util.Map.entry(actual.signature(),List.of("CALL_SIGNATURE",value.type().field("signature"))),java.util.Map.entry(actual.abi(),List.of("PROFILE",value.type().field("abi"))))){Reg identity=lookup(b,identities,expected.getKey(),unknown);expectedField(b,identity,"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE",expected.getValue().get(0)),unknown);byte[] text=expected.getValue().get(1).getBytes(java.nio.charset.StandardCharsets.US_ASCII);constant(b,field(b,identity,"IdentityRecord","byte_count"),text.length,unknown);Table bytes=slice(b,directory,field(b,identity,"IdentityRecord","exact_ascii_bytes"),"BYTE",unknown);constant(b,bytes.used(),text.length,unknown);for(int i=0;i<text.length;i++)constant(b,loadByte(b,bytes.base(),i),text[i]&255,unknown);}
@@ -185,7 +186,7 @@ final class R8NativeActorResultTransport {
             var from=frame(b,directory,actual.layout(),escrow.instance(),escrow.source(),unknown);var to=frame(b,directory,shape,escrow.instance(),escrow.destination(),unknown);R8NativeValueFrame.disjoint(b,from,to,unknown);R8NativeValueFrame.requireEmpty(b,to,unknown);
             Slot packet;Reg origin=b.literal(0);if(actual.choice()==null){packet=R8NativeValueFrame.loadFrame(b,plan.source().graph(),from,unknown).get(0);terminal(b,join,packet,unknown);}
             else{var header=R8NativeValueFrame.readPacketHeader(b,from,unknown);origin=header.origin();packet=R8NativeValueFrame.loadPacketChoice(b,plan.source().graph(),from,header,actual.choice(),unknown);}
-            R8NativeValueFrame.validateRegisters(b,recipient.graph(),shape,List.of(plan.project(b,packet)),unknown);
+            if(!plan.failure())R8NativeValueFrame.validateRegisters(b,recipient.graph(),shape,List.of(plan.project(b,packet)),unknown);
             return stageValueLocked(b,recipient,directory,join,material,from,to,packet,actual.choice(),origin,plan,grow,denied,unavailable,unknown);
         }
         verifyLayout(b,join,shape,unknown);
@@ -205,6 +206,14 @@ final class R8NativeActorResultTransport {
         Escrow escrow=material.escrow();
         if(choice!=null&&choice.kind().startsWith("ACTOR_STATUS_"))R8NativeActorTerminalProducer.emptyEscrowLocked(b,directory,escrow.sourceScope(),escrow.child(),unknown);
         Environment source=projection==null?new Environment(recipient.graph(),recipient.layouts(),recipient.nativeTypeIndices(),recipient.context(),escrow.child(),escrow.sourceScope()):projection.source();Runtime runtime=new Runtime(recipient.context(),escrow.arenaDirectory(),escrow.child(),escrow.sourceScope());TerminalAdmission admission=new TerminalAdmission(recipient,escrow,join);List<RefPlan> refs=new ArrayList<>();List<R8NativeActorResultRaw.Prepared> raws=new ArrayList<>();List<R8NativeScopedForestShares.ActiveRange> ranges=new ArrayList<>();Reg topDescriptors=b.literal(0),topSlices=b.literal(0),topViews=b.literal(0);
+        boolean visible=choice==null||projection!=null&&projection.failure();
+        var diagnosis=R8NativeActorFailureDiagnostic.boundary(b,source,directory,join,escrow,material.diagnostic(),visible,unknown);Slot projectedFailure=null;
+        if(choice==null&&diagnosis!=null)R8NativeActorFailureDiagnostic.canonical(b,source,directory,diagnosis,packet,unknown);
+        if(projection!=null&&projection.failure()){
+            if(packet!=null)throw invalid("Visible actor failure cannot drop a private typed payload");
+            if(diagnosis==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual structured terminal diagnostic required for visible failure");
+            projectedFailure=R8NativeActorFailureDiagnostic.project(b,recipient,directory,join,escrow,to.shape(),material.diagnostic(),diagnosis,unknown).value();
+        }
         R8NativeOwnerBoundary.Plan owners=packet==null?null:R8NativeOwnerBoundary.plan(b,source,0,packet,unknown);R8NativeScopedForestShares.Pending pending=null;
         if(owners!=null&&!owners.leaves().isEmpty()){ownerBinding(b,escrow,material.owner(),unknown);Objects.requireNonNull(material.ownerIds());pending=R8NativeScopedForestShares.stageLocked(b,source,runtime,directory,R8NativeOwnerBoundary.roots(List.of(owners)),material.owner(),material.ownerIds(),material.atomicGate(),material.nested(),admission,List.of(),false,topInputs(b,source,escrow,packet),material.topAuthority(),grow,denied,unavailable,unknown);}
         if(packet!=null)for(int i=0;i<packet.pieces().size();i++){
@@ -225,7 +234,7 @@ final class R8NativeActorResultTransport {
         }
         Reg descriptors=topDescriptors,slices=topSlices,views=topViews;if(pending!=null){Reg nested=checkedAdd(b,pending.cells(),pending.linearCells(),unknown);descriptors=checkedAdd(b,checkedAdd(b,descriptors,pending.successors(),unknown),nested,unknown);slices=checkedAdd(b,slices,checkedMultiply(b,nested,5,unknown),unknown);views=checkedAdd(b,views,pending.linearCells(),unknown);}
         Table descriptorTable=table(b,directory,"DescriptorHeader",unknown),sliceTable=table(b,directory,"SliceDescriptor",unknown),viewTable=table(b,directory,"LogicalViewRecord",unknown);atMost(b,checkedAdd(b,descriptorTable.used(),descriptors,unknown),descriptorTable.capacity(),grow);atMost(b,checkedAdd(b,sliceTable.used(),slices,unknown),sliceTable.capacity(),grow);atMost(b,checkedAdd(b,viewTable.used(),views,unknown),viewTable.capacity(),grow);
-        escrowAliases(b,source,runtime,directory,join,material,packet,pending,refs,carriers,false,unavailable,unknown);return new Pending(recipient,source,runtime,directory,join,material,admission,from,to,packet,owners,pending,refs,raws,carriers,choice,origin,projection);
+        escrowAliases(b,source,runtime,directory,join,material,packet,pending,refs,carriers,false,unavailable,unknown);return new Pending(recipient,source,runtime,directory,join,material,admission,from,to,packet,owners,pending,refs,raws,carriers,choice,origin,projection,diagnosis,projectedFailure);
     }
     private static void protectedLeaf(R8WordBuilder b,Environment source,Reg directory,Escrow escrow,Boundary join,Material material,Slot packet,int i,Label unavailable,Label unknown){
         var piece=packet.pieces().get(i);Type type=piece.type();if(i>0&&packet.pieces().get(i-1).path().equals(piece.path())&&packet.pieces().get(i-1).type()==type)return;
@@ -243,6 +252,10 @@ final class R8NativeActorResultTransport {
         if(pending.choice()==null){observed=R8NativeValueFrame.loadFrame(b,pending.source().graph(),from,unknown).get(0);terminal(b,join,observed,unknown);}
         else{var header=R8NativeValueFrame.readPacketHeader(b,from,unknown);internalTerminal(b,join.terminalKind(b),pending.choice(),unknown);equal(b,header.origin(),pending.origin(),unknown);observed=R8NativeValueFrame.loadPacketChoice(b,pending.source().graph(),from,header,pending.choice(),unknown);}
         if(pending.choice()!=null&&pending.choice().kind().startsWith("ACTOR_STATUS_"))R8NativeActorTerminalProducer.emptyEscrowLocked(b,directory,escrow.sourceScope(),escrow.child(),unknown);
+        boolean visible=pending.choice()==null||pending.projection()!=null&&pending.projection().failure();
+        var diagnosis=R8NativeActorFailureDiagnostic.boundary(b,pending.source(),directory,join,escrow,pending.material().diagnostic(),visible,unknown);
+        R8NativeActorFailureDiagnostic.same(b,pending.diagnosis(),diagnosis,unknown);
+        if(pending.choice()==null&&diagnosis!=null)R8NativeActorFailureDiagnostic.canonical(b,pending.source(),directory,diagnosis,observed,unknown);
         if((observed==null)!=(pending.exact()==null))throw invalid("Exact terminal completion payload presence differs");
         if(observed!=null){for(int i=0;i<observed.registers().size();i++)equal(b,observed.registers().get(i),pending.exact().registers().get(i),unknown);
             for(var raw:pending.raw())R8NativeActorResultRaw.reobserve(b,pending.source(),directory,escrow,join,observed,raw,unknown);
@@ -254,8 +267,15 @@ final class R8NativeActorResultTransport {
         R8NativeArenaAllocator.ForestObservation forest=null;List<R8NativeOwnerForest.TopAliasResult> topAliases=List.of();if(pending.ownerPending()!=null){var group=pending.ownerPending();OwnerGrant finalGrant=R8NativeScopedForestShares.publishLocked(b,group,actualObservation,unknown);var prepared=R8NativeOwnerForest.stageLocked(b,pending.source(),pending.sourceRuntime(),directory,R8NativeOwnerBoundary.roots(List.of(pending.ownerPlan())),finalGrant,pending.material().ownerIds(),false,group.topInputs(),group.topAuthority(),unknown,unknown,unknown,unknown,unknown);equal(b,prepared.observation().owners(),group.owners(),unknown);for(int i=0;i<prepared.replacements().size();i++)equal(b,prepared.replacements().get(i),group.replacements().get(i),unknown);R8NativeOwnerForest.compareTopAliases(b,group.topAliases(),prepared.topAliases(),unknown);R8NativeOwnerForest.commitLocked(b,prepared);forest=prepared.observation();result=R8NativeOwnerBoundary.replace(b,pending.source().graph(),List.of(pending.ownerPlan()),List.of(result),prepared,unknown).get(0);topAliases=prepared.topAliases();result=R8NativeOwnerForest.replaceTop(b,pending.source(),List.of(result),topAliases,unknown).get(0);}
         List<R8NativeActorResultCarrier.Receipt> carrierReceipts=List.of();if(pending.carriers()!=null){var published=R8NativeActorResultCarrier.commitLocked(b,pending.source(),directory,escrow,join,pending.carriers(),result,actualObservation,unknown);result=published.typed();carrierReceipts=published.receipts();}
         escrowAliases(b,pending.source(),pending.sourceRuntime(),directory,join,pending.material(),pending.exact(),pending.ownerPending(),List.of(),pending.carriers(),true,unknown,unknown);
-        if(pending.projection()!=null){result=pending.projection().project(b,result);terminal(b,join,result,unknown);R8NativeValueFrame.storeFrame(b,pending.recipient().graph(),to,List.of(result),unknown);}
+        if(pending.projection()!=null){
+            if(pending.projection().failure()){
+                if(result!=null||diagnosis==null||pending.projectedFailure()==null)throw invalid("Actual staged failure projection or source status differs");
+                result=R8NativeActorFailureDiagnostic.project(b,pending.recipient(),directory,join,escrow,to.shape(),pending.material().diagnostic(),diagnosis,unknown).value();
+                for(int i=0;i<result.registers().size();i++)equal(b,result.registers().get(i),pending.projectedFailure().registers().get(i),unknown);
+            }else result=pending.projection().project(b,result);
+            terminal(b,join,result,unknown);R8NativeValueFrame.storeFrame(b,pending.recipient().graph(),to,List.of(result),unknown);
+        }
         else if(pending.choice()==null)R8NativeValueFrame.storeFrame(b,pending.recipient().graph(),to,List.of(result),unknown);else R8NativeValueFrame.storePacket(b,pending.recipient().graph(),to,pending.choice(),result,pending.origin(),unknown);
-        return new Publication(escrow.destination().packet(),actualObservation,result,receipts,forest,pending.raw().stream().map(R8NativeActorResultRaw.Prepared::receipt).toList(),carrierReceipts,topAliases);
+        return new Publication(escrow.destination().packet(),actualObservation,result,receipts,forest,pending.raw().stream().map(R8NativeActorResultRaw.Prepared::receipt).toList(),carrierReceipts,topAliases,diagnosis);
     }
 }

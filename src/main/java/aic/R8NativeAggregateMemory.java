@@ -41,7 +41,9 @@ final class R8NativeAggregateMemory {
         /** Actual pre-admitted source/destination lifetime, scope/escape and exact logical path authority. No external effect is dispatched under the directory gate. */
         DynamicGrant storage(R8WordBuilder b,Environment env,Reg directory,aic.R8TypedCore.Node source,ValueShape value,DynamicLocation exact,Label unavailable,Label denied,Label unknown);
     }
-    record DynamicBinding(DynamicAuthority authority,aic.R8TypedCore.Node source,Label unavailable){}
+    record DynamicBinding(DynamicAuthority authority,aic.R8TypedCore.Node source,Label unavailable,R8NativeDynamicOrdinaryRead.Reader ordinaryRead){
+        DynamicBinding(DynamicAuthority authority,aic.R8TypedCore.Node source,Label unavailable){this(authority,source,unavailable,null);}
+    }
     private record CellChange(Reg base,Reg count,boolean move){}
     record Move(Values values,CellChange changes,R8NativeMemoryTransaction.BitmapPlan bitmap){}
     record Store(Values values,CellChange changes,R8NativeMemoryTransaction.BitmapPlan bitmap){}
@@ -255,12 +257,14 @@ final class R8NativeAggregateMemory {
                 branches.add(new Branch(chosen,item,projected,Math.addExact(offset,slot.offset().longValueExact()),path,slot.activeTag(),ordinal++));
             }
         }
+        R8NativeDynamicOrdinaryRead.Reader ordinaryRead=c.read()&&!c.move()&&c.dynamic()!=null?c.dynamic().ordinaryRead():null;
+        R8NativeDynamicOrdinaryRead.Leaf ordinaryLeaf=ordinaryRead!=null&&R8NativeDynamicOrdinaryRead.ordinary(type)?ordinaryRead.declare(b,value,selected,active):null;
         Label inactive=b.label("aggregate-node-inactive");b.branchZero(active,inactive);
         boolean protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(type),functionRef=type.kind()==TypeKind.FUNCTION_REF,rawPointer=type.kind()==TypeKind.RAW_PTR,special=specialCarrier(type),tagged=type.kind()==TypeKind.UNION||type.kind()==TypeKind.VARIANT;
         if(c.crossScope()!=null&&type.kind()==TypeKind.REFERENCE&&!"OWNER".equals(type.field("ownership"))&&!R8NativeStorageCustody.qualifiedShared(type)&&!protectedLeaf)constant(b,c.crossScope(),0,c.unavailable());
         if(c.read()&&(tagged||protectedLeaf||functionRef||special&&(!rawPointer||c.dynamic()!=null)||c.move()&&(suffix.isEmpty()||type.linear())))b.move(selected,cell(c,node,true));
         if(protectedLeaf){
-            if(c.read())readPieces(c,value,offset);var actual=R8NativeManagedLowering.protectedValue(b,c.env(),c.directory(),value,c.ownership(),c.invalid());b.move(descriptor,actual.id());b.move(owner,actual.ownerScope());
+            if(c.read())readPieces(c,value,offset);var actual=ordinaryLeaf==null?R8NativeManagedLowering.protectedValue(b,c.env(),c.directory(),value,c.ownership(),c.invalid()):ordinaryRead.observe(b,ordinaryLeaf);b.move(descriptor,actual.id());b.move(owner,actual.ownerScope());
             if(c.read()){equal(b,field(b,selected,CELL,"descriptor_id"),descriptor,c.invalid());equal(b,field(b,selected,CELL,"owner_scope"),owner,c.invalid());}
             if(type.linear()&&(!c.read()||c.move())){
                 R8NativeManagedLowering.guardStoredOwner(b,c.directory(),descriptor,c.read()?selected:b.literal(0),c.ownership(),c.invalid());R8NativeManagedLowering.guardCleanup(b,c.directory(),descriptor,c.read()?field(b,selected,CELL,"cell_id"):b.literal(0),c.ownership(),c.invalid());

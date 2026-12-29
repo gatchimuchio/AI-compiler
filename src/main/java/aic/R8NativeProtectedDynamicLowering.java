@@ -92,10 +92,17 @@ final class R8NativeProtectedDynamicLowering {
         constant(b,field(b,c,CELL,"descriptor_id"),0,invalid);constant(b,field(b,c,CELL,"owner_scope"),0,invalid);
     }
     static void get(R8WordBuilder b,ValueShape input,Reg index,ValueShape result,Environment env,Reg directory,Label range,Label conflict,Label invalid){
+        get(b,input,index,result,env,directory,null,range,conflict,invalid);
+    }
+    static void get(R8WordBuilder b,ValueShape input,Reg index,ValueShape result,Environment env,Reg directory,R8NativeDynamicOrdinaryRead.Reader ordinaryRead,Label range,Label conflict,Label invalid){
         View view=R8NativeDynamicLowering.view(b,input,env,directory,invalid);outerOwner(b,env,directory,input,conflict,invalid);
         require(b,ult(b,index,view.length()),range);Cells cells=cells(b,env,directory,view,result.type(),invalid);Reg c=cell(b,directory,cells,index,invalid);
         Access access=access(b,cells,index,invalid);R8NativeDynamicLowering.leaseAccess(b,view,directory,access.offset(),access.size(),false,conflict,invalid);
-        validated(b,env,directory,cells,c,access,result,false,conflict,invalid);
+        if(ordinaryRead!=null&&R8NativeDynamicOrdinaryRead.ordinary(result.type())){
+            expectedField(b,c,CELL,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),invalid);expectedField(b,c,CELL,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),invalid);
+            initialized(b,directory,access,invalid);R8NativeManagedLowering.restorePlain(b,result,access.address());var actual=ordinaryRead.observe(b,ordinaryRead.declare(b,result,c,b.literal(1)));
+            equal(b,actual.id(),field(b,c,CELL,"descriptor_id"),invalid);equal(b,actual.ownerScope(),field(b,c,CELL,"owner_scope"),invalid);
+        }else validated(b,env,directory,cells,c,access,result,false,conflict,invalid);
     }
     static R8NativeDynamicLowering.OwnerTransition mutate(R8WordBuilder b,aic.R8TypedCore.Node node,List<ValueShape> values,ValueShape result,
                                                         Environment env,R8NativeArenaAllocator.Runtime runtime,Reg directory,Reg successor,

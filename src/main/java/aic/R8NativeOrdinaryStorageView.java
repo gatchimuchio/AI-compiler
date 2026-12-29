@@ -17,7 +17,13 @@ final class R8NativeOrdinaryStorageView {
     /** Actual selected captured call loan policy, bound to the same memory reservation and destination. */
     record LoanEscape(R8NativeStorageCustody.ReceiptBinding binding,Reg entryTicket,Reg frameReceipt,Reg captureEvidence,Reg parameterOrdinal,Reg pieceOrdinal,
                       Reg originalReceipt,Reg sourceLease,Reg selectedLease,Reg sourceType,Reg sourceScope,Reg sourceScopeLifetime,Reg referenceLifetime,
-                      Reg recipientScope,Reg recipientLifetime,Reg destinationProfile,Reg destinationEvidence){}
+                      Reg recipientScope,Reg recipientLifetime,Reg destinationProfile,Reg destinationEvidence,Reg nestedReadRootLease,Reg nestedReadGroup){
+        LoanEscape(R8NativeStorageCustody.ReceiptBinding binding,Reg entryTicket,Reg frameReceipt,Reg captureEvidence,Reg parameterOrdinal,Reg pieceOrdinal,
+                   Reg originalReceipt,Reg sourceLease,Reg selectedLease,Reg sourceType,Reg sourceScope,Reg sourceScopeLifetime,Reg referenceLifetime,
+                   Reg recipientScope,Reg recipientLifetime,Reg destinationProfile,Reg destinationEvidence){
+            this(binding,entryTicket,frameReceipt,captureEvidence,parameterOrdinal,pieceOrdinal,originalReceipt,sourceLease,selectedLease,sourceType,sourceScope,sourceScopeLifetime,referenceLifetime,recipientScope,recipientLifetime,destinationProfile,destinationEvidence,null,null);
+        }
+    }
     record Grant(R8NativeOrdinaryDispatch.StorageGrant storage,R8NativeStorageCustody.ReceiptBinding binding,
                  Reg descriptor,Reg allocation,Reg generation,Reg referenceLifetime,Reg sourceLease,Reg sourceActor,Reg sourceGeneration,Reg sourceScope,Reg sourceLifetime,
                  Reg recipientActor,Reg recipientGeneration,Reg recipientScope,Reg recipientLifetime,Reg recipientLease,
@@ -64,6 +70,7 @@ final class R8NativeOrdinaryStorageView {
                 else if(proof==null)b.jump(unavailable);
                 else{
                     R8NativeStorageCustody.verifyReceipt(b,context,custody,proof.binding(),invalid);
+                    if(proof.nestedReadRootLease()!=null)constant(b,proof.nestedReadRootLease(),0,denied);if(proof.nestedReadGroup()!=null)constant(b,proof.nestedReadGroup(),0,denied);
                     List<Reg> supplied=List.of(proof.entryTicket(),proof.frameReceipt(),proof.captureEvidence(),proof.parameterOrdinal(),proof.pieceOrdinal(),proof.originalReceipt(),proof.sourceLease(),proof.selectedLease(),
                             proof.sourceType(),proof.sourceScope(),proof.sourceScopeLifetime(),proof.referenceLifetime(),proof.recipientScope(),proof.recipientLifetime());
                     List<Reg> expected=List.of(entered.ticket(),entered.frameReceipt(),entered.captureEvidence(),b.literal(saved.ordinal()),b.literal(saved.piece()),saved.originalReceipt(),saved.lease(),reference.leaseId(),
@@ -75,14 +82,65 @@ final class R8NativeOrdinaryStorageView {
                 b.mark(other);
             }
         }
+        var dynamicBound=env.dynamicFrameLoans();R8NativeDynamicLoanEntry.EntryRows dynamicRows=null;
+        if(dynamicBound==null)b.jump(unavailable);
+        else if(dynamicBound.retainedEntry()==null)dynamicRows=dynamicBound.actual();
+        else if(R8NativeDynamicLoanEntry.needsCapture(dynamicBound.retainedEntry())){
+            var retained=Objects.requireNonNull(context.binding().authority().retainedDynamicFrameLocked(b,context.binding().runtime(),dynamicBound.retainedEntry(),unavailable,invalid));
+            dynamicRows=R8NativeDynamicLoanEntry.verifyRetained(b,env,dynamicBound.retainedEntry(),retained,directory,invalid);
+        }
+        var readFrame=env.dynamicReadFrame();R8NativeDynamicReadLoans.Origin origin=null;
+        if(readFrame!=null){
+            var registry=readFrame.actual()==null?Objects.requireNonNull(context.binding().authority().retainedDynamicReadRegistryLocked(b,context.binding().runtime(),readFrame.retainedEntry(),unavailable,invalid)):readFrame.actual();
+            origin=R8NativeDynamicReadLoans.originLocked(b,env,directory,registry,reference,invalid);
+        }
+        if(dynamicRows!=null){
+            equal(b,dynamicRows.scope(),context.source().scope(),invalid);equal(b,dynamicRows.lifetime(),context.source().lifetime(),invalid);
+            nonzero(b,dynamicRows.frameReceipt(),invalid);nonzero(b,dynamicRows.captureEvidence(),invalid);
+            for(var saved:dynamicRows.loans()){
+                Label other=b.label("ordinary-storage-other-dynamic-entry-loan");b.branchZero(saved.active(),other);
+                Reg direct=ancestor(b,directory,reference,saved.lease(),invalid),nested=b.literal(0);
+                if(origin!=null)b.move(nested,and(b,origin.present(),eq(b,origin.arrayLease(),saved.lease())));
+                b.branchZero(binary(b,"OR",direct,nested),other);constant(b,and(b,direct,nested),0,invalid);constant(b,found,0,invalid);b.literal(found,1);
+                var destination=saved.allowedDestination();var proof=actual.loanEscape();
+                if(destination==null)b.jump(denied);
+                else if(proof==null)b.jump(unavailable);
+                else{
+                    R8NativeStorageCustody.verifyReceipt(b,context,custody,proof.binding(),invalid);
+                    List<Reg> supplied=List.of(proof.entryTicket(),proof.frameReceipt(),proof.captureEvidence(),proof.parameterOrdinal(),proof.pieceOrdinal(),proof.originalReceipt(),proof.sourceLease(),proof.selectedLease(),proof.sourceType(),proof.sourceScope(),proof.sourceScopeLifetime(),proof.referenceLifetime(),proof.recipientScope(),proof.recipientLifetime());
+                    List<Reg> expected=List.of(dynamicRows.ticket(),dynamicRows.frameReceipt(),dynamicRows.captureEvidence(),b.literal(saved.ordinal()),b.literal(saved.piece()),saved.originalReceipt(),saved.lease(),reference.leaseId(),saved.typeIndex(),context.source().scope(),context.source().lifetime(),reference.life(),context.recipient().scope(),context.recipient().lifetime());
+                    for(int i=0;i<supplied.size();i++)equal(b,supplied.get(i),expected.get(i),denied);
+                    R8NativeSharedTransport.exactProfile(b,directory,proof.destinationProfile(),destination,invalid);nonzero(b,proof.destinationEvidence(),unavailable);
+                    Reg recipientLease=actual.recipientLease();nonzero(b,recipientLease,unavailable);
+                    Label directSource=b.label("ordinary-storage-direct-array-element"),sourceReady=b.label("ordinary-storage-dynamic-source-proven");
+                    b.branchZero(nested,directSource);
+                    if(origin==null||proof.nestedReadRootLease()==null||proof.nestedReadGroup()==null)b.jump(unavailable);
+                    else{
+                        List<Reg> captured=List.of(origin.ticket(),origin.frameReceipt(),origin.captureEvidence(),origin.parameter(),origin.piece(),origin.originalReceipt(),origin.rootLease(),origin.group());
+                        List<Reg> required=List.of(dynamicRows.ticket(),dynamicRows.frameReceipt(),dynamicRows.captureEvidence(),b.literal(saved.ordinal()),b.literal(saved.piece()),saved.originalReceipt(),proof.nestedReadRootLease(),proof.nestedReadGroup());
+                        for(int i=0;i<captured.size();i++)equal(b,captured.get(i),required.get(i),denied);
+                        constant(b,ancestorLease(b,directory,reference,recipientLease,origin.rootLease(),invalid),0,denied);
+                    }
+                    b.jump(sourceReady);b.mark(directSource);
+                    equal(b,saved.allocation(),reference.allocationId(),denied);equal(b,saved.generation(),reference.generation(),denied);equal(b,saved.sourceLifetime(),reference.life(),denied);
+                    if(proof.nestedReadRootLease()!=null)constant(b,proof.nestedReadRootLease(),0,denied);if(proof.nestedReadGroup()!=null)constant(b,proof.nestedReadGroup(),0,denied);
+                    constant(b,ancestorLease(b,directory,reference,recipientLease,saved.lease(),invalid),0,denied);
+                    b.mark(sourceReady);
+                }b.mark(other);
+            }
+        }
+        if(origin!=null){Label noOrigin=b.label("ordinary-storage-no-nested-origin");b.branchZero(origin.present(),noOrigin);constant(b,found,1,denied);b.mark(noOrigin);}
         b.branchZero(found,noSelected);b.jump(done);b.mark(noSelected);
-        if(actual.loanEscape()!=null){constant(b,actual.loanEscape().originalReceipt(),0,denied);constant(b,actual.loanEscape().sourceLease(),0,denied);}b.mark(done);
+        if(actual.loanEscape()!=null){constant(b,actual.loanEscape().originalReceipt(),0,denied);constant(b,actual.loanEscape().sourceLease(),0,denied);if(actual.loanEscape().nestedReadRootLease()!=null)constant(b,actual.loanEscape().nestedReadRootLease(),0,denied);if(actual.loanEscape().nestedReadGroup()!=null)constant(b,actual.loanEscape().nestedReadGroup(),0,denied);}b.mark(done);
     }
     private static Reg refScopeIsFrame(R8WordBuilder b,R8NativeStorageCustody.Context context){return eq(b,context.source().kind(),b.literal(R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME")));}
     /** Exact ordinary ancestry; never classify a derived child as an unrelated local lease. */
     static Reg ancestor(R8WordBuilder b,Reg directory,Reference reference,Reg wanted,Label invalid){
+        return ancestorLease(b,directory,reference,reference.leaseId(),wanted,invalid);
+    }
+    private static Reg ancestorLease(R8WordBuilder b,Reg directory,Reference reference,Reg first,Reg wanted,Label invalid){
         String l="LeaseRecord";Table leases=table(b,directory,l,invalid);Reg current=b.fresh(),visited=b.fresh(),found=b.fresh();
-        b.move(current,reference.leaseId());b.literal(visited,0);b.literal(found,0);Label scan=b.label("ordinary-storage-ancestor"),match=b.label("ordinary-storage-entry-ancestor"),done=b.label("ordinary-storage-ancestry-proven");
+        b.move(current,first);b.literal(visited,0);b.literal(found,0);Label scan=b.label("ordinary-storage-ancestor"),match=b.label("ordinary-storage-entry-ancestor"),done=b.label("ordinary-storage-ancestry-proven");
         b.mark(scan);b.branchZero(current,done);require(b,ult(b,visited,leases.used()),invalid);Reg lease=lookup(b,leases,current,invalid);
         equal(b,field(b,lease,l,"allocation_id"),reference.allocationId(),invalid);equal(b,field(b,lease,l,"generation"),reference.generation(),invalid);
         expectedField(b,lease,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),invalid);
