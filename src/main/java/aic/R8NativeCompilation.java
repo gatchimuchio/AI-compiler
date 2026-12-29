@@ -51,12 +51,12 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         R8Lowering.FrameRequirements frame(FunctionBody body);
     }
     private final R8EvidenceStore store;private final R8SemanticValidation.Accepted accepted;private final R8LogicalLayout.Layouts layouts;
-    private final R8AtomicDomain atomicDomain;private final R8ServiceDomain serviceDomain;
+    private final R8AtomicDomain atomicDomain;private final R8ServiceDomain serviceDomain;private final R8AbiDomain abiDomain;private final R8ForeignAuthority foreignAuthority;
     private final R8Budget.Profile budget;private final Platform platform;private final String prefix;private final R8SymbolJson.Checkpoint checkpoint;
     private final R8NativeHelperPlans.RegistryBinding registry;private final R8NativeHelperPlans plans;private final AtomicLong ids=new AtomicLong();
     private R8NativeActorLowering actors;private R8NativeFunctionTransport functionOps;private R8LegalIR.Result actualLegal;
-    R8NativeCompilation(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8LogicalLayout.Layouts layouts,R8AtomicDomain atomicDomain,R8ServiceDomain serviceDomain,R8Budget.Profile budget,Platform platform,String prefix,R8SymbolJson.Checkpoint checkpoint){
-        this.store=Objects.requireNonNull(store);this.accepted=Objects.requireNonNull(accepted);this.layouts=Objects.requireNonNull(layouts);this.atomicDomain=Objects.requireNonNull(atomicDomain);this.serviceDomain=Objects.requireNonNull(serviceDomain);this.budget=Objects.requireNonNull(budget);this.platform=Objects.requireNonNull(platform);this.prefix=prefix;this.checkpoint=checkpoint;
+    R8NativeCompilation(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8LogicalLayout.Layouts layouts,R8AtomicDomain atomicDomain,R8ServiceDomain serviceDomain,R8AbiDomain abiDomain,R8ForeignAuthority foreignAuthority,R8Budget.Profile budget,Platform platform,String prefix,R8SymbolJson.Checkpoint checkpoint){
+        this.store=Objects.requireNonNull(store);this.accepted=Objects.requireNonNull(accepted);this.layouts=Objects.requireNonNull(layouts);this.atomicDomain=Objects.requireNonNull(atomicDomain);this.serviceDomain=Objects.requireNonNull(serviceDomain);this.abiDomain=Objects.requireNonNull(abiDomain);this.foreignAuthority=Objects.requireNonNull(foreignAuthority);this.budget=Objects.requireNonNull(budget);this.platform=Objects.requireNonNull(platform);this.prefix=prefix;this.checkpoint=checkpoint;
         registry=Objects.requireNonNull(platform.typeAndOpcodeRegistry());plans=new R8NativeHelperPlans(store,accepted,layouts,budget,registry,platform.nestedPlans(),prefix+"-helper-plans",checkpoint);
     }
     private AicException defect(String message){return new AicException("E_LOWERING",message);}
@@ -184,7 +184,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             String service=R8ServiceRegistry.selected(node);
             if(service!=null&&!R8ServiceRegistry.managedVector(node)){
                 var actual=serviceDomain.binding(accepted,operation.source().function(),node.id());if(!actual.serviceId().equals(service))throw defect("Actual typed service route differs");
-                var bound=R8NativeServiceLowering.construct(store,budget,id("service-plan"),actual,accepted.graph().target(),compiled,registry,layouts,platform.serviceConstruction(operation,actual,compiled));platform.registerServicePlan(compiled,bound.reference());
+                var foreign=service.equals("call.foreign")?new R8NativeServiceLowering.ForeignBoundary(abiDomain.foreignBinding(accepted,operation.source().function(),node.id()),foreignAuthority):null;
+                var bound=R8NativeServiceLowering.construct(store,budget,id("service-plan"),actual,accepted.graph().target(),compiled,registry,layouts,platform.serviceConstruction(operation,actual,compiled),foreign);platform.registerServicePlan(compiled,bound.reference());
                 var bank=platform.serviceValues(b,ctx,bound,operands,result,unknown);if(!bank.result().equals(result==null?List.of():result.registers()))throw defect("Native service result register population differs");var actor=actors.scope(b,ctx,unknown);var env=new R8NativeManagedLowering.Environment(accepted.graph(),layouts,registry.typeIndices(),ctx,actor.actor(),actor.scope());var arena=(R8NativeExternalRegionLowering.supportsService(service)||R8NativeMemoryService.supportsService(service))?platform.arena(b,ctx,operation,env,unknown).runtime():null;return R8NativeServiceLowering.emit(b,ctx,actor,env,arena,operands,bound,bank);
             }
             return platform.emitSpecialized(b,ctx,operation,compiled,operands,result,unknown);

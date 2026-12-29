@@ -31,14 +31,14 @@ final class R8StandardServiceRoute {
         }
         Set<String> actualEnvironment=new LinkedHashSet<>();for(ContentRef ref:environment){store.verifyPresent(ref);actualEnvironment.add(ref.sha256());}
         Set<String> expectedSymbols=new LinkedHashSet<>();for(Object value:Json.array(selected.get("native_endpoint_refs")))expectedSymbols.add(Json.text(Json.object(value).get("symbol")));
-        Set<String> endpointIds=new LinkedHashSet<>();List<Object> actualEndpoints=new ArrayList<>();
+        Set<String> endpointIds=new LinkedHashSet<>(),actualSymbols=new LinkedHashSet<>();List<Object> actualEndpoints=new ArrayList<>();boolean owningProtocol=false;
         for(Map<String,Object> endpoint:endpoints){
             R8Schema.ofAsset("DP12_FinalNativeServicePlan.schema.json").validate("NativeEndpoint",endpoint);
             String endpointId=Json.text(endpoint.get("endpoint_id")),kind=Json.text(endpoint.get("kind"));if(!endpointIds.add(endpointId))throw invalid("Duplicate actual native endpoint identity");
             if(!target.id.equals(Json.object(endpoint.get("target_profile")).get("id")))throw invalid("Standard service endpoint target differs");
             switch(kind){
-                case "APPROVED_NATIVE_API"->{if(route.equals("D20_BROKER")||route.equals("MANAGED_KERNEL")||route.equals("DP15_TLS_RECIPE")||!expectedSymbols.contains(Json.text(endpoint.get("native_symbol_or_protocol_id"))))throw invalid("Native symbol not selected by exact standard service recipe");}
-                case "APPROVED_GUARD_PROTOCOL"->{if(!route.equals("D20_BROKER")&&!route.equals("OWNED_STREAM_ROUTE"))throw invalid("Guard protocol cannot replace the exact selected target or managed service route");}
+                case "APPROVED_NATIVE_API"->{String symbol=Json.text(endpoint.get("native_symbol_or_protocol_id"));if(route.equals("D20_BROKER")||route.equals("MANAGED_KERNEL")||route.equals("DP15_TLS_RECIPE")||!expectedSymbols.contains(symbol))throw invalid("Native symbol not selected by exact standard service recipe");actualSymbols.add(symbol);}
+                case "APPROVED_GUARD_PROTOCOL"->{if(!route.equals("D20_BROKER")&&!route.equals("OWNED_STREAM_ROUTE"))throw invalid("Guard protocol cannot replace the exact selected target or managed service route");owningProtocol=true;}
                 case "DP15_TLS_RECIPE"->{if(!route.equals("DP15_TLS_RECIPE"))throw invalid("TLS recipe does not belong to this service route");}
                 default->throw invalid("Nonstandard foreign endpoint in mandatory standard service descriptor");
             }
@@ -48,7 +48,9 @@ final class R8StandardServiceRoute {
             }
             actualEndpoints.add(endpoint);
         }
-        if(route.equals("MANAGED_KERNEL")&&!actualEndpoints.isEmpty())throw invalid("Managed-only service cannot execute an unselected endpoint");
+        if(Set.of("TARGET_NATIVE","MANAGED_WITH_NATIVE_REAPER","MANAGED_WITH_RUNTIME_GATE").contains(route)&&!actualSymbols.equals(expectedSymbols))throw invalid("Selected native service endpoint population differs from frozen target recipe");
+        if(route.equals("OWNED_STREAM_ROUTE")&&!owningProtocol&&!actualSymbols.equals(expectedSymbols))throw invalid("Owned native stream route lacks exact selected native endpoint population");
+        if(Set.of("MANAGED_KERNEL","MANAGED_BOUNDARY_KERNEL","BOUNDARY_MODE_DISPATCH","EXACT_PROCESS_INFO_BINDING").contains(route)&&!actualEndpoints.isEmpty())throw invalid("Exact managed or specialized service route cannot introduce an unselected native endpoint");
         if(route.equals("D20_BROKER")&&(actualEndpoints.isEmpty()||endpoints.stream().anyMatch(e->!e.get("kind").equals("APPROVED_GUARD_PROTOCOL"))))throw invalid("Broker-owned route needs actual typed guard protocol endpoints");
         if(route.equals("DP15_TLS_RECIPE")&&(actualEndpoints.size()!=1||!endpoints.get(0).get("kind").equals("DP15_TLS_RECIPE")))throw invalid("Exactly selected TLS address recipe required");
         return Json.obj("kind","StandardServiceRouteDescriptor","version","1","service_id",id,"target",target.id,"site",site,"entry_opcode",context.node().node().opId(),"route_kind",route,

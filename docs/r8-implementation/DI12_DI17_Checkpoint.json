@@ -1,22 +1,22 @@
 {
   "schema": "AIC.R8.ImplementationCheckpoint/1",
-  "id": "DI12-DI17-NATIVE-CONSTRUCTION-3",
+  "id": "DI12-DI17-NATIVE-CONSTRUCTION-4",
   "subject": "AICompiler",
-  "basis_commit": "1078730fad62d90e51e8216e02de3d92f29902ab",
-  "prior_checkpoint_sha256": "848c5df031224b946ddf82653267eb6a0872475c7959b81441c236584d9bc5b0",
+  "basis_commit": "2885c3ff77527ba2b3b3160da4375fba2de45515",
+  "prior_checkpoint_sha256": "ad0dadd7c847902943eeab6d2fcca3cba6bbd3a6ed15867c6ae7ea18017d6a96",
   "design_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
   "state": "IN_PROGRESS",
   "reason": "Active implementation construction batch, exact Java 17 index-build checkpoint",
   "units": {
     "DI12": {
       "implementation_state": "IN_PROGRESS",
-      "scope": "実typed legal IR/9 pass/MIR/数値/ABI/guard/actor/arena、通常typed/byte/vector/masked memory全有効lane事前検査・load.bytes grouped commitment・plain/protected leaf MOVE、nested typed ZERO/derived cell基盤、通常借用とbit-only dynamic array 9種・immutable bytes/string 13種、raw bit変換・実export/import pin/observed retirement、限定whole owner移管、managed atomic＋条件付きtagged/fence機械語、同期16種・identity2種・外部scalar4種実kernelと標準service route descriptor/typed plan結合の追加施工。追加施工：native address登録（local/global/TLS）、外部領域登録・解放、raw/volatile 64/128-bit physical-pieceとfence、外部vector有効lane全事前検査・順序、shared-sync lease/view/releaseの保護状態とatomic初期化、owner forestの子孫所有権・alias・carrierの保護された一括移動、管理heap allocate/releaseの実トークン開始hook、TLS address/load/store、stream/console/randomの有限confirmed-prefix、seek/flush/close、clock/environment、thread/task spawn/join/detach/await/cancel及びworker/reaper/cancellation checkpointの機械語構築と選択済みサービス経路の結線。",
+      "scope": "実typed legal IR/9 pass/MIR/数値/ABI/guard/actor/arena、通常typed/byte/vector/masked memory全有効lane事前検査・load.bytes grouped commitment・plain/protected leaf MOVE、nested typed ZERO/derived cell基盤、通常借用とbit-only dynamic array 9種・immutable bytes/string 13種、raw bit変換・実export/import pin/observed retirement、限定whole owner移管、managed atomic＋条件付きtagged/fence機械語、同期16種・identity2種・外部scalar4種実kernelと標準service route descriptor/typed plan結合の追加施工。追加施工：native address登録（local/global/TLS）、外部領域登録・解放、raw/volatile 64/128-bit physical-pieceとfence、外部vector有効lane全事前検査・順序、shared-sync lease/view/releaseの保護状態とatomic初期化、owner forestの子孫所有権・alias・carrierの保護された一括移動、管理heap allocate/releaseの実トークン開始hook、TLS address/load/store、stream/console/randomの有限confirmed-prefix、seek/flush/close、clock/environment、thread/task spawn/join/detach/await/cancel及びworker/reaper/cancellation checkpointの機械語構築と選択済みサービス経路の結線。。追加施工：guarded file open/delete/identity（root/path/identity/lease）、process spawn/wait/observer close、exact ProcessInfo 4 selector、network単一guarded exchange・送受信実prefix・immutable result、DP09実foreign import/ABI classifier/frame/bridgeと単一adapter dispatchの型付き観測kernel。選択済み標準native endpoint母集団の照合、製品内NativeServicePlanの固定構築・実transition/kernel素材と型付き結果assemblerの参照束縛を追加。",
       "known_remaining": [
-        "DP15での実protected platform producer、全7ターゲットのguard/ABI/runtime/OS endpoint、broker、TLS、worker/reaper entry、native allocation/drain、profile・source grant・実証拠・typed result settlementの実供給（後続工程）。",
-        "管理領域全型のprotected aggregate（特に任意のunion/variantと複合linear葉）、全型dynamic array、packed alignment、typed cell生成、全普通/共有/TLS global状態の全組合せ実現。",
+        "DP15での実protected platform producer、全7ターゲットのguard/ABI/runtime/OS endpoint・D20 broker・TLS・worker/reaper entry・native allocation/drain、実typed result assemblerとsource grant・実証拠・settlementの供給（後続工程）。",
+        "管理領域全型のprotected aggregate（任意のunion/variant、複合linear葉、raw/function_ref）、全型dynamic array、packed alignment、typed cell生成、全普通/共有/TLS global状態の全組合せ実現。",
         "全owner forest中の非owner scope/leaseの移動、cross-actor shared scope/view、全依存のcleanup authorityとlifetime/非HEAP・STACK所有権境界。",
-        "残り標準サービス（file open/delete/identity、process info/spawn/wait/handle close、network request）及び専用foreign境界の全typed machine planと実観測結線、全opcode分岐の実装対応監査。",
-        "DI12正式閉包の要求母集団・実producer/consumer全数対応、未実現能力と後続工程責任の完全照合。"
+        "全標準サービスと専用foreignの実producer/consumerによる全typed planおよび実観測結線責任の照合、全opcode分岐の実装対応監査。",
+        "DI12正式閉包の要求母集団・依存成果・実producer/consumer全数対応。未実現能力と後続工程責任を保持。"
       ]
     },
     "DI17": {
@@ -31,12 +31,12 @@
   },
   "construction": {
     "jdk": "Microsoft OpenJDK 17.0.20.1",
-    "command": "javac --release 17 --add-modules jdk.incubator.foreign -encoding UTF-8 -d <private-index-class-output> <202 Java index blobs>",
+    "command": "javac --release 17 --add-modules jdk.incubator.foreign -encoding UTF-8 -d <private-index-class-output> <207 Java index blobs>",
     "exit_code": 0,
-    "sources": 202,
-    "class_files": 2102,
-    "class_bytes": 10372209,
-    "staged_sources_sha256": "f38cccae56acafb5b889150d1cab5bd6baaf29ccf37295ffd76ad8cbea11c6d0",
+    "sources": 207,
+    "class_files": 2184,
+    "class_bytes": 10790683,
+    "staged_sources_sha256": "7d3a83c26d7c66bd2bdb1f9eccdbeb6562c987ee506b523c4879e10ac40acdfc",
     "diagnostic": "jdk.incubator.foreign module warning",
     "product_execution": "NOT_RUN",
     "quality": "NOT_RUN"
@@ -194,8 +194,8 @@
     },
     {
       "path": "src/main/java/aic/R8NativeCompilation.java",
-      "sha256": "4533deb0a56290c0db7e20e809f01ca325e3c88e1d5e641e6fc67707291001cd",
-      "bytes": 26420,
+      "sha256": "11f1fb47826ae1e7d4b0f321402fae80dcbb22a5180fd37ac0c5505f36edfd09",
+      "bytes": 26886,
       "unit": "DI12"
     },
     {
@@ -223,9 +223,21 @@
       "unit": "DI12"
     },
     {
+      "path": "src/main/java/aic/R8NativeFileBroker.java",
+      "sha256": "bf7a71e8a6c33cbdb44e292d5564e0e0f10d653245e5106fe7696ed2d5264681",
+      "bytes": 42496,
+      "unit": "DI12"
+    },
+    {
       "path": "src/main/java/aic/R8NativeFloat.java",
       "sha256": "0cc0d9384a8d7c6e2148a6738eacee12b503b8ad09984b023494d620ffdb079b",
       "bytes": 20743,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeForeignService.java",
+      "sha256": "e38082710a1be186820792a3aede42cd4f569bc7cd24af73cfefa3d90b3637b5",
+      "bytes": 40493,
       "unit": "DI12"
     },
     {
@@ -289,6 +301,12 @@
       "unit": "DI12"
     },
     {
+      "path": "src/main/java/aic/R8NativeNetworkBroker.java",
+      "sha256": "2fa6c4deef2798e44d2ea0ec6b1b2bfd02ae47857a1c79d23db9a827f03fa220",
+      "bytes": 19540,
+      "unit": "DI12"
+    },
+    {
       "path": "src/main/java/aic/R8NativeNumerics.java",
       "sha256": "b9eeb66593548e60b31463459932d07fb9e7d7f94fd55f979d1b734c56eb941a",
       "bytes": 14152,
@@ -313,6 +331,18 @@
       "unit": "DI12"
     },
     {
+      "path": "src/main/java/aic/R8NativeProcessBroker.java",
+      "sha256": "30c4d9f24f12f05497aae66b45c257395f74a50b645215399f1a685613d7cdaf",
+      "bytes": 37756,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeProcessInfoLowering.java",
+      "sha256": "0bb42c307c5f10ccc31417780aa82ff23efe89d4a62347cab65d9f9b4ab46122",
+      "bytes": 35271,
+      "unit": "DI12"
+    },
+    {
       "path": "src/main/java/aic/R8NativeRaceLowering.java",
       "sha256": "1166258a3ee7cc9b73d3bb98f585f254bbf9e7d452e9066ecfb6843738836844",
       "bytes": 39550,
@@ -326,8 +356,8 @@
     },
     {
       "path": "src/main/java/aic/R8NativeServiceLowering.java",
-      "sha256": "6c15b48e77c70dd1e1a6c31e44aec15932ba6ff78b68229bb82059a309be8b20",
-      "bytes": 74022,
+      "sha256": "309dc8a38c56590aafbc8521290712a79a9be8abff1ac5daa443613af2477cb6",
+      "bytes": 94807,
       "unit": "DI12"
     },
     {
@@ -440,8 +470,8 @@
     },
     {
       "path": "src/main/java/aic/R8StandardServiceRoute.java",
-      "sha256": "7d9e8cc14f0e254d917c50bb4da8750f2f01cb5991964fbdae4f400a4928bcd9",
-      "bytes": 8925,
+      "sha256": "11ffd043c4e17ee7e74e47e0b0d4cdd6192a4f96f7b2f31bc18e0f4f0000fd4d",
+      "bytes": 9617,
       "unit": "DI12"
     },
     {
@@ -532,5 +562,5 @@
   },
   "implementation_handoff": "NOT_CREATED",
   "quality": "NOT_RUN",
-  "resume": "DI12残りの管理型・scope/lease・標準サービス・専用foreign境界とDI17の残る証拠結線を施工。全設計要求・能力・資源上限を維持し、DP24正本に従ってDI12閉包後に依存工程へ進む。DI24実装引渡し前の製品品質検査はNOT_RUN。"
+  "resume": "DI12の保護型memory/owner/scope/leaseの残実装と全opcode・型・service経路の閉包、DI17の生成修復履歴と残る証拠結線を施工。現行R8の全能力・資源上限・品質基準を保持し、DI12閉包後に依存工程へ進む。製品の実行・品質検査はDI24実装引渡し後。"
 }
