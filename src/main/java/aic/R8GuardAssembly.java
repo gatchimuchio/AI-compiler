@@ -34,7 +34,12 @@ public final class R8GuardAssembly {
         R8GuardEvidence.ActualControl control(R8ControlInventory.Definition definition,R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8GuardEvidence.Retainer retain);
         R8EffectBroker.Provider effectProvider(R8Policy.Grant grant,R8Budget budget);
         /** Host installation supplies the actual protected native runtime admission producer when present. */
-        default R8NativeManagedAuthority.AdmissionProducer nativeManagedAdmission(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){return null;}
+        default R8NativeManagedAuthority.WindowsSelectionProducer windowsManagedAdmission(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){return null;}
+        default R8NativeManagedAuthority.AdmissionProducer nativeManagedAdmission(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){
+            if(grant.host()!=R8Product.Host.WINDOWS)return null;
+            R8NativeManagedAuthority.WindowsSelectionProducer installed=windowsManagedAdmission(verified,grant,host,stage,supervisor);
+            return installed==null?null:R8NativeManagedAuthority.windows(supervisor,host,installed);
+        }
         default R8NativeProcessBrokerProvider.Authority nativeProcessAuthority(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){R8NativeManagedAuthority.AdmissionProducer actual=nativeManagedAdmission(verified,grant,host,stage,supervisor);return new R8NativeProcessAuthority(supervisor,host,actual==null?null:new R8NativeManagedAuthority(supervisor,actual));}
         default void attachActorAuthority(R8ProtectedActorAuthority actual){ }
         String attemptId(R8GuardLauncher.VerifiedBootstrap verified);

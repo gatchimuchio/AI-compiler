@@ -9,6 +9,7 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     @FunctionalInterface interface Bootstrap {
         Prepared prepare(LeaseIdentity lease,Binding binding,R8NativeBudgetBridge.Prior actualCommonPrior,List<R8EffectBroker.FileAllowance> files,long deadlineNanos)throws R8ExecutionGuard.GuardFailure;
     }
+    interface WindowsBootstrap extends Bootstrap {R8WindowsStartupCoordinator coordinator();}
     /** Actual installed native transaction and snapshot producer once the local reservation has been established. */
     interface RuntimeTransactions {
         void attach(LeaseIdentity lease,Binding binding,R8NativeLocalLedgerReservation.Result reservation)throws R8ExecutionGuard.GuardFailure;
@@ -23,8 +24,26 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     }
     private final Binding binding;private final Bootstrap bootstrap;
     private Prepared prepared;private LeaseIdentity lease;private R8NativeLocalLedgerReservation.Result local,localSettlement;
-    private final Set<Ref> observedReceipts=new HashSet<>();private final Map<Ref,Receipt> verified=new LinkedHashMap<>();private boolean attempted,uncertain,settlementAttempted,unknownAttempted;
+    private final Set<Ref> observedReceipts=new HashSet<>();private final Map<Ref,Receipt> verified=new LinkedHashMap<>();private boolean attempted,uncertain,settlementAttempted,unknownAttempted,windowsStartupAttempted;
     R8NativeManagedLedgerBacking(Binding binding,Bootstrap bootstrap){this.binding=Objects.requireNonNull(binding);this.bootstrap=Objects.requireNonNull(bootstrap);}
+
+    boolean supportsWindowsStartup(){return bootstrap instanceof R8WindowsStartupCoordinator||bootstrap instanceof WindowsBootstrap;}
+    private R8WindowsStartupCoordinator windowsCoordinator(){return bootstrap instanceof R8WindowsStartupCoordinator direct?direct:bootstrap instanceof WindowsBootstrap deferred?deferred.coordinator():null;}
+    synchronized R8WindowsStartupCoordinator.Ready prepareWindowsTarget(LeaseIdentity actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
+        own(actual);require(!uncertain&&!settlementAttempted&&!windowsStartupAttempted&&supportsWindowsStartup()&&binding.grant().host()==R8Product.Host.WINDOWS&&prepared.supervisor().nativeActorAuthority()==authority,"Actual guarded Windows startup managed lease unavailable or attempted");
+        R8WindowsStartupCoordinator installed=Objects.requireNonNull(windowsCoordinator());require(installed.state()==R8WindowsStartupCoordinator.State.RESERVATION_OBSERVED,"Actual Windows startup reservation not observed");
+        launchCheck.check();var slice=authority.activeNativeAdmission(actual.operationId());var root=authority.actualNativeRoot(slice);var gate=authority.currentNativeGate(actual.operationId());
+        Object hostAccess=authority.nativeGateAccess(actual.operationId());require(hostAccess instanceof R8WindowsGuard.NativeRootGate&&gate.root().equals(root)&&"SUSPENDED_NATIVE_IMAGE".equals(gate.phase()),"Actual Windows protected root gate unavailable");
+        R8WindowsGuard.NativeRootGate windows=(R8WindowsGuard.NativeRootGate)hostAccess;require(windows.proof().equals(gate),"Actual Windows protected root gate differs");
+        prepared.supervisor().verifyControllerNativeProof(gate.evidence());Map<String,Object> gateProof=prepared.supervisor().readNativeAdmissionContent(gate.evidence());Map<String,Object> guard=Json.object(gateProof.get("actual_guard_observation")),armed=pending.evidence();
+        require(actual.runId().equals(gateProof.get("run_id"))&&actual.operationId().equals(gateProof.get("operation_id"))&&Objects.equals(guard.get("actual_domain_identity"),armed.get("domain_identity"))&&guard.get("actual_domain_identity") instanceof String
+                &&Long.toString(root.birth().identity().pid()).equals(armed.get("worker_pid"))&&root.birth().identity().generation().equals(armed.get("worker_creation_ticks"))
+                &&Boolean.TRUE.equals(armed.get("nested_job_membership"))&&Boolean.TRUE.equals(armed.get("suspended_before_resume"))&&Boolean.TRUE.equals(armed.get("broker_armed")),"Actual pending guard differs from the managed native root occurrence");
+        windowsStartupAttempted=true;
+        try{var ready=installed.initializeTarget(windows,root,launchCheck);launchCheck.check();require(installed.ready()==ready&&ready.material().scope().root().equals(root)&&ready.material().scope().gate()==windows,"Actual Windows startup publication differs from selected root");authority.verifyNativeGate(actual.operationId(),gate);return ready;}
+        catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
+    }
+    synchronized R8WindowsRootLedgerAccounting.Result observedRootAccounting(LeaseIdentity actual){own(actual);R8WindowsStartupCoordinator installed=windowsCoordinator();return installed==null?null:installed.observedRootAccounting();}
 
     @Override public synchronized Receipt reserve(LeaseIdentity actual,Binding requested,R8NativeBudgetBridge.Prior prior,List<R8EffectBroker.FileAllowance> files,long deadline){
         require(!attempted&&binding.equals(requested)&&prior.matches(actual)&&System.nanoTime()-deadline<0,"Actual protected local native reservation unavailable or attempted");attempted=true;lease=actual;
@@ -47,12 +66,16 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
         own(actual);require(verified.containsKey(prior)&&!unknownAttempted,"Actual native unknown custody already retained or prior differs");uncertain=true;unknownAttempted=true;
         Receipt result=prepared.runtime().holdUnknown(actual,nativeReservation,observationId,prior);require(result.transition()==Transition.UNKNOWN&&observationId.equals(result.observationId())&&prior.equals(result.priorReceipt()),"Actual native runtime unknown custody identity differs");return register(result);
     }
-    private Receipt register(Receipt actual){prepared.supervisor().verifyControllerNativeProof(actual.evidence());prepared.runtime().verifyPhysicalTransaction(lease,binding,actual);require(verified.putIfAbsent(actual.evidence(),actual)==null,"Repeated actual native managed receipt occurrence");return actual;}
+    private Receipt register(Receipt actual){prepared.supervisor().verifyControllerNativeProof(actual.evidence());prepared.runtime().verifyPhysicalTransaction(lease,binding,actual);
+        R8WindowsRootLedgerAccounting.Result accounting=observedRootAccounting(lease);if(accounting!=null)accounting.leaseConsumed().forEach((key,amount)->{Amount counter=actual.counters().get(key);require(counter!=null&&counter.spent()>=amount,"Actual terminal native receipt omitted known root process or child consumption");});
+        require(verified.putIfAbsent(actual.evidence(),actual)==null,"Repeated actual native managed receipt occurrence");return actual;}
     @Override public synchronized void verifyReceipt(LeaseIdentity actual,Binding requested,Receipt receipt){
         own(actual);require(binding.equals(requested)&&receipt.equals(verified.get(receipt.evidence())),"Actual protected native receipt not from this backend occurrence");if(receipt.transition()==Transition.RESERVE)local.verify(actual,binding,receipt,prepared.supervisor());else if(localSettlement!=null&&localSettlement.receipt().equals(receipt))localSettlement.verify(actual,binding,receipt,prepared.supervisor());else prepared.runtime().verifyPhysicalTransaction(actual,binding,receipt);
     }
     @Override public synchronized NativeCapture capture(LeaseIdentity actual,Ref snapshot){
-        own(actual);if(snapshot.equals(local.before().snapshotRef()))return local.before();if(snapshot.equals(local.after().snapshotRef()))return local.after();if(localSettlement!=null){if(snapshot.equals(localSettlement.before().snapshotRef()))return localSettlement.before();if(snapshot.equals(localSettlement.after().snapshotRef()))return localSettlement.after();}require(verified.values().stream().anyMatch(r->snapshot.equals(r.beforeSnapshot())||snapshot.equals(r.afterSnapshot())),"Actual native capture not bound to a registered protected receipt");NativeCapture captured=Objects.requireNonNull(prepared.runtime().capture(actual,snapshot));require(snapshot.equals(captured.snapshotRef()),"Actual native runtime capture identity differs");return captured;
+        own(actual);if(snapshot.equals(local.before().snapshotRef()))return local.before();if(snapshot.equals(local.after().snapshotRef()))return local.after();if(localSettlement!=null){if(snapshot.equals(localSettlement.before().snapshotRef()))return localSettlement.before();if(snapshot.equals(localSettlement.after().snapshotRef()))return localSettlement.after();}
+        R8WindowsRootLedgerAccounting.Result accounting=observedRootAccounting(actual);if(accounting!=null){if(snapshot.equals(accounting.before().snapshotRef()))return accounting.before();if(snapshot.equals(accounting.after().snapshotRef()))return accounting.after();}
+        require(verified.values().stream().anyMatch(r->snapshot.equals(r.beforeSnapshot())||snapshot.equals(r.afterSnapshot())),"Actual native capture not bound to a registered protected receipt");NativeCapture captured=Objects.requireNonNull(prepared.runtime().capture(actual,snapshot));require(snapshot.equals(captured.snapshotRef()),"Actual native runtime capture identity differs");return captured;
     }
     @Override public synchronized void acceptVerifiedSettlement(LeaseIdentity actual,Binding requested,Receipt settlement){own(actual);require(binding.equals(requested)&&settlementAttempted&&settlement.transition()==Transition.SETTLE&&settlement.equals(verified.get(settlement.evidence())),"Actual verified native settlement occurrence unavailable");prepared.heap().acceptVerifiedManagedSettlement(settlement.evidence());}
     private void own(LeaseIdentity actual){require(lease!=null&&lease.equals(actual)&&prepared!=null&&local!=null,"Actual native managed ledger lease unavailable");}

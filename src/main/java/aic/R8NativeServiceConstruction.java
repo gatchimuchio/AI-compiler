@@ -41,11 +41,14 @@ final class R8NativeServiceConstruction implements Construction {
         Registration{for(Object value:List.of(provider,actualSelection,reservation,actualObservationPlan,actualContinuationPlan,actualResultPlan,runtime))Objects.requireNonNull(value);require((resultAssembler==null)!=(productAssembler==null),"Select exactly one actual native provider adapter or product-owned typed result assembler");endpoints=List.copyOf(endpoints);}
         Registration(ContentRef provider,ContentRef actualSelection,ContentRef reservation,ContentRef actualObservationPlan,ContentRef actualContinuationPlan,ContentRef actualResultPlan,RegisteredSymbol resultAssembler,List<EndpointRegistration> endpoints,RuntimeBinding<?,?> runtime){this(provider,actualSelection,reservation,actualObservationPlan,actualContinuationPlan,actualResultPlan,resultAssembler,null,endpoints,runtime);}
     }
+    @FunctionalInterface interface TerminalObserverBinding {R8NativeServiceResultAssembler.Source bind(R8NativeServiceTerminalGeometry.Prepared prepared);}
+    record InstalledTerminalObserver(ContentRef adoptedCountSpecialization,TerminalObserverBinding actual){InstalledTerminalObserver{Objects.requireNonNull(actual);}}
     /** Physically installed provider materials only. AICompiler creates the per-occurrence compile-plan registration. */
     record InstalledRegistration(ContentRef provider,ContentRef reservation,ContentRef actualObservationPlan,ContentRef actualContinuationPlan,
                                  ContentRef actualResultPlan,RegisteredSymbol resultAssembler,R8NativeServiceResultAssembler.Source productAssembler,
-                                 List<EndpointRegistration> endpoints,RuntimeBinding<?,?> runtime){
-        InstalledRegistration{for(Object value:List.of(provider,reservation,actualObservationPlan,actualContinuationPlan,actualResultPlan,runtime))Objects.requireNonNull(value);require((resultAssembler==null)!=(productAssembler==null),"Actual installed result provider selection unavailable or ambiguous");endpoints=List.copyOf(endpoints);}
+                                 List<EndpointRegistration> endpoints,RuntimeBinding<?,?> runtime,InstalledTerminalObserver terminalObserver){
+        InstalledRegistration{for(Object value:List.of(provider,reservation,actualObservationPlan,actualContinuationPlan,actualResultPlan,runtime))Objects.requireNonNull(value);require((resultAssembler!=null?1:0)+(productAssembler!=null?1:0)+(terminalObserver!=null?1:0)==1,"Actual installed result provider selection unavailable or ambiguous");endpoints=List.copyOf(endpoints);}
+        InstalledRegistration(ContentRef provider,ContentRef reservation,ContentRef actualObservationPlan,ContentRef actualContinuationPlan,ContentRef actualResultPlan,RegisteredSymbol resultAssembler,R8NativeServiceResultAssembler.Source productAssembler,List<EndpointRegistration> endpoints,RuntimeBinding<?,?> runtime){this(provider,reservation,actualObservationPlan,actualContinuationPlan,actualResultPlan,resultAssembler,productAssembler,endpoints,runtime,null);}
     }
     /** Installed real compiler registry and protected provider authority. These checks must independently resolve the actual definition, not accept a worker claim. */
     interface Authority {
@@ -126,11 +129,17 @@ final class R8NativeServiceConstruction implements Construction {
         materials=new PlanMaterials(transition,transitionBound,input,output,resultAssembler,resultBound,resource,guard,observation,continuation,foreign?actual.endpoints().stream().map(EndpointRegistration::endpoint).toList():List.of());return materials;
     }
     private Registration publishSelection(InstalledRegistration physical){
-        ContentRef assembler=physical.productAssembler()==null?physical.resultAssembler().registration():physical.productAssembler().registration();
+        R8NativeServiceResultAssembler.Source product=physical.productAssembler();
+        if(physical.terminalObserver()!=null){
+            var terminal=R8NativeServiceTerminalGeometry.compile(c,selected,physical.terminalObserver().adoptedCountSpecialization(),id("terminal-transport-layout"));
+            product=Objects.requireNonNull(physical.terminalObserver().actual().bind(terminal));product.authority().verifyRegistration(c,selected,product);
+        }
+        require(product!=null&&product.authority() instanceof R8NativeServiceTerminalTransport,"Actual adopted protected terminal observer unavailable from installed service provider");
+        ContentRef assembler=product.registration();
         for(ContentRef ref:List.of(physical.provider(),physical.reservation(),physical.actualObservationPlan(),physical.actualContinuationPlan(),physical.actualResultPlan(),physical.runtime().actualRegistration(),assembler))present(ref);
         for(EndpointRegistration endpoint:physical.endpoints())present(endpoint.registration());
         ContentRef actual=retain("selected-native-service-construction",Json.obj("schema","AIC.NativeServiceConstructionAdmission/1","state","COMPILE_PLAN","service_id",selected.serviceId(),"target",selected.target().id,"operation_id",c.operation().id(),"selected_route_ref",selected.recipeRef().wire(),"service_binding_ref",c.binding().ref().wire(),"helper_ref",c.helper().ref().wire(),"actual_provider_ref",physical.provider().wire(),"actual_reservation_plan_ref",physical.reservation().wire(),"actual_observation_plan_ref",physical.actualObservationPlan().wire(),"actual_continuation_plan_ref",physical.actualContinuationPlan().wire(),"actual_result_plan_ref",physical.actualResultPlan().wire(),"actual_runtime_registration_ref",physical.runtime().actualRegistration().wire(),"actual_result_assembler_registration_ref",assembler.wire(),"endpoint_registration_refs",physical.endpoints().stream().map(e->e.registration().wire()).toList()));
-        return new Registration(physical.provider(),actual,physical.reservation(),physical.actualObservationPlan(),physical.actualContinuationPlan(),physical.actualResultPlan(),physical.resultAssembler(),physical.productAssembler(),physical.endpoints(),physical.runtime());
+        return new Registration(physical.provider(),actual,physical.reservation(),physical.actualObservationPlan(),physical.actualContinuationPlan(),physical.actualResultPlan(),null,product,physical.endpoints(),physical.runtime());
     }
     private void verifySelectedRecipe(SelectedRecipe recipe){
         byte[] bindingBytes=R8Product.current().exactRowAsset("DP15_FinalStandardServicePlanBindings.jsonl","id",recipe.serviceId()+"@"+recipe.target().id);
@@ -254,9 +263,14 @@ final class R8NativeServiceConstruction implements Construction {
     }
     @Override public String kernelSymbol(SelectedRecipe recipe,Map<String,Object> step){verifyKernel(recipe,step,ContentRef.read(step.get("kernel_ref")));require(actual.resultAssembler()!=null,"Product-owned typed result assembly does not require an external symbol");return actual.resultAssembler().helperKey();}
     @Override public R8NativeServiceTerminalReceipt.Snapshot captureTerminalSource(R8WordBuilder b,NativeContext caller,SelectedRecipe recipe,R8NativeProtectedCalls protectedCalls,R8NativeSelector.Admission original,ValueBank values,List<Slot> operands,R8MachineIR.Label unavailable){
-        ready(recipe);if(productAssembler==null)return null;
+        ready(recipe);require(productAssembler!=null&&productAssembler.source().authority() instanceof R8NativeServiceTerminalTransport,"Actual native service terminal observer unavailable before action");
         Reg token=originalEffectToken(values,operands);var root=protectedCalls.root(b,caller.context(),unavailable);
-        return R8NativeServiceTerminalReceipt.capture(b,caller,root,original,token,c.registry().type(c.binding().tokenType().id()),unavailable);
+        var snapshot=R8NativeServiceTerminalReceipt.capture(b,caller,root,original,token,c.registry().type(c.binding().tokenType().id()),unavailable);
+        return productAssembler.source().authority().reserve(b,caller,root,R8NativeActorLowering.currentIdentity(b,caller,unavailable),snapshot,unavailable);
+    }
+    void published(R8WordBuilder b,NativeContext caller,R8NativeValueFrame.FrameAccess frame,List<Slot> result,R8MachineIR.Label unresolved){
+        require(productAssembler!=null&&productAssembler.source().authority() instanceof R8NativeServiceTerminalTransport,"Actual terminal result publication route unavailable");
+        productAssembler.source().authority().published(b,caller,frame,result,unresolved);
     }
     @Override public void emitRegisteredKernel(R8WordBuilder b,NativeContext caller,SelectedRecipe recipe,Map<String,Object> step,R8NativeProtectedCalls protectedCalls,R8NativeSelector.Admission original,R8NativeServiceTerminalReceipt.Snapshot terminalSource,ValueBank values,List<Slot> operands,List<Reg> input,List<Reg> output,R8MachineIR.Label unresolved){
         if(productAssembler!=null){

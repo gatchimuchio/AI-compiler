@@ -106,6 +106,18 @@ final class R8NativeValueFrame {
     }
     /** Validate all active discriminants and exact bits before the first staged-result write. */
     static void validateRegisters(R8WordBuilder b,Graph graph,FrameShape frame,List<Slot> slots,Label fail){if(frame.packet()!=null||slots.size()!=frame.slots().size())throw invalid("Actual private frame register slot count or packet alternative differs");for(int s=0;s<slots.size();s++)validateSlot(b,graph,frame.slots().get(s),slots.get(s),fail);}
+    /** Terminal evidence carries an explicit word for each legal piece, including inactive alternatives. */
+    static void validateCanonicalInactiveRegisters(R8WordBuilder b,Graph graph,FrameShape frame,List<Slot> slots,Label fail){
+        validateRegisters(b,graph,frame,slots,fail);
+        for(int s=0;s<slots.size();s++){
+            SlotShape shape=frame.slots().get(s);Slot slot=slots.get(s);
+            for(int i=0;i<shape.pieces().size();i++){
+                PieceShape piece=shape.pieces().get(i);if(piece.activation().isEmpty())continue;
+                Label inactive=b.label("terminal-inactive-word"),done=b.label("terminal-canonical-word");
+                registerActivation(b,shape,slot,piece,inactive);b.jump(done);b.mark(inactive);constant(b,slot.registers().get(i),0,fail);b.mark(done);
+            }
+        }
+    }
     private static void validateSlot(R8WordBuilder b,Graph graph,SlotShape shape,Slot slot,Label fail){exactSlot(shape,slot);for(int i=0;i<shape.pieces().size();i++){PieceShape piece=shape.pieces().get(i);Label inactive=b.label("frame-inactive-preflight");registerActivation(b,shape,slot,piece,inactive);validateWord(b,piece,slot.registers().get(i),fail);List<PieceShape> tags=tagPieces(shape,piece);if(!tags.isEmpty()&&tags.get(0).equals(piece))validateTag(b,graph,shape,piece,registers(shape,slot,tags),fail);b.mark(inactive);}}
     static void storeFrame(R8WordBuilder b,Graph graph,FrameAccess frame,List<Slot> slots,Label fail){requireEmpty(b,frame,fail);validateRegisters(b,graph,frame.shape(),slots,fail);
         for(int s=0;s<slots.size();s++)storeSlot(b,frame,frame.shape().slots().get(s),slots.get(s));

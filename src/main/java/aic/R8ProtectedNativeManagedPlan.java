@@ -109,11 +109,19 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
     @Override public Set<String> cumulativeFields(){return cumulativeBounds.keySet();}
     @Override public Map<String,Long> bounds(){return cumulativeBounds;}
 
+    boolean supportsWindowsStartup(){return binding.grant().host()==R8Product.Host.WINDOWS&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsWindowsStartup();}
+    R8GuardChannel.Ref prepareWindowsTarget(Lease actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
+        require(supportsWindowsStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Windows startup managed plan or lease differs");
+        var ready=((R8NativeManagedLedgerBacking)backing).prepareWindowsTarget(leaseIdentity(actual),authority,pending,launchCheck);
+        return ready.actualNativeStartupEndpoint();
+    }
+    private LeaseIdentity leaseIdentity(Lease lease){return new LeaseIdentity(Json.text(lease.plan.identity().get("run_id")),lease.plan.sessionId(),lease.plan.operationId(),lease.plan.actorId(),lease.id,binding.guardIdentity(),lease.plan.ref(),lease.plan.binding(),lease.plan.authorization(),lease.plan.resourceProfile());}
+
     @Override public ManagedHold reserve(Lease lease,long deadline){
         Objects.requireNonNull(lease);require(System.nanoTime()-deadline<0&&Instant.now().isBefore(binding.grant().expiry()),"Protected native lease admission deadline expired");
         require(lease.plan.equals(binding.plan())&&lease.reservation.managed()==this&&lease.reservation.guardIdentity().equals(binding.guardIdentity()),"Protected managed plan does not belong to the actual effect lease");
         verifyAdmission();verifyFileAllowance(lease);require(attempted.compareAndSet(false,true),"Protected native reservation already attempted");
-        LeaseIdentity identity=new LeaseIdentity(Json.text(lease.plan.identity().get("run_id")),lease.plan.sessionId(),lease.plan.operationId(),lease.plan.actorId(),lease.id,binding.guardIdentity(),lease.plan.ref(),lease.plan.binding(),lease.plan.authorization(),lease.plan.resourceProfile());
+        LeaseIdentity identity=leaseIdentity(lease);
         // This is the only reservation effect. If its receipt is lost, the effect broker retains UNKNOWN and never retries.
         Receipt actual=Objects.requireNonNull(backing.reserve(identity,binding,lease.nativeBudgetPrior(),lease.reservation.files(),deadline));
         verifyReceipt(identity,actual,Transition.RESERVE,null,null,null);
@@ -126,21 +134,48 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
         private final List<R8EffectBroker.FileAllowance> files;
         private Receipt previous;
         private Snapshot latest;
+        private Map<CounterKey,Amount> effectiveCounters;
+        private boolean rootAccountingApplied;
         private boolean uncertain,settlementAttempted,unknownAttempted,settled;
         private final Set<String> observations=new HashSet<>();
-        Hold(LeaseIdentity lease,List<R8EffectBroker.FileAllowance> files,Receipt actual,Snapshot snapshot){this.lease=lease;this.files=List.copyOf(files);previous=actual;latest=snapshot;observations.add(actual.observationId());}
+        Hold(LeaseIdentity lease,List<R8EffectBroker.FileAllowance> files,Receipt actual,Snapshot snapshot){this.lease=lease;this.files=List.copyOf(files);previous=actual;latest=snapshot;effectiveCounters=actual.counters();observations.add(actual.observationId());}
+
+        /** Preserve the original RESERVE receipt lineage across independently observed pre-payload root accounting. */
+        private void applyRootAccounting(){
+            if(rootAccountingApplied||!(backing instanceof R8NativeManagedLedgerBacking actualBacking))return;
+            R8WindowsRootLedgerAccounting.Result root=actualBacking.observedRootAccounting(lease);if(root==null)return;
+            require(previous.transition()==Transition.RESERVE&&root.bootstrapPrimaryThreadConsumed()==1,"Actual root accounting must follow its original reservation");
+            Map<String,Object> proof=metadata(root.completion());
+            require("ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_ACCOUNTING_COMPLETE".equals(proof.get("kind"))&&binding.plan().identity().equals(proof.get("identity"))&&lease.leaseId().equals(proof.get("lease_id"))
+                    &&previous.evidence().wire().equals(proof.get("actual_reservation_receipt_ref"))&&root.before().snapshotRef().wire().equals(proof.get("before_snapshot_ref"))&&root.after().snapshotRef().wire().equals(proof.get("after_snapshot_ref"))
+                    &&root.beforeFullSha256().equals(proof.get("before_full_backing_sha256"))&&root.afterFullSha256().equals(proof.get("actual_full_backing_sha256"))&&Boolean.TRUE.equals(proof.get("all_other_ledger_bytes_verified_preserved")),"Actual root accounting proof belongs to another reservation");
+            Snapshot before=snapshot(lease,root.before().snapshotRef()),after=snapshot(lease,root.after().snapshotRef());
+            require(before.address().equals(latest.address())&&before.ledger().equals(latest.ledger())&&before.gate().equals(latest.gate())&&before.counters().equals(latest.counters())&&before.depths().equals(latest.depths())&&before.winner().equals(latest.winner()),"Actual root accounting did not follow the last physically reserved ledger capture");
+            require(before.address().equals(after.address())&&before.ledger().equals(after.ledger())&&before.gate().equals(after.gate())&&before.depths().equals(after.depths())&&before.winner().equals(after.winner())&&before.counters().keySet().equals(after.counters().keySet()),"Actual pre-payload root accounting changed protected ledger state outside counters");
+            CounterKey process=runKey(Metric.PROCESS_TREE_LIMIT),child=runKey(Metric.CHILD_COUNT),thread=runKey(Metric.NATIVE_THREADS);
+            require(root.leaseConsumed().keySet().equals(Set.of(process))||root.leaseConsumed().keySet().equals(Set.of(process,child)),"Actual root conversion lease population differs");
+            Map<CounterKey,Amount> converted=new LinkedHashMap<>(effectiveCounters);Map<CounterKey,Long> completeDelta=new LinkedHashMap<>(root.leaseConsumed());completeDelta.put(thread,root.bootstrapPrimaryThreadConsumed());
+            for(var entry:before.counters().entrySet()){
+                Counter a=entry.getValue(),b=after.counters().get(entry.getKey());long delta=completeDelta.getOrDefault(entry.getKey(),0L);
+                require(a.id().equals(b.id())&&a.charge().equals(b.charge())&&a.limit()==b.limit()&&delta>=0&&delta<=1&&a.reserved()>=delta&&b.used()==Math.addExact(a.used(),delta)&&b.reserved()==a.reserved()-delta&&a.unknown()==b.unknown(),"Actual observed root conversion differs from held native counter bytes");
+            }
+            root.leaseConsumed().forEach((key,amount)->{Amount old=converted.get(key);require(amount==1&&old!=null&&old.held()>=amount&&old.unknown()==0&&key.metric().cumulative,"Actual lease root accounting does not consume its existing held amount");converted.put(key,new Amount(old.held()-amount,Math.addExact(old.spent(),amount),old.live(),old.unknown()));});
+            // The independently pre-admitted thread slot changes actual native gauge state without spending a second lease hold.
+            effectiveCounters=Map.copyOf(converted);latest=after;rootAccountingApplied=true;
+        }
 
         @Override public synchronized void observe(ManagedObservation observation,String observationId){
             require(!settled&&!uncertain&&!settlementAttempted&&observation.referenceDelta()==null&&observation.actualLedgerEvidence()!=null,"Actual protected native observation required");
             require(observations.add(observationId),"Duplicate protected managed observation");
             try{
+                applyRootAccounting();
                 Receipt actual=Objects.requireNonNull(backing.observation(lease,observation.actualLedgerEvidence(),observationId));
                 require(actual.evidence().equals(observation.actualLedgerEvidence()),"Managed observation receipt is not the actual supplied occurrence");
                 verifyReceipt(lease,actual,Transition.OBSERVE,previous,observationId,previous.nativeReservation());
                 Snapshot before=snapshot(lease,actual.beforeSnapshot()),after=snapshot(lease,actual.afterSnapshot());
-                verifyContinuation(latest,before);verifyObserved(actual,latest,before,after,previous);
+                verifyContinuation(latest,before);verifyObserved(actual,latest,before,after,previous,effectiveCounters);
                 require(observation.cumulativeCounters().equals(cumulative(actual))&&observation.cumulativeFileEntries().equals(actual.fileEntries()),"Managed observation does not match protected native cumulative receipt");
-                verifyFiles(files,actual);previous=actual;latest=after;
+                verifyFiles(files,actual);previous=actual;latest=after;effectiveCounters=actual.counters();
             }catch(RuntimeException failure){uncertain=true;throw failure;}
         }
 
@@ -148,23 +183,25 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
             require(!settled&&!uncertain&&!settlementAttempted&&!unknownAttempted&&observations.add(settlementId),"Protected native settlement unavailable or already attempted");
             settlementAttempted=true;
             try{
+                applyRootAccounting();
                 Receipt terminal=Objects.requireNonNull(backing.settleKnownUnused(lease,previous.nativeReservation(),settlementId,previous.evidence()));
                 verifyReceipt(lease,terminal,Transition.SETTLE,previous,settlementId,previous.nativeReservation());
                 Snapshot before=snapshot(lease,terminal.beforeSnapshot()),after=snapshot(lease,terminal.afterSnapshot());
-                verifyContinuation(latest,before);verifyRelease(terminal,before,after,previous);verifyFiles(files,terminal);
-                previous=terminal;latest=after;settled=true;backing.acceptVerifiedSettlement(lease,binding,terminal);
+                verifyContinuation(latest,before);verifyRelease(terminal,before,after,previous,effectiveCounters);verifyFiles(files,terminal);
+                previous=terminal;latest=after;effectiveCounters=terminal.counters();settled=true;backing.acceptVerifiedSettlement(lease,binding,terminal);
             }catch(RuntimeException failure){uncertain=true;throw failure;}
         }
 
         @Override public synchronized void holdUnknown(String observationId){
             if(settled||unknownAttempted)return;
             unknownAttempted=true;uncertain=true;
+            applyRootAccounting();
             // Lost settlement is never redelivered. The native controller must preserve outstanding holds even if the last actual receipt is unavailable.
             Receipt possiblyUnknown=Objects.requireNonNull(backing.holdUnknown(lease,previous.nativeReservation(),observationId,previous.evidence()));
             verifyReceipt(lease,possiblyUnknown,Transition.UNKNOWN,previous,observationId,previous.nativeReservation());
             Snapshot before=snapshot(lease,possiblyUnknown.beforeSnapshot()),after=snapshot(lease,possiblyUnknown.afterSnapshot());
-            verifyContinuation(latest,before);verifyUnknown(possiblyUnknown,before,after,previous);verifyFiles(files,possiblyUnknown);
-            previous=possiblyUnknown;latest=after;
+            verifyContinuation(latest,before);verifyUnknown(possiblyUnknown,before,after,previous,effectiveCounters);verifyFiles(files,possiblyUnknown);
+            previous=possiblyUnknown;latest=after;effectiveCounters=possiblyUnknown.counters();
         }
     }
 
@@ -299,26 +336,26 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
         for(var row:binding.frameDemand().entrySet())require(actual.frames().get(row.getKey()).equals(new Amount(row.getValue(),0,0,0)),"Actual native frame reservation does not hold exact demand");
         verifyAtomicDelta(before,after,Map.of(),actual.counters(),Map.of(),actual.frames());
     }
-    private void verifyObserved(Receipt actual,Snapshot lastObserved,Snapshot before,Snapshot after,Receipt prior){
+    private void verifyObserved(Receipt actual,Snapshot lastObserved,Snapshot before,Snapshot after,Receipt prior,Map<CounterKey,Amount> effectiveCounters){
         require(!actual.unusedProved()&&actual.admittedSteps()>=prior.admittedSteps()&&actual.admittedSteps()-prior.admittedSteps()<=lastObserved.remaining()-after.remaining(),"Actual protected step admission does not fit observed shared gate decrement");
         actual.fileEntries().forEach((slot,n)->require(n>=prior.fileEntries().getOrDefault(slot,0L),"Regressed native file observation"));
-        verifyLeaseEvolution(prior,actual,false);verifyAtomicDelta(before,after,prior.counters(),actual.counters(),prior.frames(),actual.frames());
+        verifyLeaseEvolution(prior,actual,effectiveCounters,false);verifyAtomicDelta(before,after,effectiveCounters,actual.counters(),prior.frames(),actual.frames());
     }
-    private void verifyRelease(Receipt terminal,Snapshot before,Snapshot after,Receipt prior){
+    private void verifyRelease(Receipt terminal,Snapshot before,Snapshot after,Receipt prior,Map<CounterKey,Amount> effectiveCounters){
         require(terminal.unusedProved()&&terminal.admittedSteps()==prior.admittedSteps()&&terminal.fileEntries().equals(prior.fileEntries()),"Actual native unused proof differs from prior observation");
-        terminal.counters().forEach((key,n)->{Amount old=prior.counters().get(key);require(n.held()==0&&n.unknown()==0&&old.unknown()==0&&n.spent()==old.spent()&&n.live()==old.live(),"Native reservation settlement released consumed or uncertain capacity");});
+        terminal.counters().forEach((key,n)->{Amount old=effectiveCounters.get(key);require(n.held()==0&&n.unknown()==0&&old.unknown()==0&&n.spent()==old.spent()&&n.live()==old.live(),"Native reservation settlement released consumed or uncertain capacity");});
         terminal.frames().forEach((key,n)->{Amount old=prior.frames().get(key);require(n.held()==0&&n.unknown()==0&&old.unknown()==0&&n.live()==old.live(),"Native frame settlement released live or uncertain capacity");});
-        verifyAtomicDelta(before,after,prior.counters(),terminal.counters(),prior.frames(),terminal.frames());
+        verifyAtomicDelta(before,after,effectiveCounters,terminal.counters(),prior.frames(),terminal.frames());
     }
-    private void verifyUnknown(Receipt actual,Snapshot before,Snapshot after,Receipt prior){
+    private void verifyUnknown(Receipt actual,Snapshot before,Snapshot after,Receipt prior,Map<CounterKey,Amount> effectiveCounters){
         require(!actual.unusedProved()&&actual.admittedSteps()>=prior.admittedSteps(),"Actual unknown native settlement claims unused authority");
-        verifyLeaseEvolution(prior,actual,true);
-        actual.counters().forEach((key,n)->require(n.held()==0&&n.total()>=prior.counters().get(key).total(),"Unknown native settlement lost outstanding capacity"));
+        verifyLeaseEvolution(prior,actual,effectiveCounters,true);
+        actual.counters().forEach((key,n)->require(n.held()==0&&n.total()>=effectiveCounters.get(key).total(),"Unknown native settlement lost outstanding capacity"));
         actual.frames().forEach((key,n)->require(n.held()==0&&n.total()>=prior.frames().get(key).total(),"Unknown native frame settlement lost outstanding capacity"));
-        verifyAtomicDelta(before,after,prior.counters(),actual.counters(),prior.frames(),actual.frames());
+        verifyAtomicDelta(before,after,effectiveCounters,actual.counters(),prior.frames(),actual.frames());
     }
-    private static void verifyLeaseEvolution(Receipt prior,Receipt next,boolean unknown){
-        next.counters().forEach((key,n)->{Amount old=prior.counters().get(key);require(n.spent()>=old.spent()&&n.unknown()>=old.unknown()&&(!unknown?n.unknown()==old.unknown():true)&&(!key.metric().cumulative||n.total()==old.total()),"Actual native counter receipt regression or premature cumulative credit");});
+    private static void verifyLeaseEvolution(Receipt prior,Receipt next,Map<CounterKey,Amount> effectiveCounters,boolean unknown){
+        next.counters().forEach((key,n)->{Amount old=effectiveCounters.get(key);require(n.spent()>=old.spent()&&n.unknown()>=old.unknown()&&(!unknown?n.unknown()==old.unknown():true)&&(!key.metric().cumulative||n.total()==old.total()),"Actual native counter receipt regression or premature cumulative credit");});
         next.frames().forEach((key,n)->require(n.unknown()>=prior.frames().get(key).unknown(),"Actual native frame unknown hold regressed"));
     }
 

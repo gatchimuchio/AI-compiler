@@ -32,6 +32,8 @@ final class R8NativeHelperBody {
         R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Label unknown);
         /** Real typed boundary emission with exact outcome/status. No extra semantic step. */
         Reg boundary(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled compiled,List<Slot> operands,Slot result,Label unknown);
+        /** Called after an admitted successful typed boundary has actually stored its result bytes and initialization bitmap. */
+        void afterBoundaryPublication(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled compiled,FrameAccess frame,List<Slot> result,Label unknown);
         void trap(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled compiled,String diagnostic,Reg lane);
         void nested(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled child,List<Reg> operands,List<Reg> results);
     }
@@ -60,7 +62,8 @@ final class R8NativeHelperBody {
         else if(route==BodyRoute.MANAGED){var managed=Objects.requireNonNull(environment.managed(b,context,operation,unknown));if(managed.graph()!=graph||!context.equals(managed.context()))throw invalid("Actual managed helper context differs from protected entry");R8NativeManagedLowering.emit(b,node,operands.stream().map(R8NativeHelperBody::managed).toList(),managed(destination),managed);}
         else if(route==BodyRoute.TYPED_BOUNDARY)requireOutcome(b,environment.boundary(b,context,operation,compiled,operands,destination,unknown),epilogue,unknown);
         else throw invalid("No exact accepted native numeric helper binding");
-        R8NativeValueFrame.storeFrame(b,graph,result,destination==null?List.of():List.of(destination),unknown);b.status(0);
+        List<Slot> published=destination==null?List.of():List.of(destination);R8NativeValueFrame.storeFrame(b,graph,result,published,unknown);
+        if(route==BodyRoute.TYPED_BOUNDARY)environment.afterBoundaryPublication(b,context,operation,compiled,result,published,unknown);b.status(0);
         b.mark(refused);b.status(3);b.mark(unknown);b.status(2);b.mark(epilogue);b.terminate();R8WordBuilder.Output selected=b.finish();long actualScratch=Math.max(16,selected.scratchBytes());if(Math.addExact(scratchOffset,actualScratch)>binding.scratchBound())throw new AicException("E_LIMIT","Actual generated helper frame scratch/outgoing extent exceeds admitted bound");
         Map<String,String> values=new LinkedHashMap<>();List<Slot> present=new ArrayList<>(operands);if(destination!=null)present.add(destination);for(Slot slot:present)for(int i=0;i<slot.pieces().size();i++)values.put(slot.pieces().get(i).id(),slot.registers().get(i).register().name());MachineFunction actual=new MachineFunction(compiled.id(),frame.signature(),frame.abi(),frame.frameRequirements(),selected.blocks());return new R8NativeSelector.FunctionBody(actual,actualScratch,scratchOffset,selected.fixups(),values,prefix+"-entry",epilogue.labelId());
     }

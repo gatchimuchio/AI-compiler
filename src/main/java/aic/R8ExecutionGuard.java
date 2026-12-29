@@ -192,6 +192,8 @@ final class R8ExecutionGuard {
     interface MonitorControl {
         void started(Sample firstSample);
         default void released(Session session) {}
+        default boolean nativeStartupRequired(){return false;}
+        default R8GuardChannel.Ref beforeNativeRelease(Pending actual)throws GuardFailure{throw new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual pre-payload startup producer unavailable",false);}
         void observed(Sample sample);
         boolean stopRequested();
     }
@@ -244,17 +246,36 @@ final class R8ExecutionGuard {
                     Stop actual=pending.stop();pending.close();evidence.put("reason","Native payload release prevented after guard arm");
                     return new Outcome(spec,actual.complete()&&actual.quiescent()?Status.BLOCKED:Status.UNKNOWN,false,null,samples,actual,evidence);
                 }
+                if(control.nativeStartupRequired()){
+                    evidence.put("native_startup_attempted",true);
+                    try{
+                        R8GuardChannel.Ref startup=Objects.requireNonNull(control.beforeNativeRelease(pending));evidence.put("actual_native_startup_endpoint_ref",startup.wire());
+                        if(startDeadline-System.nanoTime()<=0||control.stopRequested())throw new GuardFailure("E_DEADLINE","Native payload release prevented after actual startup preparation",true);
+                        evidence.put("actual_native_startup_completed_before_release",true);
+                    }catch(GuardFailure|RuntimeException|LinkageError failure){
+                        evidence.put("reason","Actual native startup or release admission unresolved");
+                        if(failure instanceof GuardFailure guard)evidence.put("code",guard.code());
+                        evidence.put("exception",failure.getClass().getName());
+                        Stop actual=stopPendingStartup(pending,provider,spec,evidence);
+                        return new Outcome(spec,Status.UNKNOWN,false,null,samples,actual,evidence);
+                    }
+                }
             }
             session = pending==null ? provider.start(spec) : pending.release();
         } catch (GuardFailure e) {
             evidence.put("code", e.code());
             evidence.put("reason", e.getMessage());
+            if(Boolean.TRUE.equals(evidence.get("native_startup_attempted"))){
+                Stop actual=stopPendingStartup(pending,provider,spec,evidence);
+                return new Outcome(spec,Status.UNKNOWN,e.startedUnknown(),null,samples,actual,evidence);
+            }
             if(pending!=null)try{pending.close();}catch(RuntimeException ignored){}
             Stop protective = e.startedUnknown() ? protectiveStop(provider,spec,evidence) : null;
             return new Outcome(spec, e.startedUnknown() ? Status.UNKNOWN : Status.BLOCKED,
                     e.startedUnknown(), null, samples, protective, evidence);
         } catch (RuntimeException | LinkageError e) {
             evidence.put("reason", "Start outcome not established");
+            if(Boolean.TRUE.equals(evidence.get("native_startup_attempted")))return new Outcome(spec,Status.UNKNOWN,true,null,samples,stopPendingStartup(pending,provider,spec,evidence),evidence);
             if(pending!=null)try{pending.close();}catch(RuntimeException ignored){}
             return new Outcome(spec, Status.UNKNOWN, true, null, samples, protectiveStop(provider,spec,evidence), evidence);
         }
@@ -350,6 +371,15 @@ final class R8ExecutionGuard {
         return new Outcome(spec, status, true, exitCode, samples, stop, evidence);
     }
 
+    private static Stop stopPendingStartup(Pending pending,Provider provider,Spec spec,Map<String,Object> evidence){
+        Stop actual=null;
+        if(pending!=null){
+            try{actual=pending.stop();}catch(GuardFailure|RuntimeException|LinkageError stopFailure){evidence.put("pending_stop_exception",stopFailure.getClass().getName());}
+            try{pending.close();}catch(RuntimeException|LinkageError closeFailure){evidence.put("pending_close_exception",closeFailure.getClass().getName());}
+        }
+        if(actual!=null){evidence.put("actual_pending_startup_stop",actual.evidence());if(actual.complete()&&actual.quiescent())return actual;}
+        Stop protective=protectiveStop(provider,spec,evidence);return protective!=null?protective:actual;
+    }
     private static Stop protectiveStop(Provider provider, Spec spec, Map<String,Object> evidence) {
         boolean interrupted = Thread.interrupted();
         try {

@@ -13,9 +13,10 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
     enum State { NEW, LOCAL_PREPARING, LOCAL_INITIALIZED, RESERVATION_OBSERVED, TARGET_INITIALIZING, TARGET_READY, UNKNOWN }
 
     record LocalPlan(R8WindowsStartupAllocator.ReceiptSelection receipts,long directoryMaximumCharge,List<R8WindowsMemoryBootstrapController.TableSelection> memoryTables,
-                     R8WindowsRuntimeTablesController.Selection runtime,List<R8NativeLocalLedgerController.WorkerSeed> workers,long stopSignal,Ref actualStop){
+                     R8WindowsRuntimeTablesController.Selection runtime,R8WindowsServiceTerminalBootstrap.Selection serviceTerminals,
+                     List<R8NativeLocalLedgerController.WorkerSeed> workers,long stopSignal,Ref actualStop){
         LocalPlan{
-            Objects.requireNonNull(receipts);Objects.requireNonNull(runtime);Objects.requireNonNull(actualStop);
+            Objects.requireNonNull(receipts);Objects.requireNonNull(runtime);Objects.requireNonNull(serviceTerminals);Objects.requireNonNull(actualStop);
             memoryTables=List.copyOf(memoryTables);workers=List.copyOf(workers);
             require(directoryMaximumCharge>=1600&&stopSignal>0&&!workers.isEmpty(),"Actual native startup selection unavailable");
             Set<Worker> selected=new HashSet<>(runtime.workers().stream().map(R8WindowsRuntimeTablesController.WorkerSelection::worker).toList());
@@ -24,17 +25,18 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
     }
     record Preallocation(Binding binding,LeaseIdentity lease,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,
                          R8WindowsStartupAllocator allocator,LocalPlan plan,R8WindowsStartupAllocator.LocalPrepared receiptBacking,
-                         R8WindowsMemoryBootstrapController.Preallocated memory,R8WindowsRuntimeTablesController.Preallocated runtime){
-        Preallocation{for(Object value:List.of(binding,lease,heap,supervisor,allocator,plan,receiptBacking,memory,runtime))Objects.requireNonNull(value);}
+                         R8WindowsMemoryBootstrapController.Preallocated memory,R8WindowsRuntimeTablesController.Preallocated runtime,
+                         R8WindowsServiceTerminalBootstrap.Preallocated serviceTerminals){
+        Preallocation{for(Object value:List.of(binding,lease,heap,supervisor,allocator,plan,receiptBacking,memory,runtime,serviceTerminals))Objects.requireNonNull(value);}
     }
     record Local(Preallocation preallocation,R8NativeMappedLedgerFactory.Initialized ledger){
         Local{Objects.requireNonNull(preallocation);Objects.requireNonNull(ledger);}
     }
     record TargetScope(Local local,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,
                        R8WindowsStartupAllocator.TargetPrepared receiptMappings,
-                       Map<Allocation,R8WindowsProtectedMapping.TargetView> runtimeTargets,Ref actualPrimaryThread){
+                       Map<Allocation,R8WindowsProtectedMapping.TargetView> runtimeTargets,R8WindowsProtectedMapping.TargetView serviceTerminalTarget,Ref actualPrimaryThread){
         TargetScope{
-            for(Object value:List.of(local,gate,root,receiptMappings,actualPrimaryThread))Objects.requireNonNull(value);
+            for(Object value:List.of(local,gate,root,receiptMappings,serviceTerminalTarget,actualPrimaryThread))Objects.requireNonNull(value);
             runtimeTargets=Map.copyOf(runtimeTargets);
         }
     }
@@ -42,8 +44,9 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         RuntimeInputs{Objects.requireNonNull(sources);Objects.requireNonNull(actual);}
     }
     record TargetMaterial(TargetScope scope,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
-                          R8WindowsNativeLedgerCustody.Result ledgerCustody,R8NativeReceiptBootstrap.TargetGrant receipts,Ref actualRootManagedAccounting){
-        TargetMaterial{for(Object value:List.of(scope,memory,runtime,ledgerCustody,receipts,actualRootManagedAccounting))Objects.requireNonNull(value);}
+                          R8WindowsNativeLedgerCustody.Result ledgerCustody,R8NativeReceiptBootstrap.TargetGrant receipts,
+                          R8WindowsServiceTerminalBootstrap.Result serviceTerminals,Ref actualRootManagedAccounting){
+        TargetMaterial{for(Object value:List.of(scope,memory,runtime,ledgerCustody,receipts,serviceTerminals,actualRootManagedAccounting))Objects.requireNonNull(value);}
     }
     record Ready(TargetMaterial material,Ref actualNativeStartupEndpoint){
         Ready{Objects.requireNonNull(material);Objects.requireNonNull(actualNativeStartupEndpoint);}
@@ -57,7 +60,9 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         RuntimeTransactions runtimeTransactions(Local actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         void prepareOpaqueTargetRoots(TargetScope actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         R8WindowsMemoryBootstrapController.InitialRows initialMemory(TargetScope actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
-        RuntimeInputs initialRuntime(TargetScope actual,R8NativeMemoryBootstrap.Result memory,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        List<R8WindowsServiceTerminalBootstrap.Installed> installedServiceTerminals(TargetScope actual,R8NativeMemoryBootstrap.Result memory,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        RuntimeInputs initialRuntime(TargetScope actual,R8NativeMemoryBootstrap.Result memory,R8WindowsServiceTerminalBootstrap.Result terminal,
+                                     R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         Ref retentionEndpoint(TargetScope actual,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         /** Bind the physically observed root conversion into the same actual native managed transaction source. */
         Ref attachRootAccounting(Local actual,RuntimeTransactions transactions,R8WindowsRootLedgerAccounting.Result rootAccounting,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
@@ -82,6 +87,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
     private R8NativeLocalLedgerReservation.Result reservation;
     private R8WindowsMemoryBootstrapController memoryController;
     private R8WindowsRuntimeTablesController runtimeController;
+    private R8WindowsServiceTerminalBootstrap terminalController;
     private TargetMaterial material;
     private Ready ready;
     private R8SymbolJson.Checkpoint check;
@@ -115,8 +121,9 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             R8WindowsStartupAllocator.LocalPrepared receipt=allocator.prepareLocal(plan.receipts(),check);
             var memory=R8WindowsMemoryBootstrapController.preallocate(allocator,heap,supervisor,plan.directoryMaximumCharge(),plan.memoryTables(),check);
             var runtime=R8WindowsRuntimeTablesController.preallocate(allocator,heap,supervisor,plan.runtime(),check);
-            Preallocation preallocation=new Preallocation(binding,lease,heap,supervisor,allocator,plan,receipt,memory,runtime);
-            Map<Allocation,Ref> roles=new LinkedHashMap<>();addRoles(roles,memory.roles());addRoles(roles,runtime.roles());
+            var terminal=R8WindowsServiceTerminalBootstrap.preallocate(allocator,heap,supervisor,plan.serviceTerminals(),check);
+            Preallocation preallocation=new Preallocation(binding,lease,heap,supervisor,allocator,plan,receipt,memory,runtime,terminal);
+            Map<Allocation,Ref> roles=new LinkedHashMap<>();addRoles(roles,memory.roles());addRoles(roles,runtime.roles());addRoles(roles,terminal.roles());
             addRoles(roles,Objects.requireNonNull(provider.allocateOtherRoles(preallocation,check)));
             var initialized=allocator.initializeLedger(roles,prior,plan.workers(),plan.stopSignal(),plan.actualStop(),check);
             local=new Local(preallocation,initialized);
@@ -175,12 +182,17 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 Map<Allocation,R8WindowsProtectedMapping.TargetView> runtimeTargets=runtimeController.mapFreshTargets();
                 Worker worker=pre.runtime().workerBackings().get(0).worker();
                 Ref primary=R8WindowsRuntimeTablesController.retainPrimaryWorkerThread(pre.runtime(),gate,actor,worker);
-                TargetScope scope=new TargetScope(local,gate,actor,receiptMappings,runtimeTargets,primary);
+                terminalController=new R8WindowsServiceTerminalBootstrap(pre.serviceTerminals(),gate,actor,check);
+                var terminalTarget=terminalController.map();
+                TargetScope scope=new TargetScope(local,gate,actor,receiptMappings,runtimeTargets,terminalTarget,primary);
                 provider.prepareOpaqueTargetRoots(scope,check);
                 var memorySource=Objects.requireNonNull(provider.initialMemory(scope,check));
                 memoryController=new R8WindowsMemoryBootstrapController(pre.memory(),ledger,receiptMappings.ledger(),gate,actor,memorySource,check);
                 R8NativeMemoryBootstrap.Result memory=memoryController.initialize();
-                RuntimeInputs runtimeInputs=Objects.requireNonNull(provider.initialRuntime(scope,memory,check));
+                var serviceTerminals=terminalController.initialize(memory,Objects.requireNonNull(provider.installedServiceTerminals(scope,memory,check)));
+                RuntimeInputs runtimeInputs=Objects.requireNonNull(provider.initialRuntime(scope,memory,serviceTerminals,check));
+                require(serviceTerminals.endpoint().equals(runtimeInputs.actual().services()),"Actual runtime service endpoint must be the product-initialized terminal directory");
+                runtimeController.bindProductServiceTerminal(terminalController,serviceTerminals);
                 R8NativeRuntimeTablesBootstrap.Result runtime=runtimeController.initialize(memory,runtimeInputs.sources(),runtimeInputs.actual());
                 require(runtime.admission().activeWorkers().size()==1&&runtime.admission().activeWorkers().get(0).worker().equals(worker)
                         &&runtime.admission().activeWorkers().get(0).nativeThreadObservation().equals(primary),"Actual runtime main worker differs from the observed primary native thread");
@@ -202,7 +214,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                         receiptMappings.receiptMappings().get(Role.DIRECTORY),receiptMappings.receiptMappings().get(Role.RECORDS),receiptMappings.receiptMappings().get(Role.RETENTION),
                         custody.custody(),retentionAdmission,check);
                 receiptBacking.retention().attach(receipts);
-                material=new TargetMaterial(scope,memory,runtime,custody,receipts,rootManaged);
+                material=new TargetMaterial(scope,memory,runtime,custody,receipts,serviceTerminals,rootManaged);
                 Ref startup=Objects.requireNonNull(provider.publishStartup(material,check));
                 verifyStartupPublication(material,startup);
                 supervisor.nativeActorAuthority().registerWindowsStartup(proof,startup);
@@ -227,6 +239,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         same(proof,"actual_actor_prior_ref",actual.ledgerCustody().actualActorPrior().wire());same(proof,"actual_receipt_target_grant_ref",actual.receipts().observed().wire());
         same(proof,"actual_root_accounting_completion_ref",actual.ledgerCustody().rootAccounting().completion().wire());
         same(proof,"actual_root_managed_accounting_ref",actual.actualRootManagedAccounting().wire());
+        same(proof,"actual_service_terminal_directory_publication_ref",actual.serviceTerminals().actualPublication().wire());
         same(proof,"actual_native_payload_unstarted",true);
         supervisor.verifyControllerNativeProof(Ref.read(proof.get("actual_endpoint_observation_ref")));
         supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),root);

@@ -236,6 +236,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         @Override public Reg holdGateDenial(R8WordBuilder b,NativeContext ctx,Reg originalStatus,Label unknown){return functionOps.holdGateDenial(b,ctx,originalStatus,unknown);}
     }
     private final class HelperBoundary implements R8NativeHelperBody.Environment {
+        private final Map<R8WordBuilder,R8NativeServiceConstruction> publishedServices=new java.util.IdentityHashMap<>();
         @Override public R8NativeHelperBody.Binding binding(R8LegalIR.Operation operation,Compiled compiled){var actual=protectedCalls.helperBinding(compiled);if(!actual.function().signature().equals(compiled.signature())||!actual.function().abi().equals(registry.targetAbi()))throw defect("Actual generated helper frame signature/ABI differs from its immutable call plan");return actual;}
         @Override public R8NativeValueFrame.Regions admit(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Compiled compiled,Label refused){return protectedCalls.admitHelper(b,ctx,operation,compiled,actors.catalog().site(operation),refused);}
         @Override public R8NativeHelperBody.BodyRoute route(R8LegalIR.Operation operation,Compiled compiled){
@@ -291,9 +292,13 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
                 var source=new R8NativeServiceConstruction.Context(store,inputs.grant(),accepted,operation,actual,compiled,layouts,registry,sectionProducer,inputs.authorization(),resourceProfile,resourceLedger,inputs.guard(),inputs.runtimeProfile(),id("service-construction"),checkpoint);
                 var construction=new R8NativeServiceConstruction(source,inputs.registration(),inputs.authority());
                 var bound=R8NativeServiceLowering.construct(store,budget,id("service-plan"),actual,accepted.graph().target(),compiled,registry,layouts,construction,foreign);platform.registerServicePlan(compiled,bound.reference());
+                if(publishedServices.putIfAbsent(b,construction)!=null)throw defect("Actual native helper has more than one terminal publication occurrence");
                 var bank=construction.values(b,bound,operands,result);if(!bank.result().equals(result==null?List.of():result.registers()))throw defect("Native service result register population differs");var actor=actors.scope(b,ctx,unknown);var env=managed(b,ctx,operation,unknown);var arena=(R8NativeExternalRegionLowering.supportsService(service)||R8NativeMemoryService.supportsService(service))?platform.arena(b,ctx,operation,env,unknown).runtime():null;return R8NativeServiceLowering.emit(b,ctx,actor,env,arena,operands,bound,bank,actors.activeAdmission(b,ctx,operation,unknown),plans,protectedCalls);
             }
             throw defect("Accepted mandatory runtime operation lacks a product-owned typed lowering: "+operation.opcode()+"/"+types.stream().map(aic.R8TypedCore.Type::id).toList());
+        }
+        @Override public void afterBoundaryPublication(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Compiled compiled,R8NativeValueFrame.FrameAccess frame,List<Slot> result,Label unknown){
+            var terminal=publishedServices.remove(b);if(terminal!=null)terminal.published(b,ctx,frame,result,unknown);
         }
         @Override public void trap(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Compiled compiled,String diagnostic,Reg lane){
             Label unknown=b.label("helper-trap-evidence-unknown"),proved=b.label("helper-trap-evidence-closed");actors.helperTrap(b,ctx,operation,diagnostic,lane,unknown);b.jump(proved);b.mark(unknown);b.status(2);b.mark(proved);

@@ -85,6 +85,8 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
     private final Map<Allocation,List<Region>> previous=new LinkedHashMap<>();
     private State state=State.LOCAL;
     private R8NativeMemoryBootstrap.Result memory;private Sources sources;private ActualSource actualSource;
+    private R8WindowsServiceTerminalBootstrap productTerminal;
+    private R8WindowsServiceTerminalBootstrap.Result terminalPublication;
     private Admission admission;private Claim start;private Publication publication;private Ref fullPublication;
     private Ref accounting;private long heapUsed,nextIdentity;
 
@@ -189,6 +191,11 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
             });
         }catch(R8ExecutionGuard.GuardFailure failure){if(failure.startedUnknown()||state!=State.REFUSED){holdAll(failure);throw guard("Actual runtime fresh target mapping unresolved",true,failure);}throw failure;}
         catch(RuntimeException failure){holdAll(failure);throw guard("Actual runtime fresh target mapping unresolved",true,failure);}
+    }
+    void bindProductServiceTerminal(R8WindowsServiceTerminalBootstrap controller,R8WindowsServiceTerminalBootstrap.Result actual){
+        require(state==State.TARGETS&&productTerminal==null,"Actual product service terminal source unavailable or already selected");
+        Objects.requireNonNull(controller).verifyPublished(actual);
+        productTerminal=controller;terminalPublication=actual;
     }
     Result initialize(R8NativeMemoryBootstrap.Result memory,Sources sources,ActualSource initial)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(memory);Objects.requireNonNull(sources);Objects.requireNonNull(initial);
@@ -377,6 +384,10 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
     }
     @Override public void verifyEndpoint(Binding b,Sources actualSources,Endpoint endpoint)throws R8ExecutionGuard.GuardFailure{
         require(local.binding().equals(b)&&sources.equals(actualSources)&&(actualSource.services().equals(endpoint)||actualSource.guard().equals(endpoint)),"Actual opaque runtime endpoint differs");
+        if(endpoint.kind()==EndpointKind.EFFECTS_SERVICES){
+            require(productTerminal!=null&&terminalPublication.endpoint().equals(endpoint),"Actual runtime services root is not the product terminal directory");
+            productTerminal.verifyPublished(terminalPublication);
+        }
         actualSource.authority().verifyEndpoint(b,actualSources,endpoint);
     }
     @Override public void verifyExistingOutcome(Binding b,OutcomeRing ring)throws R8ExecutionGuard.GuardFailure{
@@ -402,7 +413,11 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
         require((state==State.ADMITTED||state==State.CLAIMED)&&actual.equals(admission)&&offset>=0&&bytes>0&&offset<=region.bytes()-bytes,"Actual runtime read extent/phase differs");
         if(publishedRegion(region)){
             check.check();local.supervisor().nativeActorAuthority().verifyNativeGate(local.binding().plan().operationId(),gate.proof());
-            byte[] observed=actualSource.authority().readPublished(region,offset,bytes);
+            byte[] observed;
+            if(actualSource.services().backing().equals(region)){
+                require(productTerminal!=null&&terminalPublication.endpoint().backing().equals(region),"Actual product service directory readback source is missing");
+                observed=productTerminal.readPublished(terminalPublication,region,offset,bytes);
+            }else observed=actualSource.authority().readPublished(region,offset,bytes);
             require(observed!=null&&observed.length==bytes,"Actual installed runtime root readback partial");return observed;
         }
         verifyClaim(local.binding(),actual,start);return exactRegion(region).mapping().read(start,region,offset,bytes);

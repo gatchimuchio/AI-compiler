@@ -338,6 +338,36 @@ final class R8WindowsProtectedMapping {
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
     /** Retain the initialized target content separately from the original zero backing observation. */
+    /** Read only a region of this already initialized shared backing under the exact still-closed root gate. */
+    synchronized byte[] readInitializedTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref exactView,
+                                               Region region,long offset,int count,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.MAPPED&&initializedPeer!=null&&initializedPeer.observed().equals(exactView)
+                &&gatedHash!=null&&region.allocation().equals(allocation)&&offset>=0&&count>0&&offset<=region.bytes()-count,"Actual guarded initialized target read extent unavailable");
+        long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);
+        require(at>=0&&at<=allocation.mappedBytes()-count,"Actual published target read outside its admitted backing");
+        try{
+            return gate.withSuspendedRoot(root,(process,gateRef)->{
+                require(peerGate.equals(gateRef)&&peerRoot.equals(root.birth().identity()),"Actual initialized target gate differs");
+                observe(check);targetIdentity(process,peerRoot);View before=exactTargetView(process);
+                VarHandle.fullFence();
+                byte[] bytes=new byte[count];
+                try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+                    MemorySegment remote=mem(Math.min(8192,count),scratch),read=mem(8,scratch);
+                    for(int copied=0;copied<count;){
+                        check.check();int length=Math.min((int)remote.byteSize(),count-copied);
+                        long position=Math.addExact(at,copied);MemoryAccess.setLong(read,0L);
+                        api.ok("ReadProcessMemory",process,address(actual.address().add(BigInteger.valueOf(position))),remote.address(),(long)length,read.address());
+                        require(MemoryAccess.getLong(read)==length,"Actual published target readback has a partial extent");
+                        byte[] observed=remote.asSlice(0,length).toByteArray();
+                        require(Arrays.equals(observed,memory.asSlice(position,length).toByteArray()),"Actual initialized target bytes differ from the registered shared mapping");
+                        System.arraycopy(observed,0,bytes,copied,length);copied+=length;
+                    }
+                }
+                observe(check);targetIdentity(process,peerRoot);require(before.equals(exactTargetView(process)),"Actual initialized target view changed during bounded readback");
+                return bytes;
+            });
+        }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
     synchronized InitializedTargetView observeInitializedTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(gate);Objects.requireNonNull(root);Objects.requireNonNull(check);
         require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.MAPPED&&freshRole!=null&&gatedPublication!=null&&initializedPeer==null&&peerRoot.equals(root.birth().identity()),"Actual initialized shared target observation unavailable");
