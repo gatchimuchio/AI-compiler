@@ -48,7 +48,9 @@ final class R8NativeDynamicLoan {
         }
         return new Plan(ordinal,snapshot,leaves);
     }
-    record Reservation(Runtime runtime,Reg ticket,Reg atomicGate,Reg reservationEvidence,IdentityRange identities,Authority authority){}
+    record Reservation(Runtime runtime,Reg ticket,Reg atomicGate,Reg reservationEvidence,IdentityRange identities,Authority authority,R8NativeActorMetadataPrefix.Material metadataPrefix){
+        Reservation(Runtime runtime,Reg ticket,Reg atomicGate,Reg reservationEvidence,IdentityRange identities,Authority authority){this(runtime,ticket,atomicGate,reservationEvidence,identities,authority,null);}
+    }
     record Grant(Reg ticket,Reg ordinal,Reg piece,Reg source,Reg type,Reg allocation,Reg generation,Reg length,Reg capacity,Reg sourceScope,
                  Reg recipientScope,Reg recipientLifetime,Reg parentLease,Reg access,Reg boundary,Reg authority,Reg reservation){}
     record LoanReceipt(Leaf leaf,Reg descriptor,Reg lease,Reg allocation,Reg generation,Reg access,Reg active){}
@@ -61,7 +63,13 @@ final class R8NativeDynamicLoan {
         Reg refused(R8WordBuilder b,R8NativeCallBorrow.Frame frame,Reservation reserved,Reg knownStartObservation);
         Reg unresolved(R8WordBuilder b,R8NativeCallBorrow.Frame frame,Reservation reserved,List<LoanReceipt> loans,Reg startObservation);
     }
-    private record Staged(LoanReceipt receipt,DynamicBorrowCandidate candidate){}
+    record Staged(LoanReceipt receipt,DynamicBorrowCandidate candidate,Grant grant,Reg predictedDescriptor,Reg predictedLease,Reg predictedAddress,Reg predictedCharge,Reg attempted){}
+    record Held(Environment env,Runtime runtime,Reg directory,Reg atomic,FrameBinding binding,IdentityRange identities,Reg activeCount,List<Staged> leaves){
+        Held{leaves=List.copyOf(leaves);}
+        List<LoanReceipt> receipts(){return leaves.stream().map(Staged::receipt).toList();}
+    }
+    record FrameBinding(R8NativeCallBorrow.Frame frame,Reservation reservation){}
+    private record Seed(LoanReceipt receipt,Reg predictedDescriptor,Reg predictedLease,Reg predictedAddress,Reg predictedCharge,Reg attempted){}
     private static void verify(R8WordBuilder b,Environment env,R8NativeCallBorrow.Frame frame,Reservation reserved,Leaf leaf,Grant grant,DynamicBorrowCandidate c,Label denied){
         var view=c.view();List<Reg> supplied=List.of(grant.ticket(),grant.ordinal(),grant.piece(),grant.source(),grant.type(),grant.allocation(),grant.generation(),
                 grant.length(),grant.capacity(),grant.sourceScope(),grant.recipientScope(),grant.recipientLifetime(),grant.parentLease(),grant.access(),
@@ -71,66 +79,117 @@ final class R8NativeDynamicLoan {
                 frame.boundaryIdentity(),frame.authorityEvidence(),reserved.reservationEvidence());
         for(int i=0;i<supplied.size();i++)equal(b,supplied.get(i),required.get(i),denied);
     }
-    private static void hold(R8WordBuilder b,Reg directory,List<LoanReceipt> loans,Label unknown){
-        for(LoanReceipt item:loans){Label skip=b.label("dynamic-loan-unpublished");b.branchZero(item.lease(),skip);
-            Reg allocation=lookup(b,table(b,directory,"AllocationHeader",unknown),item.allocation(),unknown);
-            setField(b,allocation,"AllocationHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","UNKNOWN")));
-            Reg lease=lookup(b,table(b,directory,"LeaseRecord",unknown),item.lease(),unknown),descriptor=lookup(b,table(b,directory,"DescriptorHeader",unknown),item.descriptor(),unknown);
-            setField(b,lease,"LeaseRecord","state",b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN")));
-            setField(b,descriptor,"DescriptorHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")));b.mark(skip);}
-    }
-    static Result emit(R8WordBuilder b,Environment env,R8NativeCallBorrow.Frame frame,Reservation reserved,List<Slot> preparedArguments,List<Plan> plans,Label invalid){
+    /** Actual complete dynamic argument population under the common held call gate. No START or publication. */
+    static Held stageHeld(R8WordBuilder b,Environment env,Runtime common,Reg directory,Reg atomic,R8NativeCallBorrow.Frame frame,Reservation reserved,
+                          List<Slot> arguments,List<Plan> plans,Label denied,Label unknown){
         Runtime rt=reserved.runtime();Authority authority=Objects.requireNonNull(reserved.authority());
-        if(!rt.context().equals(env.context())||!rt.actor().equals(env.actor())||!rt.scope().equals(env.scope()))throw invalid("Exact current dynamic loan context required");
-        List<Slot> arguments=new ArrayList<>(preparedArguments);List<LoanReceipt> loans=new ArrayList<>();List<Staged> staged=new ArrayList<>();
-        Reg count=b.fresh(),status=b.fresh(),observation=b.fresh(),startEvidence=b.fresh();for(Reg r:List.of(count,status,observation,startEvidence))b.literal(r,0);
+        if(!rt.context().equals(env.context())||!rt.context().equals(common.context()))throw invalid("Exact current dynamic loan context required");
+        List<Seed> seeds=new ArrayList<>();
         for(Plan plan:plans){
+            if(plan.ordinal()<0||plan.ordinal()>=arguments.size())throw invalid("Exact dynamic argument ordinal required");
             Slot actual=arguments.get(plan.ordinal());if(!actual.type().equals(plan.snapshot().type())||!actual.pieces().equals(plan.snapshot().pieces()))throw invalid("Actual dynamic loan recipient geometry differs");
-            Slot snapshot=new Slot(actual.id(),actual.type(),actual.pieces(),R8NativeValueLowering.snapshotActive(b,env.graph(),actual,invalid));List<Reg> values=new ArrayList<>(actual.registers());
             for(Leaf leaf:plan.leaves()){
-                equal(b,R8NativeSharedBoundary.activePath(b,env.graph(),snapshot,actual.pieces().get(leaf.descriptorIndex()).path(),leaf.source().type()),leaf.active(),invalid);
-                equal(b,snapshot.registers().get(leaf.descriptorIndex()),leaf.source().word(0,64),invalid);equal(b,snapshot.registers().get(leaf.lengthIndex()),leaf.source().word(8,64),invalid);
-                equal(b,snapshot.registers().get(leaf.capacityIndex()),leaf.source().word(16,64),invalid);
-                Reg descriptor=b.fresh(),lease=b.fresh(),allocation=b.fresh(),generation=b.fresh();for(Reg r:List.of(descriptor,lease,allocation,generation))b.literal(r,0);
-                values.set(leaf.descriptorIndex(),descriptor);loans.add(new LoanReceipt(leaf,descriptor,lease,allocation,generation,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS",leaf.write()?"WRITE":"READ")),leaf.active()));
+                LoanReceipt receipt=new LoanReceipt(leaf,b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS",leaf.write()?"WRITE":"READ")),leaf.active());
+                seeds.add(new Seed(receipt,b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0)));
             }
-            arguments.set(plan.ordinal(),new Slot(actual.id(),actual.type(),actual.pieces(),values));
         }
-        Reg directory=directory(b,rt.context(),invalid),gate=directoryLock(b,directory),atomic=reserved.atomicGate();pointer(b,atomic,4,invalid);constant(b,eq(b,gate,atomic),0,invalid);
-        Label denied=b.label("dynamic-loan-not-started"),unknown=b.label("dynamic-loan-preflight-unknown"),postStart=b.label("dynamic-loan-post-start-unknown"),
-                unlock=b.label("dynamic-loan-unlock-unknown"),held=b.label("dynamic-loan-held"),done=b.label("dynamic-loan-result");
-        acquire(b,atomic);acquire(b,gate);
+        Reg first=b.fresh(),end=b.fresh(),count=b.literal(0);b.move(first,reserved.identities().cursor());b.move(end,reserved.identities().end());
+        equal(b,rt.actor(),env.actor(),unknown);equal(b,rt.scope(),env.scope(),unknown);equal(b,rt.actor(),common.actor(),unknown);equal(b,rt.scope(),common.scope(),unknown);equal(b,rt.arenaDirectory(),common.arenaDirectory(),unknown);equal(b,reserved.atomicGate(),atomic,unknown);
         R8NativeCallBorrow.verifyFrame(b,env,frame,new R8NativeCallBorrow.Reservation(rt,reserved.ticket(),atomic,reserved.reservationEvidence(),reserved.identities(),null),directory,false,denied,unknown);
-        for(LoanReceipt receipt:loans){
-            Leaf leaf=receipt.leaf();Label skip=b.label("dynamic-loan-inactive");b.branchZero(leaf.active(),skip);nonzero(b,leaf.source().word(0,64),denied);
+        nonzero(b,first,unknown);atMost(b,first,end,unknown);List<Staged> staged=new ArrayList<>();
+        for(Seed seed:seeds){
+            LoanReceipt receipt=seed.receipt();Leaf leaf=receipt.leaf();Slot argument=arguments.get(leaf.ordinal());
+            Slot snapshot=new Slot(argument.id(),argument.type(),argument.pieces(),R8NativeValueLowering.snapshotActive(b,env.graph(),argument,unknown));
+            equal(b,R8NativeSharedBoundary.activePath(b,env.graph(),snapshot,argument.pieces().get(leaf.descriptorIndex()).path(),leaf.source().type()),leaf.active(),unknown);
+            equal(b,snapshot.registers().get(leaf.descriptorIndex()),leaf.source().word(0,64),unknown);equal(b,snapshot.registers().get(leaf.lengthIndex()),leaf.source().word(8,64),unknown);equal(b,snapshot.registers().get(leaf.capacityIndex()),leaf.source().word(16,64),unknown);
+            Label skip=b.label("dynamic-loan-held-inactive");b.branchZero(leaf.active(),skip);nonzero(b,leaf.source().word(0,64),denied);
             Grant grant=Objects.requireNonNull(authority.grantLocked(b,frame,reserved,leaf,denied,denied,unknown));
             DynamicBorrowCandidate actual=R8NativeArenaAllocator.preflightDynamicBorrowLocked(b,rt,directory,env,leaf.source(),frame.recipientScope(),leaf.write(),denied,unknown);
-            verify(b,env,frame,reserved,leaf,grant,actual,denied);b.move(count,checkedAdd(b,count,b.literal(1),unknown));b.mark(skip);staged.add(new Staged(receipt,actual));
+            verify(b,env,frame,reserved,leaf,grant,actual,denied);b.move(receipt.allocation(),actual.view().allocationId());b.move(receipt.generation(),actual.view().generation());
+            b.move(count,checkedAdd(b,count,b.literal(1),unknown));b.mark(skip);staged.add(new Staged(receipt,actual,grant,seed.predictedDescriptor(),seed.predictedLease(),seed.predictedAddress(),seed.predictedCharge(),seed.attempted()));
         }
         for(int i=0;i<staged.size();i++)for(int j=0;j<i;j++){
             Staged a=staged.get(i),c=staged.get(j);Label skip=b.label("dynamic-loan-pair-inactive");b.branchZero(a.receipt().active(),skip);b.branchZero(c.receipt().active(),skip);
-            constant(b,eq(b,a.candidate().sourceId(),c.candidate().sourceId()),0,denied);
+            // Compatible READ arguments may borrow the same actual source into distinct child leases.
             if(a.receipt().leaf().write()||c.receipt().leaf().write())constant(b,and(b,eq(b,a.candidate().view().allocationId(),c.candidate().view().allocationId()),eq(b,a.candidate().view().generation(),c.candidate().view().generation())),0,denied);
             b.mark(skip);
         }
-        Table leases=table(b,directory,"LeaseRecord",unknown),descriptors=table(b,directory,"DescriptorHeader",unknown),slices=table(b,directory,"SliceDescriptor",unknown);
-        atMost(b,checkedAdd(b,leases.used(),count,unknown),leases.capacity(),denied);atMost(b,checkedAdd(b,descriptors.used(),count,unknown),descriptors.capacity(),denied);
-        atMost(b,checkedAdd(b,slices.used(),checkedMultiply(b,count,2,unknown),unknown),slices.capacity(),denied);
-        var start=Objects.requireNonNull(authority.startLocked(b,frame,reserved,count,unknown));b.move(startEvidence,start.evidence());
-        Label started=b.label("dynamic-loan-started");b.branchZero(start.status(),started);constant(b,start.status(),1,postStart);nonzero(b,start.evidence(),postStart);b.jump(denied);b.mark(started);nonzero(b,start.evidence(),postStart);
-        for(LoanReceipt receipt:loans){
-            Leaf leaf=receipt.leaf();Label skip=b.label("dynamic-loan-no-publication");b.branchZero(leaf.active(),skip);
-            DynamicBorrowCandidate actual=R8NativeArenaAllocator.preflightDynamicBorrowLocked(b,rt,directory,env,leaf.source(),frame.recipientScope(),leaf.write(),postStart,postStart);
-            var prepared=R8NativeArenaAllocator.prepareDynamicBorrowLocked(b,rt,directory,actual,reserved.identities(),postStart,postStart);
-            var published=R8NativeArenaAllocator.commitDynamicBorrowLocked(b,prepared);b.move(receipt.descriptor(),published.descriptorId());b.move(receipt.lease(),published.leaseId());
-            b.move(receipt.allocation(),published.allocationId());b.move(receipt.generation(),published.generation());b.mark(skip);
+        atMost(b,checkedAdd(b,first,checkedMultiply(b,count,11,unknown),unknown),end,denied);
+        return new Held(env,rt,directory,atomic,new FrameBinding(frame,reserved),new IdentityRange(first,end),count,staged);
+    }
+    static void excludeIdentities(R8WordBuilder b,Held held,IdentityRange other,Label denied,Label unknown){
+        if(held==null||other==null)return;var own=held.identities();atMost(b,other.cursor(),other.end(),unknown);
+        Reg nonempty=and(b,ult(b,own.cursor(),own.end()),ult(b,other.cursor(),other.end()));
+        constant(b,and(b,nonempty,and(b,ult(b,own.cursor(),other.end()),ult(b,other.cursor(),own.end()))),0,denied);
+    }
+    private static DynamicBorrowCandidate reobserve(R8WordBuilder b,Held held,Staged staged,Label denied,Label unknown){
+        var leaf=staged.receipt().leaf();var frame=held.binding().frame();Reservation reserved=held.binding().reservation();
+        Grant grant=Objects.requireNonNull(reserved.authority().grantLocked(b,frame,reserved,leaf,denied,denied,unknown));
+        DynamicBorrowCandidate current=R8NativeArenaAllocator.preflightDynamicBorrowLocked(b,held.runtime(),held.directory(),held.env(),leaf.source(),frame.recipientScope(),leaf.write(),denied,unknown);
+        verify(b,held.env(),frame,reserved,leaf,grant,current,denied);verify(b,held.env(),frame,reserved,leaf,staged.grant(),current,unknown);
+        var old=staged.candidate();var a=old.view();var c=current.view();
+        List<Reg> retained=List.of(old.sourceId(),old.typeIndex(),old.recipientActor(),old.recipientScope(),old.access(),old.parent(),old.extent(),a.allocationId(),a.generation(),a.base(),a.length(),a.capacity(),a.ownerBinding(),a.borrowed(),a.loanAccess());
+        List<Reg> actual=List.of(current.sourceId(),current.typeIndex(),current.recipientActor(),current.recipientScope(),current.access(),current.parent(),current.extent(),c.allocationId(),c.generation(),c.base(),c.length(),c.capacity(),c.ownerBinding(),c.borrowed(),c.loanAccess());
+        for(int i=0;i<actual.size();i++)equal(b,retained.get(i),actual.get(i),unknown);return current;
+    }
+    /** Simulate exactly the same process-owned free interval state as all other argument publishers. */
+    static void prefixHeld(R8WordBuilder b,R8NativeActorMetadataPrefix.State prefix,Held held,boolean reobserved,Label grow,Label unknown){
+        if(held==null)return;Reg cursor=b.fresh();b.move(cursor,held.identities().cursor());IdentityRange range=new IdentityRange(cursor,held.identities().end());
+        equal(b,held.binding().reservation().identities().cursor(),held.identities().cursor(),unknown);equal(b,held.binding().reservation().identities().end(),held.identities().end(),unknown);
+        for(Staged staged:held.leaves()){
+            Label skip=b.label("dynamic-loan-prefix-inactive");b.branchZero(staged.receipt().active(),skip);
+            DynamicBorrowCandidate actual=reobserved?reobserve(b,held,staged,unknown,unknown):staged.candidate();var view=actual.view();
+            var proof=R8NativeActorMetadataPrefix.previewChildLoan(b,prefix,R8NativeArenaAllocator.leaseMetadataRuntime(b,held.runtime()),held.directory(),actual.sourceId(),actual.typeIndex(),view.allocation(),view.allocationId(),view.generation(),actual.parent(),b.literal(0),b.literal(0),view.length(),view.capacity(),true,range,actual.recipientActor(),actual.recipientScope(),false,grow,unknown);
+            if(proof!=null){List<Reg> retained=List.of(staged.predictedDescriptor(),staged.predictedLease(),staged.predictedAddress(),staged.predictedCharge());List<Reg> observed=List.of(proof.descriptor(),proof.lease(),proof.address(),proof.charge());
+                for(int i=0;i<retained.size();i++)if(reobserved)equal(b,retained.get(i),observed.get(i),unknown);else b.move(retained.get(i),observed.get(i));}
+            b.mark(skip);
         }
-        var receipt=Objects.requireNonNull(authority.prepareReceiptLocked(b,frame,reserved,loans,startEvidence,postStart));nonzero(b,receipt.identity(),postStart);
-        pointer(b,receipt.row(),8,postStart);authority.commitReceiptLocked(b,receipt);release(b,gate);release(b,atomic);b.move(observation,receipt.identity());b.literal(status,0);b.jump(done);
-        b.mark(denied);release(b,gate);release(b,atomic);b.move(observation,authority.refused(b,frame,reserved,startEvidence));nonzero(b,observation,held);b.literal(status,3);b.jump(done);
-        b.mark(postStart);hold(b,directory,loans,unlock);b.jump(unlock);b.mark(unknown);b.mark(unlock);release(b,gate);release(b,atomic);b.jump(held);
-        b.mark(held);b.move(observation,authority.unresolved(b,frame,reserved,loans,startEvidence));b.literal(status,2);b.jump(done);
-        b.mark(done);return new Result(status,observation,arguments,loans);
+        equal(b,range.cursor(),checkedAdd(b,held.identities().cursor(),checkedMultiply(b,held.activeCount(),11,unknown),unknown),unknown);
+    }
+    /** Publish under the already-observed common START; merge only the dynamic descriptor words. */
+    static Result publishHeld(R8WordBuilder b,Held held,List<Slot> latestArguments,Reg actualStart,Label unknown){
+        if(held==null)throw invalid("Actual held dynamic loan population required");nonzero(b,actualStart,unknown);Reservation reserved=held.binding().reservation();
+        equal(b,reserved.identities().cursor(),held.identities().cursor(),unknown);equal(b,reserved.identities().end(),held.identities().end(),unknown);
+        List<Slot> arguments=new ArrayList<>(latestArguments);
+        for(Staged staged:held.leaves()){
+            LoanReceipt receipt=staged.receipt();Leaf leaf=receipt.leaf();Slot argument=arguments.get(leaf.ordinal());List<Reg> values=new ArrayList<>(argument.registers());
+            values.set(leaf.descriptorIndex(),receipt.descriptor());arguments.set(leaf.ordinal(),new Slot(argument.id(),argument.type(),argument.pieces(),values));
+            Label skip=b.label("dynamic-loan-held-no-publication");b.branchZero(receipt.active(),skip);
+            var actual=reobserve(b,held,staged,unknown,unknown);var prepared=R8NativeArenaAllocator.prepareDynamicBorrowLocked(b,held.runtime(),held.directory(),actual,reserved.identities(),unknown,unknown);
+            equal(b,prepared.descriptorId(),staged.predictedDescriptor(),unknown);equal(b,prepared.leaseId(),staged.predictedLease(),unknown);equal(b,prepared.backing().address(),staged.predictedAddress(),unknown);equal(b,prepared.backing().charge(),staged.predictedCharge(),unknown);
+            b.move(receipt.descriptor(),prepared.descriptorId());b.move(receipt.lease(),prepared.leaseId());b.literal(staged.attempted(),1);
+            var published=R8NativeArenaAllocator.commitDynamicBorrowLocked(b,prepared);equal(b,published.descriptorId(),receipt.descriptor(),unknown);equal(b,published.leaseId(),receipt.lease(),unknown);
+            equal(b,published.allocationId(),receipt.allocation(),unknown);equal(b,published.generation(),receipt.generation(),unknown);b.mark(skip);
+        }
+        equal(b,reserved.identities().cursor(),checkedAdd(b,held.identities().cursor(),checkedMultiply(b,held.activeCount(),11,unknown),unknown),unknown);
+        var receipt=Objects.requireNonNull(reserved.authority().prepareReceiptLocked(b,held.binding().frame(),reserved,held.receipts(),actualStart,unknown));nonzero(b,receipt.identity(),unknown);pointer(b,receipt.row(),8,unknown);reserved.authority().commitReceiptLocked(b,receipt);
+        return new Result(b.literal(0),receipt.identity(),arguments,held.receipts());
+    }
+    static void holdHeld(R8WordBuilder b,Held held,Label unknown){
+        if(held==null)return;for(Staged staged:held.leaves()){
+            Label skip=b.label("dynamic-held-loan-not-attempted"),descriptor=b.label("dynamic-held-loan-missing-lease"),done=b.label("dynamic-held-loan-missing-descriptor");b.branchZero(staged.attempted(),skip);
+            var receipt=staged.receipt();Reg allocation=lookup(b,table(b,held.directory(),"AllocationHeader",unknown),receipt.allocation(),unknown);equal(b,field(b,allocation,"AllocationHeader","generation"),receipt.generation(),unknown);setField(b,allocation,"AllocationHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","UNKNOWN")));
+            Reg lease=lookup(b,table(b,held.directory(),"LeaseRecord",unknown),receipt.lease(),descriptor);setField(b,lease,"LeaseRecord","state",b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN")));b.mark(descriptor);
+            Reg row=lookup(b,table(b,held.directory(),"DescriptorHeader",unknown),receipt.descriptor(),done);setField(b,row,"DescriptorHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")));b.mark(done);b.mark(skip);
+        }
+    }
+    static Reg unresolvedHeld(R8WordBuilder b,Held held,Reg commonStart){return held==null?b.literal(0):held.binding().reservation().authority().unresolved(b,held.binding().frame(),held.binding().reservation(),held.receipts(),commonStart);}
+    static Result emit(R8WordBuilder b,Environment env,R8NativeCallBorrow.Frame frame,Reservation reserved,List<Slot> preparedArguments,List<Plan> plans,Label invalid){
+        Runtime rt=reserved.runtime();Authority authority=Objects.requireNonNull(reserved.authority());Reg status=b.literal(0),observation=b.literal(0),startEvidence=b.literal(0);
+        Reg directory=directory(b,rt.context(),invalid),gate=directoryLock(b,directory),atomic=reserved.atomicGate();pointer(b,atomic,4,invalid);constant(b,eq(b,gate,atomic),0,invalid);
+        Label denied=b.label("dynamic-loan-not-started"),unknown=b.label("dynamic-loan-preflight-unknown"),postStart=b.label("dynamic-loan-post-start-unknown"),unlock=b.label("dynamic-loan-unlock-unknown"),heldUnknown=b.label("dynamic-loan-held"),done=b.label("dynamic-loan-result");
+        acquire(b,atomic);acquire(b,gate);
+        Held held=stageHeld(b,env,rt,directory,atomic,frame,reserved,preparedArguments,plans,denied,unknown);Reg count=held.activeCount();
+        Table leases=table(b,directory,"LeaseRecord",unknown),descriptors=table(b,directory,"DescriptorHeader",unknown),slices=table(b,directory,"SliceDescriptor",unknown);
+        atMost(b,checkedAdd(b,leases.used(),count,unknown),leases.capacity(),denied);atMost(b,checkedAdd(b,descriptors.used(),count,unknown),descriptors.capacity(),denied);atMost(b,checkedAdd(b,slices.used(),checkedMultiply(b,count,2,unknown),unknown),slices.capacity(),denied);
+        var prefix=R8NativeActorMetadataPrefix.begin(b,rt,directory,reserved.metadataPrefix(),null,denied,unknown);prefixHeld(b,prefix,held,false,denied,unknown);var before=R8NativeActorMetadataPrefix.finish(b,prefix,unknown);
+        var start=Objects.requireNonNull(authority.startLocked(b,frame,reserved,count,unknown));b.move(startEvidence,start.evidence());Label started=b.label("dynamic-loan-started");b.branchZero(start.status(),started);constant(b,start.status(),1,postStart);nonzero(b,start.evidence(),postStart);b.jump(denied);b.mark(started);nonzero(b,start.evidence(),postStart);
+        prefix=R8NativeActorMetadataPrefix.begin(b,rt,directory,reserved.metadataPrefix(),before,postStart,postStart);prefixHeld(b,prefix,held,true,postStart,postStart);var observed=R8NativeActorMetadataPrefix.finish(b,prefix,postStart);
+        Result published=publishHeld(b,held,preparedArguments,startEvidence,postStart);R8NativeActorMetadataPrefix.verifyPublished(b,directory,observed,postStart);
+        release(b,gate);release(b,atomic);b.move(observation,published.observation());b.literal(status,0);b.jump(done);
+        b.mark(denied);release(b,gate);release(b,atomic);b.move(observation,authority.refused(b,frame,reserved,startEvidence));nonzero(b,observation,heldUnknown);b.literal(status,3);b.jump(done);
+        b.mark(postStart);holdHeld(b,held,unlock);b.jump(unlock);b.mark(unknown);b.mark(unlock);release(b,gate);release(b,atomic);b.jump(heldUnknown);
+        b.mark(heldUnknown);b.move(observation,unresolvedHeld(b,held,startEvidence));b.literal(status,2);b.mark(done);return new Result(status,observation,published.arguments(),held.receipts());
     }
 
     /** Exact retained active dynamic loan at known frame exit; the provider authenticates original loan receipt and current carrier. */

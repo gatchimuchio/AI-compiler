@@ -121,6 +121,9 @@ final class R8Product {
     static final String DP12_BORROWED_REGISTERED_PROJECTION_GUARD_SUPPLEMENT_SHA256 = "c4cf5fff8f493f5e8e2f6f619e065362a54ff874f8fbb22727e22b8ee517356f";
     static final String DP12_ACTOR_START_METADATA_PREFIX_SUPPLEMENT_SHA256 = "8c758bd515a0a08c34617dadabfded2a9e70a19004a6b339d67a2711097d86ec";
     static final String DP12_SCOPED_PRIVATE_REGISTERED_METADATA_PREFIX_SUPPLEMENT_SHA256 = "94d13935fac2b2c7f2b040ef546acbc50242d56070674b92daea1e809234488e";
+    static final String DP12_PRIVATE_COMMON_SHARED_FRAME_SUPPLEMENT_SHA256 = "a640ad9d470543716bd21bc34cb4a5421e91c1c4c7d9f98fbc70514df8ded2b5";
+    static final String DP12_DYNAMIC_CALL_HELD_PREFIX_SUPPLEMENT_SHA256 = "a2341aa8a86253ab9c507bc0d818814fc55a0415ac8b230cb1454f9351956870";
+    static final String DP12_COMPLETE_PRIVATE_ARGUMENT_RESULT_SUPPLEMENT_SHA256 = "ec648fdd114613d02bd16cce67736d81f285b076bd8f644bb670887cbe888dec";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -892,6 +895,24 @@ final class R8Product {
         require("AIC.DesignEvidenceSupplement/1".equals(scopedPrivateRegisteredMetadataPrefixCorrection.get("schema"))&&HANDOFF_SHA256.equals(scopedPrivateRegisteredMetadataPrefixCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeScopedPrivateRegisteredMetadataPrefixSupplement.json");
         for(Object raw:Json.array(scopedPrivateRegisteredMetadataPrefixCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeScopedPrivateRegisteredMetadataPrefixSupplement.json");}
         require(hashes.putIfAbsent("DP12_NativeScopedPrivateRegisteredMetadataPrefixSupplement.json",DP12_SCOPED_PRIVATE_REGISTERED_METADATA_PREFIX_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeScopedPrivateRegisteredMetadataPrefixSupplement.json");
+        byte[] privateCommonSharedFrame=readResource("DP12_NativePrivateCommonSharedFrameSupplement.json");
+        requireHash(privateCommonSharedFrame,DP12_PRIVATE_COMMON_SHARED_FRAME_SUPPLEMENT_SHA256,"DP12_NativePrivateCommonSharedFrameSupplement.json");
+        Map<String,Object> privateCommonSharedFrameCorrection=object(Json.parse(privateCommonSharedFrame));
+        require("AIC.DesignEvidenceSupplement/1".equals(privateCommonSharedFrameCorrection.get("schema"))&&HANDOFF_SHA256.equals(privateCommonSharedFrameCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativePrivateCommonSharedFrameSupplement.json");
+        for(Object raw:Json.array(privateCommonSharedFrameCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativePrivateCommonSharedFrameSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativePrivateCommonSharedFrameSupplement.json",DP12_PRIVATE_COMMON_SHARED_FRAME_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativePrivateCommonSharedFrameSupplement.json");
+        byte[] dynamicCallHeldPrefix=readResource("DP12_NativeDynamicCallHeldPrefixSupplement.json");
+        requireHash(dynamicCallHeldPrefix,DP12_DYNAMIC_CALL_HELD_PREFIX_SUPPLEMENT_SHA256,"DP12_NativeDynamicCallHeldPrefixSupplement.json");
+        Map<String,Object> dynamicCallHeldPrefixCorrection=object(Json.parse(dynamicCallHeldPrefix));
+        require("AIC.DesignEvidenceSupplement/1".equals(dynamicCallHeldPrefixCorrection.get("schema"))&&HANDOFF_SHA256.equals(dynamicCallHeldPrefixCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeDynamicCallHeldPrefixSupplement.json");
+        for(Object raw:Json.array(dynamicCallHeldPrefixCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeDynamicCallHeldPrefixSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeDynamicCallHeldPrefixSupplement.json",DP12_DYNAMIC_CALL_HELD_PREFIX_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeDynamicCallHeldPrefixSupplement.json");
+        byte[] completePrivateArgumentResult=readResource("DP12_NativeCompletePrivateArgumentResultSupplement.json");
+        requireHash(completePrivateArgumentResult,DP12_COMPLETE_PRIVATE_ARGUMENT_RESULT_SUPPLEMENT_SHA256,"DP12_NativeCompletePrivateArgumentResultSupplement.json");
+        Map<String,Object> completePrivateArgumentResultCorrection=object(Json.parse(completePrivateArgumentResult));
+        require("AIC.DesignEvidenceSupplement/1".equals(completePrivateArgumentResultCorrection.get("schema"))&&HANDOFF_SHA256.equals(completePrivateArgumentResultCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeCompletePrivateArgumentResultSupplement.json");
+        for(Object raw:Json.array(completePrivateArgumentResultCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeCompletePrivateArgumentResultSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeCompletePrivateArgumentResultSupplement.json",DP12_COMPLETE_PRIVATE_ARGUMENT_RESULT_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeCompletePrivateArgumentResultSupplement.json");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

@@ -2,6 +2,7 @@ package aic;
 
 import aic.R8MachineIR.Label;
 import aic.R8MachineIR.Reg;
+import aic.R8NativeArenaAllocator.Runtime;
 import aic.R8NativeManagedLowering.Environment;
 import aic.R8NativeManagedLowering.Piece;
 import aic.R8NativeManagedLowering.ValueShape;
@@ -163,7 +164,7 @@ final class R8NativeSharedBoundary {
             Reg active=activePath(b,env.graph(),snapshot,piece.path(),type);if(R8TypedCore.bool(type.definition(),"nullable"))active=and(b,active,not(b,eq(b,snapshot.registers().get(i),b.literal(0))));constant(b,active,0,invalid);
         }
     }
-    /** Each explicit active control MOVE consumes one distinct original SSA carrier. Never reserve the same control twice. */
+    /** An active MOVE consumes its original SSA carrier, so no other active path may use that descriptor. */
     private static void uniqueSharedMoves(R8WordBuilder b,List<Plan> arguments,Label denied,Label invalid){
         int bound=arguments.stream().flatMap(plan->plan.leaves().stream()).filter(leaf->leaf.controlMove()||leaf.viewMove()).mapToInt(leaf->1).sum();if(bound==0)return;
         Reg scratch=b.scratch(Math.multiplyExact(8L,bound),8).base(),used=b.literal(0);
@@ -174,9 +175,57 @@ final class R8NativeSharedBoundary {
             require(b,not(b,eq(b,prior,descriptor)),denied);b.move(index,add(b,index,b.literal(1)));b.jump(scan);b.mark(insert);
             require(b,ult(b,used,b.literal(bound)),invalid);b.storeWord(checkedAdd(b,scratch,checkedMultiply(b,used,8,invalid),invalid),0,descriptor);b.move(used,add(b,used,b.literal(1)));b.mark(inactive);
         }
+        for(Plan argument:arguments)for(Leaf leaf:argument.leaves())if(!leaf.controlMove()&&!leaf.viewMove()){
+            Label inactive=b.label("shared-copy-source-inactive"),scan=b.label("shared-copy-check-moved-source");b.branchZero(leaf.active(),inactive);Reg descriptor=leaf.source().single(),index=b.literal(0);
+            b.mark(scan);b.branchZero(ult(b,index,used),inactive);Reg prior=loadWord(b,checkedAdd(b,scratch,checkedMultiply(b,index,8,invalid),invalid),0);require(b,not(b,eq(b,prior,descriptor)),denied);b.move(index,add(b,index,b.literal(1)));b.jump(scan);b.mark(inactive);
+        }
     }
     record FrameBatch(List<Plan> arguments,List<R8NativeSharedTransport.PendingFrame> pending){FrameBatch{arguments=List.copyOf(arguments);pending=List.copyOf(pending);}}
     record FrameResults(List<List<Replacement>> replacements){FrameResults{replacements=replacements.stream().map(List::copyOf).toList();}}
+    static List<R8NativeScopedForestShares.ActiveRange> ranges(FrameBatch batch){
+        if(batch==null)return List.of();return batch.pending().stream().map(item->new R8NativeScopedForestShares.ActiveRange(item.leaf().active(),item.identities())).toList();
+    }
+    static Reg activeDescriptorCount(R8WordBuilder b,FrameBatch batch){
+        Reg count=b.literal(0);if(batch!=null)for(var pending:batch.pending())b.move(count,add(b,count,pending.leaf().active()));return count;
+    }
+    /** A stored copy and fixed copy may coexist; an exact shared descriptor used by any MOVE must be unique. */
+    static void distinctStoredSharedSource(R8WordBuilder b,FrameBatch batch,Reg storedSource,Reg storedMoving,Label denied){
+        if(batch==null)return;for(var item:batch.pending()){
+            var leaf=item.leaf();Reg moving=leaf.controlMove()||leaf.viewMove()?b.literal(1):storedMoving;
+            constant(b,and(b,leaf.active(),and(b,moving,eq(b,leaf.source().single(),storedSource))),0,denied);
+        }
+    }
+    /** Reserve top shared frame paths without acquiring the common transaction's physical gates. */
+    static FrameBatch reserveFrame(R8WordBuilder b,Environment env,R8NativeSharedTransport.FrameAdmission frame,List<Plan> arguments,
+                                   R8NativeSharedTransport.FrameAuthority authority,Label unavailable,Label denied,Label unknown){
+        uniqueSharedMoves(b,arguments,denied,unknown);List<R8NativeSharedTransport.PendingFrame> pending=new ArrayList<>();
+        for(Plan argument:arguments)for(Leaf leaf:argument.leaves()){
+            Label inactive=b.label("frame-share-reservation-inactive");b.branchZero(leaf.active(),inactive);pending.add(R8NativeSharedTransport.reserveFrame(b,env,frame,leaf,authority,unavailable,unknown));b.mark(inactive);
+        }
+        return new FrameBatch(arguments,pending);
+    }
+    static void stageFrameLocked(R8WordBuilder b,Environment env,R8NativeSharedTransport.FrameAdmission frame,FrameBatch batch,Runtime common,Reg directory,Reg atomicGate,R8NativeActorMetadataPrefix.State prefix,Label unavailable,Label denied,Label unknown){
+        if(batch==null)return;for(var item:batch.pending()){
+            Label inactive=b.label("common-frame-share-stage-inactive");b.branchZero(item.leaf().active(),inactive);R8NativeSharedTransport.stageFrameLocked(b,env,frame,item,common,directory,atomicGate,prefix,unavailable,denied,unknown);b.mark(inactive);
+        }
+    }
+    static void reobserveFrameLocked(R8WordBuilder b,Environment env,R8NativeSharedTransport.FrameAdmission frame,FrameBatch batch,R8NativeSharedTransport.FrameAuthority authority,Runtime common,Reg directory,Reg atomicGate,R8NativeActorMetadataPrefix.State prefix,Reg startEvidence,Label unknown){
+        if(batch==null)return;for(var item:batch.pending()){
+            Label inactive=b.label("common-frame-share-reobserve-inactive");b.branchZero(item.leaf().active(),inactive);R8NativeSharedTransport.reobserveFrameLocked(b,env,frame,item,authority,common,directory,atomicGate,prefix,startEvidence,unknown);b.mark(inactive);
+        }
+    }
+    static FrameResults commitFrameLocked(R8WordBuilder b,Environment env,R8NativeSharedTransport.FrameAdmission frame,FrameBatch batch,R8NativeSharedTransport.FrameAuthority authority,Runtime common,Reg directory,Reg atomicGate,Reg startEvidence,Label unknown){
+        if(batch==null)return new FrameResults(List.of());List<List<Replacement>> arguments=new ArrayList<>();int prior=0;
+        for(Plan argument:batch.arguments()){
+            List<Replacement> replacements=new ArrayList<>();for(Leaf leaf:argument.leaves()){
+                var pending=batch.pending().get(prior++);if(pending.leaf()!=leaf)throw invalid("Exact shared common frame receipt path differs");
+                Reg descriptor=b.literal(0),observation=b.literal(0);Label inactive=b.label("common-frame-share-publication-inactive");b.branchZero(leaf.active(),inactive);
+                var actual=R8NativeSharedTransport.commitFrameLocked(b,env,frame,pending,authority,common,directory,atomicGate,startEvidence,unknown);
+                b.move(descriptor,actual.actual().descriptorId());b.move(observation,actual.observation());b.mark(inactive);replacements.add(new Replacement(leaf,descriptor,observation));
+            }arguments.add(List.copyOf(replacements));
+        }
+        if(prior!=batch.pending().size())throw invalid("Unused common frame share reservation");return new FrameResults(arguments);
+    }
     /** The actual current frame ticket owns settlement of every retained reservation if the batch cannot complete. */
     static FrameBatch stageFrame(R8WordBuilder b,Environment env,R8NativeSharedTransport.FrameAdmission frame,List<Plan> arguments,
                                  R8NativeSharedTransport.FrameAuthority authority,Label unavailable,Label denied,Label unknown){

@@ -175,39 +175,132 @@ final class R8NativeSharedTransport {
         expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);
         equal(b,field(b,lease,"LeaseRecord","shared_scope"),reservation.pending().sourceUse().sharedScopeId(),denied);
     }
-    record FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation,boolean controlMove,boolean viewMove){
-        FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation){this(frameTicket,sourceDescriptor,recipientDescriptor,observation,false,false);}
-        FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation,boolean controlMove){this(frameTicket,sourceDescriptor,recipientDescriptor,observation,controlMove,false);}
+    record FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation,boolean controlMove,boolean viewMove,Reg startEvidence){
+        FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation){this(frameTicket,sourceDescriptor,recipientDescriptor,observation,false,false,null);}
+        FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation,boolean controlMove){this(frameTicket,sourceDescriptor,recipientDescriptor,observation,controlMove,false,null);}
+        FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation,boolean controlMove,boolean viewMove){this(frameTicket,sourceDescriptor,recipientDescriptor,observation,controlMove,viewMove,null);}
         FrameReceipt{if(controlMove&&viewMove)throw invalid("Shared receipt cannot denote two transfer kinds");}
     }
+    record FrameObservation(FrameReservation reservation,Reg startEvidence){FrameObservation{Objects.requireNonNull(reservation);Objects.requireNonNull(startEvidence);}}
     interface FrameAuthority {
         FrameReservation admit(R8WordBuilder b,Environment env,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,Label unavailable,Label unknown);
         FrameReceipt committed(R8WordBuilder b,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,FrameReservation reservation,SharedViewTransition actual,Label unknown);
+        /** Reobserve actual common frame START and its exact original leaf grant without a separate start event. */
+        FrameObservation reobserveLocked(R8WordBuilder b,Environment env,Reg directory,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,FrameReservation reservation,Reg startEvidence,Label unknown);
+        FrameReceipt committedLocked(R8WordBuilder b,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,FrameReservation reservation,SharedViewTransition actual,Reg startEvidence,Label unknown);
         Reg notStarted(R8WordBuilder b,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,FrameReservation reservation,Label unknown);
     }
-    record PendingFrame(R8NativeSharedBoundary.Leaf leaf,FrameReservation reservation,R8NativeArenaAllocator.IdentityRange identities){}
-    /** First reserve and check all dynamically active frame input paths. No recipient descriptor is published here. */
-    static PendingFrame stageFrame(R8WordBuilder b,Environment env,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,FrameAuthority authority,
-                                   Label unavailable,Label denied,Label unknown){
+    record PendingFrame(R8NativeSharedBoundary.Leaf leaf,FrameReservation reservation,R8NativeArenaAllocator.IdentityRange identities,Reg allocation,Reg generation,Reg lease,Reg predicted,Reg attempted){}
+    private static void frameLeaf(R8WordBuilder b,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,Label unknown){
         if(!java.util.Set.of("call.direct","call.indirect","invoke","ret","error.return","exception.raise","resume").contains(frame.occurrence().operation().opcode()))
             throw invalid("Exact admitted private call or frame-exit boundary required");
         constant(b,leaf.active(),1,unknown);
-        FrameReservation reservation=Objects.requireNonNull(authority.admit(b,env,frame,leaf,unavailable,unknown));Runtime runtime=reservation.runtime();SharedTransportGrant grant=reservation.pending();
-        if(!Objects.equals(runtime.context(),env.context())||!Objects.equals(runtime.actor(),env.actor())||!Objects.equals(runtime.scope(),env.scope()))
+    }
+    private static void frameBinding(R8WordBuilder b,Environment env,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,FrameReservation reservation,Label unknown){
+        frameLeaf(b,frame,leaf,unknown);
+        Runtime runtime=reservation.runtime();
+        if(!Objects.equals(runtime.context(),env.context()))
             throw invalid("Actual private frame transport source context differs");
+        equal(b,runtime.actor(),env.actor(),unknown);equal(b,runtime.scope(),env.scope(),unknown);
         equal(b,reservation.frameTicket(),frame.frameTicket(),unknown);nonzero(b,reservation.reservationEvidence(),unknown);
+    }
+    /** Reserve exact material before the enclosing all-argument transaction takes its gates. */
+    static PendingFrame reserveFrame(R8WordBuilder b,Environment env,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,FrameAuthority authority,Label unavailable,Label unknown){
+        frameLeaf(b,frame,leaf,unknown);FrameReservation reservation=Objects.requireNonNull(authority.admit(b,env,frame,leaf,unavailable,unknown));frameBinding(b,env,frame,leaf,reservation,unknown);Runtime runtime=reservation.runtime();
         var ids=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(15),unknown);
+        return new PendingFrame(leaf,reservation,ids,b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0));
+    }
+    private static void prepareFrameLocked(R8WordBuilder b,Environment env,FrameAdmission frame,PendingFrame pending,Reg directory,Label denied,Label unknown){
+        var leaf=pending.leaf();var reservation=pending.reservation();Runtime runtime=reservation.runtime();SharedTransportGrant grant=reservation.pending();frameBinding(b,env,frame,leaf,reservation,unknown);
+        verifyReturnSource(b,env,directory,leaf,reservation,denied,unknown);
+        if(leaf.controlMove())R8NativeArenaAllocator.stageSharedControlMoveLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,denied,denied,unknown);
+        else if(leaf.viewMove()){for(Reg absent:List.of(grant.sourceClock(),grant.recipientClock(),grant.handoffEvent()))constant(b,absent,0,unknown);R8NativeArenaAllocator.stageSharedRegisteredLocked(b,runtime,directory,env,leaf.source(),grant,frame,b.literal(0),denied,denied,unknown);}
+        else R8NativeArenaAllocator.stageSharedFrameLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,denied,denied,unknown);
+    }
+    private static void commonFrameBinding(R8WordBuilder b,PendingFrame pending,Runtime common,Reg directory,Reg atomicGate,Label unknown){
+        var runtime=pending.reservation().runtime();var grant=pending.reservation().pending();if(!runtime.context().equals(common.context()))throw invalid("Exact private frame common metadata directory required");
+        equal(b,runtime.arenaDirectory(),common.arenaDirectory(),unknown);equal(b,runtime.actor(),common.actor(),unknown);equal(b,runtime.scope(),common.scope(),unknown);equal(b,grant.sourceUse().atomicGate(),atomicGate,unknown);
+        pointer(b,atomicGate,4,unknown);constant(b,eq(b,atomicGate,directoryLock(b,directory)),0,unknown);
+    }
+    static void stageFrameLocked(R8WordBuilder b,Environment env,FrameAdmission frame,PendingFrame pending,Runtime common,Reg directory,Reg atomicGate,R8NativeActorMetadataPrefix.State prefix,Label unavailable,Label denied,Label unknown){
+        commonFrameBinding(b,pending,common,directory,atomicGate,unknown);prepareFrameLocked(b,env,frame,pending,directory,denied,unknown);var leaf=pending.leaf();
+        Reference selected=reference(b,directory,leaf.source().single(),env.index(b,leaf.type()),denied,unknown);
+        b.move(pending.allocation(),selected.allocationId());b.move(pending.generation(),selected.generation());b.move(pending.lease(),selected.leaseId());
+        if(leaf.controlMove())b.move(pending.predicted(),R8NativeArenaAllocator.reservedSharedControlDescriptor(b,pending.identities(),unavailable,unknown));
+        else{
+            b.move(pending.predicted(),R8NativeArenaAllocator.reservedSharedViewDescriptor(b,pending.identities(),unavailable,unknown));
+            var grant=pending.reservation().pending();R8NativeActorMetadataPrefix.preview(b,prefix,common,directory,leaf.type(),leaf.source().single(),env.index(b,leaf.type()),grant.recipientActor(),grant.recipientScope(),b.literal(0),pending.identities(),unavailable,unknown);
+        }
+    }
+    private static List<Reg> grantWords(SharedTransportGrant grant){
+        var use=grant.sourceUse();if(use.initial()!=null)throw invalid("Scoped shared transfer cannot initialize an atomic location");
+        return List.of(use.atomicGate(),use.actorGeneration(),use.sharedScopeId(),use.syncBindingId(),use.authorityEvidence(),grant.sourceDescriptor(),grant.sourceType(),grant.targetType(),grant.recipientActor(),grant.recipientActorGeneration(),grant.recipientScope(),grant.recipientScopeKind(),grant.recipientScopeIdentity(),grant.recipientLifetime(),grant.sourceClock(),grant.recipientClock(),grant.handoffEvent(),grant.boundaryIdentity(),grant.authorityEvidence());
+    }
+    private static List<Reg> returnWords(ReturnSourceGrant grant){return List.of(grant.sourceDescriptor(),grant.sourceType(),grant.sourceIdentity(),grant.sourceLifetime(),grant.lifetimeProfile(),grant.syncProfile(),grant.syncBinding(),grant.lifetimeEvidence());}
+    private static void compareWords(R8WordBuilder b,List<Reg> before,List<Reg> after,Label unknown){for(int i=0;i<before.size();i++)equal(b,before.get(i),after.get(i),unknown);}
+    static void reobserveFrameLocked(R8WordBuilder b,Environment env,FrameAdmission frame,PendingFrame pending,FrameAuthority authority,Runtime common,Reg directory,Reg atomicGate,R8NativeActorMetadataPrefix.State prefix,Reg startEvidence,Label unknown){
+        nonzero(b,startEvidence,unknown);var before=pending.reservation();var observed=Objects.requireNonNull(authority.reobserveLocked(b,env,directory,frame,pending.leaf(),before,startEvidence,unknown));equal(b,observed.startEvidence(),startEvidence,unknown);
+        var actual=observed.reservation();frameBinding(b,env,frame,pending.leaf(),actual,unknown);equal(b,actual.reservationEvidence(),before.reservationEvidence(),unknown);
+        equal(b,actual.runtime().arenaDirectory(),before.runtime().arenaDirectory(),unknown);compareWords(b,grantWords(before.pending()),grantWords(actual.pending()),unknown);
+        if((before.returned()==null)!=(actual.returned()==null))throw invalid("Shared frame return provenance changed at the actual boundary");if(before.returned()!=null)compareWords(b,returnWords(before.returned()),returnWords(actual.returned()),unknown);
+        var source=reference(b,directory,pending.leaf().source().single(),env.index(b,pending.leaf().type()),unknown,unknown);
+        equal(b,pending.allocation(),source.allocationId(),unknown);equal(b,pending.generation(),source.generation(),unknown);equal(b,pending.lease(),source.leaseId(),unknown);
+        Reg descriptor=pending.leaf().controlMove()?R8NativeArenaAllocator.reservedSharedControlDescriptor(b,pending.identities(),unknown,unknown):
+                R8NativeArenaAllocator.reservedSharedViewDescriptor(b,pending.identities(),unknown,unknown);equal(b,pending.predicted(),descriptor,unknown);
+        stageFrameLocked(b,env,frame,pending,common,directory,atomicGate,prefix,unknown,unknown,unknown);
+    }
+    /** First reserve and check all dynamically active standalone frame paths. */
+    static PendingFrame stageFrame(R8WordBuilder b,Environment env,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,FrameAuthority authority,
+                                   Label unavailable,Label denied,Label unknown){
+        var pending=reserveFrame(b,env,frame,leaf,authority,unavailable,unknown);var reservation=pending.reservation();Runtime runtime=reservation.runtime();SharedTransportGrant grant=reservation.pending();
         Reg directory=directory(b,runtime.context(),unknown),gate=directoryLock(b,directory),atomic=grant.sourceUse().atomicGate();pointer(b,atomic,4,unknown);
         Label refused=b.label("shared-frame-stage-refused"),unresolved=b.label("shared-frame-stage-unresolved"),done=b.label("shared-frame-stage-ready");
         acquire(b,atomic);acquire(b,gate);
-        verifyReturnSource(b,env,directory,leaf,reservation,refused,unresolved);
-        if(leaf.controlMove())R8NativeArenaAllocator.stageSharedControlMoveLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,refused,refused,unresolved);
-        else if(leaf.viewMove()){for(Reg absent:List.of(grant.sourceClock(),grant.recipientClock(),grant.handoffEvent()))constant(b,absent,0,unresolved);R8NativeArenaAllocator.stageSharedRegisteredLocked(b,runtime,directory,env,leaf.source(),grant,frame,b.literal(0),refused,refused,unresolved);}
-        else R8NativeArenaAllocator.stageSharedFrameLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,refused,refused,unresolved);
+        prepareFrameLocked(b,env,frame,pending,directory,refused,unresolved);
         release(b,gate);release(b,atomic);b.jump(done);
         b.mark(refused);release(b,gate);release(b,atomic);nonzero(b,authority.notStarted(b,frame,leaf,reservation,unknown),unknown);b.jump(denied);
         b.mark(unresolved);release(b,gate);release(b,atomic);b.jump(unknown);b.mark(done);
-        return new PendingFrame(leaf,reservation,ids);
+        return pending;
+    }
+    private static SharedViewTransition publishFrameLocked(R8WordBuilder b,Environment env,FrameAdmission frame,PendingFrame pending,Reg directory,Label growth,Label refused,Label stale,Label unresolved){
+        var leaf=pending.leaf();var reservation=pending.reservation();Runtime runtime=reservation.runtime();SharedTransportGrant grant=reservation.pending();
+        verifyReturnSource(b,env,directory,leaf,reservation,refused,unresolved);
+        if(leaf.controlMove())return R8NativeArenaAllocator.sharedFrameControlMoveLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,pending.identities(),growth,refused,stale,unresolved);
+        if(leaf.viewMove()){for(Reg absent:List.of(grant.sourceClock(),grant.recipientClock(),grant.handoffEvent()))constant(b,absent,0,unresolved);return R8NativeArenaAllocator.sharedRegisteredLocked(b,runtime,directory,env,leaf.source(),grant,frame,b.literal(0),pending.identities(),growth,refused,stale,unresolved);}
+        return R8NativeArenaAllocator.sharedFrameLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,pending.identities(),growth,refused,stale,unresolved);
+    }
+    private static void frameReceipt(R8WordBuilder b,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,SharedViewTransition actual,FrameReceipt receipt,Label unknown){
+        if(receipt.controlMove()!=leaf.controlMove()||actual.controlMove()!=leaf.controlMove()||receipt.viewMove()!=leaf.viewMove()||actual.viewMove()!=leaf.viewMove())throw invalid("Actual shared MOVE receipt differs from selected policy");
+        equal(b,receipt.frameTicket(),frame.frameTicket(),unknown);equal(b,receipt.sourceDescriptor(),leaf.source().single(),unknown);equal(b,receipt.recipientDescriptor(),actual.descriptorId(),unknown);nonzero(b,receipt.observation(),unknown);
+    }
+    /** The enclosing frame START is already observed and the common gates stay held; every failure is unresolved. */
+    static Result commitFrameLocked(R8WordBuilder b,Environment env,FrameAdmission frame,PendingFrame pending,FrameAuthority authority,Runtime common,Reg directory,Reg atomicGate,Reg startEvidence,Label unknown){
+        nonzero(b,startEvidence,unknown);commonFrameBinding(b,pending,common,directory,atomicGate,unknown);var leaf=pending.leaf();var reservation=pending.reservation();frameBinding(b,env,frame,leaf,reservation,unknown);
+        Reg type=env.index(b,leaf.type());Reference source=reference(b,directory,leaf.source().single(),type,unknown,unknown);
+        Reg predicted=leaf.controlMove()?R8NativeArenaAllocator.reservedSharedControlDescriptor(b,pending.identities(),unknown,unknown):R8NativeArenaAllocator.reservedSharedViewDescriptor(b,pending.identities(),unknown,unknown);
+        equal(b,predicted,pending.predicted(),unknown);equal(b,source.allocationId(),pending.allocation(),unknown);equal(b,source.generation(),pending.generation(),unknown);equal(b,source.leaseId(),pending.lease(),unknown);
+        b.literal(pending.attempted(),1);
+        SharedViewTransition actual=publishFrameLocked(b,env,frame,pending,directory,unknown,unknown,unknown,unknown);
+        equal(b,actual.descriptorId(),predicted,unknown);equal(b,actual.allocationId(),source.allocationId(),unknown);equal(b,actual.generation(),source.generation(),unknown);equal(b,actual.leaseId(),source.leaseId(),unknown);
+        Reference recipient=reference(b,directory,predicted,type,unknown,unknown);equal(b,recipient.allocationId(),source.allocationId(),unknown);equal(b,recipient.generation(),source.generation(),unknown);equal(b,recipient.leaseId(),source.leaseId(),unknown);
+        equal(b,field(b,recipient.descriptor(),"DescriptorHeader","owner_actor_id"),reservation.pending().recipientActor(),unknown);equal(b,field(b,recipient.descriptor(),"DescriptorHeader","scope_id"),frame.recipientScope(),unknown);
+        if(leaf.controlMove()||leaf.viewMove()){Reg original=lookup(b,table(b,directory,"DescriptorHeader",unknown),leaf.source().single(),unknown);expectedField(b,original,"DescriptorHeader","state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"),unknown);}
+        FrameReceipt receipt=Objects.requireNonNull(authority.committedLocked(b,frame,leaf,reservation,actual,startEvidence,unknown));frameReceipt(b,frame,leaf,actual,receipt,unknown);
+        if(receipt.startEvidence()==null)throw invalid("Actual common frame START receipt is required");equal(b,receipt.startEvidence(),startEvidence,unknown);return new Result(actual,receipt.observation());
+    }
+    static void holdFrameLocked(R8WordBuilder b,Reg directory,PendingFrame pending,Label unknown){
+        Label skip=b.label("private-frame-shared-hold-inactive");b.branchZero(pending.leaf().active(),skip);b.branchZero(pending.attempted(),skip);
+        Reg allocation=lookup(b,table(b,directory,"AllocationHeader",unknown),pending.allocation(),unknown),lease=lookup(b,table(b,directory,"LeaseRecord",unknown),pending.lease(),unknown);
+        equal(b,field(b,allocation,"AllocationHeader","generation"),pending.generation(),unknown);equal(b,field(b,lease,"LeaseRecord","allocation_id"),pending.allocation(),unknown);
+        setField(b,allocation,"AllocationHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","UNKNOWN")));
+        setField(b,lease,"LeaseRecord","state",b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN")));
+        Reg scope=lookup(b,table(b,directory,"SharedScopeRecord",unknown),pending.reservation().pending().sourceUse().sharedScopeId(),unknown);
+        setField(b,scope,"SharedScopeRecord","quiescence",b.literal(R8NativeSidecars.enumCode("ENUM_QUIESCENCE","UNKNOWN")));
+        for(Reg id:List.of(pending.leaf().source().single(),pending.predicted())){
+            Label absent=b.label("private-frame-shared-hold-descriptor-absent");b.branchZero(id,absent);Reg descriptor=lookup(b,table(b,directory,"DescriptorHeader",unknown),id,absent);
+            b.branchZero(eq(b,field(b,descriptor,"DescriptorHeader","state"),b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"))),absent);
+            setField(b,descriptor,"DescriptorHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")));b.mark(absent);
+        }b.mark(skip);
     }
     /** Revalidate the same pending source/grant before publishing; all frame resource reservations precede this phase. */
     static Result commitFrame(R8WordBuilder b,Environment env,FrameAdmission frame,PendingFrame pending,FrameAuthority authority,
@@ -218,16 +311,10 @@ final class R8NativeSharedTransport {
         Label growth=b.label("shared-frame-capacity-recheck"),refused=b.label("shared-frame-denied"),stale=b.label("shared-frame-stale"),
                 unresolved=b.label("shared-frame-unresolved"),done=b.label("shared-frame-committed");
         acquire(b,atomic);acquire(b,gate);
-        verifyReturnSource(b,env,directory,leaf,reservation,refused,unresolved);
-        SharedViewTransition actual;
-        if(leaf.controlMove())actual=R8NativeArenaAllocator.sharedFrameControlMoveLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,pending.identities(),growth,refused,stale,unresolved);
-        else if(leaf.viewMove()){for(Reg absent:List.of(grant.sourceClock(),grant.recipientClock(),grant.handoffEvent()))constant(b,absent,0,unresolved);actual=R8NativeArenaAllocator.sharedRegisteredLocked(b,runtime,directory,env,leaf.source(),grant,frame,b.literal(0),pending.identities(),growth,refused,stale,unresolved);}
-        else actual=R8NativeArenaAllocator.sharedFrameLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,pending.identities(),growth,refused,stale,unresolved);
+        SharedViewTransition actual=publishFrameLocked(b,env,frame,pending,directory,growth,refused,stale,unresolved);
         release(b,gate);release(b,atomic);
         FrameReceipt receipt=Objects.requireNonNull(authority.committed(b,frame,leaf,reservation,actual,unknown),"Exact private frame handoff receipt required");
-        if(receipt.controlMove()!=leaf.controlMove()||actual.controlMove()!=leaf.controlMove()||receipt.viewMove()!=leaf.viewMove()||actual.viewMove()!=leaf.viewMove())throw invalid("Actual shared MOVE receipt differs from selected policy");
-        equal(b,receipt.frameTicket(),frame.frameTicket(),unknown);equal(b,receipt.sourceDescriptor(),leaf.source().single(),unknown);
-        equal(b,receipt.recipientDescriptor(),actual.descriptorId(),unknown);nonzero(b,receipt.observation(),unknown);b.jump(done);
+        frameReceipt(b,frame,leaf,actual,receipt,unknown);b.jump(done);
         // The exact bounded pre-reservation became unavailable. Do not retry a partially committed frame or recreate a view.
         b.mark(growth);release(b,gate);release(b,atomic);nonzero(b,authority.notStarted(b,frame,leaf,reservation,unknown),unknown);b.jump(unavailable);
         b.mark(refused);b.mark(stale);release(b,gate);release(b,atomic);nonzero(b,authority.notStarted(b,frame,leaf,reservation,unknown),unknown);b.jump(denied);

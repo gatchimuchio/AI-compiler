@@ -56,20 +56,35 @@ final class R8NativeScopedMetadataPrefix {
         private final R8WordBuilder b;
         private final R8NativeScopedForestShares.Pending forest;
         private final R8NativeActorMetadataPrefix.State state;
+        private final R8NativeSharedBoundary.FrameBatch topShared;
+        private final R8NativeDynamicLoan.Held dynamic;
         private final Reg copyCursor,linearCursor,priorCell;
         private final Label grow,unknown;
         private R8NativeActorMetadataPrefix.Snapshot verified;
         Nested(R8WordBuilder b,R8NativeScopedForestShares.Pending forest,R8NativeActorMetadataPrefix.State state,Label grow,Label unknown){
-            this.b=b;this.forest=forest;this.state=state;this.grow=grow;this.unknown=unknown;
+            this(b,forest,state,null,null,grow,unknown);
+        }
+        Nested(R8WordBuilder b,R8NativeScopedForestShares.Pending forest,R8NativeActorMetadataPrefix.State state,R8NativeSharedBoundary.FrameBatch topShared,Label grow,Label unknown){
+            this(b,forest,state,topShared,null,grow,unknown);
+        }
+        Nested(R8WordBuilder b,R8NativeScopedForestShares.Pending forest,R8NativeActorMetadataPrefix.State state,R8NativeSharedBoundary.FrameBatch topShared,R8NativeDynamicLoan.Held dynamic,Label grow,Label unknown){
+            this.b=b;this.forest=forest;this.state=state;this.topShared=topShared;this.dynamic=dynamic;this.grow=grow;this.unknown=unknown;
             this.copyCursor=b.literal(0);this.linearCursor=b.literal(0);this.priorCell=b.literal(0);
         }
         @Override public void visit(R8NativeOwnerForest.ExternalCell cell){
             var source=forest.source();var env=forest.env();var actor=forest.grant().recipientActor();var scope=forest.grant().recipientScope();var directory=forest.directory();
             Label linear=b.label("scoped-prefix-nested-linear"),ordinary=b.label("scoped-prefix-nested-ordinary"),done=b.label("scoped-prefix-nested-done");
-            b.branchZero(eq(b,R8NativeNestedBorrowGroup.retainedCell(b,forest.ordinaryGroup(),cell.cellId(),unknown),b.literal(0)),done);
+            Reg grouped=R8NativeNestedBorrowGroup.retainedCell(b,forest.ordinaryGroup(),cell.cellId(),unknown);
+            if(dynamic!=null)for(var loan:dynamic.leaves()){
+                Label inactive=b.label("private-frame-nested-dynamic-independent");b.branchZero(loan.receipt().active(),inactive);
+                var view=loan.candidate().view();Reg same=and(b,eq(b,view.allocationId(),cell.allocationId()),eq(b,view.generation(),cell.generation()));
+                constant(b,and(b,same,not(b,eq(b,grouped,b.literal(0)))),0,grow);b.mark(inactive);
+            }
+            b.branchZero(eq(b,grouped,b.literal(0)),done);
             b.branchZero(eq(b,cell.role(),b.literal(R8NativeOwnerForest.COPY_VIEW)),linear);
             R8NativeActorOwnerTransport.typedCell(b,env,cell,(type,value)->{
                 if(forest.material()==null){b.jump(unknown);return;}
+                if(topShared!=null)R8NativeSharedBoundary.distinctStoredSharedSource(b,topShared,cell.sourceDescriptor(),b.literal(0),grow);
                 require(b,ult(b,copyCursor,forest.cells()),unknown);
                 IdentityRange range=R8NativeActorOwnerTransport.previewRange(b,forest.material().receipts(),copyCursor,cell,unknown);
                 require(b,ult(b,priorCell,cell.cellId()),unknown);b.move(priorCell,cell.cellId());
@@ -78,6 +93,7 @@ final class R8NativeScopedMetadataPrefix {
             },ordinary);b.jump(done);b.mark(ordinary);b.jump(done);
             b.mark(linear);R8NativeNestedLinearViews.typedCell(b,env,cell,(type,value)->{
                 var material=forest.grant().forest().linearMaterial();if(material==null){b.jump(unknown);return;}
+                if(topShared!=null&&!"ORDINARY".equals(type.field("access_mode")))R8NativeSharedBoundary.distinctStoredSharedSource(b,topShared,cell.sourceDescriptor(),b.literal(1),grow);
                 require(b,ult(b,linearCursor,forest.linearCells()),unknown);var actual=R8NativeNestedLinearViews.previewRange(b,material,linearCursor,cell,unknown);
                 require(b,ult(b,priorCell,cell.cellId()),unknown);b.move(priorCell,cell.cellId());
                 R8NativeActorMetadataPrefix.preview(b,state,source,directory,type,value.single(),cell.typeIndex(),actor,scope,actual.recipientLease(),actual.identities(),grow,unknown);
@@ -94,8 +110,17 @@ final class R8NativeScopedMetadataPrefix {
     /** Pre-start and actual boundary use the same independently rediscovered owner population and receipt order. */
     static R8NativeActorMetadataPrefix.Snapshot finishBeforeStart(R8WordBuilder b,R8NativeActorMetadataPrefix.State state,
                                                                   R8NativeScopedForestShares.Pending forest,Label grow,Label unknown){
+        return finishBeforeStart(b,state,forest,null,grow,unknown);
+    }
+    static R8NativeActorMetadataPrefix.Snapshot finishBeforeStart(R8WordBuilder b,R8NativeActorMetadataPrefix.State state,
+                                                                  R8NativeScopedForestShares.Pending forest,R8NativeSharedBoundary.FrameBatch topShared,Label grow,Label unknown){
         if(forest==null)return R8NativeActorMetadataPrefix.finish(b,state,unknown);
-        Nested nested=new Nested(b,forest,state,grow,unknown);
+        return finishBeforeStart(b,state,forest,topShared,null,grow,unknown);
+    }
+    static R8NativeActorMetadataPrefix.Snapshot finishBeforeStart(R8WordBuilder b,R8NativeActorMetadataPrefix.State state,
+                                                                  R8NativeScopedForestShares.Pending forest,R8NativeSharedBoundary.FrameBatch topShared,R8NativeDynamicLoan.Held dynamic,Label grow,Label unknown){
+        if(forest==null)return R8NativeActorMetadataPrefix.finish(b,state,unknown);
+        Nested nested=new Nested(b,forest,state,topShared,dynamic,grow,unknown);
         var actual=R8NativeOwnerForest.visitExternalPlanLocked(b,forest.env(),forest.source(),forest.directory(),forest.roots(),forest.grant(),
                 forest.identities(),forest.topInputs(),forest.topAuthority(),nested::visit,grow,unknown,unknown,unknown,unknown);
         equal(b,actual.owners(),forest.owners(),unknown);equal(b,actual.successors(),forest.successors(),unknown);

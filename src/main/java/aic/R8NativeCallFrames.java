@@ -31,8 +31,11 @@ final class R8NativeCallFrames {
         return R8NativeValueFrame.initializeFrame(b,shape,address,bitmap,instance,"STACK","STACK",fail);
     }
     static Staging stage(R8WordBuilder b,Graph graph,NativeContext context,FrameShape arguments,FrameShape result,List<Slot> input,Label invalid){
+        Staging staged=reserve(b,graph,context,arguments,result,input,invalid);R8NativeValueFrame.storeFrame(b,graph,staged.arguments(),input,invalid);return staged;
+    }
+    static Staging reserve(R8WordBuilder b,Graph graph,NativeContext context,FrameShape arguments,FrameShape result,List<Slot> input,Label invalid){
         Reg instance=b.loadWord(context.context(),48);nonzero(b,instance,invalid);FrameAccess args=initialize(b,arguments,instance,invalid),out=initialize(b,result,instance,invalid);
-        R8NativeValueFrame.disjoint(b,args,out,invalid);R8NativeValueFrame.storeFrame(b,graph,args,input,invalid);return new Staging(args,out,instance);
+        R8NativeValueFrame.disjoint(b,args,out,invalid);R8NativeValueFrame.validateRegisters(b,graph,arguments,input,invalid);return new Staging(args,out,instance);
     }
     static void helper(R8WordBuilder b,Graph graph,NativeContext context,Invocation invocation,List<Slot> operands,Slot result,R8NativeSelector.Continuation continuation,Label invalid,Supplier<String> ids){
         Compiled plan=invocation.compiled();Staging frames=stage(b,graph,context,plan.args(),plan.result(),operands,invalid);

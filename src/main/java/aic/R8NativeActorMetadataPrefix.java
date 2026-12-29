@@ -96,10 +96,11 @@ final class R8NativeActorMetadataPrefix {
     }
 
     /** New ordinary or whole-array lease: the same backing allocation's current lease list grows once per prior publisher. */
-    static void previewChildLoan(R8WordBuilder b,State state,Runtime metadata,Reg directory,Reg source,Reg type,Reg allocationRow,
+    record ChildPreview(Reg descriptor,Reg lease,Reg address,Reg charge){}
+    static ChildPreview previewChildLoan(R8WordBuilder b,State state,Runtime metadata,Reg directory,Reg source,Reg type,Reg allocationRow,
                                  Reg allocation,Reg generation,Reg parent,Reg pathCount,Reg sourceView,Reg length,Reg capacity,
                                  boolean dynamic,IdentityRange identities,Reg recipientActor,Reg recipientScope,boolean cloneLogicalView,Label grow,Label unknown){
-        if(state==null){constant(b,b.literal(0),1,grow);return;}
+        if(state==null){constant(b,b.literal(0),1,grow);return null;}
         Reg newView=cloneLogicalView?not(b,eq(b,sourceView,b.literal(0))):b.literal(0);
         Reg first=identities.block(b,checkedAdd(b,b.literal(11),newView,unknown),grow),end=identities.end();nonzero(b,first,unknown);
         Table list=slice(b,directory,field(b,allocationRow,"AllocationHeader","lease_table_ref"),"ID_WORD",unknown);
@@ -114,6 +115,7 @@ final class R8NativeActorMetadataPrefix {
         Reg view=b.literal(0);if(!dynamic){b.move(view,sourceView);Label retained=b.label("loan-prefix-retained-logical-view");b.branchZero(newView,retained);b.move(view,checkedAdd(b,first,b.literal(11),unknown));b.mark(retained);}
         List<Reg> fields=List.of(b.literal(dynamic?DYNAMIC_CHILD:ORDINARY_CHILD),source,type,allocation,generation,checkedAdd(b,first,b.literal(7),unknown),parent,first,end,checkedAdd(b,first,b.literal(1),unknown),recipientActor,recipientScope,backing.address(),backing.charge(),backing.arenaId(),total,pathCount,pathBytes,count,dynamic?length:newView,dynamic?capacity:sourceView,view);
         append(b,state,fields,dynamic?2:3,newView,grow,unknown);
+        return new ChildPreview(fields.get(TARGET),fields.get(LEASE),backing.address(),backing.charge());
     }
 
     /** A copied unleased or parent-rebound view uses 11 identities and retains its original logical-view identity. */
