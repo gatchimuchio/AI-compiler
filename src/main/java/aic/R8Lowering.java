@@ -30,8 +30,8 @@ final class R8Lowering {
         Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData data,List<FunctionBody> functions);
         FrameRequirements frame(FunctionBody body);
     }
-    record Result(R8LegalIR.Result legal,R8LoweringPasses.Result machine,R8AggregateDomain.StaticData data,Sections sections,Map<String,R8AbiFramePlan.Plan> frames,ContentRef provenance){
-        Result{frames=Map.copyOf(frames);}
+    record Result(R8LegalIR.Result legal,R8LoweringPasses.Result machine,R8AggregateDomain.StaticData data,Sections sections,Map<String,R8AbiFramePlan.Plan> frames,Map<String,ContentRef> frameDemands,ContentRef provenance,ContentRef buildIdentity,ContentRef buildRecord){
+        Result{frames=Map.copyOf(frames);frameDemands=Map.copyOf(frameDemands);}
     }
     private final R8EvidenceStore store;
     private final R8StageJournal journal;
@@ -39,7 +39,7 @@ final class R8Lowering {
     private final R8SemanticValidation.Accepted accepted;
     private final R8AggregateDomain domain;
     private final R8Budget budget;
-    private final ContentRef resource,resourceProfile,staticLifecycle;
+    private final ContentRef resource,resourceProfile,staticLifecycle,buildIdentity;
     private final Map<String,Object> profile,optimization;
     private final List<ContentRef> profiles;
     private final R8ConstantData.RelocationResolver relocations;
@@ -48,21 +48,22 @@ final class R8Lowering {
     private final String prefix;
     private final Map<String,FunctionBody> bodies=new LinkedHashMap<>();
     private final Map<String,R8AbiFramePlan.Plan> frames=new LinkedHashMap<>();
+    private final Map<String,ContentRef> frameDemands=new LinkedHashMap<>();
     private final Map<String,FrameRequirements> requirements=new LinkedHashMap<>();
     private final AtomicLong next=new AtomicLong();
     private R8LegalIR.Result legal;
     private static AicException defect(String message){return new AicException("E_LOWERING",message);}
     private R8Lowering(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8SemanticValidation.Accepted accepted,R8AggregateDomain domain,R8Budget budget,
                        ContentRef resource,ContentRef resourceProfile,Map<String,Object> profile,Map<String,Object> optimization,ContentRef staticLifecycle,List<ContentRef> profiles,
-                       R8ConstantData.RelocationResolver relocations,NativeAuthority authority,String prefix,R8SymbolJson.Checkpoint checkpoint){
-        this.store=Objects.requireNonNull(store);this.journal=Objects.requireNonNull(journal);this.operation=Objects.requireNonNull(operation);this.accepted=Objects.requireNonNull(accepted);this.domain=Objects.requireNonNull(domain);this.budget=Objects.requireNonNull(budget);this.resource=Objects.requireNonNull(resource);this.resourceProfile=Objects.requireNonNull(resourceProfile);this.profile=Map.copyOf(profile);this.optimization=Map.copyOf(optimization);this.staticLifecycle=Objects.requireNonNull(staticLifecycle);this.profiles=List.copyOf(profiles);this.relocations=Objects.requireNonNull(relocations);this.authority=Objects.requireNonNull(authority);this.prefix=prefix;this.checkpoint=checkpoint;
+                       R8ConstantData.RelocationResolver relocations,NativeAuthority authority,ContentRef buildIdentity,String prefix,R8SymbolJson.Checkpoint checkpoint){
+        this.store=Objects.requireNonNull(store);this.journal=Objects.requireNonNull(journal);this.operation=Objects.requireNonNull(operation);this.accepted=Objects.requireNonNull(accepted);this.domain=Objects.requireNonNull(domain);this.budget=Objects.requireNonNull(budget);this.resource=Objects.requireNonNull(resource);this.resourceProfile=Objects.requireNonNull(resourceProfile);this.profile=Map.copyOf(profile);this.optimization=Map.copyOf(optimization);this.staticLifecycle=Objects.requireNonNull(staticLifecycle);this.profiles=List.copyOf(profiles);this.relocations=Objects.requireNonNull(relocations);this.authority=Objects.requireNonNull(authority);this.buildIdentity=Objects.requireNonNull(buildIdentity);this.prefix=prefix;this.checkpoint=checkpoint;
         if(operation.stage()!=R8Product.Stage.LOWER||journal.view(operation).status()!=R8StageJournal.Status.RUNNING)throw defect("Actual running LOWER stage required");
-        store.verifyPresent(resource);store.verifyPresent(resourceProfile);store.verifyPresent(staticLifecycle);for(ContentRef ref:profiles)store.verifyPresent(ref);
+        store.verifyPresent(resource);store.verifyPresent(resourceProfile);store.verifyPresent(staticLifecycle);store.verifyPresent(buildIdentity);for(ContentRef ref:profiles)store.verifyPresent(ref);
     }
     static Result build(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8SemanticValidation.Accepted accepted,R8AggregateDomain domain,R8Budget budget,
                         ContentRef resource,ContentRef resourceProfile,Map<String,Object> profile,Map<String,Object> optimization,ContentRef staticLifecycle,List<ContentRef> profiles,
-                        R8ConstantData.RelocationResolver relocations,NativeAuthority authority,String prefix,R8SymbolJson.Checkpoint checkpoint){
-        return new R8Lowering(store,journal,operation,accepted,domain,budget,resource,resourceProfile,profile,optimization,staticLifecycle,profiles,relocations,authority,prefix,checkpoint).build();
+                        R8ConstantData.RelocationResolver relocations,NativeAuthority authority,ContentRef buildIdentity,String prefix,R8SymbolJson.Checkpoint checkpoint){
+        return new R8Lowering(store,journal,operation,accepted,domain,budget,resource,resourceProfile,profile,optimization,staticLifecycle,profiles,relocations,authority,buildIdentity,prefix,checkpoint).build();
     }
     private String id(String part){return prefix+"-"+part+"-"+next.getAndIncrement();}
     private ContentRef evidence(String part,Object value){checkpoint.check();return store.putBytes(id(part),"application/json",Json.canonicalBytes(value,budget.profile().cap("per_file_bytes"),Math.toIntExact(budget.profile().cap("parse_depth")),checkpoint::check));}
@@ -81,7 +82,8 @@ final class R8Lowering {
         var request=new R8AbiFramePlan.Request(accepted.graph().target(),Json.text(legal.target().get("sha256")),function.id(),function.signatureRef().sha256(),source,id("frame-begin"),id("frame-end"),List.of(body.returnLabel()),requested.entry(),demands,used,true,false,requested.framePointer(),outgoing,requested.outgoingAlignment(),requested.stackBound(),requested.pageBytes(),requested.probe()==null?null:requested.probe().helperRef(),requested.cleanup().artifactId(),requested.continuation().artifactId());
         var plan=R8AbiFramePlan.plan(request,check);if(plan.slot(scratchSlot).offset()!=body.scratchOffset()||plan.slot(scratchSlot).size()!=body.scratchBytes())throw defect("Planned native scratch geometry differs from selected actual MIR");
         ContentRef ref=evidence("frame-plan",Json.obj("frame_plan_id",plan.id(),"function_id",function.id(),"target",accepted.graph().target().id,"abi_hash",plan.abiHash(),"native_bytes",Long.toString(plan.nativeBytes()),"outgoing_bytes",Long.toString(plan.outgoingBytes()),"stack_alignment",Long.toString(plan.alignment()),"entry_cfa",plan.entryCfa().wire(),"entry_proof",requested.entryProof().wire(),"signature_ref",function.signatureRef().wire(),"scratch_slot",scratchSlot,"slots",plan.slots().stream().map(R8AbiFramePlan.Slot::wire).toList(),"prologue",plan.prologue().stream().map(R8AbiFramePlan.Event::template).toList(),"epilogues",plan.epilogues().stream().map(e->Json.obj("entry_label",e.entryLabel(),"events",e.events().stream().map(R8AbiFramePlan.Event::template).toList())).toList(),"probe_kind",plan.probe().kind().name(),"cleanup",requested.cleanup().wire(),"continuation",requested.continuation().wire()));
-        frames.put(function.id(),plan);requirements.put(function.id(),requested);return new R8RegisterAllocation.FrameBinding(plan,ref);
+        ContentRef demand=evidence("native-frame-resource-plan",Json.obj("kind","NATIVE_FRAME_RESOURCE_PLAN","state","ADMITTED_PLAN","function_id",function.id(),"frame_plan_id",plan.id(),"planned_stack_bytes",Long.toString(plan.nativeBytes()),"admitted_stack_bound_bytes",Long.toString(requested.stackBound()),"frame_plan_ref",ref.wire(),"entry_proof_ref",requested.entryProof().wire(),"resource_profile_ref",resourceProfile.wire(),"resource_ledger_ref",resource.wire(),"native_runtime_reservation","NOT_RUN"));
+        frames.put(function.id(),plan);frameDemands.put(function.id(),demand);requirements.put(function.id(),requested);return new R8RegisterAllocation.FrameBinding(plan,ref);
     }
     private Result build(){
         R8AggregateDomain.StaticData data=domain.retainStatic(accepted,journal,operation,budget,staticLifecycle,resource,profiles,relocations,checkpoint);
@@ -103,11 +105,12 @@ final class R8Lowering {
         var machine=R8LoweringPasses.complete(prepared,selected,this::planFrame,plan->{FrameRequirements actual=requirements.get(plan.request().functionId());if(actual==null||frames.get(plan.request().functionId())!=plan)throw defect("Probe binding does not match exact frame occurrence");return actual.probe();},sections.initialBytes(),sections.fields(),sections.dataLabels(),()->id("machine"),checkpoint);
         ContentRef maps=evidence("node-meter-map",Json.obj("original_source_map_ref",legal.sourceMap().wire(),"selected_piece_map_ref",registers.wire(),"machine_source_map_ref",machine.sourceMap().wire(),"charge_map_ref",machine.chargeMap().wire()));
         ContentRef relocation=evidence("relocations",Json.obj("mir_ref",machine.mirRef().wire(),"actual_symbolic_fixups",machine.mir().symbolicFixups().stream().map(Fixup::wire).toList(),"actual_relocation_intents",machine.mir().relocationIntents(),"branch_layout_plan",machine.branchPlan().wire()));
-        ContentRef provenance=evidence("lower-provenance",Json.obj("typed_ir_ref",accepted.typedRef().wire(),"legal_ir_ref",legal.ref().wire(),"static_data_ref",data.evidence().wire(),"mir_ref",machine.mirRef().wire(),"actual_pass_records",wire(machine.passRecords()),"allocation_plans",wire(machine.allocationPlans()),"frame_evidence",machine.frameEvidence().wire(),"branch_plan",machine.branchPlan().wire(),"maps_ref",maps.wire(),"relocation_ref",relocation.wire(),"resource_profile_ref",resourceProfile.wire(),"resource_ledger_ref",resource.wire()));
+        ContentRef provenance=evidence("lower-provenance",Json.obj("build_identity_ref",buildIdentity.wire(),"typed_ir_ref",accepted.typedRef().wire(),"legal_ir_ref",legal.ref().wire(),"static_data_ref",data.evidence().wire(),"mir_ref",machine.mirRef().wire(),"actual_pass_records",wire(machine.passRecords()),"allocation_plans",wire(machine.allocationPlans()),"frame_evidence",machine.frameEvidence().wire(),"frame_resource_demand_refs",wire(List.copyOf(frameDemands.values())),"branch_plan",machine.branchPlan().wire(),"maps_ref",maps.wire(),"relocation_ref",relocation.wire(),"resource_profile_ref",resourceProfile.wire(),"resource_ledger_ref",resource.wire()));
         journal.bind(operation,R8StageJournal.Role.MIR,"LEGALIZED_IR",machine.mirRef(),List.of(accepted.typedRef(),legal.ref(),data.evidence()),profiles);
         journal.bind(operation,R8StageJournal.Role.SOURCE_MAP,"METER_AND_NODE_MAP",maps,List.of(accepted.typedRef(),machine.mirRef()),profiles);
         journal.bind(operation,R8StageJournal.Role.RELOCATION,"SYMBOLIC_RELOCS",relocation,List.of(machine.mirRef(),data.evidence()),profiles);
-        journal.bind(operation,R8StageJournal.Role.BUILD_RECORD,"ACTUAL_PROVENANCE",provenance,List.of(machine.mirRef(),maps,relocation,resource),profiles);
-        return new Result(legal,machine,data,sections,frames,provenance);
+        ContentRef buildRecord=R8BuildProvenance.retainStage(store,id("build-record"),buildIdentity,operation,List.of(machine.mirRef(),maps,relocation,data.evidence()),provenance);
+        journal.bind(operation,R8StageJournal.Role.BUILD_RECORD,"ACTUAL_PROVENANCE",buildRecord,List.of(machine.mirRef(),maps,relocation,resource,provenance,buildIdentity),profiles);
+        return new Result(legal,machine,data,sections,frames,frameDemands,provenance,buildIdentity,buildRecord);
     }
 }

@@ -682,6 +682,10 @@ final class R8EvidenceManifest {
         if(type.asset().equals("DP05_FinalValidationArtifacts.schema.json"))return Set.of("TypedIR","ValidationRecord").contains(type.def());
         if(Set.of("DP07_FinalLayoutArtifacts.schema.json","DP07_FinalLayoutArtifacts.r2.schema.json").contains(type.asset()))return Set.of("LayoutRecord","ConstantEvaluation","StaticDataPlan").contains(type.def());
         if(type.asset().equals("DP08_FinalMemoryArtifacts.schema.json"))return Set.of("MemoryState","MemoryTransition").contains(type.def());
+        if(type.asset().equals(R8MachineIR.SCHEMA))return Set.of("MIRModule","EncoderOutput","BranchLayoutPlan").contains(type.def());
+        if(type.asset().equals("DP13_FinalEncoderOutput.schema.json"))return Set.of("MachineByteSections",R8EvidenceStore.TypedSchema.ROOT).contains(type.def());
+        if(type.asset().equals(R8AbiEvidence.SCHEMA))return Set.of("FrameRecord","CallPlan").contains(type.def());
+        if(Set.of("DP14_FinalFormatRecords.schema.json","DP14_FinalFormatRecords.r3.schema.json").contains(type.asset()))return Set.of("FormatRecord","ArchiveManifest").contains(type.def());
         if(type.asset().equals(R8ServiceEvidence.ASSET))return Set.of("ServiceBinding","ModuleGraph","ServiceObservation","InitObservation").contains(type.def());
         if(type.asset().equals(R8ConcurrencyEvidence.ASSET))return type.def().equals("ConcurrencyWitness");
         if(type.asset().equals("DP17_FinalRevisionArtifacts.schema.json"))return type.def().equals("RevisionState");

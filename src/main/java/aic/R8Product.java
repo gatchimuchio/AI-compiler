@@ -124,6 +124,7 @@ final class R8Product {
     static final String DP12_PRIVATE_COMMON_SHARED_FRAME_SUPPLEMENT_SHA256 = "a640ad9d470543716bd21bc34cb4a5421e91c1c4c7d9f98fbc70514df8ded2b5";
     static final String DP12_DYNAMIC_CALL_HELD_PREFIX_SUPPLEMENT_SHA256 = "a2341aa8a86253ab9c507bc0d818814fc55a0415ac8b230cb1454f9351956870";
     static final String DP12_COMPLETE_PRIVATE_ARGUMENT_RESULT_SUPPLEMENT_SHA256 = "ec648fdd114613d02bd16cce67736d81f285b076bd8f644bb670887cbe888dec";
+    static final String DP14_OBJECT_SYMBOL_DEFINITION_SUPPLEMENT_SHA256 = "8bd83e249e6a9a4f7eeaac8681307508d1e214271f891aad75f2d2868f7c2550";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -913,6 +914,16 @@ final class R8Product {
         require("AIC.DesignEvidenceSupplement/1".equals(completePrivateArgumentResultCorrection.get("schema"))&&HANDOFF_SHA256.equals(completePrivateArgumentResultCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeCompletePrivateArgumentResultSupplement.json");
         for(Object raw:Json.array(completePrivateArgumentResultCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeCompletePrivateArgumentResultSupplement.json");}
         require(hashes.putIfAbsent("DP12_NativeCompletePrivateArgumentResultSupplement.json",DP12_COMPLETE_PRIVATE_ARGUMENT_RESULT_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeCompletePrivateArgumentResultSupplement.json");
+        byte[] objectSymbolDefinition=readResource("DP14_ObjectSymbolDefinitionSupplement.json");
+        requireHash(objectSymbolDefinition,DP14_OBJECT_SYMBOL_DEFINITION_SUPPLEMENT_SHA256,"DP14 special symbol definition evidence supplement");
+        Map<String,Object> objectSymbolCorrection=object(Json.parse(objectSymbolDefinition));
+        require("AIC.DesignEvidenceSupplement/1".equals(objectSymbolCorrection.get("schema"))&&HANDOFF_SHA256.equals(objectSymbolCorrection.get("basis_handoff_sha256")),"Invalid DP14 special symbol definition supplement identity");
+        for(Object raw:Json.array(objectSymbolCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"DP14 special symbol definition evidence basis mismatch");}
+        Map<String,Object> objectSymbolSchema=object(objectSymbolCorrection.get("new_schema"));
+        require("docs/r8-design/DP14_FinalFormatRecords.r3.schema.json".equals(objectSymbolSchema.get("path")),"DP14 special symbol definition schema path mismatch");
+        String objectSymbolHash=Json.text(objectSymbolSchema.get("sha256"));require(objectSymbolHash.matches("[0-9a-f]{64}"),"DP14 special symbol definition schema hash absent");
+        require(hashes.putIfAbsent("DP14_FinalFormatRecords.r3.schema.json",objectSymbolHash)==null,"Duplicate DP14 special symbol definition schema");
+        require(hashes.putIfAbsent("DP14_ObjectSymbolDefinitionSupplement.json",DP14_OBJECT_SYMBOL_DEFINITION_SUPPLEMENT_SHA256)==null,"Duplicate DP14 special symbol definition supplement");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

@@ -1,0 +1,659 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DP14 object and archive handoff; exact special symbol definition evidence",
+  "$ref": "#/$defs/ArtifactRecords",
+  "$defs": {
+    "Id": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/Id"
+    },
+    "UDec": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/UDec"
+    },
+    "PDec": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/PDec"
+    },
+    "SDec": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/SDec"
+    },
+    "ContentRef": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/ContentRef"
+    },
+    "ProfileRef": {
+      "$ref": "DP12_MirContract.candidate.schema.json#/$defs/ProfileRef"
+    },
+    "SHA256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "Range": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "$ref": "#/$defs/UDec"
+        },
+        "size": {
+          "$ref": "#/$defs/UDec"
+        }
+      },
+      "required": [
+        "offset",
+        "size"
+      ],
+      "additionalProperties": false
+    },
+    "OptionalRange": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "KNOWN"
+            },
+            "range": {
+              "$ref": "#/$defs/Range"
+            }
+          },
+          "required": [
+            "state",
+            "range"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "NOT_APPLICABLE"
+            },
+            "reason": {
+              "$ref": "#/$defs/Text"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SectionRecord": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "permissions_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "format_flags_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "alignment_bytes": {
+          "$ref": "#/$defs/PDec"
+        },
+        "logical_size_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "payload": {
+          "$ref": "DP13_FinalEncoderOutput.schema.json#/$defs/SectionPayload"
+        },
+        "relocation_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "symbol_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "source_map_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "file_range": {
+          "$ref": "#/$defs/OptionalRange"
+        },
+        "virtual_range": {
+          "$ref": "#/$defs/OptionalRange"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "permissions_ref",
+        "format_flags_ref",
+        "alignment_bytes",
+        "logical_size_bytes",
+        "payload",
+        "relocation_ids",
+        "symbol_ids",
+        "source_map_ref",
+        "file_range",
+        "virtual_range"
+      ],
+      "additionalProperties": false
+    },
+    "SymbolRecord": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "$ref": "#/$defs/Text"
+        },
+        "binding": {
+          "enum": [
+            "LOCAL",
+            "GLOBAL",
+            "WEAK",
+            "IMPORT"
+          ]
+        },
+        "visibility": {
+          "enum": [
+            "DEFAULT",
+            "HIDDEN",
+            "PROTECTED",
+            "INTERNAL"
+          ]
+        },
+        "type": {
+          "$ref": "#/$defs/Id"
+        },
+        "abi_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "definition": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "DEFINED"
+                },
+                "section_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "offset": {
+                  "$ref": "#/$defs/UDec"
+                },
+                "size": {
+                  "$ref": "#/$defs/UDec"
+                },
+                "alignment": {
+                  "$ref": "#/$defs/PDec"
+                }
+              },
+              "required": [
+                "kind",
+                "section_id",
+                "offset",
+                "size",
+                "alignment"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "UNDEFINED"
+                },
+                "dependency_ref": {
+                  "$ref": "#/$defs/ContentRef"
+                },
+                "signature_ref": {
+                  "$ref": "#/$defs/ContentRef"
+                },
+                "required": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "dependency_ref",
+                "signature_ref",
+                "required"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "ABSOLUTE"
+                },
+                "value": {
+                  "$ref": "#/$defs/UDec"
+                },
+                "size": {
+                  "$ref": "#/$defs/UDec"
+                }
+              },
+              "required": [
+                "kind",
+                "value",
+                "size"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "COMMON"
+                },
+                "size": {
+                  "$ref": "#/$defs/PDec"
+                },
+                "alignment": {
+                  "$ref": "#/$defs/PDec"
+                }
+              },
+              "required": [
+                "kind",
+                "size",
+                "alignment"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "source_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "binding",
+        "visibility",
+        "type",
+        "abi_profile",
+        "definition",
+        "source_ref"
+      ],
+      "additionalProperties": false
+    },
+    "FormatRelocation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "ELF64_RELA"
+            },
+            "intent_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "record_offset": {
+              "$ref": "#/$defs/UDec"
+            },
+            "section_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "r_offset": {
+              "$ref": "#/$defs/UDec"
+            },
+            "symbol_index": {
+              "$ref": "#/$defs/UDec"
+            },
+            "r_type": {
+              "$ref": "#/$defs/UDec"
+            },
+            "r_addend": {
+              "$ref": "#/$defs/SDec"
+            },
+            "pair_plan_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "intent_id",
+            "record_offset",
+            "section_id",
+            "r_offset",
+            "symbol_index",
+            "r_type",
+            "r_addend",
+            "pair_plan_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "COFF"
+            },
+            "intent_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "record_offset": {
+              "$ref": "#/$defs/UDec"
+            },
+            "section_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "VirtualAddress": {
+              "$ref": "#/$defs/UDec"
+            },
+            "SymbolTableIndex": {
+              "$ref": "#/$defs/UDec"
+            },
+            "Type": {
+              "$ref": "#/$defs/UDec"
+            },
+            "implicit_field_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "intent_id",
+            "record_offset",
+            "section_id",
+            "VirtualAddress",
+            "SymbolTableIndex",
+            "Type",
+            "implicit_field_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "MACHO64"
+            },
+            "intent_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "record_offset": {
+              "$ref": "#/$defs/UDec"
+            },
+            "section_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "r_address": {
+              "$ref": "#/$defs/UDec"
+            },
+            "r_symbolnum": {
+              "$ref": "#/$defs/UDec"
+            },
+            "r_pcrel": {
+              "type": "boolean"
+            },
+            "r_length": {
+              "enum": [
+                "0",
+                "1",
+                "2",
+                "3"
+              ]
+            },
+            "r_extern": {
+              "type": "boolean"
+            },
+            "r_type": {
+              "$ref": "#/$defs/UDec"
+            },
+            "symbolnum_kind": {
+              "enum": [
+                "EXTERN_SYMBOL_INDEX",
+                "LOCAL_SECTION_ORDINAL",
+                "ADDEND_SIGNED24"
+              ]
+            },
+            "pair_plan_ref": {
+              "$ref": "#/$defs/ContentRef"
+            },
+            "implicit_field_ref": {
+              "$ref": "#/$defs/ContentRef"
+            }
+          },
+          "required": [
+            "kind",
+            "intent_id",
+            "record_offset",
+            "section_id",
+            "r_address",
+            "r_symbolnum",
+            "r_pcrel",
+            "r_length",
+            "r_extern",
+            "r_type",
+            "symbolnum_kind",
+            "pair_plan_ref",
+            "implicit_field_ref"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "IndexedIdentity": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "$ref": "#/$defs/UDec"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "index",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "FormatRecord": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.FormatRecord/3"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "format_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "output_artifact_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "machine_byte_sections_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SectionRecord"
+          }
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolRecord"
+          }
+        },
+        "section_indices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IndexedIdentity"
+          }
+        },
+        "symbol_indices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IndexedIdentity"
+          }
+        },
+        "relocations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FormatRelocation"
+          }
+        },
+        "metadata_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "layout_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "computed_file_size": {
+          "$ref": "#/$defs/UDec"
+        },
+        "validation_record_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "target_profile",
+        "format_profile",
+        "output_artifact_ref",
+        "machine_byte_sections_ref",
+        "sections",
+        "symbols",
+        "section_indices",
+        "symbol_indices",
+        "relocations",
+        "metadata_ref",
+        "layout_ref",
+        "computed_file_size",
+        "validation_record_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ArchiveMember": {
+      "type": "object",
+      "properties": {
+        "member_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "$ref": "#/$defs/Text"
+        },
+        "source_object_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "header_offset": {
+          "$ref": "#/$defs/UDec"
+        },
+        "name_prefix_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "stored_payload_offset": {
+          "$ref": "#/$defs/UDec"
+        },
+        "original_object_size": {
+          "$ref": "#/$defs/UDec"
+        },
+        "stored_payload_size": {
+          "$ref": "#/$defs/UDec"
+        },
+        "pad_bytes": {
+          "$ref": "#/$defs/UDec"
+        },
+        "original_object_sha256": {
+          "$ref": "#/$defs/SHA256"
+        },
+        "stored_payload_sha256": {
+          "$ref": "#/$defs/SHA256"
+        },
+        "symbol_index_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      },
+      "required": [
+        "member_id",
+        "name",
+        "source_object_ref",
+        "header_offset",
+        "name_prefix_bytes",
+        "stored_payload_offset",
+        "original_object_size",
+        "stored_payload_size",
+        "pad_bytes",
+        "original_object_sha256",
+        "stored_payload_sha256",
+        "symbol_index_refs"
+      ],
+      "additionalProperties": false
+    },
+    "ArchiveManifest": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "AIC.ArchiveManifest/2"
+        },
+        "target_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "archive_format_profile": {
+          "$ref": "#/$defs/ProfileRef"
+        },
+        "archive_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArchiveMember"
+          }
+        },
+        "index_record_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "member_order_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "validation_record_ref": {
+          "$ref": "#/$defs/ContentRef"
+        },
+        "source_map_ref": {
+          "$ref": "#/$defs/ContentRef"
+        }
+      },
+      "required": [
+        "schema",
+        "target_profile",
+        "archive_format_profile",
+        "archive_ref",
+        "members",
+        "index_record_ref",
+        "member_order_ref",
+        "validation_record_ref",
+        "source_map_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactRecords": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FormatRecord"
+        },
+        {
+          "$ref": "#/$defs/ArchiveManifest"
+        }
+      ]
+    }
+  },
+  "$comment": "Semantic checks impose exact target table, numeric widths and ranges, signed Mach ADDEND24 encoded bits, symbol and section identities, extent/overlap/ordering/pair semantics, source/actual bytes and D19 publication validation. General malformed versus selected producer restriction separately classified. Parent integrates schema after dependencies; quality NOT_RUN."
+}

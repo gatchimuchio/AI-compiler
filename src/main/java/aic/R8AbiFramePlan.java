@@ -186,7 +186,8 @@ final class R8AbiFramePlan {
                     next=add(b.currentSp,8);b.append(events,label,EventKind.RESTORE_REG,next,b.adjustCfa(next),s.register(),"save-"+s.register(),null,null);
                 }}
             }else{
-                b.adjust(events,label,-saveArea,true);
+                if(b.cfa.register().equals(b.fp))b.append(events,label,EventKind.RESTORE_SP,-saveArea,b.cfa,null,null,null,null);
+                else b.adjust(events,label,-saveArea,true);
                 for(int i=saves.size()-1;i>=0;i--){Saved s=saves.get(i);Cfa after=s.register().equals(b.fp)&&b.cfa.register().equals(b.fp)?new Cfa(b.sp,subtract(b.entryOffset,b.currentSp)):b.cfa;
                     b.append(events,label,EventKind.RESTORE_REG,b.currentSp,after,s.register(),"save-"+s.register(),null,pairGroup(r,saves,s,label));}
                 b.adjust(events,label,0,true);

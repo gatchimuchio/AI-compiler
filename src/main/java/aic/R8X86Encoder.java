@@ -523,8 +523,8 @@ final class R8X86Encoder {
                 relocationRequire(tail >= 0 && tail <= 5 && kind.equals(expected),
                         "COFF AMD64 relative relocation suffix differs from actual trailing bytes");
             }
-            if (kind.matches("X86_64_RELOC_SIGNED_[124]")) {
-                relocationRequire(kind.endsWith("_" + tail), "Mach-O signed-tail relocation differs from actual trailing bytes");
+            if (kind.matches("X86_64_RELOC_SIGNED(?:_[124])?")) {
+                relocationRequire(tail==0||tail==1||tail==2||tail==4, "Mach-O signed relocation tail is outside the adopted domain");
             }
             relocationRequire(expectedMask.and(field.mask()).signum() == 0,
                     "Overlapping actual x86 unresolved relocation fields");

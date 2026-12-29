@@ -56,7 +56,7 @@ final class R8DirectEncoder {
     }
 
     record Result(ContentRef encoderRef,ContentRef manifestRef,ContentRef relocationsRef,ContentRef pcMapRef,
-                  ContentRef provenance,List<EncodedSection> sections){Result{sections=List.copyOf(sections);}}
+                  ContentRef provenance,ContentRef buildRecord,List<EncodedSection> sections){Result{sections=List.copyOf(sections);}}
 
     private record Occurrence(Instruction instruction,R8BranchPlacement.Site site){ }
     private record Slice(byte[] pristine,byte[] actual,BigInteger localMask){ }
@@ -124,6 +124,7 @@ final class R8DirectEncoder {
         same(mir.sections(),lowering.sections().sections(),"Actual lowering section population differs");
         same(mir.targetProfile(),lowering.legal().target(),"Actual target profile changed after lowering");
         same(mir.semanticProfile(),lowering.legal().semantic(),"Actual semantic profile changed after lowering");
+        same(encoderBuild,lowering.buildIdentity(),"Actual compiler build identity changed between lowering and encoding");
         same(mir.targetProfile().get("id"),target.id,"Actual selected target identity differs");
         same(mir.targetProfile().get("version"),R8Product.current().target(target).version(),"Actual target version differs");
         require(profiles.stream().anyMatch(ref->ref.present()&&ref.sha256().equals(mir.targetProfile().get("sha256"))),"Actual admitted target profile reference absent");
@@ -353,7 +354,7 @@ final class R8DirectEncoder {
             labels.add(Json.obj("label_id",entry.getKey(),"section_id",site.sectionId(),"offset",Long.toString(site.offset())));
         }
         ContentRef mirRef=lowering.machine().mirRef(),layout=layoutRecord;
-        ContentRef manifest=store.putJsonRoot(id("machine-byte-sections"),SCHEMA,Json.obj("schema","AIC.MachineByteSections/1","mir_ref",mirRef.wire(),"target_profile",mir.targetProfile(),"encoding_table_ref",encodingTable.wire(),"byte_sections",sections.stream().map(EncodedSection::wire).toList(),"instruction_slices",slices,"label_offsets",labels,"layout_record_ref",layout.wire(),"local_fixups",local,"unresolved_relocations",mir.relocationIntents(),"encoder_build_identity_ref",encoderBuild.wire(),"resource_ledger_ref",resource.wire()));
+        ContentRef manifest=store.putJson(id("machine-byte-sections"),SCHEMA,"MachineByteSections",Json.obj("schema","AIC.MachineByteSections/1","mir_ref",mirRef.wire(),"target_profile",mir.targetProfile(),"encoding_table_ref",encodingTable.wire(),"byte_sections",sections.stream().map(EncodedSection::wire).toList(),"instruction_slices",slices,"label_offsets",labels,"layout_record_ref",layout.wire(),"local_fixups",local,"unresolved_relocations",mir.relocationIntents(),"encoder_build_identity_ref",encoderBuild.wire(),"resource_ledger_ref",resource.wire()));
         ContentRef encoder=store.putJson(id("encoder-output"),R8MachineIR.SCHEMA,"EncoderOutput",Json.obj("schema","AIC.EncoderOutput/1","mir_ref",mirRef.wire(),"target_profile",mir.targetProfile(),"encoding_table_ref",encodingTable.wire(),"machine_bytes_ref",manifest.wire(),"map",map,"unresolved_relocations",mir.relocationIntents()));
         ContentRef relocations=evidence("target-relocations",Json.obj("mir_ref",mirRef.wire(),"machine_bytes_ref",manifest.wire(),"relocation_table_ref",relocationTable.wire(),"unresolved_relocations",mir.relocationIntents(),"local_fixups",local));
         ContentRef pcMap=evidence("pc-map",Json.obj("mir_ref",mirRef.wire(),"machine_bytes_ref",manifest.wire(),"source_map_ref",lowering.machine().sourceMap().wire(),"charge_map_ref",lowering.machine().chargeMap().wire(),"instruction_slices",slices,"label_offsets",labels));
@@ -362,7 +363,8 @@ final class R8DirectEncoder {
         journal.bind(operation,R8StageJournal.Role.MACHINE_BYTES,"ENCODED_SECTIONS",manifest,List.of(mirRef,layout,encodingTable,resource),profiles);
         journal.bind(operation,R8StageJournal.Role.RELOCATION,"TARGET_RELOCS",relocations,List.of(mirRef,manifest,relocationTable),profiles);
         journal.bind(operation,R8StageJournal.Role.SOURCE_MAP,"PC_MAP",pcMap,List.of(mirRef,manifest,lowering.machine().sourceMap(),lowering.machine().chargeMap()),profiles);
-        journal.bind(operation,R8StageJournal.Role.BUILD_RECORD,"ACTUAL_PROVENANCE",provenance,List.of(encoder,manifest,relocations,pcMap,features,lowering.provenance()),profiles);
-        return new Result(encoder,manifest,relocations,pcMap,provenance,sections);
+        ContentRef buildRecord=R8BuildProvenance.retainStage(store,id("build-record"),encoderBuild,operation,List.of(encoder,manifest,relocations,pcMap,features),provenance);
+        journal.bind(operation,R8StageJournal.Role.BUILD_RECORD,"ACTUAL_PROVENANCE",buildRecord,List.of(encoder,manifest,relocations,pcMap,features,provenance,encoderBuild,lowering.buildRecord()),profiles);
+        return new Result(encoder,manifest,relocations,pcMap,provenance,buildRecord,sections);
     }
 }

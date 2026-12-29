@@ -248,6 +248,12 @@ final class R8EvidenceStore {
         worker.requirePayloadCapacity(artifactId,mediaType,bytes);
     }
 
+    synchronized long payloadCapacity(String artifactId,String mediaType){
+        requireUnused(artifactId);nonempty(mediaType);verifyBundle();
+        if(worker==null)throw new AicException("E_PERMISSION","Payload materialization requires the actual monitored worker");
+        return Math.min(profile.cap("artifact_bytes"),worker.payloadCapacity(artifactId,mediaType));
+    }
+
     synchronized ContentRef putBytes(String artifactId,String mediaType,byte[] bytes){
         Objects.requireNonNull(bytes);requireUnused(artifactId);nonempty(mediaType);verifyBundle();
         if(worker==null)throw new AicException("E_PERMISSION","Payload writes require the actual monitored worker");

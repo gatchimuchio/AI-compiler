@@ -195,8 +195,9 @@ final class R8EncoderFixups {
         if(absolute){if(operand instanceof Mem||shape.immediateBytes()==0)throw bad("Actual x86 absolute relocation needs its immediate address field");}
         else if(!form.specialized()&&!(operand instanceof Mem)&&!(shape.relativeBytes()>0&&(operand instanceof Symbol||operand instanceof Label)))throw bad("Actual x86 PC-relative relocation needs a RIP-relative memory or control-transfer target field");
         if(kind.startsWith("IMAGE_REL_AMD64_REL32")||kind.startsWith("X86_64_RELOC_SIGNED")){
-            String base=kind.startsWith("IMAGE_REL_AMD64_REL32")?"IMAGE_REL_AMD64_REL32":"X86_64_RELOC_SIGNED";String suffix=kind.substring(base.length());int expected=suffix.isEmpty()?0:Integer.parseInt(suffix.substring(1));
-            long tail=Math.subtractExact(Math.addExact(first.site().offset(),first.site().length()),Math.addExact(longNumber(row.get("offset")),4));if(tail!=expected)throw bad("Actual x86 relocation suffix does not match selected instruction tail");
+            long tail=Math.subtractExact(Math.addExact(first.site().offset(),first.site().length()),Math.addExact(longNumber(row.get("offset")),4));
+            if(kind.startsWith("IMAGE_REL_AMD64_REL32")){String suffix=kind.substring("IMAGE_REL_AMD64_REL32".length());int expected=suffix.isEmpty()?0:Integer.parseInt(suffix.substring(1));if(tail!=expected)throw bad("Actual COFF relocation suffix does not match selected instruction tail");}
+            else if(!Set.of(0L,1L,2L,4L).contains(tail))throw bad("Actual Mach-O signed relocation tail is outside the adopted domain");
         }
         if(kind.equals("R_X86_64_GOTPC32_TLSDESC")){
             if(!instruction.opcodeId().equals("lea/64")||!(roles.get("dest") instanceof Reg destination)||!R8MirForms.alias("x86_64",destination.register()).equals("rax")||first.site().length()!=7||longNumber(row.get("offset"))!=first.site().offset()+3||fix.logicalAddend().signum()!=0||fix.pairGroup()==null)throw bad("Actual x86 TLS descriptor LEA is not the adopted RAX form");

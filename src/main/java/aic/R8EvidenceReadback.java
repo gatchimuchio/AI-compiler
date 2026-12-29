@@ -363,6 +363,26 @@ final class R8EvidenceReadback {
                 String asset="DP05_FinalValidationArtifacts.schema.json",definition=role.equals("IR:TYPED_IR")?"TypedIR":"ValidationRecord";
                 schemaEdges(b.content(),asset,definition,typed(b.content(),asset,definition));return;
             }
+            if(role.equals("MIR:LEGALIZED_IR")){
+                schemaEdges(b.content(),R8MachineIR.SCHEMA,"MIRModule",typed(b.content(),R8MachineIR.SCHEMA,"MIRModule"));return;
+            }
+            if(role.equals("MACHINE_BYTES:ENCODED_SECTIONS")){
+                String asset="DP13_FinalEncoderOutput.schema.json";
+                schemaEdges(b.content(),asset,"MachineByteSections",typed(b.content(),asset,"MachineByteSections"));return;
+            }
+            if(role.equals("RELOCATION:OBJECT_RECORDS")){
+                Map<String,Object> body=metadata(b.content());String version=Json.text(body.get("schema"));
+                String asset=version.equals("AIC.FormatRecord/3")?"DP14_FinalFormatRecords.r3.schema.json":"DP14_FinalFormatRecords.schema.json";
+                schemaEdges(b.content(),asset,"FormatRecord",typed(b.content(),asset,"FormatRecord"));return;
+            }
+            if(role.equals("LINK_OUTPUT:TOOL_STDOUT_STDERR_STATUS")&&"application/json".equals(b.content().mediaType())){
+                Map<String,Object> detail=metadata(b.content());if("INTERNAL_ARCHIVE".equals(detail.get("kind"))){
+                    ContentRef manifestRef=ref(detail,"archive_manifest_ref"),archiveRef=ref(detail,"actual_archive_ref");
+                    Map<String,Object> archive=typed(manifestRef,R8ObjectWriter.SCHEMA,"ArchiveManifest");
+                    require(archiveRef.equals(ref(archive,"archive_ref"))&&b.producer().outputs().contains(archiveRef),"E_ARTIFACT_CONFLICT","Actual archive manifest refers to different LINK output");
+                    edge(b.content(),manifestRef);edge(b.content(),archiveRef);schemaEdges(manifestRef,R8ObjectWriter.SCHEMA,"ArchiveManifest",archive);return;
+                }
+            }
             if(role.matches("VALIDATION:LAYOUT_RECORD/(0|[1-9][0-9]*)")||role.matches("VALIDATION:CONSTANT_EVALUATION/(0|[1-9][0-9]*)")||role.equals("IR:STATIC_DATA_PLAN")){
                 String definition=role.startsWith("VALIDATION:LAYOUT_RECORD/")?"LayoutRecord":role.startsWith("VALIDATION:CONSTANT_EVALUATION/")?"ConstantEvaluation":"StaticDataPlan";
                 Map<String,Object> body=metadata(b.content());String version=Json.text(body.get("schema"));
@@ -404,6 +424,7 @@ final class R8EvidenceReadback {
             }
             if(role.matches("RUNTIME:FRAME_RECORD/(0|[1-9][0-9]*)")||role.matches("MIR:CALL_PLAN/(0|[1-9][0-9]*)")){
                 String definition=role.startsWith("RUNTIME:")?"FrameRecord":"CallPlan";
+                require(definition.equals("FrameRecord")?Set.of("ENCODE","OBJECT_WRITE").contains(b.producer().stage()):"ENCODE".equals(b.producer().stage()),"E_ARTIFACT_CONFLICT","Unexpected actual native ABI evidence producer stage");
                 Map<String,Object> body=typed(b.content(),R8AbiEvidence.SCHEMA,definition);
                 schemaEdges(b.content(),R8AbiEvidence.SCHEMA,definition,body);
                 R8AbiEvidence.verifyEvidenceParents(definition,body,refs(b.record(),"parent_refs"));return;

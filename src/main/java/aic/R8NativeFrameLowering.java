@@ -60,9 +60,19 @@ final class R8NativeFrameLowering {
         Mem mem(Reg base,long offset,int width,int align){return new Mem(base.register(),null,1,BigInteger.valueOf(offset),width,align,"STACK",offset==0?"BASE_ONLY":"DISPLACEMENT");}
         void a64Adjust(Reg dst,Reg from,long amount,boolean subtract){boolean pages=amount>4095;if(amount<0||pages&&(amount%4096!=0||amount/4096>4095))throw invalid("Frame event requires nonrepresentable A64 immediate");direct(subtract?"sub.imm":"add.imm",Map.of("sf",unsigned(1,1),"sh",unsigned(pages?1:0,1),"imm12",unsigned(pages?amount/4096:amount,12),"rn",from,"rd",dst));}
         void rvAdjust(Reg dst,Reg from,long amount){if(amount<-2048||amount>2047)throw invalid("Frame event requires nonrepresentable RV64 immediate");direct("addi",Map.of("rd",dst,"rs1",from,"imm12",signed(amount,12)));}
-        void adjust(Event event){long delta=Math.subtractExact(event.spAfter(),event.spBefore());if(delta==0)throw invalid("Empty SP event");if(x86()){
+        void adjust(Event event){long delta=Math.subtractExact(event.spAfter(),event.spBefore());
+            if(x86()&&event.kind()==R8AbiFramePlan.EventKind.RESTORE_SP&&event.cfaBefore().register().equals("rbp")&&event.cfaAfter().register().equals("rsp")){
+                long offset=Math.addExact(Math.subtractExact(event.spAfter(),plan.entryCfa().offset()),event.cfaBefore().offset());
+                direct("lea/64",Map.of("dest",sp,"addr",mem(gp("rbp"),offset,64,8)));return;
+            }
+            if(!x86()&&event.kind()==R8AbiFramePlan.EventKind.RESTORE_SP&&!event.cfaBefore().register().equals(plan.stackRegister())&&event.cfaAfter().equals(event.cfaBefore())){
+                long offset=Math.addExact(Math.subtractExact(event.spAfter(),plan.entryCfa().offset()),event.cfaBefore().offset());
+                Reg fp=savedRegister(event.cfaBefore().register(),64);
+                if(a64())a64Adjust(sp,fp,Math.abs(offset),offset<0);else rvAdjust(sp,fp,offset);
+                return;
+            }
+            if(delta==0)throw invalid("Empty SP event");if(x86()){
                 if(helperSizeRegisterLive&&delta<0){if(Math.negateExact(delta)!=helperSize)throw invalid("Native x64 probe size differs from planned SP adjustment");direct("sub.regmem/64/MR",Map.of("left",sp,"right",gp("rax")));helperSizeRegisterLive=false;return;}
-                if(event.cfaBefore().register().equals("rbp")&&event.cfaAfter().register().equals("rsp")){long offset=Math.subtractExact(event.spAfter(),Math.subtractExact(8,event.cfaBefore().offset()));direct("lea/64",Map.of("dest",sp,"addr",mem(gp("rbp"),offset,64,8)));return;}
                 long amount=Math.abs(delta);if(amount>Integer.MAX_VALUE)throw blocked("Actual x64 frame extent exceeds admitted fixed immediate form");direct((delta>0?"add":"sub")+".imm/64/"+(amount<=127?"sx8":"full"),Map.of("left",sp,"right",signed(amount,amount<=127?8:32)));
             }else if(a64())a64Adjust(sp,sp,Math.abs(delta),delta<0);else rvAdjust(sp,sp,delta);}
         long offset(Event event,Slot slot){return Math.subtractExact(Math.subtractExact(slot.offset(),plan.nativeBytes()),event.spBefore());}

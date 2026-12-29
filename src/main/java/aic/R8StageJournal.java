@@ -583,11 +583,14 @@ final class R8StageJournal {
         }
         if(def==null&&out.role()==Role.RUNTIME&&slot.matches("FRAME_RECORD/(0|[1-9][0-9]*)")){asset=R8AbiEvidence.SCHEMA;def="FrameRecord";}
         if(def==null&&out.role()==Role.MIR&&slot.matches("CALL_PLAN/(0|[1-9][0-9]*)")){asset=R8AbiEvidence.SCHEMA;def="CallPlan";}
+        if(def==null&&out.role()==Role.MIR&&slot.equals("LEGALIZED_IR")){asset=R8MachineIR.SCHEMA;def="MIRModule";}
+        if(def==null&&out.role()==Role.MACHINE_BYTES&&slot.equals("ENCODED_SECTIONS")){asset="DP13_FinalEncoderOutput.schema.json";def="MachineByteSections";}
+        if(def==null&&out.role()==Role.RELOCATION&&slot.equals("OBJECT_RECORDS")){asset="DP14_FinalFormatRecords.r3.schema.json";def="FormatRecord";}
         if(def==null&&out.role()==Role.BUILD_RECORD&&slot.equals("ACTUAL_PROVENANCE")){asset=SCHEMA;def="BuildRecord";}
         if(def!=null){
             Map<String,Object> actual=store.readJson(out.content());R8Schema.ofAsset(asset).validate(def,actual);
             Map<String,Object> runIdentity=identity.wire();for(String key:runIdentity.keySet())if(actual.containsKey(key))same(runIdentity.get(key),actual.get(key),"Artifact run field "+key);
-            Object run=actual.get("identity");if(run instanceof Map<?,?>)validateActualIdentity(s,Json.object(run));
+            Object run=actual.get("identity");if(run instanceof Map<?,?>){if(asset.equals(SCHEMA)&&def.equals("BuildRecord"))same(identity.wire(),run,"Actual build record run identity");else validateActualIdentity(s,Json.object(run));}
             if(s.operation.attemptId()!=null&&actual.containsKey("attempt_id")){
                 Object attempt=actual.get("attempt_id");if(attempt instanceof String) same(s.operation.attemptId(),attempt,"Artifact stage attempt");
                 else if(attempt instanceof Map<?,?> m&&"KNOWN".equals(m.get("state")))same(s.operation.attemptId(),m.get("value"),"Artifact stage attempt");
@@ -709,7 +712,8 @@ final class R8StageJournal {
         if(SLOTS.get(stage).contains(key))return true;
         if(stage==R8Product.Stage.PARSE_VALIDATE&&slot.role==Role.VALIDATION&&slot.id.matches("(LAYOUT_RECORD|CONSTANT_EVALUATION|FOREIGN_BINDING|SERVICE_BINDING|MODULE_GRAPH|ATOMIC_BINDING)/(0|[1-9][0-9]*)"))return true;
         if((stage==R8Product.Stage.EXECUTE||stage==R8Product.Stage.VERIFY)&&slot.role==Role.EFFECTS&&slot.id.matches("(MEMORY_(STATE|TRANSITION)|SERVICE_OBSERVATION|INIT_OBSERVATION|CONCURRENCY_WITNESS)/(0|[1-9][0-9]*)"))return true;
-        if(stage==R8Product.Stage.ENCODE&&(slot.role==Role.RUNTIME&&slot.id.matches("FRAME_RECORD/(0|[1-9][0-9]*)")||slot.role==Role.MIR&&slot.id.matches("CALL_PLAN/(0|[1-9][0-9]*)")))return true;
+        if((stage==R8Product.Stage.ENCODE||stage==R8Product.Stage.OBJECT_WRITE)&&slot.role==Role.RUNTIME&&slot.id.matches("FRAME_RECORD/(0|[1-9][0-9]*)"))return true;
+        if(stage==R8Product.Stage.ENCODE&&slot.role==Role.MIR&&slot.id.matches("CALL_PLAN/(0|[1-9][0-9]*)"))return true;
         return stage==R8Product.Stage.MODEL_PREPARE&&slot.role==Role.FORMAT_CARD&&slot.id.matches("SEMANTIC_BRANCH_FACT/(0|[1-9][0-9]*)");
     }
     private ContentRef output(State s,Role role,String id){Binding b=s.bindings.get(new Slot(role,id));if(b==null||!b.output.content().present())throw invalid("PASS lacks actual output "+role+":"+id);present(b.output.content());return b.output.content();}
