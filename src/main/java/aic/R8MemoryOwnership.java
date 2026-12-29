@@ -298,7 +298,25 @@ final class R8MemoryOwnership {
         }return new BoundaryBatch(this,step,from,to,inputs);
     }
     synchronized BoundaryBatch prepareStoreBoundary(Step step,Scope scope,Slot exactMove,Value value){
-        if(exactMove==null||!Objects.equals(exactMove.designatedConsumer,step.site.node())||at(exactMove,List.of())!=value)throw fault("Store requires actual unique designated value.move source");return prepareBoundary(step,scope,scope,List.of(new BoundaryInput(exactMove,value,BoundaryMode.MOVE)));
+        return prepareStoreBoundary(step,scope,scope,exactMove,value);
+    }
+    /** Registered storage recipient is selected by the actual guarded memory transaction. */
+    synchronized BoundaryBatch prepareStoreBoundary(Step step,Scope source,Scope destination,Slot exactMove,Value value){
+        scope(step,source);
+        if(exactMove==null||!source.equals(exactMove.scope())||!Objects.equals(exactMove.designatedConsumer,step.site.node())||at(exactMove,List.of())!=value)
+            throw fault("Store requires actual unique designated value.move source");
+        if(source.equals(destination))return prepareBoundary(step,source,source,List.of(new BoundaryInput(exactMove,value,BoundaryMode.MOVE)));
+        preflightTransfer(step,exactMove,List.of(),value);admitOwnerState(ONE,ZERO);
+        return new BoundaryBatch(this,step,source,destination,List.of(new BoundaryInput(exactMove,value,BoundaryMode.MOVE)));
+    }
+    /** Consume the original designated SSA slot and settle the actual stored successor, after observed memory commit. */
+    synchronized void settleStoreBoundary(BoundaryBatch batch,Value stored,ContentRef actualSettlement){
+        if(batch==null||batch.owner!=this||batch.consumed||batch.inputs.size()!=1)throw fault("Actual pending typed store boundary required");
+        BoundaryInput input=batch.inputs.get(0);
+        if(input.mode()!=BoundaryMode.MOVE||!input.actual().type().equals(stored.type()))throw fault("Actual stored successor TypeId differs");
+        scope(batch.step,batch.from);store.verifyPresent(actualSettlement);live(input.source(),List.of());unreserved(input.source(),List.of());
+        consume(input.source(),List.of());batch.consumed=true;
+        store.verifyPresent(authority.externalParcelSettlement(batch.to,stored,actualSettlement));
     }
     synchronized BoundaryBatch prepareActorBoundary(Step step,Scope from,Scope to,List<BoundaryInput> inputs,ContentRef actualPlan){
         scope(step,from);if(from.actor().equals(to.actor()))throw fault("Cross-actor handoff requires distinct actual actor identity");store.verifyPresent(actualPlan);

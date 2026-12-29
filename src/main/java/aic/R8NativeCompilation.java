@@ -55,8 +55,6 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         LifecycleInputs moduleLifecycle(R8LegalIR.Result legal,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries);
         void registerModuleLifecycle(R8NativeModuleLifecycleLowering.BoundPlan plan);
         void registerInlineControlPlan(Compiled compiled,ContentRef actual);
-        void preflightPhiOwners(R8WordBuilder b,NativeContext context,Slot source,Slot destination,R8LegalIR.Operation operation,Label invalid);
-        void publishPhiOwners(R8WordBuilder b,NativeContext context,List<PendingPhi> actual,Label invalid);
         R8Lowering.Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData data,List<FunctionBody> functions);
         R8Lowering.FrameRequirements frame(FunctionBody body);
     }
@@ -187,11 +185,12 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             ContentRef bound=store.putBytes(id("inline-control-plan"),"application/json",Json.canonicalBytes(doc,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),checkpoint::check));if(inlineControlPlans.putIfAbsent(operation.id(),bound)!=null)throw defect("Repeated original inline control construction");platform.registerInlineControlPlan(plan,bound);
             functionOps.control(b,ctx,function,operation,plan,values,admission,continuation,invalid);
         }
-        @Override public List<Reg> stageManagedPhi(R8WordBuilder b,NativeContext ctx,Slot source,Slot destination,R8LegalIR.Operation operation,Label invalid){
-            platform.preflightPhiOwners(b,ctx,source,destination,operation,invalid);return R8NativeValueLowering.snapshotActive(b,accepted.graph(),source,invalid);
+        @Override public List<Reg> stageManagedPhi(R8WordBuilder b,NativeContext ctx,Slot source,Slot destination,R8LegalIR.Operation operation,R8NativeAggregateValueLowering.PhiOwners owners,Label invalid){
+            var env=R8NativeCompilation.this.managed(b,ctx,invalid);R8NativeAggregateValueLowering.preflightPhi(b,operation.node(),source.managed(),env,platform.aggregateValueAuthority(operation,env),owners,invalid);return R8NativeValueLowering.snapshotActive(b,accepted.graph(),source,invalid);
         }
         @Override public void publishManagedPhi(R8WordBuilder b,NativeContext ctx,List<PendingPhi> actual,Label invalid){
-            platform.publishPhiOwners(b,ctx,actual,invalid);for(PendingPhi phi:actual){b.source(List.of(phi.operation().id()),List.of());R8NativeValueLowering.copy(b,phi.destination().registers(),phi.staged());}
+            // The protected scope and descriptor identities are unchanged by same-frame SSA transfer. Every selected Phi input was checked and staged before any destination write.
+            for(PendingPhi phi:actual){b.source(List.of(phi.operation().id()),List.of());R8NativeValueLowering.copy(b,phi.destination().registers(),phi.staged());}
         }
         @Override public R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext ctx,Function function,Label invalid){return R8NativeCompilation.this.managed(b,ctx,invalid);}
         @Override public Reg denied(R8WordBuilder b,NativeContext ctx,boolean gateClosed){return actors.denied(b,ctx,gateClosed);}

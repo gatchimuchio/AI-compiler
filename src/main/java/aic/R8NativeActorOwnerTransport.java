@@ -1,0 +1,138 @@
+package aic;
+
+import aic.R8MachineIR.Label;
+import aic.R8MachineIR.Reg;
+import aic.R8NativeArenaAllocator.IdentityRange;
+import aic.R8NativeArenaAllocator.OwnerGrant;
+import aic.R8NativeArenaAllocator.Runtime;
+import aic.R8NativeArenaAllocator.SharedTransportGrant;
+import aic.R8NativeManagedLowering.Environment;
+import aic.R8NativeManagedLowering.Piece;
+import aic.R8NativeManagedLowering.ValueShape;
+import aic.R8NativeOwnerForest.ExternalCell;
+import aic.R8NativeRaceLowering.Region;
+import aic.R8NativeValueLowering.Slot;
+import aic.R8TypedCore.Type;
+import aic.R8TypedCore.TypeKind;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import static aic.R8NativeGuardLowering.*;
+
+/** One gated actor's grouped owner MOVE, including actual stored external shared views. */
+final class R8NativeActorOwnerTransport {
+    private R8NativeActorOwnerTransport(){}
+    static final int CELL_WORDS=24,CELL_STRIDE=CELL_WORDS*8,TARGET=21*8,LEASE=22*8,EVENT=23*8;
+    /** All material and identity ranges are reserved before native worker creation. */
+    record Reservation(Runtime runtime,OwnerGrant pending,IdentityRange identities,Reg atomicGate,Region cellReceipts,Reg spawnReservation,Reg evidence){}
+    record CellMaterial(SharedTransportGrant grant,IdentityRange identities,Reg evidence){}
+    interface Authority {
+        Reservation reserveOwnerArguments(R8WordBuilder b,R8NativeActorServices.Spawn spawn,List<R8NativeOwnerBoundary.Plan> plans,Label denied,Label unknown);
+        /** Resolve reserved material for this exact actual cell; neither call may publish a view or owner. */
+        CellMaterial forestSharedCell(R8WordBuilder b,R8NativeActorServices.Spawn spawn,Reservation reservation,ExternalCell cell,Type type,boolean retained,Label unknown);
+        /** Bind the same reserved owner grant and permission rows to the actual committed parent start event. */
+        OwnerGrant startedOwnerArguments(R8WordBuilder b,R8NativeActorServices.Spawn spawn,Reservation reservation,Reg event,Reg clock,Label unknown);
+    }
+    record Pending(List<R8NativeOwnerBoundary.Plan> plans,Reservation reservation,Reg cells){Pending{plans=List.copyOf(plans);}}
+    record Publication(Pending pending,R8NativeOwnerForest.Prepared forest,List<Slot> arguments){Publication{arguments=List.copyOf(arguments);}}
+    private static void binding(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,Reservation reservation,OwnerGrant grant,Label unknown){
+        Runtime rt=reservation.runtime();if(!Objects.equals(rt.context(),env.context()))throw invalid("Actual actor owner runtime context differs");
+        equal(b,rt.actor(),env.actor(),unknown);equal(b,rt.scope(),env.scope(),unknown);equal(b,rt.actor(),spawn.admission().actor(),unknown);equal(b,rt.scope(),spawn.admission().actorScope(),unknown);
+        equal(b,grant.sourceActorGeneration(),spawn.admission().actorGeneration(),unknown);equal(b,grant.recipientActor(),spawn.actorId(),unknown);equal(b,grant.recipientActorGeneration(),spawn.actorGeneration(),unknown);
+        equal(b,grant.recipientScope(),spawn.actorScope(),unknown);equal(b,grant.recipientLifetime(),spawn.actorLifetime(),unknown);equal(b,reservation.spawnReservation(),spawn.resourceReservation(),unknown);
+        nonzero(b,reservation.evidence(),unknown);nonzero(b,grant.authorityEvidence(),unknown);pointer(b,reservation.atomicGate(),4,unknown);Objects.requireNonNull(grant.forest());
+    }
+    static Reg receipt(R8WordBuilder b,Region receipts,Reg index,Label unknown){
+        require(b,ult(b,index,receipts.capacity()),unknown);return checkedAdd(b,receipts.base(),checkedMultiply(b,index,CELL_STRIDE,unknown),unknown);
+    }
+    private static Reg receipt(R8WordBuilder b,Reservation reserved,Reg index,Label unknown){return receipt(b,reserved.cellReceipts(),index,unknown);}
+    static List<Reg> fields(ExternalCell cell,CellMaterial material){
+        var g=material.grant();var s=g.sourceUse();return List.of(cell.cellId(),cell.sourceDescriptor(),cell.typeIndex(),cell.allocationId(),cell.generation(),cell.sourceLease(),
+            s.sharedScopeId(),s.syncBindingId(),s.authorityEvidence(),g.recipientScopeIdentity(),g.recipientScopeKind(),g.boundaryIdentity(),g.authorityEvidence(),material.identities().cursor(),material.identities().end(),material.evidence(),
+            cell.containerAllocation(),cell.containerGeneration(),cell.pathSlice(),cell.lower(),cell.upper());
+    }
+    static void distinctRange(R8WordBuilder b,Region receipts,Reg count,IdentityRange owners,IdentityRange cell,Label unknown){
+        require(b,ult(b,cell.cursor(),cell.end()),unknown);constant(b,and(b,ult(b,cell.cursor(),owners.end()),ult(b,owners.cursor(),cell.end())),0,unknown);
+        Reg i=b.fresh();b.literal(i,0);Label scan=b.label("forest-shared-identity-range-scan"),done=b.label("forest-shared-identity-ranges-distinct");
+        b.mark(scan);b.branchZero(ult(b,i,count),done);Reg row=receipt(b,receipts,i,unknown),first=loadWord(b,row,13*8),end=loadWord(b,row,14*8);
+        require(b,ult(b,first,end),unknown);constant(b,and(b,ult(b,cell.cursor(),end),ult(b,first,cell.end())),0,unknown);
+        b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
+    }
+    private static void materialBinding(R8WordBuilder b,R8NativeActorServices.Spawn spawn,Reservation reserved,ExternalCell cell,CellMaterial material,Label unknown){
+        var g=material.grant();equal(b,g.sourceDescriptor(),cell.sourceDescriptor(),unknown);equal(b,g.sourceType(),cell.typeIndex(),unknown);equal(b,g.targetType(),cell.typeIndex(),unknown);
+        equal(b,g.recipientActor(),spawn.actorId(),unknown);equal(b,g.recipientActorGeneration(),spawn.actorGeneration(),unknown);equal(b,g.recipientScope(),spawn.actorScope(),unknown);equal(b,g.recipientLifetime(),spawn.actorLifetime(),unknown);
+        equal(b,g.sourceUse().atomicGate(),reserved.atomicGate(),unknown);equal(b,g.sourceUse().actorGeneration(),spawn.admission().actorGeneration(),unknown);nonzero(b,material.evidence(),unknown);
+        if(g.sourceUse().initial()!=null)throw invalid("Stored shared transport must retain the admitted existing location");
+        for(Reg absent:List.of(g.sourceClock(),g.recipientClock(),g.handoffEvent()))constant(b,absent,0,unknown);
+    }
+    interface TypedCellAction {void apply(Type type,ValueShape source);}
+    static List<Type> sharedTypes(Environment env){return env.graph().types().values().stream().filter(t->t.kind()==TypeKind.REFERENCE&&t.field("ownership").equals("NONOWNING")&&Set.of("ATOMIC","MUTEX_PROTECTED").contains(t.field("access_mode"))).sorted(Comparator.comparing(Type::id)).toList();}
+    static void typedCell(R8WordBuilder b,Environment env,ExternalCell cell,TypedCellAction action,Label denied){
+        Label done=b.label("actor-forest-shared-type-ready");
+        for(Type type:sharedTypes(env)){
+            Label next=b.label("actor-forest-shared-type-next");b.branchZero(eq(b,cell.typeIndex(),env.index(b,type)),next);
+            action.apply(type,new ValueShape(type,List.of(new Piece(cell.sourceDescriptor(),0,64,List.of()))));b.jump(done);b.mark(next);
+        }
+        b.jump(denied);b.mark(done);
+    }
+    static Pending stage(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,Authority authority,List<R8NativeOwnerBoundary.Plan> plans,Label denied,Label unknown){
+        if(plans.isEmpty())return null;
+        Reservation reserved=Objects.requireNonNull(authority.reserveOwnerArguments(b,spawn,plans,denied,unknown));OwnerGrant grant=reserved.pending();binding(b,env,spawn,reserved,grant,unknown);
+        for(Reg absent:List.of(grant.handoffEvent(),grant.sourceClock(),grant.recipientClock()))constant(b,absent,0,unknown);
+        Runtime rt=reserved.runtime();Reg directory=directory(b,rt.context(),unknown),gate=directoryLock(b,directory),count=b.fresh();b.literal(count,0);
+        Label refused=b.label("actor-owner-preflight-denied"),invalid=b.label("actor-owner-preflight-unknown"),done=b.label("actor-owner-preflight-ready");
+        acquire(b,reserved.atomicGate());acquire(b,gate);
+        R8NativeOwnerForest.externalScratchGeometry(b,directory,grant.forest(),reserved.cellReceipts(),CELL_STRIDE,invalid);
+        var discovered=R8NativeOwnerForest.visitExternalPlanLocked(b,rt,directory,R8NativeOwnerBoundary.roots(plans),grant,reserved.identities(),cell->typedCell(b,env,cell,(type,source)->{
+            Reg row=receipt(b,reserved,count,refused);CellMaterial actual=Objects.requireNonNull(authority.forestSharedCell(b,spawn,reserved,cell,type,false,invalid));materialBinding(b,spawn,reserved,cell,actual,invalid);
+            R8NativeArenaAllocator.reservedSharedViewDescriptor(b,actual.identities(),refused,invalid);
+            distinctRange(b,reserved.cellReceipts(),count,reserved.identities(),actual.identities(),invalid);
+            R8NativeArenaAllocator.stageSharedSpawnLocked(b,rt,directory,env,source,type,actual.grant(),refused,refused,invalid);
+            List<Reg> values=fields(cell,actual);for(int i=0;i<values.size();i++)b.storeWord(row,8L*i,values.get(i));for(int i=values.size();i<CELL_WORDS;i++)b.storeWord(row,8L*i,b.literal(0));
+            b.move(count,add(b,count,b.literal(1)));
+        },refused),refused,refused,refused,refused,invalid);
+        var descriptorTable=table(b,directory,"DescriptorHeader",invalid);atMost(b,checkedAdd(b,checkedAdd(b,descriptorTable.used(),discovered.successors(),invalid),count,invalid),descriptorTable.capacity(),refused);
+        var sliceTable=table(b,directory,"SliceDescriptor",invalid);atMost(b,checkedAdd(b,sliceTable.used(),checkedMultiply(b,count,5,invalid),invalid),sliceTable.capacity(),refused);
+        release(b,gate);release(b,reserved.atomicGate());b.jump(done);
+        b.mark(refused);release(b,gate);release(b,reserved.atomicGate());b.jump(denied);
+        b.mark(invalid);release(b,gate);release(b,reserved.atomicGate());b.jump(unknown);b.mark(done);
+        return new Pending(plans,reserved,count);
+    }
+    private static void sameRegion(R8WordBuilder b,Region before,Region after,Label unknown){
+        equal(b,before.base(),after.base(),unknown);equal(b,before.capacity(),after.capacity(),unknown);equal(b,before.extent(),after.extent(),unknown);equal(b,before.chargeId(),after.chargeId(),unknown);
+    }
+    static OwnerGrant withReceipts(OwnerGrant g,R8NativeOwnerForest.NonownerRebindAuthority nonowners){
+        var f=g.forest();return new OwnerGrant(g.runDescriptor(),g.runLength(),g.scopeDescriptor(),g.scopeLength(),g.scopeKindTag(),g.recipientGeneration(),g.recipientActor(),g.recipientActorGeneration(),
+            g.recipientScope(),g.recipientScopeKind(),g.recipientScopeIdentity(),g.recipientLifetime(),g.sourceActorGeneration(),g.sourceClock(),g.recipientClock(),g.handoffEvent(),g.boundaryIdentity(),g.authorityEvidence(),
+            new R8NativeOwnerForest.Reservation(f.owners(),f.aliases(),f.rewrites(),f.permissions(),f.permissionCount(),nonowners,f.movingNonowners()));
+    }
+    static R8NativeOwnerForest.NonownerRebindGrant lookupReceipt(R8WordBuilder b,Region receipts,Reg count,Runtime rt,OwnerGrant g,Reg observation,Reg cell,Reg descriptor,Reg type,Label unavailable,Label unknown){
+        Reg i=b.fresh(),found=b.fresh();b.literal(i,0);b.literal(found,0);Label scan=b.label("actor-owner-share-receipt-scan"),next=b.label("actor-owner-share-receipt-next"),done=b.label("actor-owner-share-receipt-ready");
+        b.mark(scan);b.branchZero(ult(b,i,count),done);Reg row=receipt(b,receipts,i,unknown);b.branchZero(eq(b,loadWord(b,row,0),cell),next);
+        constant(b,found,0,unknown);b.move(found,row);b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);nonzero(b,found,unavailable);
+        equal(b,loadWord(b,found,8),descriptor,unknown);equal(b,loadWord(b,found,16),type,unknown);Reg target=loadWord(b,found,TARGET),lease=loadWord(b,found,LEASE),evidence=loadWord(b,found,EVENT);nonzero(b,target,unknown);nonzero(b,lease,unknown);equal(b,evidence,observation,unknown);nonzero(b,evidence,unknown);
+        return new R8NativeOwnerForest.NonownerRebindGrant(cell,descriptor,target,type,rt.actor(),rt.scope(),loadWord(b,found,40),g.recipientActor(),g.recipientActorGeneration(),g.recipientScope(),lease,g.handoffEvent(),loadWord(b,found,96),evidence);
+    }
+    static Publication commit(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,Authority authority,Pending pending,R8NativeActorServices.StartProof start,Reg event,Reg clock,List<Slot> handed,Label unknown){
+        if(pending==null)return null;Reservation reservation=pending.reservation();OwnerGrant before=reservation.pending(),grant=Objects.requireNonNull(authority.startedOwnerArguments(b,spawn,reservation,event,clock,unknown));binding(b,env,spawn,reservation,grant,unknown);
+        equal(b,grant.handoffEvent(),event,unknown);equal(b,grant.sourceClock(),clock,unknown);constant(b,grant.recipientClock(),0,unknown);
+        for(var pair:List.of(List.of(before.recipientScopeKind(),grant.recipientScopeKind()),List.of(before.recipientScopeIdentity(),grant.recipientScopeIdentity()),List.of(before.authorityEvidence(),grant.authorityEvidence()),List.of(before.boundaryIdentity(),grant.boundaryIdentity()),List.of(before.forest().permissionCount(),grant.forest().permissionCount())))equal(b,pair.get(0),pair.get(1),unknown);
+        var f=before.forest();var actual=grant.forest();sameRegion(b,f.owners(),actual.owners(),unknown);sameRegion(b,f.aliases(),actual.aliases(),unknown);sameRegion(b,f.rewrites(),actual.rewrites(),unknown);sameRegion(b,f.permissions(),actual.permissions(),unknown);
+        Runtime rt=reservation.runtime();Reg directory=directory(b,rt.context(),unknown),gate=directoryLock(b,directory),cursor=b.fresh();b.literal(cursor,0);Label failed=b.label("actor-owner-commit-unresolved"),done=b.label("actor-owner-commit-ready");
+        acquire(b,reservation.atomicGate());acquire(b,gate);start.verifyOwner(b,rt,directory,grant,failed);
+        R8NativeOwnerForest.externalScratchGeometry(b,directory,actual,reservation.cellReceipts(),CELL_STRIDE,failed);
+        R8NativeOwnerForest.visitExternalLocked(b,rt,directory,R8NativeOwnerBoundary.roots(pending.plans()),grant,reservation.identities(),cell->typedCell(b,env,cell,(type,source)->{
+            require(b,ult(b,cursor,pending.cells()),failed);Reg row=receipt(b,reservation,cursor,failed);CellMaterial material=Objects.requireNonNull(authority.forestSharedCell(b,spawn,reservation,cell,type,true,failed));materialBinding(b,spawn,reservation,cell,material,failed);
+            List<Reg> fields=fields(cell,material);for(int i=0;i<fields.size();i++)equal(b,loadWord(b,row,8L*i),fields.get(i),failed);
+            var share=R8NativeArenaAllocator.sharedSpawnLocked(b,rt,directory,env,source,type,material.grant(),start,material.identities(),failed,failed,failed,failed);
+            equal(b,share.allocationId(),cell.allocationId(),failed);equal(b,share.generation(),cell.generation(),failed);nonzero(b,share.descriptorId(),failed);nonzero(b,share.leaseId(),failed);
+            b.storeWord(row,TARGET,share.descriptorId());b.storeWord(row,LEASE,share.leaseId());b.storeWord(row,EVENT,event);b.move(cursor,add(b,cursor,b.literal(1)));
+        },failed),failed,failed,failed,failed,failed);equal(b,cursor,pending.cells(),failed);
+        OwnerGrant exact=withReceipts(grant,(builder,dir,cell,descriptor,type,owner,unavailable,invalid)->lookupReceipt(builder,reservation.cellReceipts(),pending.cells(),rt,owner,event,cell,descriptor,type,unavailable,invalid));
+        var forest=R8NativeOwnerForest.stageLocked(b,rt,directory,R8NativeOwnerBoundary.roots(pending.plans()),exact,reservation.identities(),failed,failed,failed,failed,failed);
+        List<Slot> arguments=R8NativeOwnerBoundary.replace(b,env.graph(),pending.plans(),handed,forest,failed);R8NativeOwnerForest.commitLocked(b,forest);
+        release(b,gate);release(b,reservation.atomicGate());b.jump(done);
+        b.mark(failed);release(b,gate);release(b,reservation.atomicGate());b.jump(unknown);b.mark(done);return new Publication(pending,forest,arguments);
+    }
+}

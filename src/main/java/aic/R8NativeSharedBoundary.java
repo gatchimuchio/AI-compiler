@@ -59,7 +59,7 @@ final class R8NativeSharedBoundary {
         return match;
     }
     /** snapshotActive already validated active outer selectors before reading nested selectors. Inactive snapshot registers are known zero. */
-    private static Reg activePath(R8WordBuilder b,Graph graph,Slot snapshot,List<R8LegalIR.PathStep> path,Type expected){
+    static Reg activePath(R8WordBuilder b,Graph graph,Slot snapshot,List<R8LegalIR.PathStep> path,Type expected){
         Type current=snapshot.type();List<R8LegalIR.PathStep> prefix=new ArrayList<>();Reg active=b.literal(1);
         for(var step:path){
             switch(step.kind()){
@@ -83,7 +83,7 @@ final class R8NativeSharedBoundary {
             }
             prefix.add(step);
         }
-        if(current==null||!current.id().equals(expected.id())||current.kind()!=TypeKind.REFERENCE)throw invalid("Path does not name its exact reference TypeId");
+        if(current==null||!current.id().equals(expected.id()))throw invalid("Path does not name its exact leaf TypeId");
         return active;
     }
     static Plan plan(R8WordBuilder b,Environment env,int ordinal,ParamSpec parameter,Slot source,Label invalid){

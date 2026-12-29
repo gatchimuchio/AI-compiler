@@ -56,13 +56,14 @@ final class R8NativeActorServices {
     record Birth(Reg status,Reg workerId,Reg workerGeneration,Reg nativeIdentity,Reg membership,Reg gateClosedProof,Reg observation,Reg error){}
     record Handoff(Reg argsPlan,Reg tokenPlan,Reg prepared,List<R8NativeValueLowering.Slot> arguments){Handoff{arguments=List.copyOf(arguments);}}
     record SharedArgumentReceipt(int ordinal,List<R8LegalIR.PathStep> path,Reg active,Reg sourceDescriptor,Reg recipientDescriptor,Reg argsEnvelope,Reg evidence,boolean controlMove){SharedArgumentReceipt{path=List.copyOf(path);}}
-    record HandoffReceipt(Reg argsReceipt,Reg tokenReceipt,Reg observation,List<SharedArgumentReceipt> shared){HandoffReceipt{shared=List.copyOf(shared);}}
+    record OwnerArgumentReceipt(int ordinal,List<R8LegalIR.PathStep> path,Reg active,Reg sourceDescriptor,Reg recipientDescriptor,Reg argsEnvelope,Reg evidence){OwnerArgumentReceipt{path=List.copyOf(path);}}
+    record HandoffReceipt(Reg argsReceipt,Reg tokenReceipt,Reg observation,List<SharedArgumentReceipt> shared,List<OwnerArgumentReceipt> owners){HandoffReceipt{shared=List.copyOf(shared);owners=List.copyOf(owners);}}
     record Activation(Reg state,Reg observation){}
     /** A prepared actual event/capability/typed ownership transaction. */
     record PreparedResult(Reg preparation,Reg resultPacket,Reg observation){}
     record TerminalProof(Reg kind,Reg packet,Reg cleanup,Reg tls,Reg quiescence,Reg proof){}
     record ReapReceipt(Reg status,Reg nativeIdentity,Reg workerId,Reg workerGeneration,Reg quiescence,Reg cleanup,Reg tls,Reg physicalTlsRelease,Reg handleClosed,Reg observation){}
-    interface Runtime {
+    interface Runtime extends R8NativeActorOwnerTransport.Authority {
         BoundProvider provider();
         Admission admit(R8WordBuilder b,Request request,Handle handle,Kind kind,Label denied,Label unknown);
         Spawn admitSpawn(R8WordBuilder b,Request request,Kind kind,Label denied,Label unknown);
@@ -77,14 +78,14 @@ final class R8NativeActorServices {
         /** Actual admission reserves the capacity, typed slot and exact source/recipient grant before external creation. */
         R8NativeSharedTransport.SpawnReservation reserveSharedArgument(R8WordBuilder b,Spawn spawn,R8NativeSharedTransport.SpawnArgument argument,Label denied,Label unknown);
         /** Stage all other exact argument and child-token plans while leaving the listed shared slots private and pending. */
-        Handoff prepareHandoff(R8WordBuilder b,Spawn spawn,Birth actual,R8NativeSharedBoundary.SpawnBatch shared,Label unavailable);
+        Handoff prepareHandoff(R8WordBuilder b,Spawn spawn,Birth actual,R8NativeSharedBoundary.SpawnBatch shared,R8NativeActorOwnerTransport.Pending owners,Label unavailable);
         /** Consume the exact sealed plan once; shared slots bind only the replacement descriptor, never the source carrier. */
-        HandoffReceipt commitHandoff(R8WordBuilder b,Spawn spawn,Handoff actual,Reg startEvent,Reg startClock,List<R8NativeValueLowering.Slot> arguments,List<R8NativeSharedTransport.PublishedStart> shared,Label unresolved);
+        HandoffReceipt commitHandoff(R8WordBuilder b,Spawn spawn,Handoff actual,Reg startEvent,Reg startClock,List<R8NativeValueLowering.Slot> arguments,List<R8NativeSharedTransport.PublishedStart> shared,R8NativeActorOwnerTransport.Publication owners,Label unresolved);
         /** Thread activation dispatch once outside the shared monitor, actual pthread gate or exact Windows resume. */
         Activation activateNative(R8WordBuilder b,Spawn spawn,Birth actual,HandoffReceipt handed);
         Reg preparePublishHandle(R8WordBuilder b,Spawn spawn,Label unavailable);
         void publishHandle(R8WordBuilder b,Spawn spawn,Reg prepared,Reg event);
-        Reg abandonSpawn(R8WordBuilder b,Spawn spawn,Birth actual,R8NativeSharedBoundary.SpawnBatch shared);
+        Reg abandonSpawn(R8WordBuilder b,Spawn spawn,Birth actual,R8NativeSharedBoundary.SpawnBatch shared,R8NativeActorOwnerTransport.Pending owners);
         PreparedResult prepareJoinResult(R8WordBuilder b,Admission a,Reg row,Handle handle,Reg terminalPacket,Label unavailable);
         void consumeJoinResult(R8WordBuilder b,Admission a,Handle handle,PreparedResult actual,Reg event);
         Reg prepareDetach(R8WordBuilder b,Admission a,Reg row,Handle handle,Reg reaperActor,Reg reaperGeneration,Label unavailable);
@@ -122,6 +123,21 @@ final class R8NativeActorServices {
             equal(b,grant.sourceUse().actorGeneration(),parent.actorGeneration(),unknown);
             equal(b,grant.recipientActor(),spawn.actorId(),unknown);equal(b,grant.recipientActorGeneration(),spawn.actorGeneration(),unknown);
             equal(b,grant.recipientScope(),spawn.actorScope(),unknown);equal(b,grant.recipientLifetime(),spawn.actorLifetime(),unknown);
+            R8NativeClockLowering.verifyCommitted(b,directory,started.clock(),unknown);
+        }
+        void verifyOwner(R8WordBuilder b,R8NativeArenaAllocator.Runtime source,Reg directory,R8NativeArenaAllocator.OwnerGrant grant,Label unknown){
+            Admission parent=spawn.admission();pointer(b,row,8,unknown);expect(b,actor(b,row,"actor_state"),"ACTOR","STARTED",unknown);expect(b,actor(b,row,"activation"),"ACTIVATION","CLOSED",unknown);
+            expect(b,actor(b,row,"handle_state"),"HANDLE","RESERVED",unknown);for(String absent:List.of("args_handoff","child_token_observation"))constant(b,actor(b,row,absent),0,unknown);
+            for(var item:List.of(Map.entry("actor_id",spawn.actorId()),Map.entry("actor_generation",spawn.actorGeneration()),Map.entry("actor_scope",spawn.actorScope()),
+                    Map.entry("actor_lifetime",spawn.actorLifetime()),Map.entry("worker_id",birth.workerId()),Map.entry("worker_generation",birth.workerGeneration()),
+                    Map.entry("native_identity",birth.nativeIdentity()),Map.entry("worker_membership",birth.membership()),Map.entry("birth_observation",birth.observation()),
+                    Map.entry("entry_plan",spawn.entryPlan()),Map.entry("args_envelope",spawn.argsEnvelope()),Map.entry("resource_reservation",spawn.resourceReservation()),
+                    Map.entry("start_event",started.clock().eventId()),Map.entry("start_clock",started.clock().clockId()),Map.entry("latest_observation",started.evidence())))equal(b,actor(b,row,item.getKey()),item.getValue(),unknown);
+            for(Reg proof:List.of(birth.gateClosedProof(),birth.observation(),started.evidence()))nonzero(b,proof,unknown);
+            equal(b,source.actor(),parent.actor(),unknown);equal(b,source.scope(),parent.actorScope(),unknown);equal(b,grant.sourceActorGeneration(),parent.actorGeneration(),unknown);
+            equal(b,started.clock().actorId(),parent.actor(),unknown);equal(b,started.clock().actorGeneration(),parent.actorGeneration(),unknown);
+            equal(b,grant.recipientActor(),spawn.actorId(),unknown);equal(b,grant.recipientActorGeneration(),spawn.actorGeneration(),unknown);equal(b,grant.recipientScope(),spawn.actorScope(),unknown);equal(b,grant.recipientLifetime(),spawn.actorLifetime(),unknown);
+            equal(b,grant.sourceClock(),started.clock().clockId(),unknown);equal(b,grant.handoffEvent(),started.clock().eventId(),unknown);constant(b,grant.recipientClock(),0,unknown);
             R8NativeClockLowering.verifyCommitted(b,directory,started.clock(),unknown);
         }
     }
@@ -247,6 +263,15 @@ final class R8NativeActorServices {
         }
         return List.copyOf(selected);
     }
+    private static List<R8NativeOwnerBoundary.Plan> ownerArguments(R8WordBuilder b,Request request,Label invalid){
+        var signature=request.environment().graph().signatures().get(request.entry().type().field("signature"));List<R8NativeOwnerBoundary.Plan> plans=new ArrayList<>();
+        for(int i=0;i<request.arguments().size();i++){
+            var slot=request.arguments().get(i);if(!R8NativeOwnerBoundary.needsTransport(slot))continue;
+            if(i>=signature.parameters().size())throw invalid("Actor owner variadic argument has no adopted exact MOVE parameter");
+            var parameter=signature.parameters().get(i);same(slot.type(),parameter.type(),"Exact actor owner argument type");
+            if(parameter.passMode().equals("MOVE"))plans.add(R8NativeOwnerBoundary.plan(b,request.environment(),i,slot,invalid));
+        }return List.copyOf(plans);
+    }
     private static void verifySharedArguments(R8WordBuilder b,Spawn spawn,HandoffReceipt handed,List<R8NativeSharedTransport.PublishedStart> shared,Label unknown){
         if(handed.shared().size()!=shared.size())throw invalid("Actual shared actor argument receipt population differs");
         for(int i=0;i<shared.size();i++){
@@ -260,6 +285,16 @@ final class R8NativeActorServices {
             b.mark(inactive);for(Reg absent:List.of(actual.sourceDescriptor(),actual.recipientDescriptor(),actual.evidence()))constant(b,absent,0,unknown);b.mark(done);
         }
     }
+    private static void verifyOwnerArguments(R8WordBuilder b,Spawn spawn,HandoffReceipt handed,R8NativeActorOwnerTransport.Publication actual,Label unknown){
+        if(actual==null){if(!handed.owners().isEmpty())throw invalid("Unadmitted actor owner receipt");return;}
+        List<Reg> replacements=actual.forest().replacements();if(handed.owners().size()!=replacements.size())throw invalid("Exact actor owner receipt population differs");
+        int index=0;for(var plan:actual.pending().plans())for(var leaf:plan.leaves()){
+            var receipt=handed.owners().get(index);Reg replacement=replacements.get(index++);same(receipt.ordinal(),plan.ordinal(),"Actor owner receipt ordinal");same(receipt.path(),leaf.path(),"Actor owner receipt path");
+            equal(b,receipt.active(),leaf.root().active(),unknown);equal(b,receipt.argsEnvelope(),spawn.argsEnvelope(),unknown);Label absent=b.label("actor-owner-receipt-inactive"),done=b.label("actor-owner-receipt-ready");
+            b.branchZero(leaf.root().active(),absent);equal(b,receipt.sourceDescriptor(),leaf.root().descriptor(),unknown);equal(b,receipt.recipientDescriptor(),replacement,unknown);nonzero(b,receipt.evidence(),unknown);b.jump(done);
+            b.mark(absent);for(Reg field:List.of(receipt.sourceDescriptor(),receipt.recipientDescriptor(),receipt.evidence()))constant(b,field,0,unknown);b.mark(done);
+        }
+    }
     /** Publish only an observed gated start with completed ownership/token transfer. */
     static Result spawn(R8WordBuilder b,Runtime runtime,Request request,Kind kind){
         if(request.entry()==null||request.capability()==null)throw invalid("Actual typed spawn entry/capability operands required");
@@ -270,6 +305,7 @@ final class R8NativeActorServices {
         require(b,not(b,eq(b,spawn.actorId(),a.actor())),f.preUnknown);
         List<R8NativeSharedBoundary.Plan> sharedPlans=sharedArguments(b,request,f.preUnknown);
         var pendingShares=R8NativeSharedBoundary.stageSpawn(b,request.environment(),runtime,spawn,sharedPlans,f.denied,f.preUnknown);
+        var pendingOwners=R8NativeActorOwnerTransport.stage(b,request.environment(),spawn,runtime,ownerArguments(b,request,f.preUnknown),f.denied,f.preUnknown);
         f.acquire();Label guard=b.label("actor-spawn-guard"),notStarted=b.label("actor-spawn-proved-unstarted"),knownBirth=b.label("actor-spawn-proved-gated");
         expired(b,runtime,a,false,guard,f.heldUnknown);
         Registry reg=registry(b,request,a,f.heldUnknown);uniqueSpawnIdentities(b,reg,spawn,f.heldUnknown);
@@ -297,7 +333,7 @@ final class R8NativeActorServices {
         b.mark(notStarted);f.reacquire();Registry stoppedRegistry=registry(b,request,a,f.heldUnknown);
         Reg stopped=reservedActor(b,stoppedRegistry,spawn,kind,"RESERVED","CLOSED",f.heldUnknown);Queue stoppedQueue=queue(b,stoppedRegistry,queueName,f.heldUnknown);
         constant(b,actor(b,stopped,"queue_reservation"),queueCode,f.heldUnknown);nonzero(b,stoppedQueue.reserved(),f.heldUnknown);
-        Reg abandoned=runtime.abandonSpawn(b,spawn,birth,pendingShares);nonzero(b,abandoned,f.heldUnknown);
+        Reg abandoned=runtime.abandonSpawn(b,spawn,birth,pendingShares,pendingOwners);nonzero(b,abandoned,f.heldUnknown);
         settleQueueReservation(b,stoppedRegistry,stoppedQueue,stopped);actor(b,stopped,"handle_state",b.literal(code("HANDLE","RETIRED")));
         actor(b,stopped,"birth_observation",birth.observation());actor(b,stopped,"resource_release_observation",abandoned);actor(b,stopped,"latest_observation",abandoned);
         b.move(f.observation,abandoned);f.release();Label noError=b.label("actor-unstarted-no-error");b.branchZero(birth.error(),noError);
@@ -308,7 +344,7 @@ final class R8NativeActorServices {
         equal(b,actor(b,born,"handle_publication_reservation"),handleReservation,f.heldUnknown);constant(b,actor(b,born,"queue_reservation"),queueCode,f.heldUnknown);
         Queue bornQueue=queue(b,bornRegistry,queueName,f.heldUnknown);nonzero(b,bornQueue.reserved(),f.heldUnknown);
         QueueAppend ready=kind==Kind.TASK?reservedAppend(b,bornQueue,f.heldUnknown):null;
-        Handoff handoff=runtime.prepareHandoff(b,spawn,birth,pendingShares,f.heldUnknown);
+        Handoff handoff=runtime.prepareHandoff(b,spawn,birth,pendingShares,pendingOwners,f.heldUnknown);
         for(Reg proof:List.of(handoff.argsPlan(),handoff.tokenPlan(),handoff.prepared()))nonzero(b,proof,f.heldUnknown);
         PreparedEvent started=prepare(b,runtime,request,a,"ACTOR_START",List.of(),birth.observation(),f.heldUnknown);
         actor(b,born,"native_identity",birth.nativeIdentity());actor(b,born,"worker_membership",birth.membership());actor(b,born,"birth_observation",birth.observation());
@@ -320,9 +356,12 @@ final class R8NativeActorServices {
         StartProof startProof=new StartProof(spawn,birth,born,started);
         List<R8NativeSharedTransport.PublishedStart> shared=R8NativeSharedBoundary.commitSpawn(b,request.environment(),spawn,startProof,pendingShares,f.heldUnknown);
         List<R8NativeValueLowering.Slot> handedSlots=R8NativeSharedBoundary.replaceSpawn(b,request.environment().graph(),pendingShares,handoff.arguments(),shared,f.heldUnknown);
-        HandoffReceipt handed=Objects.requireNonNull(runtime.commitHandoff(b,spawn,handoff,started.clock().eventId(),started.clock().clockId(),handedSlots,shared,f.heldUnknown),"Actual complete handoff observation required");
+        var owners=R8NativeActorOwnerTransport.commit(b,request.environment(),spawn,runtime,pendingOwners,startProof,started.clock().eventId(),started.clock().clockId(),handedSlots,f.heldUnknown);
+        if(owners!=null)handedSlots=owners.arguments();
+        HandoffReceipt handed=Objects.requireNonNull(runtime.commitHandoff(b,spawn,handoff,started.clock().eventId(),started.clock().clockId(),handedSlots,shared,owners,f.heldUnknown),"Actual complete handoff observation required");
         for(Reg proof:List.of(handed.argsReceipt(),handed.tokenReceipt(),handed.observation()))nonzero(b,proof,f.heldUnknown);
         verifySharedArguments(b,spawn,handed,shared,f.heldUnknown);
+        verifyOwnerArguments(b,spawn,handed,owners,f.heldUnknown);
         actor(b,born,"args_handoff",handed.argsReceipt());actor(b,born,"child_token_observation",handed.tokenReceipt());actor(b,born,"latest_observation",handed.observation());b.move(f.observation,handed.observation());
         if(kind==Kind.TASK){
             append(b,bornRegistry,bornQueue,Objects.requireNonNull(ready),spawn.actorId(),spawn.actorGeneration(),spawn.workerId(),spawn.workerGeneration(),started.evidence());

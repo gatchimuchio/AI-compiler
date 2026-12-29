@@ -45,7 +45,7 @@ final class R8NativeSelector {
         void symbolicConstant(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8LogicalValue.Value value,Slot result,Label invalid);
         void runtime(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Registers values,Admission admission,Continuation continuation,Label invalid);
         void control(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,Registers values,Admission admission,Continuation continuation,Label invalid);
-        List<Reg> stageManagedPhi(R8WordBuilder b,NativeContext context,Slot source,Slot destination,R8LegalIR.Operation operation,Label invalid);
+        List<Reg> stageManagedPhi(R8WordBuilder b,NativeContext context,Slot source,Slot destination,R8LegalIR.Operation operation,R8NativeAggregateValueLowering.PhiOwners owners,Label invalid);
         void publishManagedPhi(R8WordBuilder b,NativeContext context,List<PendingPhi> actual,Label invalid);
         R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext context,Function function,Label invalid);
         Reg denied(R8WordBuilder b,NativeContext context,boolean gateClosed);
@@ -182,7 +182,7 @@ final class R8NativeSelector {
     private void lowerEdge(Edge edge){
         builder.mark(edge(edge.id()));R8TypedCore.Block target=function.blocks().get(edge.targetBlock());List<PendingPhi> pending=new ArrayList<>();
         var edgePlan=prepared.phi(function.id(),edge.id());if(!edgePlan.sourceBlock().equals(edge.sourceBlock())||!edgePlan.targetBlock().equals(edge.targetBlock())||!edgePlan.payloadKind().equals(edge.payloadKind().name()))throw defect("Prepared Phi plan differs from actual selected source edge");
-        int transferIndex=0;List<R8LegalIR.Charge> charges=new ArrayList<>();
+        int transferIndex=0;List<R8LegalIR.Charge> charges=new ArrayList<>();R8NativeAggregateValueLowering.PhiOwners owners=target.phis().isEmpty()?null:R8NativeAggregateValueLowering.phiOwners(builder,edgePlan.transfers().size());
         for(Node phi:target.phis()){
             R8LegalIR.Operation op=operation(phi);admit(op);
             RecordValue incoming=R8TypedCore.records(phi.syntax(),"incomings").stream().filter(r->R8TypedCore.text(r,"edge_id").equals(edge.id())).findFirst().orElseThrow(()->defect("Selected Phi edge is absent"));
@@ -194,7 +194,7 @@ final class R8NativeSelector {
                 if(!transfer.source().equals(from.id())||!transfer.destination().equals(to.id())||!transfer.typeId().equals(to.type().id())||transfer.bitWidth()!=to.bitWidth())throw defect("Prepared Phi transfer differs from actual selected source/target pieces");
             }
             charges.addAll(op.charges());
-            List<Reg> staged=managedPhi(source)?boundary.stageManagedPhi(builder,context,source,destination,op,invalid):R8NativeValueLowering.snapshot(builder,source);
+            List<Reg> staged=managedPhi(source)?boundary.stageManagedPhi(builder,context,source,destination,op,owners,invalid):R8NativeValueLowering.snapshot(builder,source);
             pending.add(new PendingPhi(source,destination,staged,op));finishAdmission("PHI_STAGED",null,null);
         }
         if(transferIndex!=edgePlan.transfers().size()||!charges.equals(edgePlan.charges()))throw defect("Prepared Phi charge/transfer population differs");

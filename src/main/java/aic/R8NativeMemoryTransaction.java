@@ -54,24 +54,56 @@ final class R8NativeMemoryTransaction {
     static AccessPlan ordinaryPreflight(R8WordBuilder b,Reg directory,Reg descriptorId,Reg referenceType,Reg pointeeType,Reg actor,Reg scope,
                                         Reg size,long alignment,boolean read,boolean write,boolean plainCopy,boolean requiresTypedCell,boolean move,
                                         Label referenceFailure,Label ownership,Label uninitialized,Label invalid){
+        return ordinaryPreflight(b,directory,descriptorId,referenceType,pointeeType,actor,scope,size,alignment,read,write,plainCopy,requiresTypedCell,move,false,referenceFailure,ownership,uninitialized,invalid);
+    }
+    static AccessPlan ordinaryPreflight(R8WordBuilder b,Reg directory,Reg descriptorId,Reg referenceType,Reg pointeeType,Reg actor,Reg scope,
+                                        Reg size,long alignment,boolean read,boolean write,boolean plainCopy,boolean requiresTypedCell,boolean move,boolean projectedGlobalMove,
+                                        Label referenceFailure,Label ownership,Label uninitialized,Label invalid){
         Reference ref=reference(b,directory,descriptorId,referenceType,referenceFailure,invalid);
         require(b,not(b,eq(b,field(b,ref.allocation(),"AllocationHeader","kind"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","EXTERN_REGION")))),referenceFailure);
-        return typedPreflight(b,directory,ref,pointeeType,actor,scope,size,alignment,read,write,plainCopy,requiresTypedCell,move,referenceFailure,ownership,uninitialized,invalid);
+        if(projectedGlobalMove){
+            if(!move||!read||!write||!requiresTypedCell)throw invalid("Projected global transfer requires destructive typed load");
+            Reg kind=field(b,ref.allocation(),"AllocationHeader","kind");
+            require(b,binary(b,"OR",eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","STATIC"))),
+                    eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","TLS")))),ownership);
+            constant(b,field(b,ref.allocation(),"AllocationHeader","rights_mask"),3,ownership);constant(b,ref.rights(),3,ownership);
+            noActiveGlobalLeases(b,directory,ref,ownership,invalid);
+        }
+        return typedPreflight(b,directory,ref,pointeeType,actor,scope,size,alignment,read,write,plainCopy,requiresTypedCell,move,projectedGlobalMove,referenceFailure,ownership,uninitialized,invalid);
+    }
+    /** A registered mutable owner projection alone does not imply that its exclusive custody is still available. */
+    static void noActiveGlobalLeases(R8WordBuilder b,Reg directory,Reference ref,Label ownership,Label invalid){
+        constant(b,ref.leaseId(),0,ownership);
+        Table ids=slice(b,directory,field(b,ref.allocation(),"AllocationHeader","lease_table_ref"),"ID_WORD",invalid),leases=table(b,directory,"LeaseRecord",invalid);
+        Reg i=b.fresh(),prior=b.fresh();b.literal(i,0);b.literal(prior,0);
+        Label scan=b.label("global-move-lease-scan"),done=b.label("global-move-leases-clear");
+        b.mark(scan);b.branchZero(ult(b,i,ids.used()),done);Reg id=loadWord(b,row(b,ids,i,invalid),0);
+        require(b,ult(b,prior,id),invalid);b.move(prior,id);Reg lease=lookup(b,leases,id,invalid);
+        equal(b,field(b,lease,"LeaseRecord","allocation_id"),ref.allocationId(),invalid);equal(b,field(b,lease,"LeaseRecord","generation"),ref.generation(),invalid);
+        Reg state=field(b,lease,"LeaseRecord","state");require(b,binary(b,"OR",eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"))),
+                eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED")))),invalid);
+        constant(b,state,R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED"),ownership);constant(b,field(b,lease,"LeaseRecord","pin_count"),0,ownership);
+        advanceIndex(b,i);b.jump(scan);b.mark(done);
     }
     /** The caller has resolved the actual declared global's allocation/owner/root path; no logical ref TypeId is synthesized. */
     static AccessPlan registeredGlobalPreflight(R8WordBuilder b,Reg directory,Reference ref,Reg pointeeType,Reg actor,Reg scope,
                                                 Reg size,long alignment,boolean read,boolean write,boolean plainCopy,boolean requiresTypedCell,
                                                 Label referenceFailure,Label ownership,Label uninitialized,Label invalid){
         if(ref.registeredPath()==null)throw invalid("Actual globally registered root path required");constant(b,ref.leaseId(),0,invalid);
-        return typedPreflight(b,directory,ref,pointeeType,actor,scope,size,alignment,read,write,plainCopy,requiresTypedCell,false,referenceFailure,ownership,uninitialized,invalid);
+        return typedPreflight(b,directory,ref,pointeeType,actor,scope,size,alignment,read,write,plainCopy,requiresTypedCell,false,false,referenceFailure,ownership,uninitialized,invalid);
     }
     private static AccessPlan typedPreflight(R8WordBuilder b,Reg directory,Reference ref,Reg pointeeType,Reg actor,Reg scope,
-                                             Reg size,long alignment,boolean read,boolean write,boolean plainCopy,boolean requiresTypedCell,boolean move,
+                                             Reg size,long alignment,boolean read,boolean write,boolean plainCopy,boolean requiresTypedCell,boolean move,boolean projectedGlobalMove,
                                              Label referenceFailure,Label ownership,Label uninitialized,Label invalid){
         ordinaryAuthority(b,directory,ref,actor,scope,size,write,ownership,invalid);
         if(move){
             expectedField(b,ref.allocation(),"AllocationHeader","shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),ownership);
-            equal(b,field(b,ref.allocation(),"AllocationHeader","owner_actor_id"),actor,ownership);constant(b,ref.leaseId(),0,ownership);
+            if(projectedGlobalMove){
+                Label worker=b.label("registered-move-worker-owner");
+                b.branchZero(not(b,eq(b,field(b,ref.allocation(),"AllocationHeader","kind"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","TLS")))),worker);
+                equal(b,field(b,ref.allocation(),"AllocationHeader","owner_actor_id"),actor,ownership);b.mark(worker);
+            }else equal(b,field(b,ref.allocation(),"AllocationHeader","owner_actor_id"),actor,ownership);
+            constant(b,ref.leaseId(),0,ownership);
             constant(b,field(b,ref.allocation(),"AllocationHeader","pin_count"),0,ownership);
         }
         Access access=ordinaryAccess(b,directory,ref,actor,scope,size,alignment,write,referenceFailure);

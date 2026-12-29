@@ -97,9 +97,8 @@ final class R8NativeAddressLowering {
                 equal(builder,binding.actorGeneration(),ordinary.actorGeneration(),invalid);equal(builder,binding.sourceSite(),ordinary.sourceSite(),invalid);
                 Reference ref=selectGlobal(builder,directory,node,decl,binding,unavailable,denied,invalid).reference();
                 if(R8NativeManagedLowering.supportsProtectedLeaf(decl.type())||R8NativeAggregateMemory.supports(graph,decl.type())){
-                    // A cross-scope mutable owner/reference needs a real custody transfer. The existing leaf mutation keeps the actor scope;
-                    // therefore a mismatched destination must remain BLOCKED until the actual rebind/escape transition is supplied.
-                    if(R8NativeAggregateMemory.scopeBound(graph,decl.type()))
+                    // COPY of a scope-bound reference still requires an exact same-scope retained view.
+                    if(R8NativeAggregateMemory.scopeBound(graph,decl.type())&&(read||!decl.type().linear())&&!R8NativeStorageCustody.needsAtomicGate(graph,decl.type()))
                         equal(builder,field(builder,ref.allocation(),"AllocationHeader","scope_id"),binding.runtime().scope(),unavailable);
                     binding.authority().globalValue(builder,binding.runtime(),directory,current(builder,binding,invalid),decl,ref,read,read?null:operands.get(0),unavailable,denied,invalid);
                 }
@@ -142,17 +141,24 @@ final class R8NativeAddressLowering {
         equal(b,actual.actorGeneration(),binding.actorGeneration(),invalid);nonzero(b,binding.sourceSite(),invalid);return actual;
     }
     private static void admitted(R8WordBuilder b,Binding binding,IdentityCurrent current,Admission proof,Label invalid){
+        admitted(b,binding.sourceSite(),current,proof,invalid);
+    }
+    private static void admitted(R8WordBuilder b,Reg sourceSite,IdentityCurrent current,Admission proof,Label invalid){
         List<Reg> found=List.of(proof.runtimeInstance(),proof.runLedger(),proof.ledgerGeneration(),proof.authority(),proof.actor(),proof.actorGeneration(),proof.scope(),proof.sourceSite(),proof.occurrenceSequence(),proof.admissionOrdinal());
-        List<Reg> expected=List.of(current.runtimeInstance(),current.runLedgerIdentity(),current.ledgerGeneration(),current.authority(),current.actorId(),current.actorGeneration(),current.actorScope(),binding.sourceSite(),current.occurrenceSequence(),current.admissionOrdinal());
+        List<Reg> expected=List.of(current.runtimeInstance(),current.runLedgerIdentity(),current.ledgerGeneration(),current.authority(),current.actorId(),current.actorGeneration(),current.actorScope(),sourceSite,current.occurrenceSequence(),current.admissionOrdinal());
         for(int i=0;i<found.size();i++)equal(b,found.get(i),expected.get(i),invalid);nonzero(b,proof.authorizationEvidence(),invalid);
     }
     private static Reg identity(R8WordBuilder b,Reg directory,Reg index,String namespace,String exactName,Label invalid){
         Reg row=lookup(b,table(b,directory,"IdentityRecord",invalid),index,invalid);String k="IdentityRecord";
         expectedField(b,row,k,"namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE",namespace),invalid);
-        if(exactName!=null){byte[] ascii=exactName.getBytes(StandardCharsets.US_ASCII);if(!exactName.equals(new String(ascii,StandardCharsets.US_ASCII))||ascii.length==0)throw invalid("Exact protected declaration name required");
-            constant(b,field(b,row,k,"byte_count"),ascii.length,invalid);Table name=slice(b,directory,field(b,row,k,"exact_ascii_bytes"),"BYTE",invalid);constant(b,name.used(),ascii.length,invalid);
-            for(int i=0;i<ascii.length;i++)constant(b,loadByte(b,name.base(),i),ascii[i]&255,invalid);}
+        if(exactName!=null)requireName(b,directory,row,exactName,invalid,invalid);
         return row;
+    }
+    private static void requireName(R8WordBuilder b,Reg directory,Reg row,String exactName,Label mismatch,Label invalid){
+        byte[] ascii=exactName.getBytes(StandardCharsets.US_ASCII);if(!exactName.equals(new String(ascii,StandardCharsets.US_ASCII))||ascii.length==0)throw invalid("Exact protected declaration name required");
+        Reg count=field(b,row,"IdentityRecord","byte_count");Table name=slice(b,directory,field(b,row,"IdentityRecord","exact_ascii_bytes"),"BYTE",invalid);
+        equal(b,name.used(),count,invalid);constant(b,count,ascii.length,mismatch);
+        for(int i=0;i<ascii.length;i++)constant(b,loadByte(b,name.base(),i),ascii[i]&255,mismatch);
     }
     private static void indices(R8WordBuilder b,Reg row,Reg module,Reg function,Reg block,Label invalid){
         if(module!=null)equal(b,field(b,row,"IdentityRecord","module_index"),module,invalid);
@@ -181,6 +187,33 @@ final class R8NativeAddressLowering {
     static Selected selectGlobal(R8WordBuilder b,Reg directory,Node node,Decl declaration,Binding binding,Label unavailable,Label denied,Label invalid){
         var env=binding.managed();IdentityCurrent current=current(b,binding,invalid);
         Global source=binding.authority().global(b,binding.runtime(),directory,current,env.graph(),declaration,unavailable,denied,invalid);admitted(b,binding,current,source.admission(),invalid);
+        return validateGlobal(b,directory,declaration,env,current,source,denied,invalid);
+    }
+    /** A projected nonowner is admissible for MOVE only when its actual storage registration is still a writable global. */
+    static void admitGlobalMove(R8WordBuilder b,Reg directory,R8NativeOrdinaryDispatch.Binding binding,R8NativeMemoryTransaction.AccessPlan access,Global source,Label denied,Label invalid){
+        var env=binding.managed();var runtime=binding.runtime();IdentityCurrent current=R8NativeActorLowering.currentIdentity(b,env.context(),invalid);
+        equal(b,current.actorId(),runtime.actor(),invalid);equal(b,current.actorScope(),runtime.scope(),invalid);equal(b,current.actorGeneration(),binding.actorGeneration(),invalid);
+        admitted(b,binding.sourceSite(),current,source.admission(),invalid);
+        Reg name=identity(b,directory,source.globalIdentity(),"GLOBAL",null,invalid);
+        Label done=b.label("global-move-registration-verified");
+        for(Decl declaration:env.graph().globals().values()){
+            if(access.write()&&!writable(declaration))continue;
+            Label next=b.label("global-move-next-declaration");requireName(b,directory,name,declaration.id(),next,invalid);
+            Selected registered=validateGlobal(b,directory,declaration,env,current,source,denied,invalid);
+            Reference root=registered.reference(),ref=access.reference();
+            equal(b,root.allocation(),ref.allocation(),denied);equal(b,root.allocationId(),ref.allocationId(),denied);equal(b,root.generation(),ref.generation(),denied);equal(b,root.life(),ref.life(),denied);
+            atMost(b,root.lower(),ref.lower(),denied);atMost(b,ref.upper(),root.upper(),denied);equal(b,and(b,root.rights(),ref.rights()),ref.rights(),denied);
+            if(access.write()){
+                constant(b,root.rights(),3,denied);constant(b,ref.rights(),3,denied);constant(b,ref.leaseId(),0,denied);
+                if(!"TLS".equals(R8TypedCore.text(declaration.syntax(),"storage")))equal(b,field(b,ref.allocation(),"AllocationHeader","owner_actor_id"),current.actorId(),denied);
+            }
+            Table actualPath=referencePath(b,directory,ref,invalid);Label nested=b.label("global-move-subobject-path");b.branchZero(eq(b,actualPath.used(),b.literal(0)),nested);
+            equal(b,field(b,access.cell(),"TypedCellRecord","cell_id"),source.rootCellId(),denied);b.mark(nested);
+            b.jump(done);b.mark(next);
+        }
+        b.jump(denied);b.mark(done);
+    }
+    private static Selected validateGlobal(R8WordBuilder b,Reg directory,Decl declaration,Environment env,IdentityCurrent current,Global source,Label denied,Label invalid){
         identity(b,directory,source.moduleIdentity(),"MODULE",env.graph().moduleId(),invalid);
         Reg generation=identity(b,directory,source.moduleGeneration(),"MODULE_GENERATION",null,invalid);indices(b,generation,source.moduleIdentity(),null,null,invalid);
         Reg globalRow=identity(b,directory,source.globalIdentity(),"GLOBAL",declaration.id(),invalid);indices(b,globalRow,source.moduleIdentity(),b.literal(0),b.literal(0),invalid);
@@ -191,7 +224,9 @@ final class R8NativeAddressLowering {
         boolean tls="TLS".equals(R8TypedCore.text(declaration.syntax(),"storage"));expectedField(b,allocation,a,"kind",R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND",tls?"TLS":"STATIC"),invalid);
         Reg owner=scope(b,directory,source.ownerScope(),tls?"THREAD":"MODULE",field(b,allocation,a,"owner_actor_id"),source.lifetime(),invalid);
         equal(b,field(b,owner,"OwnerScopeRecord","scope_identity"),source.scopeIdentity(),invalid);
-        if(tls){equal(b,source.ownerWorker(),current.workerId(),denied);equal(b,source.workerGeneration(),current.workerGeneration(),denied);equal(b,source.ownerScope(),current.workerScope(),denied);equal(b,source.lifetime(),current.workerLifetime(),denied);}
+        if(tls){equal(b,source.ownerWorker(),current.workerId(),denied);equal(b,source.workerGeneration(),current.workerGeneration(),denied);equal(b,source.ownerScope(),current.workerScope(),denied);equal(b,source.lifetime(),current.workerLifetime(),denied);
+            var actual=R8NativeActorLowering.nativeActorIdentity(b,env.context(),field(b,allocation,a,"owner_actor_id"),current.workerGeneration(),invalid);
+            equal(b,actual.scope(),source.ownerScope(),denied);equal(b,actual.ownerWorker(),source.ownerWorker(),denied);equal(b,actual.ownerWorkerGeneration(),source.workerGeneration(),denied);}
         else{constant(b,source.ownerWorker(),0,invalid);constant(b,source.workerGeneration(),0,invalid);}
         equal(b,field(b,allocation,a,"lifetime_id"),source.lifetime(),invalid);equal(b,field(b,allocation,a,"region_contract_id"),source.regionIdentity(),invalid);
         var layout=env.layouts().get(declaration.type().id());Reg type=env.index(b,declaration.type());equal(b,source.exactType(),type,invalid);constant(b,source.extent(),layout.size().longValueExact(),invalid);

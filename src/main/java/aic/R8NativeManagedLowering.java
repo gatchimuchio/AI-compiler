@@ -427,12 +427,23 @@ final class R8NativeManagedLowering {
         commitProtected(b,prepareProtectedStore(b,e,input,actual,ownership,invalid));
     }
     static ProtectedTransaction prepareProtectedStore(R8WordBuilder b,Environment e,ValueShape input,MutationBinding actual,Label ownership,Label invalid){
+        ProtectedValue value=preflightProtectedStore(b,e,input,actual,ownership,invalid);
+        return prepareProtectedStoreValidated(b,e,input,actual,value,ownership,invalid);
+    }
+    /** Validate the source owner before any private projection of its admitted successor. */
+    static ProtectedValue preflightProtectedStore(R8WordBuilder b,Environment e,ValueShape input,MutationBinding actual,Label ownership,Label invalid){
         if(!supportsProtectedLeaf(input.type())||!actual.access().write())throw invalid("Protected store requires actual admitted typed value and target");
         Reg cell=actual.access().cell();nonzero(b,cell,invalid);ProtectedValue value=protectedValue(b,e,actual.directory(),input,ownership,invalid);
         if(input.type().linear()){
             guardStoredOwner(b,actual.directory(),value.id(),b.literal(0),ownership,invalid);
             guardCleanup(b,actual.directory(),value.id(),b.literal(0),ownership,invalid);
         }
+        return value;
+    }
+    /** Prepare the exact bytes and metadata after an independently staged storage custody successor. */
+    static ProtectedTransaction prepareProtectedStoreValidated(R8WordBuilder b,Environment e,ValueShape input,MutationBinding actual,ProtectedValue value,Label ownership,Label invalid){
+        Reg cell=actual.access().cell();nonzero(b,cell,invalid);
+        equal(b,input.word(0,64),value.id(),invalid);
         CellNeighborhood neighborhood=preflightNeighborhood(b,actual,false,ownership,invalid);
         guardCleanup(b,actual.directory(),field(b,cell,"TypedCellRecord","descriptor_id"),field(b,cell,"TypedCellRecord","cell_id"),ownership,invalid);
         var layout=e.layouts().get(input.type().id());long size=layout.size().longValueExact();Reg scratch=b.scratch(size,layout.alignment().longValueExact()).base();
@@ -739,11 +750,79 @@ final class R8NativeManagedLowering {
         b.branchZero(eq(b,count,index),next);b.move(result,scalar.value());b.jump(done);
         b.mark(next);b.move(offset,add(b,offset,scalar.width()));b.move(count,add(b,count,b.literal(1)));b.jump(loop);b.mark(done);
     }
-    private static RefKey key(R8WordBuilder b,ValueShape v,Environment e,Reg directory,Label stale){
+    /** Observation validates the actual live descriptor and its scope/lease without requiring dereference access. */
+    static void liveIdentity(R8WordBuilder b,Reference ref,Type type,Environment e,Reg directory,Label stale,Label unknown){
+        String h="DescriptorHeader",p="ReferencePayload",a="AllocationHeader",l="LeaseRecord",s="SharedScopeRecord",o="OwnerScopeRecord";
+        equal(b,field(b,ref.descriptor(),h,"owner_actor_id"),e.actor(),stale);equal(b,field(b,ref.descriptor(),h,"scope_id"),e.scope(),stale);
+        equal(b,field(b,ref.payload(),p,"owner_actor_id"),e.actor(),stale);
+        constant(b,ref.rights(),"RW".equals(type.field("rights"))?3:1,stale);
+        Table scopes=table(b,directory,o,unknown);Reg holder=lookup(b,scopes,e.scope(),unknown),storage=lookup(b,scopes,field(b,ref.allocation(),a,"scope_id"),unknown);
+        equal(b,field(b,holder,o,"actor_id"),e.actor(),unknown);nonzero(b,field(b,holder,o,"lifetime_id"),unknown);
+        equal(b,field(b,storage,o,"actor_id"),field(b,ref.allocation(),a,"owner_actor_id"),unknown);equal(b,field(b,storage,o,"lifetime_id"),ref.life(),unknown);
+        String qualifier=type.field("ownership"),mode=type.field("access_mode");Reg sharing=field(b,ref.allocation(),a,"shared_mode");
+        Label leased=b.label("reference-key-leased"),ordinary=b.label("reference-key-ordinary-lease"),done=b.label("reference-key-live-identity");
+        b.branchZero(eq(b,ref.leaseId(),b.literal(0)),leased);
+        if(!Set.of("OWNER","NONOWNING").contains(qualifier)||!"ORDINARY".equals(mode))b.jump(stale);
+        else{
+            constant(b,sharing,R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),stale);
+            if("OWNER".equals(qualifier)){
+                equal(b,field(b,ref.allocation(),a,"owner_actor_id"),e.actor(),stale);equal(b,field(b,ref.allocation(),a,"scope_id"),e.scope(),stale);
+            }
+            b.jump(done);
+        }
+        b.mark(leased);if("OWNER".equals(qualifier))b.jump(stale);
+        Reg lease=lookup(b,table(b,directory,l,unknown),ref.leaseId(),unknown),state=field(b,lease,l,"state"),access=field(b,lease,l,"access");
+        constant(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN"))),0,unknown);constant(b,state,R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),stale);
+        equal(b,field(b,lease,l,"allocation_id"),ref.allocationId(),unknown);equal(b,field(b,lease,l,"generation"),ref.generation(),unknown);
+        nonzero(b,sharedListContains(b,directory,field(b,ref.allocation(),a,"lease_table_ref"),ref.leaseId(),unknown),unknown);
+        atMost(b,field(b,lease,l,"lower"),ref.lower(),stale);atMost(b,ref.upper(),field(b,lease,l,"upper"),stale);
+        b.branchZero(eq(b,access,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","SHARED_SYNC"))),ordinary);
+        if(!Set.of("SHARED_SYNC","NONOWNING").contains(qualifier)||!Set.of("ATOMIC","MUTEX_PROTECTED").contains(mode))b.jump(stale);
+        else{
+            Reg shared=lookup(b,table(b,directory,s,unknown),field(b,lease,l,"shared_scope"),unknown),quiescence=field(b,shared,s,"quiescence");
+            constant(b,eq(b,quiescence,b.literal(R8NativeSidecars.enumCode("ENUM_QUIESCENCE","UNKNOWN"))),0,unknown);
+            constant(b,quiescence,R8NativeSidecars.enumCode("ENUM_QUIESCENCE","ACTIVE"),stale);
+            equal(b,field(b,shared,s,"original_owner"),field(b,ref.allocation(),a,"scope_id"),unknown);
+            equal(b,field(b,shared,s,"mode"),sharing,unknown);constant(b,sharing,R8NativeSidecars.enumCode("ENUM_SHARED_MODE","ATOMIC".equals(mode)?"ATOMIC_ONLY":"MUTEX_PROTECTED"),stale);
+            nonzero(b,field(b,ref.allocation(),a,"sync_binding_id"),unknown);
+            if("SHARED_SYNC".equals(qualifier)){
+                equal(b,field(b,lease,l,"holder_scope"),e.scope(),stale);constant(b,field(b,lease,l,"parent_lease"),0,unknown);
+                constant(b,sharedListContains(b,directory,field(b,shared,s,"dependent_views"),field(b,ref.descriptor(),h,"descriptor_id"),unknown),0,unknown);
+            }else sharedMember(b,directory,ref,shared,e.actor(),e.scope(),stale,unknown);
+            b.jump(done);
+        }
+        b.mark(ordinary);
+        if("SHARED_SYNC".equals(qualifier)||!"ORDINARY".equals(mode))b.jump(stale);
+        else{
+            constant(b,field(b,lease,l,"shared_scope"),0,unknown);constant(b,sharing,R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),stale);
+            equal(b,field(b,lease,l,"holder_scope"),e.scope(),stale);
+            Reg read=eq(b,access,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ"))),write=eq(b,access,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE")));
+            require(b,binary(b,"OR",read,write),unknown);
+            if("BORROW_WRITE".equals(qualifier)||"RW".equals(type.field("rights")))nonzero(b,write,stale);
+            if("BORROW_READ".equals(qualifier))nonzero(b,read,stale);
+        }
+        b.mark(done);
+        logicalIdentity(b,ref,type,e,directory,stale,unknown);
+    }
+    private static void logicalIdentity(R8WordBuilder b,Reference ref,Type type,Environment e,Reg directory,Label stale,Label unknown){
+        String v="LogicalViewRecord",l="LeaseRecord";Reg id=field(b,ref.payload(),"ReferencePayload","logical_view_id");Label done=b.label("reference-key-view-ready"),lease=b.label("reference-key-view-owner-lease");
+        b.branchZero(id,done);Reg view=lookup(b,table(b,directory,v,unknown),id,unknown);
+        equal(b,field(b,view,v,"allocation_id"),ref.allocationId(),unknown);equal(b,field(b,view,v,"generation"),ref.generation(),unknown);
+        equal(b,field(b,view,v,"element_type"),e.index(b,e.graph().type(type.referentTypeId())),unknown);atMost(b,field(b,view,v,"index"),field(b,view,v,"count"),unknown);
+        Reg owner=field(b,view,v,"owner_or_lease_id");b.branchZero(eq(b,field(b,view,v,"owner_kind"),b.literal(R8NativeSidecars.enumCode("ENUM_OWNER_KIND","OWNER_SCOPE"))),lease);
+        equal(b,owner,field(b,ref.allocation(),"AllocationHeader","scope_id"),unknown);b.jump(done);
+        b.mark(lease);constant(b,field(b,view,v,"owner_kind"),R8NativeSidecars.enumCode("ENUM_OWNER_KIND","LEASE"),unknown);
+        Reg current=b.fresh(),visited=b.fresh();b.move(current,ref.leaseId());b.literal(visited,0);Table leases=table(b,directory,l,unknown);
+        Label chain=b.label("reference-key-view-lease-chain");b.mark(chain);nonzero(b,current,stale);require(b,ult(b,visited,leases.used()),unknown);
+        Reg row=lookup(b,leases,current,unknown),state=field(b,row,l,"state");constant(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN"))),0,unknown);
+        constant(b,state,R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),stale);equal(b,field(b,row,l,"allocation_id"),ref.allocationId(),unknown);equal(b,field(b,row,l,"generation"),ref.generation(),unknown);
+        Label parent=b.label("reference-key-ancestor-lease");b.branchZero(eq(b,current,owner),parent);b.jump(done);b.mark(parent);b.move(current,field(b,row,l,"parent_lease"));b.move(visited,add(b,visited,b.literal(1)));b.jump(chain);b.mark(done);
+    }
+    private static RefKey key(R8WordBuilder b,ValueShape v,Environment e,Reg directory,Label stale,Label unknown){
         Reg allocation=b.fresh(),generation=b.fresh(),offset=b.fresh(),present=b.fresh(),payload=b.fresh();
         Label absent=b.label("reference-null-case"),done=b.label("reference-live");
         b.branchZero(v.single(),absent);
-        Reference reference=reference(b,directory,v.single(),e.index(b,v.type()),stale);
+        Reference reference=reference(b,directory,v.single(),e.index(b,v.type()),stale,unknown);liveIdentity(b,reference,v.type(),e,directory,stale,unknown);
         b.move(allocation,reference.allocationId());b.move(generation,reference.generation());b.move(offset,reference.offset());
         b.move(payload,reference.payload());b.literal(present,1);b.jump(done);
         b.mark(absent);
@@ -753,9 +832,9 @@ final class R8NativeManagedLowering {
     }
     private static void references(R8WordBuilder b,Node node,List<ValueShape> operands,ValueShape result,Environment e,Reg directory,
                                    Label corrupt,Label stale,Label nullRef,Label different,Label alignment,Label overflow){
-        RefKey x=key(b,operands.get(0),e,directory,stale);Reg out=result.single();
+        RefKey x=key(b,operands.get(0),e,directory,stale,corrupt);Reg out=result.single();
         if(node.opId().equals("ref.is_null")){b.move(out,not(b,x.present()));return;}
-        RefKey y=key(b,operands.get(1),e,directory,stale);
+        RefKey y=key(b,operands.get(1),e,directory,stale,corrupt);
         Reg sameAllocation=and(b,eq(b,x.allocation(),y.allocation()),eq(b,x.generation(),y.generation()));
         if(node.opId().equals("ref.eq")){
             b.move(out,and(b,eq(b,x.present(),y.present()),and(b,sameAllocation,eq(b,x.offset(),y.offset()))));return;
@@ -773,7 +852,7 @@ final class R8NativeManagedLowering {
         if(attr(node,"unit").equals("ELEMENTS")){
             String element=operands.get(0).type().referentTypeId();stride=e.layouts().get(element).stride().longValueExact();
             if(stride==0){
-                Reg vx=logicalView(b,x,element,e,directory,alignment),vy=logicalView(b,y,element,e,directory,alignment);
+                Reg vx=logicalView(b,x,element,e,directory,alignment,corrupt),vy=logicalView(b,y,element,e,directory,alignment,corrupt);
                 for(String field:new String[]{"count","owner_kind","owner_or_lease_id"})equal(b,field(b,vx,"LogicalViewRecord",field),field(b,vy,"LogicalViewRecord",field),alignment);
                 a=field(b,vx,"LogicalViewRecord","index");c=field(b,vy,"LogicalViewRecord","index");stride=1;
             }
@@ -787,11 +866,11 @@ final class R8NativeManagedLowering {
         b.branchZero(negative,plus);atMost(b,magnitude,b.literal(Long.MIN_VALUE),overflow);b.move(out,sub(b,b.literal(0),magnitude));b.jump(done);
         b.mark(plus);atMost(b,magnitude,b.literal(Long.MAX_VALUE),overflow);b.move(out,magnitude);b.mark(done);
     }
-    private static Reg logicalView(R8WordBuilder b,RefKey k,String element,Environment e,Reg directory,Label fail){
-        String kind="LogicalViewRecord";Reg v=lookup(b,table(b,directory,kind,fail),field(b,k.payload(),"ReferencePayload","logical_view_id"),fail);
-        equal(b,field(b,v,kind,"element_type"),e.index(b,e.graph().types().get(element)),fail);
-        equal(b,field(b,v,kind,"allocation_id"),k.allocation(),fail);equal(b,field(b,v,kind,"generation"),k.generation(),fail);
-        expectedField(b,v,kind,"stride_bytes",0,fail);atMost(b,field(b,v,kind,"index"),field(b,v,kind,"count"),fail);return v;
+    private static Reg logicalView(R8WordBuilder b,RefKey k,String element,Environment e,Reg directory,Label fail,Label unknown){
+        String kind="LogicalViewRecord";Reg id=field(b,k.payload(),"ReferencePayload","logical_view_id");nonzero(b,id,fail);Reg v=lookup(b,table(b,directory,kind,unknown),id,unknown);
+        equal(b,field(b,v,kind,"element_type"),e.index(b,e.graph().types().get(element)),unknown);
+        equal(b,field(b,v,kind,"allocation_id"),k.allocation(),unknown);equal(b,field(b,v,kind,"generation"),k.generation(),unknown);
+        expectedField(b,v,kind,"stride_bytes",0,unknown);atMost(b,field(b,v,kind,"index"),field(b,v,kind,"count"),unknown);return v;
     }
     private record Div(Reg quotient,Reg remainder){}
     /** Restoring unsigned 64-bit division, with explicit carried bit for a full-width divisor. */

@@ -78,11 +78,13 @@ final class R8NativeSharedTransport {
         return new PublishedStart(pending,view);
     }
 
+    /** A product-owned proof of an actually admitted local scope boundary. */
+    interface ScopeAdmission {void verify(R8WordBuilder b,Runtime rt,Reg directory,SharedTransportGrant pending,Label denied,Label unknown);}
     /** Actual private call/return preparation binds an already admitted frame ticket to its exact receiving scope. */
     record FrameAdmission(R8NativeSelector.Admission occurrence,Reg frameTicket,Reg recipientScope,Reg recipientScopeIdentity,
-                          Reg recipientLifetime,Reg boundaryIdentity,Reg authorityEvidence){
+                          Reg recipientLifetime,Reg boundaryIdentity,Reg authorityEvidence) implements ScopeAdmission {
         FrameAdmission{for(Object value:java.util.List.of(occurrence,frameTicket,recipientScope,recipientScopeIdentity,recipientLifetime,boundaryIdentity,authorityEvidence))Objects.requireNonNull(value);}
-        void verify(R8WordBuilder b,Runtime rt,Reg directory,SharedTransportGrant pending,Label denied,Label unknown){
+        @Override public void verify(R8WordBuilder b,Runtime rt,Reg directory,SharedTransportGrant pending,Label denied,Label unknown){
             var current=R8NativeActorLowering.currentIdentity(b,rt.context(),unknown);var admitted=occurrence.slot();
             equal(b,current.actorId(),rt.actor(),unknown);equal(b,current.actorScope(),rt.scope(),unknown);
             equal(b,current.actorId(),admitted.actorId(),unknown);equal(b,current.actorGeneration(),admitted.actorGeneration(),unknown);
@@ -111,7 +113,7 @@ final class R8NativeSharedTransport {
     record FrameReservation(Runtime runtime,SharedTransportGrant pending,Reg frameTicket,Reg reservationEvidence,ReturnSourceGrant returned){
         FrameReservation(Runtime runtime,SharedTransportGrant pending,Reg frameTicket,Reg reservationEvidence){this(runtime,pending,frameTicket,reservationEvidence,null);}
     }
-    private static Reg exactIdentity(R8WordBuilder b,Reg directory,Reg identity,String expected,Label unknown){
+    static Reg exactIdentity(R8WordBuilder b,Reg directory,Reg identity,String expected,Label unknown){
         Reg row=lookup(b,table(b,directory,"IdentityRecord",unknown),identity,unknown);
         byte[] name=expected.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         if(name.length==0||!expected.equals(new String(name,java.nio.charset.StandardCharsets.US_ASCII)))throw invalid("Exact ASCII protected identity required");
@@ -119,7 +121,7 @@ final class R8NativeSharedTransport {
         Table bytes=slice(b,directory,field(b,row,"IdentityRecord","exact_ascii_bytes"),"BYTE",unknown);constant(b,bytes.used(),name.length,unknown);
         for(int i=0;i<name.length;i++)constant(b,loadByte(b,bytes.base(),i),name[i]&255,unknown);return row;
     }
-    private static void exactProfile(R8WordBuilder b,Reg directory,Reg identity,R8SymbolCodec.RecordValue expected,Label unknown){
+    static void exactProfile(R8WordBuilder b,Reg directory,Reg identity,R8SymbolCodec.RecordValue expected,Label unknown){
         Reg row=lookup(b,table(b,directory,"ProfileRecord",unknown),identity,unknown);
         Reg id=exactIdentity(b,directory,field(b,row,"ProfileRecord","id_index"),R8TypedCore.text(expected,"id"),unknown);
         expectedField(b,id,"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","PROFILE"),unknown);
