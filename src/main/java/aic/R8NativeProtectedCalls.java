@@ -49,6 +49,8 @@ final class R8NativeProtectedCalls {
         ReceiptMaterial receipts();
         /** Actual authorized requested artifact and the selected root module/user entry. */
         R8NativeStartupEntry.Selection startupSelection();
+        R8NativeActorReaperThunk.Material runtimeReaper(R8ModuleResolver.ResolvedGraph graph);
+        R8NativeActorWorkerThunk.Material actorWorker(R8LegalIR.Operation operation,R8NativeActorServices.Kind kind,R8NativePlanProducer.Call registered);
         /** Register the actual selected native startup producer before machine body selection. */
         void registerReceiptStartup(R8NativePrivateReceiptStartup actual);
         Entering entry(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,Label refused);
@@ -70,6 +72,7 @@ final class R8NativeProtectedCalls {
     private final Map<R8WordBuilder,Receipt> enteredReceipts=new IdentityHashMap<>();
     private R8NativePrivateReceiptStartup receiptStartup;
     private R8NativeStartupEntry.Selection startupSelection;
+    private final Map<R8LegalIR.Operation,List<R8NativeActorWorkerThunk.Binding>> actorWorkers=new IdentityHashMap<>();
     private aic.R8TypedCore.Graph graph;private boolean preselected;
     R8NativeProtectedCalls(R8NativePlanProducer producer,R8NativeRuntimeRoot.Endpoint endpoint,R8NativeRuntimeRoot.Authority rootAuthority,Material material,Supplier<String> ids,R8SymbolJson.Checkpoint check){
         this.producer=Objects.requireNonNull(producer);this.endpoint=Objects.requireNonNull(endpoint);this.rootAuthority=Objects.requireNonNull(rootAuthority);this.material=Objects.requireNonNull(material);this.ids=Objects.requireNonNull(ids);this.check=Objects.requireNonNull(check);
@@ -95,6 +98,19 @@ final class R8NativeProtectedCalls {
             },ids);
             entries.put(entry,authority);
         }
+        for(R8LegalIR.Operation operation:legal.operations()){
+            check.check();if(operation.node()==null)continue;String service=R8ServiceRegistry.selected(operation.node());
+            if(!"thread.spawn".equals(service)&&!"task.spawn".equals(service))continue;
+            var kind="thread.spawn".equals(service)?R8NativeActorServices.Kind.THREAD:R8NativeActorServices.Kind.TASK;
+            var raw=R8SymbolCodec.content(operation.node().attributes().field("signature"));String signature=raw instanceof R8SymbolCodec.RecordValue ref?R8TypedCore.text(ref,"id"):R8TypedCore.text(raw);
+            require(graph.signatures().containsKey(signature),"Actual actor callback signature absent from accepted graph");List<R8NativeActorWorkerThunk.Binding> registered=new ArrayList<>();
+            for(FunctionEntry entry:actual.values().stream().filter(candidate->candidate.function().signature().id().equals(signature)).sorted(java.util.Comparator.comparing(e->e.function().id())).toList()){
+                List<R8NativePlanProducer.Call> selected=producer.callsFor(entry).stream().filter(candidate->candidate.actual().authority().siteId().equals(operation.id())).toList();
+                require(selected.size()==1,"Actual actor source lacks exact registered callback candidate: "+entry.function().id());var call=selected.get(0);verifyRegisteredCallback(call.actual(),"ACTOR_CALLBACK");
+                registered.add(R8NativeActorWorkerThunk.register(producer,operation,kind,call,Objects.requireNonNull(material.actorWorker(operation,kind,call)),ids,check));
+            }
+            require(!registered.isEmpty(),"Actual actor spawn source has no registered callback body candidate");actorWorkers.put(operation,List.copyOf(registered));
+        }
         preselected=true;
     }
     private static void require(boolean actual,String text){if(!actual)throw new AicException("E_LOWERING",text);}
@@ -106,11 +122,24 @@ final class R8NativeProtectedCalls {
     List<R8NativeSelector.FunctionBody> startupBodies(R8LegalIR.Result legal,R8NativeModuleLifecycleLowering.BoundPlan lifecycle,R8NativeModuleLifecycleLowering.Environment environment){
         require(preselected&&legal.graph()==graph,"Actual native startup source graph differs");
         if(!startupRequired())return List.of();
-        return List.of(R8NativeStartupEntry.select(legal,producer,this,startupSelection,lifecycle,environment,ids,check));
+        R8NativeActorReaperThunk.Binding reaper=null;List<R8NativeSelector.FunctionBody> bodies=new ArrayList<>();
+        if(R8NativeActorReaperThunk.required(lifecycle.resolved)){reaper=R8NativeActorReaperThunk.register(producer,legal,lifecycle,startupSelection,Objects.requireNonNull(material.runtimeReaper(lifecycle.resolved)),ids,check);bodies.add(R8NativeActorReaperThunk.select(reaper,this,ids,check));}
+        bodies.add(R8NativeStartupEntry.select(legal,producer,this,startupSelection,lifecycle,environment,reaper,ids,check));return List.copyOf(bodies);
     }
     Root initializeStartupRoot(R8WordBuilder b,R8NativeRuntimeTablesBootstrap.StartupSource source,Reg guardedStartup,Label unknown){
         Root root=R8NativeRuntimeTablesBootstrap.emitInitialize(b,endpoint,source,ids,unknown);
         receiptStartup.initializeProcess(b,root,guardedStartup,unknown);return root;
+    }
+    Root initializeAttachedWorkerRoot(R8WordBuilder b,R8NativeRuntimeTablesBootstrap.StartupSource source,Reg guardedWorker,Label unknown){
+        Root root=R8NativeRuntimeTablesBootstrap.emitInitialize(b,endpoint,source,ids,unknown);receiptStartup.attachWorker(b,root,guardedWorker,unknown);return root;
+    }
+    Root existingReceiptWorkerRoot(R8WordBuilder b,Label unknown){Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,null,unknown);directory(b,root,unknown);return root;}
+    List<R8NativeActorWorkerThunk.Binding> actorWorkers(R8LegalIR.Operation source,R8NativeActorServices.Kind kind){
+        require(preselected,"Actual actor worker registry is not frozen");List<R8NativeActorWorkerThunk.Binding> selected=actorWorkers.get(source);require(selected!=null&&!selected.isEmpty()&&selected.stream().allMatch(x->x.operation()==source&&x.kind()==kind),"Actual actor worker registration differs from source");return selected;
+    }
+    List<R8NativeSelector.FunctionBody> actorWorkerBodies(R8LegalIR.Result legal){
+        require(preselected&&legal.graph()==graph,"Actual worker thunk body graph differs");List<R8NativeSelector.FunctionBody> result=new ArrayList<>();
+        for(R8LegalIR.Operation operation:legal.operations())for(var binding:actorWorkers.getOrDefault(operation,List.of()))result.add(R8NativeActorWorkerThunk.select(binding,this,ids,check));return List.copyOf(result);
     }
     void closeStartupRoot(R8WordBuilder b,Root root,Reg logicalRetirementStatus,Reg logicalRetirementObservation,Label unknown){
         constant(b,logicalRetirementStatus,0,unknown);receiptStartup.detachWorker(b,root,logicalRetirementObservation,unknown);

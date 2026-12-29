@@ -48,8 +48,9 @@ final class R8NativeStartupEntry {
         Primary observeEntry(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Prepared actual,Cause cause,Reg physicalStatus,
                              R8NativeHelperPlans.PacketChoice choice,R8NativeValueFrame.PacketHeader packet,Slot payload,Label unknown);
         Primary observeInitializationFailure(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Reg actualStatus,Label unknown);
+        Primary observeReaperStartFailure(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,R8NativeActorReaperThunk.Running actual,Label unknown);
         /** Actual logical closure evidence. The root and receipt directory stay live until the product detaches/clears the worker cells. */
-        Finished finishKnown(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Primary primary,Cause cause,Reg finalizationStatus,Label unknown);
+        Finished finishKnown(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Primary primary,Cause cause,Reg finalizationStatus,Reg reaperClosure,Label unknown);
         void terminate(R8WordBuilder b,Binding binding,String cause,Reg status);
         void unexpectedTerminalReturn(R8WordBuilder b,Binding binding);
     }
@@ -68,7 +69,7 @@ final class R8NativeStartupEntry {
     }
     static R8NativeSelector.FunctionBody select(R8LegalIR.Result legal,R8NativePlanProducer producer,R8NativeProtectedCalls calls,Selection selected,
                                                R8NativeModuleLifecycleLowering.BoundPlan lifecycle,R8NativeModuleLifecycleLowering.Environment lifecycleEnvironment,
-                                               Supplier<String> ids,R8SymbolJson.Checkpoint check){
+                                               R8NativeActorReaperThunk.Binding reaper,Supplier<String> ids,R8SymbolJson.Checkpoint check){
         check.check();require(selected.selected()&&selected.intent().readyForAuthorization(),"Actual selected executable startup intent unavailable");
         Binding binding=selected.binding();Provider provider=selected.provider();var store=producer.store();var sections=producer.sections();var graph=legal.graph();var function=binding.call().actual().entry();
         store.verifyPresent(selected.intent().intentPlan());store.verifyPresent(selected.intent().requestEnvelope());store.verifyPresent(binding.selection());store.verifyPresent(binding.physicalSignature());
@@ -93,11 +94,14 @@ final class R8NativeStartupEntry {
         Reg absent=b.literal(0);NativeContext context=new NativeContext(root.context(),absent,absent,absent);
         Reg staticReady=Objects.requireNonNull(provider.initializeStatic(b,binding,root,admitted,unknown));nonzero(b,staticReady,unknown);
         var instance=R8NativeLifecycleRegistry.initialize(b,context,root,lifecycle,provider.lifecycleAuthority(),unknown,unknown);
+        require((reaper!=null)==R8NativeActorReaperThunk.required(lifecycle.resolved),"Actual complete root graph reaper registration differs");
+        R8NativeActorReaperThunk.Running reaperRunning=reaper==null?null:R8NativeActorReaperThunk.start(b,reaper,root,admitted.startupObservation(),ids,unknown);
+        if(reaperRunning!=null){Label ready=b.label("startup-reaper-ready");b.branchZero(reaperRunning.launch().status(),ready);Primary failure=Objects.requireNonNull(provider.observeReaperStartFailure(b,binding,root,admitted,reaperRunning,unknown));finish(b,binding,provider,calls,root,admitted,context,lifecycle,lifecycleEnvironment,instance,reaperRunning,failure,Cause.INITIALIZATION_FAILED,ids,epilogue,unknown);b.mark(ready);}
         Reg init=R8NativeModuleLifecycleLowering.runStartup(b,lifecycleEnvironment,calls,context,lifecycle,instance,true,ids,unknown);
         Label entered=b.label("startup-initialization-completed");b.branchZero(init,entered);atMost(b,init,b.literal(3),unknown);R8NativeGuardLowering.require(b,not(b,eq(b,init,b.literal(2))),unknown);
         Primary failed=Objects.requireNonNull(provider.observeInitializationFailure(b,binding,root,admitted,init,unknown));
-        finish(b,binding,provider,calls,root,admitted,context,lifecycle,lifecycleEnvironment,instance,failed,Cause.INITIALIZATION_FAILED,ids,epilogue,unknown);
-        b.mark(entered);executeEntry(b,binding,provider,calls,root,admitted,nativeInput,context,lifecycle,lifecycleEnvironment,instance,ids,epilogue,unknown);
+        finish(b,binding,provider,calls,root,admitted,context,lifecycle,lifecycleEnvironment,instance,reaperRunning,failed,Cause.INITIALIZATION_FAILED,ids,epilogue,unknown);
+        b.mark(entered);executeEntry(b,binding,provider,calls,root,admitted,nativeInput,context,lifecycle,lifecycleEnvironment,instance,reaperRunning,ids,epilogue,unknown);
         b.mark(refused);provider.terminate(b,binding,"STARTUP_PRECHECK_REFUSED",b.literal(3));b.jump(guardStop);
         b.mark(unknown);provider.terminate(b,binding,"STARTUP_OR_FINALIZATION_UNRESOLVED",b.literal(2));b.jump(guardStop);
         b.mark(guardStop);provider.unexpectedTerminalReturn(b,binding);Label held=b.label("startup-guard-stop-pending");b.jump(held);b.mark(held);b.jump(held);
@@ -108,7 +112,7 @@ final class R8NativeStartupEntry {
     }
     private static void executeEntry(R8WordBuilder b,Binding binding,Provider provider,R8NativeProtectedCalls calls,Root root,MainAdmission admitted,NativeInput input,NativeContext context,
                                      R8NativeModuleLifecycleLowering.BoundPlan lifecycle,R8NativeModuleLifecycleLowering.Environment environment,R8NativeModuleLifecycleLowering.Instance instance,
-                                     Supplier<String> ids,Label epilogue,Label unknown){
+                                     R8NativeActorReaperThunk.Running reaperRunning,Supplier<String> ids,Label epilogue,Label unknown){
         var function=binding.call().actual().entry();var graph=function.graph();
         List<Slot> decoded=List.copyOf(provider.decodeArguments(b,binding,root,admitted,input,unknown));R8NativeValueFrame.validateRegisters(b,graph,function.args(),decoded,unknown);
         Prepared prepared=Objects.requireNonNull(provider.prepareEntry(b,binding,root,admitted,decoded,unknown));R8NativeValueFrame.validateRegisters(b,graph,function.args(),prepared.arguments(),unknown);
@@ -124,9 +128,9 @@ final class R8NativeStartupEntry {
         Reg status=R8NativePrivateCalls.emit(b,candidate,new R8NativePrivateCalls.Pointers(root.context(),plan,frames.arguments().base(),frames.result().base()),ids);
         R8NativePrivateCalls.dispatchStatus(b,status,new R8NativePrivateCalls.StatusEdges(normal,trap,interrupted,refused));
         b.mark(trap);calls.beginFailedReturn(b,context,reservation,status,1,held);
-        completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,Cause.TRAP,status,1,null,null,null,ids,epilogue,held,unknown);
+        completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,reaperRunning,Cause.TRAP,status,1,null,null,null,ids,epilogue,held,unknown);
         b.mark(refused);calls.beginFailedReturn(b,context,reservation,status,3,held);
-        completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,Cause.CALLEE_REFUSED,status,3,null,null,null,ids,epilogue,held,unknown);
+        completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,reaperRunning,Cause.CALLEE_REFUSED,status,3,null,null,null,ids,epilogue,held,unknown);
         b.mark(interrupted);calls.beginFailedReturn(b,context,reservation,status,2,held);b.jump(unknown);
         b.mark(normal);calls.claimReturned(b,context,reservation,status,0,held);
         var result=R8NativeValueFrame.bindFrame(b,function.result(),frames.result().base(),frames.instance(),frames.result().frameSpace(),frames.result().bitmapSpace(),held);
@@ -134,12 +138,12 @@ final class R8NativeStartupEntry {
         for(var choice:function.result().packet().choices()){
             Label next=b.label("startup-other-private-result");b.branchZero(and(b,eq(b,packet.kind(),b.literal(choice.code())),eq(b,packet.typeIndex(),b.literal(choice.typeIndex()))),next);
             Slot value=R8NativeValueFrame.loadPacketChoice(b,graph,result,packet,choice,held);
-            if(choice.exception())completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,Cause.TYPED_EXCEPTION,status,0,choice,packet,value,ids,epilogue,held,unknown);
+            if(choice.exception())completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,reaperRunning,Cause.TYPED_EXCEPTION,status,0,choice,packet,value,ids,epilogue,held,unknown);
             else{
                 Reg error=returnError(b,function,value);
                 if(error!=null){Label ordinary=b.label("startup-private-normal-result");b.branchZero(error,ordinary);
-                    completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,Cause.RETURN_ERROR,status,0,choice,packet,value,ids,epilogue,held,unknown);b.mark(ordinary);}
-                completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,Cause.NORMAL_RETURN,status,0,choice,packet,value,ids,epilogue,held,unknown);
+                    completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,reaperRunning,Cause.RETURN_ERROR,status,0,choice,packet,value,ids,epilogue,held,unknown);b.mark(ordinary);}
+                completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,reaperRunning,Cause.NORMAL_RETURN,status,0,choice,packet,value,ids,epilogue,held,unknown);
             }
             b.mark(next);
         }
@@ -158,21 +162,22 @@ final class R8NativeStartupEntry {
     }
     private static void completeEntry(R8WordBuilder b,Binding binding,Provider provider,R8NativeProtectedCalls calls,Root root,MainAdmission admitted,Prepared prepared,
                                       R8NativeProtectedCalls.Reservation reservation,NativeContext context,R8NativeModuleLifecycleLowering.BoundPlan lifecycle,
-                                      R8NativeModuleLifecycleLowering.Environment environment,R8NativeModuleLifecycleLowering.Instance instance,Cause cause,Reg status,int classification,
+                                      R8NativeModuleLifecycleLowering.Environment environment,R8NativeModuleLifecycleLowering.Instance instance,R8NativeActorReaperThunk.Running reaperRunning,Cause cause,Reg status,int classification,
                                       R8NativeHelperPlans.PacketChoice choice,R8NativeValueFrame.PacketHeader packet,Slot payload,Supplier<String> ids,
                                       Label epilogue,Label held,Label unknown){
         Primary primary=Objects.requireNonNull(provider.observeEntry(b,binding,root,admitted,prepared,cause,status,choice,packet,payload,held));
         nonzero(b,primary.observation(),held);nonzero(b,primary.exitIntent(),held);
         if(classification==0)calls.settleReturned(b,context,reservation,primary.observation(),held);
         else calls.failedReturn(b,context,reservation,primary.observation(),classification,held);
-        finish(b,binding,provider,calls,root,admitted,context,lifecycle,environment,instance,primary,cause,ids,epilogue,unknown);
+        finish(b,binding,provider,calls,root,admitted,context,lifecycle,environment,instance,reaperRunning,primary,cause,ids,epilogue,unknown);
     }
     private static void finish(R8WordBuilder b,Binding binding,Provider provider,R8NativeProtectedCalls calls,Root root,MainAdmission admitted,NativeContext context,
                                R8NativeModuleLifecycleLowering.BoundPlan lifecycle,R8NativeModuleLifecycleLowering.Environment environment,
-                               R8NativeModuleLifecycleLowering.Instance instance,Primary primary,Cause cause,Supplier<String> ids,Label epilogue,Label unknown){
+                               R8NativeModuleLifecycleLowering.Instance instance,R8NativeActorReaperThunk.Running reaperRunning,Primary primary,Cause cause,Supplier<String> ids,Label epilogue,Label unknown){
         nonzero(b,primary.observation(),unknown);nonzero(b,primary.exitIntent(),unknown);
         Reg fini=R8NativeModuleLifecycleLowering.runStartup(b,environment,calls,context,lifecycle,instance,false,ids,unknown);atMost(b,fini,b.literal(3),unknown);R8NativeGuardLowering.require(b,not(b,eq(b,fini,b.literal(2))),unknown);
-        Finished actual=Objects.requireNonNull(provider.finishKnown(b,binding,root,admitted,primary,cause,fini,unknown));nonzero(b,actual.observation(),unknown);atMost(b,actual.exitCode(),b.literal(0xffffffffL),unknown);
+        Reg reaperClosure=reaperRunning==null?b.literal(0):R8NativeActorReaperThunk.stop(b,reaperRunning,root,primary.observation(),fini,unknown);
+        Finished actual=Objects.requireNonNull(provider.finishKnown(b,binding,root,admitted,primary,cause,fini,reaperClosure,unknown));nonzero(b,actual.observation(),unknown);atMost(b,actual.exitCode(),b.literal(0xffffffffL),unknown);
         constant(b,actual.logicalRetirementStatus(),0,unknown);nonzero(b,actual.logicalRetirementObservation(),unknown);
         calls.closeStartupRoot(b,root,actual.logicalRetirementStatus(),actual.logicalRetirementObservation(),unknown);
         // C int return: RV64 requires canonical sign extension of the 32-bit result.

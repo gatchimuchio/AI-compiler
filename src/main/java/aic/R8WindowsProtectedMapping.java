@@ -12,6 +12,8 @@ import java.lang.invoke.MethodType;
 import java.lang.invoke.VarHandle;
 import java.math.BigInteger;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import jdk.incubator.foreign.CLinker;
 import jdk.incubator.foreign.FunctionDescriptor;
@@ -34,6 +36,7 @@ final class R8WindowsProtectedMapping {
     private static final BigInteger MAX=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
     private static final Set<String> SYSTEM_MODULES=Set.of("kernel32.dll","kernelbase.dll","advapi32.dll","sechost.dll","ntdll.dll");
     private enum State { ALLOCATED, CLAIMED, LOCALLY_PUBLISHED, RETIRING, UNKNOWN, RETIRED }
+    private enum PeerState { NONE, DELEGATING, MAPPING, MAPPED, NEVER_MAPPED, UNMAPPING, RETIRED, UNKNOWN }
 
     record Request(Binding binding,R8Policy.Action action,Path approvedRoot,R8HostProviders.HostFacts hostFacts,
                    Map<String,R8HostProviders.PinnedFile> systemModules,Ref actualHostAdmission,long bytes,long maximumCharge){
@@ -53,7 +56,17 @@ final class R8WindowsProtectedMapping {
         Observation{Objects.requireNonNull(host);Objects.requireNonNull(handle);Objects.requireNonNull(proofHandle);Objects.requireNonNull(address);require(mappedBytes>0&&address.signum()>0,"Actual Windows mapped view unavailable");}
     }
     record Committed(Ref receipt,long chargedBytes){Committed{Objects.requireNonNull(receipt);require(chargedBytes>0,"Actual D20 mapping charge unavailable");}}
-    record Custody(BigInteger handle,BigInteger proofHandle,BigInteger address,long mappedBytes,boolean viewObserved,boolean localUnmapped,boolean handleClosed,boolean proofClosed){ }
+    record TargetObservation(R8ActorLedger.Identity root,Ref gateProof,BigInteger address,long mappedBytes,
+                             String backingIdentity,int allocationProtect,int currentProtect,int regionState,int regionType,
+                             String localAndTargetSha256){ }
+    record TargetView(Ref admission,Ref observed,TargetObservation actual){ }
+    record TargetCustody(String state,R8ActorLedger.Identity root,Ref gateProof,Ref admission,Ref observed,
+                         Ref retirement,BigInteger address,long mappedBytes,boolean mappingInvoked,boolean unmappingInvoked){ }
+    record Custody(BigInteger handle,BigInteger proofHandle,BigInteger address,long mappedBytes,boolean viewObserved,boolean localUnmapped,boolean handleClosed,boolean proofClosed,TargetCustody target){
+        Custody(BigInteger h,BigInteger p,BigInteger a,long n,boolean observed,boolean unmapped,boolean closed,boolean proofClosed){this(h,p,a,n,observed,unmapped,closed,proofClosed,null);}
+    }
+    /** Only the actual guard-created, not-yet-resumed root supplies its owned handle under its exclusive gate. */
+    @FunctionalInterface interface SuspendedOperation<T>{T perform(MemoryAddress process,Ref gateProof)throws R8ExecutionGuard.GuardFailure;}
     interface Authority {
         void verifyHost(Request request,HostObservation actual)throws R8ExecutionGuard.GuardFailure;
         Reservation reserve(Request request,HostObservation actual,long roundedBytes)throws R8ExecutionGuard.GuardFailure;
@@ -62,6 +75,11 @@ final class R8WindowsProtectedMapping {
         void verifyCommit(Request request,Reservation reservation,Observation actual,Committed commit)throws R8ExecutionGuard.GuardFailure;
         void verifyExclusiveStart(Request request,Reservation reservation,Observation actual,Claim claim)throws R8ExecutionGuard.GuardFailure;
         void verifyLocalPublication(Request request,Reservation reservation,Observation actual,Claim claim,Publication publication)throws R8ExecutionGuard.GuardFailure;
+        Ref beginTargetDelegation(Request request,Reservation reservation,Observation actual,Publication local,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref gateProof)throws R8ExecutionGuard.GuardFailure;
+        Ref observeTarget(Request request,Reservation reservation,Observation actual,Ref admission,TargetObservation target)throws R8ExecutionGuard.GuardFailure;
+        Ref observeTargetUnstarted(Request request,Reservation reservation,Observation actual,Ref admission,R8ActorLedger.Identity root,Ref gateProof,int error)throws R8ExecutionGuard.GuardFailure;
+        Ref observeTargetRetirement(Request request,Reservation reservation,Observation actual,TargetView target,Ref gateProof)throws R8ExecutionGuard.GuardFailure;
+        Ref observeTargetProcessRetirement(Request request,Reservation reservation,Observation actual,TargetView target,Ref actualNativeTerminalHistory)throws R8ExecutionGuard.GuardFailure;
         void verifyRetirement(Request request,Reservation reservation,Observation actual,Ref allReferenceRetirement)throws R8ExecutionGuard.GuardFailure;
         void release(Request request,Reservation reservation,Observation actual,Committed commit,Ref retirement,Custody localRelease)throws R8ExecutionGuard.GuardFailure;
         void cancelUnstarted(Request request,Reservation reservation)throws R8ExecutionGuard.GuardFailure;
@@ -83,6 +101,12 @@ final class R8WindowsProtectedMapping {
             bind("GetSystemInfo",null,P);bind("GetProcessMitigationPolicy",I,P,I,P,J);
             bind("GetModuleHandleExW",I,I,P,P);bind("GetModuleFileNameW",I,P,P,I);bind("VirtualQuery",J,P,P,J);
             bind("CreateFileMappingW",P,P,P,I,I,I,P);bind("MapViewOfFile",P,P,I,I,I,J);bind("UnmapViewOfFile",I,P);bind("CloseHandle",I,P);
+            // Pinned peer mapping entrypoints are used only during the owned native root birth gate.
+            // https://learn.microsoft.com/windows/win32/api/memoryapi/nf-memoryapi-mapviewoffile3
+            // https://learn.microsoft.com/windows/win32/api/memoryapi/nf-memoryapi-unmapviewoffile2
+            bind("MapViewOfFile3",P,P,P,P,J,J,I,I,P,I);bind("UnmapViewOfFile2",I,P,P,I);
+            bind("VirtualQueryEx",J,P,P,P,J);bind("ReadProcessMemory",I,P,P,P,J,P);
+            bind("GetProcessId",I,P);bind("GetProcessTimes",I,P,P,P,P,P);bind("WaitForSingleObject",I,P,I);
             bind("GetHandleInformation",I,P,P);bind("DuplicateHandle",I,P,P,P,P,I,I,I);bind("CompareObjectHandles",I,P,P);
             bind("OpenProcessToken",I,P,I,P);bind("GetTokenInformation",I,P,I,P,I,P);bind("IsValidSid",I,P);bind("GetLengthSid",I,P);bind("EqualSid",I,P,P);
             bind("InitializeSecurityDescriptor",I,P,I);bind("InitializeAcl",I,P,I,I);bind("AddAccessAllowedAce",I,P,I,I,P);
@@ -103,7 +127,9 @@ final class R8WindowsProtectedMapping {
     }
     private final Request request;private final Authority authority;private final Native api;private final HostMaterial host;private final Reservation reservation;
     private final Observation actual;private final Committed commit;private final Allocation allocation;private final ResourceScope scope;private final MemorySegment memory;
-    private State state=State.ALLOCATED;private Claim start;private boolean unmapped,closed,proofClosed;
+    private State state=State.ALLOCATED;private Claim start;private Publication localPublication;private boolean unmapped,closed,proofClosed;
+    private PeerState peer=PeerState.NONE;private R8ActorLedger.Identity peerRoot;private Ref peerGate,peerAdmission,peerObserved,peerRetirement;
+    private BigInteger peerAddress;private TargetView peerView;private boolean peerMappingInvoked,peerUnmappingInvoked;
     private R8WindowsProtectedMapping(Request request,Authority authority,Native api,HostMaterial host,Reservation reservation,Observation actual,Committed commit,Allocation allocation,ResourceScope scope,MemorySegment memory){
         this.request=request;this.authority=authority;this.api=api;this.host=host;this.reservation=reservation;this.actual=actual;this.commit=commit;this.allocation=allocation;this.scope=scope;this.memory=memory;
     }
@@ -164,19 +190,142 @@ final class R8WindowsProtectedMapping {
     synchronized void fence(Claim claim){require(state==State.CLAIMED&&start.equals(claim)&&scope.isAlive(),"Actual Windows protected bootstrap claim unavailable");VarHandle.fullFence();}
     private long access(Claim claim,Region region,long offset,int bytes){require(state==State.CLAIMED&&start.equals(claim)&&scope.isAlive()&&region.allocation().equals(allocation)&&offset>=0&&bytes>0&&offset<=region.bytes()-bytes,"Unadmitted protected bootstrap read/write");long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);require(at>=0&&at<=allocation.mappedBytes()-bytes,"Actual Windows mapped address extent differs");return at;}
     synchronized void finishLocal(Claim claim,Publication publication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
-        require(state==State.CLAIMED&&start.equals(claim),"Actual bootstrap publication claim differs");try{fence(claim);observe(check);authority.verifyLocalPublication(request,reservation,actual,claim,publication);state=State.LOCALLY_PUBLISHED;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+        require(state==State.CLAIMED&&start.equals(claim),"Actual bootstrap publication claim differs");try{fence(claim);observe(check);authority.verifyLocalPublication(request,reservation,actual,claim,publication);localPublication=publication;state=State.LOCALLY_PUBLISHED;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    /** Share this exact initialized section at its existing local VA with the guarded native root.
+     *  The gate supplies its owned process handle, and no other peer or requested address is accepted. */
+    synchronized TargetView mapTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(gate);Objects.requireNonNull(root);Objects.requireNonNull(check);
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.NONE&&localPublication!=null,"Actual locally published section is not available for a first peer mapping");
+        try{
+            return gate.withSuspendedRoot(root,(process,gateProof)->{
+                observe(check);targetIdentity(process,root.birth().identity());
+                require(actual.address().mod(BigInteger.valueOf(actual.host().allocationGranularity())).signum()==0,"Actual local VA does not satisfy Windows fixed-view alignment");
+                requireFreeTarget(process);
+                peerRoot=root.birth().identity();peerGate=Objects.requireNonNull(gateProof);peer=PeerState.DELEGATING;
+                peerAdmission=Objects.requireNonNull(authority.beginTargetDelegation(request,reservation,actual,localPublication,gate,root,gateProof));
+                check.check();targetIdentity(process,peerRoot);requireFreeTarget(process);
+                peer=PeerState.MAPPING;peerMappingInvoked=true;
+                MemoryAddress mapped=api.p("MapViewOfFile3",address(actual.handle()),process,address(actual.address()),0L,actual.mappedBytes(),0,PAGE_READWRITE,NULL,0);
+                if(mapped.equals(NULL)){
+                    int error=api.i("GetLastError");targetIdentity(process,peerRoot);requireFreeTarget(process);
+                    peerRetirement=Objects.requireNonNull(authority.observeTargetUnstarted(request,reservation,actual,peerAdmission,peerRoot,gateProof,error));
+                    peer=PeerState.NEVER_MAPPED;
+                    throw unavailable("Actual guarded root cannot map the exact shared VA",false);
+                }
+                peerAddress=word(mapped);
+                require(peerAddress.equals(actual.address()),"Actual target mapping returned a different VA");
+                View remote=exactTargetView(process);
+                String digest=targetReadback(process,check);
+                observe(check);targetIdentity(process,peerRoot);require(exactTargetView(process).equals(remote),"Actual target mapping changed during readback");
+                TargetObservation observation=new TargetObservation(peerRoot,gateProof,peerAddress,actual.mappedBytes(),actual.sharedBackingIdentity(),remote.allocationProtect(),remote.protect(),remote.state(),remote.type(),digest);
+                peerObserved=Objects.requireNonNull(authority.observeTarget(request,reservation,actual,peerAdmission,observation));
+                peerView=new TargetView(peerAdmission,peerObserved,observation);peer=PeerState.MAPPED;
+                return peerView;
+            });
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){
+            if(peer==PeerState.NONE||peer==PeerState.NEVER_MAPPED){
+                if(failure instanceof R8ExecutionGuard.GuardFailure known)throw known;
+                var refused=unavailable("Actual gated target mapping refused before a shared view",false);refused.addSuppressed(failure);throw refused;
+            }
+            peer=PeerState.UNKNOWN;throw unresolved(failure);
+        }
+    }
+
+    /** The same unopened birth gate can retire exactly its already observed mapped view. */
+    synchronized Ref unmapTargetBeforeResume(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,TargetView target,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(gate);Objects.requireNonNull(root);Objects.requireNonNull(target);Objects.requireNonNull(check);
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.MAPPED&&target==peerView&&peerRoot.equals(root.birth().identity()),"Actual peer mapping retirement occurrence differs");
+        try{
+            return gate.withSuspendedRoot(root,(process,gateProof)->{
+                observe(check);targetIdentity(process,peerRoot);exactTargetView(process);
+                peerGate=Objects.requireNonNull(gateProof);peer=PeerState.UNMAPPING;peerUnmappingInvoked=true;
+                api.ok("UnmapViewOfFile2",process,address(actual.address()),0);
+                targetIdentity(process,peerRoot);requireFreeTarget(process);observe(check);
+                peerRetirement=Objects.requireNonNull(authority.observeTargetRetirement(request,reservation,actual,target,gateProof));
+                peer=PeerState.RETIRED;
+                return peerRetirement;
+            });
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){
+            peer=PeerState.UNKNOWN;throw unresolved(failure);
+        }
+    }
+    synchronized Ref actualTargetRetirement(){
+        require((peer==PeerState.NEVER_MAPPED||peer==PeerState.RETIRED)&&peerRetirement!=null,"Actual target reference retirement unavailable");
+        return peerRetirement;
+    }
+    /** A live mapped peer may retire through the complete independently reconciled actor history. */
+    synchronized Ref retireTargetAfterExit(Ref actualNativeTerminalHistory)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(actualNativeTerminalHistory);
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.MAPPED&&peerView!=null,"Actual mapped target is unavailable for terminal reconciliation");
+        try{
+            peerRetirement=Objects.requireNonNull(authority.observeTargetProcessRetirement(request,reservation,actual,peerView,actualNativeTerminalHistory));
+            peer=PeerState.RETIRED;return peerRetirement;
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){
+            peer=PeerState.UNKNOWN;throw unresolved(failure);
+        }
+    }
+    private void targetIdentity(MemoryAddress process,R8ActorLedger.Identity root)throws R8ExecutionGuard.GuardFailure{
+        require(valid(process)&&Integer.toUnsignedLong(api.i("GetProcessId",process))==root.pid()&&api.i("WaitForSingleObject",process,0)==258,"Actual guarded native root is no longer live");
+        try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+            MemorySegment created=mem(8,scratch),exit=mem(8,scratch),kernel=mem(8,scratch),user=mem(8,scratch);
+            api.ok("GetProcessTimes",process,created.address(),exit.address(),kernel.address(),user.address());
+            require(Long.toUnsignedString(MemoryAccess.getLong(created)).equals(root.generation()),"Actual guarded native root creation generation differs");
+            MemorySegment machine=mem(4,scratch),nativeMachine=mem(4,scratch);
+            api.ok("IsWow64Process2",process,machine.address(),nativeMachine.address());
+            require(MemoryAccess.getShort(machine)==0&&Short.toUnsignedInt(MemoryAccess.getShort(nativeMachine))==actual.host().nativeMachine(),"Actual guarded root is not the selected native architecture");
+        }
+    }
+    private void requireFreeTarget(MemoryAddress process)throws R8ExecutionGuard.GuardFailure{
+        View free=targetQuery(process,actual.address());
+        require(free.state()==MEM_FREE&&free.base().compareTo(actual.address())<=0&&end(free.base(),free.size()).compareTo(end(actual.address(),actual.mappedBytes()))>=0,"Exact local section VA is unavailable in the suspended native root");
+    }
+    private View targetQuery(MemoryAddress process,BigInteger at)throws R8ExecutionGuard.GuardFailure{
+        try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+            MemorySegment value=mem(48,scratch);
+            require(api.l("VirtualQueryEx",process,address(at),value.address(),48L)==48L,"Actual Win64 target memory region geometry unavailable");
+            long bytes=MemoryAccess.getLongAtOffset(value,24);require(bytes>0,"Actual Win64 target memory region extent unavailable");
+            return new View(word(MemoryAccess.getAddressAtOffset(value,0)),word(MemoryAccess.getAddressAtOffset(value,8)),bytes,MemoryAccess.getIntAtOffset(value,16),MemoryAccess.getIntAtOffset(value,32),MemoryAccess.getIntAtOffset(value,36),MemoryAccess.getIntAtOffset(value,40));
+        }
+    }
+    private View exactTargetView(MemoryAddress process)throws R8ExecutionGuard.GuardFailure{
+        View view=targetQuery(process,actual.address());
+        require(view.base().equals(actual.address())&&view.allocation().equals(actual.address())&&view.size()==actual.mappedBytes()
+                &&view.allocationProtect()==PAGE_READWRITE&&view.protect()==PAGE_READWRITE&&view.state()==MEM_COMMIT&&view.type()==MEM_MAPPED,
+                "Actual exact same-VA committed shared RW target view differs");
+        return view;
+    }
+    private String targetReadback(MemoryAddress process,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        MessageDigest digest;
+        try{digest=MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
+        VarHandle.fullFence();
+        try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+            MemorySegment remote=mem(8192,scratch),read=mem(8,scratch);
+            for(long offset=0;offset<actual.mappedBytes();){
+                check.check();int length=(int)Math.min(remote.byteSize(),actual.mappedBytes()-offset);
+                MemoryAccess.setLong(read,0L);
+                api.ok("ReadProcessMemory",process,address(actual.address().add(BigInteger.valueOf(offset))),remote.address(),(long)length,read.address());
+                require(MemoryAccess.getLong(read)==length,"Actual target readback has a partial extent");
+                byte[] local=memory.asSlice(offset,length).toByteArray(),observed=remote.asSlice(0,length).toByteArray();
+                require(Arrays.equals(local,observed),"Actual shared section bytes differ in the guarded native root");
+                digest.update(observed);offset=Math.addExact(offset,length);
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
     synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED||state==State.UNKNOWN)return;state=State.UNKNOWN;authority.holdUnknown(request,reservation,custody());}
     synchronized void retire(Ref retirement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED,"Actual mapping retirement requires known state");Objects.requireNonNull(retirement);
         try{
-            observe(check);authority.verifyRetirement(request,reservation,actual,retirement);state=State.RETIRING;scope.close();
+            observe(check);authority.verifyRetirement(request,reservation,actual,retirement);
+            if(peer!=PeerState.NONE){peerRetirement=retirement;peer=PeerState.RETIRED;}
+            state=State.RETIRING;scope.close();
             api.ok("UnmapViewOfFile",address(actual.address()));unmapped=true;View free=queryView(api,actual.address());require(free.state()==MEM_FREE&&free.base().compareTo(actual.address())<=0&&end(free.base(),free.size()).compareTo(end(actual.address(),actual.mappedBytes()))>=0,"Actual local unmapped extent unavailable");
             api.ok("CompareObjectHandles",address(actual.handle()),address(actual.proofHandle()));api.ok("CloseHandle",address(actual.handle()));closed=true;api.ok("CloseHandle",address(actual.proofHandle()));proofClosed=true;
             authority.release(request,reservation,actual,commit,retirement,custody());state=State.RETIRED;
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
-    private Custody custody(){return new Custody(actual.handle(),actual.proofHandle(),actual.address(),actual.mappedBytes(),true,unmapped,closed,proofClosed);}
+    private Custody custody(){TargetCustody target=peer==PeerState.NONE?null:new TargetCustody(peer.name(),peerRoot,peerGate,peerAdmission,peerObserved,peerRetirement,peerAddress,actual.mappedBytes(),peerMappingInvoked,peerUnmappingInvoked);return new Custody(actual.handle(),actual.proofHandle(),actual.address(),actual.mappedBytes(),true,unmapped,closed,proofClosed,target);}
     private R8ExecutionGuard.GuardFailure unresolved(Throwable cause){state=State.UNKNOWN;var error=unavailable("Actual Windows protected mapping custody unresolved",true);error.addSuppressed(cause);try{authority.holdUnknown(request,reservation,custody());}catch(RuntimeException|R8ExecutionGuard.GuardFailure hold){error.addSuppressed(hold);}return error;}
     private void observe(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         check.check();require(scope.isAlive()&&ProcessHandle.current().pid()==actual.host().pid()&&generation().equals(actual.host().generation())&&R8FileIdentity.identity(request.approvedRoot()).equals(actual.host().rootIdentity()),"Actual local Windows process/root identity differs");

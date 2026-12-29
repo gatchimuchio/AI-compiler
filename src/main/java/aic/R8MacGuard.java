@@ -408,6 +408,7 @@ final class R8MacGuard implements Provider {
             RunDomain.WholeObservation whole=run.observeWhole();
             require(!Boolean.TRUE.equals(whole.evidence().get("resource_violation")),"whole-run startup resource limit exceeded");
             execWatch=R8MacNative.watchExec(child.pid());
+            if(compilerActor!=null&&compilerActor.isNativeRoot())compilerActor.gated("TRUSTED_PRE_EXEC_BOOTSTRAP",Json.obj("provider","AIC-HOST-MACOS-BROKER/1","pid",Long.toString(child.pid()),"generation",Long.toString(generation),"actual_bootstrap_ready",observed,"native_payload_image_observed",false,"initial_measurement",sampleOwn().evidence(),"whole_run",whole.evidence()));
             if(!subordinate) {
                 brokerDomain=new R8PosixBrokerBinding.Domain(spec.runId(),spec.operationId(),"AIC-HOST-MACOS-BROKER/1",
                             nonce+":"+child.pid()+":"+generation,config.root,this::startAuthorizedChild);
@@ -425,6 +426,7 @@ final class R8MacGuard implements Provider {
                 require(!admitted&&terminal==null&&!armEvidence.isEmpty()&&run.known&&!run.violation,"Pending Darwin guard not releasable");
                 if(spec.control().get("grant") instanceof R8Policy.Grant g)g.require(R8Policy.Action.valueOf((String)spec.control().get("action")));
                 require(run.observe(actorIdentity)!=null,"Armed bootstrap exited before release");
+                if(compilerActor!=null&&compilerActor.isNativeRoot())compilerActor.beginNativeRelease();
             // A write of the single permit byte is the effect admission.
             admitted = true;
             R8MacNative.send(child.command(), (byte) 1);

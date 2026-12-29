@@ -43,10 +43,12 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         volatile ActorRecord root;
         volatile R8ManagedMeter.RunIdentity meter;
         volatile Ref meterBinding;
-        boolean uncertain;
+        NativeGate gate;Object hostGateAccess;
+        boolean uncertain,payloadReleaseStarted;
         NativeState(NativeAdmission slice,NativeSource source){this.slice=slice;this.source=source;next=slice.generation();}
     }
     record ChildReservation(AdmissionKey key,Ref prior){}
+    record NativeGate(ActorRecord root,String phase,Ref evidence){NativeGate{Objects.requireNonNull(root);Objects.requireNonNull(phase);Objects.requireNonNull(evidence);}}
 
     private final String runId;
     private final R8Product.Host host;
@@ -64,6 +66,7 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
     private final Map<Ref,ActualNoCreation> noCreations=new ConcurrentHashMap<>();
     private final Map<Ref,ActualTerminal> terminals=new ConcurrentHashMap<>();
     private final Map<Ref,History> histories=new ConcurrentHashMap<>();
+    private final Set<Ref> reconciledNativeHistories=ConcurrentHashMap.newKeySet();
     private final ThreadLocal<ReservationSource> reservationSource=new ThreadLocal<>();
     private final ThreadLocal<NativeSource> nativeSource=new ThreadLocal<>();
     private volatile NativeState nativeState;
@@ -193,6 +196,13 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
     synchronized NativeAdmission activeNativeAdmission(String operation){NativeState n=nativeState;require(n!=null&&n.source.operation().equals(operation)&&!n.uncertain,"Exact active native actor delegation unavailable");return n.slice;}
     synchronized ActorRecord actualNativeRoot(NativeAdmission slice){NativeState n=nativeState(slice);require(!n.uncertain&&n.root!=null,"Actual native root birth unavailable");ActorRecord root=n.actors.get(n.root.birth().identity());require(root!=null&&root.terminal()==null,"Actual native root is no longer live");checkLive(root.birth().identity());return root;}
     synchronized void verifyInitialNativeRoot(String operation,ActorRecord actual){NativeAdmission slice=activeNativeAdmission(operation);NativeState n=nativeState(slice);Snapshot snapshot=ledger.snapshot();require(!snapshot.knownLimitViolation()&&!snapshot.admissionsClosed()&&n.children.isEmpty()&&n.actors.size()==1&&actualNativeRoot(slice).equals(actual),"Actual initial native root identity or startup actor scope differs");}
+    synchronized NativeGate recordNativeGate(NativeAdmission slice,String phase,Map<String,Object> actualGuard){NativeState n=nativeState(slice);ActorRecord root=actualNativeRoot(slice);verifyInitialNativeRoot(slice.operationId(),root);require(n.gate==null&&!n.payloadReleaseStarted&&!actualGuard.isEmpty()&&((host==R8Product.Host.WINDOWS&&phase.equals("SUSPENDED_NATIVE_IMAGE"))||(host==R8Product.Host.MACOS&&phase.equals("TRUSTED_PRE_EXEC_BOOTSTRAP"))),"Actual native root gate phase unavailable");
+        Ref proof=emit("actor-native-root-gate",Json.obj("kind","ACTUAL_NATIVE_ROOT_PRE_PAYLOAD_GATE","run_id",runId,"operation_id",slice.operationId(),"native_admission_ref",slice.priorAdmission().wire(),"actual_root_birth_ref",root.birth().observation().wire(),"host",host.id,"phase",phase,"actual_guard_observation",actualGuard,"payload_release_started",false));n.gate=new NativeGate(root,phase,proof);return n.gate;}
+    synchronized NativeGate currentNativeGate(String operation){NativeAdmission slice=activeNativeAdmission(operation);NativeState n=nativeState(slice);require(n.gate!=null&&!n.payloadReleaseStarted,"Actual native root pre-payload gate unavailable");verifyInitialNativeRoot(operation,n.gate.root());read(n.gate.evidence());return n.gate;}
+    synchronized void verifyNativeGate(String operation,NativeGate gate){require(currentNativeGate(operation).equals(gate),"Actual native root gate occurrence differs");}
+    synchronized void attachNativeGateAccess(NativeGate gate,Object actualHostAccess){String operation=gate.root().admission().intent().operationId();verifyNativeGate(operation,gate);NativeState n=nativeState(activeNativeAdmission(operation));require(n.hostGateAccess==null&&actualHostAccess!=null,"Actual native gate access already attached or unavailable");n.hostGateAccess=actualHostAccess;}
+    synchronized Object nativeGateAccess(String operation){currentNativeGate(operation);NativeState n=nativeState(activeNativeAdmission(operation));require(n.hostGateAccess!=null,"Actual host-owned native gate access unavailable");return n.hostGateAccess;}
+    synchronized void beginNativePayloadRelease(NativeAdmission slice){NativeState n=nativeState(slice);NativeGate gate=currentNativeGate(slice.operationId());require(n.meter!=null&&n.meterBinding!=null&&slice.meterClaimed(n.meter),"Actual native root ledger and actor meter claim unavailable before payload release");n.payloadReleaseStarted=true;emit("actor-native-root-release-start",Json.obj("kind","ACTUAL_NATIVE_ROOT_PAYLOAD_RELEASE_START","run_id",runId,"operation_id",slice.operationId(),"actual_gate_ref",gate.evidence().wire(),"actual_meter_binding_ref",n.meterBinding.wire(),"actual_root_birth_ref",gate.root().birth().observation().wire()));}
     /** Trusted host provider must reserve each actual native child before creation. */
     synchronized ChildReservation nativeChildReserve(NativeAdmission slice,LaunchIntent intent,Ref preflight){
         NativeState n=nativeState(slice);verifyPreflight(intent,preflight);
@@ -223,10 +233,11 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
                 &&wire(runtime).equals(proof.get("runtime_identity"))&&n.root.birth().observation().wire().equals(proof.get("actual_root_birth_ref"))&&slice.priorAdmission().wire().equals(proof.get("native_admission_ref")),"Actual protected meter authority differs from native root");
         n.meter=runtime;n.meterBinding=actualBinding;
     }
-    synchronized void reconcileNative(NativeAdmission slice,NativeHistoryObservation actual,long meterProcesses,long meterChildren){
+    synchronized Ref reconcileNative(NativeAdmission slice,NativeHistoryObservation actual,long meterProcesses,long meterChildren){
         NativeState n=nativeState(slice);Ref history=publishNativeHistory(n,actual);
-        slice.reconcile(history,meterProcesses,meterChildren);nativeState=null;
+        slice.reconcile(history,meterProcesses,meterChildren);reconciledNativeHistories.add(history);nativeState=null;return history;
     }
+    synchronized void verifyClosedNativeHistory(Ref actualHistory,String operation,ActorRecord initialRoot){History history=history(actualHistory);Map<String,Object> proof=read(actualHistory);require(reconciledNativeHistories.contains(actualHistory)&&"ACTUAL_NATIVE_ACTOR_HISTORY".equals(proof.get("kind"))&&operation.equals(proof.get("operation_id"))&&initialRoot.priorAdmission().wire().equals(proof.get("native_admission_ref"))&&history.complete()&&history.quiescent()&&history.actors().stream().allMatch(a->a.terminal()!=null)&&history.actors().stream().anyMatch(a->a.admission().equals(initialRoot.admission())&&a.priorAdmission().equals(initialRoot.priorAdmission())&&a.birth().equals(initialRoot.birth())),"Actual reconciled native actor retirement history differs from protected root");}
     synchronized void nativeUnstarted(NativeAdmission slice,NoCreationObservation actual){
         NativeState n=nativeState(slice);require(n.root==null&&n.children.isEmpty()&&n.actors.isEmpty(),"Native creation already observed or unresolved");
         Ref affirmative=publishUnstarted(rootKey(slice,n.source),slice.priorAdmission(),actual);

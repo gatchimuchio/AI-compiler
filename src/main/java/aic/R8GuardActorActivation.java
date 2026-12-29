@@ -30,6 +30,8 @@ final class R8GuardActorActivation {
         identity=nativeSlice==null?authority.birth(reservation,observed):authority.nativeRoot(nativeSlice,observed);
     }
     boolean isNativeRoot(){return nativeSlice!=null;}
+    synchronized R8ProtectedActorAuthority.NativeGate gated(String phase,Map<String,Object> actualGuard){if(nativeSlice==null)throw new IllegalStateException("Compiler actor has no native payload gate");return authority.recordNativeGate(nativeSlice,phase,actualGuard);}
+    synchronized void beginNativeRelease(){if(nativeSlice!=null)authority.beginNativePayloadRelease(nativeSlice);}
     synchronized boolean terminate(boolean exitObserved,boolean creationInvoked,Map<String,Object> proof){
         if(settled)return true;
         if(nativeUncertain)return false;

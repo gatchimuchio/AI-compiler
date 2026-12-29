@@ -25,7 +25,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     record AtomicMachine(R8NativeAtomicLowering.Binding geometry,R8NativeAtomicWitness trace,Reg fenceSuccessor){AtomicMachine{Objects.requireNonNull(geometry);Objects.requireNonNull(trace);}}
     record LifecycleInputs(R8ModuleResolver.ResolvedGraph resolution,Map<String,R8NativeHelperPlans.FunctionCall> calls,R8NativeModuleLifecycleLowering.Environment environment){LifecycleInputs{Objects.requireNonNull(resolution);calls=Map.copyOf(calls);Objects.requireNonNull(environment);}}
     /** The platform supplies actual registered native services; AICompiler owns the service plan and ordered value-bank construction. */
-    record ServiceInputs(R8Policy.Grant grant,ContentRef authorization,ContentRef guard,ContentRef runtimeProfile,R8NativeServiceConstruction.Registration registration,R8NativeServiceConstruction.Authority authority){
+    record ServiceInputs(R8Policy.Grant grant,ContentRef authorization,ContentRef guard,ContentRef runtimeProfile,R8NativeServiceConstruction.InstalledRegistration registration,R8NativeServiceConstruction.Authority authority){
         ServiceInputs{for(Object actual:List.of(grant,authorization,guard,runtimeProfile,registration,authority))Objects.requireNonNull(actual);}
     }
     /** DP15 supplies actual protected platform regions, immutable symbols and native external endpoints. */
@@ -276,6 +276,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             for(ContentRef ref:op.helpers())result.add(R8NativeHelperBody.select(legal,accepted,op,plans.compiled(ref),environment,checkpoint));
         }
         result.addAll(protectedCalls.publicWrappers(legal,functionEntries));
+        result.addAll(protectedCalls.actorWorkerBodies(legal));
         if(protectedCalls.startupRequired()&&lifecycle==null){
             lifecycle=Objects.requireNonNull(platform.moduleLifecycle(legal,plans,functionEntries));modulePlan=R8NativeModuleLifecycleLowering.bind(store,lifecycle.resolution(),legal,lifecycle.calls(),checkpoint);platform.registerModuleLifecycle(modulePlan);
         }

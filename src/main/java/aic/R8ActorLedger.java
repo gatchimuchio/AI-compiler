@@ -106,6 +106,7 @@ final class R8ActorLedger {
         R8GuardChannel.Ref priorAdmission(){if(authorization==null)throw unavailable("Native pre-admission absent");return authorization.priorAdmission();}
         void observeNativeRoot(Identity identity,R8GuardChannel.Ref actual){owner.observeNativeRoot(this,identity,actual);}
         MeterPrior claim(long processLimit,long childLimit,R8ManagedMeter.RunIdentity runtime){return owner.claim(this,processLimit,childLimit,runtime);}
+        boolean meterClaimed(R8ManagedMeter.RunIdentity runtime){return owner.meterClaimed(this,runtime);}
         R8GuardChannel.Ref rootBirthEvidence(){return owner.rootBirthEvidence(this);}
         void reconcile(R8GuardChannel.Ref actual,long processes,long children){owner.reconcileNative(this,actual,processes,children);}
         void unstarted(R8GuardChannel.Ref actual){owner.nativeUnstarted(this,actual);}
@@ -242,6 +243,7 @@ final class R8ActorLedger {
         if(slice.owner!=this||slice.root==null)throw unavailable("Actual native root birth unavailable");
         return slice.root.birth().observation();
     }
+    private synchronized boolean meterClaimed(NativeAdmission slice,R8ManagedMeter.RunIdentity runtime){ownSlice(slice);return slice.root!=null&&runtime.equals(slice.meterIdentity);}
 
     /** Only a complete, quiescent verified transcript releases unused capacity.
      * Retained known births do not disappear if later observations are uncertain. */
