@@ -267,7 +267,7 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
     private Ref verifiedSignTrust(Entry e,Meter meter,long settlementDeadline){
         Ref ref=meter.signTrust();if(ref==null)return null;long available=settlementDeadline-System.nanoTime()-100_000_000L;if(available<=0)return null;
         try{return bounded(()->{long until=deadline(available);R8NativeSigning.Scope sign=e.request.actualSignScope();R8GuardedWriteReceipt write=meter.writes().stream().filter(w->w.slotId().equals(sign.signedSlot())).findFirst().orElse(null);require(write!=null&&write.state()==R8GuardedWriteReceipt.State.KNOWN_COMPLETE,"Actual sign trust has no final signed file receipt",true);Map<String,Object> trust=proof(e,ref,until);Map<String,Object> ids=R8NativeSigning.identity(e.request,e.domain);R8NativeSigning.validateTrust(trust,ids,sign.profile(),sign.signedSlot(),write.finalFileSha256(),write.fileEntryIdentity());
-                Map<String,Object> policy=proof(e,Ref.read(trust.get("actualPolicyRef")),until),actual=proof(e,Ref.read(trust.get("actualObservationRef")),until);R8NativeSigning.validateTrustSources(trust,policy,actual,ids,sign.signerProfile());return ref;},available,true);}
+                Map<String,Object> policy=proof(e,Ref.read(trust.get("actualPolicyRef")),until),actual=proof(e,Ref.read(trust.get("actualObservationRef")),until);R8NativeSigning.validateTrustSources(trust,policy,actual,ids,sign.signerProfile(),sign.profile());return ref;},available,true);}
         catch(R8ExecutionGuard.GuardFailure|RuntimeException unavailable){return null;}
     }
     private Ref verifiedNativeWitness(Entry e,Ref actual,long settlementDeadline){

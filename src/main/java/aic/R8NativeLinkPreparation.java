@@ -126,8 +126,7 @@ final class R8NativeLinkPreparation {
         String versionText=probe(store,host,program,witness.versionProbe(),versionArgs(target),budget,check);
         String version=version(target,versionText);String usage=probe(store,host,program,witness.optionProbe(),helpArgs(target),budget,check);
         String flag=elf(target)?"-Map=":windows(target)?"/MAP:":"-map",format=elf(target)?"GNU_LD_MAP/1":windows(target)?"MSVC_LINK_MAP/1":"LD64_MAP/1";
-        boolean option=elf(target)?Pattern.compile("(?m)(?:^|\\s)-Map(?:[=\\s]|$)").matcher(usage).find():windows(target)?Pattern.compile("(?im)(?:^|\\s)/MAP(?:[:\\[\\s]|$)").matcher(usage).find():Pattern.compile("(?m)(?:^|\\s)-map(?:\\s|$)").matcher(usage).find();
-        require(option,"Actual installed linker usage observation lacks adopted link-map option");
+        require(hasMapOption(target,usage),"Actual installed linker usage observation lacks adopted link-map option");
         ContentRef identity=store.putJson(prefix+"-tool-identity",R8EvidenceStore.EVIDENCE_SCHEMA,"ToolIdentity",Json.obj("name",elf(target)?"GNU ld":windows(target)?"MSVC link":"Apple ld","path",R8EvidenceStore.known(program.executionPath().toString()),"version",R8EvidenceStore.known(version),"binary",witness.executableBytes().wire()));
         ContentRef qualification=evidence(store,budget,prefix+"-tool-qualification",Json.obj("kind","ADMITTED_NATIVE_LINKER","state","OBSERVED","target_id",target.id,"execution_path",program.executionPath().toString(),
                 "actual_executable_ref",witness.executableBytes().wire(),"actual_installation_ref",installation.wire(),"actual_version",version,
@@ -153,9 +152,12 @@ final class R8NativeLinkPreparation {
         }
         return text.toString();
     }
-    private static List<String> versionArgs(Target target){return elf(target)?List.of("--version"):windows(target)?List.of("/?"):List.of("-v","-version_details");}
-    private static List<String> helpArgs(Target target){return elf(target)?List.of("--help"):windows(target)?List.of("/?"):List.of("-help","--help");}
-    private static String version(Target target,String text){
+    static List<String> versionArgs(Target target){return elf(target)?List.of("--version"):windows(target)?List.of("/?"):List.of("-v","-version_details");}
+    static List<String> helpArgs(Target target){return elf(target)?List.of("--help"):windows(target)?List.of("/?"):List.of("-help","--help");}
+    static boolean hasMapOption(Target target,String usage){
+        return elf(target)?Pattern.compile("(?m)(?:^|\\s)-Map(?:[=\\s]|$)").matcher(usage).find():windows(target)?Pattern.compile("(?im)(?:^|\\s)/MAP(?:[:\\[\\s]|$)").matcher(usage).find():Pattern.compile("(?m)(?:^|\\s)-map(?:\\s|$)").matcher(usage).find();
+    }
+    static String version(Target target,String text){
         String regex=elf(target)?"(?m)GNU ld(?:\\s+\\([^\\r\\n)]*\\))?\\s+([0-9]+(?:\\.[0-9]+)+[^\\s]*)":windows(target)?"(?im)Microsoft[^\\r\\n]*Linker Version\\s+(14\\.[0-9]+(?:\\.[0-9]+)+)":"(?m)PROGRAM:ld\\s+PROJECT:ld(?:64)?-([0-9]+(?:\\.[0-9]+)*)";
         Matcher match=Pattern.compile(regex).matcher(text);require(match.find(),"Actual observed linker version/family differs from adopted native toolchain");return match.group(1);
     }
@@ -306,6 +308,13 @@ final class R8NativeLinkPreparation {
         grant.require(access==R8Policy.RootAccess.READ_ONLY?R8Policy.Action.READ_INPUT:R8Policy.Action.WRITE_STAGING);
         R8Policy.Root root=grant.approvedRoot(access,path,true);FileObservation actual=readFile(path,root.stableIdentity(),expected,budget,check);
         R8Policy.verifyIdentity(root);return actual;
+    }
+    static void verifyOriginalIdentity(R8Policy.Grant grant,ContentRef expected,Map<String,Object> claimed){
+        Path path=Path.of(Json.text(claimed.get("physical_path")));
+        R8Policy.Root root=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,path,true);
+        require(expected.present()&&expected.sha256().equals(claimed.get("sha256"))&&expected.sizeBytes()==R8Budget.unsigned(claimed.get("size_bytes"))&&root.stableIdentity().equals(claimed.get("root_identity")),"Actual native input readback differs from retained acquired content or granted root");
+        require(R8Policy.stableFileIdentity(path).equals(claimed.get("file_identity"))&&Archive.fileAttributes(path).size()==expected.sizeBytes(),"Actual native input file identity or extent changed after acquisition");
+        R8Policy.verifyIdentity(root);
     }
     private static FileObservation observePinned(R8HostProviders.PinnedFile pin,ContentRef ref,String authority,R8Budget.Profile budget,Checkpoint check){
         identity(authority);require(pin.sha256().equals(ref.sha256())&&pin.sizeBytes()==ref.sizeBytes(),"Pinned approved executable extent differs from retained content");return readFile(pin.path(),null,ref,budget,check);

@@ -1,15 +1,26 @@
 package aic;
 
 import aic.R8EvidenceStore.ContentRef;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /** The ordinary guarded LINK stage for executable and shared images. */
 final class R8NativeLinkPipeline {
+    private static final Set<String> SIGN_PREFLIGHT_FAILURES=Set.of("E_PERMISSION","E_ENFORCEMENT_UNAVAILABLE","E_ACTION_NOT_ALLOWED","E_CAPABILITY_UNSUPPORTED");
     record Result(R8StageJournal.Status status,ContentRef linkRecord,ContentRef artifact,ContentRef structure,
-                  ContentRef contributions,ContentRef buildRecord,List<R8StageJournal.Diagnostic> diagnostics){
+                  ContentRef contributions,ContentRef buildRecord,List<R8StageJournal.Diagnostic> diagnostics,
+                  ContentRef originalLinkedArtifact,ContentRef signRecord,ContentRef signInvocation){
         Result{diagnostics=List.copyOf(diagnostics);}
+    }
+    @FunctionalInterface interface SigningFactory {SignWork prepare(ContentRef linkedImage,ContentRef linkedStructure,ContentRef actualLinkRecord);}
+    record SignWork(ContentRef plan,R8NativeProcessClient.Plan action,ContentRef toolIdentity,Path destination,Long signingStartDeadline,Long signingTerminalDeadline){
+        SignWork{Objects.requireNonNull(plan);Objects.requireNonNull(action);Objects.requireNonNull(toolIdentity);Objects.requireNonNull(destination);}
+        SignWork(ContentRef plan,R8NativeProcessClient.Plan action,ContentRef toolIdentity,Path destination){this(plan,action,toolIdentity,destination,null,null);}
     }
     private R8NativeLinkPipeline(){ }
     private static ContentRef absent(String reason){return ContentRef.notCreated(reason);}
@@ -19,6 +30,13 @@ final class R8NativeLinkPipeline {
                           R8NativeProcessClient.Plan action,R8NativeLinkCommand.Command command,ContentRef linkPlan,R8NativeLinkStaging.Result staging,
                           List<R8NativeDependencyClosure.LockedImage> allowedDependencies,ContentRef buildBasis,List<ContentRef> profiles,
                           R8Budget.Profile budget,String prefix,long startDeadline,long terminalDeadline,R8SymbolJson.Checkpoint check){
+        return execute(store,journal,operation,client,action,command,linkPlan,staging,allowedDependencies,buildBasis,profiles,budget,prefix,startDeadline,terminalDeadline,check,null);
+    }
+    /** The optional signer is supplied only for an explicitly required and separately authorized SIGN action. */
+    static Result execute(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8NativeProcessClient client,
+                          R8NativeProcessClient.Plan action,R8NativeLinkCommand.Command command,ContentRef linkPlan,R8NativeLinkStaging.Result staging,
+                          List<R8NativeDependencyClosure.LockedImage> allowedDependencies,ContentRef buildBasis,List<ContentRef> profiles,
+                          R8Budget.Profile budget,String prefix,long startDeadline,long terminalDeadline,R8SymbolJson.Checkpoint check,SigningFactory signing){
         check.check();store.checkpointGuarded();R8StageJournal.StageView view=journal.view(operation);
         require(operation.stage()==R8Product.Stage.LINK&&view.status()==R8StageJournal.Status.RUNNING,"Actual running LINK operation required");
         require(action.operation()==R8EffectBroker.Operation.LINK&&operation.id().equals(action.operationId())&&java.util.Objects.equals(operation.attemptId(),action.attemptId())&&linkPlan.equals(action.payload()),"Native link action differs from actual stage and frozen link plan");
@@ -48,14 +66,43 @@ final class R8NativeLinkPipeline {
         if(!invocation.present()&&"AIC.NativeProcessTerminal/1".equals(actualTerminal.get("schema"))&&Boolean.TRUE.equals(actualTerminal.get("started")))
             invocation=R8NativeLinkObservation.retainInvocation(store,command,process,view.latestStageRef(),budget,prefix+"-failed");
         ContentRef record=store.putJson(prefix+"-link-record",R8NativeLinkCommand.SCHEMA,"LinkRecord",Json.obj("schema","AIC.LinkRecord/2","identity",store.identity().wire(),"plan_ref",linkPlan.wire(),"link_invocation_ref",invocation.wire(),"output_ref",image.wire(),"validated_structure_ref",structure.wire(),"relocation_resolution_ref",contribution.wire(),"state",status.name(),"diagnostics",diagnostics.stream().map(R8StageJournal.Diagnostic::wire).toList()));
-        ContentRef detail=retain(store,budget,prefix+"-link-operation",Json.obj("kind","OS_NATIVE_LINKER","actual_link_record_ref",record.wire(),"actual_terminal_ref",process.terminal().wire(),"actual_settlement_ref",process.settlement().wire(),"actual_output_record_ref",process.actualOutputRecord().wire(),"tool_invocation_ref",invocation.wire(),"raw_observed_output_refs",process.outputs().values().stream().map(ContentRef::wire).toList(),"actual_command_receipts",process.commandReceipts().stream().map(ContentRef::wire).toList()));
-        journal.bind(operation,R8StageJournal.Role.LINK_OUTPUT,"TOOL_STDOUT_STDERR_STATUS",detail,List.of(linkPlan,record,process.terminal(),process.settlement()),profiles);
-        if(status==R8StageJournal.Status.PASS){
-            build=R8BuildProvenance.retainNativeLink(store,prefix+"-build-record",buildBasis,operation,record,invocation,List.of(image,structure,contribution,detail));
-            journal.bind(operation,R8StageJournal.Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED",image,List.of(linkPlan,record,structure,contribution,staging.selection()),profiles);
-            journal.bind(operation,R8StageJournal.Role.BUILD_RECORD,"ACTUAL_PROVENANCE",build,List.of(image,record,detail,structure,contribution,buildBasis),profiles);
+        ContentRef original=image,originalStructure=structure,signPlan=absent("No admitted SIGN action"),signRecord=absent("No actual SIGN record"),signInvocation=absent("No actual signer invocation");R8NativeProcessClient.Result signProcess=null;R8NativeSigning.Result signed=null;
+        if(signing!=null&&status==R8StageJournal.Status.PASS){
+            image=absent("Required separate SIGN action has not established a final image");structure=absent("Required signed image structure unavailable");
+            boolean activationAttempted=false;
+            try{
+                check.check();SignWork work=Objects.requireNonNull(signing.prepare(original,originalStructure,record));signPlan=work.plan();validateSigningWork(store,operation,action,command,original,originalStructure,work);
+                long signEnd=work.signingTerminalDeadline()==null?terminalDeadline:Math.min(terminalDeadline,work.signingTerminalDeadline());long signStart=work.signingStartDeadline()==null?signEnd:Math.min(signEnd,work.signingStartDeadline());if(signStart-System.nanoTime()<=0)throw new AicException("E_DEADLINE","Required separate SIGN start deadline expired");
+                activationAttempted=true;signProcess=client.execute(work.action(),prefix+"-sign-process",signStart,signEnd);check.check();signed=R8NativeSigning.observe(store,budget,prefix+"-sign",signPlan,signProcess,check);signRecord=signed.record();status=signed.status();
+                Map<String,Object> actualSignTerminal=store.readJson(signProcess.terminal());if("AIC.NativeProcessTerminal/1".equals(actualSignTerminal.get("schema"))&&Boolean.TRUE.equals(actualSignTerminal.get("started")))signInvocation=retainSignInvocation(store,work,original,signProcess,view.latestStageRef(),budget,prefix+"-sign");
+                if(status==R8StageJournal.Status.PASS){require(signInvocation.present(),"Actual successful signer invocation unavailable for build provenance");image=signed.artifact();structure=signed.structure();}
+                else diagnostics.add(diagnostic(status==R8StageJournal.Status.TIMEOUT?"E_DEADLINE":status==R8StageJournal.Status.FAIL?"E_LINK":"E_ENFORCEMENT_UNAVAILABLE","Required separate SIGN observation: "+store.readJson(signRecord).get("reason"),signRecord,status==R8StageJournal.Status.BLOCKED?R8StageJournal.Effects.NO_EFFECT:R8StageJournal.Effects.OBSERVED));
+            }catch(AicException failure){status=failure.code().equals("E_DEADLINE")?R8StageJournal.Status.TIMEOUT:!activationAttempted&&SIGN_PREFLIGHT_FAILURES.contains(failure.code())?R8StageJournal.Status.BLOCKED:Set.of("E_LINK","E_LIMIT").contains(failure.code())?R8StageJournal.Status.FAIL:R8StageJournal.Status.UNKNOWN;diagnostics.add(diagnostic(failure.code(),failure.getMessage(),signRecord.present()?signRecord:signPlan.present()?signPlan:record,activationAttempted?R8StageJournal.Effects.UNKNOWN:R8StageJournal.Effects.NO_EFFECT));image=absent("Required SIGN provenance or actual trust unavailable");structure=absent("Required SIGN provenance or actual trust unavailable");}
+            catch(RuntimeException unavailable){status=activationAttempted?R8StageJournal.Status.UNKNOWN:R8StageJournal.Status.BLOCKED;diagnostics.add(diagnostic("E_ENFORCEMENT_UNAVAILABLE","Required explicit SIGN action observation unavailable",signPlan.present()?signPlan:record,activationAttempted?R8StageJournal.Effects.UNKNOWN:R8StageJournal.Effects.NO_EFFECT));image=absent("Required actual SIGN observation unavailable");structure=absent("Required actual SIGN observation unavailable");}
         }
-        return new Result(status,record,image,structure,contribution,build,diagnostics);
+        Map<String,Object> detailRow=Json.obj("kind","OS_NATIVE_LINKER","actual_link_record_ref",record.wire(),"actual_terminal_ref",process.terminal().wire(),"actual_settlement_ref",process.settlement().wire(),"actual_output_record_ref",process.actualOutputRecord().wire(),"tool_invocation_ref",invocation.wire(),"raw_observed_output_refs",process.outputs().values().stream().map(ContentRef::wire).toList(),"actual_command_receipts",process.commandReceipts().stream().map(ContentRef::wire).toList());
+        List<ContentRef> detailParents=new ArrayList<>(List.of(linkPlan,record,process.terminal(),process.settlement()));if(signing!=null){detailRow.put("sign_required",true);detailRow.put("sign_plan_ref",signPlan.wire());detailRow.put("sign_record_ref",signRecord.wire());detailRow.put("sign_invocation_ref",signInvocation.wire());detailRow.put("final_artifact_ref",image.wire());detailRow.put("state",status.name());if(signPlan.present())detailParents.add(signPlan);if(signRecord.present())detailParents.add(signRecord);if(signInvocation.present())detailParents.add(signInvocation);if(signProcess!=null){detailRow.put("sign_terminal_ref",signProcess.terminal().wire());detailRow.put("sign_settlement_ref",signProcess.settlement().wire());detailRow.put("sign_output_record_ref",signProcess.actualOutputRecord().wire());detailRow.put("sign_raw_observed_output_refs",signProcess.outputs().values().stream().map(ContentRef::wire).toList());detailRow.put("sign_command_receipts",signProcess.commandReceipts().stream().map(ContentRef::wire).toList());detailParents.add(signProcess.terminal());detailParents.add(signProcess.settlement());}}
+        ContentRef detail=retain(store,budget,prefix+"-link-operation",detailRow);
+        journal.bind(operation,R8StageJournal.Role.LINK_OUTPUT,"TOOL_STDOUT_STDERR_STATUS",detail,List.copyOf(detailParents),profiles);
+        if(status==R8StageJournal.Status.PASS){
+            LinkedHashSet<ContentRef> outputs=new LinkedHashSet<>(List.of(original,originalStructure,contribution,detail,image,structure));List<ContentRef> artifactParents=new ArrayList<>(List.of(linkPlan,record,structure,contribution,staging.selection())),buildParents=new ArrayList<>(List.of(image,record,detail,structure,contribution,buildBasis));
+            if(signing!=null){outputs.add(signed.signature());outputs.add(signed.trust());outputs.add(signPlan);artifactParents.add(signRecord);artifactParents.add(signInvocation);buildParents.add(signRecord);buildParents.add(signInvocation);build=R8BuildProvenance.retainNativeLink(store,prefix+"-build-record",buildBasis,operation,record,invocation,signRecord,signInvocation,List.copyOf(outputs));}
+            else build=R8BuildProvenance.retainNativeLink(store,prefix+"-build-record",buildBasis,operation,record,invocation,List.copyOf(outputs));
+            journal.bind(operation,R8StageJournal.Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED",image,List.copyOf(artifactParents),profiles);
+            journal.bind(operation,R8StageJournal.Role.BUILD_RECORD,"ACTUAL_PROVENANCE",build,List.copyOf(buildParents),profiles);
+        }
+        return new Result(status,record,image,structure,contribution,build,diagnostics,original,signRecord,signInvocation);
+    }
+    private static void validateSigningWork(R8EvidenceStore store,R8StageJournal.Operation operation,R8NativeProcessClient.Plan linkAction,R8NativeLinkCommand.Command command,ContentRef image,ContentRef structure,SignWork signing){
+        require(signing.action().operation()==R8EffectBroker.Operation.SIGN&&signing.action().payload().equals(signing.plan())&&!linkAction.operationId().equals(signing.action().operationId())&&Objects.equals(operation.attemptId(),signing.action().attemptId()),"Required SIGN must use its own exact action and the same attempt");
+        Map<String,Object> plan=store.readJson(signing.plan()),profile=store.readJson(ContentRef.read(plan.get("signer_profile_ref")));R8NativeSigning.validatePlan(plan,profile);require(store.identity().wire().equals(plan.get("identity"))&&command.target().id.equals(plan.get("target_id"))&&command.kind().wire.equals(plan.get("artifact_kind"))&&image.wire().equals(plan.get("original_artifact_ref"))&&structure.wire().equals(plan.get("original_structure_ref"))&&signing.destination().getFileName().toString().equals(plan.get("signed_slot")),"Actual SIGN plan differs from original linked image, structure or reserved destination");R8NativeSigning.signerArguments(command.target(),profile,signing.destination());
+        Map<String,Object> tool=store.readJson(signing.toolIdentity());R8Schema.ofAsset(R8EvidenceStore.EVIDENCE_SCHEMA).validate("ToolIdentity",tool);ContentRef binary=ContentRef.read(tool.get("binary"));store.verifyPresent(binary);require(binary.sha256().equals(profile.get("tool_sha256"))&&R8EvidenceStore.known(profile.get("tool_path")).equals(tool.get("path"))&&R8EvidenceStore.known(profile.get("tool_version")).equals(tool.get("version")),"Actual D19 signer tool identity differs from the selected independently qualified signer");
+    }
+    private static ContentRef retainSignInvocation(R8EvidenceStore store,SignWork work,ContentRef original,R8NativeProcessClient.Result actual,ContentRef actualStage,R8Budget.Profile budget,String prefix){
+        store.verifyPresent(actualStage);Map<String,Object> terminal=store.readJson(actual.terminal()),plan=store.readJson(work.plan()),profile=store.readJson(ContentRef.read(plan.get("signer_profile_ref"))),tool=store.readJson(work.toolIdentity());R8Schema.ofAsset(R8EvidenceStore.EVIDENCE_SCHEMA).validate("ToolIdentity",tool);
+        List<String> argv=new ArrayList<>(List.of(Json.text(profile.get("tool_path"))));argv.addAll(R8NativeSigning.signerArguments(R8Product.Target.from(Json.text(plan.get("target_id"))),profile,work.destination()));require("AIC.NativeProcessTerminal/1".equals(terminal.get("schema"))&&Boolean.TRUE.equals(terminal.get("started"))&&work.action().operationId().equals(terminal.get("operation_id"))&&argv.equals(terminal.get("actual_argv"))&&profile.get("tool_sha256").equals(terminal.get("actual_program_sha256")),"Actual observed native signer invocation differs from approved command");
+        ContentRef env=retain(store,budget,prefix+"-environment",Json.obj("actual_terminal_ref",actual.terminal().wire(),"working_directory",terminal.get("working_directory"),"environment_value_hashes",terminal.get("environment_value_hashes"),"provider_id",terminal.get("provider_id")));
+        return store.putJson(prefix+"-invocation",R8EvidenceStore.EVIDENCE_SCHEMA,"ToolInvocation",Json.obj("invocation_id",terminal.get("operation_id"),"tool",tool,"argv",argv,"working_directory",R8EvidenceStore.known(terminal.get("working_directory")),"input_refs",List.of(original.wire()),"output_refs",actual.outputs().values().stream().map(ContentRef::wire).toList(),"environment_ref",env.wire(),"stage_ref",actualStage.wire()));
     }
     private static R8StageJournal.Diagnostic diagnostic(String code,String detail,ContentRef cause,R8StageJournal.Effects effects){return R8StageJournal.Diagnostic.simple(R8Product.Stage.LINK,code,"NATIVE_LINK",R8StageJournal.Severity.ERROR,detail==null?"Actual native link observation unavailable":detail,cause,effects);}
 }
