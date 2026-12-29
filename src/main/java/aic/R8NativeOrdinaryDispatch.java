@@ -162,7 +162,8 @@ final class R8NativeOrdinaryDispatch {
         }
         if(projectedGlobalStore){
             Reg kind=field(b,access.reference().allocation(),"AllocationHeader","kind");Label local=b.label("ordinary-linear-local-storage");
-            b.branchZero(binary(b,"OR",eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","STATIC"))),eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","TLS")))),local);
+            Reg registeredKind=binary(b,"OR",eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","STATIC"))),eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","TLS"))));
+            b.branchZero(and(b,registeredKind,eq(b,access.reference().leaseId(),b.literal(0))),local);
             var selected=binding.authority().globalMove(b,binding.runtime(),directory,node,access,unavailable,ownerDenied,invalidLocked);
             R8NativeAddressLowering.admitGlobalMove(b,directory,binding,access,selected,ownerDenied,invalidLocked);b.mark(local);
         }
@@ -195,18 +196,18 @@ final class R8NativeOrdinaryDispatch {
             if(aggregateStore){
                 var combined=R8NativeRaceLowering.prepareAggregateStore(b,binding.runtime(),directory,access.reference(),b.literal(size),access.access().address(),occurrence.actorGeneration(),size!=0?occurrence.clock().clockId():b.literal(0),occurrence.eventId(),occurrence.observationId(),stage,ids,size!=0,prepared,postCapacity,invalidStaged);
                 race=combined.race();var cells=R8NativeAggregateMemory.prepareStore(b,directory,prepared,race.remainingSliceScratch(b,invalidStaged),postCapacity,postOwner,invalidStaged);
-                if(custodyOperation){Reg start=R8NativeStorageCustody.start(b,custody,b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,custody,start,custodyUnknown);R8NativeAggregateMemory.applyStore(b,cells,combined.result(),directory,custodyUnknown);}
+                if(custodyOperation){var metadata=R8NativeStorageCustody.preflightMetadata(b,custody,race,postCapacity,invalidStaged);Reg start=R8NativeStorageCustody.start(b,custody,b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,custody,race,metadata,start,custodyUnknown);R8NativeAggregateMemory.applyStore(b,cells,combined.result(),directory,custodyUnknown);}
                 else R8NativeAggregateMemory.applyStore(b,cells,combined.result());
             }else if(move){
                 R8NativeRaceLowering.Region scratch=size!=0?race.remainingSliceScratch(b,invalidStaged):new R8NativeRaceLowering.Region(stage.slices().base(),binary(b,"LSHR",stage.slices().extent(),b.literal(3)),stage.slices().extent(),stage.slices().chargeId());
                 var cells=R8NativeAggregateMemory.prepareMove(b,directory,prepared,scratch,postCapacity,postOwner,invalidStaged);
-                if(custodyOperation){Reg start=R8NativeStorageCustody.start(b,custody,b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,custody,start,custodyUnknown);}
+                if(custodyOperation){var metadata=R8NativeStorageCustody.preflightMetadata(b,custody,race,postCapacity,invalidStaged);Reg start=R8NativeStorageCustody.start(b,custody,b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,custody,race,metadata,start,custodyUnknown);}
                 R8NativeAggregateMemory.applyMove(b,cells);
-            }else if(custodyOperation){Reg start=R8NativeStorageCustody.start(b,custody,b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,custody,start,custodyUnknown);}
+            }else if(custodyOperation){var metadata=R8NativeStorageCustody.preflightMetadata(b,custody,race,postCapacity,invalidStaged);Reg start=R8NativeStorageCustody.start(b,custody,b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,custody,race,metadata,start,custodyUnknown);}
         }else if(protectedLeaf){
             if(custodyOperation){
-                if(read){var plan=R8NativeStorageCustody.prepareLeafLoad(b,custodyContext,value,mutation,postCapacity,postUnavailable,postOwner,invalidStaged);Reg start=R8NativeStorageCustody.start(b,plan.custody(),b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,plan.custody(),start,custodyUnknown);R8NativeManagedLowering.commitProtected(b,plan.transaction());}
-                else{var plan=R8NativeStorageCustody.prepareLeafStore(b,custodyContext,value,mutation,postCapacity,postUnavailable,postOwner,invalidStaged);Reg start=R8NativeStorageCustody.start(b,plan.custody(),b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,plan.custody(),start,custodyUnknown);R8NativeManagedLowering.commitProtected(b,plan.transaction());}
+                if(read){var plan=R8NativeStorageCustody.prepareLeafLoad(b,custodyContext,value,mutation,postCapacity,postUnavailable,postOwner,invalidStaged);var metadata=R8NativeStorageCustody.preflightMetadata(b,plan.custody(),race,postCapacity,invalidStaged);Reg start=R8NativeStorageCustody.start(b,plan.custody(),b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,plan.custody(),race,metadata,start,custodyUnknown);R8NativeManagedLowering.commitProtected(b,plan.transaction());}
+                else{var plan=R8NativeStorageCustody.prepareLeafStore(b,custodyContext,value,mutation,postCapacity,postUnavailable,postOwner,invalidStaged);var metadata=R8NativeStorageCustody.preflightMetadata(b,plan.custody(),race,postCapacity,invalidStaged);Reg start=R8NativeStorageCustody.start(b,plan.custody(),b.literal(0),custodyUnknown);commitPrefix(b,race,occurrence,size);R8NativeStorageCustody.commit(b,plan.custody(),race,metadata,start,custodyUnknown);R8NativeManagedLowering.commitProtected(b,plan.transaction());}
             }else if(read)R8NativeManagedLowering.emitProtectedLoad(b,env,value,mutation,move,postOwner,invalidStaged);
             else R8NativeManagedLowering.emitProtectedStore(b,env,value,mutation,postOwner,invalidStaged);
         }else if(plainMove){

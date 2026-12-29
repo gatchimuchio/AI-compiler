@@ -28,7 +28,12 @@ final class R8NativeStorageCustody {
     record Context(R8NativeOrdinaryDispatch.Binding binding,Reg directory,Node node,AccessPlan access,
                    R8NativeActorLowering.IdentityCurrent current,Scope source,Scope recipient,Environment sourceEnvironment,Reg crossScope,Reg atomicGate,Reg memoryReservation,Reg memoryObservation,Reg borrowedElement,R8NativeBorrowedElementStore.Grant borrowedProof,Reg borrowedOrdinary,List<R8NativeBorrowedOrdinaryStorage.Grant> ordinaryBorrowedProofs){Context{ordinaryBorrowedProofs=List.copyOf(ordinaryBorrowedProofs);}}
     record Grant(R8NativeAddressLowering.Admission admission,Reg allocation,Reg generation,Reg lower,Reg upper,Reg lifetime,
-                 Reg cell,Reg path,Reg pathGeneration,Reg sourceScope,Reg recipientScope,Reg memoryReservation,Reg memoryObservation,Reg evidence,OwnerGrant owner,IdentityRange identities,NestedMaterial shares){}
+                 Reg cell,Reg path,Reg pathGeneration,Reg sourceScope,Reg recipientScope,Reg memoryReservation,Reg memoryObservation,Reg evidence,OwnerGrant owner,IdentityRange identities,NestedMaterial shares,R8NativeActorMetadataPrefix.Material metadataPrefix){
+        Grant(R8NativeAddressLowering.Admission admission,Reg allocation,Reg generation,Reg lower,Reg upper,Reg lifetime,
+              Reg cell,Reg path,Reg pathGeneration,Reg sourceScope,Reg recipientScope,Reg memoryReservation,Reg memoryObservation,Reg evidence,OwnerGrant owner,IdentityRange identities,NestedMaterial shares){
+            this(admission,allocation,generation,lower,upper,lifetime,cell,path,pathGeneration,sourceScope,recipientScope,memoryReservation,memoryObservation,evidence,owner,identities,shares,null);
+        }
+    }
     record GateGrant(R8NativeAddressLowering.Admission admission,Reg gate,Reg evidence){}
     record ReceiptBinding(Reg custodyEvidence,Reg memoryReservation,Reg memoryObservation){}
     record SharedLeafGrant(R8NativeOrdinaryDispatch.StorageGrant storage,SharedTransportGrant pending,IdentityRange identities,ReceiptBinding binding,Reg evidence){}
@@ -36,8 +41,8 @@ final class R8NativeStorageCustody {
     interface NestedAuthority {NestedGrant material(R8WordBuilder b,R8NativeOwnerForest.ExternalCell cell,Type type,boolean retained,Label unknown);}
     record NestedMaterial(R8NativeRaceLowering.Region receipts,NestedAuthority authority){NestedMaterial{Objects.requireNonNull(receipts);Objects.requireNonNull(authority);}}
     record Start(R8NativeAddressLowering.Admission admission,ReceiptBinding binding,Reg outerStart,Reg boundaryObservation){}
-    record SharedLeaf(Leaf leaf,ValueShape original,Reg active,SharedLeafGrant grant,Reg predicted,Reg sourceCell,boolean control){}
-    record Prepared(Context context,Grant grant,Runtime source,List<R8NativeOwnerForest.Root> roots,R8NativeScopedForestShares.Pending scoped,List<SharedLeaf> shared,List<R8NativeOrdinaryStorageView.Prepared> ordinary,R8NativeArenaAllocator.OrdinaryGroupProof ordinaryGroup,List<Reg> expected){Prepared{roots=List.copyOf(roots);shared=List.copyOf(shared);ordinary=List.copyOf(ordinary);expected=List.copyOf(expected);}}
+    record SharedLeaf(Leaf leaf,ValueShape original,Reg active,SharedLeafGrant grant,Reg predicted,Reg sourceCell,Reg allocation,Reg generation,boolean control){}
+    record Prepared(Context context,Grant grant,Runtime source,List<R8NativeOwnerForest.Root> roots,R8NativeScopedForestShares.Pending scoped,List<SharedLeaf> shared,List<R8NativeOrdinaryStorageView.Prepared> ordinary,List<R8NativeOrdinaryStorageView.Candidate> ordinarySources,R8NativeArenaAllocator.OrdinaryGroupProof ordinaryGroup,List<Reg> expected){Prepared{roots=List.copyOf(roots);shared=List.copyOf(shared);ordinary=List.copyOf(ordinary);ordinarySources=List.copyOf(ordinarySources);expected=List.copyOf(expected);}}
     record LeafStore(Prepared custody,R8NativeManagedLowering.ProtectedTransaction transaction){}
     record LeafLoad(Prepared custody,R8NativeManagedLowering.ProtectedTransaction transaction){}
     record Leaf(ValueShape value,Reg active,Reg cell,Reg descriptor,Reg owner,long offset,List<R8NativeOrdinaryDispatch.StoragePathStep> path){Leaf{path=List.copyOf(path);}}
@@ -207,10 +212,11 @@ final class R8NativeStorageCustody {
     private static SharedLeaf stageShared(R8WordBuilder b,Context c,Runtime source,Leaf leaf,Grant grant,StorageAdmission admitted,Label capacity,Label unavailable,Label denied,Label invalid){
         ValueShape original=copyValue(b,leaf.value());boolean control="SHARED_SYNC".equals(leaf.value().type().field("ownership"));
         Reg active=and(b,leaf.active(),not(b,eq(b,leaf.descriptor(),b.literal(0))));Label inactive=b.label("storage-custody-shared-inactive");
-        Reg predicted=b.fresh();b.literal(predicted,0);b.branchZero(active,inactive);
+        Reg predicted=b.fresh(),allocation=b.fresh(),generation=b.fresh();for(Reg value:List.of(predicted,allocation,generation))b.literal(value,0);b.branchZero(active,inactive);
         if(control&&!(c.access().write()&&leaf.value().type().linear()))b.jump(denied);
         SharedLeafGrant actual=c.binding().authority().storageSharedLeaf(b,c,grant,leaf,unavailable,denied,invalid);verifyReceipt(b,c,grant,actual.binding(),invalid);
         verifyLeafStorage(b,c,leaf,actual.storage(),original.single(),unavailable,invalid);nonzero(b,actual.evidence(),unavailable);equal(b,actual.pending().sourceDescriptor(),original.single(),invalid);
+        Reference sourceRef=reference(b,c.directory(),original.single(),c.sourceEnvironment().index(b,original.type()),denied,invalid);b.move(allocation,sourceRef.allocationId());b.move(generation,sourceRef.generation());
         Reg sourceCell=c.access().read()?leaf.cell():b.literal(0);
         R8NativeArenaAllocator.stageSharedRegisteredLocked(b,source,c.directory(),c.sourceEnvironment(),original,actual.pending(),admitted,sourceCell,denied,denied,invalid);
         if(control){
@@ -218,7 +224,7 @@ final class R8NativeStorageCustody {
         else{
             b.move(predicted,R8NativeArenaAllocator.reservedSharedViewDescriptor(b,actual.identities(),capacity,invalid));}
         b.move(leaf.value().single(),predicted);b.move(leaf.descriptor(),predicted);if(original.type().linear())b.move(leaf.owner(),c.recipient().scope());b.mark(inactive);
-        return new SharedLeaf(leaf,original,active,actual,predicted,sourceCell,control);
+        return new SharedLeaf(leaf,original,active,actual,predicted,sourceCell,allocation,generation,control);
     }
     private static Prepared prepare(R8WordBuilder b,Context c,List<Leaf> leaves,Label capacity,Label unavailable,Label denied,Label invalid){
         Label same=b.label("storage-custody-no-rebind");b.branchZero(c.crossScope(),same);
@@ -258,9 +264,7 @@ final class R8NativeStorageCustody {
         for(var leaf:candidates){var range=new R8NativeScopedForestShares.ActiveRange(leaf.active(),leaf.grant().identities());
             R8NativeScopedForestShares.disjoint(b,range,forestRange,invalid);for(var earlier:excluded)R8NativeScopedForestShares.disjoint(b,range,earlier,invalid);excluded.add(range);}
         OwnerGrant owner=nestedScope(c,grant);var nested=nested(c,grant);
-        R8NativeScopedForestShares.Pending scoped=!roots.isEmpty()&&!candidates.isEmpty()?
-                R8NativeScopedForestShares.stageRegisteredLocked(b,c.sourceEnvironment(),source,c.directory(),roots,owner,grant.identities(),c.atomicGate(),nested,admitted,excluded,capacity,denied,unavailable,invalid):
-                R8NativeScopedForestShares.stageLocked(b,c.sourceEnvironment(),source,c.directory(),roots,owner,grant.identities(),c.atomicGate(),nested,admitted,excluded,capacity,denied,unavailable,invalid);
+        R8NativeScopedForestShares.Pending scoped=R8NativeScopedForestShares.stageRegisteredLocked(b,c.sourceEnvironment(),source,c.directory(),roots,owner,grant.identities(),c.atomicGate(),nested,admitted,excluded,capacity,denied,unavailable,invalid);
         R8NativeArenaAllocator.OrdinaryGroupProof ordinaryGroup=null;
         if(R8NativeNestedBorrowGroup.combined(scoped.ordinaryGroup())){
             List<R8NativeNestedBorrowGroup.FixedSource> selections=new ArrayList<>();for(int i=0;i<candidates.size();i++)selections.add(R8NativeOrdinaryStorageView.mixedSelection(b,c,grant,candidates.get(i),i,denied,invalid));
@@ -273,7 +277,7 @@ final class R8NativeStorageCustody {
         List<Reg> expected=scoped.replacements();
         for(int i=0;i<owners.size();i++){Leaf leaf=owners.get(i);Label inactive=b.label("storage-custody-inactive-replacement");b.branchZero(roots.get(i).active(),inactive);
             b.move(leaf.value().word(0,64),expected.get(i));b.move(leaf.descriptor(),expected.get(i));b.move(leaf.owner(),c.recipient().scope());b.mark(inactive);}
-        b.mark(same);return new Prepared(c,grant,source,roots,scoped,shared,ordinary,ordinaryGroup,expected);
+        b.mark(same);return new Prepared(c,grant,source,roots,scoped,shared,ordinary,candidates,ordinaryGroup,expected);
     }
     static Prepared prepareAggregate(R8WordBuilder b,Context context,R8NativeAggregateMemory.Values values,Label capacity,Label unavailable,Label denied,Label invalid){
         Prepared result=prepare(b,context,R8NativeAggregateMemory.custodyLeaves(values),capacity,unavailable,denied,invalid);
@@ -295,18 +299,90 @@ final class R8NativeStorageCustody {
         Reg descriptor=b.fresh(),owner=b.fresh();b.move(descriptor,result.word(0,64));b.move(owner,field(b,mutation.access().cell(),"TypedCellRecord","owner_scope"));
         return prepare(b,context,List.of(new Leaf(result,b.literal(1),mutation.access().cell(),descriptor,owner,0,List.of())),capacity,unavailable,denied,invalid);
     }
+    private static Leaf originalLeaf(R8WordBuilder b,Context c,Leaf leaf,ValueShape original){
+        return new Leaf(original,leaf.active(),leaf.cell(),original.single(),original.type().linear()?c.source().scope():b.literal(0),leaf.offset(),leaf.path());
+    }
+    private static void sameWords(R8WordBuilder b,List<Reg> original,List<Reg> observed,Label unknown){
+        for(int i=0;i<original.size();i++)equal(b,original.get(i),observed.get(i),unknown);
+    }
+    private static List<Reg> sharedWords(SharedLeafGrant actual){
+        var g=actual.pending();var s=g.sourceUse();
+        return List.of(actual.identities().cursor(),actual.identities().end(),actual.evidence(),s.atomicGate(),s.actorGeneration(),s.sharedScopeId(),s.syncBindingId(),s.authorityEvidence(),
+                g.sourceDescriptor(),g.sourceType(),g.targetType(),g.recipientActor(),g.recipientActorGeneration(),g.recipientScope(),g.recipientScopeKind(),g.recipientScopeIdentity(),g.recipientLifetime(),g.sourceClock(),g.recipientClock(),g.handoffEvent(),g.boundaryIdentity(),g.authorityEvidence());
+    }
+    private static List<Reg> ordinaryWords(R8NativeOrdinaryStorageView.Grant g){
+        return List.of(g.identities().cursor(),g.identities().end(),g.descriptor(),g.allocation(),g.generation(),g.referenceLifetime(),g.sourceLease(),g.sourceActor(),g.sourceGeneration(),g.sourceScope(),g.sourceLifetime(),
+                g.recipientActor(),g.recipientGeneration(),g.recipientScope(),g.recipientLifetime(),g.recipientLease(),g.scopeEvidence(),g.lifetimeEvidence(),g.leaseEvidence());
+    }
+    private static R8NativeActorMetadataPrefix.State prefixState(R8WordBuilder b,Prepared prepared,R8NativeRaceLowering.Prepared race,R8NativeActorMetadataPrefix.Snapshot prior,boolean observing,
+                                                                Label grow,Label unknown){
+        Context c=prepared.context();var material=prepared.grant().metadataPrefix();var scoped=prepared.scoped();
+        if(race!=null){
+            R8NativeActorMetadataPrefix.excludeScratch(b,material,race.intervalStage,unknown);R8NativeActorMetadataPrefix.excludeScratch(b,material,race.sliceStage,unknown);
+        }
+        for(var view:prepared.ordinary())if(view.grant().group()!=null){
+            Label inactive=b.label("storage-prefix-group-scratch-inactive");b.branchZero(view.active(),inactive);b.branchZero(view.grant().group().group(),inactive);
+            R8NativeActorMetadataPrefix.excludeScratch(b,material,view.grant().group().freeScratch(),unknown);b.mark(inactive);
+        }
+        var state=R8NativeScopedMetadataPrefix.begin(b,prepared.source(),c.directory(),material,scoped,prior,grow,unknown);
+        if(race!=null&&!observing)R8NativeActorMetadataPrefix.precedingBacking(b,state,c.binding().runtime(),race.backing,grow,unknown);
+        R8NativeScopedMetadataPrefix.groups(b,c.sourceEnvironment(),prepared.source(),c.directory(),state,scoped,grow,unknown);
+        boolean combined=R8NativeNestedBorrowGroup.combined(scoped.ordinaryGroup());
+        for(int i=0;i<prepared.ordinary().size();i++){
+            var view=prepared.ordinary().get(i);var original=prepared.ordinarySources().get(i);Label inactive=b.label("storage-prefix-ordinary-inactive");b.branchZero(view.active(),inactive);
+            var member=view.member();
+            if(observing){
+                var actual=R8NativeOrdinaryStorageView.admit(b,c,prepared.grant(),originalLeaf(b,c,original.leaf(),view.original()),unknown,unknown,unknown);
+                sameWords(b,ordinaryWords(view.grant()),ordinaryWords(actual.grant()),unknown);
+                equal(b,actual.sourceCell(),view.sourceCell(),unknown);
+                var before=view.grant().group();var after=actual.grant().group();
+                if(before==null&&after!=null)constant(b,after.group(),0,unknown);
+                else if(before!=null&&after==null)constant(b,before.group(),0,unknown);
+                else if(before!=null) sameWords(b,List.of(before.group(),before.control(),before.lease(),before.populationEvidence(),before.destinationEvidence()),List.of(after.group(),after.control(),after.lease(),after.populationEvidence(),after.destinationEvidence()),unknown);
+            }
+            if(combined)b.branchZero(not(b,R8NativeFixedBorrowGroup.selected(b,view.mixed().receipt())),inactive);
+            R8NativeActorMetadataPrefix.preview(b,state,prepared.source(),c.directory(),view.original().type(),view.original().single(),c.sourceEnvironment().index(b,view.original().type()),
+                    member.actor(),member.scope(),member.lease(),member.identities(),grow,unknown);b.mark(inactive);
+        }
+        StorageAdmission admitted=new StorageAdmission(c,prepared.grant());
+        for(var shared:prepared.shared()){
+            Label inactive=b.label("storage-prefix-shared-inactive");b.branchZero(shared.active(),inactive);
+            if(observing){
+                var actual=Objects.requireNonNull(c.binding().authority().storageSharedLeaf(b,c,prepared.grant(),originalLeaf(b,c,shared.leaf(),shared.original()),unknown,unknown,unknown));
+                verifyReceipt(b,c,prepared.grant(),actual.binding(),unknown);verifyLeafStorage(b,c,shared.leaf(),actual.storage(),shared.original().single(),unknown,unknown);
+                sameWords(b,sharedWords(shared.grant()),sharedWords(actual),unknown);
+                R8NativeArenaAllocator.stageSharedRegisteredLocked(b,prepared.source(),c.directory(),c.sourceEnvironment(),shared.original(),actual.pending(),admitted,shared.sourceCell(),unknown,unknown,unknown);
+            }
+            if(!shared.control())R8NativeActorMetadataPrefix.preview(b,state,prepared.source(),c.directory(),shared.original().type(),shared.original().single(),c.sourceEnvironment().index(b,shared.original().type()),
+                    c.recipient().actor(),c.recipient().scope(),b.literal(0),shared.grant().identities(),grow,unknown);
+            b.mark(inactive);
+        }
+        return state;
+    }
+    static R8NativeActorMetadataPrefix.Snapshot preflightMetadata(R8WordBuilder b,Prepared prepared,R8NativeRaceLowering.Prepared race,Label capacity,Label unknown){
+        if(prepared==null)return null;Context c=prepared.context();Label done=b.label("storage-prefix-preflight-local");b.branchZero(c.crossScope(),done);
+        var state=prefixState(b,prepared,race,null,false,capacity,unknown);
+        var snapshot=R8NativeScopedMetadataPrefix.finishBeforeStart(b,state,prepared.scoped(),capacity,unknown);
+        Reg fixed=b.literal(0);for(var ordinary:prepared.ordinary())b.move(fixed,checkedAdd(b,fixed,ordinary.active(),unknown));for(var shared:prepared.shared())b.move(fixed,checkedAdd(b,fixed,shared.active(),unknown));
+        R8NativeScopedMetadataPrefix.capacity(b,c.directory(),prepared.scoped(),snapshot,fixed,b.literal(0),capacity,unknown);
+        if(race!=null&&snapshot!=null){var slices=table(b,c.directory(),"SliceDescriptor",unknown);atMost(b,checkedAdd(b,race.finalSliceUsed,snapshot.slices(),unknown),slices.capacity(),capacity);}
+        b.mark(done);return snapshot;
+    }
     static Reg start(R8WordBuilder b,Prepared prepared,Reg outerStart,Label unknown){
         if(prepared==null)return b.literal(0);Context c=prepared.context();Label done=b.label("storage-custody-start-ready");Reg evidence=b.fresh();b.literal(evidence,0);b.branchZero(c.crossScope(),done);
         Start start=c.binding().authority().storageCustodyStarted(b,c,prepared.grant(),outerStart,unknown);verifyAdmission(b,c.current(),c.binding().sourceSite(),start.admission(),unknown,unknown);
         verifyReceipt(b,c,prepared.grant(),start.binding(),unknown);equal(b,start.outerStart(),outerStart,unknown);nonzero(b,start.boundaryObservation(),unknown);
         b.move(evidence,start.boundaryObservation());b.mark(done);return evidence;
     }
-    static void commit(R8WordBuilder b,Prepared prepared,Reg boundaryObservation,Label unknown){
+    static void commit(R8WordBuilder b,Prepared prepared,R8NativeRaceLowering.Prepared race,R8NativeActorMetadataPrefix.Snapshot metadata,Reg boundaryObservation,Label unknown){
         if(prepared==null)return;Context c=prepared.context();Label done=b.label("storage-custody-complete");b.branchZero(c.crossScope(),done);nonzero(b,boundaryObservation,unknown);
         var group=prepared.scoped().ordinaryGroup();boolean mixed=R8NativeNestedBorrowGroup.combined(group);
-        Label hold=b.label("storage-mixed-group-unresolved");Label failed=mixed?hold:unknown;R8NativeScopedForestShares.GroupPublication grouped=null;
+        Label hold=b.label("storage-custody-prefix-unresolved");Label failed=hold;
+        var observed=prefixState(b,prepared,race,metadata,true,failed,failed);
+        var nested=new R8NativeScopedMetadataPrefix.Nested(b,prepared.scoped(),observed,failed,failed);
+        var grouped=R8NativeScopedForestShares.publishGroupsLocked(b,prepared.scoped(),boundaryObservation,mixed?prepared.ordinary().stream().map(R8NativeOrdinaryStorageView.Prepared::member).toList():List.of(),false,nested,failed);
+        var actualPrefix=nested.verified();
         if(mixed){
-            grouped=R8NativeScopedForestShares.publishGroupsLocked(b,prepared.scoped(),boundaryObservation,prepared.ordinary().stream().map(R8NativeOrdinaryStorageView.Prepared::member).toList(),false,failed);
             for(var view:prepared.ordinary())R8NativeOrdinaryStorageView.publishMixedIndependent(b,c,prepared.source(),view,failed);
         }else{
             for(var view:prepared.ordinary())R8NativeOrdinaryStorageView.publish(b,c,prepared.source(),view,prepared.ordinaryGroup(),failed);
@@ -318,11 +394,39 @@ final class R8NativeStorageCustody {
             var actual=R8NativeArenaAllocator.sharedRegisteredLocked(b,prepared.source(),c.directory(),c.sourceEnvironment(),leaf.original(),leaf.grant().pending(),admitted,leaf.sourceCell(),leaf.grant().identities(),failed,failed,failed,failed);
             equal(b,actual.descriptorId(),leaf.predicted(),failed);b.mark(inactive);
         }
-        OwnerGrant exact=mixed?R8NativeScopedForestShares.publishRemainingLocked(b,prepared.scoped(),grouped,boundaryObservation,failed):R8NativeScopedForestShares.publishLocked(b,prepared.scoped(),boundaryObservation,failed);
+        OwnerGrant exact=R8NativeScopedForestShares.publishRemainingLocked(b,prepared.scoped(),grouped,boundaryObservation,failed);
         publishForest(b,prepared,exact,failed);
-        if(mixed){R8NativeNestedBorrowGroup.verifyPublishedPopulation(b,c.directory(),group,boundaryObservation,failed);b.jump(done);b.mark(hold);R8NativeNestedBorrowGroup.hold(b,c.directory(),group,unknown);b.jump(unknown);}
-        else b.jump(done);
+        if(mixed)R8NativeNestedBorrowGroup.verifyPublishedPopulation(b,c.directory(),group,boundaryObservation,failed);
+        R8NativeActorMetadataPrefix.verifyPublished(b,c.directory(),actualPrefix,failed);b.jump(done);
+        b.mark(hold);R8NativeNestedBorrowGroup.hold(b,c.directory(),group,unknown);holdDirect(b,prepared,unknown);b.jump(unknown);
         b.mark(done);
+    }
+    private static void holdDirect(R8WordBuilder b,Prepared prepared,Label unknown){
+        Reg directory=prepared.context().directory();for(var view:prepared.ordinary()){
+            Label skip=b.label("storage-prefix-hold-ordinary-inactive");b.branchZero(view.active(),skip);
+            var grant=view.grant();Reg allocation=lookup(b,table(b,directory,"AllocationHeader",unknown),grant.allocation(),unknown);
+            equal(b,field(b,allocation,"AllocationHeader","generation"),grant.generation(),unknown);
+            setField(b,allocation,"AllocationHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","UNKNOWN")));
+            for(Reg leaseId:List.of(grant.sourceLease(),grant.recipientLease())){
+                Label none=b.label("storage-prefix-hold-no-lease");b.branchZero(leaseId,none);
+                Reg lease=lookup(b,table(b,directory,"LeaseRecord",unknown),leaseId,unknown);
+                setField(b,lease,"LeaseRecord","state",b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN")));b.mark(none);
+            }
+            holdDescriptor(b,directory,view.original().single(),unknown);holdDescriptor(b,directory,view.predicted(),unknown);b.mark(skip);
+        }
+        for(var shared:prepared.shared()){
+            Label skip=b.label("storage-prefix-hold-shared-inactive");b.branchZero(shared.active(),skip);
+            Reg allocation=lookup(b,table(b,directory,"AllocationHeader",unknown),shared.allocation(),unknown);equal(b,field(b,allocation,"AllocationHeader","generation"),shared.generation(),unknown);
+            setField(b,allocation,"AllocationHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","UNKNOWN")));
+            Reg scope=lookup(b,table(b,directory,"SharedScopeRecord",unknown),shared.grant().pending().sourceUse().sharedScopeId(),unknown);
+            setField(b,scope,"SharedScopeRecord","quiescence",b.literal(R8NativeSidecars.enumCode("ENUM_QUIESCENCE","UNKNOWN")));
+            holdDescriptor(b,directory,shared.original().single(),unknown);holdDescriptor(b,directory,shared.predicted(),unknown);b.mark(skip);
+        }
+    }
+    private static void holdDescriptor(R8WordBuilder b,Reg directory,Reg id,Label unknown){
+        Label skip=b.label("storage-prefix-hold-descriptor-absent");b.branchZero(id,skip);Reg descriptor=lookup(b,table(b,directory,"DescriptorHeader",unknown),id,skip);
+        b.branchZero(eq(b,field(b,descriptor,"DescriptorHeader","state"),b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"))),skip);
+        setField(b,descriptor,"DescriptorHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")));b.mark(skip);
     }
     private static void publishForest(R8WordBuilder b,Prepared prepared,OwnerGrant grant,Label unknown){
         var exact=R8NativeOwnerForest.stageLocked(b,prepared.context().sourceEnvironment(),prepared.source(),prepared.context().directory(),prepared.roots(),grant,prepared.grant().identities(),unknown,unknown,unknown,unknown,unknown);

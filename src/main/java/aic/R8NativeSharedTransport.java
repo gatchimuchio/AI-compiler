@@ -64,21 +64,25 @@ final class R8NativeSharedTransport {
         b.mark(invalid);release(b,gate);release(b,atomic);b.jump(unknown);b.mark(done);
         return new PendingStart(argument,actual,ids);
     }
-    /** No receiver clock is manufactured; share membership is materialized only after the actual parent start event. */
-    static PublishedStart completeSpawn(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,PendingStart pending,
-                                        R8NativeActorServices.StartProof start,Label unknown){
+    /** Exact current grant is checked before any publisher in the actual common START transaction. */
+    static void reobserveSpawnLocked(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,PendingStart pending,
+                                     R8NativeActorServices.StartProof start,Reg directory,Label unknown){
         SpawnReservation actual=pending.reservation();bindSpawn(b,env,spawn,actual,unknown);var runtime=actual.runtime();var grant=actual.grant();
         if(pending.argument().leaf()!=null)constant(b,pending.argument().leaf().active(),1,unknown);
-        Reg directory=directory(b,runtime.context(),unknown),gate=directoryLock(b,directory),atomic=grant.sourceUse().atomicGate();pointer(b,atomic,4,unknown);
-        Label heldUnknown=b.label("shared-spawn-handoff-unresolved"),done=b.label("shared-spawn-handoff-committed");
-        acquire(b,atomic);acquire(b,gate);
+        start.verify(b,runtime,directory,grant,unknown);
+        if(pending.argument().controlMove())R8NativeArenaAllocator.stageSharedControlMoveLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,null,unknown,unknown,unknown);
+        else if(pending.argument().viewMove())R8NativeArenaAllocator.stageSharedSpawnViewMoveLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,unknown,unknown,unknown);
+        else R8NativeArenaAllocator.stageSharedSpawnLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,unknown,unknown,unknown);
+    }
+    /** No receiver clock is manufactured; the caller holds the common atomic and directory gates throughout START publication. */
+    static PublishedStart completeSpawnLocked(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,PendingStart pending,
+                                        R8NativeActorServices.StartProof start,Reg directory,Label unknown){
+        SpawnReservation actual=pending.reservation();bindSpawn(b,env,spawn,actual,unknown);var runtime=actual.runtime();var grant=actual.grant();
+        if(pending.argument().leaf()!=null)constant(b,pending.argument().leaf().active(),1,unknown);
         SharedViewTransition view;
-        if(pending.argument().controlMove())view=R8NativeArenaAllocator.sharedSpawnControlMoveLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,start,pending.identities(),heldUnknown,heldUnknown,heldUnknown,heldUnknown);
-        else if(pending.argument().viewMove())view=R8NativeArenaAllocator.sharedSpawnViewMoveLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,start,pending.identities(),heldUnknown,heldUnknown,heldUnknown,heldUnknown);
-        else view=R8NativeArenaAllocator.sharedSpawnLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,start,pending.identities(),heldUnknown,heldUnknown,heldUnknown,heldUnknown);
-        release(b,gate);release(b,atomic);b.jump(done);
-        // Physical birth already occurred. Never retry a partially finished batch or publish an ordinary handle.
-        b.mark(heldUnknown);release(b,gate);release(b,atomic);b.jump(unknown);b.mark(done);
+        if(pending.argument().controlMove())view=R8NativeArenaAllocator.sharedSpawnControlMoveLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,start,pending.identities(),unknown,unknown,unknown,unknown);
+        else if(pending.argument().viewMove())view=R8NativeArenaAllocator.sharedSpawnViewMoveLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,start,pending.identities(),unknown,unknown,unknown,unknown);
+        else view=R8NativeArenaAllocator.sharedSpawnLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,start,pending.identities(),unknown,unknown,unknown,unknown);
         return new PublishedStart(pending,view);
     }
 

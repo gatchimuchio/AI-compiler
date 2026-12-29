@@ -65,9 +65,9 @@ final class R8NativePrivateMixedOwner {
                                                 R8NativeCallBorrow.CopyReturnPlan plan,List<R8NativeCallBorrow.CopyReturnReceipt> copies,Reg count,Label unknown){
         var owner=staged.material().frame();return Objects.requireNonNull(owner.observer().startCombinedReturnLocked(b,staged.scoped(),boundary,reservation,plan,copies,count,unknown));
     }
-    static R8NativeScopedForestShares.GroupPublication publishGroups(R8WordBuilder b,Staged staged,Reg observation,Label unknown){
+    static R8NativeScopedForestShares.GroupPublication publishGroups(R8WordBuilder b,Staged staged,Reg observation,R8NativeScopedForestShares.ReceiptReobserve receipts,Label unknown){
         if(staged==null)return null;equal(b,observation,staged.material().frame().grant().handoffEvent(),unknown);
-        return R8NativeScopedForestShares.publishGroupsLocked(b,staged.scoped(),observation,List.of(),true,unknown);
+        return R8NativeScopedForestShares.publishGroupsLocked(b,staged.scoped(),observation,List.of(),true,receipts,unknown);
     }
     static Published publishOwners(R8WordBuilder b,Staged staged,R8NativeScopedForestShares.GroupPublication grouped,List<Slot> values,Reg observation,Label unknown){
         if(staged==null)return null;var pending=staged.scoped();

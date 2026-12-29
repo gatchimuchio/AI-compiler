@@ -223,14 +223,14 @@ final class R8NativeSharedBoundary {
         return new SpawnBatch(arguments,pending);
     }
     /** No child entry/handle exposure occurs before every active path has its new recipient descriptor. */
-    static List<R8NativeSharedTransport.PublishedStart> commitSpawn(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,
-                                                                  R8NativeActorServices.StartProof start,SpawnBatch batch,Label unknown){
+    static List<R8NativeSharedTransport.PublishedStart> commitSpawnLocked(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,
+                                                                  R8NativeActorServices.StartProof start,SpawnBatch batch,Reg directory,Label unknown){
         List<R8NativeSharedTransport.PublishedStart> shared=new ArrayList<>();int prior=0;
         for(Plan argument:batch.arguments())for(Leaf leaf:argument.leaves()){
             var pending=batch.pending().get(prior++);if(pending.argument().leaf()!=leaf)throw invalid("Exact actor share preflight order differs");
             List<Reg> fields=new ArrayList<>();for(int i=0;i<7;i++)fields.add(b.literal(0));
             Label inactive=b.label("actor-share-inactive-commit");b.branchZero(leaf.active(),inactive);
-            var actual=R8NativeSharedTransport.completeSpawn(b,env,spawn,pending,start,unknown).actual();
+            var actual=R8NativeSharedTransport.completeSpawnLocked(b,env,spawn,pending,start,directory,unknown).actual();
             List<Reg> values=List.of(actual.descriptorId(),actual.leaseId(),actual.sharedScopeId(),actual.allocationId(),actual.generation(),actual.atomicLocationId(),actual.initializationEvent());
             for(int i=0;i<fields.size();i++)b.move(fields.get(i),values.get(i));b.mark(inactive);
             if(actual.controlMove()!=leaf.controlMove()||actual.viewMove()!=leaf.viewMove())throw invalid("Actual gated shared transition differs from explicit MOVE policy");

@@ -83,6 +83,20 @@ final class R8NativeNestedLinearViews {
         for(int i=0;i<expected.size();i++)equal(b,loadWord(b,receipt,i*8L),expected.get(i),unknown);
         return new Preview(new IdentityRange(loadWord(b,receipt,FIRST),loadWord(b,receipt,END)),loadWord(b,receipt,29*8L));
     }
+    /** Independently confirm the actual gated START material before any of the common prefix publishers can mutate it. */
+    static Preview reobserveSpawnMetadataLocked(R8WordBuilder b,Environment env,Runtime source,Reg directory,OwnerGrant owner,Reg atomic,ExternalCell cell,Type type,ValueShape value,
+                                                Reg index,R8NativeActorServices.StartProof start,Label unknown){
+        Material material=owner.forest().linearMaterial();if(material==null){b.jump(unknown);return new Preview(new IdentityRange(b.literal(0),b.literal(0)),b.literal(0));}
+        Preview exact=previewRange(b,material,index,cell,unknown);Grant actual=Objects.requireNonNull(material.authority().material(b,cell,type,owner,true,unknown));binding(b,source,owner,atomic,cell,type,actual,true,unknown);
+        Reg receipt=row(b,material,index,unknown);List<Reg> observed=fields(b,cell,actual,type);for(int i=0;i<observed.size();i++)equal(b,loadWord(b,receipt,8L*i),observed.get(i),unknown);
+        Reg storedCell=lookup(b,table(b,directory,"TypedCellRecord",unknown),cell.cellId(),unknown);
+        if(shared(type)){
+            start.verify(b,source,directory,actual.shared(),unknown);
+            if(control(type))R8NativeArenaAllocator.stageSharedSpawnControlMoveLocked(b,source,directory,env,value,type,actual.shared(),storedCell,unknown,unknown,unknown);
+            else R8NativeArenaAllocator.stageSharedSpawnViewMoveLocked(b,source,directory,env,value,type,actual.shared(),storedCell,unknown,unknown,unknown);
+        }else R8NativeArenaAllocator.stageOrdinaryRegisteredLocked(b,source,directory,env,value,actual.recipientActor(),actual.recipientScope(),actual.recipientLease(),storedCell,actual.identities(),unknown,unknown,unknown);
+        return exact;
+    }
     static void disjointRange(R8WordBuilder b,Material material,Reg count,IdentityRange candidate,Label invalid){
         if(material==null)return;Reg i=b.fresh();b.literal(i,0);Label scan=b.label("nested-linear-range-scan"),done=b.label("nested-linear-ranges-clear");b.mark(scan);b.branchZero(ult(b,i,count),done);
         Reg row=row(b,material,i,invalid);IdentityRange earlier=new IdentityRange(loadWord(b,row,FIRST),loadWord(b,row,END));

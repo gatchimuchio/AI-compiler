@@ -278,9 +278,10 @@ final class R8NativeTlsLowering {
             R8NativeRaceLowering.Region scratch=!write?null:size!=0?race.remainingSliceScratch(b,postUnknown):new R8NativeRaceLowering.Region(stage.slices().base(),binary(b,"LSHR",stage.slices().extent(),b.literal(3)),stage.slices().extent(),stage.slices().chargeId());
             plainTransaction=R8NativeMemoryTransaction.preparePlainTransaction(b,directory,access,env,value,event.reservationId(),event.observationId(),scratch,write,postCapacity,postDenied,postUnknown);
         }
+        R8NativeActorMetadataPrefix.Snapshot metadata=custody==null?null:R8NativeStorageCustody.preflightMetadata(b,custody,race,postCapacity,postUnknown);
         Start start=runtime.start(b,request,admission,token,directory);b.branchZero(start.status(),started);b.branchZero(eq(b,start.status(),b.literal(1)),startUnknown);b.jump(startRefused);
         b.mark(started);nonzero(b,start.evidence(),startUnknown);
-        if(custody!=null){Reg custodyStart=R8NativeStorageCustody.start(b,custody,start.evidence(),startUnknown);if(race!=null)R8NativeRaceLowering.commit(b,race);if(size!=0)R8NativeClockLowering.commit(b,event.clock());R8NativeStorageCustody.commit(b,custody,custodyStart,startUnknown);}
+        if(custody!=null){Reg custodyStart=R8NativeStorageCustody.start(b,custody,start.evidence(),startUnknown);if(race!=null)R8NativeRaceLowering.commit(b,race);if(size!=0)R8NativeClockLowering.commit(b,event.clock());R8NativeStorageCustody.commit(b,custody,race,metadata,custodyStart,startUnknown);}
         if(aggregateStore){if(custody!=null)R8NativeAggregateMemory.applyStore(b,store,publication,directory,startUnknown);else R8NativeAggregateMemory.applyStore(b,store,publication);}else if(leaf)R8NativeManagedLowering.commitProtected(b,protectedTransaction);else if(plain)R8NativeMemoryTransaction.commitPlainTransaction(b,plainTransaction);
         if(custody==null){if(race!=null)R8NativeRaceLowering.commit(b,race);if(size!=0)R8NativeClockLowering.commit(b,event.clock());}R8NativeStorageCustody.release(b,gate,atomicGate);
         ordinary.authority().committed(b,binding.runtime(),request.node(),event,race,unknown);complete(b,runtime,request,admission,start,event.observationId(),terminal,unknown);

@@ -117,7 +117,7 @@ final class R8NativeScopedForestShares {
             R8NativeNestedBorrowGroup.disjointTop(b,directory,ordinaryGroup,topInputs,denied,invalid);var groupProof=R8NativeNestedBorrowGroup.verifyPopulation(b,env,source,directory,ordinaryGroup,identities,material==null?null:material.receipts(),cells,grant.forest().linearMaterial(),linearCells,excluded,null,unavailable,denied,invalid);R8NativeArenaAllocator.stageNestedBorrowGroupLocked(b,source,directory,env,groupProof,grow,denied,invalid);
         }
         Reg totalViews=checkedAdd(b,cells,linearCells,invalid),groupViews=ordinaryGroup==null?b.literal(0):ordinaryGroup.count();var descriptors=table(b,directory,"DescriptorHeader",invalid);atMost(b,checkedAdd(b,checkedAdd(b,descriptors.used(),discovered.successors(),invalid),checkedAdd(b,totalViews,groupViews,invalid),invalid),descriptors.capacity(),grow);
-        if(combined!=Combined.TERMINAL){var slices=table(b,directory,"SliceDescriptor",invalid);atMost(b,checkedAdd(b,slices.used(),checkedAdd(b,checkedMultiply(b,totalViews,5,invalid),checkedMultiply(b,groupViews,2,invalid),invalid),invalid),slices.capacity(),grow); }
+        if(combined==Combined.NONE){var slices=table(b,directory,"SliceDescriptor",invalid);atMost(b,checkedAdd(b,slices.used(),checkedAdd(b,checkedMultiply(b,totalViews,5,invalid),checkedMultiply(b,groupViews,2,invalid),invalid),invalid),slices.capacity(),grow); }
         return new Pending(env,source,directory,roots,grant,identities,atomicGate,material,admission,discovered.owners(),cells,linearCells,discovered.replacements(),discovered.successors(),topInputs,topAuthority,discovered.topAliases(),ordinaryGroup);
     }
     /** After the actual top-level terminal reference selections, reconcile the one complete fixed + stored ordinary group. */
@@ -162,15 +162,15 @@ final class R8NativeScopedForestShares {
     }
     static GroupPublication publishGroupsLocked(R8WordBuilder b,Pending pending,Reg actualBoundaryObservation,List<OrdinaryGroupMember> trailingOrdinary,boolean terminal,ReceiptReobserve receipt,Label unknown){
         nonzero(b,actualBoundaryObservation,unknown);var env=pending.env();var source=pending.source();var directory=pending.directory();var material=pending.material();OwnerGrant grant=R8NativeContainedRawCustody.observe(b,directory,pending.grant(),pending.grant(),actualBoundaryObservation,material==null?null:material.receipts(),unknown);
-        if(material==null&&grant.forest().linearMaterial()==null&&!terminal)return new GroupPublication(grant,grant);
+        if(material==null&&grant.forest().linearMaterial()==null&&!terminal&&receipt==null)return new GroupPublication(grant,grant);
         if(material!=null)R8NativeOwnerForest.externalScratchGeometry(b,directory,grant.forest(),material.receipts(),CELL_STRIDE,unknown);
         R8NativeNestedLinearViews.geometry(b,directory,grant,material==null?null:material.receipts(),unknown);
         var group=pending.ordinaryGroup();var actualGroup=R8NativeNestedBorrowGroup.material(grant);R8NativeNestedBorrowGroup.sameMaterial(b,R8NativeNestedBorrowGroup.material(pending.grant()),actualGroup,unknown);
         OwnerGrant externalGrant=grant;
-        if(terminal&&group==null){
+        if((terminal||receipt!=null)&&group==null){
             var reobserved=R8NativeOwnerForest.visitExternalPlanLocked(b,env,source,directory,pending.roots(),grant,pending.identities(),pending.topInputs(),pending.topAuthority(),cell->{if(receipt!=null)receipt.visit(cell);},unknown,unknown,unknown,unknown,unknown);
             equal(b,reobserved.owners(),pending.owners(),unknown);equal(b,reobserved.successors(),pending.successors(),unknown);R8NativeOwnerForest.compareTopAliases(b,pending.topAliases(),reobserved.topAliases(),unknown);
-            if(receipt!=null)receipt.finish();selectMovingTerminalTop(b,pending);
+            if(receipt!=null)receipt.finish();if(terminal)selectMovingTerminalTop(b,pending);
         }
         if(group!=null){
             R8NativeNestedBorrowGroup.geometry(b,source,directory,grant,actualGroup,material==null?null:material.receipts(),unknown);

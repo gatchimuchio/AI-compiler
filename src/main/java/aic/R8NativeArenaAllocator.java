@@ -25,6 +25,8 @@ final class R8NativeArenaAllocator {
     record Runtime(NativeContext context,Reg arenaDirectory,Reg actor,Reg scope){
         Runtime{Objects.requireNonNull(context);Objects.requireNonNull(arenaDirectory);Objects.requireNonNull(actor);Objects.requireNonNull(scope);}
     }
+    /** An allocation-owned lease/cell index can outlive both the active creator and recipient frame. */
+    static Runtime leaseMetadataRuntime(R8WordBuilder b,Runtime rt){return new Runtime(rt.context(),rt.arenaDirectory(),rt.actor(),b.literal(0));}
     record Request(String kind,Reg referenceType,Reg pointeeType,Reg size,Reg alignment,long requiredAlignment,long pointeeSize,
                    boolean zeroInit,boolean exactPlainZero,R8NativeCellLowering.ZeroPlan zeroPlan,R8NativeManagedLowering.Environment zeroEnvironment){
         Request(String kind,Reg referenceType,Reg pointeeType,Reg size,Reg alignment,long requiredAlignment,long pointeeSize,
@@ -3159,7 +3161,7 @@ final class R8NativeArenaAllocator {
         capacity(b,descriptors,1,grow,invalid);capacity(b,slices,newCell?5:3,grow,invalid);capacity(b,leases,1,grow,invalid);
         capacity(b,views,1,grow,invalid);if(newCell)capacity(b,cells,1,grow,invalid);
         Request request=new Request("HEAP",targetType,elementType,total,b.literal(8),8,0,false,false);
-        Fit fit=firstFit(b,directory,arenas,rt,request,total,b.literal(8),grow,invalid);
+        Fit fit=firstFit(b,directory,arenas,leaseMetadataRuntime(b,rt),request,total,b.literal(8),grow,invalid);
         Reg payload=fit.address(),path=checkedAdd(b,payload,b.literal(payloadSize),invalid),
                 leaseList=checkedAdd(b,path,b.literal(pathSize),invalid),cellPath=checkedAdd(b,leaseList,leaseBytes,invalid),
                 cellList=checkedAdd(b,cellPath,b.literal(pathSize),invalid),charge=fit.arena().charge();
@@ -3406,7 +3408,8 @@ final class R8NativeArenaAllocator {
         Reference ref=candidate.source();constant(b,ref.leaseId(),0,invalid);
         RefPlan plan=new RefPlan(ref,candidate.typeIndex(),ref.offset(),ref.lower(),ref.upper(),candidate.rights(),candidate.recipientActor(),
                 candidate.recipientScope(),b.literal(0),field(b,ref.payload(),"ReferencePayload","logical_view_id"),ref.life(),referencePath(b,directory,ref,invalid),null);
-        Derived next=prepareDerived(b,rt,directory,arenaDirectory(b,rt,invalid),plan,rangeIds(b,identities,invalid),null,growth,invalid);
+        Runtime recipient=new Runtime(rt.context(),rt.arenaDirectory(),candidate.recipientActor(),candidate.recipientScope());
+        Derived next=prepareDerived(b,recipient,directory,arenaDirectory(b,rt,invalid),plan,rangeIds(b,identities,invalid),null,growth,invalid);
         return new CopyViewPrepared(candidate,next);
     }
     static LeaseTransition commitCallCopyViewLocked(R8WordBuilder b,CopyViewPrepared prepared){
@@ -3455,7 +3458,7 @@ final class R8NativeArenaAllocator {
         }
         RefPlan plan=new RefPlan(ref,candidate.typeIndex(),ref.offset(),ref.lower(),ref.upper(),candidate.rights(),candidate.recipientActor(),candidate.recipientScope(),
                 leaseId,view,ref.life(),path,null);
-        Derived derived=prepareDerived(b,rt,directory,arenas,plan,ids,new ExtraSlice(listId,"ID_WORD",count,listBytes),growth,invalid);
+        Derived derived=prepareDerived(b,leaseMetadataRuntime(b,rt),directory,arenas,plan,ids,new ExtraSlice(listId,"ID_WORD",count,listBytes),growth,invalid);
         Label empty=b.label("call-borrow-empty-prior-list");b.branchZero(priorBytes,empty);
         Reg priorEnd=checkedAdd(b,prior.base(),priorBytes,invalid),newEnd=checkedAdd(b,derived.extraBase(),listBytes,invalid);
         constant(b,and(b,ult(b,prior.base(),newEnd),ult(b,derived.extraBase(),priorEnd)),0,invalid);b.mark(empty);
@@ -3900,7 +3903,7 @@ final class R8NativeArenaAllocator {
         Reg priorState=ownedSliceRetirementState(b,allocation,prior,arenas,invalid),priorBytes=checkedMultiply(b,prior.used(),8,invalid);
         Reg count=checkedAdd(b,prior.used(),b.literal(1),invalid),listBytes=checkedMultiply(b,count,8,invalid);
         long payloadSize=R8NativeSidecars.stride("DynamicArrayPayload");Reg total=checkedAdd(b,b.literal(payloadSize),listBytes,invalid);
-        MetadataBacking backing=prepareMetadataBacking(b,rt,directory,total,ids.remainder(),growth,invalid);
+        MetadataBacking backing=prepareMetadataBacking(b,leaseMetadataRuntime(b,rt),directory,total,ids.remainder(),growth,invalid);
         Reg payload=backing.address(),list=checkedAdd(b,payload,b.literal(payloadSize),invalid);
         Table slices=table(b,directory,"SliceDescriptor",invalid),leases=table(b,directory,l,invalid),descriptors=table(b,directory,h,invalid);
         capacity(b,slices,2,growth,invalid);capacity(b,leases,1,growth,invalid);capacity(b,descriptors,1,growth,invalid);
@@ -3999,7 +4002,7 @@ final class R8NativeArenaAllocator {
         PreparedInsertion leaseInsertion=insert(b,leases,"lease_id",List.of(leaseRecord),bad);
         RefPlan plan=new RefPlan(ref,targetType,ref.offset(),ref.lower(),ref.upper(),b.literal(write?3:1),rt.actor(),rt.scope(),
                 leaseId,field(b,ref.payload(),"ReferencePayload","logical_view_id"),ref.life(),path,null);
-        Derived derived=prepareDerived(b,rt,directory,arenas,plan,ids,new ExtraSlice(listId,"ID_WORD",nextCount,nextBytes),grow,bad);
+        Derived derived=prepareDerived(b,leaseMetadataRuntime(b,rt),directory,arenas,plan,ids,new ExtraSlice(listId,"ID_WORD",nextCount,nextBytes),grow,bad);
         Arena original=arena(b,arenas,field(b,allocation,a,"region_contract_id"),bad);
         Reg originalLo=checkedSubtract(b,field(b,allocation,a,"physical_base"),original.base(),bad);
         Reg originalHi=checkedAdd(b,originalLo,field(b,allocation,a,"charged_extent_bytes"),bad);
@@ -4185,9 +4188,9 @@ final class R8NativeArenaAllocator {
         Reg cursor=b.fresh();b.move(cursor,first);return new IdentityRange(cursor,end);
     }
     static final class MetadataBacking {
-        private final Reg address,bytes,arenaId,charge;private final Fit fit;private final IntervalChange interval;private boolean committed;
-        private MetadataBacking(Reg address,Reg bytes,Reg arenaId,Reg charge,Fit fit,IntervalChange interval){
-            this.address=address;this.bytes=bytes;this.arenaId=arenaId;this.charge=charge;this.fit=fit;this.interval=interval;
+        private final Reg address,bytes,arenaId,charge,intervalId;private final Fit fit;private final IntervalChange interval;private boolean committed;
+        private MetadataBacking(Reg address,Reg bytes,Reg arenaId,Reg charge,Reg intervalId,Fit fit,IntervalChange interval){
+            this.address=address;this.bytes=bytes;this.arenaId=arenaId;this.charge=charge;this.intervalId=intervalId;this.fit=fit;this.interval=interval;
         }
         Reg address(){return address;}Reg bytes(){return bytes;}Reg arenaId(){return arenaId;}Reg charge(){return charge;}
     }
@@ -4200,7 +4203,7 @@ final class R8NativeArenaAllocator {
         IntervalChange interval=prepareInterval(b,fit,intervalId,unavailable,invalid);
         b.move(address,fit.address());b.move(arenaId,fit.arena().id());b.move(charge,fit.arena().charge());b.jump(done);
         b.mark(empty);b.literal(address,0);b.literal(arenaId,0);b.literal(charge,0);b.mark(done);
-        return new MetadataBacking(address,bytes,arenaId,charge,fit,interval);
+        return new MetadataBacking(address,bytes,arenaId,charge,intervalId,fit,interval);
     }
     /** Reserve metadata from the same private free-table simulation as a contained owner retirement. */
     static MetadataBacking prepareMetadataBackingShadow(R8WordBuilder b,Runtime rt,Reg bytes,Reg intervalId,RetirementShadow shadow,Label unavailable,Label invalid){
@@ -4208,7 +4211,14 @@ final class R8NativeArenaAllocator {
         Request request=new Request("HEAP",b.literal(0),b.literal(0),bytes,b.literal(8),8,0,false,false);
         Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,rt,request,bytes,b.literal(8),unavailable,invalid);
         IntervalChange change=prepareInterval(b,fit,intervalId,unavailable,invalid);applyInterval(b,fit,change);
-        MetadataBacking backing=new MetadataBacking(fit.address(),bytes,fit.arena().id(),fit.arena().charge(),fit,change);backing.committed=true;return backing;
+        MetadataBacking backing=new MetadataBacking(fit.address(),bytes,fit.arena().id(),fit.arena().charge(),intervalId,fit,change);backing.committed=true;return backing;
+    }
+    /** Seed a later publisher prefix with the exact earlier staged metadata interval without publishing either. */
+    static void previewPreparedMetadataLocked(R8WordBuilder b,Runtime rt,MetadataBacking actual,RetirementShadow shadow,Label grow,Label unknown){
+        Label empty=b.label("metadata-prefix-predecessor-empty");b.branchZero(actual.bytes,empty);
+        var expected=prepareMetadataBackingShadow(b,rt,actual.bytes,actual.intervalId,shadow,grow,unknown);
+        equal(b,expected.address(),actual.address(),unknown);equal(b,expected.arenaId(),actual.arenaId(),unknown);equal(b,expected.charge(),actual.charge(),unknown);
+        b.mark(empty);
     }
     static void commitMetadataBacking(R8WordBuilder b,MetadataBacking staged){
         if(staged.committed)throw invalid("Actual metadata backing publication emitted twice");staged.committed=true;
