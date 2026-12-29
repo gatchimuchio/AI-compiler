@@ -28,7 +28,10 @@ final class R8NativeNestedLinearViews {
                  Reg boundaryIdentity,Reg authorityEvidence,Reg scopeEvidence,Reg lifetimeEvidence,Reg leaseEvidence,Reg recipientLease,IdentityRange identities,Reg evidence,
                  SharedTransportGrant shared,R8NativeStorageCustody.ReceiptBinding storageBinding){}
     interface Authority {Grant material(R8WordBuilder b,ExternalCell cell,Type type,OwnerGrant owner,boolean retained,Label unknown);}
-    record Material(Region receipts,Authority authority){Material{Objects.requireNonNull(receipts);Objects.requireNonNull(authority);}}
+    record Material(Region receipts,Authority authority,R8NativeNestedBorrowGroup.Material group){
+        Material{Objects.requireNonNull(receipts);Objects.requireNonNull(authority);}
+        Material(Region receipts,Authority authority){this(receipts,authority,null);}
+    }
     interface TypedAction {void apply(Type type,ValueShape value);}
     private R8NativeNestedLinearViews(){}
     static void typedCell(R8WordBuilder b,Environment env,ExternalCell cell,TypedAction action,Label denied){

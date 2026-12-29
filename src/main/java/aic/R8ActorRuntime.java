@@ -9,6 +9,7 @@ import aic.R8ManagedMeter.Step;
 import aic.R8ManagedMeter.WorkerKey;
 import aic.R8MemoryState.Scope;
 import aic.R8TypedCore.Type;
+import aic.R8TypedCore.Graph;
 import aic.R8TypedCore.TypeKind;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -34,7 +35,7 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
     record TerminalValue(Value value,ContentRef evidence,boolean publicVariant,TerminalState kind,ContentRef cancellationProof){TerminalValue{Objects.requireNonNull(kind);Objects.requireNonNull(evidence);}}
     record EscrowPlan(long backingBytes,ContentRef evidence){EscrowPlan{if(backingBytes<=0)throw invalid("Actual bounded actor result backing required");}}
     record ResultEscrow(Scope scope,long backingBytes,ContentRef registration){}
-    record ResultTransfer(Value value,ContentRef evidence,ContentRef escrowClosure){}
+    record ResultTransfer(Value value,Value receivedPayload,ContentRef evidence,ContentRef escrowClosure){ResultTransfer(Value value,ContentRef evidence,ContentRef escrowClosure){this(value,value,evidence,escrowClosure);}}
     record DetachedDisposition(Scope supervisor,Value retained,ContentRef evidence,ContentRef escrowClosure){}
     record SpawnOutcome(BirthState state,Protected handle,ContentRef evidence){}
     record JoinOutcome(WaitState state,Value value,R8MemoryOwnership.CallParcel parcel,ContentRef evidence){}
@@ -49,7 +50,7 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
         ResultEscrow reserveResultEscrow(SpawnRequest request,Scope child,ContentRef admission,EscrowPlan plan,R8ManagedMeter.Reservation reservation);
         ContentRef abandonResultEscrow(Entry entry,ContentRef provedUnstarted);
         Birth createGated(SpawnRequest request,Entry entry,ContentRef admission);
-        Handoff transferArguments(SpawnRequest request,Entry entry,ContentRef plan,Birth birth);
+        Handoff transferArguments(SpawnRequest request,Entry entry,ContentRef plan,Birth birth,R8ConcurrencyLedger.Event parentStart);
         ContentRef releaseGate(Entry entry,Protected childToken,List<R8MemoryOwnership.CallParcel> actualArguments,Birth birth);
         ContentRef verifyEntry(Entry entry,ContentRef actualSchedulerStart);
         TerminalValue terminalValue(Entry entry,R8CallRuntime.Completion completion,ContentRef actualExit);
@@ -57,10 +58,13 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
         ContentRef verifyTerminal(Entry entry,ContentRef actualExit);
         WaitObservation observeWait(Step step,Scope scope,Entry entry,R8SyncRuntime.Deadline deadline);
         ContentRef verifyJoin(Step step,Scope scope,Entry entry,WaitObservation actual);
-        ResultTransfer transferResult(Step step,Scope scope,Entry entry,R8ConcurrencyLedger.Event terminalJoin,ContentRef actual);
+        ResultTransfer transferResult(Step step,Scope scope,Entry entry,R8ConcurrencyLedger.Event terminalJoin,Graph recipientGraph,Type terminalType,ContentRef actual);
         ContentRef detach(Step step,Scope scope,Entry entry);
         Cancellation cancel(Step step,Scope scope,Entry entry);
         ContentRef verifyHandle(Entry entry,Scope holder);
+        ContentRef authorizeHandleTransfer(Step operation,Entry entry,Scope source,Scope recipient,Protected original,ContentRef actualPlan);
+        ContentRef confirmHandleTransfer(Entry entry,Scope source,Scope recipient,Protected original,long successor,ContentRef admission,ContentRef actualHandoff);
+        ContentRef proveHandleTransferUnused(Entry entry,Scope source,Scope recipient,Protected original,long successor,ContentRef admission,ContentRef actualUnused);
         R8MemoryOwnership ownership(Scope actualScope);
         DetachedDisposition preserveDetached(Entry entry,TerminalValue terminal,ContentRef actualExit);
     }
@@ -68,12 +72,16 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
         private final R8ActorRuntime owner;private final Kind kind;private final long id;private final Scope child;private Scope holder;private final WorkerChoice choice;private final R8CallRuntime.Target target;
         private final R8ManagedMeter.Reservation held;private final R8MemoryState.ProtectedIssue issue;private final R8EffectRuntime.ChildIssue tokenIssue;
         private final R8MemoryOwnership.BoundaryBatch transfer;private final ContentRef admission,plan;private final ResultEscrow escrow;
-        private State state=State.RESERVED;private JoinState join=JoinState.JOINABLE;private Birth birth;private Protected handle,childToken;private ProtectedIdentity identity;
+        private State state=State.RESERVED;private JoinState join=JoinState.JOINABLE;private Birth birth;private Protected handle,childToken;private ProtectedIdentity identity;private PendingHandleTransfer handleTransfer;
         private List<R8MemoryOwnership.CallParcel> args=List.of();private R8CallRuntime.Frame frame;private R8ConcurrencyLedger.Event startEvent,terminalEvent;private TerminalValue terminal;private R8CallRuntime.Completion completion;private R8MemoryOwnership.CallParcel resultParcel;
         private ContentRef started,closed,finalWorker,resultRegistration;private long lifecycleSequence;private String terminalState;private R8ManagedMeter.Charge metadata;private boolean workerSettled,waiting,cancellationRequested,enterReady;
         private Entry(R8ActorRuntime owner,Kind kind,long id,Scope child,Scope holder,WorkerChoice choice,R8CallRuntime.Target target,R8ManagedMeter.Reservation held,R8MemoryState.ProtectedIssue issue,R8EffectRuntime.ChildIssue tokenIssue,R8MemoryOwnership.BoundaryBatch transfer,ContentRef admission,ContentRef plan,ResultEscrow escrow){this.owner=owner;this.kind=kind;this.id=id;this.child=child;this.holder=holder;this.choice=choice;this.target=target;this.held=held;this.issue=issue;this.tokenIssue=tokenIssue;this.transfer=transfer;this.admission=admission;this.plan=plan;this.escrow=Objects.requireNonNull(escrow);}
         long id(){return id;}Kind kind(){return kind;}Scope child(){return child;}Scope holder(){return holder;}State state(){return state;}JoinState joinState(){return join;}R8CallRuntime.Target target(){return target;}Protected childToken(){return childToken;}Birth birth(){return birth;}ContentRef started(){return started;}ContentRef closed(){return closed;}
         ResultEscrow escrow(){return escrow;}
+    }
+    static final class PendingHandleTransfer {
+        private final R8ActorRuntime owner;private final Step operation;private final Entry entry;private final Scope source,recipient;private final Protected original;private final R8MemoryState.ProtectedIssue issue;private final ContentRef admission;private boolean settled;
+        private PendingHandleTransfer(R8ActorRuntime owner,Step operation,Entry entry,Scope source,Scope recipient,Protected original,R8MemoryState.ProtectedIssue issue,ContentRef admission){this.owner=owner;this.operation=operation;this.entry=entry;this.source=source;this.recipient=recipient;this.original=original;this.issue=issue;this.admission=admission;}
     }
     private final R8EvidenceStore store;private final R8ManagedMeter meter;private final R8MemoryState memory;private final R8EffectRuntime effects;private final R8CallRuntime calls;private final R8ConcurrencyLedger ledger;private final Authority authority;private final R8SymbolJson.Checkpoint checkpoint;private final String prefix;
     private final Object lock=new Object();private final Map<Long,Entry> entries=new LinkedHashMap<>(),handles=new LinkedHashMap<>();private long actorIds,ordinal=1,mainSequence;private Actor mainActor;private Scope mainScope;private boolean mainRunning,mainTerminal;private final List<Map<String,Object>> lifecycleRows=new ArrayList<>();private final List<ContentRef> lifecycleRefs=new ArrayList<>();
@@ -115,15 +123,48 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
             if(birth.state()==BirthState.PROVED_UNSTARTED){ContentRef unused=retain("PROVED_UNSTARTED",entry,Json.obj("actual",birth.actual().wire()));ledger.abandon(spawnPermit,unused);spawnPermit=null;proof(authority.abandonResultEscrow(entry,unused));effects.cancelChild(childIssue,unused);memory.cancelProtectedIssue(issue,unused);meter.finishKnownUnused(held,unused.artifactId());entry.join=JoinState.RETIRED;entry.closed=unused;actorEvent(entry,step.site.node(),"RESERVED","RETIRED",none("Actor proved unstarted"),unused,invocation.effect().authorization(),List.of());return new SpawnOutcome(birth.state(),null,unused);}
             if(birth.state()==BirthState.UNKNOWN)throw blocked("Actual gated actor start unresolved");started=true;reporter.observed(birth.actual());if(choice.newWorker())meter.observeWorkerStarted(held,worker,birth.actual().artifactId());entry.state=State.STARTED;
             entry.metadata=meter.observeCommitted(held,Map.of(meter.runKey(R8ManagedMeter.Metric.NATIVE_HEAP),metadata),Map.of(),birth.actual().artifactId());ledger.registerActor(actor,request.kind()==Kind.THREAD?R8ConcurrencyLedger.ActorKind.NATIVE_THREAD:R8ConcurrencyLedger.ActorKind.LOGICAL_TASK,child,birth.actual(),step,null);
-            var parentEvent=ledger.observe(spawnPermit,null,null,List.of(),List.of(),birth.actual());spawnPermit=null;Handoff actual=authority.transferArguments(request,entry,plan,birth);proof(actual.evidence());entry.args=request.caller().ownership().startActorBoundary(transfer,actual.received(),actual.evidence());
+            var parentEvent=ledger.observe(spawnPermit,null,null,List.of(),List.of(),birth.actual());spawnPermit=null;Handoff actual=authority.transferArguments(request,entry,plan,birth,parentEvent);proof(actual.evidence());entry.args=request.caller().ownership().startActorBoundary(transfer,actual.received(),actual.evidence());
             entry.childToken=effects.publishChild(childIssue,birth.actual());ContentRef gate=proof(authority.releaseGate(entry,entry.childToken,entry.args,birth));var childPermit=ledger.reserve(step,child,"actor.start",R8ConcurrencyLedger.SemanticEvent.ACTOR,null,null,gate);entry.startEvent=ledger.observe(childPermit,null,null,List.of(new R8ConcurrencyLedger.SyncSource(parentEvent,R8ConcurrencyLedger.SyncKind.SPAWN_START,gate)),List.of(),gate);
             entry.started=retain("STARTED",entry,Json.obj("birth_ref",birth.actual().wire(),"gate_ref",gate.wire(),"argument_handoff_ref",actual.evidence().wire(),"start_event",entry.startEvent.id()));ProtectedIdentity identity=new ProtectedIdentity(store.identity().runId(),BigInteger.valueOf(issue.id()),"actor-handle-"+id,BigInteger.valueOf(actor.generation()),null,null,Long.toString(scope.actor().actorId()),null,null,entry.started);entry.identity=identity;synchronized(lock){handles.put(issue.id(),entry);}entry.handle=memory.publishProtectedIdentity(issue,identity,this,entry.started);actorEvent(entry,step.site.node(),"STARTED","JOINABLE",none("Actor result pending"),entry.started,invocation.effect().authorization(),List.of(parentEvent,entry.startEvent));synchronized(lock){entry.enterReady=true;lock.notifyAll();}return new SpawnOutcome(BirthState.STARTED,entry.handle,entry.started);
         }catch(RuntimeException|OutOfMemoryError failure){if(entry!=null){entry.state=State.UNKNOWN;entry.closed=entry.birth==null?admission:entry.birth.actual();if(spawnPermit!=null)try{ledger.holdUnknown(spawnPermit,entry.closed);}catch(RuntimeException ignored){}try{ContentRef unknown=retain("START_UNKNOWN",entry,Json.obj("last_actual",entry.closed.wire()));actorEvent(entry,step.site.node(),"UNKNOWN","UNKNOWN",none("Unresolved actor start"),unknown,invocation.effect().authorization(),entry.startEvent==null?List.of():List.of(entry.startEvent));}catch(RuntimeException ignored){}synchronized(lock){lock.notifyAll();}}if(started||entry!=null&&entry.birth!=null&&entry.birth.state()==BirthState.UNKNOWN){try{meter.holdUnknown(held,"actor-start-unresolved");}catch(RuntimeException ignored){}if(childIssue!=null)try{effects.unknownChild(childIssue,entry.closed);}catch(RuntimeException ignored){}if(issue!=null)try{memory.unknownProtectedIssue(issue,"actor-handle-unresolved");}catch(RuntimeException ignored){}}else{try{meter.holdUnknown(held,"actor-admission-unresolved");}catch(RuntimeException ignored){}}throw failure;}
     }
     R8CallRuntime.Frame enter(Entry entry,ContentRef actualSchedulerStart){own(entry);proof(actualSchedulerStart);synchronized(lock){while(!entry.enterReady&&entry.state==State.STARTED){checkpoint.check();try{lock.wait(10);}catch(InterruptedException e){Thread.currentThread().interrupt();throw blocked("Actual child protected start interrupted");}}if(entry.state!=State.STARTED||!entry.enterReady||entry.frame!=null||entry.startEvent==null)throw invalid("Actual actor start gate already consumed or unresolved");ContentRef verified=proof(authority.verifyEntry(entry,actualSchedulerStart));entry.frame=calls.beginActorRoot(entry.target,entry.child,entry.holder,entry.escrow.scope(),entry.escrow.registration(),entry.args,entry.held,verified);entry.state=State.RUNNING;actorEvent(entry,entry.target.function().entry(),"RUNNING",entry.join.name(),none("Actor result pending"),verified,entry.started,List.of(entry.startEvent));return entry.frame;}}
     private void own(Entry entry){if(entry==null||entry.owner!=this||entries.get(entry.id)!=entry)throw invalid("Actual protected actor record required");}
-    @Override public void verifyCurrent(Type type,ProtectedIdentity identity){synchronized(lock){Entry entry=handles.get(identity.descriptorId().longValueExact());if(entry==null||entry.identity==null||!entry.identity.equals(identity)||!entry.issue.type().equals(type)||entry.join!=JoinState.JOINABLE||entry.state==State.UNKNOWN)throw invalid("Stale/consumed or unresolved actual actor handle");proof(authority.verifyHandle(entry,entry.holder));}}
+    @Override public void verifyCurrent(Type type,ProtectedIdentity identity){synchronized(lock){Entry entry=handles.get(identity.descriptorId().longValueExact());if(entry==null||entry.identity==null||!entry.identity.equals(identity)||!entry.issue.type().equals(type)||entry.join!=JoinState.JOINABLE||entry.state==State.UNKNOWN||entry.handleTransfer!=null)throw invalid("Stale/consumed or unresolved actual actor handle");proof(authority.verifyHandle(entry,entry.holder));}}
     private Entry handle(Step step,Scope scope,Protected value,Kind kind){current(step,scope);verifyCurrent(value.type(),value.identity());synchronized(lock){Entry entry=handles.get(value.identity().descriptorId().longValueExact());if(entry==null||entry.kind!=kind||entry.handle!=value||!entry.holder.equals(scope))throw invalid("Exact current scoped actor owner handle required");return entry;}}
+    PendingHandleTransfer reserveHandleTransfer(Step operation,Scope source,Scope recipient,Protected original,ContentRef actualPlan){
+        if(source.equals(recipient)||!operation.actor.equals(source.actor())&&!operation.actor.equals(recipient.actor()))throw invalid("Exact actor handle ownership boundary required");
+        Scope executing=operation.actor.equals(source.actor())?source:recipient;current(operation,executing);proof(actualPlan);
+        synchronized(lock){
+            verifyCurrent(original.type(),original.identity());Entry entry=handles.get(original.identity().descriptorId().longValueExact());if(entry.handle!=original||!entry.holder.equals(source)||entry.waiting)throw invalid("Actor handle transfer requires its exact live unclaimed owner");
+            ContentRef admitted=proof(authority.authorizeHandleTransfer(operation,entry,source,recipient,original,actualPlan));
+            var issue=memory.reserveHandoffProtectedIdentity(operation,recipient,original.type(),admitted);
+            PendingHandleTransfer pending=new PendingHandleTransfer(this,operation,entry,source,recipient,original,issue,admitted);entry.handleTransfer=pending;return pending;
+        }
+    }
+    private void requireHandleTransfer(PendingHandleTransfer pending){
+        if(pending==null||pending.owner!=this||pending.settled||pending.entry.handleTransfer!=pending||pending.entry.handle!=pending.original||!pending.entry.holder.equals(pending.source)||pending.entry.join!=JoinState.JOINABLE||pending.entry.waiting)throw invalid("Exact pending actor handle transfer required");
+    }
+    Protected publishHandleTransfer(PendingHandleTransfer pending,ContentRef actualHandoff,R8ConcurrencyLedger.Event boundaryEvent){
+        proof(actualHandoff);synchronized(lock){
+            requireHandleTransfer(pending);Entry entry=pending.entry;ContentRef observed=actualHandoff;
+            try{
+                boolean interactor=!pending.source.actor().equals(pending.recipient.actor());if(interactor)ledger.verifyActorTransferEvent(boundaryEvent,pending.operation);
+                observed=proof(authority.confirmHandleTransfer(entry,pending.source,pending.recipient,pending.original,pending.issue.id(),pending.admission,actualHandoff));
+                ProtectedIdentity old=pending.original.identity();ProtectedIdentity successor=new ProtectedIdentity(old.runId(),BigInteger.valueOf(pending.issue.id()),old.objectIdentity(),old.generation(),old.allocationIdentity(),old.byteOffset(),Long.toString(pending.recipient.actor().actorId()),old.length(),old.capacity(),observed);
+                entry.holder=pending.recipient;entry.identity=successor;entry.handleTransfer=null;if(handles.putIfAbsent(pending.issue.id(),entry)!=null)throw invalid("Actor handle successor identity already registered");
+                Protected received=memory.publishProtectedIdentity(pending.issue,successor,this,observed);entry.handle=received;handles.remove(old.descriptorId().longValueExact());memory.retireDelegatedIdentity(pending.original,this,observed);pending.settled=true;
+                actorEvent(entry,pending.operation.site.node(),entry.state==State.TERMINAL?entry.terminalState:entry.state.name(),entry.join.name(),entry.terminal==null?none("Actor result pending"):entry.terminal.evidence(),pending.admission,observed,interactor?List.of(boundaryEvent):List.of());return received;
+            }catch(RuntimeException failure){entry.join=JoinState.UNKNOWN;entry.closed=observed;entry.handleTransfer=null;if(!pending.issue.settled())memory.unknownProtectedIssue(pending.issue,observed.artifactId());pending.settled=true;throw failure;}
+        }
+    }
+    void cancelHandleTransfer(PendingHandleTransfer pending,ContentRef actualUnused){
+        proof(actualUnused);synchronized(lock){requireHandleTransfer(pending);try{ContentRef confirmed=proof(authority.proveHandleTransferUnused(pending.entry,pending.source,pending.recipient,pending.original,pending.issue.id(),pending.admission,actualUnused));memory.cancelProtectedIssue(pending.issue,confirmed);pending.entry.handleTransfer=null;pending.settled=true;}
+            catch(RuntimeException failure){pending.entry.join=JoinState.UNKNOWN;pending.entry.closed=actualUnused;if(!pending.issue.settled())memory.unknownProtectedIssue(pending.issue,actualUnused.artifactId());pending.entry.handleTransfer=null;pending.settled=true;throw failure;}}
+    }
+    void unknownHandleTransfer(PendingHandleTransfer pending,ContentRef actualUnknown){
+        proof(actualUnknown);synchronized(lock){requireHandleTransfer(pending);pending.entry.join=JoinState.UNKNOWN;pending.entry.closed=actualUnknown;memory.unknownProtectedIssue(pending.issue,actualUnknown.artifactId());pending.entry.handleTransfer=null;pending.settled=true;}
+    }
     void terminal(Entry entry,R8CallRuntime.Completion completion,ContentRef actualExit){
         own(entry);if(completion==null||completion.frame()!=entry.frame)throw invalid("Actual child terminal completion differs");proof(completion.closure());ContentRef verified=proof(authority.verifyTerminal(entry,actualExit));Step step=completion.terminalStep();current(step,entry.child);
         synchronized(lock){
@@ -169,7 +210,8 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
             actorEvent(entry,entry.completion.terminalStep().site.node(),entry.terminalState,"RETIRED",entry.terminal.evidence(),entry.finalWorker,actual.evidence(),List.of(entry.terminalEvent));
         }catch(RuntimeException failure){entry.join=JoinState.UNKNOWN;entry.closed=entry.finalWorker;if(entry.resultParcel!=null)entry.resultParcel.producer().holdActorResultUnknown(entry.resultParcel,entry.finalWorker);throw failure;}
     }
-    JoinOutcome join(Step step,Scope scope,Protected value,Kind kind,R8SyncRuntime.Deadline deadline){
+    JoinOutcome join(Step step,Scope scope,Protected value,Kind kind,R8SyncRuntime.Deadline deadline,Graph recipientGraph,Type terminalType){
+        R8LogicalValue.actual(recipientGraph,terminalType);if(!R8ResultTypes.helperId("ActorTerminalValue",List.of(value.type().field("result_type"))).equals(terminalType.id()))throw invalid("Actual join result nominal type differs from handle");
         Entry entry=handle(step,scope,value,kind);synchronized(lock){if(entry.child.actor().equals(scope.actor()))throw invalid("Actor cannot join itself");if(entry.waiting)throw invalid("Actor join/await already has one active consumer");entry.waiting=true;}
         try{
             WaitObservation actual=authority.observeWait(step,scope,entry,deadline);if(actual==null)throw blocked("Actual actor wait observation unavailable");proof(actual.actual());
@@ -180,17 +222,20 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
                     if(entry.terminal==null)entry.state=State.UNKNOWN;entry.join=JoinState.UNKNOWN;if(entry.resultParcel!=null)entry.resultParcel.producer().holdActorResultUnknown(entry.resultParcel,actual.actual());return new JoinOutcome(WaitState.UNKNOWN,null,null,actual.actual());
                 }
                 if(entry.state!=State.TERMINAL||entry.terminalEvent==null||entry.terminal==null||entry.resultRegistration==null||entry.join!=JoinState.JOINABLE||!actual.workerQuiescent())throw blocked("Join requires exact known quiescent actor terminal and result escrow");
-                if(!entry.terminal.publicVariant())throw blocked("Actual declared actor terminal result variant unavailable for join");
+                if(!entry.terminal.publicVariant()&&!Set.of(TerminalState.RETURNED,TerminalState.CANCELLED).contains(entry.terminal.kind()))throw blocked("Actual visible diagnostic projection for internal actor failure unavailable");
                 ContentRef verified=proof(authority.verifyJoin(step,scope,entry,actual));R8MemoryOwnership source=authority.ownership(scope);if(source==null)throw blocked("Actual actor handle ownership state unavailable");
                 source.preflightProtectedControl(step,scope,value,verified);
                 if(!entry.workerSettled){if(entry.choice.newWorker())meter.observeWorkerTerminated(entry.child.actor().worker(),verified.artifactId());entry.workerSettled=true;entry.finalWorker=verified;}
                 var permit=ledger.reserve(step,scope,"actor.join",R8ConcurrencyLedger.SemanticEvent.ACTOR,null,null,verified);var observed=ledger.observe(permit,null,null,List.of(new R8ConcurrencyLedger.SyncSource(entry.terminalEvent,R8ConcurrencyLedger.SyncKind.TERMINAL_JOIN,verified)),List.of(),verified);
                 ContentRef latest=observed.evidence();
                 try{
-                    ResultTransfer transferred=Objects.requireNonNull(authority.transferResult(step,scope,entry,observed,verified),"Actual actor escrow result transfer required");latest=proof(transferred.evidence());proof(transferred.escrowClosure());Value received=Objects.requireNonNull(transferred.value(),"Actual terminal variant required");
+                    ResultTransfer transferred=Objects.requireNonNull(authority.transferResult(step,scope,entry,observed,recipientGraph,terminalType,verified),"Actual actor escrow result transfer required");latest=proof(transferred.evidence());proof(transferred.escrowClosure());Value received=Objects.requireNonNull(transferred.value(),"Actual terminal variant required");R8LogicalValue.actual(recipientGraph,received.type());if(!received.type().equals(terminalType))throw invalid("Actual projected actor result TypeId differs");
+                    Value receivedPayload=transferred.receivedPayload();if(entry.terminal.publicVariant()){if(!received.equals(receivedPayload))throw invalid("Actor result projection changed the actual transferred variant");}
+                    else if(entry.terminal.kind()==TerminalState.RETURNED){if(!R8ServiceValues.active(received).equals("RETURNED")||!Objects.equals(R8ServiceValues.selected(received),receivedPayload))throw invalid("Actual private completion projection changed the returned payload");}
+                    else if(!R8ServiceValues.active(received).equals("CANCELLED")||receivedPayload!=null||R8ServiceValues.selected(received)!=null)throw invalid("Actual cancellation projection contains an unobserved payload");
                     R8MemoryOwnership.CallParcel parcel=entry.resultParcel;
-                    if(parcel!=null){parcel=parcel.producer().forwardActorResult(step,parcel,scope,received,latest);entry.resultParcel=parcel;}
-                    else source.confirmActorResultValue(step,entry.escrow.scope(),scope,entry.terminal.value(),received,latest);
+                    if(parcel!=null){parcel=parcel.producer().forwardActorResult(step,parcel,scope,receivedPayload,latest);entry.resultParcel=parcel;parcel=parcel.producer().projectReceivedActorResult(parcel,source,received,latest);entry.resultParcel=parcel;}
+                    else source.confirmActorResultValue(step,entry.escrow.scope(),scope,entry.terminal.value(),receivedPayload,latest);
                     source.consumeProtectedControl(step,scope,value,latest);memory.retireDelegatedIdentity(value,this,latest);
                     entry.join=JoinState.RETIRED;actorEvent(entry,step.site.node(),entry.terminalState,"RETIRED",entry.terminal.evidence(),verified,latest,List.of(entry.terminalEvent,observed));
                     if(entry.metadata!=null){meter.releaseConfirmed(entry.metadata,transferred.escrowClosure().artifactId());entry.metadata=null;}entry.resultParcel=null;

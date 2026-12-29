@@ -192,7 +192,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             // The protected scope and descriptor identities are unchanged by same-frame SSA transfer. Every selected Phi input was checked and staged before any destination write.
             for(PendingPhi phi:actual){b.source(List.of(phi.operation().id()),List.of());R8NativeValueLowering.copy(b,phi.destination().registers(),phi.staged());}
         }
-        @Override public R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext ctx,Function function,Label invalid){return R8NativeCompilation.this.managed(b,ctx,invalid).withOrdinaryLoans(functionOps.ordinaryEntryRows(b));}
+        @Override public R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext ctx,Function function,Label invalid){return R8NativeCompilation.this.managed(b,ctx,invalid).withOrdinaryLoans(functionOps.ordinaryEntryRows(b)).withDynamicLoans(functionOps.dynamicEntryRows(b));}
         @Override public Reg denied(R8WordBuilder b,NativeContext ctx,boolean gateClosed){return actors.denied(b,ctx,gateClosed);}
         @Override public Reg holdGateDenial(R8WordBuilder b,NativeContext ctx,Reg originalStatus,Label unknown){return functionOps.holdGateDenial(b,ctx,originalStatus,unknown);}
     }
@@ -205,7 +205,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             if(R8NativeManagedLowering.supports(accepted.graph(),node,compiled.args().slots().stream().map(R8NativeHelperPlans.SlotShape::type).toList()))return R8NativeHelperBody.BodyRoute.MANAGED;
             return R8NativeHelperBody.BodyRoute.TYPED_BOUNDARY;
         }
-        @Override public R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Label unknown){return R8NativeCompilation.this.managed(b,ctx,unknown).withRetainedOrdinaryLoans(Objects.requireNonNull(functionEntries.get(operation.source().function())));}
+        @Override public R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Label unknown){var actual=Objects.requireNonNull(functionEntries.get(operation.source().function()));return R8NativeCompilation.this.managed(b,ctx,unknown).withRetainedOrdinaryLoans(actual).withRetainedDynamicLoans(actual);}
         @Override public Reg boundary(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Compiled compiled,List<Slot> operands,Slot result,Label unknown){
             var node=operation.node();var types=operands.stream().map(Slot::type).toList();if(R8NativeCleanupLowering.supports(node)){
                 var function=accepted.graph().functions().get(operation.source().function());var env=managed(b,ctx,operation,unknown);return R8NativeCleanupLowering.emit(b,cleanupRuntime(operation,function),new R8NativeCleanupLowering.Request(env,function,node,operands,result),unknown);
@@ -215,7 +215,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             }if(R8NativeAggregateValueLowering.supports(accepted.graph(),node,types)){
                 var env=managed(b,ctx,operation,unknown);return R8NativeAggregateValueLowering.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),env,platform.aggregateValueAuthority(operation,env));
             }if(R8NativeArenaDispatch.supports(accepted.graph(),node,types)){
-                var env=managed(b,ctx,operation,unknown);var binding=platform.arena(b,ctx,operation,env,unknown);return R8NativeArenaDispatch.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),binding,actors.catalog().site(operation),unknown);
+                var env=managed(b,ctx,operation,unknown);var binding=platform.arena(b,ctx,operation,env,unknown);if(!Objects.equals(binding.managed().dynamicFrameLoans(),env.dynamicFrameLoans())||!Objects.equals(binding.managed().frameLoans(),env.frameLoans()))throw defect("Actual arena binding omits current frame loan provenance");return R8NativeArenaDispatch.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),binding,actors.catalog().site(operation),unknown);
             }
             Function function=accepted.graph().functions().get(operation.source().function());if(R8NativeAddressLowering.supports(accepted.graph(),function,node,types)){
                 var env=managed(b,ctx,operation,unknown);var binding=platform.address(b,ctx,operation,env,unknown);var current=actors.scope(b,ctx,unknown);

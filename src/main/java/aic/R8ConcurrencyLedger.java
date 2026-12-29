@@ -372,6 +372,7 @@ final class R8ConcurrencyLedger {
     }
     synchronized void markUnknown(ContentRef actual){proof(actual);unknown=true;}
     synchronized boolean happensBefore(Event a,Event b){own(a);own(b);return a!=b&&before(a.clock,b.clock);}
+    synchronized void verifyActorTransferEvent(Event actual,Step operation){own(actual);require(actual.step()==operation&&actual.kind()==SemanticEvent.ACTOR&&Set.of("actor.spawn","actor.join").contains(actual.operation()),"Actual actor handoff event differs from original operation");}
     private static boolean before(Map<ActorKey,Long> from,Map<ActorKey,Long> to){
         for(var entry:from.entrySet())if(entry.getValue()>to.getOrDefault(entry.getKey(),0L))return false;return true;
     }

@@ -18,13 +18,24 @@ import static aic.R8NativeGuardLowering.*;
 final class R8NativeActorTerminalProducer {
     private R8NativeActorTerminalProducer(){}
 
+    /** Actual private completion observation proving there was no escaped typed payload. */
+    record StatusOnly(Reg packet,Reg entryPlan,Reg functionIndex,Reg child,Reg childGeneration,Reg kind,Reg completion,
+                      Reg frameClosure,Reg payloadPresent,Reg observation){}
     record Registration(Reg packet,Reg entryPlan,R8NativeHelperPlans.FunctionEntry function,Reg functionIndex,
                         Reg child,Reg childGeneration,Reg childScope,Reg childLifetime,
                         Reg escrowScope,Reg escrowIdentity,Reg escrowLifetime,Reg instance,
                         Reg completion,Reg cleanup,Reg frameClosure,Reg custody,Reg storageEvidence,
-                        R8NativeHelperPlans.FrameShape layout,R8NativeActorResultTransport.Backing backing){}
+                        R8NativeHelperPlans.FrameShape layout,R8NativeActorResultTransport.Backing backing,StatusOnly status){
+        Registration(Reg packet,Reg entryPlan,R8NativeHelperPlans.FunctionEntry function,Reg functionIndex,
+                     Reg child,Reg childGeneration,Reg childScope,Reg childLifetime,Reg escrowScope,Reg escrowIdentity,Reg escrowLifetime,
+                     Reg instance,Reg completion,Reg cleanup,Reg frameClosure,Reg custody,Reg storageEvidence,
+                     R8NativeHelperPlans.FrameShape layout,R8NativeActorResultTransport.Backing backing){
+            this(packet,entryPlan,function,functionIndex,child,childGeneration,childScope,childLifetime,escrowScope,escrowIdentity,escrowLifetime,instance,completion,cleanup,frameClosure,custody,storageEvidence,layout,backing,null);
+        }
+    }
     record Published(Reg packet,Reg entryPlan,Reg child,Reg childGeneration,Reg escrowScope,Reg escrowIdentity,
-                     Reg escrowLifetime,Reg event,Reg clock,Reg custody,Reg storageEvidence,Reg observation){}
+                     Reg escrowLifetime,Reg event,Reg clock,Reg custody,Reg storageEvidence,Reg observation,
+                     Reg functionIndex,List<Reg> layoutDigest,Reg diagnosticRegistration){Published{layoutDigest=List.copyOf(layoutDigest);}}
 
     static void verifyLocked(R8WordBuilder b,Request request,WorkerIdentity worker,Reg directory,Reg entryPlan,TerminalProof terminal,Registration actual,Label unknown){
         Objects.requireNonNull(actual);Environment env=request.environment();var admission=worker.admission();
@@ -42,11 +53,36 @@ final class R8NativeActorTerminalProducer {
         for(Reg proof:List.of(actual.packet(),actual.escrowIdentity(),actual.escrowLifetime(),actual.frameClosure(),actual.custody(),actual.storageEvidence()))nonzero(b,proof,unknown);
         var result=function.function().signature().resultType();String resultId=result==null?"void":result.id();String terminalId=R8ResultTypes.helperId("ActorTerminalValue",List.of(resultId));
         var declared=env.graph().types().get(terminalId);if(declared!=null){if(request.terminalLayout()!=actual.layout()||actual.layout()==null||actual.layout().slots().size()!=1||actual.layout().slots().get(0).type()!=declared)throw invalid("Actual producer omitted the exact selected terminal variant layout");}
-        else if(request.terminalLayout()!=null||actual.layout()!=function.result()||actual.layout().packet()==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual spawn-only internal completion packet must use selected accepted function completion layout");
+        else if(request.terminalLayout()!=null||actual.layout()!=function.result()&&actual.layout()!=function.actorStatus()||actual.layout().packet()==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual spawn-only terminal packet must use selected function completion or observed status layout");
         var backing=Objects.requireNonNull(actual.backing(),"Actual protected terminal frame backing required");equal(b,backing.packet(),actual.packet(),unknown);equal(b,backing.evidence(),actual.storageEvidence(),unknown);
         var frame=R8NativeActorResultTransport.frame(b,directory,actual.layout(),actual.instance(),backing,unknown);
+        if(declared==null&&actual.layout()==function.actorStatus())verifyStatusOnly(b,directory,terminal,actual,unknown);
+        else if(actual.status()!=null)throw invalid("Typed actor completion cannot carry status-only disposition");
         if(declared!=null){var slots=R8NativeValueFrame.loadFrame(b,env.graph(),frame,unknown);if(slots.size()!=1)throw invalid("Exact terminal variant frame required");var slot=slots.get(0);R8NativeActorResultTransport.terminal(b,terminal.kind(),slot,unknown);verifyTypedCustody(b,env,directory,slot,actual,unknown);}
         else{var header=R8NativeValueFrame.readPacketHeader(b,frame,unknown);Reg matched=b.literal(0);for(var choice:actual.layout().packet().choices()){Label next=b.label("actor-terminal-internal-choice-next");Reg selected=and(b,eq(b,header.kind(),b.literal(choice.code())),eq(b,header.typeIndex(),b.literal(choice.typeIndex())));b.branchZero(selected,next);constant(b,matched,0,unknown);b.literal(matched,1);R8NativeActorResultTransport.internalTerminal(b,terminal.kind(),choice,unknown);var value=R8NativeValueFrame.loadPacketChoice(b,env.graph(),frame,header,choice,unknown);if(value!=null)verifyTypedCustody(b,env,directory,value,actual,unknown);b.mark(next);}constant(b,matched,1,unknown);}
+    }
+
+    private static void verifyStatusOnly(R8WordBuilder b,Reg directory,TerminalProof terminal,Registration actual,Label unknown){
+        StatusOnly status=Objects.requireNonNull(actual.status(),"Actual no-payload completion observation required");
+        List<Reg> supplied=List.of(status.packet(),status.entryPlan(),status.functionIndex(),status.child(),status.childGeneration(),status.kind(),status.completion(),status.frameClosure());
+        List<Reg> expected=List.of(actual.packet(),actual.entryPlan(),actual.functionIndex(),actual.child(),actual.childGeneration(),terminal.kind(),terminal.proof(),actual.frameClosure());
+        for(int i=0;i<supplied.size();i++)equal(b,supplied.get(i),expected.get(i),unknown);
+        constant(b,status.payloadPresent(),0,unknown);nonzero(b,status.observation(),unknown);
+        emptyEscrowLocked(b,directory,actual.escrowScope(),actual.child(),unknown);
+    }
+
+    static void emptyEscrowLocked(R8WordBuilder b,Reg directory,Reg escrow,Reg child,Label unknown){
+        Table descriptors=table(b,directory,"DescriptorHeader",unknown);Reg index=b.literal(0);Label scan=b.label("status-only-escrow-scan"),next=b.label("status-only-escrow-next"),done=b.label("status-only-escrow-ready");
+        b.mark(scan);b.branchZero(ult(b,index,descriptors.used()),done);Reg row=row(b,descriptors,index,unknown);b.branchZero(eq(b,field(b,row,"DescriptorHeader","scope_id"),escrow),next);
+        equal(b,field(b,row,"DescriptorHeader","owner_actor_id"),child,unknown);Reg state=field(b,row,"DescriptorHeader","state");
+        constant(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"))),0,unknown);constant(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"))),0,unknown);
+        b.mark(next);b.move(index,add(b,index,b.literal(1)));b.jump(scan);b.mark(done);
+        for(String kind:List.of("AllocationHeader","LeaseRecord")){
+            Table table=table(b,directory,kind,unknown);b.literal(index,0);Label inventory=b.label("status-only-resource-inventory"),skip=b.label("status-only-resource-next"),clear=b.label("status-only-resource-ready");
+            b.mark(inventory);b.branchZero(ult(b,index,table.used()),clear);Reg item=row(b,table,index,unknown);boolean lease=kind.equals("LeaseRecord");b.branchZero(eq(b,field(b,item,kind,lease?"holder_scope":"scope_id"),escrow),skip);
+            expectedField(b,item,kind,"state",R8NativeSidecars.enumCode(lease?"ENUM_LEASE_STATE":"ENUM_ALLOC_STATE",lease?"RELEASED":"RETIRED"),unknown);
+            b.mark(skip);b.move(index,add(b,index,b.literal(1)));b.jump(inventory);b.mark(clear);
+        }
     }
 
     private static void verifyTypedCustody(R8WordBuilder b,Environment env,Reg directory,R8NativeValueLowering.Slot slot,Registration actual,Label unknown){
@@ -70,5 +106,8 @@ final class R8NativeActorTerminalProducer {
         Objects.requireNonNull(observed);List<Reg> supplied=List.of(observed.packet(),observed.entryPlan(),observed.child(),observed.childGeneration(),observed.escrowScope(),observed.escrowIdentity(),observed.escrowLifetime(),observed.event(),observed.clock(),observed.custody(),observed.storageEvidence());
         List<Reg> expected=List.of(actual.packet(),actual.entryPlan(),actual.child(),actual.childGeneration(),actual.escrowScope(),actual.escrowIdentity(),actual.escrowLifetime(),event,clock,actual.custody(),actual.storageEvidence());
         for(int i=0;i<supplied.size();i++)equal(b,supplied.get(i),expected.get(i),unknown);nonzero(b,observed.observation(),unknown);
+        equal(b,observed.functionIndex(),actual.functionIndex(),unknown);List<Reg> digest=R8NativeActorResultTransport.layoutDigest(b,actual.layout());if(digest.size()!=observed.layoutDigest().size())throw invalid("Actual terminal layout registration digest population differs");for(int i=0;i<digest.size();i++)equal(b,digest.get(i),observed.layoutDigest().get(i),unknown);
+        // The independent actual diagnostic producer binds this field when the protected material is available.
+        constant(b,observed.diagnosticRegistration(),0,unknown);
     }
 }

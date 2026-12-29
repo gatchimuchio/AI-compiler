@@ -59,6 +59,8 @@ final class R8NativeActorLoanTransport {
         Grant actorLoanLocked(R8WordBuilder b,R8NativeActorServices.Request request,R8NativeActorServices.Spawn spawn,Reservation reservation,Leaf leaf,Label unavailable,Label unknown);
         R8NativeOrdinaryLoanEntry.Retained retainedActorSourceLoansLocked(R8WordBuilder b,R8NativeActorServices.Request request,R8NativeActorServices.Spawn spawn,Reservation reservation,
                                                                         R8NativeHelperPlans.FunctionEntry expected,Label unavailable,Label unknown);
+        R8NativeDynamicLoanEntry.Retained retainedActorDynamicSourceLoansLocked(R8WordBuilder b,R8NativeActorServices.Request request,R8NativeActorServices.Spawn spawn,Reservation reservation,
+                                                                               R8NativeHelperPlans.FunctionEntry expected,Label unavailable,Label unknown);
         /** Actual independent per-leaf retained entry receipt and group completion; no activation while child is gated. */
         Observed actorLoansCommittedLocked(R8WordBuilder b,R8NativeActorServices.Spawn spawn,Reservation reservation,List<Receipt> receipts,Reg startEvent,Reg startClock,Label unknown);
     }
@@ -97,8 +99,7 @@ final class R8NativeActorLoanTransport {
         var env=request.environment();Runtime rt=reserved.runtime();
         if(leaf.dynamic()){
             var c=R8NativeArenaAllocator.preflightDynamicBorrowLocked(b,rt,directory,env,leaf.dynamicShape(),spawn.actorId(),spawn.actorScope(),leaf.write(),denied,invalid);
-            // A prior borrowed whole-array origin requires its own captured source escape proof.
-            constant(b,c.view().borrowed(),0,denied);Reg life=field(b,c.view().allocation(),"AllocationHeader","lifetime_id");
+            Reg life=field(b,c.view().allocation(),"AllocationHeader","lifetime_id");
             return new Candidate(c.view().allocationId(),c.view().generation(),b.literal(0),c.extent(),c.parent(),b.literal(leaf.write()?3:1),c.access(),life,b.literal(0),c.view().allocation(),null,c);
         }
         var c=R8NativeArenaAllocator.preflightActorOrdinaryLoanLocked(b,rt,directory,leaf.source(),env.index(b,leaf.type()),spawn.actorId(),spawn.actorScope(),leaf.write(),leaf.type().linear(),leaf.moving(),denied,invalid);
@@ -124,33 +125,54 @@ final class R8NativeActorLoanTransport {
     }
     private static void verifySourceEscape(R8WordBuilder b,R8NativeActorServices.Request request,R8NativeActorServices.Spawn spawn,Reservation reserved,Authority authority,
                                            Candidate candidate,Grant grant,Reg directory,Label denied,Label invalid){
-        if(candidate.ordinary()==null)return;Reference reference=candidate.ordinary();Environment env=request.environment();
+        Reference reference=candidate.ordinary();Environment env=request.environment();
         Label noSelected=b.label("actor-loan-no-selected-source"),done=b.label("actor-loan-source-escape-complete");Reg found=zero(b);
-        b.branchZero(reference.leaseId(),noSelected);var bound=env.frameLoans();R8NativeOrdinaryLoanEntry.EntryRows entered=null;
-        if(bound==null)b.jump(denied);
-        else if(bound.retainedEntry()==null)entered=bound.actual();
-        else if(R8NativeOrdinaryLoanEntry.needsCapture(bound.retainedEntry())){
-            var retained=Objects.requireNonNull(authority.retainedActorSourceLoansLocked(b,request,spawn,reserved,bound.retainedEntry(),denied,invalid));
-            entered=R8NativeOrdinaryLoanEntry.verifyRetained(b,env,bound.retainedEntry(),retained,directory,invalid);
+        if(reference!=null){
+            b.branchZero(reference.leaseId(),noSelected);var bound=env.frameLoans();R8NativeOrdinaryLoanEntry.EntryRows entered=null;
+            if(bound==null)b.jump(denied);
+            else if(bound.retainedEntry()==null)entered=bound.actual();
+            else if(R8NativeOrdinaryLoanEntry.needsCapture(bound.retainedEntry())){
+                var retained=Objects.requireNonNull(authority.retainedActorSourceLoansLocked(b,request,spawn,reserved,bound.retainedEntry(),denied,invalid));
+                entered=R8NativeOrdinaryLoanEntry.verifyRetained(b,env,bound.retainedEntry(),retained,directory,invalid);
+            }
+            if(entered!=null){
+                equal(b,entered.scope(),env.scope(),invalid);equal(b,entered.lifetime(),grant.sourceScopeLifetime(),invalid);nonzero(b,entered.frameReceipt(),invalid);nonzero(b,entered.captureEvidence(),invalid);
+                for(var saved:entered.loans())if(saved.passMode().equals("BORROW")){
+                    Label next=b.label("actor-loan-other-source-entry");b.branchZero(saved.hasLease(),next);
+                    b.branchZero(R8NativeOrdinaryStorageView.ancestor(b,directory,reference,saved.lease(),invalid),next);constant(b,found,0,invalid);b.literal(found,1);
+                    verifyEscapeProof(b,env,spawn,candidate,grant.sourceEscape(),saved.allowedStorageDestination(),entered.ticket(),entered.frameReceipt(),entered.captureEvidence(),entered.lifetime(),saved.ordinal(),saved.piece(),saved.originalReceipt(),saved.lease(),saved.typeIndex(),saved.allocation(),saved.generation(),directory,denied,invalid);b.mark(next);
+                }
+            }
+        }else b.branchZero(candidate.dynamic().view().borrowed(),noSelected);
+        // A derived element reference and a nested whole-array loan both retain the actual originating dynamic BORROW policy.
+        var dynamicBound=env.dynamicFrameLoans();R8NativeDynamicLoanEntry.EntryRows dynamicRows=null;
+        if(dynamicBound==null)b.jump(denied);
+        else if(dynamicBound.retainedEntry()==null)dynamicRows=dynamicBound.actual();
+        else if(R8NativeDynamicLoanEntry.needsCapture(dynamicBound.retainedEntry())){
+            var retained=Objects.requireNonNull(authority.retainedActorDynamicSourceLoansLocked(b,request,spawn,reserved,dynamicBound.retainedEntry(),denied,invalid));
+            dynamicRows=R8NativeDynamicLoanEntry.verifyRetained(b,env,dynamicBound.retainedEntry(),retained,directory,invalid);
         }
-        if(entered!=null){
-            equal(b,entered.scope(),env.scope(),invalid);equal(b,entered.lifetime(),grant.sourceScopeLifetime(),invalid);nonzero(b,entered.frameReceipt(),invalid);nonzero(b,entered.captureEvidence(),invalid);
-            for(var saved:entered.loans())if(saved.passMode().equals("BORROW")){
-                Label next=b.label("actor-loan-other-source-entry");b.branchZero(saved.hasLease(),next);
-                b.branchZero(R8NativeOrdinaryStorageView.ancestor(b,directory,reference,saved.lease(),invalid),next);constant(b,found,0,invalid);b.literal(found,1);
-                var destination=saved.allowedStorageDestination();var proof=grant.sourceEscape();
-                if(destination==null||proof==null)b.jump(denied);
-                else{
-                    List<Reg> supplied=List.of(proof.ticket(),proof.frameReceipt(),proof.captureEvidence(),proof.ordinal(),proof.piece(),proof.originalReceipt(),proof.sourceLease(),proof.selectedLease(),proof.sourceType(),proof.sourceScope(),proof.sourceScopeLifetime(),proof.referenceLifetime(),proof.recipientScope(),proof.recipientLifetime());
-                    List<Reg> expected=List.of(entered.ticket(),entered.frameReceipt(),entered.captureEvidence(),b.literal(saved.ordinal()),b.literal(saved.piece()),saved.originalReceipt(),saved.lease(),reference.leaseId(),saved.typeIndex(),env.scope(),entered.lifetime(),reference.life(),spawn.actorScope(),spawn.actorLifetime());
-                    for(int i=0;i<expected.size();i++)equal(b,supplied.get(i),expected.get(i),denied);
-                    equal(b,saved.allocation(),reference.allocationId(),denied);equal(b,saved.generation(),reference.generation(),denied);
-                    R8NativeSharedTransport.exactProfile(b,directory,proof.destinationProfile(),destination,invalid);nonzero(b,proof.destinationEvidence(),denied);
-                }b.mark(next);
+        if(dynamicRows!=null){
+            equal(b,dynamicRows.scope(),env.scope(),invalid);equal(b,dynamicRows.lifetime(),grant.sourceScopeLifetime(),invalid);nonzero(b,dynamicRows.frameReceipt(),invalid);nonzero(b,dynamicRows.captureEvidence(),invalid);
+            for(var saved:dynamicRows.loans()){
+                Label next=b.label("actor-loan-other-dynamic-source-entry");b.branchZero(saved.active(),next);
+                Reg ancestor=reference!=null?R8NativeOrdinaryStorageView.ancestor(b,directory,reference,saved.lease(),invalid):R8NativeDynamicLowering.ancestor(b,candidate.dynamic().view(),directory,table(b,directory,"LeaseRecord",invalid),saved.lease(),invalid);
+                b.branchZero(ancestor,next);constant(b,found,0,invalid);b.literal(found,1);
+                verifyEscapeProof(b,env,spawn,candidate,grant.sourceEscape(),saved.allowedDestination(),dynamicRows.ticket(),dynamicRows.frameReceipt(),dynamicRows.captureEvidence(),dynamicRows.lifetime(),saved.ordinal(),saved.piece(),saved.originalReceipt(),saved.lease(),saved.typeIndex(),saved.allocation(),saved.generation(),directory,denied,invalid);
+                equal(b,saved.sourceLifetime(),candidate.lifetime(),denied);b.mark(next);
             }
         }
+        if(reference==null)nonzero(b,found,denied);
         b.branchZero(found,noSelected);b.jump(done);b.mark(noSelected);
         if(grant.sourceEscape()!=null){constant(b,grant.sourceEscape().originalReceipt(),0,denied);constant(b,grant.sourceEscape().sourceLease(),0,denied);}b.mark(done);
+    }
+    private static void verifyEscapeProof(R8WordBuilder b,Environment env,R8NativeActorServices.Spawn spawn,Candidate candidate,SourceEscape proof,R8SymbolCodec.RecordValue destination,
+                                          Reg ticket,Reg frameReceipt,Reg capture,Reg sourceScopeLifetime,int ordinal,int piece,Reg originalReceipt,Reg sourceLease,Reg type,Reg allocation,Reg generation,Reg directory,Label denied,Label invalid){
+        if(destination==null||proof==null){b.jump(denied);return;}
+        List<Reg> supplied=List.of(proof.ticket(),proof.frameReceipt(),proof.captureEvidence(),proof.ordinal(),proof.piece(),proof.originalReceipt(),proof.sourceLease(),proof.selectedLease(),proof.sourceType(),proof.sourceScope(),proof.sourceScopeLifetime(),proof.referenceLifetime(),proof.recipientScope(),proof.recipientLifetime());
+        List<Reg> expected=List.of(ticket,frameReceipt,capture,b.literal(ordinal),b.literal(piece),originalReceipt,sourceLease,candidate.parent(),type,env.scope(),sourceScopeLifetime,candidate.lifetime(),spawn.actorScope(),spawn.actorLifetime());
+        for(int i=0;i<expected.size();i++)equal(b,supplied.get(i),expected.get(i),denied);equal(b,allocation,candidate.allocation(),denied);equal(b,generation,candidate.generation(),denied);
+        R8NativeSharedTransport.exactProfile(b,directory,proof.destinationProfile(),destination,invalid);nonzero(b,proof.destinationEvidence(),denied);
     }
     private static Reg zero(R8WordBuilder b){Reg result=b.fresh();b.literal(result,0);return result;}
     private static void metadataCapacity(R8WordBuilder b,Reg directory,Counts counts,Label denied,Label invalid){

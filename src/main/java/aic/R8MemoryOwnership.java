@@ -399,7 +399,12 @@ final class R8MemoryOwnership {
         parcel.closed=true;return new CallParcel(this,destination,parcel.source,received,parcel.mode,actualTransfer);
     }
     synchronized void confirmActorResultValue(Step step,Scope escrow,Scope destination,Value original,Value received,ContentRef actualTransfer){
-        if(escrow.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||escrow.actor().equals(destination.actor())||!step.actor.equals(destination.actor()))throw fault("Actual actor result scope transition required");store.verifyPresent(actualTransfer);verifyTransportedValue(original,received,destination);if(!leaves(received).isEmpty())throw fault("Actual result has unbound linear owner population");store.verifyPresent(authority.confirmActorResult(step,escrow,destination,original,received,actualTransfer));
+        if(escrow.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||escrow.actor().equals(destination.actor())||!step.actor.equals(destination.actor()))throw fault("Actual actor result scope transition required");store.verifyPresent(actualTransfer);verifyTransportedValue(original,received,destination);if(received!=null&&!leaves(received).isEmpty())throw fault("Actual result has unbound linear owner population");store.verifyPresent(authority.confirmActorResult(step,escrow,destination,original,received,actualTransfer));
+    }
+    synchronized CallParcel projectReceivedActorResult(CallParcel parcel,R8MemoryOwnership recipient,Value visible,ContentRef actualProjection){
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN)throw fault("Actual unbound received actor parcel required");Objects.requireNonNull(recipient);store.verifyPresent(actualProjection);recipient.store.verifyPresent(actualProjection);
+        Set<LeafId> source=new LinkedHashSet<>(),target=new LinkedHashSet<>();for(Leaf leaf:leaves(parcel.value))source.add(leaf.id());for(Leaf leaf:recipient.leaves(visible))target.add(leaf.id());if(!source.equals(target))throw fault("Actor result projection dropped or duplicated actual received ownership");parcel.closed=true;
+        return new CallParcel(recipient,parcel.recipient,parcel.source,visible,parcel.mode,actualProjection);
     }
     synchronized boolean hasOwnedLeaves(Value value){return value!=null&&!leaves(value).isEmpty();}
     synchronized void settleDetachedResult(CallParcel parcel,Scope escrow,Scope supervisor,Value original,Value retained,ContentRef settlement){
@@ -432,7 +437,7 @@ final class R8MemoryOwnership {
                 var a=left.identity();var b=right.identity();store.verifyPresent(b.evidence());identities.verifyCurrent(after.type(),b);
                 if(!a.runId().equals(b.runId())||!a.generation().equals(b.generation())||!Objects.equals(a.allocationIdentity(),b.allocationIdentity())||!Objects.equals(a.byteOffset(),b.byteOffset())||!Objects.equals(a.length(),b.length())||!Objects.equals(a.capacity(),b.capacity()))throw fault("Actual actor successor changed backing identity or typed extent");
                 if(Set.of(TypeKind.REFERENCE,TypeKind.DYNAMIC_ARRAY).contains(after.type().kind())&&!b.actorIdentity().equals(Long.toString(destination.actor().actorId())))throw fault("Actual memory successor holder differs from recipient");
-                if(after.type().kind()==TypeKind.FUNCTION_REF&&!a.objectIdentity().equals(b.objectIdentity()))throw fault("Actual actor transfer changed function identity");
+                if(Set.of(TypeKind.FUNCTION_REF,TypeKind.TASK,TypeKind.THREAD).contains(after.type().kind())&&!a.objectIdentity().equals(b.objectIdentity()))throw fault("Actual actor transfer changed stable function or actor identity");
                 if(after.type().kind()==TypeKind.EFFECT_TOKEN&&!a.actorIdentity().equals(b.actorIdentity()))throw fault("Existing effect token chain cannot change actor");
             }else if(before instanceof R8LogicalValue.SymbolicAddress||after instanceof R8LogicalValue.SymbolicAddress||!before.equals(after))throw fault("Actual actor transfer changed logical value bits");
         }

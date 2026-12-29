@@ -78,6 +78,13 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
         private final R8NativeHelperPlans owner;private final Function function;private final long functionIndex;private final FunctionRegistry registry;private final ContentRef signature,ref;private final FrameShape args,result;
         private FunctionEntry(R8NativeHelperPlans owner,Function function,long functionIndex,FunctionRegistry registry,ContentRef signature,ContentRef ref,FrameShape args,FrameShape result){this.owner=owner;this.function=function;this.functionIndex=functionIndex;this.registry=registry;this.signature=signature;this.ref=ref;this.args=args;this.result=result;}
         Function function(){return function;}Graph graph(){return owner.graph;}long functionIndex(){return functionIndex;}FunctionRegistry registry(){return registry;}ContentRef signature(){return signature;}ContentRef ref(){return ref;}FrameShape args(){return args;}FrameShape result(){return result;}
+        Layouts layouts(){return owner.layouts;}
+        Map<String,Long> typeIndices(){return owner.indices.typeIndices();}
+        FrameShape actorStatus(){return owner.actorStatusFrame();}
+        FrameShape actorTerminal(){
+            Type result=function.signature().resultType();String id=R8ResultTypes.helperId("ActorTerminalValue",List.of(result==null||result.isVoid()?"void":result.id()));
+            Type declared=owner.graph.types().get(id);return declared==null?null:owner.actorTerminalFrame(declared);
+        }
         List<Piece> transportPieces(LogicalId logical,Type type){return owner.transportPieces(logical,type);}
         ContentRef retainVariadic(Map<String,Object> actual){return owner.json("private-variadic-binding",actual);}
     }
@@ -97,6 +104,7 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
     private final Map<ContentRef,Compiled> compiled=new LinkedHashMap<>();private final Map<String,Compiled> byOperation=new LinkedHashMap<>();private final Set<String> building=new HashSet<>();private final Map<String,Long> pieceCounts=new LinkedHashMap<>();
     private final Map<String,FunctionEntry> entries=new LinkedHashMap<>();private final Map<String,FunctionCall> calls=new LinkedHashMap<>();
     private final Map<String,FrameShape> actorTerminalFrames=new LinkedHashMap<>();
+    private FrameShape actorStatusFrame;
     private long next;
     R8NativeHelperPlans(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,Layouts layouts,R8Budget.Profile budget,RegistryBinding indices,NestedAuthority nested,String prefix,R8SymbolJson.Checkpoint checkpoint){
         this.store=Objects.requireNonNull(store);this.accepted=Objects.requireNonNull(accepted);graph=accepted.graph();this.layouts=Objects.requireNonNull(layouts);this.budget=Objects.requireNonNull(budget);this.indices=Objects.requireNonNull(indices);this.nested=Objects.requireNonNull(nested);this.prefix=Objects.requireNonNull(prefix);this.checkpoint=Objects.requireNonNull(checkpoint);
@@ -213,6 +221,13 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
         FrameShape old=actorTerminalFrames.get(terminal.id());if(old!=null)return old;
         LogicalId logical=new LogicalId("ACTOR_TERMINAL_PACKET","PRIVATE_ACTOR_TERMINAL",terminal.id());List<Piece> pieces=transportPieces(logical,terminal);FrameShape frame=frame("actor-terminal",List.of(new Occurrence(0,0,logical,terminal,pieces)));
         long total=Math.addExact(frame.totalBytes(),frame.initBitmapBytes());if(total>budget.cap("native_memory"))throw new AicException("E_LIMIT","Actual actor terminal packet exceeds native memory budget");actorTerminalFrames.put(terminal.id(),frame);return frame;
+    }
+    /** Internal terminal status envelope for a known completion without user payload. */
+    private synchronized FrameShape actorStatusFrame(){
+        checkpoint.check();if(actorStatusFrame!=null)return actorStatusFrame;
+        List<PacketChoice> choices=new ArrayList<>();
+        for(String status:List.of("FAILED","CANCELLED","TRAPPED","TIMEOUT","LIMIT"))choices.add(new PacketChoice("ACTOR_STATUS_"+status,R8NativeSsaCarrier.ActorGeometry.code("TERMINAL",status),0,null,-1));
+        actorStatusFrame=frame("internal-actor-status",List.of(),choices);return actorStatusFrame;
     }
     private Occurrence packetSlot(Function function,String kind,Type type,int index){LogicalId id=new LogicalId(function.id(),kind,type.id());long expected=count(type);if(expected>budget.cap("per_file_bytes"))throw new AicException("E_LIMIT","Actual function completion packet exceeds admitted piece extent");List<Piece> pieces=new ArrayList<>();splitTransport(id,type,0,List.of(),false,pieces);if(pieces.size()!=expected)throw invalid("Function completion packet piece population differs from exact type");return new Occurrence(index,0,id,type,pieces);}
     synchronized FunctionEntry functionEntry(R8LegalIR.Result legal,Function function,FunctionRegistry registry){

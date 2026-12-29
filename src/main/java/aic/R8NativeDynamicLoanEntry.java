@@ -32,16 +32,25 @@ final class R8NativeDynamicLoanEntry {
         /** Protected lookup of the actual admitted frame and retained boundary receipt. */
         FrameGrant frameLocked(R8WordBuilder b,Environment env,FunctionEntry entry,EntryFrames frames,Label unknown);
         LeafGrant leafLocked(R8WordBuilder b,FrameGrant frame,R8NativeDynamicLoan.Leaf leaf,Label unknown);
+        Reg confirmCapturedLocked(R8WordBuilder b,FrameGrant frame,List<EntryLoan> captured,Label unknown);
     }
     record EntryLoan(int ordinal,int piece,List<R8LegalIR.PathStep> path,ParamSpec parameter,Type type,Reg typeIndex,Reg active,
                      Reg originalSource,Reg descriptor,Reg length,Reg capacity,Reg allocation,Reg generation,Reg lease,Reg access,
                      Reg parentLease,Reg ownerScope,Reg sourceLifetime,Reg originalReceipt){
         EntryLoan{path=List.copyOf(path);}
         ValueShape borrowed(){return shape(type,descriptor,length,capacity);}
+        R8SymbolCodec.RecordValue allowedDestination(){
+            var policy=parameter.borrowPolicy();if(policy==null||!R8TypedCore.text(policy,"lifetime").equals("SOURCE_LIFETIME")||!R8TypedCore.text(policy,"escape").equals("DECLARED_DESTINATION"))return null;
+            var value=R8TypedCore.option(policy.field("destination_policy_ref"));return value==null?null:R8TypedCore.record(value);
+        }
     }
-    record EntryRows(Reg ticket,Reg frameReceipt,Reg callerScope,Reg callerLifetime,Reg scope,Reg lifetime,List<EntryLoan> loans){
+    record EntryRows(Reg ticket,Reg frameReceipt,Reg callerScope,Reg callerLifetime,Reg scope,Reg lifetime,Reg captureEvidence,List<EntryLoan> loans){
         EntryRows{loans=List.copyOf(loans);}
     }
+    record FrameLoans(EntryRows actual,FunctionEntry retainedEntry){
+        FrameLoans{if(actual!=null&&retainedEntry!=null)throw invalid("Actual dynamic entry capture and retained lookup are distinct routes");}
+    }
+    record Retained(FrameGrant frame,R8NativeValueFrame.Regions regions,List<EntryLoan> loans,Reg captureEvidence){Retained{loans=List.copyOf(loans);}}
     private static ValueShape shape(Type type,Reg descriptor,Reg length,Reg capacity){
         return new ValueShape(type,List.of(new Piece(descriptor,0,64),new Piece(length,64,64),new Piece(capacity,128,64)));
     }
@@ -49,6 +58,11 @@ final class R8NativeDynamicLoanEntry {
     static boolean needsCapture(FunctionEntry entry,List<Slot> entered){
         var fixed=entry.function().signature().parameters();if(entered.size()<fixed.size())throw invalid("Actual fixed dynamic loan arguments unavailable");
         for(int i=0;i<fixed.size();i++)if(R8NativeDynamicLoan.needsTransport(fixed.get(i),entered.get(i)))return true;
+        return false;
+    }
+    static boolean needsCapture(FunctionEntry entry){
+        var fixed=entry.function().signature().parameters();for(int i=0;i<fixed.size();i++)if(fixed.get(i).passMode().equals("BORROW"))
+            for(var piece:entry.args().slots().get(i).pieces())if(piece.piece().type().kind()==R8TypedCore.TypeKind.DYNAMIC_ARRAY)return true;
         return false;
     }
     private static void clockMember(R8WordBuilder b,Reg directory,Reg identity,Reg actor,Reg generation,Label unknown){
@@ -158,14 +172,52 @@ final class R8NativeDynamicLoanEntry {
                 constant(b,eq(b,previous.descriptor(),saved.descriptor()),0,failed);constant(b,eq(b,previous.lease(),saved.lease()),0,failed);b.mark(distinct);}
             loans.add(saved);
         }
-        EntryRows result=new EntryRows(freeze(b,frame.ticket()),freeze(b,frame.frameReceipt()),freeze(b,frame.callerScope()),freeze(b,frame.callerLifetime()),freeze(b,frame.scope()),freeze(b,frame.lifetime()),loans);
+        Reg capture=Objects.requireNonNull(authority.confirmCapturedLocked(b,frame,loans,failed));nonzero(b,capture,failed);
+        EntryRows result=new EntryRows(freeze(b,frame.ticket()),freeze(b,frame.frameReceipt()),freeze(b,frame.callerScope()),freeze(b,frame.callerLifetime()),freeze(b,frame.scope()),freeze(b,frame.lifetime()),freeze(b,capture),loans);
         release(b,gate);b.jump(done);b.mark(failed);release(b,gate);b.jump(unknown);b.mark(done);return result;
+    }
+    /** Reconstruct the immutable original entered bank in an independently emitted helper, retaining the actual historical loan rows. */
+    static EntryRows verifyRetained(R8WordBuilder b,Environment env,FunctionEntry entry,Retained retained,Reg directory,Label unknown){
+        if(entry.graph()!=env.graph()||!needsCapture(entry))throw invalid("Exact retained dynamic frame population required");
+        FrameGrant frame=Objects.requireNonNull(retained.frame());var regions=Objects.requireNonNull(retained.regions());
+        var in=R8NativeValueFrame.bindFrame(b,entry.args(),frame.arguments(),frame.runtimeInstance(),regions.args(),regions.argsBitmap(),unknown);
+        var out=R8NativeValueFrame.bindFrame(b,entry.result(),frame.result(),frame.runtimeInstance(),regions.result(),regions.resultBitmap(),unknown);
+        R8NativeValueFrame.disjoint(b,in,out,unknown);verifyFrame(b,env,entry,new EntryFrames(frame.runtimeInstance(),in,out),frame,directory,unknown);nonzero(b,retained.captureEvidence(),unknown);
+        List<Slot> entered=R8NativeValueFrame.loadFrame(b,env.graph(),in,unknown);var fixed=entry.function().signature().parameters();List<R8NativeDynamicLoan.Plan> plans=new ArrayList<>();
+        for(int i=0;i<fixed.size();i++)if(R8NativeDynamicLoan.needsTransport(fixed.get(i),entered.get(i)))plans.add(R8NativeDynamicLoan.plan(b,env,i,fixed.get(i),entered.get(i),unknown));
+        int count=plans.stream().mapToInt(plan->plan.leaves().size()).sum();if(retained.loans().size()!=count)throw invalid("Exact retained helper dynamic loan population differs");
+        List<EntryLoan> rows=new ArrayList<>();int cursor=0;
+        for(var plan:plans)for(var leaf:plan.leaves()){
+            EntryLoan saved=retained.loans().get(cursor++);ValueShape source=leaf.source();var path=plan.snapshot().pieces().get(leaf.descriptorIndex()).path();
+            if(saved.ordinal()!=leaf.ordinal()||saved.piece()!=leaf.descriptorIndex()||!saved.path().equals(path)||!saved.type().equals(source.type()))throw invalid("Exact retained helper dynamic argument path differs");
+            equal(b,saved.typeIndex(),env.index(b,source.type()),unknown);equal(b,saved.active(),leaf.active(),unknown);equal(b,saved.descriptor(),source.word(0,64),unknown);
+            equal(b,saved.length(),source.word(8,64),unknown);equal(b,saved.capacity(),source.word(16,64),unknown);
+            constant(b,saved.access(),R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS",leaf.write()?"WRITE":"READ"),unknown);
+            Label absent=b.label("retained-helper-dynamic-inactive"),released=b.label("retained-helper-dynamic-released"),ready=b.label("retained-helper-dynamic-proven");
+            b.branchZero(saved.active(),absent);for(Reg id:List.of(saved.originalSource(),saved.descriptor(),saved.allocation(),saved.generation(),saved.lease(),saved.ownerScope(),saved.sourceLifetime(),saved.originalReceipt()))nonzero(b,id,unknown);
+            constant(b,eq(b,saved.originalSource(),saved.descriptor()),0,unknown);atMost(b,saved.length(),saved.capacity(),unknown);
+            String h="DescriptorHeader";Reg descriptor=lookup(b,table(b,directory,h,unknown),saved.descriptor(),unknown);
+            expectedField(b,descriptor,h,"value_kind",R8NativeSidecars.enumCode("TYPE_KIND_CODE","dynamic_array"),unknown);equal(b,field(b,descriptor,h,"type_registry_index"),saved.typeIndex(),unknown);
+            equal(b,field(b,descriptor,h,"owner_actor_id"),frame.actor(),unknown);equal(b,field(b,descriptor,h,"scope_id"),frame.scope(),unknown);
+            constant(b,eq(b,field(b,descriptor,h,"state"),b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"))),0,unknown);
+            String l="LeaseRecord";Reg lease=lookup(b,table(b,directory,l,unknown),saved.lease(),unknown);equal(b,field(b,lease,l,"allocation_id"),saved.allocation(),unknown);equal(b,field(b,lease,l,"generation"),saved.generation(),unknown);
+            equal(b,field(b,lease,l,"parent_lease"),saved.parentLease(),unknown);equal(b,field(b,lease,l,"holder_scope"),frame.scope(),unknown);equal(b,field(b,lease,l,"access"),saved.access(),unknown);
+            Reg state=field(b,lease,l,"state");b.branchZero(not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED")))),released);
+            constant(b,state,R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),unknown);var view=R8NativeDynamicLowering.view(b,saved.borrowed(),env,directory,unknown);
+            constant(b,view.borrowed(),1,unknown);equal(b,view.ownerBinding(),saved.lease(),unknown);equal(b,view.allocationId(),saved.allocation(),unknown);equal(b,view.generation(),saved.generation(),unknown);
+            equal(b,field(b,view.allocation(),"AllocationHeader","scope_id"),saved.ownerScope(),unknown);equal(b,field(b,view.allocation(),"AllocationHeader","lifetime_id"),saved.sourceLifetime(),unknown);
+            R8NativeAddressLowering.contains(b,slice(b,directory,field(b,view.allocation(),"AllocationHeader","lease_table_ref"),"ID_WORD",unknown),saved.lease(),unknown);b.mark(released);b.jump(ready);
+            b.mark(absent);for(Reg id:List.of(saved.originalSource(),saved.descriptor(),saved.length(),saved.capacity(),saved.allocation(),saved.generation(),saved.lease(),saved.parentLease(),saved.ownerScope(),saved.sourceLifetime()))constant(b,id,0,unknown);b.mark(ready);
+            for(EntryLoan earlier:rows){Label different=b.label("retained-helper-dynamic-distinct");b.branchZero(earlier.active(),different);b.branchZero(saved.active(),different);constant(b,eq(b,earlier.lease(),saved.lease()),0,unknown);b.mark(different);}
+            rows.add(new EntryLoan(saved.ordinal(),saved.piece(),path,leaf.parameter(),saved.type(),saved.typeIndex(),saved.active(),saved.originalSource(),saved.descriptor(),saved.length(),saved.capacity(),saved.allocation(),saved.generation(),saved.lease(),saved.access(),saved.parentLease(),saved.ownerScope(),saved.sourceLifetime(),saved.originalReceipt()));
+        }
+        return new EntryRows(frame.ticket(),frame.frameReceipt(),frame.callerScope(),frame.callerLifetime(),frame.scope(),frame.lifetime(),retained.captureEvidence(),rows);
     }
     /** Exact original loan population and immutable shape at known frame exit. */
     static List<R8NativeDynamicLoan.CloseLoan> validateClose(R8WordBuilder b,EntryRows entered,R8NativeDynamicLoan.CloseReservation reserved,
                                                              List<R8NativeDynamicLoan.CloseLoan> requested,Label invalid){
         requested=List.copyOf(requested);if(requested.size()!=entered.loans().size())throw invalid("Exact retained dynamic call loan population differs");
-        equal(b,reserved.ticket(),entered.ticket(),invalid);equal(b,reserved.closure().scope(),entered.scope(),invalid);equal(b,reserved.closure().lifetime(),entered.lifetime(),invalid);nonzero(b,entered.frameReceipt(),invalid);
+        equal(b,reserved.ticket(),entered.ticket(),invalid);equal(b,reserved.closure().scope(),entered.scope(),invalid);equal(b,reserved.closure().lifetime(),entered.lifetime(),invalid);nonzero(b,entered.frameReceipt(),invalid);nonzero(b,entered.captureEvidence(),invalid);
         List<R8NativeDynamicLoan.CloseLoan> exact=new ArrayList<>();
         for(int i=0;i<requested.size();i++){
             EntryLoan saved=entered.loans().get(i);var close=requested.get(i);
