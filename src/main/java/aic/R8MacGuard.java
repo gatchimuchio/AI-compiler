@@ -357,7 +357,7 @@ final class R8MacGuard implements Provider {
                     "stderr", spec.stderr() == null ? "" : spec.stderr().toString(),
                     "cpuSeconds", Long.toString(Math.max(1, (spec.cpuMs() + 999) / 1000)),
                     "dataLimit", Long.toString(spec.rssBytes()), "vaLimit", Long.toString(config.vaLimit),
-                    "outputLimit", Long.toString(spec.outputLimit()), "sandboxProfile", profile,"guardWorker",worker()));
+                    "outputLimit", Long.toString(spec.outputLimit()),"fileSizeLimit",Long.toString(R8ExecutionGuard.fileExtentLimit(spec)), "sandboxProfile", profile,"guardWorker",worker()));
             require(plan.length<=1_048_576,"guard plan too large");
             List<String> argv = List.of(config.java.toString(), "--add-modules", "jdk.incubator.foreign",
                     "--enable-native-access=ALL-UNNAMED", "-cp", config.jar.toString(),
@@ -395,7 +395,7 @@ final class R8MacGuard implements Provider {
                 try {ready.get(200,TimeUnit.MILLISECONDS);}catch(java.util.concurrent.TimeoutException ignored){sampleOwn();}
             }
             String observed = ready.get();
-            String limits=":"+Math.max(1,(spec.cpuMs()+999)/1000)+":"+spec.rssBytes()+":"+config.vaLimit+":"+spec.outputLimit()
+            String limits=":"+Math.max(1,(spec.cpuMs()+999)/1000)+":"+spec.rssBytes()+":"+config.vaLimit+":"+R8ExecutionGuard.fileExtentLimit(spec)
                     +":"+Archive.sha256(Files.readAllBytes(config.profile));
             require(observed.equals(nonce+":READY"+limits),"bootstrap actual control readback mismatch");
             R8MacNative.Observation o = run.observe(actorIdentity);
@@ -414,7 +414,7 @@ final class R8MacGuard implements Provider {
             }
             armEvidence=Map.of("provider","AIC-HOST-MACOS-BROKER/1","pid",child.pid(),"generation",generation,
                     "sdkIdentity",config.sdk,"rlimitReadback",Map.of("cpuSeconds",Math.max(1,(spec.cpuMs()+999)/1000),
-                            "dataBytes",spec.rssBytes(),"vaBytes",config.vaLimit,"fileSizeBytes",spec.outputLimit(),
+                            "dataBytes",spec.rssBytes(),"vaBytes",config.vaLimit,"fileSizeBytes",R8ExecutionGuard.fileExtentLimit(spec),
                             "actualBootstrapObservation",observed),
                     "initialMeasurement",sampleOwn().evidence(),"wholeRun",whole.evidence(),"payloadReleased",false);
         }
@@ -611,6 +611,14 @@ final class R8MacGuard implements Provider {
             return signal == 0 ? (exit.status() >>> 8) & 0xff : 128 + signal;
         }
 
+        @Override public synchronized Map<String,Object> terminalExitEvidence(){
+            if(exit==null||!(imageObserved||kernelExecObserved))return Map.of("kind","UNKNOWN","reason","Actual wait4 payload exit unavailable");
+            int status=exit.status(),signal=status&0x7f;
+            if(signal==0)return Map.of("kind","NORMAL_EXIT","source","wait4","wait_status",Integer.toUnsignedString(status),"native_status",Integer.toString((status>>>8)&0xff));
+            if(signal!=0x7f)return Map.of("kind","SIGNAL","source","wait4","wait_status",Integer.toUnsignedString(status),"native_status",Integer.toString(signal));
+            return Map.of("kind","UNKNOWN","source","wait4","wait_status",Integer.toUnsignedString(status),"reason","Nonterminal or unclassified wait status");
+        }
+
         @Override public synchronized Stop stop() throws GuardFailure {
             if (terminal != null) return terminal;
             if (child == null) {if(!subordinate)run.finished(spec.operationId(),true,true);return terminal = new Stop(true, true, Map.of("payloadStarted", false));}
@@ -710,12 +718,12 @@ final class R8MacGuard implements Provider {
             Map<String, Object> plan = Json.object(Json.parse(data));
             String nonce = Json.text(plan.get("nonce"));
             R8MacNative.limit(0, Long.parseLong(Json.text(plan.get("cpuSeconds")))); // RLIMIT_CPU
-            R8MacNative.limit(1, Long.parseLong(Json.text(plan.get("outputLimit")))); // RLIMIT_FSIZE
+            R8MacNative.limit(1, Long.parseLong(Json.text(plan.get("fileSizeLimit")))); // RLIMIT_FSIZE
             R8MacNative.limit(2, Long.parseLong(Json.text(plan.get("dataLimit")))); // RLIMIT_DATA
             R8MacNative.limit(5, Long.parseLong(Json.text(plan.get("vaLimit")))); // RLIMIT_AS
             R8MacNative.isolate(Json.text(plan.get("sandboxProfile")));
             System.out.println(nonce+":READY:"+Json.text(plan.get("cpuSeconds"))+":"+Json.text(plan.get("dataLimit"))
-                    +":"+Json.text(plan.get("vaLimit"))+":"+Json.text(plan.get("outputLimit"))+":"
+                    +":"+Json.text(plan.get("vaLimit"))+":"+Json.text(plan.get("fileSizeLimit"))+":"
                     +Archive.sha256(Json.text(plan.get("sandboxProfile")).getBytes(StandardCharsets.UTF_8)));
             System.out.flush();
             if (commands.read() != 1) System.exit(126);

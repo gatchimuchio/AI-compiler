@@ -1,0 +1,132 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8MachineIR.Label;
+import aic.R8MachineIR.Reg;
+import aic.R8MachineIR.Symbol;
+import aic.R8NativeGuardLowering.NativeContext;
+import aic.R8NativeHelperPlans.Compiled;
+import aic.R8NativeHelperPlans.FunctionCall;
+import aic.R8NativeHelperPlans.FunctionEntry;
+import aic.R8NativeSectionProducer.DataEntity;
+import aic.R8NativeSectionProducer.DataSpec;
+import aic.R8NativeSectionProducer.FrameAuthority;
+import aic.R8NativeSectionProducer.SymbolSpec;
+import aic.R8Product.Target;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+/** Register the real private body and immutable call-plan bytes before actual placement. */
+final class R8NativePlanProducer {
+    private static final ContentRef NONE=ContentRef.notCreated("No external native dependency");
+    record Registry(R8NativeHelperPlans.RegistryBinding types,R8NativeHelperPlans.FunctionRegistry functions,ContentRef proof){}
+    record Body(String machineId,String symbolId,R8NativeSelector.FunctionBinding binding,ContentRef declaration){}
+    record Call(FunctionCall actual,Body callee,R8NativeSymbolAddress.Binding address,String symbolId,ContentRef proof){}
+    record Helper(Compiled actual,Body body,R8NativeSymbolAddress.Binding address,String symbolId,ContentRef proof){}
+    private final R8EvidenceStore store;private final R8SemanticValidation.Accepted accepted;private final R8NativeSectionProducer sections;
+    private final R8Budget.Profile budget;private final Map<String,Object> abi;private final ContentRef abiRef,runtimeProfile;
+    private final String prefix;private final R8SymbolJson.Checkpoint check;private final Target target;
+    private final Registry registry;private final Map<String,Body> bodies=new LinkedHashMap<>();
+    private final Map<ContentRef,Call> calls=new LinkedHashMap<>();private final Map<ContentRef,Helper> helpers=new LinkedHashMap<>();private long ordinal;
+    R8NativePlanProducer(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8NativeSectionProducer sections,
+                         R8Budget.Profile budget,Map<String,Object> abi,ContentRef abiRef,ContentRef runtimeProfile,String prefix,R8SymbolJson.Checkpoint check){
+        this.store=Objects.requireNonNull(store);this.accepted=Objects.requireNonNull(accepted);this.sections=Objects.requireNonNull(sections);this.budget=Objects.requireNonNull(budget);this.abi=Map.copyOf(abi);this.abiRef=abiRef;this.runtimeProfile=runtimeProfile;this.prefix=prefix;this.check=Objects.requireNonNull(check);target=accepted.graph().target();
+        present(accepted.typedRef());present(abiRef);present(runtimeProfile);
+        require(abi.get("sha256").equals(abiRef.sha256())&&("DP09-ABI-"+target.id).equals(abi.get("id")),"Actual native ABI registry profile differs");
+        registry=buildRegistry();
+    }
+    private Registry buildRegistry(){
+        Map<String,Long> opcodes=indices(R8Product.current().opcodeIds().stream().sorted().toList(),0),types=indices(accepted.graph().types().keySet().stream().sorted().toList(),1),functions=indices(accepted.graph().functions().keySet().stream().sorted().toList(),1);
+        ContentRef actual=evidence("native-registry",Json.obj("kind","NATIVE_COMPILED_IDENTITY_REGISTRY","state","COMPILE_PLAN","typed_ir_ref",accepted.typedRef().wire(),"runtime_profile_ref",runtimeProfile.wire(),"target_abi",abi,"target_abi_ref",abiRef.wire(),"opcode_ordinals",decimal(opcodes),"type_indices",decimal(types),"function_indices",decimal(functions),"packet_kinds",Json.obj("NORMAL_RESULT","1","TYPED_EXCEPTION","2"),"runtime_registration","NOT_RUN"));
+        return new Registry(new R8NativeHelperPlans.RegistryBinding(opcodes,types,abi,actual),new R8NativeHelperPlans.FunctionRegistry(functions,1,2,actual),actual);
+    }
+    private static Map<String,Long> indices(List<String> identities,long first){
+        Map<String,Long> out=new LinkedHashMap<>();long next=first;for(String id:identities)require(out.putIfAbsent(id,next++)==null,"Duplicate exact native registry identity");return out;
+    }
+    private static Map<String,Object> decimal(Map<String,Long> values){Map<String,Object> out=new LinkedHashMap<>();values.forEach((key,value)->out.put(key,Long.toString(value)));return out;}
+    Registry registry(){return registry;}
+    ContentRef nativePlacement(R8AbiClassifier.Plan plan){
+        require(plan.target()==target,"Actual public native placement plan belongs to another selected target");
+        return evidence("native-abi-placement",R8NativeForeignService.nativePlacement(plan));
+    }
+    private static void require(boolean value,String text){if(!value)throw new AicException("E_LOWERING",text);}
+    private static AicException unavailable(String text){return new AicException("E_ENFORCEMENT_UNAVAILABLE",text);}
+    private void present(ContentRef ref){if(ref==null||!ref.present())throw unavailable("Actual native plan/provider evidence required");store.verifyPresent(ref);}
+    private String id(String kind){return prefix+"-"+kind+"-"+ordinal++;}
+    private static String sha(String value){return Archive.sha256(value.getBytes(StandardCharsets.UTF_8));}
+    private ContentRef evidence(String role,Object doc){check.check();return store.putBytes(id(role),"application/json",Json.canonicalBytes(doc,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));}
+    private byte[] runtimeDigest(){return java.util.HexFormat.of().parseHex(runtimeProfile.sha256());}
+    private Body body(String machineId,String logicalId,ContentRef signature,ContentRef source,ContentRef framePlan,FrameAuthority frame){
+        check.check();present(signature);present(source);present(framePlan);Body prior=bodies.get(machineId);
+        if(prior!=null){require(prior.binding().signature().equals(signature)&&prior.declaration().equals(source)&&prior.binding().frameRequirements().equals(framePlan)&&prior.binding().outgoingBytes()==frame.outgoingBytes(),"Repeated actual private body has differing frame/signature plan");return prior;}
+        String symbol="native-private-"+sha(target.id+"/"+accepted.graph().moduleId()+"/"+machineId),nativeName="aic_private_"+sha(symbol),bodyPrefix="native-body-"+sha(symbol);
+        String section=sections.sectionId("CODE","ORDINARY");
+        SymbolSpec spec=new SymbolSpec(symbol,nativeName,"LOCAL","DEFAULT","FUNCTION",source,NONE,signature,true,Json.obj("private_abi",true),abi);
+        sections.registerBody(logicalId,machineId,spec,frame);
+        Body actual=new Body(machineId,symbol,new R8NativeSelector.FunctionBinding(signature,abi,framePlan,section,bodyPrefix,frame.outgoingBytes()),source);
+        bodies.put(machineId,actual);return actual;
+    }
+    Body function(FunctionEntry entry,ContentRef framePlan,FrameAuthority frame){
+        require(entry.graph()==accepted.graph()&&entry.registry().equals(registry.functions()),"Actual private FunctionEntry belongs to another runtime identity registry");
+        return body(entry.function().id(),entry.function().id(),entry.signature(),entry.ref(),framePlan,frame);
+    }
+    R8NativeFunctionTransport.EntryBinding entry(FunctionEntry actual,long liveMask,R8NativeValueFrame.FunctionAdmission admission){
+        Body selected=bodies.get(actual.function().id());if(selected==null)throw unavailable("Actual private function body has no admitted frame source");
+        require(selected.binding().signature().equals(actual.signature())&&actual.registry().equals(registry.functions()),"Actual FunctionEntry does not bind selected body registry");
+        return new R8NativeFunctionTransport.EntryBinding(selected.binding(),runtimeDigest(),liveMask,admission);
+    }
+    Helper helper(Compiled actual,ContentRef framePlan,FrameAuthority frame){
+        check.check();Helper prior=helpers.get(actual.ref());if(prior!=null){require(prior.actual()==actual,"Conflicting actual generated helper plan");return prior;}
+        present(actual.ref());present(actual.planBytes());present(actual.signature());present(actual.guard());
+        require(java.util.Arrays.equals(actual.bytes(),store.readVerified(actual.planBytes()))&&actual.bytes().length==R8NativeHelperPlans.PLAN_BYTES,"Actual immutable HelperPlan bytes differ from compiled plan");
+        Body body=body(actual.id(),null,actual.signature(),actual.ref(),framePlan,frame);
+        PlanData data=planData(actual.planBytes(),actual.ref(),"HELPER_PLAN");
+        Helper result=new Helper(actual,body,data.address(),data.symbol(),data.proof());helpers.put(actual.ref(),result);return result;
+    }
+    R8NativeHelperBody.Binding helperBinding(Compiled actual,long liveMask,long scratchBound){
+        Helper selected=helpers.get(actual.ref());if(selected==null||selected.actual()!=actual)throw unavailable("Actual helper is not registered as a generated machine body and immutable plan");
+        return new R8NativeHelperBody.Binding(selected.body().binding(),runtimeDigest(),liveMask,scratchBound);
+    }
+    Call call(FunctionCall actual){
+        check.check();Call prior=calls.get(actual.ref());if(prior!=null){require(prior.actual()==actual,"Conflicting actual private CallPlan");return prior;}
+        require(actual.entry().graph()==accepted.graph()&&actual.entry().registry().equals(registry.functions()),"Private call targets outside actual registered module need exact native module entry admission");
+        Body callee=bodies.get(actual.entry().function().id());if(callee==null)throw unavailable("Actual private CallPlan target body registration unavailable");
+        present(actual.ref());present(actual.callsite());present(actual.planBytes());require(actual.planBytes().sizeBytes()==R8NativeHelperPlans.CALL_PLAN_BYTES&&java.util.Arrays.equals(store.readVerified(actual.planBytes()),actual.bytes()),"Actual immutable CallPlan bytes differ");
+        PlanData data=planData(actual.planBytes(),actual.ref(),"FUNCTION_CALL_PLAN");
+        Call result=new Call(actual,callee,data.address(),data.symbol(),data.proof());calls.put(actual.ref(),result);return result;
+    }
+    R8NativeFunctionTransport.Candidate candidate(Call actual){
+        require(calls.get(actual.actual().ref())==actual,"Actual immutable private call occurrence is not registered");
+        return new R8NativeFunctionTransport.Candidate(actual.actual(),target(actual.callee()),actual.address());
+    }
+    R8NativeCallFrames.Invocation invocation(R8WordBuilder b,Compiled actual,Label invalid,Supplier<String> ids){
+        Helper selected=helpers.get(actual.ref());if(selected==null||selected.actual()!=actual)throw unavailable("Actual generated helper invocation has no registered body/plan");
+        Reg address=b.fresh("immutable-helper-plan");R8NativeSymbolAddress.emitPrivate(b,address,selected.address(),ids,invalid);
+        return new R8NativeCallFrames.Invocation(target(selected.body()),address,actual);
+    }
+    private R8NativePrivateCalls.CallTarget target(Body actual){
+        require(bodies.get(actual.machineId())==actual,"Actual direct private call target not registered");String relocation=switch(target){case T_LX->"R_X86_64_PLT32";case T_MX->"X86_64_RELOC_BRANCH";case T_WX->"IMAGE_REL_AMD64_REL32";case T_LA->"R_AARCH64_CALL26";case T_MA->"ARM64_RELOC_BRANCH26";case T_WA->"IMAGE_REL_ARM64_BRANCH26";case T_LR->"R_RISCV_CALL";};
+        return new R8NativePrivateCalls.CallTarget(new Symbol(actual.symbolId(),id("private-call-relocation")),relocation);
+    }
+    private record PlanData(String symbol,R8NativeSymbolAddress.Binding address,ContentRef proof){}
+    private PlanData planData(ContentRef bytes,ContentRef declaration,String kind){
+        present(bytes);present(declaration);String symbol="native-immutable-"+sha(target.id+"/"+accepted.graph().moduleId()+"/"+declaration.artifactId()),section=sections.sectionId("RODATA","ORDINARY");
+        ContentRef pre=evidence("preplacement-symbol",Json.obj("kind","NATIVE_PREPLACEMENT_SYMBOL_PLAN","symbol_id",symbol,"definition","LOCAL_DEFINITION","section_id",section,"declaration_ref",declaration.wire(),"actual_payload_ref",bytes.wire(),"payload_extent",Long.toString(bytes.sizeBytes()),"payload_alignment","8","source_kind",kind,"actual_coordinate","PENDING_PLACEMENT"));
+        SymbolSpec spec=new SymbolSpec(symbol,"aic_immutable_"+sha(symbol),"LOCAL","DEFAULT","OBJECT",pre,NONE,NONE,true,Json.obj("immutable_native_plan",kind,"preplacement_ref",pre.wire()),abi);
+        sections.registerData(new DataSpec(section,"RODATA","ORDINARY",8,bytes.sizeBytes(),bytes,null,pre,List.of(new DataEntity(spec,0,bytes.sizeBytes(),8)),List.of(),Map.of(),Map.of(),List.of()));
+        R8NativeSymbolAddress.Request request=new R8NativeSymbolAddress.Request(target,accepted.graph().moduleId(),declaration.artifactId(),symbol,R8NativeSymbolAddress.Route.DIRECT_LOCAL,"STATIC",BigInteger.ZERO);
+        ContentRef proof=evidence("native-plan-address",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),"declaration_ref",declaration.wire(),"symbol_plan_ref",pre.wire(),"linkage_authority_ref",registry.proof().wire(),"resolution","LOCAL_DEFINITION"));
+        R8NativeSymbolAddress.Binding address=R8NativeSymbolAddress.bind(store,request,actual->{require(actual.equals(request),"Actual immutable plan address request changed");return proof;});
+        return new PlanData(symbol,address,proof);
+    }
+    /** All admitted candidate addresses are immutable compiler-owned data, selected by actual pointer equality before dereferencing. */
+    List<Call> callsFor(FunctionEntry entry){
+        return calls.values().stream().filter(call->call.actual().entry()==entry).toList();
+    }
+}

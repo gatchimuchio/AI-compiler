@@ -3,6 +3,7 @@ package aic;
 import static aic.R8EffectBroker.*;
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +25,7 @@ final class R8NativeProcessBrokerProvider implements Provider {
     private static final class Active {
         final Admission admission;final Map<String,R8PrivateStage.Reservation> slots=new LinkedHashMap<>();
         Lease lease;volatile R8NativeGuardedProcess.Running running;R8ExecutionGuard.Outcome outcome;
-        Observation terminal;R8GuardChannel.Ref terminalRef,resultRef;boolean unusedProved;
+        Observation terminal;R8GuardChannel.Ref terminalRef,resultRef;boolean unusedProved;Instant firstObservedAt;
         Active(Admission admission){this.admission=admission;}
     }
     private final R8HostProviders.Bound host;private final Supplier<R8GuardSupervisor> supervisor;
@@ -56,21 +57,26 @@ final class R8NativeProcessBrokerProvider implements Provider {
             same(stage.directory().resolve(output.slot()).normalize(),allowance.path(),"output path");require(allowance.writeSlot()&&!allowance.existing()&&allowance.maximumEntries()>=output.entries(),"Native output allowance differs from slot reservation");
         }
         require(bytes<=reservation.counters().getOrDefault("total_artifact_bytes",0L)&&writes<=reservation.counters().getOrDefault("filesystem_write_bytes",0L),"Native output slot bounds exceed common effect lease");
+        Output stdout=outputs.values().stream().filter(output->stage.directory().resolve(output.slot()).equals(admitted.launch().stdout())).findFirst().orElseThrow(()->invalid("Native stdout lacks an exact controlled output slot"));
+        Output stderr=outputs.values().stream().filter(output->stage.directory().resolve(output.slot()).equals(admitted.launch().stderr())).findFirst().orElseThrow(()->invalid("Native stderr lacks an exact controlled output slot"));
+        require(stdout.extent()<=reservation.counters().getOrDefault("stdout_bytes",0L)&&stderr.extent()<=reservation.counters().getOrDefault("stderr_bytes",0L)
+                &&Math.addExact(stdout.extent(),stderr.extent())<=reservation.counters().getOrDefault("io_bytes",0L)
+                &&Math.addExact(stdout.extent(),stderr.extent())<=admitted.launch().outputLimit(),"Native stream slots lack exact independently counted stdout/stderr/io reservations");
         for(FileAllowance file:reservation.files())if(file.writeSlot())require(outputs.containsKey(file.slotId()),"Native process write permission has no controlled output slot");
         Set<String> effects=reservation.effects().keySet().stream().map(EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());require(!effects.isEmpty(),"Native process requires an explicit measured effect scope before launch");same(effects,admitted.launch().effects(),"allowed effect population");
         same(host.grant,grant,"installed host grant");
-        R8Product.Stage stageKind=R8Product.Stage.valueOf(plan.operation().name());host.spec(permission,stageKind,admitted.launch());
+        R8Product.Stage stageKind=permission==R8Policy.Action.LINK?R8Product.Stage.LINK:R8Product.Stage.EXECUTE;host.spec(permission,stageKind,admitted.launch());
         require(plans.putIfAbsent(plan.ref(),new Active(admitted))==null,"Native action plan already admitted");return reservation;
     }
     @Override public Observation start(Lease lease,ReservationPlan reservation,long deadline){
         if(!supported(lease.plan.operation()))return delegate().start(lease,reservation,deadline);
         Active actual;
         synchronized(this){require(!closed,"Native effect admissions closed");actual=plans.get(lease.plan.ref());require(actual!=null&&actual.lease==null,"Repeated or unknown native activation");same(actual.admission.reservation(),reservation,"frozen reservation");actual.lease=lease;leases.put(lease.id,actual);}
-        actual.running=R8NativeGuardedProcess.activate(supervisor(),host,lease,actual.admission.launch(),deadline,()->{
+        actual.running=R8NativeGuardedProcess.activate(supervisor(),host,lease,actual.admission.launch(),deadline,actual.admission.outputs(),()->{
             for(Output output:actual.admission.outputs())actual.slots.put(output.slot(),stage.reserveNativeSlot(lease,output.slot(),output.extent(),output.writes(),output.entries()));
         },()->closed);
         R8NativeGuardedProcess.Start start=actual.running.first(deadline);
-        if(start.firstObservedSample()!=null)return observation(lease,0,R8GuardChannel.Effect.START_OBSERVED,Map.of(),Map.of(),Map.of(),List.of());
+        if(start.firstObservedSample()!=null){actual.firstObservedAt=start.observedAt();return observation(lease,0,R8GuardChannel.Effect.START_OBSERVED,Map.of(),Map.of(),Map.of(),List.of());}
         actual.outcome=start.terminalBeforeSample();
         R8GuardChannel.Effect effect=actual.outcome.status()==R8ExecutionGuard.Status.BLOCKED&&!actual.outcome.started()&&actual.outcome.stop()==null?R8GuardChannel.Effect.PROVED_UNSTARTED:R8GuardChannel.Effect.UNKNOWN;
         actual.terminal=observation(lease,0,effect,Map.of(),Map.of(),Map.of(),List.of());actual.unusedProved=effect==R8GuardChannel.Effect.PROVED_UNSTARTED;actual.terminalRef=retainTerminal(actual);return actual.terminal;
@@ -116,7 +122,8 @@ final class R8NativeProcessBrokerProvider implements Provider {
         R8ExecutionGuard.Outcome outcome=active.outcome;R8HostProviders.Launch launch=active.admission.launch();
         List<String> argv=new ArrayList<>(List.of(launch.executionPath().toString()));argv.addAll(launch.arguments());Map<String,Object> environment=new LinkedHashMap<>();
         launch.environment().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e->environment.put(e.getKey(),Archive.sha256(e.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8))));
-        return supervisor().retainMetadata("native-process-terminal",Json.obj("schema","AIC.NativeProcessTerminal/1","lease_id",active.lease.id,"action_id",active.lease.plan.ref().artifactId(),"operation_id",outcome.operationId(),"run_id",outcome.runId(),"effect",active.terminal.effect().name(),"guard_status",outcome.status().name(),"started",outcome.started(),"observed_exit_code",outcome.exitCode(),"actual_argv",argv,"working_directory",launch.workingDirectory().toString(),"environment_value_hashes",environment,"actual_program_sha256",launch.executable().sha256(),"provider_id",host.providerId(),"actual_evidence",outcome.evidence(),"actual_stop",outcome.stop()==null?null:outcome.stop().evidence(),"actual_counters",active.terminal.actualCounters(),"actual_file_entries",active.terminal.actualFileEntries(),"unused_proved",active.unusedProved));
+        List<Map<String,Object>> samples=outcome.samples().stream().map(sample->Json.obj("monotonic_ns",Long.toString(sample.monotonicNs()),"cpu_ms",Long.toString(sample.cpuMs()),"rss_bytes",Long.toString(sample.rssBytes()),"process_count",Integer.toString(sample.processCount()),"process_ids",sample.processIds().stream().map(String::valueOf).toList(),"complete",sample.complete(),"evidence",sample.evidence())).toList();
+        return supervisor().retainMetadata("native-process-terminal",Json.obj("schema","AIC.NativeProcessTerminal/1","lease_id",active.lease.id,"action_id",active.lease.plan.ref().artifactId(),"operation_id",outcome.operationId(),"run_id",outcome.runId(),"effect",active.terminal.effect().name(),"guard_status",outcome.status().name(),"started",outcome.started(),"observed_exit_code",outcome.exitCode(),"started_observed_at",active.firstObservedAt==null?null:active.firstObservedAt.toString(),"observed_end_at",active.running.terminalObservedAt()==null?null:active.running.terminalObservedAt().toString(),"actual_argv",argv,"working_directory",launch.workingDirectory().toString(),"environment_value_hashes",environment,"actual_program_sha256",launch.executable().sha256(),"provider_id",host.providerId(),"actual_evidence",outcome.evidence(),"actual_samples",samples,"actual_stop",outcome.stop()==null?null:outcome.stop().evidence(),"actual_counters",active.terminal.actualCounters(),"actual_file_entries",active.terminal.actualFileEntries(),"unused_proved",active.unusedProved));
     }
     @Override public Observation observe(Lease lease,R8GuardChannel.Ref eventRef,R8GuardChannel.Effect expected){
         if(!supported(lease.plan.operation()))return delegate().observe(lease,eventRef,expected);Active a=active(lease);synchronized(a){same(a.terminalRef,eventRef,"terminal observation occurrence");same(a.terminal.effect(),expected,"effect result");return a.terminal;}

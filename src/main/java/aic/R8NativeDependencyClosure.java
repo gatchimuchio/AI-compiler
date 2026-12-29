@@ -73,22 +73,27 @@ final class R8NativeDependencyClosure {
     private static void matchImports(Target target,String source,Map<String,Object> image,Map<String,Observed> acquired,List<Map<String,Object>> matches,R8SymbolJson.Checkpoint checkpoint){
         Set<String> direct=new LinkedHashSet<>();for(Object value:Json.array(image.get("dependencies")))direct.add(name(target,Json.text(value)));
         Map<String,Set<String>> providersByVersion=new LinkedHashMap<>();Object needs=Json.object(image.get("loader")).get("version_needs");
-        if(needs!=null)for(Object value:Json.array(needs)){Map<String,Object> need=Json.object(value);providersByVersion.computeIfAbsent(Json.text(need.get("name")),v->new LinkedHashSet<>()).add(name(target,Json.text(need.get("provider"))));}
+        Map<String,String> providerByVersionIndex=new LinkedHashMap<>();
+        if(needs!=null)for(Object value:Json.array(needs)){Map<String,Object> need=Json.object(value);String actualProvider=name(target,Json.text(need.get("provider")));providersByVersion.computeIfAbsent(Json.text(need.get("name")),v->new LinkedHashSet<>()).add(actualProvider);require(providerByVersionIndex.putIfAbsent(Json.text(need.get("index")),actualProvider)==null,"Repeated actual ELF version-need identity");}
         for(Object value:Json.array(image.get("imports"))){
             checkpoint.check();Map<String,Object> imported=Json.object(value);String provider=imported.get("provider") instanceof String v?v:null;Object version=imported.get("version");
-            Set<String> candidates=provider==null?(version instanceof String v?providersByVersion.getOrDefault(v,Set.of()):Set.of()):Set.of(name(target,provider));
+            String indexed=imported.get("version_index") instanceof String index?providerByVersionIndex.get(index):null;
+            Set<String> candidates=provider==null?(indexed!=null?Set.of(indexed):version instanceof String v?providersByVersion.getOrDefault(v,Set.of()):Set.of()):Set.of(name(target,provider));
+            boolean explicit=!candidates.isEmpty();
+            if(!explicit&&(target==Target.T_LX||target==Target.T_LA||target==Target.T_LR)&&version==null)candidates=acquired.keySet();
             // ELF unversioned symbols and Mach special ordinals require the actual loader scope/selection evidence.
             if(candidates.isEmpty()){matches.add(Json.obj("source",source,"import",imported,"state","REQUIRES_LOADER_SELECTION_OBSERVATION"));continue;}
             List<Map<String,Object>> selected=new ArrayList<>();
-            for(String key:candidates){require(direct.contains(key)&&acquired.containsKey(key),"Native imported provider is outside the source dependency lock");Observed dependency=acquired.get(key);
+            for(String key:candidates){require((!explicit||direct.contains(key))&&acquired.containsKey(key),"Native imported provider is outside the source dependency lock");Observed dependency=acquired.get(key);
                 for(Object row:Json.array(dependency.image().get("exports"))){checkpoint.check();Map<String,Object> exported=Json.object(row);
                     Object ordinal=imported.get("ordinal");boolean pe=target==Target.T_WX||target==Target.T_WA;
                     boolean symbol=pe&&imported.get("name")==null&&ordinal!=null?ordinal.equals(exported.get("ordinal")):imported.get("name")!=null&&Objects.equals(imported.get("name"),exported.get("name"));
                     if(symbol&&(version==null||Objects.equals(version,exported.get("version"))))selected.add(Json.obj("provider",key,"export",exported,"actual_provider_ref",dependency.locked().image().wire()));
                 }
             }
-            require(!selected.isEmpty()||Boolean.TRUE.equals(imported.get("weak"))||"2".equals(imported.get("binding")),"Required native import lacks an actual matching locked export");
-            String state=selected.isEmpty()?"REQUIRES_GUARDED_WEAK_ABSENCE_PROOF":selected.size()==1?"MATCHED_LOCKED_EXPORT":"REQUIRES_LOADER_SELECTION_OBSERVATION";
+            boolean weak=Boolean.TRUE.equals(imported.get("weak"))||"2".equals(imported.get("binding"));
+            require(!explicit||!selected.isEmpty()||weak,"Required native import lacks an actual matching locked export");
+            String state=selected.isEmpty()?(weak?"REQUIRES_GUARDED_WEAK_ABSENCE_PROOF":"REQUIRES_LOADER_SELECTION_OBSERVATION"):selected.size()==1?(explicit?"MATCHED_LOCKED_EXPORT":"MATCHED_LOCKED_EXPORT_CANDIDATE"):"REQUIRES_LOADER_SELECTION_OBSERVATION";
             if(selected.stream().anyMatch(row->{Map<String,Object> export=Json.object(row.get("export"));return export.get("forwarder")!=null||export.get("provider")!=null||export.get("resolver")!=null;}))state="REQUIRES_FORWARDED_OR_RESOLVER_OBSERVATION";
             matches.add(Json.obj("source",source,"import",imported,"candidates",selected,"state",state));
         }

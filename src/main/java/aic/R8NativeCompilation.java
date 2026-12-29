@@ -55,6 +55,11 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         LifecycleInputs moduleLifecycle(R8LegalIR.Result legal,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries);
         void registerModuleLifecycle(R8NativeModuleLifecycleLowering.BoundPlan plan);
         void registerInlineControlPlan(Compiled compiled,ContentRef actual);
+        /** Separately selected native public entry bodies; logical private entry symbols cannot substitute. */
+        default List<FunctionBody> publicWrappers(R8LegalIR.Result legal,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries){
+            for(var export:legal.graph().exports().values())if(R8TypedCore.text(R8TypedCore.record(export.syntax().field("symbol")),"kind").equals("FUNCTION"))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual required native public entry wrapper provider unavailable");
+            return List.of();
+        }
         R8Lowering.Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData data,List<FunctionBody> functions);
         R8Lowering.FrameRequirements frame(FunctionBody body);
     }
@@ -267,7 +272,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
                 Compiled helper=plans.compiled(op.helpers().get(0));FunctionBody body=R8NativeModuleLifecycleLowering.select(legal,accepted,op,modulePlan,lifecycle.environment(),checkpoint);if(!body.function().id().equals(helper.id())||!body.function().signatureRef().equals(helper.signature())||!body.function().abiProfile().equals(registry.targetAbi()))throw defect("Actual module lifecycle body differs from selected helper plan");result.add(body);continue;
             }if(op.node().terminator()){if(!inlineControlPlans.containsKey(op.id()))throw defect("Actual original runtime control plan has no product-owned inline body");continue;}
             for(ContentRef ref:op.helpers())result.add(R8NativeHelperBody.select(legal,accepted,op,plans.compiled(ref),environment,checkpoint));
-        }return List.copyOf(result);
+        }
+        result.addAll(platform.publicWrappers(legal,plans,functionEntries));return List.copyOf(result);
     }
     @Override public R8Lowering.Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData data,List<FunctionBody> functions){return platform.sections(legal,data,functions);}
     @Override public R8Lowering.FrameRequirements frame(FunctionBody body){return platform.frame(body);}

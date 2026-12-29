@@ -56,6 +56,23 @@ final class R8NativeActorLowering {
     Catalog catalog(){return catalog;}
     record ActorScope(Reg actor,Reg generation,Reg scope,Reg worker,Reg workerGeneration){}
     ActorScope scope(R8WordBuilder b,NativeContext context,Label invalid){Current c=current(b,context,invalid);Reg scope=get(b,c.actor(),ACTOR,"actor_scope");nonzero(b,scope,invalid);return new ActorScope(c.actorId(),c.actorGen(),scope,c.workerId(),c.workerGen());}
+    /** Existing adopted current actor and depth rows for the guarded private-frame boundary.
+     * This attachment only observes the independently admitted actor/worker identities. */
+    record PrivateFrameRows(Reg ledger,Reg actorRow,Reg actor,Reg actorGeneration,Reg activeScope,Reg worker,Reg workerGeneration,Reg depthRow,Reg occurrenceCapacity){}
+    static PrivateFrameRows privateFrameRows(R8WordBuilder b,NativeContext context,Label invalid){
+        Current c=current(b,context,invalid);String kind="FrameDepthRecord";
+        R8NativeGuardLowering.Table table=descriptor(b,field(b,c.ledger(),LEDGER,"depth_table"),kind,21,invalid);
+        equal(b,table.capacity(),field(b,c.ledger(),LEDGER,"depth_capacity"),invalid);Reg row=rowWithinCapacity(b,table,c.depthOrdinal(),invalid);
+        equal(b,field(b,row,kind,"worker_id"),c.workerId(),invalid);equal(b,field(b,row,kind,"worker_generation"),c.workerGen(),invalid);
+        equal(b,row,frameDepth(b,c.ledger(),c.workerId(),c.workerGen(),invalid),invalid);
+        Reg current=field(b,row,kind,"current_depth"),reserved=field(b,row,kind,"reserved_depth"),held=field(b,row,kind,"unknown_hold");
+        atMost(b,checkedAdd(b,checkedAdd(b,current,reserved,invalid),held,invalid),field(b,row,kind,"limit"),invalid);
+        atMost(b,checkedAdd(b,current,reserved,invalid),c.occurrences().count(),invalid);
+        return new PrivateFrameRows(c.ledger(),c.actor(),c.actorId(),c.actorGen(),get(b,c.actor(),ACTOR,"actor_scope"),c.workerId(),c.workerGen(),row,c.occurrences().count());
+    }
+    static Reg privateFrameOccurrence(R8WordBuilder b,NativeContext context,Reg depth,Label invalid){
+        Current c=current(b,context,invalid);nonzero(b,depth,invalid);atMost(b,depth,c.occurrences().count(),invalid);return slotAtDepth(b,c,depth,invalid);
+    }
     /** The actual admitted current worker, dispatch actor and active native semantic frame. The OS token is an opaque registered identity, never a raw user-supplied pthread value. */
     record IdentityCurrent(Reg runtimeInstance,Reg runLedgerIdentity,Reg ledgerGeneration,Reg authority,Reg processScope,
                            Reg workerId,Reg workerGeneration,Reg workerScope,Reg workerLifetime,Reg nativeThreadIdentity,Reg workerAdmission,

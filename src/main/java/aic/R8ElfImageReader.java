@@ -79,7 +79,7 @@ final class R8ElfImageReader {
             require((version&0x7fff)<2||ver!=null,"ELF dynamic symbol version index lacks actual version definition/need");Sym sym=new Sym(name,binding,type,visibility,section,value,size,ver,(version&0x8000)!=0);symbols.add(sym);
             if(i==0){require(name.isEmpty()&&binding==0&&type==0&&section==0&&value==0&&size==0,"ELF dynamic symbol zero differs");continue;}
             if(binding!=1&&binding!=2&&binding!=10||name.isEmpty())continue;
-            Map<String,Object> row=Json.obj("name",name,"index",num(i),"binding",num(binding),"type",num(type),"visibility",num(visibility),"section_index",num(section),"version",ver,"version_hidden",sym.versionHidden(),"value",num(value),"size",num(size));
+            Map<String,Object> row=Json.obj("name",name,"index",num(i),"binding",num(binding),"type",num(type),"visibility",num(visibility),"section_index",num(section),"version",ver,"version_index",num(version&0x7fff),"version_hidden",sym.versionHidden(),"value",num(value),"size",num(size));
             if(section==0)o.imports.add(row);
             else if(visibility==0||visibility==3){
                 if(type==6){require(tls!=null&&value<=tls.mem()&&size<=tls.mem()-value,"ELF defined TLS symbol outside actual template");}

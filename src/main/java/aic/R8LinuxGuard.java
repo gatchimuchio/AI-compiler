@@ -329,6 +329,7 @@ final class R8LinuxGuard implements Provider {
         boolean admitted, complete = true;
         Stop terminal;
         int observedExit = -1;
+        Map<String,Object> observedExitEvidence=Map.of("kind","UNKNOWN","reason","Actual native exit category unobserved");
 
         LinuxSession(Spec spec, Config config, RunDomain run) {
             this.spec = spec;
@@ -364,6 +365,7 @@ final class R8LinuxGuard implements Provider {
                     "--property=MemoryOOMGroup=yes", "--property=TasksMax=" + spec.processLimit(),
                     "--property=RuntimeMaxSec=" + Math.max(1, (spec.wallMs() + 999) / 1000) + "s",
                     "--property=SystemCallFilter=~@mount @reboot @swap @module @raw-io @privileged ptrace process_vm_readv process_vm_writev pidfd_getfd"));
+            if(config.nativeGate&&spec.control().containsKey("actualNativeEffectLease"))command.add("--property=LimitFSIZE="+R8ExecutionGuard.fileExtentLimit(spec));
             if (config.nativeGate) {
                 if(worker())command.addAll(List.of("--property=RemainAfterExit=no",
                         "--property=ExecStopPost=:"+servicePath(config.java)+" -cp "+servicePath(config.jar)+" "+PostGate.class.getName().replace("$","$$")));
@@ -385,7 +387,7 @@ final class R8LinuxGuard implements Provider {
                 command.addAll(List.of("--expand-environment=no", "--property=RemainAfterExit=no",
                         "--property=ExecStartPre=:" + gateArgs + " PRE",
                         "--property=ExecStopPost=:" + gateArgs + " POST",
-                        "--property=LimitFSIZE=" + spec.outputLimit()));
+                        "--property=LimitFSIZE=" + R8ExecutionGuard.fileExtentLimit(spec)));
                 // Values are never serialized into the manager-client argv.
                 // The trusted worker environment is provisioned separately
                 // from model input and secret-bearing provider transport.
@@ -430,7 +432,7 @@ final class R8LinuxGuard implements Provider {
                     "PrivateNetwork", "PrivateDevices", "PrivateMounts", "PrivatePIDs", "RestrictNamespaces",
                     "RestrictSUIDSGID", "Delegate", "User", "KillMode", "ProtectSystem",
                     "CapabilityBoundingSet", "AmbientCapabilities", "BindPaths", "ReadWritePaths", "MemoryOOMGroup",
-                    "BindsTo", "After");
+                    "BindsTo", "After","LimitFSIZE","LimitFSIZESoft");
             invocation = p.get("InvocationID");
             require(invocation != null && invocation.matches("[0-9a-f]{32}")
                     && !invocation.equals("00000000000000000000000000000000"), "unit invocation identity absent");
@@ -450,6 +452,10 @@ final class R8LinuxGuard implements Provider {
                     "root/capability/namespace isolation not applied");
             require(p.getOrDefault("BindPaths", "").contains(config.root.toString())
                     && p.getOrDefault("ReadWritePaths", "").contains(config.root.toString()), "private run mount absent");
+            if(!config.nativeGate||spec.control().containsKey("actualNativeEffectLease")){
+                String fileExtent=Long.toString(R8ExecutionGuard.fileExtentLimit(spec));
+                require(fileExtent.equals(p.get("LimitFSIZE"))&&fileExtent.equals(p.get("LimitFSIZESoft")),"actual file-size resource limit mismatch");
+            }
             leaf = cgroupPath(p.get("ControlGroup"));
             require(leaf.getParent().equals(config.parent), "service outside dedicated parent");
             leafKey = Files.readAttributes(leaf, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
@@ -716,6 +722,7 @@ final class R8LinuxGuard implements Provider {
                     int code=Integer.parseInt(p.get("ExecMainCode")), value=Integer.parseInt(p.get("ExecMainStatus"));
                     require(code==1||code==2||code==3,"manager terminal mode unknown");
                     observedExit=code==1?value:128+value;
+                    observedExitEvidence=Map.of("kind",code==1?"NORMAL_EXIT":"SIGNAL","source","systemd ExecMainCode/ExecMainStatus","invocation",invocation,"native_status",Integer.toString(value),"manager_code",Integer.toString(code));
                     return true;
                 } catch (Exception e) {
                     complete=false;run.known=false;
@@ -731,6 +738,7 @@ final class R8LinuxGuard implements Provider {
                 String[] parts = terminalRead.get().trim().split(":");
                 require(parts.length == 3 && nonce.equals(parts[0]), "invalid gate result identity");
                 observedExit = Integer.parseInt(parts[1]);
+                observedExitEvidence=Map.of("kind","UNKNOWN","source","guarded Java launch gate","native_status",Integer.toString(observedExit),"reason","Java process exit value alone does not distinguish signal from normal exit");
                 resourceViolation|="LIMIT".equals(parts[2]);
                 require("COMPLETE".equals(parts[2])||"LIMIT".equals(parts[2]), "payload terminal/output observation incomplete");
                 return true;
@@ -744,6 +752,8 @@ final class R8LinuxGuard implements Provider {
             if (!exited()) throw new GuardFailure("E_GUARD_UNKNOWN", "payload exit unobserved", admitted);
             return observedExit;
         }
+
+        @Override public synchronized Map<String,Object> terminalExitEvidence(){return observedExitEvidence;}
 
         @Override public synchronized Stop stop() throws GuardFailure {
             if (terminal != null) return terminal;

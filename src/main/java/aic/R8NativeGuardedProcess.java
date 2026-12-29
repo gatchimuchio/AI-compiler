@@ -2,6 +2,7 @@ package aic;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -13,16 +14,18 @@ import java.util.function.BooleanSupplier;
 
 /** Actual native-process activation under an admitted D20 effect lease. */
 final class R8NativeGuardedProcess {
-    record Start(R8ExecutionGuard.Sample firstObservedSample,R8ExecutionGuard.Outcome terminalBeforeSample){
-        Start{if((firstObservedSample==null)==(terminalBeforeSample==null))throw new IllegalArgumentException("Exactly one actual start evidence source required");}
+    record Start(R8ExecutionGuard.Sample firstObservedSample,R8ExecutionGuard.Outcome terminalBeforeSample,Instant observedAt){
+        Start{Objects.requireNonNull(observedAt);if((firstObservedSample==null)==(terminalBeforeSample==null))throw new IllegalArgumentException("Exactly one actual start evidence source required");}
     }
     static final class Running {
         private final CompletableFuture<Start> first=new CompletableFuture<>();
         private final CompletableFuture<R8ExecutionGuard.Outcome> terminal=new CompletableFuture<>();
         private final AtomicBoolean stop=new AtomicBoolean();
+        private volatile Instant terminalObservedAt;
         private Running(){ }
         Start first(long deadline){return await(first,deadline);}
         R8ExecutionGuard.Outcome terminal(long deadline){return await(terminal,deadline);}
+        Instant terminalObservedAt(){return terminalObservedAt;}
         void requestStop(){stop.set(true);}
         private <T> T await(CompletableFuture<T> future,long deadline){
             try{long remaining=deadline-System.nanoTime();if(remaining<=0&&!future.isDone())throw new TimeoutException();return future.get(Math.max(0,remaining),TimeUnit.NANOSECONDS);}
@@ -36,18 +39,20 @@ final class R8NativeGuardedProcess {
 
     /** The caller is the D20 provider start method, after admission/reservation. */
     static Running activate(R8GuardSupervisor supervisor,R8HostProviders.Bound host,R8EffectBroker.Lease lease,
-                            R8HostProviders.Launch launch,long startDeadline,Runnable prepareOutputSlots,BooleanSupplier admissionClosed){
+                            R8HostProviders.Launch launch,long startDeadline,List<R8NativeProcessBrokerProvider.Output> outputSlots,
+                            Runnable prepareOutputSlots,BooleanSupplier admissionClosed){
         Objects.requireNonNull(supervisor);Objects.requireNonNull(host);Objects.requireNonNull(lease);Objects.requireNonNull(launch);
         R8Policy.Action permission=switch(lease.plan.operation()){
             case LINK->R8Policy.Action.LINK;case EXECUTE->R8Policy.Action.EXECUTE;case VERIFY->R8Policy.Action.VERIFY;
             default->throw unknown("Effect lease does not admit a native linker or consumer process");
         };
-        R8Product.Stage stage=switch(permission){case LINK->R8Product.Stage.LINK;case EXECUTE->R8Product.Stage.EXECUTE;case VERIFY->R8Product.Stage.VERIFY;default->throw unknown("Missing native operation stage");};
+        R8Product.Stage stage=switch(permission){case LINK->R8Product.Stage.LINK;case EXECUTE,VERIFY->R8Product.Stage.EXECUTE;default->throw unknown("Missing native operation stage");};
         require(launch.kind()==(permission==R8Policy.Action.LINK?R8HostProviders.LaunchKind.LINK_TOOL:R8HostProviders.LaunchKind.NATIVE_ARTIFACT),"Native launch role differs from admitted effect");
         require(!admissionClosed.getAsBoolean()&&startDeadline-System.nanoTime()>0&&Instant.now().isBefore(Instant.parse(lease.plan.expiresAt())),"Actual native process admission closed or start deadline expired");
         R8ExecutionGuard.Spec selected=host.spec(permission,stage,launch);
         // The actual OS adapter receives the same lease identity, not a child-supplied assertion.
         Map<String,Object> control=new LinkedHashMap<>(selected.control());control.put("effectLeaseId",lease.id);control.put("effectActionId",lease.plan.ref().artifactId());control.put("effectActorId",lease.plan.actorId());
+        control.put("actualNativeEffectLease",lease);control.put("actualNativeOutputSlots",List.copyOf(outputSlots));
         R8ExecutionGuard.Spec spec=new R8ExecutionGuard.Spec(selected.runId(),selected.operationId(),selected.domain(),selected.argv(),selected.workingDirectory(),selected.stdin(),selected.stdout(),selected.stderr(),selected.environment(),selected.approvedRoot(),selected.wallMs(),selected.cpuMs(),selected.rssBytes(),selected.processLimit(),selected.outputLimit(),selected.allowedEffects(),control);
         lease.claimNativeProcessActivation(permission,spec.runId(),spec.operationId());
         Objects.requireNonNull(prepareOutputSlots).run();
@@ -56,13 +61,13 @@ final class R8NativeGuardedProcess {
             try{
                 R8ExecutionGuard.MonitorControl tracking=new R8ExecutionGuard.MonitorControl(){
                     @Override public void released(R8ExecutionGuard.Session session){additional.released(session);}
-                    @Override public void started(R8ExecutionGuard.Sample sample){additional.started(sample);running.first.complete(new Start(sample,null));}
+                    @Override public void started(R8ExecutionGuard.Sample sample){additional.started(sample);running.first.complete(new Start(sample,null,Instant.now()));}
                     @Override public void observed(R8ExecutionGuard.Sample sample){additional.observed(sample);}
                     @Override public boolean stopRequested(){return running.stop.get()||admissionClosed.getAsBoolean()||additional.stopRequested()||!Instant.now().isBefore(Instant.parse(lease.plan.expiresAt()));}
                 };
                 R8ExecutionGuard.Outcome actual=R8ExecutionGuard.executeNative(host.provider(),spec,tracking,startDeadline);
                 supervisor.observeAdditionalOperation(actual);
-                running.terminal.complete(actual);running.first.complete(new Start(null,actual));
+                running.terminalObservedAt=Instant.now();running.terminal.complete(actual);running.first.complete(new Start(null,actual,running.terminalObservedAt));
             }catch(RuntimeException|LinkageError failure){running.requestStop();running.first.completeExceptionally(failure);running.terminal.completeExceptionally(failure);}
         },"aic-native-monitor-"+spec.operationId());
         monitor.setDaemon(true);monitor.start();return running;

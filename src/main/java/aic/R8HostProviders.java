@@ -424,7 +424,7 @@ final class R8HostProviders {
                 }
                 case NATIVE_ARTIFACT->{
                     require(l.domain()==R8ExecutionGuard.Domain.NATIVE&&(action==R8Policy.Action.EXECUTE&&stage==R8Product.Stage.EXECUTE
-                            ||action==R8Policy.Action.VERIFY&&stage==R8Product.Stage.VERIFY),"Native action mismatch");
+                            ||action==R8Policy.Action.VERIFY&&(stage==R8Product.Stage.EXECUTE||stage==R8Product.Stage.VERIFY)),"Native action mismatch");
                     grant.requireRoot(action==R8Policy.Action.VERIFY?R8Policy.RootAccess.READ_ONLY:R8Policy.RootAccess.CREATE_PRIVATE,l.executable().path(),true);
                 }
                 case SERVICE_CHILD->{

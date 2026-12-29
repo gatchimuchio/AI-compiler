@@ -788,6 +788,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
     }
 
     private final class WindowsSession implements R8ExecutionGuard.Session {
+        private Integer observedNativeExitCode;
         private final R8ExecutionGuard.Spec spec;
         private final RunJob run;
         private final GroupJob group;
@@ -840,8 +841,15 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             synchronized(R8WindowsGuard.this){
                 if(!exited())throw fail("Actual process has not exited",true);
                 try(ResourceScope s=ResourceScope.newConfinedScope()){
-                    MemorySegment n=mem(4,s);api.ok("GetExitCodeProcess",process,n.address());return getI(n,0);
+                    MemorySegment n=mem(4,s);api.ok("GetExitCodeProcess",process,n.address());observedNativeExitCode=getI(n,0);return observedNativeExitCode;
                 }
+            }
+        }
+
+        @Override public Map<String,Object> terminalExitEvidence(){
+            synchronized(R8WindowsGuard.this){
+                return observedNativeExitCode==null?Map.of("kind","UNKNOWN","reason","Actual Windows process exit status unavailable"):
+                        Map.of("kind","UNKNOWN","source","WaitForSingleObject/GetExitCodeProcess","native_status",Integer.toUnsignedString(observedNativeExitCode),"reason","Raw Windows process exit status alone does not identify normal return or exception");
             }
         }
 

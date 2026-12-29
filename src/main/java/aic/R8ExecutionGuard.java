@@ -101,6 +101,7 @@ final class R8ExecutionGuard {
         Sample sample() throws GuardFailure;
         boolean exited() throws GuardFailure;
         int exitCode() throws GuardFailure;
+        default Map<String,Object> terminalExitEvidence(){return Map.of("kind","UNKNOWN","reason","Native OS termination category unavailable");}
         Stop stop() throws GuardFailure;
         @Override void close();
     }
@@ -178,6 +179,15 @@ final class R8ExecutionGuard {
     private static final long MAX_STOP_SIGNAL_NS = 100_000_000L;
 
     private R8ExecutionGuard() {}
+
+    /** OS per-file guard bound for pre-reserved native artifact slots, independently of stream ceilings. */
+    static long fileExtentLimit(Spec spec){
+        if(!(spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease lease))return spec.outputLimit();
+        if(!(spec.control().get("actualNativeOutputSlots") instanceof List<?> slots)||!(spec.control().get("grant") instanceof R8Policy.Grant grant))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native file-slot authority unavailable");
+        long maximum=spec.outputLimit();for(Object value:slots){if(!(value instanceof R8NativeProcessBrokerProvider.Output output))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native output slot shape differs");maximum=Math.max(maximum,output.extent());}
+        if(maximum>Math.max(grant.profile().cap("artifact_bytes"),spec.outputLimit())||maximum>Math.max(lease.reservation.counters().getOrDefault("total_artifact_bytes",0L),spec.outputLimit()))throw new AicException("E_LIMIT","Actual native file extent exceeds reservation");
+        return maximum;
+    }
 
     interface MonitorControl {
         void started(Sample firstSample);
@@ -295,6 +305,7 @@ final class R8ExecutionGuard {
                 previousTime = sample.monotonicNs();
                 if (session.exited()) {
                     exitCode = session.exitCode();
+                    evidence.put("terminal_exit",session.terminalExitEvidence());
                     break;
                 }
                 next += PERIOD_NS;

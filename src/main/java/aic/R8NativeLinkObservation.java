@@ -37,12 +37,16 @@ final class R8NativeLinkObservation {
         R8NativeDependencyClosure.Result closure=R8NativeDependencyClosure.inspect(store,command.target(),command.kind(),image,dependencies,budget,prefix+"-dependencies",check);
         verifyLoaderAndExports(command,closure.imageObservation());
         ContentRef observation=retain(store,budget,prefix+"-image-observation",Json.obj("kind","NativeLinkedImageObservation","link_plan_ref",plan.wire(),"image_ref",image.wire(),"link_map_ref",map.wire(),"actual_terminal_ref",actual.terminal().wire(),"actual_settlement_ref",actual.settlement().wire(),"actual_output_record_ref",actual.actualOutputRecord().wire(),"actual_dependency_closure_ref",closure.evidence().wire(),"actual_observation",closure.imageObservation()));
+        ContentRef invocation=retainInvocation(store,command,actual,actualStage,budget,prefix);
+        return new Structure(image,map,observation,closure.evidence(),invocation);
+    }
+    static ContentRef retainInvocation(R8EvidenceStore store,R8NativeLinkCommand.Command command,R8NativeProcessClient.Result actual,ContentRef actualStage,R8Budget.Profile budget,String prefix){
+        store.verifyPresent(actualStage);Map<String,Object> terminal=store.readJson(actual.terminal());same("AIC.NativeProcessTerminal/1",terminal.get("schema"),"Actual native tool terminal occurrence unavailable");same(command.argv(),terminal.get("actual_argv"),"Actual native tool argv differs");same(command.tool().executableBytes().sha256(),terminal.get("actual_program_sha256"),"Actual native tool executable differs");
         Map<String,Object> tool=store.readJson(command.tool().identity());R8Schema.ofAsset(R8EvidenceStore.EVIDENCE_SCHEMA).validate("ToolIdentity",tool);
         same(command.tool().executableBytes().wire(),tool.get("binary"),"Actual D19 tool identity binary differs");
         ContentRef env=retain(store,budget,prefix+"-environment",Json.obj("actual_terminal_ref",actual.terminal().wire(),"working_directory",terminal.get("working_directory"),"environment_value_hashes",terminal.get("environment_value_hashes"),"provider_id",terminal.get("provider_id")));
         List<ContentRef> inputs=new ArrayList<>();for(R8NativeLinkCommand.Input input:command.orderedInputs())inputs.add(input.artifact());if(command.startup().exportFile()!=null)inputs.add(command.startup().exportFile().artifact());
-        ContentRef invocation=store.putJson(prefix+"-invocation",R8EvidenceStore.EVIDENCE_SCHEMA,"ToolInvocation",Json.obj("invocation_id",terminal.get("operation_id"),"tool",tool,"argv",command.argv(),"working_directory",R8EvidenceStore.known(terminal.get("working_directory")),"input_refs",inputs.stream().map(ContentRef::wire).toList(),"output_refs",actual.outputs().values().stream().map(ContentRef::wire).toList(),"environment_ref",env.wire(),"stage_ref",actualStage.wire()));
-        return new Structure(image,map,observation,closure.evidence(),invocation);
+        return store.putJson(prefix+"-invocation",R8EvidenceStore.EVIDENCE_SCHEMA,"ToolInvocation",Json.obj("invocation_id",terminal.get("operation_id"),"tool",tool,"argv",command.argv(),"working_directory",R8EvidenceStore.known(terminal.get("working_directory")),"input_refs",inputs.stream().map(ContentRef::wire).toList(),"output_refs",actual.outputs().values().stream().map(ContentRef::wire).toList(),"environment_ref",env.wire(),"stage_ref",actualStage.wire()));
     }
     private static void verifyLoaderAndExports(R8NativeLinkCommand.Command command,Map<String,Object> image){
         Target target=command.target();boolean shared=command.kind()==ArtifactKind.SHARED_LIBRARY;
