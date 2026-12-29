@@ -127,6 +127,7 @@ final class R8Product {
     static final String DP14_OBJECT_SYMBOL_DEFINITION_SUPPLEMENT_SHA256 = "8bd83e249e6a9a4f7eeaac8681307508d1e214271f891aad75f2d2868f7c2550";
     static final String DP15_PRIVATE_CALL_RECEIPT_SUPPLEMENT_SHA256 = "5129be25392a911a7aad97659960b89bf738133c662ca7dfb206816482a981a7";
     static final String DP15_SERVICE_TERMINAL_TRANSPORT_SUPPLEMENT_SHA256 = "f0c0214c05e9e129b52bde2243131faa6f940f446633b3008b912a0297a22aa7";
+    static final String DP15_SERVICE_TERMINAL_RECEIPT_ROLES_SUPPLEMENT_SHA256 = "8b81f0d5dfe1b35d6208bbbc371a0244909aa31afac59c3bc6ae25462ee4f5a7";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -938,6 +939,12 @@ final class R8Product {
         require("AIC.DesignEvidenceSupplement/1".equals(serviceTerminalCorrection.get("schema"))&&HANDOFF_SHA256.equals(serviceTerminalCorrection.get("basis_handoff_sha256"))&&"ADOPTED_CONSTRUCTION_CORRECTION".equals(serviceTerminalCorrection.get("state")),"Invalid DP15 service terminal transport supplement identity");
         for(Object raw:Json.array(serviceTerminalCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"DP15 service terminal transport basis mismatch");}
         require(hashes.putIfAbsent("DP15_ServiceTerminalTransportSupplement.json",DP15_SERVICE_TERMINAL_TRANSPORT_SUPPLEMENT_SHA256)==null,"Duplicate DP15 service terminal transport supplement");
+        byte[] serviceTerminalReceiptRoles=readResource("DP15_ServiceTerminalReceiptRolesSupplement.json");
+        requireHash(serviceTerminalReceiptRoles,DP15_SERVICE_TERMINAL_RECEIPT_ROLES_SUPPLEMENT_SHA256,"DP15 service terminal receipt role supplement");
+        Map<String,Object> serviceTerminalRoleCorrection=object(Json.parse(serviceTerminalReceiptRoles));
+        require("AIC.DesignEvidenceSupplement/1".equals(serviceTerminalRoleCorrection.get("schema"))&&HANDOFF_SHA256.equals(serviceTerminalRoleCorrection.get("basis_handoff_sha256"))&&"ADOPTED_CONSTRUCTION_CORRECTION".equals(serviceTerminalRoleCorrection.get("state")),"Invalid DP15 service terminal receipt role supplement identity");
+        for(Object raw:Json.array(serviceTerminalRoleCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"DP15 service terminal receipt role basis mismatch");}
+        require(hashes.putIfAbsent("DP15_ServiceTerminalReceiptRolesSupplement.json",DP15_SERVICE_TERMINAL_RECEIPT_ROLES_SUPPLEMENT_SHA256)==null,"Duplicate DP15 service terminal receipt role supplement");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

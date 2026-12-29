@@ -62,7 +62,15 @@ final class R8NativeServiceTerminalGeometry {
             for(Object entry:Json.array(Json.object(c.get("count_unit_contract")).get("groups"))){Map<String,Object> row=Json.object(entry);int id=Math.toIntExact(number(row.get("code")));require(unitIds.add(id),"Duplicate adopted terminal count unit");CountUnit value=new CountUnit(id,Json.text(row.get("unit")),Json.text(row.get("rule")));for(Object service:Json.array(row.get("service_ids")))require(u.putIfAbsent(Json.text(service),value)==null,"Duplicate adopted service count unit");}
             Set<String> recipes=new HashSet<>();for(Map<String,Object> row:R8Product.current().linesAsset("DP15_FinalStandardServicePlanBindingsRecipes.jsonl"))require(recipes.add(Json.text(row.get("service_id"))),"Duplicate adopted native service recipe");
             require(recipes.size()==59&&recipes.equals(p.keySet())&&recipes.equals(u.keySet()),"Adopted terminal service/count coverage differs");profiles=Map.copyOf(p);units=Map.copyOf(u);
-            phases=reverse(Json.object(c.get("phase_codes")));roles=reverse(Json.object(lookup.get("receipt_role_codes")));
+            phases=reverse(Json.object(c.get("phase_codes")));
+            Map<String,Long> existing=reverse(Json.object(lookup.get("receipt_role_codes")));
+            Map<String,Object> clarified=R8Product.current().objectAsset("DP15_ServiceTerminalReceiptRolesSupplement.json");
+            require("ADOPTED_CONSTRUCTION_CORRECTION".equals(clarified.get("state"))&&existing.size()==24,"Actual original terminal receipt role population differs");
+            Map<String,Long> added=reverse(Json.object(Json.object(clarified.get("correction")).get("additional_receipt_role_codes")));
+            require(added.equals(Map.of("CONSUMER_CLAIM",25L,"PUBLICATION_INTENT",26L,"TICKET_RETIREMENT",27L)),"Actual terminal receipt role extension differs");
+            Map<String,Long> combined=new LinkedHashMap<>(existing);
+            added.forEach((key,value)->require(!combined.containsValue(value)&&combined.putIfAbsent(key,value)==null,"Duplicate adopted terminal receipt role"));
+            roles=Map.copyOf(combined);
         }
         private static Map<String,Field> fields(Map<String,Object> source,long base,long bytes){
             Map<String,Field> result=new LinkedHashMap<>();long expected=base;for(Object raw:Json.array(source.get("fields"))){Map<String,Object> value=Json.object(raw);String name=Json.text(value.get("name"));long offset=number(value.get("offset_bytes"));int width=Math.toIntExact(number(value.get("width_bytes")));require(width==8&&offset==expected&&"u64".equals(value.get("type"))&&result.putIfAbsent(name,new Field(name,offset,width))==null,"Adopted terminal word layout has a gap, width or duplicate");expected=Math.addExact(expected,width);}
@@ -74,6 +82,7 @@ final class R8NativeServiceTerminalGeometry {
     private static Contract contract(){return Pin.ACTUAL;}
     static Layout layout(String name){Layout actual=contract().layouts.get(name);if(actual==null)throw invalid("Unknown adopted terminal geometry "+name);return actual;}
     static long phase(String name){Long code=contract().phases.get(name);if(code==null)throw invalid("Unknown adopted terminal phase "+name);return code;}
+    static boolean validReceiptRole(long code){return contract().roles.containsValue(code);}
     static long receiptRole(String name){Long code=contract().roles.get(name);if(code==null)throw invalid("Unknown adopted terminal receipt role "+name);return code;}
     static Profile profile(String service){Profile value=contract().profiles.get(service);if(value==null)throw invalid("No adopted terminal profile for "+service);return value;}
     static CountUnit countUnit(String service){CountUnit value=contract().units.get(service);if(value==null)throw invalid("No adopted terminal count unit for "+service);return value;}

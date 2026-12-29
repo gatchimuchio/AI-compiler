@@ -136,6 +136,9 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     void registerExternal(SymbolSpec symbol){
         mutable();registered(symbol);require(Set.of("IMPORT","GLOBAL","WEAK").contains(symbol.binding())&&symbol.dependency().present()&&symbol.signature().present(),"Actual external native symbol lacks typed dependency/signature");require(externals.putIfAbsent(symbol.id(),symbol)==null,"Duplicate native external symbol");
     }
+    void registerPrivateInternalReference(SymbolSpec symbol){
+        require(symbol.binding().equals("GLOBAL")&&symbol.visibility().equals("DEFAULT")&&Set.of("FUNCTION","OBJECT").contains(symbol.kind())&&Boolean.TRUE.equals(symbol.attributes().get("native_private_internal_reference")),"Exact generated private cross-object reference required");Map<String,Object> actual=store.readJson(symbol.source());require("NATIVE_PRIVATE_INTERNAL_REFERENCE".equals(actual.get("kind"))&&symbol.id().equals(actual.get("symbol_id"))&&symbol.name().equals(actual.get("native_name"))&&symbol.signature().wire().equals(actual.get("actual_signature_ref"))&&symbol.dependency().wire().equals(actual.get("actual_dependency_ref")),"Actual private cross-object reference symbol plan differs");registerExternal(symbol);
+    }
     void registerLabel(String labelId,SymbolSpec symbol){
         mutable();id(labelId);registered(symbol);require(symbol.id().equals(labelId)&&symbol.binding().equals("LOCAL")&&symbol.kind().equals("NOTYPE")&&labelSymbols.putIfAbsent(labelId,symbol)==null,"Native placement label must bind its actual retained local symbol");
     }

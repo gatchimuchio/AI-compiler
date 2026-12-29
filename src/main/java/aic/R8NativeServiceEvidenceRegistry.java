@@ -100,7 +100,7 @@ final class R8NativeServiceEvidenceRegistry {
         for(var field:key.wire().entrySet())require(new BigInteger(Json.text(field.getValue())).equals(words.get(field.getKey())),"Actual receipt binding source identity differs: "+field.getKey());
         BigInteger id=words.get("receipt_binding_id"),event=words.get("effect_event_id");
         int role=words.get("role_code").intValueExact();
-        require(id.signum()>0&&!bindingIds.contains(id)&&role>=1&&role<=24&&words.get("state").equals(BigInteger.TWO)
+        require(id.signum()>0&&!bindingIds.contains(id)&&R8NativeServiceTerminalGeometry.validReceiptRole(role)&&words.get("state").equals(BigInteger.TWO)
                 &&words.get("controller_registry_entry_id").signum()==0&&words.get("durable_ack_id").signum()==0,
                 "Actual service receipt binding was already assigned, unobserved, or has an invalid role");
         for(String field:List.of("origin_receipt_identity","actual_observation_identity","actual_capture_source_receipt_id"))
@@ -138,6 +138,11 @@ final class R8NativeServiceEvidenceRegistry {
         boolean published=roles.containsKey(11),suppressed=roles.containsKey(12);
         require(published!=suppressed,"Actual service result publication or affirmative suppression receipt unavailable");
         Registered visibility=selected(ticket,roles.get(published?11:12),published?11:12);
+        if(published){
+            Registered claim=selected(ticket,roles.get(25),25),intent=selected(ticket,roles.get(26),26);
+            same(capture,"actual_consumer_claim_receipt_id",claim.bindingId().toString());
+            same(capture,"actual_publication_intent_receipt_id",intent.bindingId().toString());
+        }
         same(capture,"actual_terminal_receipt_id",terminal.bindingId().toString());
         same(capture,"actual_terminal_commit_receipt_id",commit.bindingId().toString());
         same(capture,"actual_projection_capture_receipt_id",projection.bindingId().toString());

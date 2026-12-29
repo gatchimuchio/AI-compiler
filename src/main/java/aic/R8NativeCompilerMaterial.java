@@ -59,6 +59,7 @@ final class R8NativeCompilerMaterial implements R8NativeProtectedCalls.Material 
         void registerReceiptEndpoint(R8NativePrivateReceiptStartup actual,ContentRef compileRegistration);
         void registerOwningExternalCallback(FunctionCall actual,ContentRef owningCompileRegistration);
         void registerOwningExternalSemanticCall(FunctionCall actual,ContentRef owningCompileRegistration);
+        void registerOwningExternalLifecycle(FunctionCall actual,ContentRef owningCompileRegistration);
         Entering entry(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,Label refused);
         Calling call(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Admission admission,Label refused);
         HelperEntering helperEntry(R8WordBuilder b,NativeContext received,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused);
@@ -78,7 +79,7 @@ final class R8NativeCompilerMaterial implements R8NativeProtectedCalls.Material 
     private record Registered(Expected expected,TransportSource source,R8NativeCompilerPreflight.Incoming incoming){}
     private final Installation installation;private final R8NativeCompilerPreflight preflight;private final R8NativeCompilerPreflight.Context context;private final R8NativePlanProducer producer;
     private final Sources sources;private final Map<String,FunctionEntry> entries;private final Map<IncomingKey,Registered> incoming;private final R8NativeRuntimeRoot.Endpoint endpoint;private final Supplier<String> ids;
-    private final List<R8NativeCompilerPreflight.ExternalIncoming> incomingExternal;private final Map<R8LegalIR.Operation,Map<String,R8NativeExternalCallbacks.Candidate>> externalCallbacks=new IdentityHashMap<>();private ExternalSources externalSources;private Map<String,FunctionCall> externalLifecycle;
+    private final List<R8NativeCompilerPreflight.ExternalIncoming> incomingExternal;private final Map<R8LegalIR.Operation,Map<String,R8NativeExternalCallbacks.Candidate>> externalCallbacks=new IdentityHashMap<>();private ExternalSources externalSources;private Map<String,FunctionCall> externalLifecycle;private Map<FunctionCall,R8NativePrivateLinkage.Pair> privateLinks;
     private final Set<R8GuardChannel.Ref> pinned;private final boolean primary;private final EntryChoice selectedEntry;private R8NativePrivateReceiptStartup receiptStartup;private R8NativeStartupEntry.Selection startup;
 
     /** Product owns the single registry before legalization and every helper/function entry uses its exact retained identity. */
@@ -92,7 +93,7 @@ final class R8NativeCompilerMaterial implements R8NativeProtectedCalls.Material 
         if(actual.root().tlsIndex()!=null){store.verifyPresent(actual.root().tlsIndex().evidence());require(resolver!=null&&actual.root().tlsIndex().parents().stream().anyMatch(p->p.sha256().equals(resolver.source().sha256()))&&actual.root().tlsIndex().parents().stream().anyMatch(p->p.sha256().equals(actual.root().loaderContract().sha256())),"Actual module TLS index address is not bound to the installed loader/dependency");}
         Map<String,Object> receipt=store.readJson(actual.installedReceiptProvider());same(receipt,"target_id",accepted.graph().target().id);same(receipt,"runtime_profile_sha256",actual.runtime().sha256());same(receipt,"installed_root_provider_sha256",actual.root().installedProvider().sha256());same(receipt,"adopted_private_receipt_sha256",Archive.sha256(R8Product.current().asset("DP15_PrivateCallReceiptSupplement.json")));
         require(actual.resolved().resolution().modules().stream().anyMatch(m->m.graph()==accepted.graph())&&actual.intent().readyForAuthorization(),"Actual admitted resolved compilation graph/intent differs");
-        return new R8NativePlanProducer(store,accepted,sections,budget,actual.abiProfile(),actual.abi(),actual.runtime(),actual.resolved(),prefix,check);
+        return new R8NativePlanProducer(store,accepted,sections,budget,actual.abiProfile(),actual.abi(),actual.runtime(),actual.resolved(),actual.intent().emittedKind()==ArtifactKind.EXE,prefix,check);
     }
     static R8NativeCompilerMaterial bind(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8LegalIR.Result legal,R8ServiceDomain services,
                                          R8NativeSectionProducer sections,R8NativePlanProducer producer,Map<String,FunctionEntry> actual,
@@ -115,7 +116,8 @@ final class R8NativeCompilerMaterial implements R8NativeProtectedCalls.Material 
         var root=installation.root();endpoint=R8NativeRuntimeRoot.register(store,sections,legal.graph().target(),legal.graph().moduleId(),rootId,rootPlan,installation.runtime(),root.loaderContract(),root.resolver(),root.tlsIndex(),installation.grant().profile(),prefix+"-root",root.liveMask(),check);
     }
     R8NativeProtectedCalls calls(){return new R8NativeProtectedCalls(producer,endpoint,installation.root().authority(),this,ids,context.checkpoint());}
-    void bindExternalSources(R8ServiceDomain services,ExternalSources actual,Map<String,FunctionCall> lifecycle){require(externalSources==null,"Actual resolved external transport bound more than once");externalSources=Objects.requireNonNull(actual);externalLifecycle=Map.copyOf(lifecycle);prepareExternalCallbacks(services);preflight.closeExternalRegistration();}
+    void bindExternalSources(R8ServiceDomain services,ExternalSources actual,Map<String,FunctionCall> lifecycle,Map<FunctionCall,R8NativePrivateLinkage.Pair> links){require(externalSources==null,"Actual resolved external transport bound more than once");externalSources=Objects.requireNonNull(actual);externalLifecycle=Map.copyOf(lifecycle);privateLinks=Map.copyOf(links);prepareExternalCallbacks(services);preflight.closeExternalRegistration();}
+    @Override public R8NativePrivateLinkage.Pair externalPrivateLink(FunctionCall call){return privateLinks.get(call);}
     private static Set<R8GuardChannel.Ref> pin(R8EvidenceStore store,ContentRef profile){store.requireGuardProviderProfile(profile);return Set.copyOf(Json.array(store.readJson(profile).get("source_evidence_refs")).stream().map(R8GuardChannel.Ref::read).toList());}
     private static void verifyPinned(R8EvidenceStore store,Set<R8GuardChannel.Ref> pinned,ContentRef ref){store.verifyPresent(ref);require(pinned.contains(store.guardRef(ref)),"Native runtime transport source is outside the actual guarded installed provider population");}
     private EntryChoice selectStartupChoice(){
@@ -180,8 +182,9 @@ final class R8NativeCompilerMaterial implements R8NativeProtectedCalls.Material 
         sources.frames().registerReceiptEndpoint(actual,registration);receiptStartup=actual;
     }
     List<OwningCallback> publishOwningCallbacks(){List<OwningCallback> result=new ArrayList<>();for(var external:incomingExternal){var incoming=external.incoming();FunctionEntry entry=Objects.requireNonNull(entries.get(incoming.functionId()));List<R8NativePlanProducer.Call> registered=producer.callsFor(entry).stream().filter(x->x.actual().authority().source().equals(incoming.sourceBinding())).toList();require(registered.size()==1,"Actual owning imported callback plan not registered in local callee");var plan=registered.get(0);FunctionCall call=plan.actual();ContentRef registration=producer.owningCallbackRegistration(call);sources.frames().registerOwningExternalCallback(call,registration);result.add(new OwningCallback(external.caller().graph(),external.operation(),external.importId(),plan,registration));}return List.copyOf(result);}
-    FunctionCall owningLifecycle(R8ModuleLifecycle.Entry occurrence){require(occurrence.module().graph()==context.legal().graph(),"Actual lifecycle owning graph differs");IncomingKind kind=occurrence.phase()==R8ModuleLifecycle.Phase.INIT?IncomingKind.INITIALIZER:IncomingKind.FINALIZER;return call(selected(new IncomingKey(kind,occurrence.occurrenceId(),occurrence.function().id()))).actual();}
+    R8NativePlanProducer.Call owningLifecycle(R8ModuleLifecycle.Entry occurrence){require(occurrence.module().graph()==context.legal().graph(),"Actual lifecycle owning graph differs");IncomingKind kind=occurrence.phase()==R8ModuleLifecycle.Phase.INIT?IncomingKind.INITIALIZER:IncomingKind.FINALIZER;return call(selected(new IncomingKey(kind,occurrence.occurrenceId(),occurrence.function().id())));}
     void publishOwningSemantic(FunctionCall actual,ContentRef registration){sources.frames().registerOwningExternalSemanticCall(actual,registration);}
+    void publishOwningLifecycle(FunctionCall actual,ContentRef registration){sources.frames().registerOwningExternalLifecycle(actual,registration);}
     @Override public R8NativeStartupEntry.Selection startupSelection(){
         require(receiptStartup!=null,"Actual guarded compiler root and receipt companion registration required");if(startup!=null)return startup;
         if(!primary||installation.intent().emittedKind()!=ArtifactKind.EXE)return startup=new R8NativeStartupEntry.Selection(installation.intent(),primary,null,null);

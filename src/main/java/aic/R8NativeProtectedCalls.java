@@ -52,6 +52,7 @@ final class R8NativeProtectedCalls {
         R8NativeActorReaperThunk.Material runtimeReaper(R8ModuleResolver.ResolvedGraph graph);
         List<R8NativeActorWorkerThunk.TargetCall> actorWorkerCandidates(R8LegalIR.Operation operation);
         R8NativeExternalCallbacks.Candidate externalCallback(FunctionCall actual);
+        R8NativePrivateLinkage.Pair externalPrivateLink(FunctionCall actual);
         R8NativeActorWorkerThunk.Material actorWorker(R8LegalIR.Operation operation,R8NativeActorServices.Kind kind,R8NativeActorWorkerThunk.TargetCall registered);
         /** Register the actual selected native startup producer before machine body selection. */
         void registerReceiptStartup(R8NativePrivateReceiptStartup actual);
@@ -210,7 +211,7 @@ final class R8NativeProtectedCalls {
         if(kind.equals("FUNCTION"))require(local.isEmpty()&&external.size()==1&&external.get(0).authority().calleeKind()==R8AbiEvidence.CalleeKind.AIC_IMPORT,"Actual D10 FUNCTION alias lacks exact registered internal import");
         Objects.requireNonNull(observed);List<Candidate> candidates=new ArrayList<>();
         for(var call:local){long count=observed.candidates().stream().filter(c->c.plan()==call.actual()).count();require(count==1,"Actual selected local private callee absent from complete source registry");candidates.add(producer.candidate(call));}
-        for(FunctionCall call:external){List<Candidate> matching=observed.candidates().stream().filter(c->c.plan()==call).toList();require(matching.size()==1,"Actual selected imported private callee absent from complete source registry");candidates.add(matching.get(0));}
+        for(FunctionCall call:external){List<Candidate> matching=observed.candidates().stream().filter(c->c.plan()==call).toList();require(matching.size()==1,"Actual selected imported private callee absent from complete source registry");var link=Objects.requireNonNull(material.externalPrivateLink(call),"Actual imported semantic code/immutable plan linkage absent");var observedCandidate=matching.get(0);require(observedCandidate.planAddress().evidence().equals(link.plan().evidence()),"Actual imported immutable CallPlan address differs from product internal linkage");candidates.add(new Candidate(call,observedCandidate.target(),link.plan()));}
         require(candidates.size()==observed.candidates().size(),"Actual observed callee population exceeds immutable admitted module registry");
         if(kind.equals("VALUE")){require(observed.selectedIndex()!=null&&observed.selectedOrdinal()!=null&&observed.selectedPlanAddress()!=null,"Actual protected function-ref selection missing");for(int i=0;i<candidates.size();i++)require(candidates.get(i).plan()==observed.candidates().get(i).plan(),"Actual selected ordinal belongs to another immutable ordered candidate population");nonzero(b,observed.selectedIndex(),unknown);nonzero(b,observed.selectedOrdinal(),unknown);nonzero(b,observed.selectedPlanAddress(),unknown);return new Resolution(candidates,observed.selectedIndex(),observed.selectedOrdinal(),observed.selectedPlanAddress());}
         require(candidates.size()==1,"Actual fixed imported private target population differs");
@@ -237,8 +238,8 @@ final class R8NativeProtectedCalls {
         require(kind!=R8NativePrivateReceipts.SourceKind.SEMANTIC_CALL,"Actual provider adapter source must be explicit");
         if(call.entry().graph()==graph){
             Reg actualPlan=b.fresh("admitted-adapter-plan-address");R8NativeSymbolAddress.emitPrivate(b,actualPlan,producer.call(call).address(),ids,refused);equal(b,actualPlan,plan,refused);
-        }else if(material.externalCallback(call)!=null){
-            Reg actualPlan=b.fresh("admitted-imported-adapter-plan-address");R8NativeSymbolAddress.emitPrivate(b,actualPlan,material.externalCallback(call).planAddress(),ids,refused);equal(b,actualPlan,plan,refused);
+        }else{
+            var link=Objects.requireNonNull(material.externalPrivateLink(call),"Actual external adapter immutable CallPlan linkage absent");Reg actualPlan=b.fresh("admitted-imported-adapter-plan-address");R8NativeSymbolAddress.emitPrivate(b,actualPlan,link.plan(),ids,refused);equal(b,actualPlan,plan,refused);
         }
         Calling actual=new Calling(backing,ticket);R8NativeValueFrame.validateRegisters(b,call.entry().graph(),call.entry().args(),arguments,refused);
         var proof=Objects.requireNonNull(receipts().adapter(b,caller,root,call,actual,plan,kind,sourceObservation,refused));
@@ -248,13 +249,17 @@ final class R8NativeProtectedCalls {
     }
     R8NativePrivateCalls.CallTarget adapterTarget(R8WordBuilder b,FunctionCall actual,R8NativePrivateCalls.CallTarget observed,Label refused){
         if(actual.entry().graph()!=graph){
-            var external=material.externalCallback(actual);if(external==null)return observed;
-            require(observed.entry() instanceof Reg&&observed.relocationKind()==null,"Actual imported adapter requires independently observed native code pointer");Reg entry=b.fresh("admitted-imported-adapter-code-address");R8NativeSymbolAddress.emitPrivate(b,entry,external.codeAddress(),ids,refused);equal(b,entry,(Reg)observed.entry(),refused);return new R8NativePrivateCalls.CallTarget(entry,null);
+            return externalCode(b,actual,observed,refused);
         }
         R8NativePrivateCalls.CallTarget expected=producer.candidate(producer.call(actual)).target();
         require(expected.entry() instanceof R8MachineIR.Symbol&&observed.entry() instanceof R8MachineIR.Symbol,"Actual local adapter requires registered selected callee code symbol");
         require(((R8MachineIR.Symbol)expected.entry()).symbolId().equals(((R8MachineIR.Symbol)observed.entry()).symbolId())&&Objects.equals(expected.relocationKind(),observed.relocationKind()),"Actual adapter local callee code symbol differs");
         return expected;
+    }
+    R8NativePrivateCalls.CallTarget semanticTarget(R8WordBuilder b,Candidate actual,Label refused){return actual.plan().entry().graph()==graph?actual.target():externalCode(b,actual.plan(),actual.target(),refused);}
+    private R8NativePrivateCalls.CallTarget externalCode(R8WordBuilder b,FunctionCall actual,R8NativePrivateCalls.CallTarget observed,Label refused){
+        var link=Objects.requireNonNull(material.externalPrivateLink(actual),"Actual cross-object private code linkage absent");Reg entry=b.fresh("admitted-imported-private-code-address");R8NativeSymbolAddress.emitPrivate(b,entry,link.code(),ids,refused);
+        if(observed.entry() instanceof Reg address)equal(b,entry,address,refused);else require(observed.entry() instanceof R8MachineIR.Symbol symbol&&symbol.symbolId().equals(link.code().request().objectSymbolId()),"Actual imported private native code symbol differs from product internal linkage");return new R8NativePrivateCalls.CallTarget(entry,null);
     }
     void verifyRegisteredCleanup(FunctionCall actual){
         verifyRegisteredCallback(actual,"CLEANUP_CALLBACK");
