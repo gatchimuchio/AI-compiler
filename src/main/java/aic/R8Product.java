@@ -55,6 +55,12 @@ final class R8Product {
     static final String DP12_ORDINARY_LOAN_ENTRY_SUPPLEMENT_SHA256 = "dee1587f93618b182cbbbd50d09abce029ce9b6aaf2a39b77e6f9405c5786842";
     static final String DP12_REGISTERED_STORAGE_CUSTODY_R4_SUPPLEMENT_SHA256 = "03386365862bca523b976b84f15c14978685e1546d023c3dfeebad9efe368a50";
     static final String DP12_PRIVATE_VIEW_LEASE_SUPPLEMENT_SHA256 = "71b93faed5a3e308c5c20bc59ccfeaa06b6f215abbf15e535d4ffde0124d4d2c";
+    static final String DP12_ORDINARY_ESCAPE_SUPPLEMENT_SHA256 = "9863a2037817a541a066b25cdad5bc119a031e7102b724c91e523314a97b62c9";
+    static final String DP12_PRIVATE_CARRIER_TRANSFER_SUPPLEMENT_SHA256 = "b52735ea3fd87c7d8f275926185d93440430e415c54e624cb223ce3a146a6396";
+    static final String DP12_IMMUTABLE_LOAN_ENTRY_SUPPLEMENT_SHA256 = "ad6744d00256769aa83ddac878d834b78ba383d928938023793d5ec8fc51903d";
+    static final String DP12_PRIVATE_RAW_BOUNDARY_SUPPLEMENT_SHA256 = "f716b3da2de6e48ff6236a80d1fe591212fb0e089fe69c89cb303f1b506466f0";
+    static final String DP12_OWNER_FOREST_R5_SUPPLEMENT_SHA256 = "a1d604170a9429043e5fa2cb395ac1bdaceca4c383df7a9d64ab1cb70cd52e27";
+    static final String DP12_AGGREGATE_SOURCE_ESCAPE_SUPPLEMENT_SHA256 = "0cdcc6d4dfb46430b147f6b392f7ff80fafce61513e00f487b1fa5869eb7136f";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -430,6 +436,42 @@ final class R8Product {
         require("AIC.DesignEvidenceSupplement/1".equals(privateViewLeaseCorrection.get("schema"))&&HANDOFF_SHA256.equals(privateViewLeaseCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativePrivateViewAndLeaseSettlementSupplement.json");
         for(Object raw:Json.array(privateViewLeaseCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativePrivateViewAndLeaseSettlementSupplement.json");}
         require(hashes.putIfAbsent("DP12_NativePrivateViewAndLeaseSettlementSupplement.json",DP12_PRIVATE_VIEW_LEASE_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativePrivateViewAndLeaseSettlementSupplement.json");
+        byte[] ordinaryEscape=readResource("DP12_NativeOrdinaryEscapeAndDynamicElementReturnSupplement.json");
+        requireHash(ordinaryEscape,DP12_ORDINARY_ESCAPE_SUPPLEMENT_SHA256,"DP12_NativeOrdinaryEscapeAndDynamicElementReturnSupplement.json");
+        Map<String,Object> ordinaryEscapeCorrection=object(Json.parse(ordinaryEscape));
+        require("AIC.DesignEvidenceSupplement/1".equals(ordinaryEscapeCorrection.get("schema"))&&HANDOFF_SHA256.equals(ordinaryEscapeCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeOrdinaryEscapeAndDynamicElementReturnSupplement.json");
+        for(Object raw:Json.array(ordinaryEscapeCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeOrdinaryEscapeAndDynamicElementReturnSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeOrdinaryEscapeAndDynamicElementReturnSupplement.json",DP12_ORDINARY_ESCAPE_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeOrdinaryEscapeAndDynamicElementReturnSupplement.json");
+        byte[] privateCarrier=readResource("DP12_NativePrivateCarrierTransferSupplement.json");
+        requireHash(privateCarrier,DP12_PRIVATE_CARRIER_TRANSFER_SUPPLEMENT_SHA256,"DP12_NativePrivateCarrierTransferSupplement.json");
+        Map<String,Object> privateCarrierCorrection=object(Json.parse(privateCarrier));
+        require("AIC.DesignEvidenceSupplement/1".equals(privateCarrierCorrection.get("schema"))&&HANDOFF_SHA256.equals(privateCarrierCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativePrivateCarrierTransferSupplement.json");
+        for(Object raw:Json.array(privateCarrierCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativePrivateCarrierTransferSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativePrivateCarrierTransferSupplement.json",DP12_PRIVATE_CARRIER_TRANSFER_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativePrivateCarrierTransferSupplement.json");
+        byte[] immutableLoanEntry=readResource("DP12_NativeImmutableLoanEntrySupplement.json");
+        requireHash(immutableLoanEntry,DP12_IMMUTABLE_LOAN_ENTRY_SUPPLEMENT_SHA256,"DP12_NativeImmutableLoanEntrySupplement.json");
+        Map<String,Object> immutableLoanEntryCorrection=object(Json.parse(immutableLoanEntry));
+        require("AIC.DesignEvidenceSupplement/1".equals(immutableLoanEntryCorrection.get("schema"))&&HANDOFF_SHA256.equals(immutableLoanEntryCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeImmutableLoanEntrySupplement.json");
+        for(Object raw:Json.array(immutableLoanEntryCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeImmutableLoanEntrySupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeImmutableLoanEntrySupplement.json",DP12_IMMUTABLE_LOAN_ENTRY_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeImmutableLoanEntrySupplement.json");
+        byte[] privateRaw=readResource("DP12_NativePrivateRawBoundarySupplement.json");
+        requireHash(privateRaw,DP12_PRIVATE_RAW_BOUNDARY_SUPPLEMENT_SHA256,"DP12_NativePrivateRawBoundarySupplement.json");
+        Map<String,Object> privateRawCorrection=object(Json.parse(privateRaw));
+        require("AIC.DesignEvidenceSupplement/1".equals(privateRawCorrection.get("schema"))&&HANDOFF_SHA256.equals(privateRawCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativePrivateRawBoundarySupplement.json");
+        for(Object raw:Json.array(privateRawCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativePrivateRawBoundarySupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativePrivateRawBoundarySupplement.json",DP12_PRIVATE_RAW_BOUNDARY_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativePrivateRawBoundarySupplement.json");
+        byte[] forestR5=readResource("DP12_NativeOwnershipForestAndShareSupplement_r5.json");
+        requireHash(forestR5,DP12_OWNER_FOREST_R5_SUPPLEMENT_SHA256,"DP12_NativeOwnershipForestAndShareSupplement_r5.json");
+        Map<String,Object> forestR5Correction=object(Json.parse(forestR5));
+        require("AIC.DesignEvidenceSupplement/1".equals(forestR5Correction.get("schema"))&&HANDOFF_SHA256.equals(forestR5Correction.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeOwnershipForestAndShareSupplement_r5.json");
+        for(Object raw:Json.array(forestR5Correction.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeOwnershipForestAndShareSupplement_r5.json");}
+        require(hashes.putIfAbsent("DP12_NativeOwnershipForestAndShareSupplement_r5.json",DP12_OWNER_FOREST_R5_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeOwnershipForestAndShareSupplement_r5.json");
+        byte[] aggregateSourceEscape=readResource("DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json");
+        requireHash(aggregateSourceEscape,DP12_AGGREGATE_SOURCE_ESCAPE_SUPPLEMENT_SHA256,"DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json");
+        Map<String,Object> aggregateSourceEscapeCorrection=object(Json.parse(aggregateSourceEscape));
+        require("AIC.DesignEvidenceSupplement/1".equals(aggregateSourceEscapeCorrection.get("schema"))&&HANDOFF_SHA256.equals(aggregateSourceEscapeCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json");
+        for(Object raw:Json.array(aggregateSourceEscapeCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json",DP12_AGGREGATE_SOURCE_ESCAPE_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

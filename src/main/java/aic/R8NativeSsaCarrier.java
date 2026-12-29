@@ -43,6 +43,8 @@ final class R8NativeSsaCarrier {
     /** Exact protected shared/nonordinary reference authority, with actual scope and qualified view membership. */
     record ReferenceGrant(Grant grant,Reg allocation,Reg generation,Reg offset,Reg lower,Reg upper,Reg rights,Reg lifetime,Reg lease,Reg leaseHolder,
                           Reg share,Reg syncBinding,Reg logicalView,Reg scopeEvidence,Reg membershipEvidence){}
+    /** Exact validated carrier and, for actor handles, its actual pinned protected registry row. */
+    record BoundaryCarrier(Reg identity,Reg descriptor,Reg payload,FunctionGrant function,CapabilityGrant capability,ActorGrant actor,Reg actorRow,TokenGrant token){}
     interface Authority {
         FunctionGrant function(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,IdentityCurrent current,Label unavailable,Label denied,Label unknown);
         RawGrant raw(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,IdentityCurrent current,Label unavailable,Label denied,Label unknown);
@@ -77,6 +79,32 @@ final class R8NativeSsaCarrier {
             R8NativeManagedLowering.guardStoredOwner(b,directory,result,permitted,denied,unknown);R8NativeManagedLowering.guardCleanup(b,directory,result,cellId,denied,unknown);
         }
         return result;
+    }
+    /** Private frame transport reuses the actual original occurrence's carrier validation and retains its precise registry material. */
+    static BoundaryCarrier validateBoundary(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,Authority authority,Label unavailable,Label denied,Label unknown){
+        Type type=value.type();if(!List.of(TypeKind.FUNCTION_REF,TypeKind.CAPABILITY_HANDLE,TypeKind.TASK,TypeKind.THREAD,TypeKind.EFFECT_TOKEN).contains(type.kind())||moving&&!type.movable())throw invalid("Exact native private carrier transport type required");
+        env.actualContext();if(authority==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual private carrier registry authority unavailable");IdentityCurrent current=R8NativeActorLowering.currentIdentity(b,env.context(),unknown);equal(b,current.actorId(),env.actor(),unknown);equal(b,current.actorScope(),env.scope(),unknown);
+        Context c=new Context(b,env,directory,source,value,moving,current,unavailable,denied,unknown);FunctionGrant f=null;CapabilityGrant capability=null;ActorGrant actor=null;TokenGrant token=null;Reg id,actorRow=null;String payloadKind;
+        switch(type.kind()){
+            case FUNCTION_REF->{f=authority.function(b,env,directory,source,value,moving,current,unavailable,denied,unknown);id=function(c,f);payloadKind="FUNCTION_REF_PAYLOAD";}
+            case CAPABILITY_HANDLE->{capability=authority.capability(b,env,directory,source,value,moving,current,unavailable,denied,unknown);id=capability(c,capability);payloadKind="CAPABILITY_PAYLOAD";}
+            case TASK,THREAD->{
+                actor=authority.actor(b,env,directory,source,value,moving,current,unavailable,denied,unknown);id=actor(c,actor);payloadKind="ACTOR_HANDLE_PAYLOAD";
+                Reg base=ActorGeometry.get(b,actor.registry(),ActorGeometry.ROOT,"base");actorRow=checkedAdd(b,base,checkedMultiply(b,actor.rowIndex(),ActorGeometry.stride(ActorGeometry.ROW),unknown),unknown);
+                if(moving)for(String waiter:List.of("join_waiter_actor","join_waiter_generation","join_waiter_reservation"))constant(b,ActorGeometry.get(b,actorRow,ActorGeometry.ROW,waiter),0,denied);
+            }
+            case EFFECT_TOKEN->{token=authority.token(b,env,directory,source,value,moving,current,unavailable,denied,unknown);id=token(c,token);payloadKind="EFFECT_TOKEN_PAYLOAD";}
+            default->throw invalid("Unadmitted native private carrier transport kind");
+        }
+        if(moving&&type.linear()){R8NativeManagedLowering.guardStoredOwner(b,directory,id,b.literal(0),denied,unknown);R8NativeManagedLowering.guardCleanup(b,directory,id,b.literal(0),denied,unknown);}
+        Reg descriptor=descriptor(c),payload=fixedPayload(b,directory,descriptor,payloadKind,unknown);return new BoundaryCarrier(id,descriptor,payload,f,capability,actor,actorRow,token);
+    }
+    /** Raw private transport validates the actual source occurrence but retains bits only. */
+    static RawGrant validateRawBoundary(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,Authority authority,Reg sourceSite,Label unavailable,Label denied,Label unknown){
+        if(value.type().kind()!=TypeKind.RAW_PTR||moving&&!value.type().movable())throw invalid("Exact native raw boundary carrier required");
+        env.actualContext();IdentityCurrent current=R8NativeActorLowering.currentIdentity(b,env.context(),unknown);equal(b,current.actorId(),env.actor(),unknown);equal(b,current.actorScope(),env.scope(),unknown);
+        Context c=new Context(b,env,directory,source,value,moving,current,unavailable,denied,unknown);RawGrant actual=authority.raw(b,env,directory,source,value,moving,current,unavailable,denied,unknown);
+        equal(b,actual.grant().sourceSite(),sourceSite,unknown);raw(c,actual);return actual;
     }
     private static void grant(Context c,Grant actual){
         R8WordBuilder b=c.b();IdentityCurrent now=c.current();List<Reg> found=List.of(actual.runtimeInstance(),actual.runLedger(),actual.ledgerGeneration(),actual.authority(),actual.actor(),actual.actorGeneration(),actual.scope(),actual.frameSlot(),actual.sequence(),actual.admissionOrdinal(),actual.typeIndex(),actual.bits());
@@ -125,7 +153,7 @@ final class R8NativeSsaCarrier {
         equal(b,field(b,payload,TOKEN,"domain"),actual.domain(),c.unknown());equal(b,field(b,payload,TOKEN,"sequence"),actual.sequence(),c.unknown());equal(b,field(b,payload,TOKEN,"predecessor"),actual.predecessor(),c.unknown());identity(c,actual.domain(),"EFFECT_DOMAIN",c.value().type().field("effect_domain"));nonzero(b,actual.chainIdentity(),c.unavailable());nonzero(b,actual.lineageEvidence(),c.unavailable());
         equal(b,eq(b,actual.sequence(),b.literal(0)),eq(b,actual.predecessor(),b.literal(0)),c.unknown());return c.value().single();
     }
-    private static final class ActorGeometry {
+    static final class ActorGeometry {
         static final Map<String,Object> CONTRACT=Json.object(R8Product.current().objectAsset(R8NativeActorServices.ASSET).get("correction"));
         static final String ROOT="NativeActorServiceRegistry",ROW="NativeActorServiceRecord";
         static Map<String,Object> layout(String kind){return Json.object(Json.object(CONTRACT.get("records")).get(kind));}
@@ -133,6 +161,7 @@ final class R8NativeSsaCarrier {
         static long field(String kind,String name){return Long.parseLong(Json.object(layout(kind).get("fields")).get(name).toString());}
         static long code(String kind,String value){return Long.parseLong(Json.object(Json.object(CONTRACT.get("enums")).get(kind)).get(value).toString());}
         static Reg get(R8WordBuilder b,Reg row,String kind,String field){return loadWord(b,row,field(kind,field));}
+        static void set(R8WordBuilder b,Reg row,String kind,String field,Reg value){b.storeWord(row,field(kind,field),value);}
     }
     private static Reg actor(Context c,ActorGrant actual){
         grant(c,actual.grant());R8WordBuilder b=c.b();Reg d=descriptor(c),payload=fixedPayload(b,c.directory(),d,"ACTOR_HANDLE_PAYLOAD",c.unknown());currentHolder(c,d);equal(b,field(b,payload,HANDLE,"owner_actor"),c.current().actorId(),c.denied());equal(b,field(b,payload,HANDLE,"handle"),actual.handle(),c.unknown());equal(b,field(b,payload,HANDLE,"generation"),actual.handleGeneration(),c.unknown());
