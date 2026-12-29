@@ -101,7 +101,10 @@ final class R8NativeArenaAllocator {
         return new Geometry(user,payload,bitmap,bitmapBytes,list,cellBytes,pathOffset,total);
     }
     private static Fit firstFit(R8WordBuilder b,Reg directory,Directory arenas,Runtime rt,Request request,Reg total,Reg align,Label unavailable,Label invalid){
-        Table table=table(b,directory,"FreeIntervalRecord",invalid);String k=table.kind();
+        return firstFit(b,table(b,directory,"FreeIntervalRecord",invalid),arenas,rt,request,total,align,unavailable,invalid);
+    }
+    private static Fit firstFit(R8WordBuilder b,Table table,Directory arenas,Runtime rt,Request request,Reg total,Reg align,Label unavailable,Label invalid){
+        String k=table.kind();
         Reg index=b.fresh(),chosen=b.fresh(),lo=b.fresh(),hi=b.fresh(),start=b.fresh(),end=b.fresh(),address=b.fresh(),arenaId=b.fresh();
         b.literal(index,0);
         Label loop=b.label("arena-first-fit"),next=b.label("arena-fit-next"),found=b.label("arena-fit-found");
@@ -399,6 +402,12 @@ final class R8NativeArenaAllocator {
     }
     private static DynamicBacking prepareDynamicBacking(R8WordBuilder b,Runtime rt,Reg directory,Reg resultType,Reg length,Reg capacity,
                                                          long stride,long alignment,Reg elementType,long elementSize,IdentityRange ids,Label grow,Label overflow,Label invalid){
+        return prepareDynamicBacking(b,rt,directory,resultType,length,capacity,stride,alignment,elementType,elementSize,
+                elementType==null?null:capacity,null,ids,grow,overflow,invalid);
+    }
+    private static DynamicBacking prepareDynamicBacking(R8WordBuilder b,Runtime rt,Reg directory,Reg resultType,Reg length,Reg capacity,
+                                                         long stride,long alignment,Reg elementType,long elementSize,Reg cellPopulation,Reg pathStorage,
+                                                         IdentityRange ids,Label grow,Label overflow,Label invalid){
         Reg allocationId=ids.next(b,invalid),descriptorId=ids.next(b,invalid),payloadId=ids.next(b,invalid),
                 bitmapId=ids.next(b,invalid),cellListId=ids.next(b,invalid),leaseListId=ids.next(b,invalid),
                 initId=ids.next(b,invalid),intervalId=ids.next(b,invalid);
@@ -416,13 +425,13 @@ final class R8NativeArenaAllocator {
         Reg total=checkedAdd(b,bitmapOffset,bitmapBytes,overflow);
         Reg cellListOffset=zero,pathOffset=zero,cellBytes=zero,pathBytes=zero;
         if(elementType!=null){
-            nonzero(b,capacity,invalid);
+            nonzero(b,cellPopulation,invalid);
             Reg element=lookup(b,table(b,directory,"TypeLayoutRecord",invalid),elementType,invalid);
             constant(b,field(b,element,"TypeLayoutRecord","size_bytes"),elementSize,invalid);
             constant(b,field(b,element,"TypeLayoutRecord","stride_bytes"),stride,invalid);
-            cellListOffset=alignDynamic(b,total,b.literal(8),overflow);cellBytes=checkedMultiply(b,capacity,8,overflow);
+            cellListOffset=alignDynamic(b,total,b.literal(8),overflow);cellBytes=checkedMultiply(b,cellPopulation,8,overflow);
             pathOffset=checkedAdd(b,cellListOffset,cellBytes,overflow);
-            pathBytes=checkedMultiply(b,capacity,R8NativeSidecars.stride("PathStepRecord"),overflow);
+            pathBytes=pathStorage==null?checkedMultiply(b,cellPopulation,R8NativeSidecars.stride("PathStepRecord"),overflow):pathStorage;
             total=checkedAdd(b,pathOffset,pathBytes,overflow);
         }
         Table a=table(b,directory,"AllocationHeader",invalid),d=table(b,directory,"DescriptorHeader",invalid),
@@ -439,7 +448,7 @@ final class R8NativeArenaAllocator {
         PreparedInsertion sliceInsert=insert(b,slices,"slice_id",List.of(
                 slice(b,payloadId,"DYNAMIC_ARRAY_PAYLOAD",one,payload,b.literal(payloadBytes),charge),
                 slice(b,bitmapId,"INIT_BITMAP",bitmapBytes,bitmap,bitmapBytes,charge),
-                slice(b,cellListId,"ID_WORD",elementType==null?zero:capacity,cellBase,cellBytes,charge),
+                slice(b,cellListId,"ID_WORD",elementType==null?zero:cellPopulation,cellBase,cellBytes,charge),
                 slice(b,leaseListId,"ID_WORD",zero,zero,zero,charge)),invalid);
         NewRecord allocation=record("AllocationHeader","allocation_id",allocationId,"generation",one,"kind",code(b,"ENUM_ALLOCATION_KIND","HEAP"),
                 "state",live,"size_bytes",bytes,"alignment_bytes",b.literal(alignment),"physical_base",base,"charged_extent_bytes",total,
@@ -457,10 +466,10 @@ final class R8NativeArenaAllocator {
         Allocation actual=new Allocation(descriptorId,allocationId,base,bytes,fit.arena().id(),charge);
         DynamicCells protectedCells=null;
         if(elementType!=null){
-            Reg firstCell=ids.block(b,capacity,invalid),firstPath=ids.block(b,capacity,invalid),paths=checkedAdd(b,base,pathOffset,invalid);
-            var cellBlock=R8NativeCellLowering.prepareBlock(b,table(b,directory,"TypedCellRecord",invalid),firstCell,capacity,0,grow,invalid);
-            var pathBlock=R8NativeCellLowering.prepareBlock(b,slices,firstPath,capacity,4,grow,invalid);
-            protectedCells=new DynamicCells(firstCell,firstPath,cellBase,paths,capacity,elementType,elementSize,stride,cellBlock,pathBlock);
+            Reg firstCell=ids.block(b,cellPopulation,invalid),firstPath=ids.block(b,cellPopulation,invalid),paths=checkedAdd(b,base,pathOffset,invalid);
+            var cellBlock=R8NativeCellLowering.prepareBlock(b,table(b,directory,"TypedCellRecord",invalid),firstCell,cellPopulation,0,grow,invalid);
+            var pathBlock=R8NativeCellLowering.prepareBlock(b,slices,firstPath,cellPopulation,4,grow,invalid);
+            protectedCells=new DynamicCells(firstCell,firstPath,cellBase,paths,cellPopulation,elementType,elementSize,stride,cellBlock,pathBlock);
         }
         return new DynamicBacking(actual,fit,interval,payload,bitmap,bitmapBytes,usedBytes,length,capacity,List.of(sliceInsert,initInsert,allocInsert,descInsert),protectedCells);
     }
@@ -543,6 +552,67 @@ final class R8NativeArenaAllocator {
         Allocation zero=dynamicNewLocked(b,rt,directory,resultType,length,capacity,stride,alignment,List.of(),ids,grow,overflow,invalid);
         b.move(descriptor,zero.descriptorId());b.move(allocation,zero.allocationId());b.move(address,zero.address());b.move(size,zero.size());b.move(arena,zero.arenaId());b.move(charge,zero.arenaCharge());b.mark(complete);
         return new Allocation(descriptor,allocation,address,size,arena,charge);
+    }
+    private static R8NativeAggregateMemory.ArrayRows startAggregateRows(R8WordBuilder b,DynamicBacking backing){
+        DynamicCells cells=Objects.requireNonNull(backing.cells());
+        R8NativeCellLowering.shiftBlock(b,cells.cellBlock());R8NativeCellLowering.shiftBlock(b,cells.pathBlock());
+        Reg nextCell=b.fresh(),nextPath=b.fresh(),index=b.fresh(),path=b.fresh();
+        b.move(nextCell,cells.firstCell());b.move(nextPath,cells.firstPath());b.literal(index,0);b.move(path,cells.pathBase());
+        return new R8NativeAggregateMemory.ArrayRows(cells.cellBlock().start(),cells.pathBlock().start(),cells.cellList(),
+                field(b,cells.cellBlock().table().descriptor(),"TableDescriptor","charge_id"),backing.allocation().arenaCharge(),
+                nextCell,nextPath,index,path);
+    }
+    private static void sealAggregateRows(R8WordBuilder b,DynamicBacking backing){
+        R8NativeCellLowering.sealBlock(b,backing.cells().cellBlock());R8NativeCellLowering.sealBlock(b,backing.cells().pathBlock());
+    }
+    /** Actual aggregate initial values, active sidecars and array owner are published together on the new backing. */
+    static Allocation aggregateDynamicNewLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg resultType,Reg length,Reg capacity,long stride,long alignment,
+                                                long size,Reg elementType,List<R8NativeManagedLowering.ValueShape> initial,R8NativeManagedLowering.Environment env,
+                                                IdentityRange ids,Label grow,Label overflow,Label conflict,Label invalid){
+        equal(b,length,b.literal(initial.size()),invalid);
+        if(initial.isEmpty())return dynamicNewLocked(b,rt,directory,resultType,length,capacity,stride,alignment,List.of(),ids,grow,overflow,invalid);
+        var prepared=R8NativeAggregateDynamic.prepareInitial(b,env,directory,initial,conflict,overflow,invalid);
+        DynamicBacking backing=prepareDynamicBacking(b,rt,directory,resultType,length,capacity,stride,alignment,elementType,size,
+                prepared.cells(),prepared.paths(),ids,grow,overflow,invalid);
+        initializeDynamicBacking(b,backing);
+        for(int i=0;i<prepared.elements().size();i++)R8NativeAggregateMemory.writeArrayElementBytes(b,prepared.elements().get(i),add(b,backing.allocation().address(),b.literal(Math.multiplyExact(i,stride))));
+        publishDynamicBacking(b,backing);var rows=startAggregateRows(b,backing);
+        for(int i=0;i<prepared.elements().size();i++)R8NativeAggregateMemory.emitArrayElementRows(b,prepared.elements().get(i),backing.allocation().allocationId(),b.literal(1),b.literal(Math.multiplyExact(i,stride)),rows);
+        sealAggregateRows(b,backing);return backing.allocation();
+    }
+    record AggregateAppend(MetadataBacking backing,PreparedInsertion indexInsertion,R8NativeCellLowering.Block cells,R8NativeCellLowering.Block paths,
+                           Reg firstCell,Reg firstPath,Reg indexId,Reg pathAddress,Reg appendedIndex,Table priorIndex,Reg priorRetirement,boolean shadowed){}
+    /** Group one actual active-row population and replacement cell index into one pre-reserved backing. */
+    static AggregateAppend prepareAggregateAppend(R8WordBuilder b,Runtime rt,Reg directory,R8NativeDynamicLowering.View view,
+                                                   Reg count,Reg pathBytes,IdentityRange ids,RetirementShadow shadow,Label grow,Label overflow,Label invalid){
+        nonzero(b,count,invalid);String a="AllocationHeader";
+        Table prior=R8NativeGuardLowering.slice(b,directory,field(b,view.allocation(),a,"cell_table_ref"),"ID_WORD",invalid);
+        Reg oldBytes=checkedMultiply(b,prior.used(),8,overflow),totalCount=checkedAdd(b,prior.used(),count,overflow),indexBytes=checkedMultiply(b,totalCount,8,overflow);
+        Reg bytes=checkedAdd(b,pathBytes,indexBytes,overflow),indexId=ids.next(b,invalid),intervalId=ids.next(b,invalid);
+        MetadataBacking backing=shadow==null?prepareMetadataBacking(b,rt,directory,bytes,intervalId,grow,invalid):
+                prepareMetadataBackingShadow(b,rt,bytes,intervalId,shadow,grow,invalid);
+        Reg index=checkedAdd(b,backing.address(),pathBytes,invalid),appended=checkedAdd(b,index,oldBytes,invalid);
+        Reg firstCell=ids.block(b,count,invalid),firstPath=ids.block(b,count,invalid);
+        Table slices=table(b,directory,"SliceDescriptor",invalid);capacity(b,slices,1,grow,invalid);
+        PreparedInsertion indexInsertion=insert(b,slices,"slice_id",List.of(slice(b,indexId,"ID_WORD",totalCount,index,indexBytes,backing.charge())),invalid);
+        var cellBlock=R8NativeCellLowering.prepareBlock(b,table(b,directory,"TypedCellRecord",invalid),firstCell,count,0,grow,invalid);
+        var pathBlock=R8NativeCellLowering.prepareBlock(b,slices,firstPath,count,1,grow,invalid);
+        Reg priorRetirement=forestRetiredSliceState(b,rt,directory,view.allocation(),prior,invalid);
+        copy(b,index,prior.base(),oldBytes);
+        return new AggregateAppend(backing,indexInsertion,cellBlock,pathBlock,firstCell,firstPath,indexId,backing.address(),appended,prior,priorRetirement,shadow!=null);
+    }
+    static R8NativeAggregateMemory.ArrayRows publishAggregateAppend(R8WordBuilder b,AggregateAppend append){
+        if(!append.shadowed())commitMetadataBacking(b,append.backing());R8NativeMemoryTransaction.applyInsertion(b,append.indexInsertion());
+        R8NativeCellLowering.shiftBlock(b,append.cells());R8NativeCellLowering.shiftBlock(b,append.paths());
+        Reg cell=b.fresh(),path=b.fresh(),row=b.fresh(),base=b.fresh();
+        b.move(cell,append.firstCell());b.move(path,append.firstPath());b.literal(row,0);b.move(base,append.pathAddress());
+        return new R8NativeAggregateMemory.ArrayRows(append.cells().start(),append.paths().start(),append.appendedIndex(),
+                field(b,append.cells().table().descriptor(),"TableDescriptor","charge_id"),append.backing().charge(),cell,path,row,base);
+    }
+    static void sealAggregateAppend(R8WordBuilder b,R8NativeDynamicLowering.View view,AggregateAppend append){
+        R8NativeCellLowering.sealBlock(b,append.cells());R8NativeCellLowering.sealBlock(b,append.paths());
+        setField(b,view.allocation(),"AllocationHeader","cell_table_ref",append.indexId());
+        setField(b,append.priorIndex().descriptor(),"SliceDescriptor","state",append.priorRetirement());
     }
     record DynamicRenew(R8NativeDynamicLowering.View source,Reg original,Reg descriptorId,Reg newLength,
                         Reg newOwnerBinding,PreparedInsertion insertion){}
@@ -652,6 +722,7 @@ final class R8NativeArenaAllocator {
                                                     R8NativeManagedLowering.ValueShape fillValue,R8NativeManagedLowering.Environment env,
                                                     IdentityRange ids,Label grow,Label overflow,Label conflict,Label invalid){
         boolean protectedElement=R8NativeManagedLowering.supportsProtectedLeaf(fillValue.type());
+        boolean aggregateElement=R8NativeAggregateDynamic.supports(env.graph(),fillValue.type());
         require(b,ult(b,view.capacity(),newLength),invalid);
         String a="AllocationHeader",h="DescriptorHeader";Reg oldRecord=view.allocation(),oldId=field(b,view.descriptor(),h,"descriptor_id");
         constant(b,field(b,oldRecord,a,"pin_count"),0,conflict);
@@ -659,7 +730,9 @@ final class R8NativeArenaAllocator {
         Reg ownerLease=dynamicRetirementLeases(b,directory,view,conflict,invalid);
         AllocationIdentity old=allocationOf(view);noLiveAtomic(b,directory,old,conflict,invalid);
         R8NativeProtectedDynamicLowering.Relocation protectedPlan=null;
+        R8NativeAggregateDynamic.Relocation aggregatePlan=null;
         if(protectedElement)protectedPlan=R8NativeProtectedDynamicLowering.prepareRelocation(b,env,directory,view,newLength,fillValue,conflict,invalid);
+        else if(aggregateElement)aggregatePlan=R8NativeAggregateDynamic.prepareRelocation(b,env,directory,view,newLength,fillValue,conflict,overflow,invalid);
         else noStoredOwners(b,directory,old,conflict,invalid);
         Directory arenas=arenaDirectory(b,rt,invalid);
         Arena original=arena(b,arenas,field(b,oldRecord,a,"region_contract_id"),invalid);
@@ -679,14 +752,19 @@ final class R8NativeArenaAllocator {
         initialized(b,directory,new R8NativeGuardLowering.Access(view.base(),b.literal(0),oldUsed,oldRecord,view.initMap()),invalid);
         DynamicBacking next=protectedElement?
                 prepareDynamicBacking(b,rt,directory,resultType,newLength,newLength,stride,alignment,env.index(b,fillValue.type()),env.layouts().get(fillValue.type().id()).size().longValueExact(),ids,grow,overflow,invalid):
+                aggregateElement?prepareDynamicBacking(b,rt,directory,resultType,newLength,newLength,stride,alignment,env.index(b,fillValue.type()),
+                        env.layouts().get(fillValue.type().id()).size().longValueExact(),aggregatePlan.cells(),aggregatePlan.paths(),ids,grow,overflow,invalid):
                 prepareDynamicBacking(b,rt,directory,resultType,newLength,newLength,stride,alignment,ids,grow,overflow,invalid);
         Reg retiredIntervalId=ids.next(b,invalid),nextBase=next.allocation().address(),nextEnd=checkedAdd(b,nextBase,sub(b,next.fit().end(),next.fit().start()),invalid);
         Reg oldEnd=checkedAdd(b,view.base(),oldExtent,invalid);
         constant(b,and(b,ult(b,nextBase,oldEnd),ult(b,view.base(),nextEnd)),0,invalid);
         preflightReturnAfterFit(b,next.fit(),original,oldLo,oldHi,grow,invalid);
         initializeDynamicBacking(b,next);
-        R8NativeDynamicLowering.copyElements(b,view.base(),nextBase,view.length(),stride,fillValue,env.graph(),invalid);
-        R8NativeDynamicLowering.fillElements(b,nextBase,view.length(),newLength,stride,fillValue);
+        if(aggregateElement)R8NativeAggregateDynamic.writeRelocationBytes(b,env,directory,aggregatePlan,nextBase,newLength,stride,conflict,overflow,invalid);
+        else{
+            R8NativeDynamicLowering.copyElements(b,view.base(),nextBase,view.length(),stride,fillValue,env.graph(),invalid);
+            R8NativeDynamicLowering.fillElements(b,nextBase,view.length(),newLength,stride,fillValue);
+        }
         // Every guard, old retirement proof and both capacity changes have been prepared before mutating any live record.
         publishDynamicBacking(b,next);
         if(protectedPlan!=null){
@@ -698,6 +776,11 @@ final class R8NativeArenaAllocator {
             R8NativeProtectedDynamicLowering.publishCell(b,target,new R8NativeManagedLowering.ProtectedValue(field(b,source,"TypedCellRecord","descriptor_id"),field(b,source,"TypedCellRecord","owner_scope")),true);
             b.jump(then);b.mark(filled);R8NativeProtectedDynamicLowering.publishCell(b,target,protectedPlan.fill(),true);
             b.mark(then);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(ready);
+        }
+        if(aggregatePlan!=null){
+            var rows=startAggregateRows(b,next);
+            R8NativeAggregateDynamic.emitRelocationRows(b,aggregatePlan,next.allocation().allocationId(),b.literal(1),newLength,stride,rows);
+            sealAggregateRows(b,next);
         }
         Label unresolved=b.label("replacement-publication-unknown"),complete=b.label("replacement-commit-ready");
         ReturnedExtent returned=prepareReturn(b,directory,original,oldLo,oldHi,retiredIntervalId,unresolved,unresolved);
@@ -2283,7 +2366,7 @@ final class R8NativeArenaAllocator {
         setField(b,address,k,"value_lo",index);setField(b,address,k,"value_hi",b.literal(0));setField(b,address,k,"tag_type_index",b.literal(0));
     }
     private static Reg dynamicElementCell(R8WordBuilder b,Reg directory,R8NativeDynamicLowering.View view,Table ids,
-                                          Reg index,Reg lower,Reg upper,Reg elementType,boolean protectedElement,Label invalid){
+                                          Reg index,Reg lower,Reg upper,Reg elementType,boolean protectedElement,boolean aggregateElement,Label invalid){
         String k="TypedCellRecord";Table cells=table(b,directory,k,invalid);Reg i=b.fresh(),found=b.fresh();b.literal(i,0);b.literal(found,0);
         Label scan=b.label("array-element-cell-scan"),next=b.label("array-element-cell-next"),done=b.label("array-element-cell-found");
         b.mark(scan);b.branchZero(ult(b,i,ids.used()),done);
@@ -2296,10 +2379,12 @@ final class R8NativeArenaAllocator {
         b.branchZero(eq(b,field(b,step,"PathStepRecord","step_kind"),code(b,"ENUM_PATH_KIND","INDEX")),next);
         b.branchZero(eq(b,field(b,step,"PathStepRecord","value_lo"),index),next);
         constant(b,field(b,step,"PathStepRecord","value_hi"),0,invalid);constant(b,field(b,step,"PathStepRecord","tag_type_index"),0,invalid);
-        expectedField(b,cell,k,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),invalid);
+        Reg state=field(b,cell,k,"value_state");constant(b,eq(b,state,code(b,"ENUM_VALUE_STATE","UNKNOWN")),0,invalid);
+        if(aggregateElement)b.branchZero(eq(b,state,code(b,"ENUM_VALUE_STATE","VALID")),next);
+        else expectedField(b,cell,k,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),invalid);
         expectedField(b,cell,k,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),invalid);
         if(!protectedElement){constant(b,field(b,cell,k,"descriptor_id"),0,invalid);constant(b,field(b,cell,k,"owner_scope"),0,invalid);}
-        constant(b,field(b,cell,k,"tag_present"),0,invalid);constant(b,field(b,cell,k,"active_member"),0,invalid);
+        if(!aggregateElement){constant(b,field(b,cell,k,"tag_present"),0,invalid);constant(b,field(b,cell,k,"active_member"),0,invalid);}
         constant(b,found,0,invalid);b.move(found,cell);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);return found;
     }
@@ -2390,16 +2475,16 @@ final class R8NativeArenaAllocator {
     static LeaseTransition borrowElementLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeDynamicLowering.View view,
                                                Reg index,Reg targetType,Reg elementType,long stride,long size,boolean write,
                                                IdentityRange range,Label grow,Label bounds,Label conflict,Label invalid){
-        return borrowElementLocked(b,rt,directory,view,index,targetType,elementType,stride,size,write,false,range,grow,bounds,conflict,invalid);
+        return borrowElementLocked(b,rt,directory,view,index,targetType,elementType,stride,size,write,false,false,range,grow,bounds,conflict,invalid);
     }
     static LeaseTransition borrowElementLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeDynamicLowering.View view,
-                                               Reg index,Reg targetType,Reg elementType,long stride,long size,boolean write,boolean protectedElement,
+                                               Reg index,Reg targetType,Reg elementType,long stride,long size,boolean write,boolean protectedElement,boolean aggregateElement,
                                                IdentityRange range,Label grow,Label bounds,Label conflict,Label invalid){
         require(b,ult(b,index,view.length()),bounds);
         Reg lower=checkedMultiply(b,index,stride,invalid),upper=checkedAdd(b,lower,b.literal(size),invalid);
         atMost(b,upper,field(b,view.allocation(),"AllocationHeader","size_bytes"),invalid);
         constant(b,field(b,view.allocation(),"AllocationHeader","pin_count"),0,conflict);
-        R8NativeDynamicLowering.leaseAccess(b,view,directory,lower,b.literal(size),write,conflict,invalid);
+        R8NativeDynamicLowering.leaseAccess(b,view,directory,lower,b.literal(size),index,checkedAdd(b,index,b.literal(1),invalid),stride,write,conflict,invalid);
         initialized(b,directory,new R8NativeGuardLowering.Access(add(b,view.base(),lower),lower,b.literal(size),view.allocation(),view.initMap()),invalid);
         Reg target=lookup(b,table(b,directory,"TypeLayoutRecord",invalid),targetType,invalid);
         expectedField(b,target,"TypeLayoutRecord","kind",R8NativeSidecars.enumCode("TYPE_KIND_CODE","reference"),invalid);
@@ -2411,7 +2496,7 @@ final class R8NativeArenaAllocator {
         Table leases=R8NativeGuardLowering.slice(b,directory,field(b,view.allocation(),"AllocationHeader","lease_table_ref"),"ID_WORD",invalid),
                 cells=R8NativeGuardLowering.slice(b,directory,field(b,view.allocation(),"AllocationHeader","cell_table_ref"),"ID_WORD",invalid);
         preflightSliceRange(b,arenas,leases,invalid);preflightSliceRange(b,arenas,cells,invalid);
-        Reg existing=dynamicElementCell(b,directory,view,cells,index,lower,upper,elementType,protectedElement,invalid),access=b.fresh();
+        Reg existing=dynamicElementCell(b,directory,view,cells,index,lower,upper,elementType,protectedElement,aggregateElement,invalid),access=b.fresh();
         if(protectedElement){
             nonzero(b,existing,invalid);
             return borrowElementOne(b,rt,directory,view,targetType,elementType,index,lower,upper,stride,write,ids,arenas,leases,cells,false,grow,invalid);
@@ -2575,6 +2660,14 @@ final class R8NativeArenaAllocator {
         b.move(address,fit.address());b.move(arenaId,fit.arena().id());b.move(charge,fit.arena().charge());b.jump(done);
         b.mark(empty);b.literal(address,0);b.literal(arenaId,0);b.literal(charge,0);b.mark(done);
         return new MetadataBacking(address,bytes,arenaId,charge,fit,interval);
+    }
+    /** Reserve metadata from the same private free-table simulation as a contained owner retirement. */
+    private static MetadataBacking prepareMetadataBackingShadow(R8WordBuilder b,Runtime rt,Reg bytes,Reg intervalId,RetirementShadow shadow,Label unavailable,Label invalid){
+        nonzero(b,bytes,invalid);Directory arenas=arenaDirectory(b,rt,invalid);
+        Request request=new Request("HEAP",b.literal(0),b.literal(0),bytes,b.literal(8),8,0,false,false);
+        Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,rt,request,bytes,b.literal(8),unavailable,invalid);
+        IntervalChange change=prepareInterval(b,fit,intervalId,unavailable,invalid);applyInterval(b,fit,change);
+        MetadataBacking backing=new MetadataBacking(fit.address(),bytes,fit.arena().id(),fit.arena().charge(),fit,change);backing.committed=true;return backing;
     }
     static void commitMetadataBacking(R8WordBuilder b,MetadataBacking staged){
         if(staged.committed)throw invalid("Actual metadata backing publication emitted twice");staged.committed=true;

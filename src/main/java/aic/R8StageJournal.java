@@ -134,6 +134,16 @@ final class R8StageJournal {
         }else if(cause.present())present(cause);
         attempts.put(id,a);return a;
     }
+    /** Read-only exact in-run attempt identity; no new declaration or authorization. */
+    synchronized Attempt actualAttempt(String id){
+        usable();Attempt attempt=attempts.get(id);if(attempt==null)throw invalid("Actual declared attempt unavailable");return attempt;
+    }
+    synchronized boolean observesOutput(Operation operation,Role role,ContentRef content){
+        usable();return state(operation).bindings.values().stream().anyMatch(b->b.output().role()==role&&b.output().content().equals(content));
+    }
+    synchronized boolean selectsAttempt(Operation operation,String attempt){
+        usable();return state(operation).dependencies.stream().anyMatch(d->d.use()==DependencyUse.SELECTED_ATTEMPT&&Objects.equals(attempt,d.predecessor().attemptId()));
+    }
     private Map<String,Object> repairPlan(Attempt attempt){
         present(attempt.cause());Map<String,Object> plan=store.readJson(attempt.cause());R8Schema.ofAsset("DP03_FinalModelContracts.schema.json").validate("RepairPlan",plan);
         same(identity.wire(),plan.get("run_identity"),"Repair plan run identity");same(attempt.id(),plan.get("current_attempt_id"),"Repair plan new attempt");

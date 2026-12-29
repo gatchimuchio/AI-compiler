@@ -98,6 +98,7 @@ final class R8RepairAdmission {
             String failedId=text(identity,"attempt_id");
             if(failedId.equals(next.attemptId()))throw invalid("Repair attempt aliases the failed attempt");
             Phase previousPhase=Phase.valueOf(text(identity,"phase"));
+            R8StageJournal.Attempt declared=journal.actualAttempt(failedId);same(previousPhase.name(),declared.kind().name(),"Actual previous declared model phase");same(declared.phaseOperationId(),identity.get("operation_id"),"Actual previous declared phase operation");
             if(previousPhase==Phase.INTAKE)throw blocked("An intake candidate is not a repairable generated symbol");
             R8ModelAttemptRecord.Observed observed=new R8ModelAttemptRecord.Observed(store,journal,failedId);
             Map<String,Object> failedStage=read(prior.terminalStageRef(),EVIDENCE,"StageRecord");
@@ -129,6 +130,8 @@ final class R8RepairAdmission {
             same(matched.requestRef().wire(),priorRequest.get("request_envelope_ref"),"Unchanged original confirmed request");
             same(matched.rawRef().wire(),priorRequest.get("original_request_ref"),"Unchanged original raw request");
             same(matched.authorizationRef().wire(),priorRequest.get("authorization_ref"),"Unchanged original model authorization");
+            same(matched.planRef().wire(),priorRequest.get("intent_plan_ref"),"Unchanged original confirmed intent");Map<String,Object> priorScope=read(ContentRef.read(priorRequest.get("scope_binding_ref")),REQUEST,"ScopeBindingRecord");same("MATCHED",priorScope.get("state"),"Actual prior matched original scope");same(matched.fingerprint(),priorScope.get("scope_fingerprint"),"Unchanged original request scope meaning");same(matched.authorizationRef().wire(),priorScope.get("authorization_ref"),"Unchanged original scoped authorization");same(matched.profiles().resource().wire(),priorRequest.get("resource_profile_ref"),"Unchanged original resource profile");same(envelope.get("format_profile"),priorRequest.get("format_profile"),"Unchanged original format");same(envelope.get("semantic_profile"),priorRequest.get("semantic_profile"),"Unchanged original semantic profile");same(envelope.get("target_profile"),priorRequest.get("target_profile"),"Unchanged original target");
+            if(previousPhase==Phase.REPAIR)same(declared.cause().wire(),priorRequest.get("repair_cause_ref"),"Actual preceding repair plan");
             if(mode==Mode.AUTHORIZED_AUTOMATIC_FOLLOWUP){
                 if(automaticPrior.contains(failedId))throw blocked("The same actual failure already has one automatic follow-up admission");
                 if(previousPhase==Phase.REPAIR){
@@ -139,22 +142,20 @@ final class R8RepairAdmission {
             Map<String,Object> diagnostic=diagnostic(actualFailureDiagnostic);
             same(stage.name(),diagnostic.get("stage"),"Actual failed candidate diagnostic stage");
             boolean diagnosed=Json.array(failedStage.get("diagnostics")).stream().anyMatch(diagnostic::equals);
-            if(!diagnosed)throw invalid("Actual failure diagnostic is not part of the terminal candidate stage");
+            if(!diagnosed||!journal.observesOutput(terminal.operation(),Role.DIAGNOSTIC,actualFailureDiagnostic))throw invalid("Actual failure diagnostic is not bound to the terminal candidate stage");
             rejectUnknownOrPermission(diagnostic);
             FailureClass classification=classify(stage,diagnostic,mode,observed,actualFailureDiagnostic);
             ContentRef base=R8ModelAttemptRecord.taggedRef(envelope.get("base_symbol")),edit=R8ModelAttemptRecord.taggedRef(envelope.get("edit_contract"));
             same(base.present(),edit.present(),"Actual original edit base/contract pair");
+            if(!base.present()){same("GENERATE",envelope.get("operation"),"No-base repair originates only from GENERATE");same("NOT_APPLICABLE",object(envelope.get("base_symbol")).get("state"),"Explicit absence of original generation base");same("NOT_APPLICABLE",object(envelope.get("edit_contract")).get("state"),"Explicit absence of generation edit contract");if(previousPhase!=Phase.GENERATE&&previousPhase!=Phase.REPAIR)throw invalid("No-base repair source phase is not generation/repair");}
             if(base.present()){
                 same(base.wire(),priorRequest.get("base_symbol_ref"),"Original edit base unchanged");
                 same(edit.wire(),priorRequest.get("edit_contract_ref"),"Original edit contract unchanged");
             }else{
-                require(!ContentRef.read(priorRequest.get("base_symbol_ref")).present()&&!ContentRef.read(priorRequest.get("edit_contract_ref")).present(),
+                require(ContentRef.read(priorRequest.get("base_symbol_ref")).availability()==R8EvidenceStore.Availability.NOT_CREATED&&ContentRef.read(priorRequest.get("edit_contract_ref")).availability()==R8EvidenceStore.Availability.NOT_CREATED,
                         "Failed candidate cannot become an original editing base");
             }
-            ContentRef failedCandidate=ContentRef.read(generation.get("symbol_or_patch_ref"));
-            if(!failedCandidate.present())failedCandidate=ContentRef.read(generation.get("extracted_bytes_ref"));
-            if(!failedCandidate.present())failedCandidate=ContentRef.read(raw.get("adapter_content_ref"));
-            if(failedCandidate.present())present(failedCandidate);
+            ContentRef failedCandidate=failedCandidate(store,observed,generation,raw);
             Context context=new Context(store.identity(),next,matched.requestRef(),matched.planRef(),matched.authorizationRef(),
                     matched.recordRef(),base,edit,prior.recordRef(),prior.terminalStageRef(),actualFailureDiagnostic,failedCandidate,
                     classification,stage,mode);
@@ -164,6 +165,28 @@ final class R8RepairAdmission {
         }catch(AicException fault){return refuse(fault,actualFailureDiagnostic);}
     }
 
+    /** Recover the actual invalid private candidate when validation saw one; otherwise the actual failed extraction/response.
+     * A patch or response is retained as causal input, never installed as an approved original base. */
+    static ContentRef failedCandidate(R8EvidenceStore store,R8ModelAttemptRecord.Observed observed,
+                                      Map<String,Object> generation,Map<String,Object> raw){
+        ContentRef report=ContentRef.read(generation.get("validator_result_ref"));
+        ContentRef bound=observed.slot(R8Product.Stage.PARSE_VALIDATE,Role.VALIDATION,"SEMANTIC_REPORT");
+        same(report,bound,"Actual prior validation receipt");
+        if(report.present()){
+            Map<String,Object> validation=R8ModelAttemptRecord.read(store,report,"DP05_FinalValidationArtifacts.schema.json","ValidationRecord");
+            same(store.identity().wire(),validation.get("identity"),"Actual failed candidate validation run");same(observed.attemptId(),validation.get("attempt_id"),"Actual failed candidate validation attempt");
+            ContentRef candidate=ContentRef.read(validation.get("raw_ref"));if(candidate.present()){store.verifyPresent(candidate);return candidate;}
+            if(candidate.availability()!=R8EvidenceStore.Availability.NOT_CREATED)throw blocked("Actual prior validator candidate bytes unavailable");
+        }else if(report.availability()!=R8EvidenceStore.Availability.NOT_CREATED)throw blocked("Actual prior validation receipt unavailable");
+        ContentRef symbol=ContentRef.read(generation.get("symbol_or_patch_ref"));same(symbol,observed.slot(R8Product.Stage.EXTRACT,Role.EXTRACTED,"SYMBOL_OR_PATCH_BYTES"),"Actual failed extraction representation");
+        if(symbol.present()){store.verifyPresent(symbol);return symbol;}
+        if(symbol.availability()!=R8EvidenceStore.Availability.NOT_CREATED)throw blocked("Actual failed representation bytes unavailable");
+        ContentRef extracted=ContentRef.read(generation.get("extracted_bytes_ref"));same(extracted,observed.slot(R8Product.Stage.EXTRACT,Role.EXTRACTED,"PAYLOAD_BYTES"),"Actual extracted bytes");
+        if(extracted.present()){store.verifyPresent(extracted);return extracted;}
+        if(extracted.availability()!=R8EvidenceStore.Availability.NOT_CREATED)throw blocked("Actual extracted bytes unavailable");
+        ContentRef response=ContentRef.read(raw.get("adapter_content_ref"));
+        if(!response.present())throw blocked("Actual failed response bytes unavailable");store.verifyPresent(response);return response;
+    }
     private Map<String,Object> actualRequest(R8RequestScope.Matched matched,Attempt next){
         matched.requireCurrent(store);
         same(store.identity(),next.run(),"New repair run");same(Phase.REPAIR,next.phase(),"New repair phase");

@@ -32,6 +32,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         R8NativeValueFrame.Regions admitHelper(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled plan,Label refused);
         R8NativeCallFrames.Invocation invocation(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled plan,Label invalid);
         R8NativeArenaDispatch.RuntimeBinding arena(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
+        R8NativeLandingPadLowering.Binding landingPad(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
+        R8NativeSsaCarrier.Authority aggregateValueAuthority(R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed);
         R8NativeOrdinaryDispatch.Binding ordinary(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
         R8NativeAddressLowering.Binding address(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
         R8NativeUnsafeLowering.Binding unsafe(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,List<Slot> operands,Label unknown);
@@ -154,7 +156,12 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         }
         @Override public R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Label unknown){return R8NativeCompilation.this.managed(b,ctx,unknown);}
         @Override public Reg boundary(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Compiled compiled,List<Slot> operands,Slot result,Label unknown){
-            var node=operation.node();var types=operands.stream().map(Slot::type).toList();if(R8NativeArenaDispatch.supports(accepted.graph(),node,types)){
+            var node=operation.node();var types=operands.stream().map(Slot::type).toList();if(node.opId().equals("exception.landing_pad")){
+                if(operands.size()!=1||result==null)throw defect("Actual landing pad requires exact typed exception payload");var env=R8NativeCompilation.this.managed(b,ctx,unknown);var binding=platform.landingPad(b,ctx,operation,env,unknown);if(binding.sourceSite()!=actors.catalog().site(operation))throw defect("Actual landing-pad semantic site differs");
+                return R8NativeLandingPadLowering.emit(b,env,accepted.graph().functions().get(operation.source().function()),operation,operands.get(0),result,binding);
+            }if(R8NativeAggregateValueLowering.supports(accepted.graph(),node,types)){
+                var env=R8NativeCompilation.this.managed(b,ctx,unknown);return R8NativeAggregateValueLowering.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),env,platform.aggregateValueAuthority(operation,env));
+            }if(R8NativeArenaDispatch.supports(accepted.graph(),node,types)){
                 var env=R8NativeCompilation.this.managed(b,ctx,unknown);var binding=platform.arena(b,ctx,operation,env,unknown);return R8NativeArenaDispatch.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),binding,unknown);
             }
             Function function=accepted.graph().functions().get(operation.source().function());if(R8NativeAddressLowering.supports(accepted.graph(),function,node,types)){

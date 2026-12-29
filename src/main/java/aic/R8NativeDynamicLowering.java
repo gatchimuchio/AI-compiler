@@ -26,6 +26,8 @@ final class R8NativeDynamicLowering {
         Type element=graph.types().get(array.elementTypeId());
         if(R8NativeManagedLowering.supportsProtectedLeaf(element))
             return !node.opId().equals("dynamic_array.get")||element.copyable();
+        if(R8NativeAggregateDynamic.supports(graph,element))
+            return !node.opId().equals("dynamic_array.get")||element.copyable();
         return element.copyable()&&R8NativeManagedLowering.bitOnly(graph,element,new HashSet<>());
     }
     /** Actual descriptor, owner, generation, fixed private payload and exact element geometry. Directory gate held. */
@@ -81,6 +83,31 @@ final class R8NativeDynamicLowering {
         expectedField(b,record,k,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),invalid);
         if(write)b.jump(conflict);else expectedField(b,record,k,"access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ"),conflict);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);
+    }
+    /** A zero-stride element still has a distinct logical INDEX. Physical empty intervals cannot prove absence of a conflicting lease. */
+    static void leaseAccess(R8WordBuilder b,View view,Reg directory,Reg lo,Reg size,Reg from,Reg to,long stride,boolean write,Label conflict,Label invalid){
+        leaseAccess(b,view,directory,lo,size,write,conflict,invalid);if(stride!=0)return;
+        String l="LeaseRecord",v="LogicalViewRecord";Table ids=slice(b,directory,field(b,view.allocation(),"AllocationHeader","lease_table_ref"),"ID_WORD",invalid),
+                leases=table(b,directory,l,invalid),views=table(b,directory,v,invalid);
+        Reg i=b.fresh();b.literal(i,0);Label scan=b.label("array-zero-stride-leases"),next=b.label("array-zero-stride-lease-next"),done=b.label("array-zero-stride-leases-clear");
+        b.branchZero(ult(b,from,to),done);b.mark(scan);b.branchZero(ult(b,i,ids.used()),done);
+        Reg id=loadWord(b,row(b,ids,i,invalid),0),lease=lookup(b,leases,id,invalid);
+        equal(b,field(b,lease,l,"allocation_id"),view.allocationId(),invalid);equal(b,field(b,lease,l,"generation"),view.generation(),invalid);
+        b.branchZero(not(b,eq(b,id,view.ownerBinding())),next);Reg state=field(b,lease,l,"state");
+        b.branchZero(not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED")))),next);
+        expectedField(b,lease,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),invalid);
+        Reg j=b.fresh(),found=b.fresh(),index=b.fresh();b.literal(j,0);b.literal(found,0);b.literal(index,0);
+        Label viewScan=b.label("array-zero-stride-logical-view"),viewNext=b.label("array-zero-stride-other-view"),viewDone=b.label("array-zero-stride-view-ready");
+        b.mark(viewScan);b.branchZero(ult(b,j,views.used()),viewDone);Reg candidate=row(b,views,j,invalid);
+        b.branchZero(and(b,eq(b,field(b,candidate,v,"owner_or_lease_id"),id),
+                eq(b,field(b,candidate,v,"owner_kind"),b.literal(R8NativeSidecars.enumCode("ENUM_OWNER_KIND","LEASE")))),viewNext);
+        equal(b,field(b,candidate,v,"allocation_id"),view.allocationId(),invalid);equal(b,field(b,candidate,v,"generation"),view.generation(),invalid);
+        constant(b,field(b,candidate,v,"stride_bytes"),0,invalid);constant(b,found,0,invalid);b.literal(found,1);
+        b.move(index,field(b,candidate,v,"index"));require(b,ult(b,index,field(b,candidate,v,"count")),invalid);
+        b.mark(viewNext);b.move(j,add(b,j,b.literal(1)));b.jump(viewScan);b.mark(viewDone);nonzero(b,found,conflict);
+        b.branchZero(and(b,not(b,ult(b,index,from)),ult(b,index,to)),next);
+        if(write)b.jump(conflict);else expectedField(b,lease,l,"access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ"),conflict);
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
     }
     static void writeElement(R8WordBuilder b,Reg address,ValueShape value){
         for(Piece piece:value.pieces()){
@@ -194,7 +221,7 @@ final class R8NativeDynamicLowering {
         else{index=values.get(1).single();require(b,ult(b,index,view.length()),range);newLength=view.length();}
         long stride=e.layouts().get(input.type().elementTypeId()).stride().longValueExact();
         Reg lo=checkedMultiply(b,index,stride,invalid),length=b.literal(stride),hi=checkedAdd(b,lo,length,invalid);
-        leaseAccess(b,view,directory,lo,length,true,conflict,invalid);
+        leaseAccess(b,view,directory,lo,length,index,checkedAdd(b,index,b.literal(1),invalid),stride,true,conflict,invalid);
         Reg address=checkedAdd(b,view.base(),lo,invalid);
         Access access=new Access(address,lo,length,view.allocation(),view.initMap());
         initialized(b,directory,access,invalid);
@@ -235,7 +262,7 @@ final class R8NativeDynamicLowering {
         Reg from=growing?view.length():newLength,to=growing?newLength:view.length();
         long stride=e.layouts().get(input.type().elementTypeId()).stride().longValueExact();
         Reg lo=checkedMultiply(b,from,stride,invalid),hi=checkedMultiply(b,to,stride,invalid),bytes=checkedSubtract(b,hi,lo,invalid);
-        leaseAccess(b,view,directory,lo,bytes,true,conflict,invalid);
+        leaseAccess(b,view,directory,lo,bytes,from,to,stride,true,conflict,invalid);
         Reg address=checkedAdd(b,view.base(),lo,invalid);Access access=new Access(address,lo,bytes,view.allocation(),view.initMap());
         if(!growing)initialized(b,directory,access,invalid);
         var bitmap=R8NativeMemoryTransaction.bitmapPlan(b,directory,access,invalid);
@@ -255,7 +282,7 @@ final class R8NativeDynamicLowering {
         View view=view(b,input,e,directory,invalid);require(b,ult(b,index,view.length()),range);
         long stride=e.layouts().get(result.type().id()).stride().longValueExact();
         Reg offset=checkedMultiply(b,index,stride,invalid),bytes=b.literal(stride);
-        leaseAccess(b,view,directory,offset,bytes,false,conflict,invalid);
+        leaseAccess(b,view,directory,offset,bytes,index,checkedAdd(b,index,b.literal(1),invalid),stride,false,conflict,invalid);
         Reg address=checkedAdd(b,view.base(),offset,invalid);
         initialized(b,directory,new Access(address,offset,bytes,view.allocation(),view.initMap()),invalid);
         readElement(b,address,result,e.graph(),invalid);
