@@ -84,16 +84,21 @@ final class R8NativeServiceLowering {
         ContentRef reference(){return ref;}
         SelectedRecipe selection(){return selection;}
     }
-    static BoundPlan construct(R8EvidenceStore store,String id,R8ServiceDomain.Binding binding,R8Product.Target target,Construction actual){
+    static BoundPlan construct(R8EvidenceStore store,R8Budget.Profile budget,String id,R8ServiceDomain.Binding binding,R8Product.Target target,
+                               R8NativeHelperPlans.Compiled helper,Map<String,Object> targetAbi,Construction actual){
         Objects.requireNonNull(actual,"Product-owned native recipe construction required");
         Template template=template(binding,target);store.verifyPresent(binding.ref());
-        ContentRef recipe=store.putBytes(id+"-recipe","application/json",template.recipeBytes());
+        R8StandardServiceRoute.Descriptor descriptor=binding.serviceId().equals("call.foreign")?null:R8StandardServiceRoute.verify(store,budget,binding,target);
+        ContentRef recipe=descriptor==null?store.putBytes(id+"-recipe","application/json",template.recipeBytes()):descriptor.reference();
         SelectedRecipe selected=new SelectedRecipe(binding.serviceId(),target,text(template.row(),"route_kind"),
                 Json.array(template.recipe().get("ordered_template_steps")).stream().map(Json::text).toList(),template.endpoints(),recipe);
         Map<String,Object> wire=actual.plan(selected,binding);
         R8Schema.ofAsset(SCHEMA).validate("NativeServicePlan",wire);
-        if(!Objects.equals(wire.get("service_binding"),binding.document())||!Objects.equals(wire.get("selected_recipe_ref"),recipe.wire()))
+        if(!Objects.equals(wire.get("service_binding"),binding.document())||!Objects.equals(wire.get("selected_recipe_ref"),recipe.wire())||
+                !Objects.equals(wire.get("helper_id"),helper.id())||!Objects.equals(wire.get("target_abi_ref"),targetAbi)||
+                !Objects.equals(wire.get("argument_layout_ref"),helper.args().ref().wire())||!Objects.equals(wire.get("result_layout_ref"),helper.result().ref().wire()))
             throw invalid("Generated native plan does not bind actual accepted service/recipe");
+        if(descriptor!=null&&(!Objects.equals(wire.get("plan_id"),descriptor.profile().get("id"))||!Objects.equals(wire.get("endpoints"),descriptor.document().get("selected_endpoints"))))throw invalid("Native plan does not implement the exact sealed standard route descriptor");
         validate(store,selected,wire,actual);
         ContentRef plan=store.putJson(id,SCHEMA,"NativeServicePlan",wire);
         return new BoundPlan(selected,binding,wire,plan,actual);

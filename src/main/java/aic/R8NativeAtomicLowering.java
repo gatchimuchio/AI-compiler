@@ -21,13 +21,16 @@ final class R8NativeAtomicLowering {
         Binding{Objects.requireNonNull(context);Objects.requireNonNull(gate);Objects.requireNonNull(actor);Objects.requireNonNull(scope);Objects.requireNonNull(order);}
     }
     record Receipt(Reg eventId,Reg reservation,Reg sourceSite){Receipt{Objects.requireNonNull(eventId);Objects.requireNonNull(reservation);Objects.requireNonNull(sourceSite);}}
+    interface PreparedObservation {}
     /** Actual protected native trace producer. It reserves before either lock and commits actual RF/MO/SC observations under the gate. */
     interface Trace {
         Receipt reserve(R8WordBuilder builder,Binding binding,String operation,Label rejected,Label invalid);
         void initialized(R8WordBuilder builder,Binding binding,Reg location,Reg actualPriorModification,WordBits old,Receipt receipt,Label invalid);
-        void observed(R8WordBuilder builder,Binding binding,String operation,Reg location,Reg predecessor,WordBits old,WordBits replacement,
-                      boolean modified,Reg success,String effectiveOrder,Receipt receipt);
-        void fence(R8WordBuilder builder,Binding binding,Receipt receipt);
+        PreparedObservation prepare(R8WordBuilder builder,Binding binding,String operation,Reg location,Reg predecessor,WordBits old,WordBits replacement,
+                      boolean modified,Reg success,String effectiveOrder,Receipt receipt,Label unresolved);
+        PreparedObservation prepareFence(R8WordBuilder builder,Binding binding,Receipt receipt,Label unresolved);
+        /** Commit is emitted after the actual action; all fallible checks belong to prepare. */
+        void commit(R8WordBuilder builder,PreparedObservation actual);
         void notStarted(R8WordBuilder builder,Binding binding,Receipt receipt);
         void unknown(R8WordBuilder builder,Binding binding,Receipt receipt);
     }
@@ -65,15 +68,17 @@ final class R8NativeAtomicLowering {
             Label mismatch=b.label("atomic-cas-mismatch"),matched=b.label("atomic-cas-matched");
             b.branchZero(equal,mismatch);b.jump(matched);
             b.mark(mismatch);b.literal(success,0);
+            PreparedObservation failed=trace.prepare(b,binding,op,location,predecessor,old,null,false,success,binding.failureOrder(),receipt,observedUnknown);
             if("SEQ_CST".equals(binding.failureOrder()))physicalFence(b);
-            trace.observed(b,binding,op,location,predecessor,old,null,false,success,binding.failureOrder(),receipt);
+            trace.commit(b,failed);
             release(b,directoryGate);release(b,binding.gate());b.jump(done);b.mark(matched);
         }
+        PreparedObservation prepared=trace.prepare(b,binding,op,location,predecessor,old,replacement,!load,success,binding.order(),receipt,store?invalidLocked:observedUnknown);
         if(!load){
             write(b,access.address(),replacement);setField(b,location,"AtomicLocationRecord","current_modification_id",receipt.eventId());
         }
         if("SEQ_CST".equals(binding.order()))physicalFence(b);
-        trace.observed(b,binding,op,location,predecessor,old,replacement,!load,success,binding.order(),receipt);
+        trace.commit(b,prepared);
         release(b,directoryGate);release(b,binding.gate());b.jump(done);
         b.mark(invalidLocked);release(b,directoryGate);release(b,binding.gate());trace.notStarted(b,binding,receipt);b.status(2);
         if(!store){b.mark(observedUnknown);trace.unknown(b,binding,receipt);release(b,directoryGate);release(b,binding.gate());b.status(2);}
@@ -81,11 +86,13 @@ final class R8NativeAtomicLowering {
         return new Result(old,success);
     }
     private static void fence(R8WordBuilder b,Binding binding,Trace trace){
-        Label denied=b.label("fence-denied"),invalid=b.label("fence-invalid"),done=b.label("fence-done");
+        Label denied=b.label("fence-denied"),invalid=b.label("fence-invalid"),lockedInvalid=b.label("fence-locked-invalid"),done=b.label("fence-done");
         pointer(b,binding.gate(),4,invalid);
+        Reg directory=directory(b,binding.context(),invalid),directoryGate=directoryLock(b,directory);
         Receipt receipt=trace.reserve(b,binding,"atomic.fence",denied,invalid);
         nonzero(b,receipt.eventId(),invalid);nonzero(b,receipt.reservation(),invalid);
-        acquire(b,binding.gate());physicalFence(b);trace.fence(b,binding,receipt);release(b,binding.gate());b.jump(done);
+        acquire(b,binding.gate());acquire(b,directoryGate);PreparedObservation prepared=trace.prepareFence(b,binding,receipt,lockedInvalid);physicalFence(b);trace.commit(b,prepared);release(b,directoryGate);release(b,binding.gate());b.jump(done);
+        b.mark(lockedInvalid);trace.notStarted(b,binding,receipt);release(b,directoryGate);release(b,binding.gate());b.status(2);
         b.mark(denied);b.status(3);b.mark(invalid);b.status(3);b.mark(done);
     }
     private static Reg location(R8WordBuilder b,Reg directory,Reference ref,Reg size,Binding binding,Label fail){

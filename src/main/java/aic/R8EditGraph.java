@@ -7,7 +7,7 @@ import java.util.*;
 /** Descriptor-selected canonical edit graph. Wire indexes are internal locations, never grants. */
 final class R8EditGraph {
     static final R8CodecRegistry CODEC=R8CodecRegistry.current();
-    static final String EDIT="DP17_FinalEditContract.schema.json",REVISION="DP17_FinalRevisionArtifacts.schema.json";
+    static final String EDIT="DP17_EditContract.candidate.schema.json",REVISION="DP17_FinalRevisionArtifacts.schema.json";
     private static final Map<String,String> MODULE_LISTS=Map.of("types","TYPE","constants","CONSTANT","globals","GLOBAL","imports","IMPORT","functions","FUNCTION","exports","EXPORT","dependencies","DEPENDENCY");
     record EntityRef(String module,String function,String block,String kind,String id){
         EntityRef {Objects.requireNonNull(module);Objects.requireNonNull(kind);Objects.requireNonNull(id);}
@@ -38,20 +38,25 @@ final class R8EditGraph {
     record Reference(Selector consumer,Entity target,Nested nested,List<Object> scalarAddress,String relationKind,Object contract){Reference{scalarAddress=List.copyOf(scalarAddress);}
         Selector producer(){return nested==null?Selector.exact(target.ref(),List.of()):Selector.exact(nested.owner().ref(),nested.path());}
     }
-    record Relation(String kind,Selector producer,Selector consumer,Object value){ }
+    record Relation(String kind,Selector producer,Selector consumer,Object value,ContentRef proof){Relation(String kind,Selector producer,Selector consumer,Object value){this(kind,producer,consumer,value,null);}}
+    record UnresolvedReference(Selector consumer,List<Object> address,String kind,String id){UnresolvedReference{address=List.copyOf(address);}}
     final Map<String,Object> root;
-    final Map<String,Entity> entities=new LinkedHashMap<>();final List<Nested> nested=new ArrayList<>();final List<Reference> references=new ArrayList<>();final List<Relation> relations=new ArrayList<>();final List<String> unresolved=new ArrayList<>();
+    final Map<String,Entity> entities=new LinkedHashMap<>();final List<Nested> nested=new ArrayList<>();final List<Reference> references=new ArrayList<>();final List<Relation> relations=new ArrayList<>();final List<String> unresolved=new ArrayList<>();final List<UnresolvedReference> unresolvedReferences=new ArrayList<>();
     final Map<List<Object>,R8SymbolJson.Span> spans;private final Map<List<Object>,Fragment> selectedPaths=new LinkedHashMap<>();
     private final R8SymbolJson.Checkpoint checkpoint;
     R8EditGraph(Map<String,Object> root,Map<List<Object>,R8SymbolJson.Span> spans,R8SymbolJson.Checkpoint checkpoint){this.root=root;this.spans=Map.copyOf(spans);this.checkpoint=Objects.requireNonNull(checkpoint);build();}
     static R8EditGraph decoded(R8SymbolCodec.Decoded parsed,R8SymbolJson.Checkpoint checkpoint){Map<String,Object> root=mutableMap(R8FormatCodec.wireValue(R8SymbolCodec.project(parsed,R8Product.Format.CANONICAL,checkpoint)));Map<List<Object>,R8SymbolJson.Span> spans=new LinkedHashMap<>();for(var occurrence:R8SymbolCodec.occurrences(parsed,R8Product.Format.CANONICAL,checkpoint))spans.put(occurrence.canonicalPath(),occurrence.rawValue());return new R8EditGraph(root,spans,checkpoint);}
     R8EditGraph copy(){return new R8EditGraph(mutableMap(root),Map.of(),checkpoint);}
+    R8EditGraph frozen(){R8EditGraph graph=new R8EditGraph(Json.object(freeze(root)),spans,checkpoint);graph.attachTrustedRelations(relations.stream().filter(r->r.proof()!=null).toList());return graph;}
+    void attachTrustedRelations(List<Relation> evidence){for(Relation row:evidence){if(row.proof()==null||!row.proof().present())throw invalid("Trusted external relation has no actual proof");find(row.producer().entity(),true);find(row.consumer().entity(),true);if(!relations.contains(row))relations.add(row);}}
+    private static Object freeze(Object value){if(value instanceof Map<?,?> map){Map<String,Object> fields=new LinkedHashMap<>();for(var entry:map.entrySet())fields.put((String)entry.getKey(),freeze(entry.getValue()));return Collections.unmodifiableMap(fields);}if(value instanceof List<?> list){List<Object> values=new ArrayList<>();for(Object item:list)values.add(freeze(item));return Collections.unmodifiableList(values);}return value;}
     Entity find(EntityRef ref,boolean exactLocation){Entity result=entities.get(ref.key());if(result==null||exactLocation&&!Objects.equals(result.ref().block(),ref.block()))throw invalid("Exact scoped edit entity unavailable: "+ref.key());return result;}
     Entity get(EntityRef ref){return entities.get(ref.key());}
     private void build(){Map<String,Object> module=Json.object(root.get("module"));String m=Json.text(module.get("id"));EntityRef moduleRef=new EntityRef(m,null,null,"MODULE",m);add(moduleRef,module,List.of("module"),CODEC.definition("Module"),null,List.of(),0);
         for(String field:List.of("types","constants","globals","imports","functions","exports","dependencies")){List<Object> values=array(module.get(field));String kind=MODULE_LISTS.get(field);for(int i=0;i<values.size();i++){Map<String,Object> value=Json.object(values.get(i));String id=Json.text(value.get("id"));EntityRef entity=new EntityRef(m,null,null,kind,id);List<Object> address=List.of("module",field,i);add(entity,value,address,definition(kind),moduleRef,List.of(Step.field(field)),i);if(kind.equals("FUNCTION"))function(entity,value,address);}}
         for(Entity entity:List.copyOf(entities.values()))scanDeclarations(entity,entity.descriptor(),entity.value(),List.of(),entity.address());for(Entity entity:List.copyOf(entities.values()))scanRefs(entity,entity.descriptor(),entity.value(),List.of(),entity.address(),null);
         for(Reference use:references)relations.add(new Relation(use.relationKind(),use.producer(),use.consumer(),use.contract()));
+        deriveSemanticRelations();
     }
     private void function(EntityRef parent,Map<String,Object> function,List<Object> address){String m=parent.module(),f=parent.id();for(int n=0;n<array(function.get("params")).size();n++){Object p=array(function.get("params")).get(n);add(new EntityRef(m,f,null,"PARAMETER",id(p)),p,append(address,"params",n),definition("PARAMETER"),parent,List.of(Step.field("params")),n);}
         List<Object> blocks=array(function.get("blocks"));for(int n=0;n<blocks.size();n++){Map<String,Object> block=Json.object(blocks.get(n));String b=id(block);List<Object> at=append(address,"blocks",n);EntityRef owner=new EntityRef(m,f,null,"BLOCK",b);add(owner,block,at,definition("BLOCK"),parent,List.of(Step.field("blocks")),n);
@@ -68,8 +73,8 @@ final class R8EditGraph {
             switch(step.kind()){
                 case "FIELD"->{if(!(selected instanceof RecordDef record)||!(value instanceof Map<?,?> object))throw invalid("FIELD must select actual descriptor record");Field field=field(record,step.name());descriptor=field.codec();address.add(step.name());present=object.containsKey(step.name());value=object.get(step.name());}
                 case "OPERAND"->{Map<String,Object> node=Json.object(entity.value());Object raw=node.get("operands");if(!(raw instanceof List<?> operands)||!node.containsKey("op"))throw invalid("OPERAND applies only to actual selected opcode");var declared=CODEC.operation(Json.text(node.get("op"))).operands().stream().filter(s->s.role().equals(step.name())).findFirst().orElseThrow(()->invalid("Actual opcode operand role absent"));
-                    if(!address.equals(entity.address())&&!address.equals(append(entity.address(),"operands")))throw invalid("Operand selector is outside actual node operand slots");address=new ArrayList<>(append(entity.address(),"operands",declared.slot()));descriptor=declared.codec();present=declared.slot()<operands.size();value=present?operands.get(declared.slot()):null;if(!present)break;
-                    Descriptor inner=selected(descriptor,value);if(inner instanceof ListDef list){int count=array(value).size();present=step.occurrence()<count;address.add(step.occurrence());descriptor=list.item();value=present?array(value).get(step.occurrence()):null;}
+                    if(!address.equals(entity.address())&&!address.equals(append(entity.address(),"operands")))throw invalid("Operand selector is outside actual node operand slots");address=new ArrayList<>(append(entity.address(),"operands",declared.slot()));descriptor=declared.codec();present=declared.slot()<operands.size()&&operands.get(declared.slot())!=null;value=present?operands.get(declared.slot()):null;if(!present)break;
+                    Descriptor inner=selected(descriptor,value);if(inner instanceof ListDef list){int count=array(value).size();present=step.occurrence()<count&&array(value).get(step.occurrence())!=null;address.add(step.occurrence());descriptor=list.item();value=present?array(value).get(step.occurrence()):null;}
                     else if(value instanceof Map<?,?> option&&Set.of("SOME","NONE").contains(option.get("kind"))){if(step.occurrence()!=0)throw invalid("Optional operand occurrence must be zero");if(!(inner instanceof RecordDef record))throw invalid("Actual optional operand descriptor unavailable");Field optional=record.fields().stream().filter(f->f.name().equals("value")).findFirst().orElse(null);present=optional!=null&&option.containsKey("value");if(!present){descriptor=optional==null?descriptor:optional.codec();address.add("value");value=null;}else{descriptor=optional.codec();address.add("value");value=option.get("value");}}
                     else if(step.occurrence()!=0)throw invalid("Singleton operand occurrence must be zero");}
                 case "ENTITY","POSITION","INCOMING_EDGE"->{
@@ -155,10 +160,10 @@ final class R8EditGraph {
             List<Nested> found=new ArrayList<>();for(Nested n:nested)if(n.id().equals(id)&&(n.kind().equals(kind)||kind.equals("FIELD_OR_POSITION")&&Set.of("FieldId","TuplePositionId").contains(n.kind()))&&nestedScope(owner,n,kind,address))found.add(n);
             if(found.size()==1)targetNested=found.get(0);else if(!found.isEmpty()&&found.stream().allMatch(n->n.namespace().equals(found.get(0).namespace())&&Objects.equals(at(root,n.address()),at(root,found.get(0).address()))))targetNested=found.get(0);
         }else{
-            List<String> kinds=switch(kind){case "VALUE"->List.of("PARAMETER","PHI","INSTRUCTION");case "SYMBOL"->List.of("GLOBAL","FUNCTION","IMPORT");case "FUNCTION_OR_IMPORT"->List.of("FUNCTION","IMPORT");default->List.of(kind);};
+            List<String> kinds=switch(kind){case "VALUE"->List.of("PARAMETER","PHI","INSTRUCTION");case "SYMBOL"->List.of("GLOBAL","FUNCTION","IMPORT");case "FUNCTION_OR_IMPORT"->List.of("FUNCTION","IMPORT");case "FUNCTION"->Json.object(owner.value()).get("op") instanceof String op&&op.equals("call.direct")?List.of("FUNCTION","IMPORT"):List.of("FUNCTION");default->List.of(kind);};
             List<Entity> candidates=new ArrayList<>();for(String candidate:kinds){String function=Set.of("PARAMETER","BLOCK","PHI","INSTRUCTION","TERMINATOR","EDGE").contains(candidate)?owner.ref().function():null;Entity e=entities.get(new EntityRef(owner.ref().module(),function,null,candidate,id).key());if(e!=null)candidates.add(e);}if(candidates.size()==1)target=candidates.get(0);
         }
-        if(target==null&&targetNested==null){unresolved.add("Unresolved exact "+kind+" reference "+id+" at "+owner.ref().key()+"/"+path);return;}
+        if(target==null&&targetNested==null){unresolvedReferences.add(new UnresolvedReference(consumer,address,kind,id));unresolved.add("Unresolved exact "+kind+" reference "+id+" at "+owner.ref().key()+"/"+path);return;}
         if(targetNested!=null)target=targetNested.owner();Selector producer=targetNested==null?Selector.exact(target.ref(),List.of()):Selector.exact(targetNested.owner().ref(),targetNested.path());Object contract=Json.obj("target_kind",kind,"target",producer.wire(),"source_type",typeOf(owner)==null?"NOT_APPLICABLE":typeOf(owner),"operand_role",path.stream().filter(s->s.kind().equals("OPERAND")).map(Step::wire).toList());
         for(Reference old:references)if(old.scalarAddress().equals(address)&&old.producer().equals(producer)&&old.relationKind().equals(relationKind))return;references.add(new Reference(consumer,target,targetNested,address,relationKind,contract));
         if(path.stream().anyMatch(s->s.kind().equals("OPERAND")))relations.add(new Relation("OPERAND_ROLE",producer,consumer,Json.obj("opcode",Json.object(owner.value()).get("op"),"binding",contract)));
@@ -166,6 +171,37 @@ final class R8EditGraph {
         if(kind.equals("TYPE")&&targetNested==null)relations.add(new Relation("TYPE_REFERENCE",producer,consumer,copyValue(Json.object(target.value()).get("definition"))));
         if(kind.equals("SignatureId")&&targetNested!=null)relations.add(new Relation("CALL_SIGNATURE",producer,consumer,copyValue(at(root,targetNested.address()))));
         if(path.stream().anyMatch(s->s.kind().equals("OPERAND")&&s.name().equals("effect")))relations.add(new Relation("EFFECT_ORDER",producer,consumer,contract));
+    }
+    /** Resolve CFG edge payloads, Phi bindings, call contracts and effect-token dependencies from the actual graph. */
+    private void deriveSemanticRelations(){
+        for(Entity entity:entities.values()){
+            checkpoint.check();Map<String,Object> value=Json.object(entity.value());
+            if(entity.ref().kind().equals("EDGE")&&entity.parent()!=null){
+                Selector producer=Selector.exact(entity.parent(),List.of());Selector consumer=Selector.exact(entity.ref(),List.of());
+                relations.add(new Relation("CONTROL_EDGE",producer,consumer,copyValue(value)));
+            }
+            if(entity.ref().kind().equals("PHI")&&value.get("incomings") instanceof List<?> actualIncomings)for(Object item:actualIncomings){
+                if(!(item instanceof Map<?,?> incoming)||!(incoming.get("edge_id") instanceof String edgeId))continue;
+                Entity edge=entities.get(new EntityRef(entity.ref().module(),entity.ref().function(),null,"EDGE",edgeId).key());if(edge==null)continue;
+                Selector producer=Selector.exact(edge.ref(),List.of());Selector consumer=Selector.exact(entity.ref(),List.of(Step.incoming(edgeId)));
+                relations.add(new Relation("PHI_INCOMING",producer,consumer,Json.obj("incoming",copyValue(incoming),"result_type",copyValue(value.containsKey("type")?value.get("type"):value.get("result_type")),"predecessor_edge",copyValue(edge.value()))));
+            }
+        }
+        for(Reference reference:List.copyOf(references)){
+            checkpoint.check();Entity consumer=entities.get(reference.consumer().entity().key());if(consumer==null)continue;
+            Map<String,Object> node=Json.object(consumer.value());String op=node.get("op") instanceof String name?name:"";
+            if(reference.target().ref().kind().equals("EDGE")&&consumer.ref().kind().equals("TERMINATOR"))
+                relations.add(new Relation("CONTROL_EDGE",reference.producer(),reference.consumer(),Json.obj("terminator_opcode",op,"selected_role",reference.consumer().wire(),"edge",copyValue(reference.target().value()))));
+            if((Set.of("FUNCTION","IMPORT").contains(reference.target().ref().kind()))&&(op.startsWith("call.")||op.contains("invoke"))){
+                Object signature=Json.object(reference.target().value()).get("signature");
+                if(signature!=null)relations.add(new Relation("CALL_SIGNATURE",reference.producer(),Selector.exact(consumer.ref(),List.of()),Json.obj("callee_signature",copyValue(signature),"callee_kind",reference.target().ref().kind(),"opcode",op,"arguments",copyValue(node.get("operands")),"attributes",copyValue(node.get("attrs")))));
+            }
+            if(reference.nested()!=null&&reference.nested().kind().equals("SignatureId")&&(op.startsWith("call.")||op.contains("invoke")))
+                relations.add(new Relation("CALL_SIGNATURE",reference.producer(),Selector.exact(consumer.ref(),List.of()),Json.obj("signature",copyValue(at(root,reference.nested().address())),"opcode",op,"arguments",copyValue(node.get("operands")),"attributes",copyValue(node.get("attrs")))));
+            String type=typeOf(reference.target());if(type==null)continue;Entity declaration=entities.get(new EntityRef(consumer.ref().module(),null,null,"TYPE",type).key());
+            if(declaration!=null&&Json.object(declaration.value()).get("definition") instanceof Map<?,?> definition&&("effect_token".equals(definition.get("kind"))||"EFFECT_TOKEN".equals(definition.get("kind"))))
+                relations.add(new Relation("EFFECT_ORDER",reference.producer(),reference.consumer(),Json.obj("effect_type",copyValue(definition),"actual_consumer_opcode",op,"binding",copyValue(reference.contract()))));
+        }
     }
     private boolean nestedScope(Entity owner,Nested n,String kind,List<Object> address){
         if(kind.equals("SignatureId"))return n.owner().ref().module().equals(owner.ref().module());
@@ -181,7 +217,7 @@ final class R8EditGraph {
         if(value.get("type") instanceof String t)return t;return typeOf(owner);
     }
     static Object at(Object root,List<Object> path){Object value=root;for(Object item:path){if(item instanceof String name){if(!(value instanceof Map<?,?> object))return null;value=object.get(name);}else if(item instanceof Integer index){if(!(value instanceof List<?> list)||index<0||index>=list.size())return null;value=list.get(index);}else throw invalid("Internal canonical location invalid");}return value;}
-    @SuppressWarnings("unchecked") static void setAt(Map<String,Object> root,List<Object> path,Object value,boolean absent){if(path.isEmpty())throw invalid("Cannot replace whole raw root");Object owner=at(root,path.subList(0,path.size()-1));Object key=path.get(path.size()-1);if(key instanceof String name&&owner instanceof Map<?,?> map){Map<String,Object> object=(Map<String,Object>)map;if(absent)object.remove(name);else object.put(name,copyValue(value));}else if(key instanceof Integer index&&owner instanceof List<?> list){List<Object> actual=(List<Object>)list;if(absent)actual.remove((int)index);else actual.set(index,copyValue(value));}else throw invalid("Exact private candidate location unavailable");}
+    @SuppressWarnings("unchecked") static void setAt(Map<String,Object> root,List<Object> path,Object value,boolean absent){if(path.isEmpty())throw invalid("Cannot replace whole raw root");Object owner=at(root,path.subList(0,path.size()-1));Object key=path.get(path.size()-1);if(key instanceof String name&&owner instanceof Map<?,?> map){Map<String,Object> object=(Map<String,Object>)map;if(absent)object.remove(name);else object.put(name,copyValue(value));}else if(key instanceof Integer index&&owner instanceof List<?> list){List<Object> actual=(List<Object>)list;if(absent)actual.remove((int)index);else if(index==actual.size())actual.add(copyValue(value));else actual.set(index,copyValue(value));}else throw invalid("Exact private candidate location unavailable");}
     static Map<String,Object> identity(Entity e){return Json.obj("entity",e.ref().wire(),"declaration_path",List.of(),"namespace_identity",e.ref().module()+"/"+Objects.toString(e.ref().function(),"module")+"/"+e.ref().kind(),"declared_kind",e.ref().kind(),"id",e.ref().id());}
     R8SymbolJson.Span span(List<Object> path){return spans.get(path);}
 }

@@ -106,7 +106,7 @@ final class R8NativeManagedLowering {
         if(n.signum()<0||n.bitLength()>64)throw invalid("Layout constant outside result domain");
         b.literal(result.single(),n);
     }
-    private static boolean bitOnly(Graph graph,Type t,Set<String> active){
+    static boolean bitOnly(Graph graph,Type t,Set<String> active){
         if(!active.add(t.id()))throw invalid("Cyclic by-value type in native projection");
         boolean answer=switch(t.kind()){
             case BOOL,INT,FLOAT,VOID->true;
@@ -582,18 +582,7 @@ final class R8NativeManagedLowering {
         b.mark(noSub);b.jump(loop);b.mark(done);return new Div(quotient,remainder);
     }
     private static void dynamicView(R8WordBuilder b,ValueShape value,ValueShape result,Environment e,Reg directory,Label fail,boolean capacity){
-        Reg desc=valueDescriptor(b,directory,value.word(0,64),"dynamic_array",e.index(b,value.type()),fail);
-        equal(b,field(b,desc,"DescriptorHeader","owner_actor_id"),e.actor(),fail);
-        equal(b,field(b,desc,"DescriptorHeader","scope_id"),e.scope(),fail);
-        String p="DynamicArrayPayload",a="AllocationHeader";Reg payload=fixedPayload(b,directory,desc,"DYNAMIC_ARRAY_PAYLOAD",fail);
-        Reg length=field(b,payload,p,"length"),cap=field(b,payload,p,"capacity");
-        equal(b,length,value.word(8,64),fail);equal(b,cap,value.word(16,64),fail);atMost(b,length,cap,fail);
-        Reg backing=lookup(b,table(b,directory,a,fail),field(b,payload,p,"allocation_id"),fail);
-        expectedField(b,backing,a,"state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),fail);
-        equal(b,field(b,backing,a,"generation"),field(b,payload,p,"generation"),fail);
-        equal(b,field(b,backing,a,"owner_actor_id"),e.actor(),fail);
-        long stride=e.layouts().get(value.type().elementTypeId()).stride().longValueExact();
-        equal(b,field(b,backing,a,"size_bytes"),checkedMultiply(b,cap,stride,fail),fail);
-        b.move(result.single(),capacity?cap:length);
+        R8NativeDynamicLowering.View actual=R8NativeDynamicLowering.view(b,value,e,directory,fail);
+        b.move(result.single(),capacity?actual.capacity():actual.length());
     }
 }

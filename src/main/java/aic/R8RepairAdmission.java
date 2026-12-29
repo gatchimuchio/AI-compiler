@@ -302,7 +302,15 @@ final class R8RepairAdmission {
                 same(context.originalBase().wire(),witness.get("base_ref"),"Actual missing-field witness original base");
                 same(context.originalBase().sha256(),witness.get("base_hash"),"Actual missing-field witness base digest");
                 same(context.authorization().wire(),witness.get("authorization_ref"),"Actual missing-field witness original authorization");
-                same(context.diagnostic().wire(),witness.get("diagnostic_ref"),"Actual missing-field witness causal diagnostic");
+                ContentRef originalDiagnostic=R8EditRepair.verifyWitnessOriginal(store,context.originalBase(),witness);
+                if(!context.previousGeneration().present())same(context.diagnostic(),originalDiagnostic,"Initial original witness causal diagnostic");
+                else if(!context.diagnostic().equals(originalDiagnostic)){
+                    Map<String,Object> previous=read(context.previousGeneration(),MODEL,"GenerationRecord"),previousRequest=read(ContentRef.read(previous.get("request_ref")),MODEL,"ModelRequest");
+                    Map<String,Object> priorPlan=read(ContentRef.read(previousRequest.get("repair_cause_ref")),MODEL,"RepairPlan");
+                    same(baseline.baselineEvidence(),ContentRef.read(priorPlan.get("defect_baseline_ref")),"Followup preserves original absence proof");
+                    same(baseline.permittedScope(),ContentRef.read(priorPlan.get("permitted_repair_scope_ref")),"Followup preserves exact original absence scope");
+                    same(context.originalBase(),ContentRef.read(priorPlan.get("original_base_ref")),"Followup original base");same(context.editContract(),ContentRef.read(priorPlan.get("original_edit_contract_ref")),"Followup original edit contract");
+                }
                 present(ContentRef.read(witness.get("observed_parent_ref")));
                 ContentRef neighbor=ContentRef.read(witness.get("neighbor_identity_ref"));
                 if("UNIQUE_ORDERED_SLOT".equals(witness.get("absence_kind"))||"PHI_INCOMING_EDGE".equals(witness.get("absence_kind")))present(neighbor);

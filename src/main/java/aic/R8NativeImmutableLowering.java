@@ -125,33 +125,38 @@ final class R8NativeImmutableLowering {
             b.branchZero(body.length(),noAlias);equal(b,actual.address(),body.spans().get(0).address(),invalid);b.mark(noAlias);
             equal(b,body.length(),body.spans().get(0).length(),invalid);
         }
-        for(Span span:body.spans()){
-            Reg sourceEnd=checkedAdd(b,span.address(),span.length(),invalid);
-            if(!actual.retainedView()){
-                Reg destEnd=checkedAdd(b,actual.address(),body.length(),invalid);
-                Reg overlap=and(b,and(b,not(b,eq(b,span.length(),b.literal(0))),not(b,eq(b,body.length(),b.literal(0)))),
-                        and(b,ult(b,span.address(),destEnd),ult(b,actual.address(),sourceEnd)));
-                constant(b,overlap,0,invalid);
-            }
-        }
+        if(!actual.retainedView())validateDestination(b,body,actual.address(),actual.extent(),invalid);
         R8NativeMemoryTransaction.Prepared publication=R8NativeMemoryTransaction.prepare(b,new R8NativeMemoryTransaction.Staged(actual.publication(),List.of(),actual.reservation(),actual.observation()),invalid);
-        if(!actual.retainedView()){
-            Reg offset=b.fresh();b.literal(offset,0);
-            if(body.operation().equals("bytes.construct"))for(Reg value:body.literalValues()){
-                b.storeByte(add(b,actual.address(),offset),0,value);b.move(offset,add(b,offset,b.literal(1)));
-            }
-            else if(body.operation().equals("string.from_codepoints"))for(Reg value:body.literalValues())b.move(offset,add(b,offset,emitScalar(b,add(b,actual.address(),offset),value)));
-            else{
-                for(int i=0;i<body.spans().size();i++){
-                    Span span=body.spans().get(i);copy(b,add(b,actual.address(),offset),span.address(),span.length());b.move(offset,add(b,offset,span.length()));
-                    if(body.operation().equals("string.insert_codepoint")&&i==0)b.move(offset,add(b,offset,emitScalar(b,add(b,actual.address(),offset),body.replacement())));
-                }
-                if(body.operation().equals("bytes.insert"))b.storeByte(add(b,actual.address(),body.replacementIndex()),0,body.replacement());
-                if(body.appendNul())b.storeByte(add(b,actual.address(),offset),0,b.literal(0));
-            }
-        }
+        if(!actual.retainedView())writeBody(b,body,actual.address());
         R8NativeMemoryTransaction.apply(b,publication);for(var insertion:actual.insertions())R8NativeMemoryTransaction.applyInsertion(b,insertion);
         b.move(result.word(0,64),actual.descriptorId());b.move(result.word(8,64),actual.logicalLength());
+    }
+    /** Verify the entire reserved interval is disjoint from the immutable source spans. */
+    static void validateDestination(R8WordBuilder b,Body body,Reg address,Reg extent,Label invalid){
+        atMost(b,body.length(),extent,invalid);
+        Reg destEnd=checkedAdd(b,address,extent,invalid);
+        for(Span span:body.spans()){
+            Reg sourceEnd=checkedAdd(b,span.address(),span.length(),invalid);
+            Reg overlap=and(b,and(b,not(b,eq(b,span.length(),b.literal(0))),not(b,eq(b,extent,b.literal(0)))),
+                    and(b,ult(b,span.address(),destEnd),ult(b,address,sourceEnd)));
+            constant(b,overlap,0,invalid);
+        }
+    }
+    /** Only call after all source, extent and actual table-publication guards have passed. */
+    static void writeBody(R8WordBuilder b,Body body,Reg address){
+        Reg offset=b.fresh();b.literal(offset,0);
+        if(body.operation().equals("bytes.construct"))for(Reg value:body.literalValues()){
+            b.storeByte(add(b,address,offset),0,value);b.move(offset,add(b,offset,b.literal(1)));
+        }
+        else if(body.operation().equals("string.from_codepoints"))for(Reg value:body.literalValues())b.move(offset,add(b,offset,emitScalar(b,add(b,address,offset),value)));
+        else{
+            for(int i=0;i<body.spans().size();i++){
+                Span span=body.spans().get(i);copy(b,add(b,address,offset),span.address(),span.length());b.move(offset,add(b,offset,span.length()));
+                if(body.operation().equals("string.insert_codepoint")&&i==0)b.move(offset,add(b,offset,emitScalar(b,add(b,address,offset),body.replacement())));
+            }
+            if(body.operation().equals("bytes.insert"))b.storeByte(add(b,address,body.replacementIndex()),0,body.replacement());
+            if(body.appendNul())b.storeByte(add(b,address,offset),0,b.literal(0));
+        }
     }
     private static void copy(R8WordBuilder b,Reg dest,Reg source,Reg size){
         Reg offset=b.fresh();b.literal(offset,0);Label loop=b.label("immutable-copy"),done=b.label("immutable-copy-done");

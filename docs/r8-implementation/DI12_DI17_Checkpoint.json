@@ -1,1 +1,394 @@
-{"schema":"AIC.R8.ImplementationCheckpoint/1","id":"DI12-DI17-OWNER-PAUSE","subject":"AICompiler","basis_commit":"d86b6e2528ca3e83b2e1279ea44918dde4058bad","design_handoff_sha256":"563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140","state":"IN_PROGRESS","reason":"Owner requested a safe stopping point","units":{"DI12":{"implementation_state":"IN_PROGRESS","scope":"実typed legal IR、9 pass/MIR・数値・ABI・ネイティブguard/actor/arena・管理/atomic/service構築およびtyped private call/protected evidenceの施工途中","known_remaining":["管理下メモリの動的race区間・read-clock更新とload/storeの実行経路","借用・所有権移管・shared control・入れ子型の初期化と動的配列等の全管理命令","実ネイティブatomicの観測関係と任意の強進行経路、全サービス固有の状態遷移・外部adapter","全349命令×7ターゲットの実変換経路に対する未実装箇所の閉包、正式DI12引渡し"]},"DI17":{"implementation_state":"IN_PROGRESS","scope":"実編集graph、private編集transaction、独立差分照合の施工途中","known_remaining":["元の編集対象と全構造・関係・節・source lineageの完全照合","StageJournalのEditObservation・StructureMap・RevisionState、保持違反・無効/欠損・修復の実証拠","全編集操作・型/CFG・参照・nested identityの実経路統合と正式DI17引渡し"]}},"construction":{"jdk":"Microsoft OpenJDK 17.0.20.1","command":"javac --release 17 --add-modules jdk.incubator.foreign -encoding UTF-8 -d <private-checkpoint-class-output> <174 Java index blobs>","exit_code":0,"sources":174,"class_files":1773,"class_bytes":8635843,"staged_sources_sha256":"9534dd88d562fa21c1ef66214aa535090cfcf50052efaed65923440b67e86d17","diagnostic":"jdk.incubator.foreign module warning","product_execution":"NOT_RUN","quality":"NOT_RUN"},"source_refs":[{"path":"src/main/java/aic/R8BranchPlacement.java","sha256":"cd834e5f034e927e45a2694cb8c66f049ec1a4bb30bfb30ced7ae7a15d679b72","bytes":49578,"unit":"DI12"},{"path":"src/main/java/aic/R8EditDiff.java","sha256":"0fa3155ab82cc36cfa26bdee98987a70110f3fe6d1479852746e23dfa089f127","bytes":13196,"unit":"DI17"},{"path":"src/main/java/aic/R8EditGraph.java","sha256":"81b78878eee330ed26afcf1fcc8499e1afef35ee5455562c61fd3c856cec8e9c","bytes":39505,"unit":"DI17"},{"path":"src/main/java/aic/R8EditTransaction.java","sha256":"346d7cb451bbf566a1761e47e2eaaa6516a04645cd5cd2b5a390e3944ff79edd","bytes":23696,"unit":"DI17"},{"path":"src/main/java/aic/R8LegalIR.java","sha256":"298cba784af829cc5d7905c1b95bbaefb8ff9a3bc7babd1f5684d9c4a2709ca6","bytes":25255,"unit":"DI12"},{"path":"src/main/java/aic/R8Lowering.java","sha256":"600001f3b0b75b45707d0a7a91df525cef078e86cec368e92c72054cdead457a","bytes":13998,"unit":"DI12"},{"path":"src/main/java/aic/R8LoweringPasses.java","sha256":"63e335e2837adc0375cfe65f07a2236802dc9d041d3146a79b4ac3a671a07e7d","bytes":42297,"unit":"DI12"},{"path":"src/main/java/aic/R8MachineIR.java","sha256":"3d85cfc9b8b6e61a0f74cd6eb7ff0b31bede97deaf76a6bc7efe7255877f001a","bytes":10048,"unit":"DI12"},{"path":"src/main/java/aic/R8MirForms.java","sha256":"762c8e3cc32a51edffcd7b699c1cd7065b1f1df4c1006ff5bfba6e4cfa521569","bytes":37115,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeActorLowering.java","sha256":"8f992d2bdaf14461a01d8ec41dbebe7824d982892418e2b57d7edc617dc523d3","bytes":33778,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeArenaAllocator.java","sha256":"a8406d34bf6168ed93de51aa730858ca049ce6425574e5f056ab6393020a3246","bytes":74202,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeArenaDispatch.java","sha256":"d60c7f8f54f63dc727d1d6d3182ae71acf79b4e2ab709b24c404cf2a49682c7e","bytes":14187,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeAtomicLowering.java","sha256":"f167b07241c349392a2f3dbbf9e340c699041af4742a9a580db049e2d7c59ab6","bytes":10299,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeCallFrames.java","sha256":"5334ba6f9b48c6d561865674a2c61504f795c93d1a0e3ff834fdd1d741f289bf","bytes":3786,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeCompilation.java","sha256":"64d4cbe94f2a52ce123a7cbc1a205c408016983f8303aab1c1ce263286f43f1c","bytes":19677,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeFloat.java","sha256":"0cc0d9384a8d7c6e2148a6738eacee12b503b8ad09984b023494d620ffdb079b","bytes":20743,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeFrameLowering.java","sha256":"4d3ca2a5849c558fd52111251b9fdc95efe13eb7c01a911b55a646bc95cda6a1","bytes":17342,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeFunctionTransport.java","sha256":"d116914f018af579abf95f05ade37b578b904284407c75c8e6e7182a2c367a02","bytes":37119,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeGuardLowering.java","sha256":"af6282d07bdd3904df82b0c06514cffe398ececbbb7201863cba05b55399aee7","bytes":47349,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeHelperBody.java","sha256":"9f631f0dca50832572fdca0ed70debd2802e6e8ff8e361563c0e752bfbc2b49c","bytes":10723,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeHelperPlans.java","sha256":"7422982e297f91363733c1786e893464b7a62becc59aee2d015644c7f3f4059a","bytes":44718,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeImmutableLowering.java","sha256":"713bee929269e437bd30965cccdcb99f9b91cb3fec83262950088a445b529d42","bytes":12482,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeManagedLowering.java","sha256":"64cee07c360b1bc2c644ede925513d32f0dab3bd2625304079e1207cc8a12517","bytes":47039,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeMemoryTransaction.java","sha256":"def91f60329ca681f8fe0edc58bba78983aa73eda1d148492129e3a12cfd178d","bytes":14708,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeNumerics.java","sha256":"b9eeb66593548e60b31463459932d07fb9e7d7f94fd55f979d1b734c56eb941a","bytes":14152,"unit":"DI12"},{"path":"src/main/java/aic/R8NativePrivateCalls.java","sha256":"0466894511f7d39bc536e494056517f641887bdb40f16bf331d01d6f08e4e2b3","bytes":6834,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeSelector.java","sha256":"8e84b7e6418cdacd1b7892e1ddd09d2be334856720fa54a66b8272fcdffb9999","bytes":21373,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeServiceLowering.java","sha256":"391378abef61817878065a6efeda745a3eb61adc3e8c0c61b97582ed9a86cec8","bytes":14948,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeSidecars.java","sha256":"b664e5e8da145e7003ed6ba1e08268d1a48b211e7bea60ff275a849450445a3e","bytes":32478,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeSymbolAddress.java","sha256":"8d82e148f8320596479ab470d57ef71e1c7855303ff5f13960f74b97a8b9835f","bytes":20692,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeValueFrame.java","sha256":"0428d6cd92714b19a2d662cff409ac065ea168b0cdbf65eb3b61046537d6b760","bytes":23299,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeValueLowering.java","sha256":"956a13f2e1903e37bf116716b7f01043a9de2239cf6d41e0ebc6f0566c4a871c","bytes":15506,"unit":"DI12"},{"path":"src/main/java/aic/R8NativeVector.java","sha256":"dcd8bb75388f9714e2c18c76729862cfd2b521e8b6d9e44c3ed9b9d2079f8e38","bytes":5598,"unit":"DI12"},{"path":"src/main/java/aic/R8Product.java","sha256":"91b517de2b3fcbf2ff80e4d8745e57daa84bd4a2410d26445bd3c9140b3111f1","bytes":26956,"unit":"DI12"},{"path":"src/main/java/aic/R8RegisterAllocation.java","sha256":"45ea4d387774113218a62900d3a13d82eeef18024fc633215d98729f49dc1c8b","bytes":20947,"unit":"DI12"},{"path":"src/main/java/aic/R8StrictOptimization.java","sha256":"4412745762318d02ac2f671cc878b5605a96c01eb92f88eb49bb0b755cb10490","bytes":20614,"unit":"DI12"},{"path":"src/main/java/aic/R8VectorMath.java","sha256":"b44ad372ce4029e8adbd1222f19750c03b062904fe8cb098a0bfe1a561de7fb7","bytes":40884,"unit":"DI12"},{"path":"src/main/java/aic/R8WordBuilder.java","sha256":"2b4947b0874239aad6923d80b62bcfa99d64fd2b9cc9d1586b49158a69b3ef59","bytes":10861,"unit":"DI12"}],"design_supplements":[{"path":"docs/r8-design/DP08_NativeReferencePathSupplement.json","sha256":"eeb90b4ac0d71b95f3a2fde822e2934f56283417bca95f8199c99170128941f4","bytes":3952},{"path":"docs/r8-design/DP09_PrivateFunctionPlanSupplement.json","sha256":"4a44cf47fef4f28c9d8caa7555f6b9afa5f67b9474f97282c7278556d049b885","bytes":5729},{"path":"docs/r8-design/DP12_NativeActorOutcomeBindingsSupplement.json","sha256":"8c692afd88739906563809e2d8d7d2c2c0941d7c07703cb6fab6851c98fbe7c5","bytes":12589},{"path":"docs/r8-design/DP12_NativeArenaBindingSupplement.json","sha256":"677407638930a4cb5c543d62c92000970e2bb60e73db985c025d9ef54bcddd44","bytes":6264},{"path":"docs/r8-design/DP12_NativeOccurrenceRecordSupplement.json","sha256":"8f533c7d2bc5878b23b08313ba55125cac5ed8d5baeed3ebc647642dbd794566","bytes":4482}],"implementation_handoff":"NOT_CREATED","quality":"NOT_RUN","resume":"再開時に現行mainと全正本・依存・保護差分を確認し、DI12/DI17を完成させてDI13以降へ進む。"}
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI12-DI17-RESUME-CONSTRUCTION",
+  "subject": "AICompiler",
+  "basis_commit": "0e411fec3e90fcfbdb72e90a945a325e799cfa59",
+  "prior_checkpoint_sha256": "5847039e36abf197c7124211930d56ec04a28e3ecb4bca72e3b5391dbed9e2fc",
+  "design_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
+  "state": "IN_PROGRESS",
+  "reason": "Active implementation construction batch with exact Java 17 index-build checkpoint",
+  "units": {
+    "DI12": {
+      "implementation_state": "IN_PROGRESS",
+      "scope": "実typed legal IR・9 pass/MIR、数値・ABI・guard/actor/arena、通常typed/byte memoryとrace/clock staged retirement、通常借用・bit-only dynamic array 9命令、immutable bytes/string 13命令、managed atomic実RF/MO/SC/SB/clock、条件付きtagged carrier機械語、標準service route descriptor・private call/protected evidenceの追加施工",
+      "known_remaining": [
+        "実DP15 protected platform producer（arena/clock/race scratch/lease observation/retirement drain・native helper/runtime/guard provider）の接続、全実行経路で不明時の保持",
+        "管理下メモリの全型・領域、入れ子型のtyped cell/部分初期化、MOVE/linear、load.bytes、volatile/raw/外部効果、vector masked群・TLS実worker共有",
+        "protected/linear/union/variantを含む動的配列、全所有権移譲・共有同期・解放・借用、実race/cleanup ledger統合",
+        "atomic tagged carrierの実入場・初期化/退役・RF/MO/SC/非blocking進行証拠、独立native fenceおよび追加表現の実選択条件",
+        "全サービス固有の実native kernel、状態遷移、OS/ABI/guard adapterとDP10標準route descriptorの上流生成及びDP15実consumer",
+        "全349命令×7ターゲットの実経路閉包、DI12施工引渡し"
+      ]
+    },
+    "DI17": {
+      "implementation_state": "IN_PROGRESS",
+      "scope": "元編集対象の不変graph・全6 Patch操作・private transaction・元診断を保持するrepair admission・独立差分照合とStageJournal証拠・RevisionState・静的関係証拠結合の追加施工",
+      "known_remaining": [
+        "既存編集対象なしの生成修復RevisionState生産者、元base・修復原因・失敗候補の正確な履歴結合",
+        "DI16実独立ClauseMap/IntentPlan節実現・動的D11 HB/sync/cleanup/ABI-effect Evidence結合。必須証拠不明の保留を維持",
+        "DI18公開実経路からprivate patch→D05→EDIT_CHECK、選択revisionとDP19確定/追記を実接続。DP17全命令/型/関係/ネストの実対象照合・正式施工引渡し"
+      ]
+    }
+  },
+  "construction": {
+    "jdk": "Microsoft OpenJDK 17.0.20.1",
+    "command": "javac --release 17 --add-modules jdk.incubator.foreign -encoding UTF-8 -d <private-index-class-output> <186 Java index blobs>",
+    "exit_code": 0,
+    "sources": 186,
+    "class_files": 1830,
+    "class_bytes": 9044454,
+    "staged_sources_sha256": "2b6b57449ea7bdb1a68e829a59d3e2636a27358280355646f11196a9aa206d09",
+    "diagnostic": "jdk.incubator.foreign module warning",
+    "product_execution": "NOT_RUN",
+    "quality": "NOT_RUN"
+  },
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8BranchPlacement.java",
+      "sha256": "cd834e5f034e927e45a2694cb8c66f049ec1a4bb30bfb30ced7ae7a15d679b72",
+      "bytes": 49578,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8EditDiff.java",
+      "sha256": "dff4b724819e7bf446b161ca30aaf33274c5cbbe34008be0a7a4657b9f11b1fc",
+      "bytes": 14636,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8EditEvidence.java",
+      "sha256": "c0d055eef8e3b58b757ef456f5eb52d5bdb6afcc62109c6e510907e2c7c23766",
+      "bytes": 22954,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8EditGraph.java",
+      "sha256": "0006beba097efb623896e705875591f74dfa6b41547b9e6a6f9b12372453ea9e",
+      "bytes": 44941,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8EditRelationBindings.java",
+      "sha256": "f814a1008dc35bf5b329dd625ee4a512f30939f0a9ae3ae529c6fac58969da65",
+      "bytes": 9156,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8EditRepair.java",
+      "sha256": "de2ec4e6aafc722475795d764fd9bd7c006be3519ccad424ebc7fea42817dad6",
+      "bytes": 27563,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8EditRevision.java",
+      "sha256": "73a187bfe48dcc76f3f6b458553cca236d3fbf9b543d217d0a81dc339ea87a9e",
+      "bytes": 10499,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8EditTransaction.java",
+      "sha256": "ce852c1d9f34599512a47a6352bb89ba633de16a49de421a49742c63bf5457b0",
+      "bytes": 31529,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8LegalIR.java",
+      "sha256": "298cba784af829cc5d7905c1b95bbaefb8ff9a3bc7babd1f5684d9c4a2709ca6",
+      "bytes": 25255,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8Lowering.java",
+      "sha256": "600001f3b0b75b45707d0a7a91df525cef078e86cec368e92c72054cdead457a",
+      "bytes": 13998,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8LoweringPasses.java",
+      "sha256": "63e335e2837adc0375cfe65f07a2236802dc9d041d3146a79b4ac3a671a07e7d",
+      "bytes": 42297,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8MachineIR.java",
+      "sha256": "3d85cfc9b8b6e61a0f74cd6eb7ff0b31bede97deaf76a6bc7efe7255877f001a",
+      "bytes": 10048,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8MirForms.java",
+      "sha256": "762c8e3cc32a51edffcd7b699c1cd7065b1f1df4c1006ff5bfba6e4cfa521569",
+      "bytes": 37115,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeActorLowering.java",
+      "sha256": "8f992d2bdaf14461a01d8ec41dbebe7824d982892418e2b57d7edc617dc523d3",
+      "bytes": 33778,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeArenaAllocator.java",
+      "sha256": "2b0a761882528e20f060ff7bde7b5c216b63fa651d8a3d675e8bfb8addbe8c31",
+      "bytes": 128287,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeArenaDispatch.java",
+      "sha256": "6d08ad1a20d3da0f2227ca3422f9cd896ac15932406f4a1267d2582ce82f9c32",
+      "bytes": 25789,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeAtomicLowering.java",
+      "sha256": "ec46a2891c7b1f262fd06aa8297e83755408d7432790e6d76ba748967bc2d697",
+      "bytes": 11154,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeAtomicWitness.java",
+      "sha256": "ab461f2cbbde79aae98431b89e5fb88e2d47ed85967bd7f457445fb523f474d8",
+      "bytes": 18748,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeByteDispatch.java",
+      "sha256": "b4ff8a5c5e999fac021e44e08d636f362af6bce752733a9049f34ca56261125c",
+      "bytes": 9516,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeCallFrames.java",
+      "sha256": "5334ba6f9b48c6d561865674a2c61504f795c93d1a0e3ff834fdd1d741f289bf",
+      "bytes": 3786,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeClockLowering.java",
+      "sha256": "a945436b1c997d4912867d34a2d21d68d050e4a730b0c838af8946dad5ec3828",
+      "bytes": 11792,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeCompilation.java",
+      "sha256": "55566bf9d658c868e75fc0c38b203af547038c13a2dc357864864e9463b98fdf",
+      "bytes": 22341,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeDynamicLowering.java",
+      "sha256": "e3eb0f08c0ef0578f49b3516bd426798cadd0ec26cd64c578c2f7f57e2b74319",
+      "bytes": 21207,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeFloat.java",
+      "sha256": "0cc0d9384a8d7c6e2148a6738eacee12b503b8ad09984b023494d620ffdb079b",
+      "bytes": 20743,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeFrameLowering.java",
+      "sha256": "4d3ca2a5849c558fd52111251b9fdc95efe13eb7c01a911b55a646bc95cda6a1",
+      "bytes": 17342,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeFunctionTransport.java",
+      "sha256": "d116914f018af579abf95f05ade37b578b904284407c75c8e6e7182a2c367a02",
+      "bytes": 37119,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeGuardLowering.java",
+      "sha256": "06082aad72ef15bf369b5c903e0981d7b2dc1cf2e1c84ead239d7285cd745c47",
+      "bytes": 50234,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeHelperBody.java",
+      "sha256": "9f631f0dca50832572fdca0ed70debd2802e6e8ff8e361563c0e752bfbc2b49c",
+      "bytes": 10723,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeHelperPlans.java",
+      "sha256": "7422982e297f91363733c1786e893464b7a62becc59aee2d015644c7f3f4059a",
+      "bytes": 44718,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeImmutableLowering.java",
+      "sha256": "c1738ff2fd96febb7dd5e91d4f79baa14711bcb2343f45deba4e5d9d80d28b87",
+      "bytes": 12812,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeManagedLowering.java",
+      "sha256": "cd04f836183aa8b65e124efbed774978c279a137e6a5932a69d2b922b804bd6a",
+      "bytes": 46023,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeMemoryTransaction.java",
+      "sha256": "8e69bddf43135e1465c2554fe984a2fed46855e7c5d583feab070a3a374cb92a",
+      "bytes": 32642,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeNumerics.java",
+      "sha256": "b9eeb66593548e60b31463459932d07fb9e7d7f94fd55f979d1b734c56eb941a",
+      "bytes": 14152,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeOrdinaryDispatch.java",
+      "sha256": "201fda1f969d9954c31b8fbbb9d98c4f5d7e7705690ca436dc63c646fe5d25aa",
+      "bytes": 10362,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativePrivateCalls.java",
+      "sha256": "0466894511f7d39bc536e494056517f641887bdb40f16bf331d01d6f08e4e2b3",
+      "bytes": 6834,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeRaceLowering.java",
+      "sha256": "d36aacabc59689084d80682b7b71b410b40f88012d67afd6d2dfa24012c085d1",
+      "bytes": 30561,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeSelector.java",
+      "sha256": "8e84b7e6418cdacd1b7892e1ddd09d2be334856720fa54a66b8272fcdffb9999",
+      "bytes": 21373,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceLowering.java",
+      "sha256": "cd0f5b56478e5cdb610bff2e57239ac5ff0059937cd1c96fc8661f65d9b7b066",
+      "bytes": 15844,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeSidecars.java",
+      "sha256": "b664e5e8da145e7003ed6ba1e08268d1a48b211e7bea60ff275a849450445a3e",
+      "bytes": 32478,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeSymbolAddress.java",
+      "sha256": "8d82e148f8320596479ab470d57ef71e1c7855303ff5f13960f74b97a8b9835f",
+      "bytes": 20692,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeTaggedAtomic.java",
+      "sha256": "9821728b66f6160e132933befec7927c1db96ef3907da5b38c1f16804831299b",
+      "bytes": 11214,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeValueFrame.java",
+      "sha256": "0428d6cd92714b19a2d662cff409ac065ea168b0cdbf65eb3b61046537d6b760",
+      "bytes": 23299,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeValueLowering.java",
+      "sha256": "956a13f2e1903e37bf116716b7f01043a9de2239cf6d41e0ebc6f0566c4a871c",
+      "bytes": 15506,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeVector.java",
+      "sha256": "dcd8bb75388f9714e2c18c76729862cfd2b521e8b6d9e44c3ed9b9d2079f8e38",
+      "bytes": 5598,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8Product.java",
+      "sha256": "2dcca26ba737a91422de0e13257710acaf004a9b35a8b380e42e0b357ff80d92",
+      "bytes": 28147,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8RegisterAllocation.java",
+      "sha256": "45ea4d387774113218a62900d3a13d82eeef18024fc633215d98729f49dc1c8b",
+      "bytes": 20947,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8RepairAdmission.java",
+      "sha256": "b5b24248e5ba6cb7e7ece36fb0d878d52932c476fc01bcf80febc8ab3b3ac5f6",
+      "bytes": 36104,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8SemanticDemand.java",
+      "sha256": "ccf9de14ab45294ca5bac65b51d98b7c24646571af6da0510c6c5b2a1deb56a0",
+      "bytes": 67219,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8StandardServiceRoute.java",
+      "sha256": "7d9e8cc14f0e254d917c50bb4da8750f2f01cb5991964fbdae4f400a4928bcd9",
+      "bytes": 8925,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8StrictOptimization.java",
+      "sha256": "4412745762318d02ac2f671cc878b5605a96c01eb92f88eb49bb0b755cb10490",
+      "bytes": 20614,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8VectorMath.java",
+      "sha256": "b44ad372ce4029e8adbd1222f19750c03b062904fe8cb098a0bfe1a561de7fb7",
+      "bytes": 40884,
+      "unit": "DI12"
+    },
+    {
+      "path": "src/main/java/aic/R8WordBuilder.java",
+      "sha256": "2b4947b0874239aad6923d80b62bcfa99d64fd2b9cc9d1586b49158a69b3ef59",
+      "bytes": 10861,
+      "unit": "DI12"
+    }
+  ],
+  "design_supplements": [
+    {
+      "path": "docs/r8-design/DP08_NativeReferencePathSupplement.json",
+      "sha256": "eeb90b4ac0d71b95f3a2fde822e2934f56283417bca95f8199c99170128941f4",
+      "bytes": 3952
+    },
+    {
+      "path": "docs/r8-design/DP09_PrivateFunctionPlanSupplement.json",
+      "sha256": "4a44cf47fef4f28c9d8caa7555f6b9afa5f67b9474f97282c7278556d049b885",
+      "bytes": 5729
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeActorOutcomeBindingsSupplement.json",
+      "sha256": "8c692afd88739906563809e2d8d7d2c2c0941d7c07703cb6fab6851c98fbe7c5",
+      "bytes": 12589
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeArenaBindingSupplement.json",
+      "sha256": "677407638930a4cb5c543d62c92000970e2bb60e73db985c025d9ef54bcddd44",
+      "bytes": 6264
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeAtomicObservationSupplement.json",
+      "sha256": "f53e74c4c1053b79c99187b6a5bcc9c99b3a0d5973b412623fbf4c02ba23c104",
+      "bytes": 9849
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeOccurrenceRecordSupplement.json",
+      "sha256": "8f533c7d2bc5878b23b08313ba55125cac5ed8d5baeed3ebc647642dbd794566",
+      "bytes": 4482
+    }
+  ],
+  "implementation_handoff": "NOT_CREATED",
+  "quality": "NOT_RUN",
+  "resume": "DI12の残る管理・サービス実体とDI17の実証拠接続を完成させ、依存順DI13以降へ進む。DI24完了前の製品品質検査は実施しない。"
+}

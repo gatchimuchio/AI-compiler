@@ -216,10 +216,21 @@ final class R8NativeGuardLowering {
         return d;
     }
     static Reference reference(R8WordBuilder b,Reg directory,Reg descriptorId,Reg typeIndex,Label fail){
-        Reg d=valueDescriptor(b,directory,descriptorId,"reference",typeIndex,fail),p=fixedPayload(b,directory,d,"REFERENCE_PAYLOAD",fail);
+        return reference(b,directory,descriptorId,typeIndex,fail,fail);
+    }
+    /** Distinguish a known stale/invalid reference from unresolved protected ownership or allocation evidence. */
+    static Reference reference(R8WordBuilder b,Reg directory,Reg descriptorId,Reg typeIndex,Label fail,Label unknown){
+        String descriptor="DescriptorHeader";Reg d=lookup(b,table(b,directory,descriptor,unknown),descriptorId,fail);
+        expectedField(b,d,descriptor,"value_kind",R8NativeSidecars.enumCode("TYPE_KIND_CODE","reference"),fail);
+        Reg descriptorState=field(b,d,descriptor,"state");
+        require(b,not(b,eq(b,descriptorState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")))),unknown);
+        constant(b,descriptorState,R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"),fail);
+        equal(b,field(b,d,descriptor,"type_registry_index"),typeIndex,fail);
+        Reg p=fixedPayload(b,directory,d,"REFERENCE_PAYLOAD",unknown);
         String k="ReferencePayload";Reg allocationId=field(b,p,k,"allocation_id"),generation=field(b,p,k,"generation");
-        Reg a=lookup(b,table(b,directory,"AllocationHeader",fail),allocationId,fail);
-        expectedField(b,a,"AllocationHeader","state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),fail);
+        Reg a=lookup(b,table(b,directory,"AllocationHeader",unknown),allocationId,unknown),allocationState=field(b,a,"AllocationHeader","state");
+        require(b,not(b,eq(b,allocationState,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","UNKNOWN")))),unknown);
+        constant(b,allocationState,R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),fail);
         equal(b,generation,field(b,a,"AllocationHeader","generation"),fail);
         Reg offset=field(b,p,k,"offset"),lo=field(b,p,k,"lower_bound"),hi=field(b,p,k,"upper_bound"),rights=field(b,p,k,"rights_mask"),lease=field(b,p,k,"lease_id"),life=field(b,p,k,"lifetime_id");
         atMost(b,lo,offset,fail);atMost(b,offset,hi,fail);atMost(b,hi,field(b,a,"AllocationHeader","size_bytes"),fail);
@@ -229,56 +240,65 @@ final class R8NativeGuardLowering {
     }
     /** Called with the actual metadata gates owned and exact synchronized authority already admitted. */
     static Access access(R8WordBuilder b,Reg directory,Reference reference,Reg actor,Reg scope,Reg size,long alignment,boolean write,boolean atomic,Label fail){
-        long right=write?3:1;constant(b,and(b,reference.rights(),b.literal(right)),right,fail);
+        return access(b,directory,reference,actor,scope,size,alignment,write,atomic,new AccessFailures(fail,fail,fail,fail,fail,fail));
+    }
+    record AccessFailures(Label ownership,Label rights,Label range,Label overflow,Label alignment,Label unknown){}
+    static Access access(R8WordBuilder b,Reg directory,Reference reference,Reg actor,Reg scope,Reg size,long alignment,boolean write,boolean atomic,AccessFailures failures){
+        Label owner=failures.ownership(),rights=failures.rights(),range=failures.range(),overflow=failures.overflow(),align=failures.alignment(),unknown=failures.unknown();
+        long right=write?3:1;constant(b,and(b,reference.rights(),b.literal(right)),right,rights);
         String a="AllocationHeader";
         Label leased=b.label("ref-leased"),ownerDone=b.label("ref-authority-done");
         b.branchZero(eq(b,reference.leaseId(),b.literal(0)),leased);
-        equal(b,field(b,reference.descriptor(),"DescriptorHeader","owner_actor_id"),actor,fail);
-        equal(b,field(b,reference.descriptor(),"DescriptorHeader","scope_id"),scope,fail);
-        equal(b,field(b,reference.allocation(),a,"owner_actor_id"),actor,fail);
-        expectedField(b,reference.allocation(),a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),fail);
-        b.jump(atomic?fail:ownerDone);b.mark(leased);
-        Reg lease=lookup(b,table(b,directory,"LeaseRecord",fail),reference.leaseId(),fail);
-        expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),fail);
-        equal(b,field(b,lease,"LeaseRecord","allocation_id"),reference.allocationId(),fail);
-        equal(b,field(b,lease,"LeaseRecord","generation"),reference.generation(),fail);
-        equal(b,field(b,lease,"LeaseRecord","holder_scope"),scope,fail);
-        atMost(b,field(b,lease,"LeaseRecord","lower"),reference.offset(),fail);
-        Reg end=checkedAdd(b,reference.offset(),size,fail);atMost(b,end,field(b,lease,"LeaseRecord","upper"),fail);
+        equal(b,field(b,reference.descriptor(),"DescriptorHeader","owner_actor_id"),actor,owner);
+        equal(b,field(b,reference.descriptor(),"DescriptorHeader","scope_id"),scope,owner);
+        equal(b,field(b,reference.allocation(),a,"owner_actor_id"),actor,owner);
+        expectedField(b,reference.allocation(),a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),owner);
+        b.jump(atomic?owner:ownerDone);b.mark(leased);
+        Reg lease=lookup(b,table(b,directory,"LeaseRecord",unknown),reference.leaseId(),unknown);
+        Reg leaseState=field(b,lease,"LeaseRecord","state");require(b,not(b,eq(b,leaseState,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN")))),unknown);
+        constant(b,leaseState,R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),owner);
+        equal(b,field(b,lease,"LeaseRecord","allocation_id"),reference.allocationId(),unknown);
+        equal(b,field(b,lease,"LeaseRecord","generation"),reference.generation(),owner);
+        equal(b,field(b,lease,"LeaseRecord","holder_scope"),scope,owner);
+        atMost(b,field(b,lease,"LeaseRecord","lower"),reference.offset(),range);
+        Reg end=checkedAdd(b,reference.offset(),size,overflow);atMost(b,end,field(b,lease,"LeaseRecord","upper"),range);
         if(atomic){
-            expectedField(b,lease,"LeaseRecord","access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","SHARED_SYNC"),fail);
-            expectedField(b,reference.allocation(),a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","ATOMIC_ONLY"),fail);
+            expectedField(b,lease,"LeaseRecord","access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","SHARED_SYNC"),owner);
+            expectedField(b,reference.allocation(),a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","ATOMIC_ONLY"),owner);
         }else {
-            require(b,not(b,eq(b,field(b,reference.allocation(),a,"shared_mode"),b.literal(R8NativeSidecars.enumCode("ENUM_SHARED_MODE","ATOMIC_ONLY")))),fail);
-            if(write)require(b,not(b,eq(b,field(b,lease,"LeaseRecord","access"),b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ")))),fail);
+            require(b,not(b,eq(b,field(b,reference.allocation(),a,"shared_mode"),b.literal(R8NativeSidecars.enumCode("ENUM_SHARED_MODE","ATOMIC_ONLY")))),owner);
+            if(write)require(b,not(b,eq(b,field(b,lease,"LeaseRecord","access"),b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ")))),rights);
         }
         b.mark(ownerDone);
-        atMost(b,size,checkedSubtract(b,reference.upper(),reference.offset(),fail),fail);
-        Reg base=field(b,reference.allocation(),a,"physical_base"),address=checkedAdd(b,base,reference.offset(),fail);
-        Label zero=b.label("empty-region");b.branchZero(size,zero);pointer(b,base,1,fail);
-        checkedAdd(b,address,size,fail);aligned(b,address,alignment,fail);b.mark(zero);
-        Reg map=lookup(b,table(b,directory,"InitMapRecord",fail),field(b,reference.allocation(),a,"init_bitmap_ref"),fail);
-        equal(b,field(b,map,"InitMapRecord","byte_size"),field(b,reference.allocation(),a,"size_bytes"),fail);
+        checkedAdd(b,reference.offset(),size,overflow);atMost(b,size,checkedSubtract(b,reference.upper(),reference.offset(),unknown),range);
+        Reg base=field(b,reference.allocation(),a,"physical_base"),address=checkedAdd(b,base,reference.offset(),unknown);
+        Label zero=b.label("empty-region");b.branchZero(size,zero);pointer(b,base,1,unknown);
+        checkedAdd(b,address,size,unknown);aligned(b,address,alignment,align);b.mark(zero);
+        Reg map=lookup(b,table(b,directory,"InitMapRecord",unknown),field(b,reference.allocation(),a,"init_bitmap_ref"),unknown);
+        equal(b,field(b,map,"InitMapRecord","byte_size"),field(b,reference.allocation(),a,"size_bytes"),unknown);
         return new Access(address,reference.offset(),size,reference.allocation(),map);
     }
     private static Reg bitmapBytes(R8WordBuilder b,Reg byteSize){return add(b,binary(b,"LSHR",byteSize,b.literal(3)),not(b,eq(b,and(b,byteSize,b.literal(7)),b.literal(0))));}
     static void initialized(R8WordBuilder b,Reg directory,Access access,Label fail){
+        initialized(b,directory,access,fail,fail);
+    }
+    static void initialized(R8WordBuilder b,Reg directory,Access access,Label uninitialized,Label unknown){
         String k="InitMapRecord";Reg size=bitmapBytes(b,field(b,access.initMap(),k,"byte_size"));
-        Table initialized=slice(b,directory,field(b,access.initMap(),k,"initialized_bits"),"INIT_BITMAP",fail);
-        equal(b,initialized.used(),size,fail);
+        Table initialized=slice(b,directory,field(b,access.initMap(),k,"initialized_bits"),"INIT_BITMAP",unknown);
+        equal(b,initialized.used(),size,unknown);
         Reg evidence=field(b,access.initMap(),k,"evidence"),knownBase=b.fresh();
         Label knownAll=b.label("bitmap-known-all"),ready=b.label("bitmap-ready");
         b.branchZero(eq(b,evidence,b.literal(R8NativeSidecars.enumCode("ENUM_INIT_EVIDENCE","PARTIAL"))),knownAll);
-        Table known=slice(b,directory,field(b,access.initMap(),k,"known_bits"),"INIT_BITMAP",fail);
-        equal(b,known.used(),size,fail);b.move(knownBase,known.base());b.jump(ready);
-        b.mark(knownAll);constant(b,evidence,R8NativeSidecars.enumCode("ENUM_INIT_EVIDENCE","KNOWN"),fail);b.literal(knownBase,0);b.mark(ready);
+        Table known=slice(b,directory,field(b,access.initMap(),k,"known_bits"),"INIT_BITMAP",unknown);
+        equal(b,known.used(),size,unknown);b.move(knownBase,known.base());b.jump(ready);
+        b.mark(knownAll);constant(b,evidence,R8NativeSidecars.enumCode("ENUM_INIT_EVIDENCE","KNOWN"),unknown);b.literal(knownBase,0);b.mark(ready);
         Reg cursor=b.fresh();b.literal(cursor,0);Label loop=b.label("bitmap-scan"),done=b.label("bitmap-done"),needInit=b.label("bitmap-test-init");
         b.mark(loop);b.branchZero(ult(b,cursor,access.size()),done);
-        Reg bit=checkedAdd(b,access.offset(),cursor,fail),index=binary(b,"LSHR",bit,b.literal(3)),shift=and(b,bit,b.literal(7));
+        Reg bit=checkedAdd(b,access.offset(),cursor,unknown),index=binary(b,"LSHR",bit,b.literal(3)),shift=and(b,bit,b.literal(7));
         Reg mask=binary(b,"SHL",b.literal(1),shift);
         b.branchZero(knownBase,needInit);
-        nonzero(b,and(b,loadByte(b,checkedAdd(b,knownBase,index,fail),0),mask),fail);
-        b.mark(needInit);nonzero(b,and(b,loadByte(b,row(b,initialized,index,fail),0),mask),fail);
+        nonzero(b,and(b,loadByte(b,checkedAdd(b,knownBase,index,unknown),0),mask),unknown);
+        b.mark(needInit);nonzero(b,and(b,loadByte(b,row(b,initialized,index,unknown),0),mask),uninitialized);
         b.move(cursor,add(b,cursor,b.literal(1)));b.jump(loop);b.mark(done);
     }
     static void copyBytes(R8WordBuilder b,Reg dst,Reg src,Reg size,boolean backwards,Label fail){
@@ -516,11 +536,19 @@ final class R8NativeGuardLowering {
         return matched;
     }
     static void clockBefore(R8WordBuilder b,Reg directory,Reg oldId,Reg currentId,Label race,Label fail){
-        String c="ClockRecord",entry="ClockEntryRecord";
+        String c="ClockRecord";
         Table clocks=table(b,directory,c,fail);
-        Reg old=lookup(b,clocks,oldId,fail),current=lookup(b,clocks,currentId,fail);
-        Table a=slice(b,directory,field(b,old,c,"clock_entries"),"CLOCK_ENTRY",fail),now=slice(b,directory,field(b,current,c,"clock_entries"),"CLOCK_ENTRY",fail);
-        equal(b,a.used(),field(b,old,c,"entry_count"),fail);equal(b,now.used(),field(b,current,c,"entry_count"),fail);
+        Reg current=lookup(b,clocks,currentId,fail);
+        Table now=slice(b,directory,field(b,current,c,"clock_entries"),"CLOCK_ENTRY",fail);
+        equal(b,now.used(),field(b,current,c,"entry_count"),fail);
+        clockBefore(b,directory,oldId,now,race,fail);
+    }
+    /** Compare against actual staged immutable clock entries without publishing an unstarted event. */
+    static void clockBefore(R8WordBuilder b,Reg directory,Reg oldId,Table now,Label race,Label fail){
+        String c="ClockRecord",entry="ClockEntryRecord";
+        Reg old=lookup(b,table(b,directory,c,fail),oldId,fail);
+        Table a=slice(b,directory,field(b,old,c,"clock_entries"),"CLOCK_ENTRY",fail);
+        equal(b,a.used(),field(b,old,c,"entry_count"),fail);
         Reg i=b.fresh();b.literal(i,0);Label loop=b.label("clock-before"),done=b.label("clock-ordered");
         b.mark(loop);b.branchZero(ult(b,i,a.used()),done);
         Reg previous=row(b,a,i,fail),actor=field(b,previous,entry,"actor_id"),generation=field(b,previous,entry,"actor_generation"),tick=field(b,previous,entry,"tick");
@@ -535,6 +563,13 @@ final class R8NativeGuardLowering {
     }
     /** Exact conflict guard. The corresponding split/update is part of the same staged transaction. */
     static void racePreflight(R8WordBuilder b,Reg directory,Reference ref,Reg length,Reg currentClock,boolean write,Label race,Label fail){
+        String c="ClockRecord";
+        Reg current=lookup(b,table(b,directory,c,fail),currentClock,fail);
+        Table now=slice(b,directory,field(b,current,c,"clock_entries"),"CLOCK_ENTRY",fail);
+        equal(b,now.used(),field(b,current,c,"entry_count"),fail);
+        racePreflight(b,directory,ref,length,now,write,race,fail);
+    }
+    static void racePreflight(R8WordBuilder b,Reg directory,Reference ref,Reg length,Table currentClock,boolean write,Label race,Label fail){
         String k="RaceIntervalRecord";Table intervals=table(b,directory,k,fail);
         Reg end=checkedAdd(b,ref.offset(),length,fail),i=b.fresh();b.literal(i,0);
         Table locations=table(b,directory,"AtomicLocationRecord",fail);Reg at=b.fresh();b.literal(at,0);

@@ -23,6 +23,7 @@ final class R8Product {
     static final String DP12_ACTOR_OUTCOME_SUPPLEMENT_SHA256 = "8c692afd88739906563809e2d8d7d2c2c0941d7c07703cb6fab6851c98fbe7c5";
     static final String DP12_ARENA_BINDING_SUPPLEMENT_SHA256 = "677407638930a4cb5c543d62c92000970e2bb60e73db985c025d9ef54bcddd44";
     static final String DP09_PRIVATE_FUNCTION_SUPPLEMENT_SHA256 = "4a44cf47fef4f28c9d8caa7555f6b9afa5f67b9474f97282c7278556d049b885";
+    static final String DP12_ATOMIC_OBSERVATION_SUPPLEMENT_SHA256 = "f53e74c4c1053b79c99187b6a5bcc9c99b3a0d5973b412623fbf4c02ba23c104";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -197,6 +198,13 @@ final class R8Product {
         for(Object raw:Json.array(callCorrection.get("source_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
             require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental private call basis mismatch");}
         require(hashes.putIfAbsent("DP09_PrivateFunctionPlanSupplement.json",DP09_PRIVATE_FUNCTION_SUPPLEMENT_SHA256)==null,"Duplicate supplemental private call evidence");
+        byte[] atomicSupplement=readResource("DP12_NativeAtomicObservationSupplement.json");
+        requireHash(atomicSupplement,DP12_ATOMIC_OBSERVATION_SUPPLEMENT_SHA256,"DP12 native atomic observation supplement");
+        Map<String,Object> atomicCorrection=object(Json.parse(atomicSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(atomicCorrection.get("schema"))&&HANDOFF_SHA256.equals(atomicCorrection.get("basis_handoff_sha256")),"Invalid supplemental native atomic observation identity");
+        for(Object raw:Json.array(atomicCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental atomic observation basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeAtomicObservationSupplement.json",DP12_ATOMIC_OBSERVATION_SUPPLEMENT_SHA256)==null,"Duplicate supplemental atomic observation evidence");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");
