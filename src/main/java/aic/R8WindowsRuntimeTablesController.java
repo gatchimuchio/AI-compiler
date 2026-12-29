@@ -240,7 +240,7 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
     private static Map<String,Object> regionWire(Region r){
         var a=r.allocation();return Json.obj("allocation_ref",a.receipt().wire(),"mapping_identity",a.mappingIdentity(),"address",r.address().toString(),"bytes",Long.toString(r.bytes()),"charge",Long.toString(r.charge()));
     }
-    private static Map<String,Object> endpointWire(Endpoint e){return Json.obj("kind",e.kind().name(),"backing",regionWire(e.backing()),"layout",e.layout().wire(),"native_publication",e.nativePublication().wire(),"sha256",e.sha256(),"services",e.services().stream().map(s->Json.obj("operation_id",s.operationId(),"service_id",s.serviceId(),"actual_plan",s.actualPlan().wire(),"actual_provider",s.actualProvider().wire(),"actual_guard",s.actualGuard().wire())).toList());}
+    private static Map<String,Object> endpointWire(Endpoint e){return Json.obj("kind",e.kind().name(),"backing",regionWire(e.backing()),"layout",e.layout().wire(),"native_publication",e.nativePublication().wire(),"sha256",e.sha256(),"services",e.services().stream().map(s->Json.obj("source_site",Long.toString(s.sourceSite()),"module_key",s.module().wire(),"operation_id",s.operationId(),"service_id",s.serviceId(),"actual_plan",s.actualPlan().wire(),"actual_provider",s.actualProvider().wire(),"actual_guard",s.actualGuard().wire())).toList());}
 
     private void verifyLocalAndLedger(){
         Binding b=local.binding();var actualGate=gate.proof();require(actualGate.root().equals(actor),"Actual runtime native root differs");

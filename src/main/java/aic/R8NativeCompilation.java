@@ -83,9 +83,9 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         if(installation.resolved().resolution().modules().size()!=1)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Complete resolved native module preparation required before machine selection");
         return R8NativeResolvedCompilation.prepare(store,List.of(new R8NativeResolvedCompilation.Unit(this,legal,prepared)),checkpoint).get(accepted.graph());
     }
-    void prepareEntries(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared){
+    void prepareEntries(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared,R8NativeActorLowering.Catalog catalog,ContentRef siteCatalog){
         if(actualLegal!=null||prepared.legal()!=legal||legal.graph()!=accepted.graph())throw defect("Exact single accepted legalization required");actualLegal=legal;
-        R8NativeActorLowering.Catalog catalog=new R8NativeActorLowering.Catalog(legal);ContentRef ref=store.putBytes(id("site-catalog"),"application/json",Json.canonicalBytes(catalog.wire(),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),checkpoint::check));actors=new R8NativeActorLowering(catalog);platform.registerSemanticSites(ref,catalog);
+        if(catalog.resolved()!=installation.resolved()||catalog.legalizations().stream().noneMatch(actual->actual==legal))throw defect("Actual native semantic-site catalog differs from resolved module preparation");store.verifyPresent(siteCatalog);if(!store.readJson(siteCatalog).equals(catalog.wire()))throw defect("Actual retained shared native semantic-site catalog differs");actors=new R8NativeActorLowering(catalog);platform.registerSemanticSites(siteCatalog,catalog);
         var functionRegistry=producer.registry().functions();Map<String,FunctionEntry> entries=new LinkedHashMap<>();for(Function function:accepted.graph().functions().values())entries.put(function.id(),plans.functionEntry(legal,function,functionRegistry));
         functionEntries=Map.copyOf(entries);
     }

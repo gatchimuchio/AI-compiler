@@ -26,11 +26,11 @@ final class R8NativeRuntimeTablesBootstrap {
     private static final String STEP="StepOccurrenceRecord";
     private static final BigInteger MAX_U64=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
 
-    record Sources(R8LegalIR.Result legal,Ref semanticSiteCatalog,Ref runtimeProfile,Ref serviceRegistry,Ref actualGuardContract){
-        Sources{Objects.requireNonNull(legal);for(Ref ref:List.of(semanticSiteCatalog,runtimeProfile,serviceRegistry,actualGuardContract))Objects.requireNonNull(ref);}
+    record Sources(R8LegalIR.Result legal,R8NativeActorLowering.Catalog catalog,Ref semanticSiteCatalog,Ref runtimeProfile,Ref serviceRegistry,Ref actualGuardContract){
+        Sources{Objects.requireNonNull(legal);Objects.requireNonNull(catalog);for(Ref ref:List.of(semanticSiteCatalog,runtimeProfile,serviceRegistry,actualGuardContract))Objects.requireNonNull(ref);}
     }
-    record Service(String operationId,String serviceId,Ref actualPlan,Ref actualProvider,Ref actualGuard){
-        Service{nonempty(operationId);nonempty(serviceId);for(Ref ref:List.of(actualPlan,actualProvider,actualGuard))Objects.requireNonNull(ref);}
+    record Service(long sourceSite,R8ModuleResolver.ModuleKey module,String operationId,String serviceId,Ref actualPlan,Ref actualProvider,Ref actualGuard){
+        Service{positive(sourceSite);Objects.requireNonNull(module);nonempty(operationId);nonempty(serviceId);for(Ref ref:List.of(actualPlan,actualProvider,actualGuard))Objects.requireNonNull(ref);}
     }
     enum EndpointKind { EFFECTS_SERVICES, GUARD }
     /** Native provider owns these already initialized typed roots. DP15 specifies their pointer slots, not a universal byte layout. */
@@ -132,9 +132,12 @@ final class R8NativeRuntimeTablesBootstrap {
         }
     }
     private static void verifySources(Binding binding,Sources sources,Controller controller)throws R8ExecutionGuard.GuardFailure{
-        require(sources.legal().graph().target()==binding.grant().target(),"Actual runtime-root source target differs");
+        var catalog=sources.catalog();
+        require(catalog.resolved()!=null&&catalog.resolved().resolution().root().graph()==sources.legal().graph()
+                &&catalog.legalizations().stream().anyMatch(legal->legal==sources.legal())
+                &&catalog.legalizations().stream().allMatch(legal->legal.graph().target()==binding.grant().target()),"Actual runtime-root source resolved graph or target differs");
         Map<String,Object> actual=Json.object(Json.parse(evidence(controller,sources.semanticSiteCatalog())));
-        require(actual.equals(new R8NativeActorLowering.Catalog(sources.legal()).wire()),"Actual native semantic site/diagnostic catalog differs");
+        require(actual.equals(new R8NativeActorLowering.Catalog(catalog.resolved(),catalog.legalizations()).wire())&&actual.equals(catalog.wire()),"Actual native resolved semantic site/diagnostic catalog differs");
         for(Ref ref:List.of(sources.runtimeProfile(),sources.serviceRegistry(),sources.actualGuardContract()))evidence(controller,ref);
     }
     private static void validate(Binding b,R8NativeLedgerBootstrap.Result l,R8NativeMemoryBootstrap.Result m,Sources s,Admission a,Controller c,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -164,12 +167,18 @@ final class R8NativeRuntimeTablesBootstrap {
         require(a.nextIdentity()>=l.admission().nextIdentity(),"Actual runtime allocation monotone identity boundary regressed");
         evidence(c,a.actualLedgerObservation());evidence(c,a.actualHeapAccounting());evidence(c,a.outcomes().actualDrainAdmission());
         require(a.services().kind()==EndpointKind.EFFECTS_SERVICES&&a.guard().kind()==EndpointKind.GUARD&&a.guard().services().isEmpty(),"Actual service/guard root roles differ");
-        Map<String,String> expected=new HashMap<>();for(var op:s.legal().operations())if(op.node()!=null){String service=R8ServiceRegistry.selected(op.node());if(service!=null&&!R8ServiceRegistry.managedVector(op.node()))expected.put(op.id(),service);}
-        Map<String,String> installed=new HashMap<>();for(Service selected:a.services().services()){
-            require(installed.putIfAbsent(selected.operationId(),selected.serviceId())==null,"Duplicate admitted native service operation binding");
+        record ServiceSite(R8ModuleResolver.ModuleKey module,String operation,String service){}
+        Map<Long,ServiceSite> expected=new LinkedHashMap<>();
+        for(var entry:s.catalog().serviceEntries()){
+            var operation=entry.operation();String service=R8ServiceRegistry.selected(operation.node());
+            require(expected.putIfAbsent(entry.numericId(),new ServiceSite(entry.module(),operation.id(),service))==null,"Duplicate actual resolved service source site");
+        }
+        Map<Long,ServiceSite> installed=new LinkedHashMap<>();
+        for(Service selected:a.services().services()){
+            require(installed.putIfAbsent(selected.sourceSite(),new ServiceSite(selected.module(),selected.operationId(),selected.serviceId()))==null,"Duplicate admitted native service source site");
             for(Ref ref:List.of(selected.actualPlan(),selected.actualProvider(),selected.actualGuard()))evidence(c,ref);
         }
-        require(expected.equals(installed),"Actual service provider population differs from accepted legal operations");
+        require(expected.equals(installed),"Actual service provider population differs from the complete resolved legal operations");
         List<Region> previous=preexisting(l,m);List<Region> newRegions=new ArrayList<>(fresh(a));newRegions.add(a.services().backing());newRegions.add(a.guard().backing());
         if(a.outcomes().mode()==RingMode.ATTACH_KNOWN_SHARED_RUN){newRegions.add(a.outcomes().directory());newRegions.add(a.outcomes().rows());}
         validateCharges(b,a,previous,newRegions,c);

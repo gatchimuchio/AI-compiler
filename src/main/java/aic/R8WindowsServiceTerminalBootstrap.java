@@ -18,9 +18,9 @@ import java.util.*;
 
 /** Actual startup backing for the adopted service terminal directory at RuntimeContext.services. */
 final class R8WindowsServiceTerminalBootstrap {
-    record Site(String operationId,String serviceId,long sourceSite,int ticketCapacity,int receiptCapacity){
+    record Site(R8ModuleResolver.ModuleKey module,String operationId,String serviceId,long sourceSite,int ticketCapacity,int receiptCapacity){
         Site{
-            Objects.requireNonNull(operationId);Objects.requireNonNull(serviceId);
+            Objects.requireNonNull(module);Objects.requireNonNull(operationId);Objects.requireNonNull(serviceId);
             require(sourceSite>0&&ticketCapacity>0&&receiptCapacity>0&&!serviceId.equals("service.call"),"Actual selected service terminal site is unavailable");
         }
     }
@@ -28,8 +28,8 @@ final class R8WindowsServiceTerminalBootstrap {
         Selection{
             sites=List.copyOf(sites);Objects.requireNonNull(actualSelection);
             require(providerCapacity>0&&providerCapacity>=sites.size()&&maximumCharge>0,"Actual native service terminal capacity unavailable");
-            Set<Long> identities=new HashSet<>();Set<String> operations=new HashSet<>();
-            for(Site site:sites)require(identities.add(site.sourceSite())&&operations.add(site.operationId()),"Duplicate actual service terminal site");
+            Set<Long> identities=new HashSet<>();Set<List<Object>> operations=new HashSet<>();
+            for(Site site:sites)require(identities.add(site.sourceSite())&&operations.add(List.of(site.module(),site.operationId())),"Duplicate actual service terminal site");
         }
     }
     record Table(long identity,long generation,long backingReceipt,Region region,int capacity,long stride){}
@@ -186,7 +186,7 @@ final class R8WindowsServiceTerminalBootstrap {
     private byte[] providerRow(R8NativeMemoryBootstrap.Result memory,Installed actual){
         require(actual!=null,"Actual service terminal provider source is absent");ProviderSlot slot=actual.slot();
         Site site=slot.site();Service service=actual.service();Region root=actual.actualProviderRoot();
-        require(site.operationId().equals(service.operationId())&&site.serviceId().equals(service.serviceId())&&actual.registryWords().keySet().equals(REGISTRY_FIELDS),"Actual selected provider service or registry population differs");
+        require(site.sourceSite()==service.sourceSite()&&site.module().equals(service.module())&&site.operationId().equals(service.operationId())&&site.serviceId().equals(service.serviceId())&&actual.registryWords().keySet().equals(REGISTRY_FIELDS),"Actual selected provider service or registry population differs");
         var supervisor=local.supervisor();
         supervisor.verifyControllerNativeProof(actual.actualRegistration());
         Map<String,Object> source=supervisor.readNativeAdmissionContent(actual.actualRegistration());
@@ -247,7 +247,7 @@ final class R8WindowsServiceTerminalBootstrap {
         for(String field:layout.names()){BigInteger word=words.get(field);require(R8LogicalValue.isU64(word),"Actual terminal record exceeds unsigned word range");bytes.putLong(Math.toIntExact(layout.offset(field)),word.longValue());}
         return bytes.array();
     }
-    static Map<String,Object> siteWire(Site site){return Json.obj("operation_id",site.operationId(),"service_id",site.serviceId(),"source_site",Long.toString(site.sourceSite()),"ticket_capacity",Integer.toString(site.ticketCapacity()),"receipt_capacity",Integer.toString(site.receiptCapacity()));}
+    static Map<String,Object> siteWire(Site site){return Json.obj("module_key",site.module().wire(),"operation_id",site.operationId(),"service_id",site.serviceId(),"source_site",Long.toString(site.sourceSite()),"ticket_capacity",Integer.toString(site.ticketCapacity()),"receipt_capacity",Integer.toString(site.receiptCapacity()));}
     private static Map<String,Object> tableWire(Table table){return Json.obj("identity",Long.toString(table.identity()),"generation",Long.toString(table.generation()),"backing_receipt",Long.toString(table.backingReceipt()),"address",table.region().address().toString(),"extent",Long.toString(table.region().bytes()),"capacity",Integer.toString(table.capacity()),"stride",Long.toString(table.stride()));}
     static Map<String,Object> slotWire(ProviderSlot slot){return Json.obj("site",siteWire(slot.site()),"registration",Long.toString(slot.registration()),"generation",Long.toString(slot.generation()),"tickets",tableWire(slot.tickets()),"receipts",tableWire(slot.receipts()));}
     private static void same(Map<String,Object> source,String key,Object actual){require(Objects.equals(source.get(key),actual),"Actual service terminal source differs: "+key);}

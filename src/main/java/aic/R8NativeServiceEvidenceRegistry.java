@@ -25,9 +25,9 @@ final class R8NativeServiceEvidenceRegistry {
                     "retention_ticket_id",retentionTicket.toString());
         }
     }
-    record Admission(Key key,Ref providerRegistration,Ref actualTicketReservation,Ref typedIr,Ref serviceBinding,
+    record Admission(Key key,Ref providerRegistration,Ref actualTicketReservation,Ref typedIr,Ref serviceBinding,Ref actualSemanticCatalog,
                      String siteIdentity,String effectId){
-        Admission{for(Object value:List.of(key,providerRegistration,actualTicketReservation,typedIr,serviceBinding,siteIdentity,effectId))Objects.requireNonNull(value);}
+        Admission{for(Object value:List.of(key,providerRegistration,actualTicketReservation,typedIr,serviceBinding,actualSemanticCatalog,siteIdentity,effectId))Objects.requireNonNull(value);}
     }
     /** All four references are from independently observed, registered provider/controller material. */
     record Capture(Ref readback,Ref rawBindingRow,Ref actualOrigin,Ref actualContent){
@@ -65,11 +65,13 @@ final class R8NativeServiceEvidenceRegistry {
         Map<String,Object> proof=proof(a.actualTicketReservation(),"ACTUAL_NATIVE_SERVICE_TERMINAL_TICKET_RESERVATION",key);
         same(proof,"actual_provider_registration_ref",a.providerRegistration().wire());
         same(proof,"typed_ir_ref",a.typedIr().wire());same(proof,"service_binding_ref",a.serviceBinding().wire());
+        same(proof,"actual_semantic_site_catalog_ref",a.actualSemanticCatalog().wire());
         same(proof,"actual_service_site",a.siteIdentity());same(proof,"actual_effect_id",a.effectId());
         same(proof,"actual_service_start_unobserved",true);same(proof,"actual_ticket_backing_verified",true);
         supervisor.verifyControllerNativeProof(a.providerRegistration());
         ContentRef typed=content(a.typedIr());Map<String,Object> ir=read(typed);
         require(R8ServiceEvidence.serviceNodes(ir).containsKey(a.siteIdentity())&&R8ServiceEvidence.table(ir,"SERVICE_BINDING/"+a.siteIdentity()).equals(content(a.serviceBinding())),"Actual service reservation is outside accepted TypedIR or binding");
+        verifyCatalogSite(a,ir);
         require(decimal(proof,"actual_directory_generation").signum()>0&&decimal(proof,"actual_receipt_table_generation").signum()>0,"Actual service receipt directory/table generation unavailable");
         R8GuardSupervisor.NativeReceiptSlot slot=supervisor.reserveNativeServiceObservationSlot(key.ordinal(),maximumBytes,maximumWriteBytes);
         // The canonical artifact identity and actual controlled write allowance are reserved before action.
@@ -161,7 +163,7 @@ final class R8NativeServiceEvidenceRegistry {
         bindContent(ticket,roles,body,8,"actual_result",false);
         bindContent(ticket,roles,body,18,"observation_evidence",true);
         Set<ContentRef> parents=new LinkedHashSet<>();
-        parents.add(content(a.typedIr()));parents.add(content(a.serviceBinding()));parents.add(content(actualProjection));
+        parents.add(content(a.typedIr()));parents.add(content(a.serviceBinding()));parents.add(content(a.actualSemanticCatalog()));parents.add(content(actualProjection));
         collectParents(body,parents);
         for(Registered r:ticket.receipts.values()){
             parents.add(content(r.entry()));parents.add(content(r.actualOrigin()));if(r.content()!=null)parents.add(r.content());
@@ -210,6 +212,21 @@ final class R8NativeServiceEvidenceRegistry {
             return;
         }
         Registered registered=selected(ticket,roles.get(role),role);require(actual.equals(registered.content()),"Actual service evidence field differs from independently registered receipt: "+field);
+    }
+    private void verifyCatalogSite(Admission admission,Map<String,Object> typed){
+        Map<String,Object> catalog=read(content(admission.actualSemanticCatalog()));
+        require("NativeSemanticSiteCatalog".equals(catalog.get("kind"))&&catalog.containsKey("resolved_graph_ref"),"Actual whole-graph semantic site catalog unavailable");
+        List<Map<String,Object>> sites=Json.array(catalog.get("sites")).stream().map(Json::object)
+                .filter(row->admission.key().site().toString().equals(row.get("numeric_id"))).toList();
+        require(sites.size()==1,"Actual globally identified native service site unavailable or ambiguous");
+        Map<String,Object> site=sites.get(0),source=Json.object(site.get("source"));
+        ContentRef legal=ContentRef.read(site.get("actual_legal_ir_ref"));
+        Map<String,Object> legalIr=read(legal);
+        require(ContentRef.read(legalIr.get("source_ir_ref")).equals(content(admission.typedIr())),"Actual global service site belongs to another accepted module");
+        String module=Json.text(source.get("module_id"));List<Object> function=Json.array(source.get("function_scope"));
+        String service=R8ServiceEvidence.serviceNodes(typed).get(admission.siteIdentity());
+        require(function.size()==1&&service!=null&&admission.siteIdentity().equals(R8ServiceDomain.bindingIdentity(module,Json.text(function.get(0)),Json.text(source.get("original_id")),service)),"Actual service source site differs from the accepted selected operation");
+        require(module.equals(Json.object(site.get("module_key")).get("module_id")),"Actual global catalog module identity differs");
     }
     private void verifyReceiptPopulation(Key key,Map<String,Object> current,Map<String,Object> original){
         BigInteger oldDirectory=decimal(original,"actual_directory_generation"),oldTable=decimal(original,"actual_receipt_table_generation");
