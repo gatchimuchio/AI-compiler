@@ -193,7 +193,7 @@ final class R8LinuxProtectedMapping {
         try{fence(claim);observe(check);authority.verifyLocalPublication(request,reservation,actual,claim,publication);state=State.LOCALLY_PUBLISHED;}
         catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
-    synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED)return;state=State.UNKNOWN;authority.holdUnknown(request,reservation,custody());}
+    synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED||state==State.UNKNOWN)return;state=State.UNKNOWN;authority.holdUnknown(request,reservation,custody());}
     /** Actual quiescence/retirement authority precedes local unmap and close. No retry on ambiguous native release. */
     synchronized void retire(Ref retirement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED,"Actual mapping retirement requires known state");Objects.requireNonNull(retirement);

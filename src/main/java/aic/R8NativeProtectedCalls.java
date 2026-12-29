@@ -47,6 +47,8 @@ final class R8NativeProtectedCalls {
     interface Material {
         R8NativeCompilerPreflight compilerPreflight();
         ReceiptMaterial receipts();
+        /** Actual authorized requested artifact and the selected root module/user entry. */
+        R8NativeStartupEntry.Selection startupSelection();
         /** Register the actual selected native startup producer before machine body selection. */
         void registerReceiptStartup(R8NativePrivateReceiptStartup actual);
         Entering entry(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,Label refused);
@@ -67,6 +69,7 @@ final class R8NativeProtectedCalls {
     private final Map<R8WordBuilder,Map<String,Reservation>> callers=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Receipt> enteredReceipts=new IdentityHashMap<>();
     private R8NativePrivateReceiptStartup receiptStartup;
+    private R8NativeStartupEntry.Selection startupSelection;
     private aic.R8TypedCore.Graph graph;private boolean preselected;
     R8NativeProtectedCalls(R8NativePlanProducer producer,R8NativeRuntimeRoot.Endpoint endpoint,R8NativeRuntimeRoot.Authority rootAuthority,Material material,Supplier<String> ids,R8SymbolJson.Checkpoint check){
         this.producer=Objects.requireNonNull(producer);this.endpoint=Objects.requireNonNull(endpoint);this.rootAuthority=Objects.requireNonNull(rootAuthority);this.material=Objects.requireNonNull(material);this.ids=Objects.requireNonNull(ids);this.check=Objects.requireNonNull(check);
@@ -76,6 +79,9 @@ final class R8NativeProtectedCalls {
         producer.preflight(legal,plans,actual,Objects.requireNonNull(material.compilerPreflight()));graph=legal.graph();
         receiptStartup=R8NativePrivateReceiptStartup.register(producer,endpoint,graph.moduleId(),receipts(),ids,check);
         material.registerReceiptStartup(receiptStartup);
+        startupSelection=Objects.requireNonNull(material.startupSelection(),"Actual requested artifact/root startup selection required");
+        require(startupSelection.intent().readyForAuthorization(),"Actual confirmed startup artifact intent unavailable");producer.store().verifyPresent(startupSelection.intent().intentPlan());
+        if(startupSelection.selected())require(startupSelection.binding().call().actual().entry().graph()==graph,"Startup selected another accepted root module");
         for(FunctionEntry entry:actual.values()){
             check.check();var authority=new R8NativeFrameAdmission.EntryAuthority(entry,producer.callsFor(entry),(b,received,target,refused)->{
                 Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,received.context(),refused);
@@ -96,6 +102,21 @@ final class R8NativeProtectedCalls {
     private R8NativePrivateReceipts.Handle directory(R8WordBuilder b,Root root,Label unknown){
         return Objects.requireNonNull(receiptStartup,"Actual registered receipt startup producer required").current(b,root,unknown);
     }
+    boolean startupRequired(){return preselected&&startupSelection.selected();}
+    List<R8NativeSelector.FunctionBody> startupBodies(R8LegalIR.Result legal,R8NativeModuleLifecycleLowering.BoundPlan lifecycle,R8NativeModuleLifecycleLowering.Environment environment){
+        require(preselected&&legal.graph()==graph,"Actual native startup source graph differs");
+        if(!startupRequired())return List.of();
+        return List.of(R8NativeStartupEntry.select(legal,producer,this,startupSelection,lifecycle,environment,ids,check));
+    }
+    Root initializeStartupRoot(R8WordBuilder b,R8NativeRuntimeTablesBootstrap.StartupSource source,Reg guardedStartup,Label unknown){
+        Root root=R8NativeRuntimeTablesBootstrap.emitInitialize(b,endpoint,source,ids,unknown);
+        receiptStartup.initializeProcess(b,root,guardedStartup,unknown);return root;
+    }
+    void closeStartupRoot(R8WordBuilder b,Root root,Reg logicalRetirementStatus,Reg logicalRetirementObservation,Label unknown){
+        constant(b,logicalRetirementStatus,0,unknown);receiptStartup.detachWorker(b,root,logicalRetirementObservation,unknown);
+        var slot=R8NativeRuntimeRoot.slot(b,endpoint,rootAuthority,ids,unknown);R8NativeRuntimeRoot.clear(b,endpoint,slot,root,logicalRetirementStatus,logicalRetirementObservation,unknown);
+    }
+    R8NativePrivateCalls.CallTarget startupTarget(R8NativePlanProducer.Call actual){return producer.candidate(actual).target();}
     private PhaseEvidence evidenceLocked(R8WordBuilder b,R8NativePrivateReceipts.Handle handle,NativeContext context,Ticket ticket,Phase from,Phase to,Map<String,Reg> facts,Label unknown){
         R8NativePrivateReceipts.validateLocked(b,handle,unknown);
         PhaseEvidence result=Objects.requireNonNull(receipts().phaseLocked(b,handle,context,ticket,from,to,Map.copyOf(facts),unknown));
@@ -170,6 +191,10 @@ final class R8NativeProtectedCalls {
     /** Same four physical places for each explicitly admitted non-semantic adapter; no synthetic ordinary call occurrence. */
     Reservation reserveAdapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Frames backing,FrameTicket ticket,Reg plan,
                                R8NativePrivateReceipts.SourceKind kind,Reg sourceObservation,List<Slot> arguments,Label refused){
+        return reserveAdapter(b,caller,root,call,backing,ticket,plan,kind,sourceObservation,null,arguments,refused);
+    }
+    Reservation reserveAdapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Frames backing,FrameTicket ticket,Reg plan,
+                               R8NativePrivateReceipts.SourceKind kind,Reg sourceObservation,Reg expectedModuleGeneration,List<Slot> arguments,Label refused){
         require(kind!=R8NativePrivateReceipts.SourceKind.SEMANTIC_CALL,"Actual provider adapter source must be explicit");
         if(call.entry().graph()==graph){
             Reg actualPlan=b.fresh("admitted-adapter-plan-address");R8NativeSymbolAddress.emitPrivate(b,actualPlan,producer.call(call).address(),ids,refused);equal(b,actualPlan,plan,refused);
@@ -177,6 +202,7 @@ final class R8NativeProtectedCalls {
         Calling actual=new Calling(backing,ticket);R8NativeValueFrame.validateRegisters(b,call.entry().graph(),call.entry().args(),arguments,refused);
         var proof=Objects.requireNonNull(receipts().adapter(b,caller,root,call,actual,plan,kind,sourceObservation,refused));
         equal(b,proof.source().observation(),sourceObservation,refused);
+        if(expectedModuleGeneration!=null)equal(b,proof.callee().moduleGeneration(),expectedModuleGeneration,refused);
         return reserveActual(b,caller,root,call,actual,plan,proof,kind,refused);
     }
     R8NativePrivateCalls.CallTarget adapterTarget(R8WordBuilder b,FunctionCall actual,R8NativePrivateCalls.CallTarget observed,Label refused){

@@ -43,6 +43,7 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         volatile ActorRecord root;
         volatile R8ManagedMeter.RunIdentity meter;
         volatile Ref meterBinding;
+        boolean uncertain;
         NativeState(NativeAdmission slice,NativeSource source){this.slice=slice;this.source=source;next=slice.generation();}
     }
     record ChildReservation(AdmissionKey key,Ref prior){}
@@ -189,6 +190,9 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         AdmissionKey key=rootKey(slice,n.source);Birth birth=publishBirth(key,slice.priorAdmission(),actual);
         slice.observeNativeRoot(actual.identity(),birth.observation());n.root=new ActorRecord(key,slice.priorAdmission(),birth,null);n.actors.put(birth.identity(),n.root);return birth.identity();
     }
+    synchronized NativeAdmission activeNativeAdmission(String operation){NativeState n=nativeState;require(n!=null&&n.source.operation().equals(operation)&&!n.uncertain,"Exact active native actor delegation unavailable");return n.slice;}
+    synchronized ActorRecord actualNativeRoot(NativeAdmission slice){NativeState n=nativeState(slice);require(!n.uncertain&&n.root!=null,"Actual native root birth unavailable");ActorRecord root=n.actors.get(n.root.birth().identity());require(root!=null&&root.terminal()==null,"Actual native root is no longer live");checkLive(root.birth().identity());return root;}
+    synchronized void verifyInitialNativeRoot(String operation,ActorRecord actual){NativeAdmission slice=activeNativeAdmission(operation);NativeState n=nativeState(slice);Snapshot snapshot=ledger.snapshot();require(!snapshot.knownLimitViolation()&&!snapshot.admissionsClosed()&&n.children.isEmpty()&&n.actors.size()==1&&actualNativeRoot(slice).equals(actual),"Actual initial native root identity or startup actor scope differs");}
     /** Trusted host provider must reserve each actual native child before creation. */
     synchronized ChildReservation nativeChildReserve(NativeAdmission slice,LaunchIntent intent,Ref preflight){
         NativeState n=nativeState(slice);verifyPreflight(intent,preflight);
@@ -229,7 +233,7 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         Ref history=emit("actor-native-unstarted",Json.obj("kind","ACTUAL_NATIVE_ACTOR_HISTORY","run_id",runId,"operation_id",slice.operationId(),"native_admission_ref",slice.priorAdmission().wire(),"actual_no_creation_ref",affirmative.wire(),"actors",List.of(),"processes","0","children","0","complete",true,"quiescent",true));
         histories.put(history,new History(List.of(),0,0,true,true,history));slice.unstarted(history);nativeState=null;
     }
-    synchronized void nativeUnknown(NativeAdmission slice,Ref actual){nativeState(slice);slice.unknown(actual);}
+    synchronized void nativeUnknown(NativeAdmission slice,Ref actual){NativeState n=nativeState(slice);n.uncertain=true;slice.unknown(actual);}
 
     @Override public Ref authorize(AdmissionKey key){
         ReservationSource source=reservationSource.get();require(source!=null&&source.intent().equals(key.intent())&&runId.equals(key.runId()),"No actual trusted pre-creation actor reservation source");

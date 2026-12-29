@@ -55,6 +55,8 @@ final class R8NativePrivateReceipts {
     }
     private static final class Pin {static final Contract ACTUAL=new Contract();}
     private static Contract contract(){return Pin.ACTUAL;}
+    static long directoryBytes(){return contract().directory.stride();}
+    static long recordBytes(long capacity){shape(capacity>0,"Actual private receipt capacity must be positive");return Math.multiplyExact(capacity,contract().record.stride());}
     private static long number(Object value){return Long.parseLong(Objects.requireNonNull(value).toString());}
     private static AicException invalid(String reason){return new AicException("E_LOWERING",reason);}
     private static void shape(boolean condition,String reason){if(!condition)throw invalid(reason);}

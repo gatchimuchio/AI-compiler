@@ -24,6 +24,10 @@ import java.util.concurrent.atomic.AtomicLong;
 final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     record AtomicMachine(R8NativeAtomicLowering.Binding geometry,R8NativeAtomicWitness trace,Reg fenceSuccessor){AtomicMachine{Objects.requireNonNull(geometry);Objects.requireNonNull(trace);}}
     record LifecycleInputs(R8ModuleResolver.ResolvedGraph resolution,Map<String,R8NativeHelperPlans.FunctionCall> calls,R8NativeModuleLifecycleLowering.Environment environment){LifecycleInputs{Objects.requireNonNull(resolution);calls=Map.copyOf(calls);Objects.requireNonNull(environment);}}
+    /** The platform supplies actual registered native services; AICompiler owns the service plan and ordered value-bank construction. */
+    record ServiceInputs(R8Policy.Grant grant,ContentRef authorization,ContentRef guard,ContentRef runtimeProfile,R8NativeServiceConstruction.Registration registration,R8NativeServiceConstruction.Authority authority){
+        ServiceInputs{for(Object actual:List.of(grant,authorization,guard,runtimeProfile,registration,authority))Objects.requireNonNull(actual);}
+    }
     /** DP15 supplies actual protected platform regions, immutable symbols and native external endpoints. */
     interface Platform {
         R8NativeHelperPlans.RegistryBinding typeAndOpcodeRegistry();
@@ -44,8 +48,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         AtomicMachine atomic(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown);
         R8NativeTaggedAtomic.Binding taggedAtomic(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown);
         R8NativeTaggedAtomic.FenceBinding nativeFence(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown);
-        R8NativeServiceLowering.Construction serviceConstruction(R8LegalIR.Operation operation,R8ServiceDomain.Binding accepted,Compiled helper);
-        R8NativeServiceLowering.ValueBank serviceValues(R8WordBuilder b,NativeContext context,R8NativeServiceLowering.BoundPlan actual,List<Slot> operands,Slot result,Label unknown);
+        ServiceInputs serviceInputs(R8LegalIR.Operation operation,R8ServiceDomain.Binding accepted,Compiled helper);
         void registerServicePlan(Compiled helper,ContentRef actualPlan);
         void symbolicConstant(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8LogicalValue.Value value,Slot result,Label invalid);
         /** Only an independently admitted additional nominal atomic representation may select a physical specialized body. */
@@ -54,16 +57,16 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         LifecycleInputs moduleLifecycle(R8LegalIR.Result legal,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries);
         void registerModuleLifecycle(R8NativeModuleLifecycleLowering.BoundPlan plan);
         void registerInlineControlPlan(Compiled compiled,ContentRef actual);
-        R8Lowering.Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData data,List<FunctionBody> functions);
-        R8Lowering.FrameRequirements frame(FunctionBody body);
     }
     private final R8EvidenceStore store;private final R8SemanticValidation.Accepted accepted;private final R8LogicalLayout.Layouts layouts;
     private final R8AtomicDomain atomicDomain;private final R8ServiceDomain serviceDomain;private final R8AbiDomain abiDomain;private final R8ForeignAuthority foreignAuthority;
     private final R8Budget.Profile budget;private final Platform platform;private final String prefix;private final R8SymbolJson.Checkpoint checkpoint;
+    private final R8NativeSectionProducer sectionProducer;private final ContentRef resourceProfile,resourceLedger;
     private final R8NativeHelperPlans.RegistryBinding registry;private final R8NativeHelperPlans plans;private final AtomicLong ids=new AtomicLong();
     private R8NativeActorLowering actors;private R8NativeFunctionTransport functionOps;private R8NativeProtectedCalls protectedCalls;private R8LegalIR.Result actualLegal;private Map<String,FunctionEntry> functionEntries;private final Map<String,ContentRef> inlineControlPlans=new LinkedHashMap<>();
-    R8NativeCompilation(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8LogicalLayout.Layouts layouts,R8AtomicDomain atomicDomain,R8ServiceDomain serviceDomain,R8AbiDomain abiDomain,R8ForeignAuthority foreignAuthority,R8Budget.Profile budget,Platform platform,String prefix,R8SymbolJson.Checkpoint checkpoint){
+    R8NativeCompilation(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8LogicalLayout.Layouts layouts,R8AtomicDomain atomicDomain,R8ServiceDomain serviceDomain,R8AbiDomain abiDomain,R8ForeignAuthority foreignAuthority,R8Budget.Profile budget,Platform platform,R8NativeSectionProducer sections,ContentRef resourceProfile,ContentRef resourceLedger,String prefix,R8SymbolJson.Checkpoint checkpoint){
         this.store=Objects.requireNonNull(store);this.accepted=Objects.requireNonNull(accepted);this.layouts=Objects.requireNonNull(layouts);this.atomicDomain=Objects.requireNonNull(atomicDomain);this.serviceDomain=Objects.requireNonNull(serviceDomain);this.abiDomain=Objects.requireNonNull(abiDomain);this.foreignAuthority=Objects.requireNonNull(foreignAuthority);this.budget=Objects.requireNonNull(budget);this.platform=Objects.requireNonNull(platform);this.prefix=prefix;this.checkpoint=checkpoint;
+        sectionProducer=Objects.requireNonNull(sections);this.resourceProfile=Objects.requireNonNull(resourceProfile);this.resourceLedger=Objects.requireNonNull(resourceLedger);store.verifyPresent(resourceProfile);store.verifyPresent(resourceLedger);
         registry=Objects.requireNonNull(platform.typeAndOpcodeRegistry());plans=new R8NativeHelperPlans(store,accepted,layouts,budget,registry,platform.nestedPlans(),prefix+"-helper-plans",checkpoint);
     }
     private AicException defect(String message){return new AicException("E_LOWERING",message);}
@@ -249,8 +252,11 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             if(service!=null&&!R8ServiceRegistry.managedVector(node)){
                 var actual=serviceDomain.binding(accepted,operation.source().function(),node.id());if(!actual.serviceId().equals(service))throw defect("Actual typed service route differs");
                 var foreign=service.equals("call.foreign")?new R8NativeServiceLowering.ForeignBoundary(abiDomain.foreignBinding(accepted,operation.source().function(),node.id()),foreignAuthority):null;
-                var bound=R8NativeServiceLowering.construct(store,budget,id("service-plan"),actual,accepted.graph().target(),compiled,registry,layouts,platform.serviceConstruction(operation,actual,compiled),foreign);platform.registerServicePlan(compiled,bound.reference());
-                var bank=platform.serviceValues(b,ctx,bound,operands,result,unknown);if(!bank.result().equals(result==null?List.of():result.registers()))throw defect("Native service result register population differs");var actor=actors.scope(b,ctx,unknown);var env=managed(b,ctx,operation,unknown);var arena=(R8NativeExternalRegionLowering.supportsService(service)||R8NativeMemoryService.supportsService(service))?platform.arena(b,ctx,operation,env,unknown).runtime():null;return R8NativeServiceLowering.emit(b,ctx,actor,env,arena,operands,bound,bank,actors.activeAdmission(b,ctx,operation,unknown),plans,protectedCalls);
+                ServiceInputs inputs=Objects.requireNonNull(platform.serviceInputs(operation,actual,compiled));if(!budget.numericLimits().equals(inputs.grant().profile().numericLimits())||!budget.aggregateLimits().equals(inputs.grant().profile().aggregateLimits()))throw defect("Actual native service grant resource limits differ from admitted compiler profile");
+                var source=new R8NativeServiceConstruction.Context(store,inputs.grant(),accepted,operation,actual,compiled,layouts,registry,sectionProducer,inputs.authorization(),resourceProfile,resourceLedger,inputs.guard(),inputs.runtimeProfile(),id("service-construction"),checkpoint);
+                var construction=new R8NativeServiceConstruction(source,inputs.registration(),inputs.authority());
+                var bound=R8NativeServiceLowering.construct(store,budget,id("service-plan"),actual,accepted.graph().target(),compiled,registry,layouts,construction,foreign);platform.registerServicePlan(compiled,bound.reference());
+                var bank=construction.values(b,bound,operands,result);if(!bank.result().equals(result==null?List.of():result.registers()))throw defect("Native service result register population differs");var actor=actors.scope(b,ctx,unknown);var env=managed(b,ctx,operation,unknown);var arena=(R8NativeExternalRegionLowering.supportsService(service)||R8NativeMemoryService.supportsService(service))?platform.arena(b,ctx,operation,env,unknown).runtime():null;return R8NativeServiceLowering.emit(b,ctx,actor,env,arena,operands,bound,bank,actors.activeAdmission(b,ctx,operation,unknown),plans,protectedCalls);
             }
             throw defect("Accepted mandatory runtime operation lacks a product-owned typed lowering: "+operation.opcode()+"/"+types.stream().map(aic.R8TypedCore.Type::id).toList());
         }
@@ -269,8 +275,13 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             }if(op.node().terminator()){if(!inlineControlPlans.containsKey(op.id()))throw defect("Actual original runtime control plan has no product-owned inline body");continue;}
             for(ContentRef ref:op.helpers())result.add(R8NativeHelperBody.select(legal,accepted,op,plans.compiled(ref),environment,checkpoint));
         }
-        result.addAll(protectedCalls.publicWrappers(legal,functionEntries));return List.copyOf(result);
+        result.addAll(protectedCalls.publicWrappers(legal,functionEntries));
+        if(protectedCalls.startupRequired()&&lifecycle==null){
+            lifecycle=Objects.requireNonNull(platform.moduleLifecycle(legal,plans,functionEntries));modulePlan=R8NativeModuleLifecycleLowering.bind(store,lifecycle.resolution(),legal,lifecycle.calls(),checkpoint);platform.registerModuleLifecycle(modulePlan);
+        }
+        if(protectedCalls.startupRequired())result.addAll(protectedCalls.startupBodies(legal,modulePlan,lifecycle.environment()));
+        return List.copyOf(result);
     }
-    @Override public R8Lowering.Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData data,List<FunctionBody> functions){return platform.sections(legal,data,functions);}
-    @Override public R8Lowering.FrameRequirements frame(FunctionBody body){return platform.frame(body);}
+    @Override public R8Lowering.Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData data,List<FunctionBody> functions){return sectionProducer.sections(legal,data,functions);}
+    @Override public R8Lowering.FrameRequirements frame(FunctionBody body){return sectionProducer.frame(body);}
 }

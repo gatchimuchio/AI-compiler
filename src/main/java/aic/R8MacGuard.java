@@ -363,7 +363,7 @@ final class R8MacGuard implements Provider {
                     "--enable-native-access=ALL-UNNAMED", "-cp", config.jar.toString(),
                     Bootstrap.class.getName());
             startedAt=R8MacNative.now(config.timebase);
-            compilerActor=R8GuardActorActivation.beginCompiler(spec,actualPreflight(config));creationInvoked=true;
+            compilerActor=subordinate?R8GuardActorActivation.beginCompiler(spec,actualPreflight(config)):R8GuardActorActivation.beginRootOrCompiler(spec,actualPreflight(config));creationInvoked=true;
             actorIdentity=run.spawn(spec,config,argv,subordinate);
             child=actorIdentity.child;
             generation=actorIdentity.generation;
@@ -680,12 +680,13 @@ final class R8MacGuard implements Provider {
                         ||R8MacNative.now(config.timebase)-startedAt>Math.multiplyExact(spec.wallMs(),1_000_000L)
                         ||(exit.status()&0x7f)==24||(exit.status()&0x7f)==25||run.violation;
                 evidence.put("resource_violation",resourceViolation);
+                if(compilerActor!=null&&compilerActor.isNativeRoot()&&!compilerActor.terminate(exit!=null,true,evidence)){known=false;evidence.put("actor_retirement","UNKNOWN");}
                 if(effectBroker!=null)try{R8PosixBrokerBinding.Settlement settled=effectBroker.settlementEvidence();
                     known&=settled!=null&&settled.exact(brokerDomain)&&settled.complete();
                     if(settled!=null)evidence.put("effectBroker",settled.evidence());
                 }catch(GuardFailure e){known=false;}
                 require(R8MacNative.now(config.timebase)-request<=5_000_000_000L,"whole broker quiescence deadline exceeded");
-                if(compilerActor!=null&&!compilerActor.terminate(exit!=null,true,evidence)){known=false;evidence.put("actor_retirement","UNKNOWN");}
+                if(compilerActor!=null&&!compilerActor.isNativeRoot()&&!compilerActor.terminate(exit!=null,true,evidence)){known=false;evidence.put("actor_retirement","UNKNOWN");}
                 closeTransport();
                 R8MacNative.close(execWatch);execWatch=-1;
                 if(!subordinate)run.finished(spec.operationId(),known,true);

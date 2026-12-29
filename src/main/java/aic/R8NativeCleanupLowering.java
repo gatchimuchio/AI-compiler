@@ -404,7 +404,7 @@ final class R8NativeCleanupLowering {
         equal(b,prepared.capturePlan(),captured.immutableCapture(),f.unknown);equal(b,prepared.ticket().parentScope(),frame.frameScope(),f.unknown);
         var root=calls.root(b,env.context().context(),f.unknown);equal(b,root.actor(),frame.actor(),f.unknown);equal(b,root.actorGeneration(),frame.actorGeneration(),f.unknown);
         var reservation=calls.reserveAdapter(b,env.context(),root,candidate.call(),prepared.frames(),prepared.ticket(),prepared.planAddress(),
-                R8NativePrivateReceipts.SourceKind.ADMITTED_CLEANUP_CALL,captured.proof(),prepared.arguments(),f.unknown);
+                R8NativePrivateReceipts.SourceKind.ADMITTED_CLEANUP_CALL,captured.proof(),captured.calleeGeneration(),prepared.arguments(),f.unknown);
         Label deniedLocked=b.label("cleanup-call-unstarted-locked"),unknownLocked=b.label("cleanup-call-unknown-locked"),unknown=b.label("cleanup-call-held");
         var receipt=calls.argumentReceipt(b,env.context(),reservation,unknown);acquire(b,f.gate);
         Reg row=entry(b,f.directory,captured.key().entry(),captured.key().generation(),frame.frameScope(),deniedLocked,unknownLocked),resource=resource(b,f.directory,row,unknownLocked);

@@ -232,6 +232,7 @@ final class R8EffectBroker {
         private R8GuardChannel.Ref reservationRef;
         private CounterSlice counters;
         private ManagedHold managed;
+        private R8NativeBudgetBridge nativeBudget;
         private final Map<String, R8Budget.FileReservation> files = new LinkedHashMap<>();
         private final Map<String, Long> actualCounters = new LinkedHashMap<>(), actualFiles = new LinkedHashMap<>();
         private final Map<String, Long> childHeld = new LinkedHashMap<>();
@@ -256,6 +257,8 @@ final class R8EffectBroker {
         private boolean localActivationUnstarted;
         private R8GuardChannel.Ref localActivationEvidence;
         private R8GuardChannel.Effect terminalEffect;
+
+        R8NativeBudgetBridge.Prior nativeBudgetPrior(){if(nativeBudget==null)throw invalid("Actual common native quota reservation unavailable");return nativeBudget.prior();}
 
         /** Only the admitted provider activation may consume this one native process start. */
         void claimNativeProcessActivation(R8Policy.Action permission,String runId,String operationId){
@@ -396,8 +399,10 @@ final class R8EffectBroker {
                     if (!prepared.filesManaged()) for (FileAllowance file : prepared.files())
                         lease.files.put(file.slotId(), budget.reserveFileEntries(file.coveringRoots(), file.maximumEntries()));
                     if (prepared.managed() != null) {
+                        if(prepared.managed().mode()==ManagedMode.PROTECTED_NATIVE)lease.nativeBudget=R8NativeBudgetBridge.reserve(budget,lease);
                         managedAttempted=true;
-                        lease.managed = Objects.requireNonNull(prepared.managed().reserve(lease, deadline));
+                        ManagedHold actual=Objects.requireNonNull(prepared.managed().reserve(lease, deadline));
+                        lease.managed=lease.nativeBudget==null?actual:lease.nativeBudget.connect(actual);
                     }
                     if (admissionsClosed.get()) throw new AicException("E_PERMISSION", "Effect admission gate closed");
                     effectBounds.forEach((key, usage) -> {
@@ -1038,6 +1043,7 @@ final class R8EffectBroker {
         // Keep any still-available reservations held. Already independently settled slices cannot be refunded twice.
         synchronized(budget) {
             if (lease.managed!=null) try { lease.managed.holdUnknown(evidence); } catch(RuntimeException ignored) { /* retained unless proven otherwise */ }
+            else if(lease.nativeBudget!=null)try{lease.nativeBudget.unknown();}catch(RuntimeException ignored){/* actual native reservation may already have started */}
             for (R8Budget.FileReservation file:lease.files.values()) try { budget.settleFileEntries(file,R8Budget.Settlement.UNKNOWN); }
                 catch(RuntimeException ignored) { /* terminal receipt or unknown is retained */ }
             if (lease.counters!=null) try { lease.counters.settle(R8Budget.Settlement.UNKNOWN,null); }

@@ -243,7 +243,7 @@ final class R8NativeSyncLowering {
         InitializerPrepared prepared=Objects.requireNonNull(runtime.reserveInitializer(b,request,admission,candidate,f.denied,f.postUnknown));
         var root=calls.root(b,request.context().context(),f.postUnknown);equal(b,root.actor(),admission.actor(),f.postUnknown);equal(b,root.actorGeneration(),admission.actorGeneration(),f.postUnknown);
         var reservation=calls.reserveAdapter(b,request.context(),root,candidate.call(),prepared.frames(),prepared.ticket(),prepared.planAddress(),
-                R8NativePrivateReceipts.SourceKind.ADMITTED_CALLBACK,prepared.sourceObservation(),List.of(),f.postUnknown);
+                R8NativePrivateReceipts.SourceKind.ADMITTED_CALLBACK,prepared.sourceObservation(),candidate.moduleGeneration(),List.of(),f.postUnknown);
         Label cancel=b.label("once-unstarted-callback-cancel"),unknownLocked=b.label("once-initializer-locked-unresolved"),unknown=b.label("once-initializer-held");
         f.reacquire();validate(b,admission,admission.object(),Kind.ONCE,unknownLocked);
         Reg canClaim=and(b,eq(b,read(b,state,"lifecycle"),b.literal(code("LIFECYCLE","LIVE"))),eq(b,read(b,state,"once_state"),b.literal(code("ONCE","UNINITIALIZED"))));

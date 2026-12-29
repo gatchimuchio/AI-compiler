@@ -638,7 +638,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         Born born=null;ArmedIsolation armed=null;boolean counted=false,creationInvoked=false;R8GuardActorActivation actor=null;
         try {
             Map<String,Object> leafReadback=configure(job,spec.cpuMs(),spec.rssBytes(),spec.processLimit(),cpus);
-            actor=R8GuardActorActivation.beginCompiler(spec,prep);creationInvoked=true;
+            actor=R8GuardActorActivation.beginRootOrCompiler(spec,prep);creationInvoked=true;
             born=spawn(spec);
             long created=processCreation(born.process());
             if(actor!=null)actor.born(born.pid(),Long.toUnsignedString(created),Map.of("provider",PROVIDER_ID,"pid",Long.toString(born.pid()),"creation_ticks",Long.toUnsignedString(created),"suspended_before_resume",true));
@@ -882,6 +882,9 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 long quiescenceObserved=timeNs();
                 String terminationUtc=quiet?java.time.Instant.now().toString():"UNKNOWN";
 
+                boolean nativeActorKnown=actor==null||!actor.isNativeRoot()||actor.terminate(quiet,true,Json.obj("provider",PROVIDER_ID,"actual_pid",Long.toString(domain.pid()),"creation_ticks",Long.toUnsignedString(domain.creationTicks()),"wait_for_exact_handles",waits,"final_active",last.active(),"final_pids",remaining,"total_associated",last.total(),"observed_actors",observed.size(),"termination_observed_at",terminationUtc));
+                if(!nativeActorKnown){brokerComplete=false;evidence.put("actor_retirement","UNKNOWN");}
+
                 try{
                     IsolationSettlement settled=bounded(armed::settlementEvidence,deadline-System.nanoTime());
                     if(settled==null||!settled.exact(domain))brokerComplete=false;
@@ -911,7 +914,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 evidence.put("stopReturnedNs",Long.toString(returned));
                 evidence.put("quiescenceObservedNs",quiet?Long.toString(quiescenceObserved):"UNKNOWN");
                 evidence.put("stopRequestedAtUtc",requestedUtc);evidence.put("terminationObservedAtUtc",terminationUtc);
-                if(actor!=null&&!actor.terminate(quiet,true,evidence)){complete=false;evidence.put("actor_retirement","UNKNOWN");}
+                if(actor!=null&&!actor.isNativeRoot()&&!actor.terminate(quiet,true,evidence)){complete=false;evidence.put("actor_retirement","UNKNOWN");}
                 if(!complete)run.incomplete=true;
                 result=new R8ExecutionGuard.Stop(quiet,complete,evidence);
                 return result;

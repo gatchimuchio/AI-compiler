@@ -18,10 +18,18 @@ final class R8NativePrivateReceiptStartup {
     private final Provider provider;
     private final Supplier<String> ids;
 
+    /** Exact fields read from the actual admitted target grant via the installed guard endpoint.
+     * The grant is per run/process and worker; no compiler-time physical addresses. */
+    record InitialAdmission(DirectoryGrant directory,Reg guardedStartup,Reg runtimeInstance,Reg runLedger,Reg ledgerGeneration,
+                            Reg authority,Reg processScope,Reg worker,Reg workerGeneration,Reg rootObservation,
+                            Reg retentionBase,Reg retentionExtent,Reg retentionCharge,Reg targetGrantObservation){
+        InitialAdmission{Objects.requireNonNull(directory);for(Reg r:java.util.List.of(guardedStartup,runtimeInstance,runLedger,ledgerGeneration,authority,processScope,worker,workerGeneration,rootObservation,retentionBase,retentionExtent,retentionCharge,targetGrantObservation))Objects.requireNonNull(r);}
+    }
+
     /** Provider owns actual DP20 resource admission and accounting, including retention, old+new physical backing and exclusive starts. */
     interface Provider extends R8NativePrivateReceipts.DirectorySource,R8NativePrivateReceipts.BootstrapAuthority {
         R8NativeRuntimeRoot.Authority companionAuthority();
-        DirectoryGrant reserveInitial(R8WordBuilder b,Root root,R8NativeRuntimeRoot.Endpoint endpoint,Reg guardedStartup,Label refused);
+        InitialAdmission reserveInitial(R8WordBuilder b,Root root,R8NativeRuntimeRoot.Endpoint endpoint,R8NativeRuntimeRoot.WorkerSlot slot,Reg guardedStartup,Label refused);
         DirectoryGrant admittedProcess(R8WordBuilder b,Root root,R8NativeRuntimeRoot.WorkerSlot slot,Reg workerAdmission,Label refused);
         DirectoryGrant reserveGrowth(R8WordBuilder b,Root root,Handle previous,Reg capacity,Reg resourceReservation,Label refused);
     }
@@ -46,7 +54,12 @@ final class R8NativePrivateReceiptStartup {
     Publication initializeProcess(R8WordBuilder b,Root root,Reg guardedStartup,Label refused){
         root(b,root,refused);nonzero(b,guardedStartup,refused);
         var slot=R8NativeRuntimeRoot.slot(b,companion,provider.companionAuthority(),ids,refused);R8NativeRuntimeRoot.worker(b,slot,root,refused);constant(b,loadWord(b,slot.address(),0),0,refused);
-        DirectoryGrant material=Objects.requireNonNull(provider.reserveInitial(b,root,companion,guardedStartup,refused));
+        InitialAdmission admitted=Objects.requireNonNull(provider.reserveInitial(b,root,companion,slot,guardedStartup,refused));
+        DirectoryGrant material=admitted.directory();equal(b,guardedStartup,admitted.guardedStartup(),refused);equal(b,root.instance(),admitted.runtimeInstance(),refused);equal(b,root.run(),admitted.runLedger(),refused);equal(b,root.generation(),admitted.ledgerGeneration(),refused);equal(b,root.authority(),admitted.authority(),refused);equal(b,root.processScope(),admitted.processScope(),refused);equal(b,root.worker(),admitted.worker(),refused);equal(b,root.workerGeneration(),admitted.workerGeneration(),refused);equal(b,root.observation(),admitted.rootObservation(),refused);
+        equal(b,material.admissionObservation(),admitted.targetGrantObservation(),refused);equal(b,material.retentionCharge(),admitted.retentionCharge(),refused);constant(b,material.generation(),1,refused);constant(b,material.tableGeneration(),1,refused);constant(b,material.extent(),R8NativePrivateReceipts.directoryBytes(),refused);
+        pointer(b,admitted.retentionBase(),8,refused);nonzero(b,admitted.retentionExtent(),refused);b.pointer(admitted.retentionBase(),"HEAP");
+        Reg retentionEnd=checkedAdd(b,admitted.retentionBase(),admitted.retentionExtent(),refused),directoryEnd=checkedAdd(b,material.address(),material.extent(),refused),tableEnd=checkedAdd(b,material.records(),material.recordsExtent(),refused);
+        require(b,not(b,and(b,ult(b,admitted.retentionBase(),directoryEnd),ult(b,material.address(),retentionEnd))),refused);require(b,not(b,and(b,ult(b,admitted.retentionBase(),tableEnd),ult(b,material.records(),retentionEnd))),refused);
         Publication publication=R8NativePrivateReceipts.initialize(b,root,material,provider,refused);
         R8NativePrivateReceipts.attachWorker(b,publication.handle(),slot,provider,refused);return publication;
     }

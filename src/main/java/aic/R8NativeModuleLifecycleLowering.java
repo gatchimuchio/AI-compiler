@@ -341,6 +341,19 @@ final class R8NativeModuleLifecycleLowering {
                 "imm12",new Imm(BigInteger.ZERO,12,"UNSIGNED"),"rn",sp,"rd",scratch));else b.move(scratch,sp);
         b.pointer(scratch,"STACK");if(offset!=0)b.binary("ADD",scratch,scratch,b.literal(offset));
     }
+    /** The generated native startup body directly emits the same complete admitted lifecycle sequence as the metadata body. */
+    static Reg runStartup(R8WordBuilder b,Environment environment,R8NativeProtectedCalls calls,NativeContext context,BoundPlan plan,Instance instance,boolean initialize,Supplier<String> ids,Label unknown){
+        if(plan.calls.size()!=plan.rows.size()||plan.graph!=plan.resolved.resolution().root().graph())throw invalid("Executable startup requires complete actual resolved root lifecycle call population");
+        Ledger ledger=ledger(b,context,plan,instance,unknown);var current=R8NativeActorLowering.privateFrameRows(b,context,unknown);
+        equal(b,current.actor(),instance.actor(),unknown);equal(b,current.actorGeneration(),instance.actorGeneration(),unknown);equal(b,current.activeScope(),instance.actorScope(),unknown);
+        Reg status=b.literal(0);Label done=b.label("startup-lifecycle-completed"),blocked=b.label("startup-lifecycle-dependency-blocked");
+        if(initialize)environment.dependencies(b,context,plan,instance,blocked,unknown);
+        for(Row row:initialize?plan.init:plan.fini){
+            Reg actual=invoke(b,environment,calls,context,plan,ledger,row,ids);Label next=b.label("startup-lifecycle-entry-returned");
+            b.branchZero(actual,next);b.move(status,actual);b.jump(done);b.mark(next);
+        }
+        b.jump(done);b.mark(blocked);b.literal(status,3);b.mark(done);return status;
+    }
     static R8NativeSelector.FunctionBody select(R8LegalIR.Result legal,R8SemanticValidation.Accepted accepted,R8LegalIR.Operation metadata,BoundPlan plan,Environment environment,R8NativeProtectedCalls calls,R8SymbolJson.Checkpoint checkpoint){
         checkpoint.check();if(legal.graph()!=accepted.graph()||plan.graph!=legal.graph()||!legal.operations().contains(metadata)||metadata.node()!=null||
                 !metadata.route().equals("RUNTIME")||!metadata.charges().isEmpty()||!List.of("module.init","module.fini").contains(metadata.opcode()))throw invalid("Exact accepted lifecycle metadata site required");
