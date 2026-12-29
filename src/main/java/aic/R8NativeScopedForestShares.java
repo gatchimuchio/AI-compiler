@@ -31,7 +31,7 @@ final class R8NativeScopedForestShares {
     }
     /** All roots/descendants have been independently discovered; no successor has been published. */
     record Pending(Environment env,Runtime source,Reg directory,List<R8NativeOwnerForest.Root> roots,OwnerGrant grant,IdentityRange identities,
-                   Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,Reg owners,Reg cells,Reg linearCells,List<Reg> replacements){Pending{roots=List.copyOf(roots);replacements=List.copyOf(replacements);}}
+                   Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,Reg owners,Reg cells,Reg linearCells,List<Reg> replacements,Reg successors){Pending{roots=List.copyOf(roots);replacements=List.copyOf(replacements);}}
     private static void binding(R8WordBuilder b,Runtime source,OwnerGrant owner,Reg atomic,ExternalCell cell,CellMaterial material,Label unknown){
         var grant=material.grant();equal(b,grant.sourceDescriptor(),cell.sourceDescriptor(),unknown);equal(b,grant.sourceType(),cell.typeIndex(),unknown);equal(b,grant.targetType(),cell.typeIndex(),unknown);
         equal(b,grant.sourceUse().atomicGate(),atomic,unknown);equal(b,grant.sourceUse().actorGeneration(),owner.sourceActorGeneration(),unknown);
@@ -76,7 +76,7 @@ final class R8NativeScopedForestShares {
         },grow,denied,denied,unavailable,invalid);
         Reg totalViews=checkedAdd(b,cells,linearCells,invalid);var descriptors=table(b,directory,"DescriptorHeader",invalid);atMost(b,checkedAdd(b,checkedAdd(b,descriptors.used(),discovered.successors(),invalid),totalViews,invalid),descriptors.capacity(),grow);
         var slices=table(b,directory,"SliceDescriptor",invalid);atMost(b,checkedAdd(b,slices.used(),checkedMultiply(b,totalViews,5,invalid),invalid),slices.capacity(),grow);
-        return new Pending(env,source,directory,roots,grant,identities,atomicGate,material,admission,discovered.owners(),cells,linearCells,discovered.replacements());
+        return new Pending(env,source,directory,roots,grant,identities,atomicGate,material,admission,discovered.owners(),cells,linearCells,discovered.replacements(),discovered.successors());
     }
     /** Once an actual local boundary observation exists, create each staged view. Every failure now holds UNKNOWN. */
     static OwnerGrant publishLocked(R8WordBuilder b,Pending pending,Reg actualBoundaryObservation,Label unknown){

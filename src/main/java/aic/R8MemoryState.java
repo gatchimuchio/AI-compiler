@@ -92,7 +92,13 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         default R8ReferenceContainedCustody.Grant containedReferenceTransfer(Step step,R8ReferenceContainedCustody.Request request){
             throw unavailable("Actual contained reference recipient authority unavailable");
         }
-        /** Actual registered-storage path, source/recipient scope and designated linear store or destructive load admission. */
+        default R8ReferenceContainedCustody.Grant storageReferenceTransfer(Step step,R8ReferenceContainedCustody.Request request){
+            throw unavailable("Actual registered storage reference recipient authority unavailable");
+        }
+        default R8ReferenceContainedCustody.RawGrant storageRawTransfer(Step step,R8ReferenceContainedCustody.RawRequest request){
+            throw unavailable("Actual source and recipient unsafe-scope permission unavailable");
+        }
+        /** Actual registered-storage path and source/recipient scope of a typed move, copy or store. Linear stores additionally have the designated SSA admission. */
         default ContentRef storageCustody(Step step,Scope executing,ReferenceSnapshot storage,Extent selected,
                                           Scope from,Scope to,Value value,boolean moveFromStorage){
             throw unavailable("Actual registered storage custody authority unavailable");
@@ -483,7 +489,7 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             try(Transaction tx=guardAll(step,executing,List.of(new AccessRequest(backing,ZERO,layout.size(),type,List.of(),AccessMode.WRITE,false)))){
                 Value value=zero?R8MemoryValues.zero(graph,layouts,type,tx.capacity(),checkpoint):initialized;
                 R8MemoryOwnership.BoundaryBatch transfer=!zero&&type.linear()?ownership.prepareStoreBoundary(step,executing,module.owner(),moved,value):null;
-                var image=R8MemoryValues.encode(graph,layouts,value,this,tx.capacity(),checkpoint);tx.stageTyped(0,image.bytes(),image.cells());terminal=tx.commit().terminal();
+                var image=R8MemoryValues.encode(graph,layouts,value,this,tx.capacity(),checkpoint);tx.stageTyped(0,image.bytes(),image.cells(),zero);terminal=tx.commit().terminal();
                 if(transfer!=null)try{ownership.settleStoreBoundary(transfer,tx.storageResult(0),terminal);}
                 catch(RuntimeException|OutOfMemoryError failure){try{tx.holdStorageSettlementUnknown(0,terminal);}catch(RuntimeException lost){failure.addSuppressed(lost);}throw failure;}
             }
@@ -884,7 +890,7 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
 
     private record Hold(R8ManagedMeter.Reservation reservation,long amount,boolean permanent){}
     private record Staged(ByteSlice bytes,List<CellValue> values,boolean typed){}
-    private record StorageTransfer(int index,Scope from,Scope to,Value original,boolean read,ContentRef authority,HandoffReservation forest){}
+    private record StorageTransfer(int index,Scope from,Scope to,Value original,boolean read,ContentRef authority,HandoffReservation forest,List<R8ReferenceContainedCustody.RawGrant> rawGrants){}
     private record PreparedStorage(StorageTransfer transfer,List<PreparedOwner> owners,List<PreparedView> views,ContentRef prepared){}
     private record DynamicChange(BackingHandle backing,Type type,BigInteger length,BigInteger capacity,DynamicEntry old,
                                  boolean replace,R8ManagedMeter.Reservation reservation,long metadata){}
@@ -895,6 +901,8 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         private final Map<Integer,StorageTransfer> storageTransfers=new LinkedHashMap<>();
         private final Map<Integer,Value> storageResults=new LinkedHashMap<>();
         private final Map<Integer,Value> typedMoveResults=new LinkedHashMap<>();
+        private final Map<Integer,Value> typedCopyResults=new LinkedHashMap<>();
+        private final Map<Integer,List<Descriptor>> custodySuccessors=new LinkedHashMap<>();
         private final Set<Integer> claimedStoreResults=new LinkedHashSet<>();
         private final Set<Integer> observedReads=new LinkedHashSet<>();private R8ConcurrencyLedger.OrdinaryBatch raceBatch;
         private final Set<Integer> prefixDestinations=new LinkedHashSet<>();
@@ -969,7 +977,8 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             proof(authority.store(step,scope,p.descriptor.snapshot(),actual,List.of()));
             if(writes.putIfAbsent(index,new Staged(ByteSlice.initialized(confirmed),List.of(),false))!=null)throw invalid("Duplicate staged receive prefix");
         }
-        void stageTyped(int index,byte[] encoded,List<CellValue> values){
+        void stageTyped(int index,byte[] encoded,List<CellValue> values){stageTyped(index,encoded,values,false);}
+        private void stageTyped(int index,byte[] encoded,List<CellValue> values,boolean declaredStaticZero){
             AccessPlan p=plan(index);if(p.request.mode()==AccessMode.READ||p.request.type()==null||encoded.length!=bytes(p.extent.length()))throw invalid("Exact typed write guard required");
             CellValue root=null;long metadata=0;Set<List<PathStep>> paths=new HashSet<>();
             for(CellValue value:values){
@@ -986,14 +995,15 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             proof(authority.store(step,scope,p.descriptor.snapshot(),p.extent,values));
             if(writes.containsKey(index))throw invalid("Duplicate staged memory write");
             if(metadata>0)holds.add(new Hold(reserve(step,metadata),metadata,true));
-            stageStorageCustody(index,p,root.value(),false);
+            if(declaredStaticZero){synchronized(lock){if(!p.descriptor.internal||p.descriptor.allocation.kind!=AllocationKind.STATIC||!p.descriptor.allocation.cells.isEmpty()||!p.descriptor.allocation.initialized.isEmpty())throw invalid("Actual newly allocated declaration ZERO destination required");}}
+            else stageStorageCustody(index,p,root.value(),false,values);
             writes.put(index,new Staged(ByteSlice.initialized(encoded),List.copyOf(values),true));
         }
         void stageMove(int index){
             AccessPlan p=plan(index);if(p.request.mode()!=AccessMode.MOVE||p.request.type()==null||cell(index)==null)throw invalid("MOVE requires actual guarded live source cell");
             if(moves.contains(index))throw invalid("Duplicate staged source move");
-            if(p.request.type().linear()&&registeredStorage(p)){
-                stageStorageCustody(index,p,typedRead(index),true);
+            if(registeredStorage(p)){
+                stageStorageCustody(index,p,typedRead(index),true,List.of());
             }
             moves.add(index);
         }
@@ -1008,8 +1018,12 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         Value stageTypedMove(int index){
             AccessPlan p=plan(index);if(p.request.mode()!=AccessMode.MOVE||p.request.type()==null||cell(index)==null||moves.contains(index))
                 throw invalid("MOVE requires actual guarded live source cell");
-            Value exact=typedRead(index);if(p.request.type().linear()&&registeredStorage(p))stageStorageCustody(index,p,exact,true);
+            Value exact=typedRead(index);if(registeredStorage(p))stageStorageCustody(index,p,exact,true,List.of());
             typedMoveResults.put(index,exact);moves.add(index);return exact;
+        }
+        Value stageTypedCopy(int index){
+            AccessPlan plan=plan(index);if(plan.request.mode()!=AccessMode.READ||plan.request.type()==null||!plan.request.type().copyable()||typedCopyResults.containsKey(index))throw invalid("Exact guarded typed COPY source required");
+            Value exact=typedRead(index);if(registeredStorage(plan))stageStorageCustody(index,plan,exact,true,List.of());typedCopyResults.put(index,exact);return exact;
         }
         private boolean registeredStorage(AccessPlan p){
             Allocation a=p.descriptor.allocation;return a.kind==AllocationKind.TLS||a.kind==AllocationKind.STATIC;
@@ -1024,12 +1038,14 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             synchronized(lock){open();if(!committed||!typedMoveResults.containsKey(index))throw invalid("Exact unconsumed typed MOVE result required");
                 Value original=typedMoveResults.remove(index);return storageTransfers.containsKey(index)?storageResult(index):original;}
         }
+        Value committedCopyResult(int index){synchronized(lock){open();if(!committed||!typedCopyResults.containsKey(index))throw invalid("Exact unconsumed typed COPY result required");Value original=typedCopyResults.remove(index);return storageTransfers.containsKey(index)?storageResult(index):original;}}
         Value committedStoreResult(int index){
             synchronized(lock){open();if(!committed||!writes.containsKey(index)||!writes.get(index).typed()||!claimedStoreResults.add(index))throw invalid("Actual unconsumed committed typed store required");
                 if(storageTransfers.containsKey(index))return storageResult(index);
                 return writes.get(index).values().stream().filter(c->c.path().isEmpty()).findFirst().orElseThrow(()->invalid("Actual typed store root absent")).value();}
         }
         Scope storageDestination(int index){return storageScope(plan(index));}
+        boolean hasStorageCustody(int index){StorageTransfer transfer=storageTransfers.get(index);return transfer!=null&&transfer.forest()!=null;}
         /** Memory commit was observed, but the owner-table settlement was not confirmed. Hold the affected custody. */
         void holdStorageSettlementUnknown(int index,ContentRef actualCommit){
             if(!committed||terminal==null||!terminal.equals(actualCommit)||!storageTransfers.containsKey(index))
@@ -1037,29 +1053,49 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             holdTypedSettlementUnknown(index,actualCommit);
         }
         void holdTypedSettlementUnknown(int index,ContentRef actualCommit){
-            if(!committed||terminal==null||!terminal.equals(actualCommit)||!moves.contains(index)&&!writes.containsKey(index))
+            if(!committed||terminal==null||!terminal.equals(actualCommit)||!moves.contains(index)&&!writes.containsKey(index)&&!storageTransfers.containsKey(index))
                 throw invalid("Actual observed typed mutation and unresolved result settlement required");
-            synchronized(lock){plans.get(index).descriptor.allocation.state=AllocationState.UNKNOWN;
-                StorageTransfer transfer=storageTransfers.get(index);if(transfer!=null&&transfer.forest()!=null)for(MovingOwner owner:transfer.forest().owners())owner.descriptor().allocation.state=AllocationState.UNKNOWN;
+            synchronized(lock){if(moves.contains(index)||writes.containsKey(index)){plans.get(index).descriptor.allocation.state=AllocationState.UNKNOWN;
+                    StorageTransfer transfer=storageTransfers.get(index);if(transfer!=null&&transfer.forest()!=null)markForestUnknown(transfer.forest());}
+                for(Descriptor successor:custodySuccessors.getOrDefault(index,List.of()))successor.unknown=true;
                 poisoned=true;}
             proof(actualCommit);retain("STORAGE_OWNER_SETTLEMENT_UNKNOWN",Json.obj("commit",actualCommit.wire(),"slot",Integer.toString(index)));
         }
-        private void stageStorageCustody(int index,AccessPlan p,Value value,boolean read){
-            if(!value.type().linear()||!registeredStorage(p))return;
+        private record ScopeLeaf(Value value,List<PathStep> path){}
+        private List<ScopeLeaf> storageScopeLeaves(Value value){
+            List<ScopeLeaf> leaves=new ArrayList<>();ArrayDeque<ScopeLeaf> pending=new ArrayDeque<>();pending.push(new ScopeLeaf(value,List.of()));
+            while(!pending.isEmpty()){checkpoint.check();ScopeLeaf item=pending.pop();Value selected=item.value();
+                if(selected instanceof RawPointer||selected instanceof Protected protectedValue&&protectedValue.type().kind()==TypeKind.REFERENCE&&!managedOwner(protectedValue)){leaves.add(item);continue;}
+                if(managedOwner(selected))continue;List<Value> children=ownerChildren(selected);for(int i=children.size()-1;i>=0;i--)pending.push(new ScopeLeaf(children.get(i),childPath(selected,item.path(),i)));
+            }return List.copyOf(leaves);
+        }
+        private void stageStorageCustody(int index,AccessPlan p,Value value,boolean read,List<CellValue> stagedValues){
+            if(!registeredStorage(p))return;List<ScopeLeaf> leaves=storageScopeLeaves(value);
+            if(!value.type().linear()&&leaves.isEmpty())return;
             Scope stored=storageScope(p),from=read?stored:scope,to=read?scope:stored;
             if(p.descriptor.allocation.kind==AllocationKind.TLS&&(stored.kind()!=ScopeKind.THREAD||stored.actor().worker()!=scope.actor().worker())
                     ||p.descriptor.allocation.kind==AllocationKind.STATIC&&stored.kind()!=ScopeKind.MODULE)
                 throw trap("REFERENCE_LIFETIME_FAILURE","Actual registered storage scope differs");
-            if(read){TypedCell selected=cell(index);if(selected==null||!stored.equals(selected.owner()))throw trap("REFERENCE_OWNERSHIP_FAILURE","Actual stored linear owner scope differs");}
+            if(read&&value.type().linear()){TypedCell selected=cell(index);if(selected==null||!stored.equals(selected.owner()))throw trap("REFERENCE_OWNERSHIP_FAILURE","Actual stored linear owner scope differs");}
             if(storageTransfers.containsKey(index))throw invalid("Duplicate registered storage custody");
-            ContentRef admitted=null;HandoffReservation forest=null;
+            ContentRef admitted=null;HandoffReservation forest=null;List<R8ReferenceContainedCustody.RawGrant> rawGrants=new ArrayList<>();
             if(!from.equals(to)){
                 admitted=proof(authority.storageCustody(step,scope,p.descriptor.snapshot(),p.extent,from,to,value,read));
                 List<Protected> roots=storageOwnedRoots(value);
+                List<ViewSource> references=new ArrayList<>();List<ContentRef> rawProofs=new ArrayList<>();
                 synchronized(lock){validateStorageRoots(p,roots,from,read);}
-                if(!roots.isEmpty())forest=reserveOwnerForest(step,from,to,roots,Map.of(),admitted,false);
+                for(ScopeLeaf leaf:leaves){checkpoint.check();TypedCell actualSource=null;Extent selected;
+                    if(read)synchronized(lock){Allocation container=p.descriptor.allocation;List<PathStep> path=append(p.path,leaf.path());for(TypedCell candidate:container.cells.values())if(candidate.state()==CellState.VALID&&candidate.path().equals(path)&&candidate.type().equals(leaf.value().type())&&Objects.equals(candidate.value(),leaf.value())){if(actualSource!=null)throw invalid("Ambiguous actual registered storage leaf");actualSource=candidate;}
+                        if(actualSource==null||actualSource.generation()!=container.generation||!p.extent.encloses(actualSource.extent())||!actualSource.initialized()||!initialized(container.initialized,actualSource.extent()))throw trap("INVALID_DESCRIPTOR","Exact registered source leaf is outside initialized selected extent");selected=actualSource.extent();}
+                    else{CellValue exact=stagedValues.stream().filter(c->c.path().equals(leaf.path())&&c.type().equals(leaf.value().type())&&Objects.equals(c.value(),leaf.value())).findFirst().orElseThrow(()->invalid("Exact encoded registered destination leaf unavailable"));BigInteger lower=p.extent.lower().add(exact.relativeOffset());selected=new Extent(lower,lower.add(exact.length()));}
+                    var storage=new R8ReferenceContainedCustody.StoragePath(scope,p.descriptor.snapshot(),p.extent,selected,leaf.path(),read,actualSource==null?null:actualSource.cellId());
+                    if(leaf.value() instanceof RawPointer raw){var request=new R8ReferenceContainedCustody.RawRequest(from,to,raw,storage,admitted);var grant=authority.storageRawTransfer(step,request);
+                        if(grant==null||!request.equals(grant.request()))throw unavailable("Exact registered raw-bits scope grant unavailable");rawProofs.addAll(List.of(proof(grant.sourcePermission()),proof(grant.recipientPermission()),proof(grant.authority())));rawGrants.add(grant);continue;}
+                    Protected ref=(Protected)leaf.value();synchronized(lock){Descriptor actual=descriptor(ref);references.add(new ViewSource(read?p.descriptor.allocation:null,actualSource,ref,actual,actual.allocation.epoch,storage));}
+                }
+                if(!roots.isEmpty()||!references.isEmpty()||!rawProofs.isEmpty())forest=reserveOwnerForest(step,from,to,roots,Map.of(),admitted,false,references,rawProofs);
             }
-            StorageTransfer transfer=new StorageTransfer(index,from,to,value,read,admitted,forest);storageTransfers.put(index,transfer);
+            StorageTransfer transfer=new StorageTransfer(index,from,to,value,read,admitted,forest,List.copyOf(rawGrants));storageTransfers.put(index,transfer);
             if(forest!=null)synchronized(lock){exactStorageOwners(forest.owners(),from);}
         }
         private List<Protected> storageOwnedRoots(Value root){
@@ -1067,8 +1103,8 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             while(!pending.isEmpty()){
                 checkpoint.check();Value value=pending.pop();
                 if(managedOwner(value))owners.add((Protected)value);
-                else if(value instanceof Protected p&&(p.type().linear()||p.type().kind()==TypeKind.REFERENCE)||value instanceof RawPointer)
-                    throw unavailable("Actual qualified storage scope/lease rebind required");
+                else if(value instanceof Protected p&&p.type().linear()&&p.type().kind()!=TypeKind.REFERENCE)
+                    throw invalid("Nonmemory linear carrier cannot enter registered typed storage");
                 else for(Value child:ownerChildren(value))pending.push(child);
             }return List.copyOf(owners);
         }
@@ -1091,6 +1127,8 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
                 if(transfer.forest()==null){out.add(new PreparedStorage(transfer,List.of(),List.of(),null));continue;}
                 HandoffReservation reservation=transfer.forest();exactStorageOwners(reservation.owners(),transfer.from());
                 validateStorageRoots(plans.get(transfer.index()),storageOwnedRoots(transfer.original()),transfer.from(),transfer.read());
+                AccessPlan access=plans.get(transfer.index());for(MovingView view:reservation.views())if(view.request().storage()!=null)verifyStoragePath(transfer,access,view.request().storage());
+                for(var raw:transfer.rawGrants())verifyStoragePath(transfer,access,raw.request().storage());
                 for(MovingOwner owner:reservation.owners())if(!allocationsSeen.add(owner.descriptor().allocation.id))
                     throw trap("REFERENCE_OWNERSHIP_FAILURE","One allocation appears in more than one storage custody transfer");
                 List<PreparedOwner> owners=prepareOwnerForest(reservation.owners(),transfer.from(),transfer.to(),Map.of());
@@ -1099,24 +1137,32 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
                         "slot",Integer.toString(transfer.index()),"admission",transfer.authority().wire(),
                         "authority_refs",reservation.proofs().stream().map(ContentRef::wire).toList(),
                         "owners",owners.stream().map(o->Json.obj("old",o.old().old().identity().descriptorId().toString(),"new",Long.toString(o.dynamicId()!=0?o.dynamicId():o.next().id))).toList(),
-                        "contained_references",views.stream().map(R8MemoryState::viewEvidence).toList()));
+                        "contained_references",views.stream().map(R8MemoryState::viewEvidence).toList(),"raw_bits_scope",transfer.rawGrants().stream().map(R8MemoryState::rawStorageEvidence).toList()));
                 out.add(new PreparedStorage(transfer,owners,views,prepared));
             }return List.copyOf(out);
         }
+        private void verifyStoragePath(StorageTransfer transfer,AccessPlan access,R8ReferenceContainedCustody.StoragePath path){
+            if(!path.executing().equals(scope)||!path.storage().equals(access.descriptor.snapshot())||!path.selected().equals(access.extent)||path.read()!=transfer.read())throw unavailable("Actual registered storage custody route changed before publication");
+            if(path.read()){
+                TypedCell source=access.descriptor.allocation.cells.get(path.sourceCell());if(source==null||source.state()!=CellState.VALID||!source.path().equals(append(access.path,path.path()))||!source.extent().equals(path.leaf())||!source.initialized())throw unavailable("Actual registered source cell path changed before publication");
+            }else{Staged staged=writes.get(transfer.index());if(staged==null||staged.values().stream().noneMatch(c->c.path().equals(path.path())&&path.leaf().lower().equals(access.extent.lower().add(c.relativeOffset()))&&path.leaf().length().equals(c.length())))throw unavailable("Actual registered destination leaf path changed before publication");}
+        }
         private void publishStorageForests(List<PreparedStorage> prepared,Map<Allocation,Map<Long,TypedCell>> updated,List<R8ManagedMeter.Charge> released){
             for(PreparedStorage item:prepared){
-                StorageTransfer transfer=item.transfer();IdentityHashMap<Protected,Protected> replacements=new IdentityHashMap<>();IdentityHashMap<Value,Value> memo=new IdentityHashMap<>();
+                StorageTransfer transfer=item.transfer();IdentityHashMap<Protected,Protected> replacements=new IdentityHashMap<>();
                 if(!item.owners().isEmpty()){
                     commitTransferredIdentities(item.owners(),transfer.to(),item.prepared(),replacements,released);
-                    var contained=commitContainedViews(item.views(),item.prepared(),released);
-                    rewriteTransferredCells(item.owners(),replacements,contained,transfer.to());
                 }
-                Value result=replacements.isEmpty()?transfer.original():rewriteOwnerValue(transfer.original(),replacements,memo);storageResults.put(transfer.index(),result);
-                if(transfer.read()||replacements.isEmpty())continue;
+                PublishedViews published=commitContainedViews(item.views(),item.prepared(),released);
+                List<Descriptor> successors=new ArrayList<>();for(PreparedOwner owner:item.owners())successors.add(owner.next());for(PreparedView view:item.views())successors.add(view.next());custodySuccessors.put(transfer.index(),List.copyOf(successors));
+                if(!item.owners().isEmpty())rewriteTransferredCells(item.owners(),replacements,published.contained(),transfer.to());
+                Map<List<PathStep>,Protected> roots=published.roots();boolean changed=!replacements.isEmpty()||!roots.isEmpty();
+                Value result=changed?rewriteStoredValue(transfer.original(),List.of(),replacements,roots):transfer.original();storageResults.put(transfer.index(),result);
+                if(transfer.read()||!changed)continue;
                 Staged old=writes.get(transfer.index());byte[] bytes=old.bytes().bytes();List<CellValue> cells=new ArrayList<>();
                 for(CellValue cell:old.values()){
-                    Value actual=rewriteOwnerValue(cell.value(),replacements,memo);
-                    if(cell.value() instanceof Protected previous&&replacements.containsKey(previous)){
+                    Value actual=rewriteStoredValue(cell.value(),cell.path(),replacements,roots);
+                    if(cell.value() instanceof Protected previous&&actual!=previous){
                         BigInteger bits=((Protected)actual).identity().descriptorId();int offset=cell.relativeOffset().intValueExact();
                         for(int i=0;i<8;i++)bytes[offset+i]=bits.shiftRight(i*8).byteValue();
                     }
@@ -1126,7 +1172,7 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
                 AccessPlan plan=plans.get(transfer.index());Map<Long,TypedCell> rows=updated.get(plan.descriptor.allocation);
                 rows.replaceAll((id,cell)->{
                     if(cell.state()!=CellState.VALID||!plan.extent.encloses(cell.extent())||!prefix(plan.path,cell.path()))return cell;
-                    Value actual=rewriteOwnerValue(cell.value(),replacements,memo);
+                    Value actual=rewriteStoredValue(cell.value(),cell.path().subList(plan.path.size(),cell.path().size()),replacements,roots);
                     return new TypedCell(cell.cellId(),cell.allocationId(),cell.generation(),cell.type(),cell.path(),cell.extent(),cell.state(),cell.initialized(),cell.owner(),actual);
                 });
             }
@@ -1563,7 +1609,10 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
     }
     private record MovingOwner(Protected old,Descriptor descriptor,DynamicEntry dynamic,long epoch,boolean stackRootAllowed){}
     private record PreparedOwner(MovingOwner old,Descriptor next,long dynamicId,long metadata){}
-    private record ViewSource(Allocation container,TypedCell cell,Protected old,Descriptor descriptor,long referentEpoch){}
+    private record ViewSource(Allocation container,TypedCell cell,Protected old,Descriptor descriptor,long referentEpoch,R8ReferenceContainedCustody.StoragePath storage){
+        ViewSource(Allocation container,TypedCell cell,Protected old,Descriptor descriptor,long referentEpoch){this(container,cell,old,descriptor,referentEpoch,null);}
+        List<PathStep> resultPath(){return storage==null?cell.path():storage.path();}
+    }
     private record MovingForest(List<MovingOwner> owners,List<ViewSource> views){}
     private record MovingView(ViewSource source,R8ReferenceContainedCustody.Request request,R8ReferenceContainedCustody.Grant grant){}
     private record PreparedView(MovingView original,Descriptor next,LeaseRecord control,long metadata){}
@@ -1573,6 +1622,12 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         if(value instanceof R8LogicalValue.Union union)return List.of(union.payload());
         if(value instanceof R8LogicalValue.Variant variant&&variant.payload()!=null)return List.of(variant.payload());
         return List.of();
+    }
+    private static List<PathStep> childPath(Value value,List<PathStep> parent,int index){
+        PathStep step;if(value instanceof R8LogicalValue.Sequence seq)step=Set.of(TypeKind.ARRAY,TypeKind.VECTOR).contains(seq.type().kind())?new PathStep(PathKind.INDEX,null,BigInteger.valueOf(index)):new PathStep(seq.type().kind()==TypeKind.RECORD?PathKind.FIELD:PathKind.POSITION,seq.type().components().get(index).id(),null);
+        else if(value instanceof R8LogicalValue.Union union)step=new PathStep(PathKind.MEMBER,union.member(),null);
+        else if(value instanceof R8LogicalValue.Variant variant)step=new PathStep(PathKind.VARIANT_TAG,null,variant.tag());else throw invalid("Exact aggregate child path required");
+        return append(parent,List.of(step));
     }
     private void validateMovingOwner(Descriptor descriptor,Scope source,boolean stackRootAllowed){
         Allocation a=descriptor.allocation;
@@ -1613,30 +1668,19 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         }
         return new MovingForest(byAllocation.values().stream().sorted(Comparator.comparingLong(o->o.descriptor().allocation.id)).toList(),List.copyOf(views));
     }
-    private Value rewriteOwnerValue(Value root,IdentityHashMap<Protected,Protected> changed,IdentityHashMap<Value,Value> memo){
-        record Visit(Value value,boolean expanded){}ArrayDeque<Visit> pending=new ArrayDeque<>();pending.push(new Visit(root,false));
-        while(!pending.isEmpty()){
-            Visit visit=pending.pop();Value value=visit.value();if(memo.containsKey(value))continue;
-            if(value instanceof Protected p){memo.put(value,changed.getOrDefault(p,p));continue;}
-            List<Value> children=ownerChildren(value);if(children.isEmpty()){memo.put(value,value);continue;}
-            if(!visit.expanded()){pending.push(new Visit(value,true));for(int i=children.size()-1;i>=0;i--)if(!memo.containsKey(children.get(i)))pending.push(new Visit(children.get(i),false));continue;}
-            Value next;if(value instanceof R8LogicalValue.Sequence seq)next=R8LogicalValue.sequence(graph,seq.type(),seq.values().stream().map(memo::get).toList());
-            else if(value instanceof R8LogicalValue.Union union)next=R8LogicalValue.union(graph,union.type(),union.member(),memo.get(union.payload()));
-            else if(value instanceof R8LogicalValue.Variant variant)next=R8LogicalValue.variant(graph,variant.type(),variant.tag(),memo.get(variant.payload()));else throw invalid("Unknown managed owner aggregate");memo.put(value,next);
-        }return memo.get(root);
-    }
     private record HandoffReservation(List<MovingOwner> owners,List<MovingView> views,List<ContentRef> proofs,R8ManagedMeter.Reservation held,List<R8ManagedMeter.Reservation> scratch){
         boolean shared(){return views.stream().anyMatch(v->R8ReferenceContainedCustody.shared(v.source().old().type()));}
     }
     private LeaseRecord exactViewSource(ViewSource view,Scope source){
         Allocation container=view.container();TypedCell cell=view.cell();Descriptor d=view.descriptor();
-        if(container.state!=AllocationState.LIVE||d.unknown||d.allocation.state==AllocationState.UNKNOWN||!cell.equals(container.cells.get(cell.cellId()))||d.allocation.epoch!=view.referentEpoch()||descriptor(view.old())!=d||!d.holder.equals(source))
+        if(d.unknown||d.allocation.state==AllocationState.UNKNOWN||d.allocation.epoch!=view.referentEpoch()||descriptor(view.old())!=d||!d.holder.equals(source))
             throw unavailable("Actual contained reference source changed");
-        exactContainedCarrier(container,cell,view.old());
+        if(cell!=null){if(container==null||container.state!=AllocationState.LIVE||!cell.equals(container.cells.get(cell.cellId())))throw unavailable("Actual registered reference source cell changed");exactContainedCarrier(container,cell,view.old());}
+        else if(view.storage()==null||view.storage().read())throw invalid("Exact stored source or admitted SSA storage leaf required");
         if(d.type.linear()){
-            if(!source.equals(cell.owner()))throw trap("REFERENCE_OWNERSHIP_FAILURE","Actual contained linear reference owner changed");
+            if(cell!=null&&!source.equals(cell.owner()))throw trap("REFERENCE_OWNERSHIP_FAILURE","Actual contained linear reference owner changed");
             for(Allocation a:allocations.values())for(TypedCell other:a.cells.values()){
-                checkpoint.check();if(other.value() instanceof Protected value&&value.identity().descriptorId().equals(view.old().identity().descriptorId())&&(a!=container||other.cellId()!=cell.cellId())){
+                checkpoint.check();if(other.value() instanceof Protected value&&value.identity().descriptorId().equals(view.old().identity().descriptorId())&&(cell==null||a!=container||other.cellId()!=cell.cellId())){
                     if(other.state()==CellState.UNKNOWN||a.state==AllocationState.UNKNOWN)throw unavailable("Contained linear reference alternative stored state unresolved");
                     if(other.state()==CellState.VALID)throw trap("REFERENCE_OWNERSHIP_FAILURE","Contained linear reference has another stored owner");
                 }
@@ -1647,17 +1691,20 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         return lease;
     }
     private HandoffReservation reserveOwnerForest(Step step,Scope source,Scope recipient,List<Protected> roots,Map<Protected,ContentRef> authorized,ContentRef boundary,boolean stackRoots){
+        return reserveOwnerForest(step,source,recipient,roots,authorized,boundary,stackRoots,List.of(),List.of());
+    }
+    private HandoffReservation reserveOwnerForest(Step step,Scope source,Scope recipient,List<Protected> roots,Map<Protected,ContentRef> authorized,ContentRef boundary,boolean stackRoots,List<ViewSource> storageViews,List<ContentRef> extraProofs){
         List<R8ManagedMeter.Reservation> scratch=new ArrayList<>();try{MovingForest discovered;synchronized(lock){open();discovered=collectMoving(step,source,recipient,roots,stackRoots,scratch);}
             List<MovingOwner> moving=discovered.owners();Set<Long> referents=new HashSet<>();for(MovingOwner owner:moving)referents.add(owner.descriptor().allocation.id);
-            List<ContentRef> proofs=new ArrayList<>();long permanent=0;
+            List<ContentRef> proofs=new ArrayList<>(extraProofs);long permanent=0;
             for(MovingOwner owner:moving){checkpoint.check();Descriptor d=owner.descriptor();ContentRef allowed=authorized.get(owner.old());proofs.add(proof(allowed==null?authority.ownerTransfer(step,source,recipient,d.snapshot()):allowed));long metadata=refMeta(d.view!=null);if(owner.dynamic()!=null)metadata=add(metadata,meta("DescriptorHeader"),meta("DynamicArrayPayload"),meta("IdentityRecord"),meta("SliceDescriptor"));permanent=add(permanent,metadata);}
-            List<MovingView> views=new ArrayList<>();
-            for(ViewSource view:discovered.views()){
+            List<MovingView> views=new ArrayList<>();List<ViewSource> sources=new ArrayList<>(discovered.views());sources.addAll(storageViews);
+            for(ViewSource view:sources){
                 checkpoint.check();R8ReferenceContainedCustody.Request request;boolean internal=referents.contains(view.descriptor().allocation.id);
-                synchronized(lock){LeaseRecord lease=exactViewSource(view,source);request=new R8ReferenceContainedCustody.Request(source,recipient,view.cell(),view.descriptor().snapshot(),view.descriptor().allocation.snapshot(),lease==null?null:lease.snapshot(),internal,boundary);}
+                synchronized(lock){LeaseRecord lease=exactViewSource(view,source);request=new R8ReferenceContainedCustody.Request(source,recipient,view.cell(),view.descriptor().snapshot(),view.descriptor().allocation.snapshot(),lease==null?null:lease.snapshot(),internal,boundary,view.storage());}
                 boolean shared=R8ReferenceContainedCustody.shared(view.old().type());if(shared&&(concurrency==null||concurrency.origin()==R8ConcurrencyLedger.Origin.REAL_NATIVE))throw unavailable("Actual qualified contained reference gate unavailable");
                 if(!internal&&source.equals(recipient)){views.add(new MovingView(view,request,null));continue;}
-                R8ReferenceContainedCustody.Grant admitted=authority.containedReferenceTransfer(step,request);
+                R8ReferenceContainedCustody.Grant admitted=view.storage()==null?authority.containedReferenceTransfer(step,request):authority.storageReferenceTransfer(step,request);
                 R8ReferenceContainedCustody.verify(request,admitted,concurrency,this::proof);
                 proofs.addAll(List.of(admitted.authorization(),admitted.scopeProof(),admitted.lifetimeProof(),admitted.leaseProof()));
                 permanent=add(permanent,refMeta(view.descriptor().view!=null));views.add(new MovingView(view,request,admitted));
@@ -1721,23 +1768,34 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         if(!shared){Set<Long> visited=new HashSet<>();for(long parent=lease.parent;parent!=0;){checkpoint.check();LeaseRecord l=leases.get(parent);if(!visited.add(parent)||l==null||!l.active||l.unknown||l.allocation!=d.allocation||l.holder.equals(source))throw trap("REFERENCE_LIFETIME_FAILURE","Contained loan parent cannot survive recipient scope");parent=l.parent;}}
         return lease;
     }
-    private Map<Allocation,Map<List<PathStep>,Protected>> commitContainedViews(List<PreparedView> prepared,ContentRef registered,List<R8ManagedMeter.Charge> retired){
-        Map<Allocation,Map<List<PathStep>,Protected>> result=new IdentityHashMap<>();Set<Descriptor> settled=Collections.newSetFromMap(new IdentityHashMap<>());
+    private record PublishedViews(Map<Allocation,Map<List<PathStep>,Protected>> contained,Map<List<PathStep>,Protected> roots){}
+    private PublishedViews commitContainedViews(List<PreparedView> prepared,ContentRef registered,List<R8ManagedMeter.Charge> retired){
+        Map<Allocation,Map<List<PathStep>,Protected>> result=new IdentityHashMap<>();Map<List<PathStep>,Protected> roots=new LinkedHashMap<>();Set<Descriptor> settled=Collections.newSetFromMap(new IdentityHashMap<>());
         for(PreparedView item:prepared){ViewSource source=item.original().source();Descriptor old=source.descriptor(),next=item.next();
             if(item.control()!=null)item.control().holder=next.holder;
             if(old.type.linear()||item.original().request().referentMoves()){old.live=false;if(settled.add(old)&&old.charge!=null)retired.add(old.charge);}
             descriptors.put(next.id,next);old.allocation.epoch++;Protected actual=issue(next,registered);
-            if(result.computeIfAbsent(source.container(),ignored->new LinkedHashMap<>()).putIfAbsent(source.cell().path(),actual)!=null)throw invalid("Duplicate prepared contained reference cell path");
-        }return result;
+            Map<List<PathStep>,Protected> target=source.storage()==null?result.computeIfAbsent(source.container(),ignored->new LinkedHashMap<>()):roots;
+            if(target.putIfAbsent(source.resultPath(),actual)!=null)throw invalid("Duplicate prepared reference custody path");
+        }return new PublishedViews(result,roots);
     }
     private static Map<String,Object> viewEvidence(PreparedView item){
         ViewSource source=item.original().source();var grant=item.original().grant();Descriptor next=item.next();
-        return Json.obj("cell",Long.toString(source.cell().cellId()),"container",idWire(source.container().id,source.container().generation),
-                "path",source.cell().path().stream().map(R8MemoryState::pathWire).toList(),"source_descriptor",Long.toString(source.descriptor().id),"recipient_descriptor",Long.toString(next.id),
+        return Json.obj("cell",option(source.cell()==null?null:Long.toString(source.cell().cellId())),"container",option(source.container()==null?null:idWire(source.container().id,source.container().generation)),
+                "path",source.resultPath().stream().map(R8MemoryState::pathWire).toList(),"source_descriptor",Long.toString(source.descriptor().id),"recipient_descriptor",Long.toString(next.id),
                 "referent",idWire(next.allocation.id,next.allocation.generation),"source_scope",scopeWire(source.descriptor().holder),"recipient_scope",scopeWire(next.holder),
                 "source_lease",Long.toString(source.descriptor().leaseId),"recipient_lease",Long.toString(next.leaseId),"scope_proof",grant.scopeProof().wire(),
                 "lifetime_proof",grant.lifetimeProof().wire(),"lease_proof",grant.leaseProof().wire(),"authority_ref",grant.authorization().wire(),
-                "source_handoff_event",option(grant.sourceEvent()==null?null:grant.sourceEvent().id()),"recipient_handoff_event",option(grant.recipientEvent()==null?null:grant.recipientEvent().id()));
+                "source_handoff_event",option(grant.sourceEvent()==null?null:grant.sourceEvent().id()),"recipient_handoff_event",option(grant.recipientEvent()==null?null:grant.recipientEvent().id()),
+                "registered_storage",option(source.storage()==null?null:storagePathEvidence(source.storage())));
+    }
+    private static Map<String,Object> storagePathEvidence(R8ReferenceContainedCustody.StoragePath actual){
+        return Json.obj("executing",scopeWire(actual.executing()),"allocation",idWire(actual.storage().allocationId(),actual.storage().generation()),"descriptor",Long.toString(actual.storage().descriptorId()),
+                "extent",extentWire(actual.selected()),"leaf_extent",extentWire(actual.leaf()),"source_cell",option(actual.sourceCell()==null?null:Long.toString(actual.sourceCell())),"path",actual.path().stream().map(R8MemoryState::pathWire).toList(),"read",actual.read());
+    }
+    private static Map<String,Object> rawStorageEvidence(R8ReferenceContainedCustody.RawGrant grant){
+        var request=grant.request();return Json.obj("source",scopeWire(request.source()),"recipient",scopeWire(request.recipient()),"storage",storagePathEvidence(request.storage()),
+                "type_id",request.value().type().id(),"bits",request.value().bits().toString(),"source_permission",grant.sourcePermission().wire(),"recipient_permission",grant.recipientPermission().wire(),"authority_ref",grant.authority().wire());
     }
     private void markForestUnknown(HandoffReservation reservation){
         for(MovingOwner owner:reservation.owners())owner.descriptor().allocation.state=AllocationState.UNKNOWN;
@@ -1760,12 +1818,7 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
             checkpoint.check();Visit visit=pending.pop();Value value=visit.value();List<PathStep> path=visit.path();
             if(value instanceof Protected old){Protected replacement=views.get(path);results.put(path,replacement==null?owners.getOrDefault(old,old):replacement);continue;}
             List<Value> children=ownerChildren(value);if(children.isEmpty()){results.put(path,value);continue;}
-            List<List<PathStep>> paths=new ArrayList<>();for(int i=0;i<children.size();i++){
-                PathStep step;if(value instanceof R8LogicalValue.Sequence seq)step=Set.of(TypeKind.ARRAY,TypeKind.VECTOR).contains(seq.type().kind())?new PathStep(PathKind.INDEX,null,BigInteger.valueOf(i)):new PathStep(seq.type().kind()==TypeKind.RECORD?PathKind.FIELD:PathKind.POSITION,seq.type().components().get(i).id(),null);
-                else if(value instanceof R8LogicalValue.Union union)step=new PathStep(PathKind.MEMBER,union.member(),null);
-                else if(value instanceof R8LogicalValue.Variant variant)step=new PathStep(PathKind.VARIANT_TAG,null,variant.tag());else throw invalid("Exact stored aggregate path required");
-                paths.add(append(path,List.of(step)));
-            }
+            List<List<PathStep>> paths=new ArrayList<>();for(int i=0;i<children.size();i++)paths.add(childPath(value,path,i));
             if(!visit.expanded()){pending.push(new Visit(value,path,true));for(int i=children.size()-1;i>=0;i--)pending.push(new Visit(children.get(i),paths.get(i),false));continue;}
             List<Value> rewritten=paths.stream().map(results::get).toList();Value actual;
             if(value instanceof R8LogicalValue.Sequence seq)actual=R8LogicalValue.sequence(graph,seq.type(),rewritten);
@@ -1794,7 +1847,7 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         try{synchronized(lock){open();prepared=prepareOwnerForest(reservation.owners(),source,recipient,overrides);
             views=prepareContainedViews(reservation);
             ContentRef registered=retain("MANAGED_OWNER_FOREST_PREPARED",Json.obj("source",scopeWire(source),"recipient",scopeWire(recipient),"actual_plan",actualHandoffPlan.wire(),"authority_refs",reservation.proofs().stream().map(ContentRef::wire).toList(),"owners",prepared.stream().map(p->Json.obj("old",p.old().old().identity().descriptorId().toString(),"new",Long.toString(p.dynamicId()!=0?p.dynamicId():p.next().id),"allocation",Long.toString(p.next().allocation.id))).toList(),"contained_references",views.stream().map(R8MemoryState::viewEvidence).toList()));
-            changed=true;commitTransferredIdentities(prepared,recipient,registered,replacements,retired);var contained=commitContainedViews(views,registered,retired);rewriteTransferredCells(prepared,replacements,contained,recipient);
+            changed=true;commitTransferredIdentities(prepared,recipient,registered,replacements,retired);var contained=commitContainedViews(views,registered,retired);rewriteTransferredCells(prepared,replacements,contained.contained(),recipient);
             ContentRef actual=retainDirect(step,source,"MANAGED_OWNER_FOREST_TRANSFERRED",Json.obj("identity_preflight",registered.wire(),"recipient",scopeWire(recipient),"owner_count",Integer.toString(prepared.size())));
             for(PreparedOwner item:prepared){if(item.dynamicId()==0)item.next().charge=charge(held,item.metadata(),actual);else{long refBytes=refMeta(item.next().view!=null);item.next().charge=charge(held,refBytes,actual);DynamicEntry current=dynamicById.get(item.dynamicId());dynamicById.put(item.dynamicId(),new DynamicEntry(current.descriptor(),current.backing(),charge(held,item.metadata()-refBytes,actual)));}}
             for(PreparedView view:views)view.next().charge=charge(held,view.metadata(),actual);

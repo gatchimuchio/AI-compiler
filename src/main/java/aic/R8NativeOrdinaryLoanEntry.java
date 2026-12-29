@@ -28,15 +28,32 @@ final class R8NativeOrdinaryLoanEntry {
         FrameGrant frameLocked(R8WordBuilder b,Environment env,FunctionEntry entry,EntryFrames frames,Label unknown);
         /** Lookup the exact admitted leaf receipt; no new lease, owner or external action. */
         LeafGrant leafLocked(R8WordBuilder b,FrameGrant frame,R8NativeCallBorrow.Leaf leaf,Label unknown);
+        /** Retain the actual validated entry population in the protected frame registry for independently generated helpers. */
+        Reg confirmCapturedLocked(R8WordBuilder b,FrameGrant frame,List<EntryLoan> captured,Label unknown);
     }
     /** These fresh registers are independent of later SSA register moves, descriptor state, and returned packet construction. */
-    record EntryLoan(int ordinal,int piece,List<R8LegalIR.PathStep> path,Type type,String passMode,
+    record EntryLoan(int ordinal,int piece,List<R8LegalIR.PathStep> path,Type type,String passMode,R8SymbolCodec.RecordValue borrowPolicy,Reg typeIndex,
                      Reg active,Reg present,Reg hasLease,Reg originalSource,Reg descriptor,Reg allocation,Reg generation,
                      Reg lease,Reg access,Reg rights,Reg originalReceipt){
         EntryLoan{path=List.copyOf(path);}
+        R8SymbolCodec.RecordValue allowedStorageDestination(){
+            if(!passMode.equals("BORROW")||borrowPolicy==null||!R8TypedCore.text(borrowPolicy,"lifetime").equals("SOURCE_LIFETIME")||
+                    !R8TypedCore.text(borrowPolicy,"escape").equals("DECLARED_DESTINATION"))return null;
+            var value=R8TypedCore.option(borrowPolicy.field("destination_policy_ref"));return value==null?null:R8TypedCore.record(value);
+        }
+        boolean mayReturn(){return !passMode.equals("BORROW")||borrowPolicy!=null&&R8TypedCore.text(borrowPolicy,"lifetime").equals("SOURCE_LIFETIME")&&
+                List.of("RETURN_ONLY","DECLARED_DESTINATION").contains(R8TypedCore.text(borrowPolicy,"escape"));}
     }
-    record EntryRows(Reg ticket,Reg scope,Reg lifetime,Reg frameReceipt,List<EntryLoan> loans){
+    record EntryRows(Reg ticket,Reg scope,Reg lifetime,Reg frameReceipt,Reg captureEvidence,List<EntryLoan> loans){
         EntryRows{loans=List.copyOf(loans);}
+    }
+    record Retained(FrameGrant frame,R8NativeValueFrame.Regions regions,List<EntryLoan> loans,Reg captureEvidence){
+        Retained{loans=List.copyOf(loans);}
+    }
+    static boolean needsCapture(FunctionEntry entry){
+        var fixed=entry.function().signature().parameters();for(int i=0;i<fixed.size();i++){
+            var parameter=fixed.get(i);for(var piece:entry.args().slots().get(i).pieces())if(R8NativeCallBorrow.transportsParameterType(parameter,piece.piece().type()))return true;
+        }return false;
     }
     static boolean needsCapture(FunctionEntry entry,List<Slot> entered){
         var fixed=entry.function().signature().parameters();if(entered.size()<fixed.size())throw invalid("Exact fixed private entry arguments required");
@@ -103,7 +120,7 @@ final class R8NativeOrdinaryLoanEntry {
             var parameter=fixed.get(i);Slot value=entered.get(i);if(!parameter.type().equals(value.type()))throw invalid("Actual entered fixed TypeId differs");
             if(R8NativeCallBorrow.needsTransport(parameter,value))plans.add(R8NativeCallBorrow.plan(b,env,i,parameter,value,unknown));
         }
-        if(plans.isEmpty())return new EntryRows(b.literal(0),b.literal(0),b.literal(0),b.literal(0),List.of());
+        if(plans.isEmpty())return new EntryRows(b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),List.of());
         Objects.requireNonNull(authority,"Actual retained ordinary loan entry receipt authority required");
         Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory);
         Label failed=b.label("ordinary-loan-entry-proof-unresolved"),done=b.label("ordinary-loan-entry-captured");acquire(b,gate);
@@ -112,15 +129,56 @@ final class R8NativeOrdinaryLoanEntry {
         for(var plan:plans)for(var leaf:plan.leaves()){
             LeafGrant receipt=Objects.requireNonNull(authority.leafLocked(b,frame,leaf,failed));verifyLeaf(b,env,frame,leaf,receipt,directory,failed);
             Reg hasLease=and(b,receipt.present(),not(b,eq(b,receipt.lease(),b.literal(0))));
-            EntryLoan saved=new EntryLoan(leaf.argumentOrdinal(),leaf.pieceOrdinal(),leaf.path(),leaf.type(),leaf.parameter().passMode(),
+            EntryLoan saved=new EntryLoan(leaf.argumentOrdinal(),leaf.pieceOrdinal(),leaf.path(),leaf.type(),leaf.parameter().passMode(),leaf.parameter().borrowPolicy(),freeze(b,receipt.type()),
                     freeze(b,receipt.active()),freeze(b,receipt.present()),freeze(b,hasLease),freeze(b,receipt.originalSource()),freeze(b,receipt.descriptor()),
                     freeze(b,receipt.allocation()),freeze(b,receipt.generation()),freeze(b,receipt.lease()),freeze(b,receipt.access()),freeze(b,receipt.rights()),freeze(b,receipt.originalReceipt()));
             for(EntryLoan previous:loans){Label distinct=b.label("ordinary-entry-no-duplicate-lease");b.branchZero(previous.hasLease(),distinct);b.branchZero(saved.hasLease(),distinct);
                 constant(b,eq(b,previous.lease(),saved.lease()),0,failed);b.mark(distinct);}
             loans.add(saved);
         }
-        EntryRows result=new EntryRows(freeze(b,frame.ticket()),freeze(b,frame.scope()),freeze(b,frame.lifetime()),freeze(b,frame.frameReceipt()),loans);
+        Reg captured=Objects.requireNonNull(authority.confirmCapturedLocked(b,frame,loans,failed));nonzero(b,captured,failed);
+        EntryRows result=new EntryRows(freeze(b,frame.ticket()),freeze(b,frame.scope()),freeze(b,frame.lifetime()),freeze(b,frame.frameReceipt()),freeze(b,captured),loans);
         release(b,gate);b.jump(done);b.mark(failed);release(b,gate);b.jump(unknown);b.mark(done);return result;
+    }
+
+    /** Rebind actual retained parent-frame packet and captured receipt rows in an independent helper builder. Directory gate held. */
+    static EntryRows verifyRetained(R8WordBuilder b,Environment env,FunctionEntry entry,Retained retained,Reg directory,Label unknown){
+        if(entry.graph()!=env.graph()||!needsCapture(entry))throw invalid("Exact retained ordinary frame population required");
+        FrameGrant frame=Objects.requireNonNull(retained.frame());var regions=Objects.requireNonNull(retained.regions());
+        var in=R8NativeValueFrame.bindFrame(b,entry.args(),frame.arguments(),frame.runtimeInstance(),regions.args(),regions.argsBitmap(),unknown);
+        var out=R8NativeValueFrame.bindFrame(b,entry.result(),frame.result(),frame.runtimeInstance(),regions.result(),regions.resultBitmap(),unknown);
+        R8NativeValueFrame.disjoint(b,in,out,unknown);verifyFrame(b,env,entry,new EntryFrames(frame.runtimeInstance(),in,out),frame,directory,unknown);
+        nonzero(b,retained.captureEvidence(),unknown);List<Slot> entered=R8NativeValueFrame.loadFrame(b,env.graph(),in,unknown);
+        List<R8NativeCallBorrow.Leaf> expected=new ArrayList<>();var fixed=entry.function().signature().parameters();
+        for(int i=0;i<fixed.size();i++)if(R8NativeCallBorrow.needsTransport(fixed.get(i),entered.get(i)))
+            expected.addAll(R8NativeCallBorrow.plan(b,env,i,fixed.get(i),entered.get(i),unknown).leaves());
+        if(retained.loans().size()!=expected.size())throw invalid("Exact retained helper ordinary loan population differs");
+        List<EntryLoan> rows=new ArrayList<>();
+        for(int i=0;i<expected.size();i++){
+            var leaf=expected.get(i);EntryLoan row=retained.loans().get(i);
+            if(row.ordinal()!=leaf.argumentOrdinal()||row.piece()!=leaf.pieceOrdinal()||!row.path().equals(leaf.path())||!row.type().equals(leaf.type())||
+                    !row.passMode().equals(leaf.parameter().passMode()))throw invalid("Exact retained helper ordinary argument path differs");
+            equal(b,row.typeIndex(),env.index(b,leaf.type()),unknown);equal(b,row.active(),leaf.active(),unknown);equal(b,row.descriptor(),leaf.source(),unknown);
+            Reg present=and(b,leaf.active(),not(b,eq(b,leaf.source(),b.literal(0))));equal(b,row.present(),present,unknown);
+            equal(b,row.hasLease(),and(b,present,not(b,eq(b,row.lease(),b.literal(0)))),unknown);
+            Label absent=b.label("retained-helper-entry-absent"),unleased=b.label("retained-helper-entry-unleased"),ready=b.label("retained-helper-entry-proven");
+            b.branchZero(present,absent);for(Reg identity:List.of(row.originalSource(),row.originalReceipt(),row.allocation(),row.generation()))nonzero(b,identity,unknown);
+            String h="DescriptorHeader";Reg descriptor=lookup(b,table(b,directory,h,unknown),row.descriptor(),unknown);
+            expectedField(b,descriptor,h,"value_kind",R8NativeSidecars.enumCode("TYPE_KIND_CODE","reference"),unknown);equal(b,field(b,descriptor,h,"type_registry_index"),row.typeIndex(),unknown);
+            equal(b,field(b,descriptor,h,"owner_actor_id"),frame.actor(),unknown);equal(b,field(b,descriptor,h,"scope_id"),frame.scope(),unknown);
+            constant(b,eq(b,field(b,descriptor,h,"state"),b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"))),0,unknown);
+            int rights=leaf.copying()?1:leaf.moving()||leaf.write()?3:1;constant(b,row.rights(),rights,unknown);
+            b.branchZero(row.hasLease(),unleased);String l="LeaseRecord";Reg lease=lookup(b,table(b,directory,l,unknown),row.lease(),unknown);
+            equal(b,field(b,lease,l,"allocation_id"),row.allocation(),unknown);equal(b,field(b,lease,l,"generation"),row.generation(),unknown);
+            constant(b,eq(b,field(b,lease,l,"state"),b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN"))),0,unknown);
+            equal(b,field(b,lease,l,"access"),row.access(),unknown);constant(b,row.access(),R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS",rights==3?"WRITE":"READ"),unknown);b.jump(ready);
+            b.mark(unleased);if(!leaf.copying()&&!leaf.moving())b.jump(unknown);constant(b,row.access(),0,unknown);b.jump(ready);
+            b.mark(absent);for(Reg empty:List.of(row.originalSource(),row.allocation(),row.generation(),row.lease(),row.access(),row.rights()))constant(b,empty,0,unknown);
+            Label inactive=b.label("retained-helper-entry-inactive");b.branchZero(leaf.active(),inactive);if(!R8TypedCore.bool(leaf.type().definition(),"nullable"))b.jump(unknown);nonzero(b,row.originalReceipt(),unknown);b.mark(inactive);b.mark(ready);
+            for(EntryLoan previous:rows){Label distinct=b.label("retained-helper-entry-distinct");b.branchZero(previous.hasLease(),distinct);b.branchZero(row.hasLease(),distinct);constant(b,eq(b,previous.lease(),row.lease()),0,unknown);b.mark(distinct);}
+            rows.add(new EntryLoan(row.ordinal(),row.piece(),row.path(),row.type(),row.passMode(),leaf.parameter().borrowPolicy(),row.typeIndex(),row.active(),row.present(),row.hasLease(),row.originalSource(),row.descriptor(),row.allocation(),row.generation(),row.lease(),row.access(),row.rights(),row.originalReceipt()));
+        }
+        return new EntryRows(frame.ticket(),frame.scope(),frame.lifetime(),frame.frameReceipt(),retained.captureEvidence(),rows);
     }
 
     /** Known exit provider must account for every exact original row; merely reconstructing live current descriptors cannot replace the captured population. */
@@ -130,17 +188,29 @@ final class R8NativeOrdinaryLoanEntry {
         if(requested.size()!=entered.loans().size())throw invalid("Exact retained ordinary call loan population differs");
         if(entered.loans().isEmpty())return requested;
         equal(b,reserved.ticket(),entered.ticket(),invalid);equal(b,reserved.closure().scope(),entered.scope(),invalid);
-        equal(b,reserved.closure().lifetime(),entered.lifetime(),invalid);nonzero(b,entered.frameReceipt(),invalid);
+        equal(b,reserved.closure().lifetime(),entered.lifetime(),invalid);nonzero(b,entered.frameReceipt(),invalid);nonzero(b,entered.captureEvidence(),invalid);
+        List<R8NativeCallBorrow.CloseLoan> exact=new ArrayList<>();
         for(int i=0;i<requested.size();i++){
             EntryLoan actual=entered.loans().get(i);var selected=requested.get(i);
             equal(b,selected.present(),actual.hasLease(),invalid);equal(b,selected.lease(),actual.lease(),invalid);
             equal(b,selected.allocation(),actual.allocation(),invalid);equal(b,selected.generation(),actual.generation(),invalid);
             equal(b,selected.access(),actual.access(),invalid);equal(b,selected.originalReceipt(),actual.originalReceipt(),invalid);
-            Label absent=b.label("ordinary-entry-no-lease-close"),next=b.label("ordinary-entry-close-matched");
-            b.branchZero(actual.hasLease(),absent);nonzero(b,selected.authorization(),invalid);atMost(b,selected.disposition(),b.literal(2),invalid);b.jump(next);
+            var destination=actual.allowedStorageDestination();boolean mayStore=destination!=null&&List.of("BORROW_READ","BORROW_WRITE").contains(actual.type().field("ownership"));
+            Label absent=b.label("ordinary-entry-no-lease-close"),next=b.label("ordinary-entry-close-matched"),notStorage=b.label("ordinary-entry-not-stored-escape");
+            b.branchZero(actual.hasLease(),absent);nonzero(b,selected.authorization(),invalid);atMost(b,selected.disposition(),b.literal(mayStore?3:actual.mayReturn()?2:1),invalid);
+            if(mayStore){
+                b.branchZero(eq(b,selected.disposition(),b.literal(3)),notStorage);var proof=selected.storageEscape();
+                if(proof==null)b.jump(invalid);else{
+                    equal(b,proof.frameReceipt(),entered.frameReceipt(),invalid);equal(b,proof.captureEvidence(),entered.captureEvidence(),invalid);equal(b,proof.parameterOrdinal(),b.literal(actual.ordinal()),invalid);
+                    equal(b,proof.pieceOrdinal(),b.literal(actual.piece()),invalid);equal(b,proof.originalReceipt(),actual.originalReceipt(),invalid);
+                    equal(b,proof.sourceLease(),actual.lease(),invalid);equal(b,selected.returnedType(),actual.typeIndex(),invalid);
+                }
+                b.mark(notStorage);
+            }
+            b.jump(next);
             b.mark(absent);constant(b,selected.disposition(),0,invalid);constant(b,selected.returnedDescriptor(),0,invalid);
-            b.mark(next);
+            b.mark(next);exact.add(selected.withCapturedDestination(mayStore?destination:null));
         }
-        return requested;
+        return List.copyOf(exact);
     }
 }

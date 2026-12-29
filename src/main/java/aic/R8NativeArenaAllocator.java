@@ -3157,20 +3157,31 @@ final class R8NativeArenaAllocator {
     }
     static void verifyOrdinaryReturnSourceLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg enteredSource,Reg typeIndex,Reg callerSource,
                                                  Reg enteredLease,Reg survivingParent,Reg ownerScope,Reg recipientScope,Reg sourceLifetime,Reg rights,
-                                                 Label denied,Label invalid){
-        Reference entered=reference(b,directory,enteredSource,typeIndex,denied,invalid),caller=reference(b,directory,callerSource,typeIndex,denied,invalid);
-        holder(b,directory,rt,entered,denied);equal(b,entered.leaseId(),enteredLease,denied);equal(b,caller.leaseId(),survivingParent,denied);
-        equal(b,entered.allocationId(),caller.allocationId(),denied);equal(b,entered.generation(),caller.generation(),denied);
-        equal(b,entered.life(),sourceLifetime,denied);equal(b,caller.life(),sourceLifetime,denied);
-        equal(b,field(b,caller.descriptor(),"DescriptorHeader","scope_id"),recipientScope,denied);
-        equal(b,field(b,caller.descriptor(),"DescriptorHeader","owner_actor_id"),rt.actor(),denied);equal(b,field(b,caller.payload(),"ReferencePayload","owner_actor_id"),rt.actor(),denied);
+                                                 boolean callerMoved,Label denied,Label invalid){
+        Reference entered=reference(b,directory,enteredSource,typeIndex,denied,invalid);
+        holder(b,directory,rt,entered,denied);equal(b,entered.leaseId(),enteredLease,denied);equal(b,entered.life(),sourceLifetime,denied);
+        if(callerMoved){
+            // Caller MOVE consumed only the original view; its retained shell identifies the actual caller and no stale payload is read.
+            String h="DescriptorHeader";Reg previous=lookup(b,table(b,directory,h,invalid),callerSource,invalid);
+            expectedField(b,previous,h,"value_kind",R8NativeSidecars.enumCode("TYPE_KIND_CODE","reference"),invalid);
+            expectedField(b,previous,h,"state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"),denied);
+            equal(b,field(b,previous,h,"type_registry_index"),typeIndex,denied);equal(b,field(b,previous,h,"scope_id"),recipientScope,denied);
+            equal(b,field(b,previous,h,"owner_actor_id"),rt.actor(),denied);
+        }else{
+            Reference caller=reference(b,directory,callerSource,typeIndex,denied,invalid);equal(b,caller.leaseId(),survivingParent,denied);
+            equal(b,entered.allocationId(),caller.allocationId(),denied);equal(b,entered.generation(),caller.generation(),denied);equal(b,caller.life(),sourceLifetime,denied);
+            equal(b,field(b,caller.descriptor(),"DescriptorHeader","scope_id"),recipientScope,denied);
+            equal(b,field(b,caller.descriptor(),"DescriptorHeader","owner_actor_id"),rt.actor(),denied);equal(b,field(b,caller.payload(),"ReferencePayload","owner_actor_id"),rt.actor(),denied);
+            atMost(b,caller.lower(),entered.lower(),denied);atMost(b,entered.upper(),caller.upper(),denied);equal(b,and(b,caller.rights(),rights),rights,denied);
+        }
         equal(b,field(b,entered.allocation(),"AllocationHeader","scope_id"),ownerScope,denied);require(b,not(b,eq(b,ownerScope,rt.scope())),denied);
-        atMost(b,caller.lower(),entered.lower(),denied);atMost(b,entered.upper(),caller.upper(),denied);
-        equal(b,and(b,caller.rights(),rights),rights,denied);equal(b,and(b,entered.rights(),rights),rights,denied);
+        equal(b,and(b,entered.rights(),rights),rights,denied);
+        Label unleased=b.label("ordinary-return-entered-unleased"),leaseReady=b.label("ordinary-return-entered-lease-proven");b.branchZero(enteredLease,unleased);
         String l="LeaseRecord";Table leases=table(b,directory,l,invalid);Reg original=lookup(b,leases,enteredLease,invalid);
         expectedField(b,original,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);equal(b,field(b,original,l,"holder_scope"),rt.scope(),denied);
         equal(b,field(b,original,l,"allocation_id"),entered.allocationId(),invalid);equal(b,field(b,original,l,"generation"),entered.generation(),invalid);
         equal(b,field(b,original,l,"parent_lease"),survivingParent,denied);constant(b,field(b,original,l,"shared_scope"),0,denied);constant(b,field(b,original,l,"pin_count"),0,denied);
+        b.jump(leaseReady);b.mark(unleased);constant(b,survivingParent,0,denied);b.mark(leaseReady);
         Label parentless=b.label("ordinary-return-surviving-unleased-source"),read=b.label("ordinary-return-surviving-read"),done=b.label("ordinary-return-source-proven");b.branchZero(survivingParent,parentless);
         Reg parent=lookup(b,leases,survivingParent,invalid);expectedField(b,parent,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);
         equal(b,field(b,parent,l,"holder_scope"),recipientScope,denied);equal(b,field(b,parent,l,"allocation_id"),entered.allocationId(),invalid);equal(b,field(b,parent,l,"generation"),entered.generation(),invalid);
@@ -3178,7 +3189,18 @@ final class R8NativeArenaAllocator {
         atMost(b,field(b,parent,l,"lower"),entered.lower(),denied);atMost(b,entered.upper(),field(b,parent,l,"upper"),denied);
         Reg access=field(b,parent,l,"access");b.branchZero(eq(b,rights,b.literal(3)),read);equal(b,access,code(b,"ENUM_LEASE_ACCESS","WRITE"),denied);b.jump(done);
         b.mark(read);require(b,binary(b,"OR",eq(b,access,code(b,"ENUM_LEASE_ACCESS","READ")),eq(b,access,code(b,"ENUM_LEASE_ACCESS","WRITE"))),denied);b.jump(done);
-        b.mark(parentless);equal(b,field(b,entered.allocation(),"AllocationHeader","owner_actor_id"),rt.actor(),denied);b.mark(done);
+        b.mark(parentless);String a="AllocationHeader",o="OwnerScopeRecord";Reg owner=lookup(b,table(b,directory,o,invalid),ownerScope,invalid);
+        equal(b,field(b,owner,o,"lifetime_id"),sourceLifetime,invalid);Reg ownerActor=field(b,entered.allocation(),a,"owner_actor_id"),kind=field(b,entered.allocation(),a,"kind");
+        equal(b,field(b,owner,o,"actor_id"),ownerActor,invalid);
+        Label module=b.label("ordinary-return-surviving-module-source"),sameActor=b.label("ordinary-return-surviving-actor-source");
+        b.branchZero(eq(b,kind,code(b,"ENUM_ALLOCATION_KIND","TLS")),module);var current=R8NativeActorLowering.currentIdentity(b,rt.context(),invalid);
+        expectedField(b,owner,o,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","THREAD"),denied);
+        equal(b,ownerScope,current.workerScope(),denied);equal(b,sourceLifetime,current.workerLifetime(),denied);
+        var nativeActor=R8NativeActorLowering.nativeActorIdentity(b,rt.context(),ownerActor,current.workerGeneration(),invalid);
+        equal(b,nativeActor.scope(),ownerScope,denied);equal(b,nativeActor.ownerWorker(),current.workerId(),denied);equal(b,nativeActor.ownerWorkerGeneration(),current.workerGeneration(),denied);b.jump(done);
+        b.mark(module);b.branchZero(eq(b,kind,code(b,"ENUM_ALLOCATION_KIND","STATIC")),sameActor);
+        expectedField(b,owner,o,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","MODULE"),denied);b.jump(done);
+        b.mark(sameActor);equal(b,ownerActor,rt.actor(),denied);b.mark(done);
     }
     private static ReturnBorrowPrepared prepareReturnBorrowLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg sourceId,Reg typeIndex,
                                                            Reg recipientScope,Reg rights,boolean leased,IdentityRange identities,ElementParent reparent,

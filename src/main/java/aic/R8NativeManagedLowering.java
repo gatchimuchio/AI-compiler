@@ -37,8 +37,13 @@ final class R8NativeManagedLowering {
         Reg single(){if(pieces.size()!=1||pieces.get(0).bitOffset()!=0)throw invalid("Exact one-piece value required");return pieces.get(0).register();}
     }
     /** Runtime metadata authority is an actual compiler-selected private ABI binding, never an operand-supplied pointer. */
-    record Environment(Graph graph,Layouts layouts,Map<String,Long> nativeTypeIndices,NativeContext context,Reg actor,Reg scope){
+    record Environment(Graph graph,Layouts layouts,Map<String,Long> nativeTypeIndices,NativeContext context,Reg actor,Reg scope,R8NativeOrdinaryDispatch.FrameLoans frameLoans){
+        Environment(Graph graph,Layouts layouts,Map<String,Long> nativeTypeIndices,NativeContext context,Reg actor,Reg scope){
+            this(graph,layouts,nativeTypeIndices,context,actor,scope,null);
+        }
         Environment{Objects.requireNonNull(graph);Objects.requireNonNull(layouts);nativeTypeIndices=Map.copyOf(nativeTypeIndices);}
+        Environment withOrdinaryLoans(R8NativeOrdinaryLoanEntry.EntryRows rows){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,new R8NativeOrdinaryDispatch.FrameLoans(rows,null));}
+        Environment withRetainedOrdinaryLoans(R8NativeHelperPlans.FunctionEntry entry){return new Environment(graph,layouts,nativeTypeIndices,context,actor,scope,new R8NativeOrdinaryDispatch.FrameLoans(null,Objects.requireNonNull(entry)));}
         Reg index(R8WordBuilder b,Type type){
             Long index=nativeTypeIndices.get(type.id());if(index==null||index<=0)throw invalid("Actual DP08 native TypeId registry entry absent: "+type.id());return b.literal(index);
         }

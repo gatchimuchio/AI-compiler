@@ -48,7 +48,7 @@ final class R8NativeActorServices {
         Map<String,Object> nativeSymbols=Json.object(source.get("native_symbols"));boolean windows=recipe.target().id.startsWith("T-W"),darwin=recipe.target().id.startsWith("T-M");Set<String> expected=new HashSet<>(Json.array(nativeSymbols.get(windows?"WINDOWS":"POSIX")).stream().map(Json::text).toList());if(!windows)expected.addAll(Json.array(nativeSymbols.get(darwin?"DARWIN_EXTRA":"LINUX_EXTRA")).stream().map(Json::text).toList());Set<String> actual=new HashSet<>();for(Object raw:Json.array(selected.document().get("selected_endpoints"))){Map<String,Object> endpoint=Json.object(raw);if("APPROVED_NATIVE_API".equals(endpoint.get("kind")))actual.add(Json.text(endpoint.get("native_symbol_or_protocol_id")));}same(expected,actual,"Exact actor native endpoint population");
         return new BoundProvider(recipe,binding,provider,row);
     }
-    record Request(Environment environment,ValueShape handle,ValueShape entry,List<R8NativeValueLowering.Slot> arguments,ValueShape capability,ValueShape effect,ValueShape deadline,ValueShape reason,R8NativeSelector.Admission originalAdmission){Request{Objects.requireNonNull(environment);Objects.requireNonNull(effect);Objects.requireNonNull(originalAdmission);arguments=List.copyOf(arguments);}}
+    record Request(Environment environment,ValueShape handle,ValueShape entry,List<R8NativeValueLowering.Slot> arguments,ValueShape capability,ValueShape effect,ValueShape deadline,ValueShape reason,R8NativeSelector.Admission originalAdmission,R8NativeHelperPlans.FrameShape terminalLayout){Request{Objects.requireNonNull(environment);Objects.requireNonNull(effect);arguments=List.copyOf(arguments);}}
     record Handle(Reg descriptor,Reg id,Reg generation,Reg holderActor,Reg holderScope,Reg registeredOwner){}
     record Admission(Reg registry,Reg realm,Reg realmId,Reg realmGeneration,Reg actor,Reg actorGeneration,Reg actorScope,Reg occurrence,Reg reservation,Reg authorization,Reg waiterReservation,R8NativeSyncLowering.Deadline deadline){Admission{for(Object item:List.of(registry,realm,realmId,realmGeneration,actor,actorGeneration,actorScope,occurrence,reservation,authorization,waiterReservation,deadline))Objects.requireNonNull(item);}}
     record Spawn(Admission admission,Reg actorId,Reg actorGeneration,Reg actorScope,Reg actorLifetime,Reg handleId,Reg handleGeneration,Reg handleDescriptor,Reg workerId,Reg workerGeneration,Reg workerReservation,Reg entryPlan,Reg argsEnvelope,Reg childToken,Reg parentStartIntent,Reg resourceReservation){Spawn{for(Object item:List.of(admission,actorId,actorGeneration,actorScope,actorLifetime,handleId,handleGeneration,handleDescriptor,workerId,workerGeneration,workerReservation,entryPlan,argsEnvelope,childToken,parentStartIntent,resourceReservation))Objects.requireNonNull(item);}}
@@ -61,10 +61,13 @@ final class R8NativeActorServices {
 
     record OwnerArgumentReceipt(int ordinal,List<R8LegalIR.PathStep> path,Reg active,Reg sourceDescriptor,Reg recipientDescriptor,Reg argsEnvelope,Reg evidence){OwnerArgumentReceipt{path=List.copyOf(path);}}
     record CarrierArgumentReceipt(Reg argsEnvelope,R8NativeActorCarrierTransport.Receipt transfer){}
-    record HandoffReceipt(Reg argsReceipt,Reg tokenReceipt,Reg observation,List<SharedArgumentReceipt> shared,List<OwnerArgumentReceipt> owners,List<CarrierArgumentReceipt> carriers){HandoffReceipt{shared=List.copyOf(shared);owners=List.copyOf(owners);carriers=List.copyOf(carriers);}}
+    record CapabilityArgumentReceipt(Reg argsEnvelope,R8NativeCapabilityLoan.Receipt transfer){}
+    record ValueArgumentReceipt(Reg argsEnvelope,R8NativeActorValueTransport.Receipt transfer){}
+    record HandoffReceipt(Reg argsReceipt,Reg tokenReceipt,Reg observation,List<SharedArgumentReceipt> shared,List<OwnerArgumentReceipt> owners,List<CarrierArgumentReceipt> carriers,List<CapabilityArgumentReceipt> loans,List<ValueArgumentReceipt> values){HandoffReceipt{shared=List.copyOf(shared);owners=List.copyOf(owners);carriers=List.copyOf(carriers);loans=List.copyOf(loans);values=List.copyOf(values);}}
     record Activation(Reg state,Reg observation){}
     /** A prepared actual event/capability/typed ownership transaction. */
     record PreparedResult(Reg preparation,Reg resultPacket,Reg observation){}
+    record JoinConsumption(Reg originalPacket,Reg recipientPacket,Reg handleDescriptor,Reg event,Reg sourceClosure,Reg recipientReceipt,Reg observation){}
     record TerminalProof(Reg kind,Reg packet,Reg cleanup,Reg tls,Reg quiescence,Reg proof){}
     record ReapReceipt(Reg status,Reg nativeIdentity,Reg workerId,Reg workerGeneration,Reg quiescence,Reg cleanup,Reg tls,Reg physicalTlsRelease,Reg handleClosed,Reg observation){}
     interface Runtime extends R8NativeActorOwnerTransport.Authority {
@@ -82,17 +85,22 @@ final class R8NativeActorServices {
         /** Actual admission reserves the capacity, typed slot and exact source/recipient grant before external creation. */
         R8NativeSharedTransport.SpawnReservation reserveSharedArgument(R8WordBuilder b,Spawn spawn,R8NativeSharedTransport.SpawnArgument argument,Label denied,Label unknown);
         R8NativeActorCarrierTransport.Material reserveCarrierArguments(R8WordBuilder b,Request request,Spawn spawn,List<R8NativePrivateCarrierTransfer.Leaf> leaves,Label denied,Label unknown);
+        R8NativeCapabilityLoan.ActorMaterial reserveCapabilityLoans(R8WordBuilder b,Request request,Spawn spawn,List<R8NativePrivateCarrierTransfer.Leaf> leaves,Label denied,Label unknown);
+        R8NativeActorValueTransport.Material reserveValueArguments(R8WordBuilder b,Request request,Spawn spawn,List<R8NativePrivateCarrierTransfer.Leaf> leaves,Label denied,Label unknown);
         /** Stage all other exact argument and child-token plans while leaving the listed shared slots private and pending. */
-        Handoff prepareHandoff(R8WordBuilder b,Spawn spawn,Birth actual,R8NativeSharedBoundary.SpawnBatch shared,R8NativeActorOwnerTransport.Pending owners,R8NativeActorCarrierTransport.Pending carriers,Label unavailable);
+        Handoff prepareHandoff(R8WordBuilder b,Spawn spawn,Birth actual,R8NativeSharedBoundary.SpawnBatch shared,R8NativeActorOwnerTransport.Pending owners,R8NativeActorCarrierTransport.Pending carriers,R8NativeCapabilityLoan.Group loans,R8NativeActorValueTransport.Pending values,Label unavailable);
         /** Consume the exact sealed plan once; shared slots bind only the replacement descriptor, never the source carrier. */
-        HandoffReceipt commitHandoff(R8WordBuilder b,Spawn spawn,Handoff actual,Reg startEvent,Reg startClock,List<R8NativeValueLowering.Slot> arguments,List<R8NativeSharedTransport.PublishedStart> shared,R8NativeActorOwnerTransport.Publication owners,R8NativeActorCarrierTransport.Publication carriers,Label unresolved);
+        HandoffReceipt commitHandoff(R8WordBuilder b,Spawn spawn,Handoff actual,Reg startEvent,Reg startClock,List<R8NativeValueLowering.Slot> arguments,List<R8NativeSharedTransport.PublishedStart> shared,R8NativeActorOwnerTransport.Publication owners,R8NativeActorCarrierTransport.Publication carriers,R8NativeCapabilityLoan.Group loans,R8NativeActorValueTransport.Publication values,Label unresolved);
         /** Thread activation dispatch once outside the shared monitor, actual pthread gate or exact Windows resume. */
         Activation activateNative(R8WordBuilder b,Spawn spawn,Birth actual,HandoffReceipt handed);
         Reg preparePublishHandle(R8WordBuilder b,Spawn spawn,Label unavailable);
         void publishHandle(R8WordBuilder b,Spawn spawn,Reg prepared,Reg event);
-        Reg abandonSpawn(R8WordBuilder b,Spawn spawn,Birth actual,R8NativeSharedBoundary.SpawnBatch shared,R8NativeActorOwnerTransport.Pending owners,R8NativeActorCarrierTransport.Pending carriers);
+        Reg abandonSpawn(R8WordBuilder b,Spawn spawn,Birth actual,R8NativeSharedBoundary.SpawnBatch shared,R8NativeActorOwnerTransport.Pending owners,R8NativeActorCarrierTransport.Pending carriers,R8NativeCapabilityLoan.Group loans,R8NativeActorValueTransport.Pending values);
         PreparedResult prepareJoinResult(R8WordBuilder b,Admission a,Reg row,Handle handle,Reg terminalPacket,Label unavailable);
-        void consumeJoinResult(R8WordBuilder b,Admission a,Handle handle,PreparedResult actual,Reg event);
+        Reg joinTransferGate(R8WordBuilder b,Admission a,Reg terminalPacket,R8NativeHelperPlans.FrameShape shape,Label unknown);
+        R8NativeActorResultTransport.Material reserveJoinTransfer(R8WordBuilder b,Request request,JoinProof join,PreparedResult selected,Reg atomicGate,Label unavailable,Label unknown);
+        Reg abandonJoinTransfer(R8WordBuilder b,Admission a,PreparedResult selected,Reg event,Label unknown);
+        JoinConsumption consumeJoinResult(R8WordBuilder b,Admission a,Handle handle,PreparedResult actual,R8NativeActorResultTransport.Publication publication,Reg event,Label unknown);
         Reg prepareDetach(R8WordBuilder b,Admission a,Reg row,Handle handle,Reg reaperActor,Reg reaperGeneration,Label unavailable);
         void consumeDetach(R8WordBuilder b,Admission a,Handle handle,Reg detached,Reg event);
         Reg prepareCancellation(R8WordBuilder b,Admission a,Reg row,ValueShape reason,Label unavailable);
@@ -162,6 +170,7 @@ final class R8NativeActorServices {
         private JoinProof(Admission admission,Reg row,Handle handle,Reg packet,Kind kind,PreparedEvent joined){this.admission=admission;this.row=row;this.handle=handle;this.packet=packet;this.kind=kind;this.joined=joined;}
         Reg packet(){return packet;}Admission admission(){return admission;}Reg event(){return joined.clock().eventId();}Reg clock(){return joined.clock().clockId();}Reg evidence(){return joined.evidence();}
         Reg child(R8WordBuilder b){return actor(b,row,"actor_id");}Reg childGeneration(R8WordBuilder b){return actor(b,row,"actor_generation");}Reg childScope(R8WordBuilder b){return actor(b,row,"actor_scope");}Reg childLifetime(R8WordBuilder b){return actor(b,row,"actor_lifetime");}Reg terminalEvent(R8WordBuilder b){return actor(b,row,"terminal_event");}Reg terminalClock(R8WordBuilder b){return actor(b,row,"terminal_clock");}Reg quiescence(R8WordBuilder b){return actor(b,row,"quiescence_observation");}Reg entryPlan(R8WordBuilder b){return actor(b,row,"entry_plan");}
+        Reg terminalKind(R8WordBuilder b){return actor(b,row,"terminal_kind");}
         void verify(R8WordBuilder b,Environment recipient,Reg directory,boolean committed,Label unknown){
             pointer(b,row,8,unknown);owner(b,admission,row,handle,kind,unknown,unknown);requireWaiter(b,row,admission,unknown);nonzero(b,quiescent(b,row,kind,unknown),unknown);expect(b,actor(b,row,"handle_state"),"HANDLE","JOINABLE",unknown);expect(b,actor(b,row,"result_state"),"RESULT","AVAILABLE",unknown);equal(b,actor(b,row,"result_packet"),packet,unknown);
             var current=R8NativeActorLowering.currentIdentity(b,recipient.context(),unknown);equal(b,recipient.actor(),admission.actor(),unknown);equal(b,recipient.scope(),admission.actorScope(),unknown);equal(b,current.actorId(),admission.actor(),unknown);equal(b,current.actorGeneration(),admission.actorGeneration(),unknown);equal(b,current.actorScope(),admission.actorScope(),unknown);equal(b,joined.clock().actorId(),admission.actor(),unknown);equal(b,joined.clock().actorGeneration(),admission.actorGeneration(),unknown);
@@ -224,8 +233,28 @@ final class R8NativeActorServices {
         Registry current=registry(b,request,a,f.heldUnknown);b.move(actualRow,actorLookup(b,current,handle.id(),handle.generation(),true,f.heldUnknown));owner(b,a,actualRow,handle,kind,f.heldUnknown,f.heldUnknown);requireWaiter(b,actualRow,a,f.heldUnknown);Reg elapsed=expired(b,runtime,a,true,guard,f.heldUnknown);
         Label first=b.label("actor-join-first-predicate");b.branchZero(waited,first);b.branchZero(elapsed,first);b.jump(timeout);b.mark(first);b.branchZero(quiescent(b,actualRow,kind,f.heldUnknown),park);b.jump(consume);b.mark(park);Label sleep=b.label("actor-join-sleep");b.branchZero(elapsed,sleep);b.jump(timeout);b.mark(sleep);waitGate(b,runtime,a,true,f.gateUnknown);b.literal(waited,1);b.jump(predicate);
         b.mark(consume);Reg packet=actor(b,actualRow,"result_packet");PreparedResult selected=runtime.prepareJoinResult(b,a,actualRow,handle,packet,f.heldUnknown);equal(b,selected.resultPacket(),packet,f.heldUnknown);nonzero(b,selected.preparation(),f.heldUnknown);nonzero(b,selected.observation(),f.heldUnknown);
-        Registry settledRegistry=kind==Kind.THREAD?registry(b,request,a,f.heldUnknown):null;Queue heldReaper=kind==Kind.THREAD?queue(b,settledRegistry,"reaper",f.heldUnknown):null;if(kind==Kind.THREAD){constant(b,actor(b,actualRow,"queue_reservation"),2,f.heldUnknown);nonzero(b,heldReaper.reserved(),f.heldUnknown);}PreparedEvent joined=prepare(b,runtime,request,a,"TERMINAL_JOIN",List.of(new R8NativeSyncLowering.ClockSource(actor(b,actualRow,"terminal_event"),actor(b,actualRow,"terminal_clock"))),selected.observation(),f.heldUnknown);
-        if(kind==Kind.THREAD)settleQueueReservation(b,settledRegistry,heldReaper,actualRow);actor(b,actualRow,"handle_state",b.literal(code("HANDLE","RETIRED")));actor(b,actualRow,"result_state",b.literal(code("RESULT","CONSUMED")));clearWaiter(b,actualRow);actor(b,actualRow,"latest_observation",joined.evidence());runtime.consumeJoinResult(b,a,handle,selected,joined.clock().eventId());commit(b,runtime,joined);runtime.retireJoinedMetadata(b,a,actualRow,joined.clock().eventId());f.known(kind==Kind.THREAD?Outcome.JOINED:Outcome.READY,joined.evidence(),b.literal(0),packet);
+        Registry settledRegistry=kind==Kind.THREAD?registry(b,request,a,f.heldUnknown):null;Queue heldReaper=kind==Kind.THREAD?queue(b,settledRegistry,"reaper",f.heldUnknown):null;if(kind==Kind.THREAD){constant(b,actor(b,actualRow,"queue_reservation"),2,f.heldUnknown);nonzero(b,heldReaper.reserved(),f.heldUnknown);}
+        var terminalLayout=Objects.requireNonNull(request.terminalLayout(),"Exact selected actor terminal frame required");
+        Reg atomic=runtime.joinTransferGate(b,a,packet,terminalLayout,f.heldUnknown);pointer(b,atomic,4,f.heldUnknown);acquire(b,atomic);
+        Label prepareUnknown=b.label("actor-join-event-unknown"),stageUnknown=b.label("actor-join-transfer-stage-unknown"),stageDenied=b.label("actor-join-transfer-not-started"),commitUnknown=b.label("actor-join-transfer-commit-unknown");
+        PreparedEvent joined=prepare(b,runtime,request,a,"TERMINAL_JOIN",List.of(new R8NativeSyncLowering.ClockSource(actor(b,actualRow,"terminal_event"),actor(b,actualRow,"terminal_clock"))),selected.observation(),prepareUnknown);
+        JoinProof proof=new JoinProof(a,actualRow,handle,packet,kind,joined);Reg directory=directory(b,request.environment().context(),stageUnknown);
+        var material=Objects.requireNonNull(runtime.reserveJoinTransfer(b,request,proof,selected,atomic,stageDenied,stageUnknown));equal(b,atomic,material.atomicGate(),stageUnknown);
+        var pending=R8NativeActorResultTransport.stageLocked(b,request.environment(),directory,proof,request.handle().type(),terminalLayout,material,stageDenied,stageDenied,stageDenied,stageUnknown);
+        // Actual terminal synchronization precedes recipient publication. The waiting holder and atomic gate remain reserved.
+        commit(b,runtime,joined);b.move(f.observation,joined.evidence());Reg gate=directoryLock(b,directory);acquire(b,gate);
+        var publication=R8NativeActorResultTransport.commitLocked(b,pending,joined.evidence(),commitUnknown);
+        nonzero(b,publication.packet(),commitUnknown);nonzero(b,publication.observation(),commitUnknown);
+        JoinConsumption consumed=Objects.requireNonNull(runtime.consumeJoinResult(b,a,handle,selected,publication,joined.clock().eventId(),commitUnknown));
+        equal(b,consumed.originalPacket(),packet,commitUnknown);equal(b,consumed.recipientPacket(),publication.packet(),commitUnknown);equal(b,consumed.handleDescriptor(),handle.descriptor(),commitUnknown);equal(b,consumed.event(),joined.clock().eventId(),commitUnknown);equal(b,consumed.recipientReceipt(),publication.observation(),commitUnknown);
+        nonzero(b,consumed.sourceClosure(),commitUnknown);nonzero(b,consumed.observation(),commitUnknown);
+        Reg handleRecord=lookup(b,table(b,directory,"DescriptorHeader",commitUnknown),handle.descriptor(),commitUnknown);Reg handleState=field(b,handleRecord,"DescriptorHeader","state");require(b,or(b,eq(b,handleState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","CLOSED"))),or(b,eq(b,handleState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"))),eq(b,handleState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED"))))),commitUnknown);
+        if(kind==Kind.THREAD)settleQueueReservation(b,settledRegistry,heldReaper,actualRow);actor(b,actualRow,"handle_state",b.literal(code("HANDLE","RETIRED")));actor(b,actualRow,"result_state",b.literal(code("RESULT","CONSUMED")));clearWaiter(b,actualRow);actor(b,actualRow,"latest_observation",consumed.observation());b.move(f.observation,consumed.observation());
+        release(b,gate);release(b,atomic);runtime.retireJoinedMetadata(b,a,actualRow,joined.clock().eventId());f.known(kind==Kind.THREAD?Outcome.JOINED:Outcome.READY,consumed.observation(),b.literal(0),publication.packet());
+        b.mark(prepareUnknown);release(b,atomic);b.jump(f.heldUnknown);
+        b.mark(stageDenied);Reg abandoned=runtime.abandonJoinTransfer(b,a,selected,joined.clock().eventId(),stageUnknown);nonzero(b,abandoned,stageUnknown);release(b,joined.directoryGate());release(b,atomic);clearWaiter(b,actualRow);b.move(f.observation,abandoned);f.release();b.jump(f.denied);
+        b.mark(stageUnknown);release(b,joined.directoryGate());release(b,atomic);b.jump(f.heldUnknown);
+        b.mark(commitUnknown);release(b,gate);release(b,atomic);b.jump(f.heldUnknown);
         b.mark(timeout);PreparedEvent elapsedEvent=prepare(b,runtime,request,a,"ACTOR_WAIT_TIMEOUT",List.of(),b.literal(0),f.heldUnknown);clearWaiter(b,actualRow);actor(b,actualRow,"latest_observation",elapsedEvent.evidence());commit(b,runtime,elapsedEvent);f.known(Outcome.TIMEOUT,elapsedEvent.evidence(),b.literal(0),b.literal(0));
         b.mark(guard);clearWaiter(b,actualRow);f.guard();b.mark(rejected);f.reject(Failure.STALE_HANDLE);b.mark(busy);f.reject(Failure.ACTIVE_JOIN);b.mark(self);f.reject(Failure.RECURSIVE_JOIN);return f.finish();
     }
@@ -299,6 +328,35 @@ final class R8NativeActorServices {
             if(parameter.passMode().equals("MOVE"))plans.add(R8NativeOwnerBoundary.plan(b,request.environment(),i,slot,invalid));
         }return List.copyOf(plans);
     }
+    private static boolean containedCarrier(aic.R8TypedCore.Type type){return Set.of(TypeKind.REFERENCE,TypeKind.DYNAMIC_ARRAY,TypeKind.BYTES,TypeKind.STRING,TypeKind.FUNCTION_REF,TypeKind.RAW_PTR,TypeKind.CAPABILITY_HANDLE,TypeKind.TASK,TypeKind.THREAD,TypeKind.EFFECT_TOKEN).contains(type.kind());}
+    /** Every active managed or externally authorized argument path must have its own product transport plan. */
+    private static void verifyArgumentCoverage(R8WordBuilder b,Request request,List<R8NativeSharedBoundary.Plan> shared,List<R8NativeOwnerBoundary.Plan> owners,List<R8NativePrivateCarrierTransfer.Leaf> protectedLeaves,List<R8NativePrivateCarrierTransfer.Leaf> values,Label unavailable,Label unknown){
+        List<Set<Integer>> covered=new ArrayList<>();for(int i=0;i<request.arguments().size();i++)covered.add(new HashSet<>());
+        for(var plan:shared)for(var leaf:plan.leaves())covered.get(plan.ordinal()).add(leaf.pieceOrdinal());
+        for(var plan:owners)for(var leaf:plan.leaves()){var pieces=covered.get(plan.ordinal());pieces.add(leaf.descriptorIndex());if(leaf.lengthIndex()>=0){pieces.add(leaf.lengthIndex());pieces.add(leaf.capacityIndex());}}
+        for(var population:List.of(protectedLeaves,values))for(var leaf:population){var pieces=covered.get(leaf.ordinal());pieces.add(leaf.descriptorIndex());if(leaf.lengthIndex()>=0)pieces.add(leaf.lengthIndex());}
+        for(int i=0;i<request.arguments().size();i++){
+            var slot=request.arguments().get(i);var source=new R8NativeValueLowering.Slot(slot.id(),slot.type(),slot.pieces(),R8NativeValueLowering.snapshotActive(b,request.environment().graph(),slot,unknown));
+            for(int j=0;j<slot.pieces().size();j++){
+                var piece=slot.pieces().get(j);var type=piece.type();if(!containedCarrier(type)||covered.get(i).contains(j))continue;
+                Reg active=R8NativeSharedBoundary.activePath(b,request.environment().graph(),source,piece.path(),type);
+                if(type.kind()==TypeKind.REFERENCE&&R8TypedCore.bool(type.definition(),"nullable"))active=and(b,active,not(b,eq(b,source.registers().get(j),b.literal(0))));
+                constant(b,active,0,unavailable);
+            }
+        }
+    }
+    /** Build the child argument bank from the original admitted typed values, then apply exact protected replacements. */
+    private static List<R8NativeValueLowering.Slot> originalArgumentBank(R8WordBuilder b,Request request,Handoff handoff,Label unknown){
+        if(handoff.arguments().size()!=request.arguments().size())throw invalid("Actual prepared actor argument population differs");List<R8NativeValueLowering.Slot> result=new ArrayList<>();
+        for(int i=0;i<request.arguments().size();i++){
+            var source=request.arguments().get(i);var recipient=handoff.arguments().get(i);same(source.type(),recipient.type(),"Actual actor argument TypeId");if(source.pieces().size()!=recipient.pieces().size())throw invalid("Actual actor argument piece population differs");
+            List<Reg> words=R8NativeValueLowering.snapshotActive(b,request.environment().graph(),source,unknown),prepared=R8NativeValueLowering.snapshotActive(b,request.environment().graph(),recipient,unknown);
+            for(int j=0;j<words.size();j++){
+                var left=source.pieces().get(j);var right=recipient.pieces().get(j);same(left.type(),right.type(),"Actual actor argument piece TypeId");same(left.path(),right.path(),"Actual actor argument piece path");same(left.bitWidth(),right.bitWidth(),"Actual actor argument piece width");same(left.byteOffset(),right.byteOffset(),"Actual actor argument piece offset");
+                if(!containedCarrier(left.type()))equal(b,words.get(j),prepared.get(j),unknown);
+            }result.add(new R8NativeValueLowering.Slot(recipient.id(),recipient.type(),recipient.pieces(),words));
+        }return List.copyOf(result);
+    }
     private static void verifySharedArguments(R8WordBuilder b,Spawn spawn,HandoffReceipt handed,List<R8NativeSharedTransport.PublishedStart> shared,Label unknown){
         if(handed.shared().size()!=shared.size())throw invalid("Actual shared actor argument receipt population differs");
         for(int i=0;i<shared.size();i++){
@@ -334,6 +392,48 @@ final class R8NativeActorServices {
             for(int j=0;j<left.size();j++)equal(b,left.get(j),right.get(j),unknown);
         }
     }
+    private static void verifyCapabilityArguments(R8WordBuilder b,Spawn spawn,HandoffReceipt handed,R8NativeCapabilityLoan.Group actual,Label unknown){
+        List<R8NativeCapabilityLoan.Receipt> expected=actual==null?List.of():actual.receipts();
+        if(handed.loans().size()!=expected.size())throw invalid("Actual actor capability loan receipt population differs");
+        for(int i=0;i<expected.size();i++){var receipt=handed.loans().get(i);equal(b,receipt.argsEnvelope(),spawn.argsEnvelope(),unknown);R8NativeCapabilityLoan.verifyReceipt(b,expected.get(i),receipt.transfer(),unknown);}
+    }
+    private static void verifyValueArguments(R8WordBuilder b,Spawn spawn,HandoffReceipt handed,R8NativeActorValueTransport.Publication actual,Label unknown){
+        List<R8NativeActorValueTransport.Receipt> expected=actual==null?List.of():actual.receipts();
+        if(handed.values().size()!=expected.size())throw invalid("Actual actor immutable and raw argument receipt population differs");
+        for(int i=0;i<expected.size();i++){
+            var envelope=handed.values().get(i);var before=expected.get(i);var after=envelope.transfer();equal(b,envelope.argsEnvelope(),spawn.argsEnvelope(),unknown);
+            same(before.ordinal(),after.ordinal(),"Actor retained value ordinal");same(before.piece(),after.piece(),"Actor retained value piece");same(before.path(),after.path(),"Actor retained value path");same(before.mode(),after.mode(),"Actor retained value pass mode");equal(b,before.active(),after.active(),unknown);
+            List<Reg> left=before.words(),right=after.words();if(left.size()!=right.size())throw invalid("Actor retained value receipt geometry differs");for(int j=0;j<left.size();j++)equal(b,left.get(j),right.get(j),unknown);
+        }
+    }
+    private static R8NativeActorValueTransport.Pending stageValueArguments(R8WordBuilder b,Flow f,Spawn spawn,List<R8NativePrivateCarrierTransfer.Leaf> leaves,R8NativeActorValueTransport.Material material){
+        if(leaves.isEmpty())return null;
+        Request request=f.request;Environment env=request.environment();Reg directory=directory(b,env.context(),f.heldUnknown),gate=directoryLock(b,directory);
+        Label denied=b.label("actor-value-stage-denied"),unknown=b.label("actor-value-stage-unknown"),done=b.label("actor-value-stage-done");acquire(b,gate);
+        var pending=R8NativeActorValueTransport.stageLocked(b,env,request.originalAdmission().operation().node(),directory,spawn,leaves,material,denied,denied,unknown);
+        release(b,gate);b.jump(done);b.mark(denied);release(b,gate);f.release();b.jump(f.denied);b.mark(unknown);release(b,gate);b.jump(f.heldUnknown);b.mark(done);return pending;
+    }
+    private static R8NativeActorValueTransport.Publication commitValueArguments(R8WordBuilder b,Flow f,Spawn spawn,StartProof proof,R8NativeActorValueTransport.Pending pending,PreparedEvent started,List<R8NativeValueLowering.Slot> arguments){
+        if(pending==null)return null;
+        Request request=f.request;Environment env=request.environment();Reg directory=directory(b,env.context(),f.heldUnknown),gate=directoryLock(b,directory);
+        Label unknown=b.label("actor-value-commit-unknown"),done=b.label("actor-value-commit-done");acquire(b,gate);
+        var actual=R8NativeActorValueTransport.commitLocked(b,env,request.originalAdmission().operation().node(),directory,spawn,proof,pending,started.clock().eventId(),started.clock().clockId(),arguments,unknown);
+        release(b,gate);b.jump(done);b.mark(unknown);release(b,gate);b.jump(f.heldUnknown);b.mark(done);return actual;
+    }
+    private static R8NativeCapabilityLoan.Group stageCapabilityArguments(R8WordBuilder b,Flow f,List<R8NativePrivateCarrierTransfer.Leaf> leaves,R8NativeCapabilityLoan.ActorMaterial material){
+        if(leaves.isEmpty())return null;
+        Request request=f.request;Environment env=request.environment();Reg directory=directory(b,env.context(),f.heldUnknown),gate=directoryLock(b,directory);
+        Label denied=b.label("actor-loan-stage-denied"),unknown=b.label("actor-loan-stage-unknown"),done=b.label("actor-loan-stage-done");acquire(b,gate);
+        var pending=R8NativeCapabilityLoan.stageActorLocked(b,env,request.originalAdmission().operation().node(),directory,leaves,material,denied,denied,denied,unknown);
+        release(b,gate);b.jump(done);b.mark(denied);release(b,gate);f.release();b.jump(f.denied);b.mark(unknown);release(b,gate);b.jump(f.heldUnknown);b.mark(done);return pending;
+    }
+    private static R8NativeCapabilityLoan.Group commitCapabilityArguments(R8WordBuilder b,Flow f,StartProof proof,List<R8NativePrivateCarrierTransfer.Leaf> leaves,R8NativeCapabilityLoan.ActorMaterial material,R8NativeCapabilityLoan.Group pending,PreparedEvent started){
+        if(pending==null)return null;
+        Request request=f.request;Environment env=request.environment();Reg directory=directory(b,env.context(),f.heldUnknown),gate=directoryLock(b,directory);
+        Label unknown=b.label("actor-loan-commit-unknown"),done=b.label("actor-loan-commit-done");acquire(b,gate);
+        var actual=R8NativeCapabilityLoan.commitActorLocked(b,env,request.originalAdmission().operation().node(),directory,leaves,material,pending,proof,started.clock().eventId(),started.clock().clockId(),unknown);
+        release(b,gate);b.jump(done);b.mark(unknown);release(b,gate);b.jump(f.heldUnknown);b.mark(done);return actual;
+    }
     private static R8NativeActorCarrierTransport.Pending stageCarrierArguments(R8WordBuilder b,Flow f,Spawn spawn,List<R8NativePrivateCarrierTransfer.Leaf> leaves,R8NativeActorCarrierTransport.Material material){
         if(leaves.isEmpty())return null;
         Request request=f.request;Environment env=request.environment();Reg directory=directory(b,env.context(),f.heldUnknown),gate=directoryLock(b,directory);
@@ -344,7 +444,7 @@ final class R8NativeActorServices {
         b.mark(denied);release(b,gate);f.release();b.jump(f.denied);
         b.mark(unknown);release(b,gate);b.jump(f.heldUnknown);b.mark(done);return pending;
     }
-    private static void verifySpawnReservations(R8WordBuilder b,Flow f,R8NativeSharedBoundary.SpawnBatch shares,R8NativeActorOwnerTransport.Pending owners,R8NativeActorCarrierTransport.Pending carriers){
+    private static void verifySpawnReservations(R8WordBuilder b,Flow f,R8NativeSharedBoundary.SpawnBatch shares,R8NativeActorOwnerTransport.Pending owners,R8NativeActorCarrierTransport.Pending carriers,R8NativeCapabilityLoan.Group loans,R8NativeCapabilityLoan.ActorMaterial loanMaterial){
         Reg directory=directory(b,f.request.environment().context(),f.heldUnknown),gate=directoryLock(b,directory);
         Label denied=b.label("actor-joint-reservation-denied"),unknown=b.label("actor-joint-reservation-unknown"),done=b.label("actor-joint-reservation-ready");acquire(b,gate);
         Reg descriptors=b.literal(0),slices=b.literal(0);List<R8NativeScopedForestShares.ActiveRange> ranges=new ArrayList<>();
@@ -356,6 +456,13 @@ final class R8NativeActorServices {
         if(carriers!=null){
             b.move(descriptors,checkedAdd(b,descriptors,carriers.count(),unknown));
             ranges.add(new R8NativeScopedForestShares.ActiveRange(not(b,eq(b,carriers.count(),b.literal(0))),carriers.material().identities()));
+        }
+        if(loans!=null){
+            b.move(descriptors,checkedAdd(b,descriptors,loans.count(),unknown));ranges.add(new R8NativeScopedForestShares.ActiveRange(not(b,eq(b,loans.count(),b.literal(0))),loanMaterial.identities()));
+            if(carriers!=null)for(var loan:loans.receipts())for(var carrier:carriers.leaves())if(carrier.leaf().type().kind()==TypeKind.CAPABILITY_HANDLE){
+                Label inactive=b.label("actor-capability-exclusive-resource-inactive");b.branchZero(and(b,loan.active(),carrier.leaf().active()),inactive);
+                constant(b,eq(b,loan.source(),carrier.grant().sourceDescriptor()),0,denied);constant(b,and(b,eq(b,loan.handle(),carrier.handle()),eq(b,loan.generation(),carrier.generation())),0,denied);b.mark(inactive);
+            }
         }
         if(owners!=null){
             Reg external=checkedAdd(b,owners.cells(),owners.linearCells(),unknown);
@@ -389,15 +496,25 @@ final class R8NativeActorServices {
         for(Reg field:List.of(spawn.actorId(),spawn.actorGeneration(),spawn.actorScope(),spawn.actorLifetime(),spawn.handleId(),spawn.handleGeneration(),spawn.handleDescriptor(),spawn.workerId(),spawn.workerGeneration(),spawn.workerReservation(),spawn.entryPlan(),spawn.argsEnvelope(),spawn.childToken(),spawn.parentStartIntent(),spawn.resourceReservation()))nonzero(b,field,f.preUnknown);
         require(b,not(b,eq(b,spawn.actorId(),a.actor())),f.preUnknown);
         List<R8NativeSharedBoundary.Plan> sharedPlans=sharedArguments(b,request,f.preUnknown);
+        var ownerPlans=ownerArguments(b,request,f.preUnknown);
+        var protectedLeaves=R8NativeActorCarrierTransport.plans(b,request,f.preUnknown);
+        var loanLeaves=protectedLeaves.stream().filter(R8NativeCapabilityLoan::supports).toList();var carrierLeaves=protectedLeaves.stream().filter(leaf->!R8NativeCapabilityLoan.supports(leaf)).toList();
+        var valueLeaves=R8NativeActorValueTransport.plans(b,request,f.preUnknown);
+        verifyArgumentCoverage(b,request,sharedPlans,ownerPlans,protectedLeaves,valueLeaves,f.denied,f.preUnknown);
         var pendingShares=R8NativeSharedBoundary.stageSpawn(b,request.environment(),runtime,spawn,sharedPlans,f.denied,f.preUnknown);
-        var pendingOwners=R8NativeActorOwnerTransport.stage(b,request.environment(),spawn,runtime,ownerArguments(b,request,f.preUnknown),f.denied,f.preUnknown);
-        var carrierLeaves=R8NativeActorCarrierTransport.plans(b,request,f.preUnknown);
+        var pendingOwners=R8NativeActorOwnerTransport.stage(b,request.environment(),spawn,runtime,ownerPlans,f.denied,f.preUnknown);
         var carrierMaterial=carrierLeaves.isEmpty()?null:Objects.requireNonNull(runtime.reserveCarrierArguments(b,request,spawn,carrierLeaves,f.denied,f.preUnknown));
         if(carrierMaterial!=null&&carrierMaterial.occurrence()!=request.originalAdmission())throw invalid("Exact source actor operation admission required");
+        var loanMaterial=loanLeaves.isEmpty()?null:Objects.requireNonNull(runtime.reserveCapabilityLoans(b,request,spawn,loanLeaves,f.denied,f.preUnknown));
+        if(loanMaterial!=null&&(loanMaterial.boundary().spawn()!=spawn||loanMaterial.boundary().occurrence()!=request.originalAdmission()))throw invalid("Exact source actor capability loan admission required");
+        var valueMaterial=valueLeaves.isEmpty()?null:Objects.requireNonNull(runtime.reserveValueArguments(b,request,spawn,valueLeaves,f.denied,f.preUnknown));
+        if(valueMaterial!=null&&valueMaterial.occurrence()!=request.originalAdmission())throw invalid("Exact source actor value operation admission required");
         f.acquire();Label guard=b.label("actor-spawn-guard"),notStarted=b.label("actor-spawn-proved-unstarted"),knownBirth=b.label("actor-spawn-proved-gated");
         expired(b,runtime,a,false,guard,f.heldUnknown);
         var pendingCarriers=stageCarrierArguments(b,f,spawn,carrierLeaves,carrierMaterial);
-        verifySpawnReservations(b,f,pendingShares,pendingOwners,pendingCarriers);
+        var pendingLoans=stageCapabilityArguments(b,f,loanLeaves,loanMaterial);
+        var pendingValues=stageValueArguments(b,f,spawn,valueLeaves,valueMaterial);
+        verifySpawnReservations(b,f,pendingShares,pendingOwners,pendingCarriers,pendingLoans,loanMaterial);
         Registry reg=registry(b,request,a,f.heldUnknown);uniqueSpawnIdentities(b,reg,spawn,f.heldUnknown);
         require(b,ult(b,reg.used(),reg.capacity()),f.heldUnknown);Reg newRow=row(b,reg,reg.used(),f.heldUnknown),next=checkedAdd(b,reg.used(),b.literal(1),f.heldUnknown);
         String queueName=kind==Kind.THREAD?"reaper":"ready";long queueCode=kind==Kind.THREAD?2:1;
@@ -423,7 +540,7 @@ final class R8NativeActorServices {
         b.mark(notStarted);f.reacquire();Registry stoppedRegistry=registry(b,request,a,f.heldUnknown);
         Reg stopped=reservedActor(b,stoppedRegistry,spawn,kind,"RESERVED","CLOSED",f.heldUnknown);Queue stoppedQueue=queue(b,stoppedRegistry,queueName,f.heldUnknown);
         constant(b,actor(b,stopped,"queue_reservation"),queueCode,f.heldUnknown);nonzero(b,stoppedQueue.reserved(),f.heldUnknown);
-        Reg abandoned=runtime.abandonSpawn(b,spawn,birth,pendingShares,pendingOwners,pendingCarriers);nonzero(b,abandoned,f.heldUnknown);
+        Reg abandoned=runtime.abandonSpawn(b,spawn,birth,pendingShares,pendingOwners,pendingCarriers,pendingLoans,pendingValues);nonzero(b,abandoned,f.heldUnknown);
         settleQueueReservation(b,stoppedRegistry,stoppedQueue,stopped);actor(b,stopped,"handle_state",b.literal(code("HANDLE","RETIRED")));
         actor(b,stopped,"birth_observation",birth.observation());actor(b,stopped,"resource_release_observation",abandoned);actor(b,stopped,"latest_observation",abandoned);
         b.move(f.observation,abandoned);f.release();Label noError=b.label("actor-unstarted-no-error");b.branchZero(birth.error(),noError);
@@ -434,7 +551,7 @@ final class R8NativeActorServices {
         equal(b,actor(b,born,"handle_publication_reservation"),handleReservation,f.heldUnknown);constant(b,actor(b,born,"queue_reservation"),queueCode,f.heldUnknown);
         Queue bornQueue=queue(b,bornRegistry,queueName,f.heldUnknown);nonzero(b,bornQueue.reserved(),f.heldUnknown);
         QueueAppend ready=kind==Kind.TASK?reservedAppend(b,bornQueue,f.heldUnknown):null;
-        Handoff handoff=runtime.prepareHandoff(b,spawn,birth,pendingShares,pendingOwners,pendingCarriers,f.heldUnknown);
+        Handoff handoff=runtime.prepareHandoff(b,spawn,birth,pendingShares,pendingOwners,pendingCarriers,pendingLoans,pendingValues,f.heldUnknown);
         for(Reg proof:List.of(handoff.argsPlan(),handoff.tokenPlan(),handoff.prepared()))nonzero(b,proof,f.heldUnknown);
         PreparedEvent started=prepare(b,runtime,request,a,"ACTOR_START",List.of(),birth.observation(),f.heldUnknown);
         actor(b,born,"native_identity",birth.nativeIdentity());actor(b,born,"worker_membership",birth.membership());actor(b,born,"birth_observation",birth.observation());
@@ -445,16 +562,22 @@ final class R8NativeActorServices {
         commit(b,runtime,started);b.move(f.observation,started.evidence());
         StartProof startProof=new StartProof(spawn,birth,born,started);
         List<R8NativeSharedTransport.PublishedStart> shared=R8NativeSharedBoundary.commitSpawn(b,request.environment(),spawn,startProof,pendingShares,f.heldUnknown);
-        List<R8NativeValueLowering.Slot> handedSlots=R8NativeSharedBoundary.replaceSpawn(b,request.environment().graph(),pendingShares,handoff.arguments(),shared,f.heldUnknown);
+        List<R8NativeValueLowering.Slot> handedSlots=R8NativeSharedBoundary.replaceSpawn(b,request.environment().graph(),pendingShares,originalArgumentBank(b,request,handoff,f.heldUnknown),shared,f.heldUnknown);
         var owners=R8NativeActorOwnerTransport.commit(b,request.environment(),spawn,runtime,pendingOwners,startProof,started.clock().eventId(),started.clock().clockId(),handedSlots,f.heldUnknown);
         if(owners!=null)handedSlots=owners.arguments();
         var carriers=commitCarrierArguments(b,f,spawn,startProof,pendingCarriers,started,handedSlots);
         if(carriers!=null)handedSlots=carriers.arguments();
-        HandoffReceipt handed=Objects.requireNonNull(runtime.commitHandoff(b,spawn,handoff,started.clock().eventId(),started.clock().clockId(),handedSlots,shared,owners,carriers,f.heldUnknown),"Actual complete handoff observation required");
+        var loans=commitCapabilityArguments(b,f,startProof,loanLeaves,loanMaterial,pendingLoans,started);
+        if(loans!=null)handedSlots=R8NativeCapabilityLoan.replace(b,request.environment().graph(),handedSlots,loans,f.heldUnknown);
+        var values=commitValueArguments(b,f,spawn,startProof,pendingValues,started,handedSlots);
+        if(values!=null)handedSlots=values.arguments();
+        HandoffReceipt handed=Objects.requireNonNull(runtime.commitHandoff(b,spawn,handoff,started.clock().eventId(),started.clock().clockId(),handedSlots,shared,owners,carriers,loans,values,f.heldUnknown),"Actual complete handoff observation required");
         for(Reg proof:List.of(handed.argsReceipt(),handed.tokenReceipt(),handed.observation()))nonzero(b,proof,f.heldUnknown);
         verifySharedArguments(b,spawn,handed,shared,f.heldUnknown);
         verifyOwnerArguments(b,spawn,handed,owners,f.heldUnknown);
         verifyCarrierArguments(b,spawn,handed,carriers,f.heldUnknown);
+        verifyCapabilityArguments(b,spawn,handed,loans,f.heldUnknown);
+        verifyValueArguments(b,spawn,handed,values,f.heldUnknown);
         actor(b,born,"args_handoff",handed.argsReceipt());actor(b,born,"child_token_observation",handed.tokenReceipt());actor(b,born,"latest_observation",handed.observation());b.move(f.observation,handed.observation());
         if(kind==Kind.TASK){
             append(b,bornRegistry,bornQueue,Objects.requireNonNull(ready),spawn.actorId(),spawn.actorGeneration(),spawn.workerId(),spawn.workerGeneration(),started.evidence());
@@ -476,6 +599,7 @@ final class R8NativeActorServices {
         b.mark(guard);f.guard();return f.finish();
     }
     static Result emit(R8WordBuilder b,Runtime runtime,Request request,String service){
+        Objects.requireNonNull(request.originalAdmission(),"Actual actor service operation admission required");
         return switch(service){
             case "thread.spawn"->spawn(b,runtime,request,Kind.THREAD);
             case "task.spawn"->spawn(b,runtime,request,Kind.TASK);

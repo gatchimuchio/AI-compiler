@@ -6,16 +6,78 @@ import aic.R8NativeArenaAllocator.IdentityRange;
 import aic.R8NativeArenaAllocator.Runtime;
 import aic.R8NativeManagedLowering.ValueShape;
 import java.util.List;
+import java.util.Objects;
 import static aic.R8NativeGuardLowering.*;
 
 /** Exact ordinary nonowner/borrow storage successor under a registered storage custody admission. */
 final class R8NativeOrdinaryStorageView {
+    /** Actual selected captured call loan policy, bound to the same memory reservation and destination. */
+    record LoanEscape(R8NativeStorageCustody.ReceiptBinding binding,Reg entryTicket,Reg frameReceipt,Reg captureEvidence,Reg parameterOrdinal,Reg pieceOrdinal,
+                      Reg originalReceipt,Reg sourceLease,Reg selectedLease,Reg sourceType,Reg sourceScope,Reg sourceScopeLifetime,Reg referenceLifetime,
+                      Reg recipientScope,Reg recipientLifetime,Reg destinationProfile,Reg destinationEvidence){}
     record Grant(R8NativeOrdinaryDispatch.StorageGrant storage,R8NativeStorageCustody.ReceiptBinding binding,
                  Reg descriptor,Reg allocation,Reg generation,Reg referenceLifetime,Reg sourceLease,Reg sourceActor,Reg sourceGeneration,Reg sourceScope,Reg sourceLifetime,
                  Reg recipientActor,Reg recipientGeneration,Reg recipientScope,Reg recipientLifetime,Reg recipientLease,
-                 Reg scopeEvidence,Reg lifetimeEvidence,Reg leaseEvidence,IdentityRange identities){}
+                 Reg scopeEvidence,Reg lifetimeEvidence,Reg leaseEvidence,IdentityRange identities,LoanEscape loanEscape){
+        Grant(R8NativeOrdinaryDispatch.StorageGrant storage,R8NativeStorageCustody.ReceiptBinding binding,
+              Reg descriptor,Reg allocation,Reg generation,Reg referenceLifetime,Reg sourceLease,Reg sourceActor,Reg sourceGeneration,Reg sourceScope,Reg sourceLifetime,
+              Reg recipientActor,Reg recipientGeneration,Reg recipientScope,Reg recipientLifetime,Reg recipientLease,
+              Reg scopeEvidence,Reg lifetimeEvidence,Reg leaseEvidence,IdentityRange identities){
+            this(storage,binding,descriptor,allocation,generation,referenceLifetime,sourceLease,sourceActor,sourceGeneration,sourceScope,sourceLifetime,recipientActor,
+                    recipientGeneration,recipientScope,recipientLifetime,recipientLease,scopeEvidence,lifetimeEvidence,leaseEvidence,identities,null);
+        }
+    }
     record Prepared(Reg active,ValueShape original,Grant grant,Reg sourceCell,Reg predicted){}
     private R8NativeOrdinaryStorageView(){}
+    private static void verifyLoanEscape(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,Grant actual,
+                                         Reference reference,Label unavailable,Label denied,Label invalid){
+        if(context.access().read())return;
+        var env=context.binding().managed();Reg directory=context.directory();Reg found=b.fresh();b.literal(found,0);
+        Label done=b.label("ordinary-storage-loan-policy-done"),noSelected=b.label("ordinary-storage-no-call-loan");
+        b.branchZero(refScopeIsFrame(b,context),noSelected);b.branchZero(reference.leaseId(),noSelected);
+        var bound=context.binding().frameLoans();R8NativeOrdinaryLoanEntry.EntryRows entered=null;
+        if(bound==null)b.jump(unavailable);
+        else if(bound.retainedEntry()==null)entered=bound.actual();
+        else if(R8NativeOrdinaryLoanEntry.needsCapture(bound.retainedEntry())){
+            var retained=Objects.requireNonNull(context.binding().authority().retainedOrdinaryFrameLocked(b,context.binding().runtime(),bound.retainedEntry(),unavailable,invalid));
+            entered=R8NativeOrdinaryLoanEntry.verifyRetained(b,env,bound.retainedEntry(),retained,directory,invalid);
+        }
+        if(entered!=null){
+            equal(b,entered.scope(),context.source().scope(),invalid);equal(b,entered.lifetime(),context.source().lifetime(),invalid);
+            nonzero(b,entered.frameReceipt(),invalid);nonzero(b,entered.captureEvidence(),invalid);
+            for(var saved:entered.loans())if(saved.passMode().equals("BORROW")){
+                Label other=b.label("ordinary-storage-other-entry-loan");b.branchZero(saved.hasLease(),other);
+                b.branchZero(ancestor(b,directory,reference,saved.lease(),invalid),other);constant(b,found,0,invalid);b.literal(found,1);
+                var destination=saved.allowedStorageDestination();var proof=actual.loanEscape();
+                if(destination==null)b.jump(denied);
+                else if(proof==null)b.jump(unavailable);
+                else{
+                    R8NativeStorageCustody.verifyReceipt(b,context,custody,proof.binding(),invalid);
+                    List<Reg> supplied=List.of(proof.entryTicket(),proof.frameReceipt(),proof.captureEvidence(),proof.parameterOrdinal(),proof.pieceOrdinal(),proof.originalReceipt(),proof.sourceLease(),proof.selectedLease(),
+                            proof.sourceType(),proof.sourceScope(),proof.sourceScopeLifetime(),proof.referenceLifetime(),proof.recipientScope(),proof.recipientLifetime());
+                    List<Reg> expected=List.of(entered.ticket(),entered.frameReceipt(),entered.captureEvidence(),b.literal(saved.ordinal()),b.literal(saved.piece()),saved.originalReceipt(),saved.lease(),reference.leaseId(),
+                            saved.typeIndex(),context.source().scope(),context.source().lifetime(),reference.life(),context.recipient().scope(),context.recipient().lifetime());
+                    for(int i=0;i<supplied.size();i++)equal(b,supplied.get(i),expected.get(i),denied);
+                    equal(b,saved.allocation(),reference.allocationId(),denied);equal(b,saved.generation(),reference.generation(),denied);
+                    R8NativeSharedTransport.exactProfile(b,directory,proof.destinationProfile(),destination,invalid);nonzero(b,proof.destinationEvidence(),unavailable);
+                }
+                b.mark(other);
+            }
+        }
+        b.branchZero(found,noSelected);b.jump(done);b.mark(noSelected);
+        if(actual.loanEscape()!=null){constant(b,actual.loanEscape().originalReceipt(),0,denied);constant(b,actual.loanEscape().sourceLease(),0,denied);}b.mark(done);
+    }
+    private static Reg refScopeIsFrame(R8WordBuilder b,R8NativeStorageCustody.Context context){return eq(b,context.source().kind(),b.literal(R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME")));}
+    /** Exact ordinary ancestry; never classify a derived child as an unrelated local lease. */
+    private static Reg ancestor(R8WordBuilder b,Reg directory,Reference reference,Reg wanted,Label invalid){
+        String l="LeaseRecord";Table leases=table(b,directory,l,invalid);Reg current=b.fresh(),visited=b.fresh(),found=b.fresh();
+        b.move(current,reference.leaseId());b.literal(visited,0);b.literal(found,0);Label scan=b.label("ordinary-storage-ancestor"),match=b.label("ordinary-storage-entry-ancestor"),done=b.label("ordinary-storage-ancestry-proven");
+        b.mark(scan);b.branchZero(current,done);require(b,ult(b,visited,leases.used()),invalid);Reg lease=lookup(b,leases,current,invalid);
+        equal(b,field(b,lease,l,"allocation_id"),reference.allocationId(),invalid);equal(b,field(b,lease,l,"generation"),reference.generation(),invalid);
+        expectedField(b,lease,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),invalid);
+        b.branchZero(not(b,eq(b,current,wanted)),match);b.move(current,field(b,lease,l,"parent_lease"));b.move(visited,add(b,visited,b.literal(1)));b.jump(scan);
+        b.mark(match);b.literal(found,1);b.mark(done);return found;
+    }
     static Prepared stage(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,Runtime runtime,R8NativeStorageCustody.Leaf leaf,
                           Label capacity,Label unavailable,Label denied,Label invalid){
         ValueShape original=R8NativeStorageCustody.copyValue(b,leaf.value());Reg active=and(b,leaf.active(),not(b,eq(b,original.single(),b.literal(0)))),predicted=b.fresh();b.literal(predicted,0);
@@ -27,6 +89,7 @@ final class R8NativeOrdinaryStorageView {
         List<Reg> expected=List.of(original.single(),ref.allocationId(),ref.generation(),ref.life(),ref.leaseId(),context.source().actor(),context.source().generation(),context.source().scope(),context.source().lifetime(),context.recipient().actor(),context.recipient().generation(),context.recipient().scope(),context.recipient().lifetime());
         for(int i=0;i<found.size();i++)equal(b,found.get(i),expected.get(i),invalid);
         nonzero(b,actual.scopeEvidence(),unavailable);nonzero(b,actual.lifetimeEvidence(),unavailable);nonzero(b,actual.leaseEvidence(),unavailable);
+        verifyLoanEscape(b,context,custody,actual,ref,unavailable,denied,invalid);
         if(type.linear()&&!context.access().write())b.jump(denied);
         Reg sourceCell=context.access().read()?leaf.cell():b.literal(0);
         b.move(predicted,R8NativeArenaAllocator.stageOrdinaryRegisteredLocked(b,runtime,context.directory(),env,original,actual.recipientActor(),actual.recipientScope(),actual.recipientLease(),sourceCell,actual.identities(),capacity,denied,invalid));

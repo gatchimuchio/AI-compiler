@@ -95,12 +95,12 @@ final class R8ReferenceOrdinaryMemory {
     }
     private Result read(Step step,Scope scope,Node node,Object address,Type type,boolean move){
         var layout=layouts.get(type.id());try(var tx=memory.guardAll(step,scope,List.of(new AccessRequest(address,BigInteger.ZERO,layout.size(),type,List.of(),move?AccessMode.MOVE:AccessMode.READ,true)))){
-            Value selected=move?tx.stageTypedMove(0):tx.typedRead(0);
+            Value selected=move?tx.stageTypedMove(0):tx.stageTypedCopy(0);
             var pending=ownership.prepareLoadBoundary(step,scope,node.id(),selected,move);ContentRef observed=tx.commit().terminal();
             try{
-                Value actual=move?tx.committedMoveResult(0):selected;
+                Value actual=move?tx.committedMoveResult(0):tx.committedCopyResult(0);
                 return new Result(ownership.settleLoadBoundary(pending,actual,observed),observed);
-            }catch(RuntimeException|OutOfMemoryError failure){if(move)try{tx.holdTypedSettlementUnknown(0,observed);}catch(RuntimeException lost){failure.addSuppressed(lost);}throw failure;}
+            }catch(RuntimeException|OutOfMemoryError failure){if(move||tx.hasStorageCustody(0))try{tx.holdTypedSettlementUnknown(0,observed);}catch(RuntimeException lost){failure.addSuppressed(lost);}throw failure;}
         }
     }
     private Result write(Step step,Scope scope,Object address,Value value,Slot source){

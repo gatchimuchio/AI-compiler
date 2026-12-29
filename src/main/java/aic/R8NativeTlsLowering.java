@@ -220,6 +220,7 @@ final class R8NativeTlsLowering {
     private static void memory(R8WordBuilder b,Runtime runtime,Request request,Admission admission,IdentityCurrent initial,Worker worker,
                                R8NativeAddressLowering.Binding binding,boolean write,Terminal terminal,Label unavailable,Label unknown){
         var ordinary=Objects.requireNonNull(binding.ordinary(),"Actual TLS ordinary memory admission required");Environment env=request.environment();
+        if(!Objects.equals(ordinary.frameLoans(),env.frameLoans()))throw invalid("Actual TLS ordinary frame loan population differs from request");
         ValueShape source=request.actualOperands().get(0),value=write?request.actualOperands().get(1):request.payload();var layout=env.layouts().get(value.type().id());long size=layout.size().longValueExact(),alignment=layout.alignment().longValueExact();
         boolean leaf=R8NativeManagedLowering.supportsProtectedLeaf(value.type()),aggregate=R8NativeAggregateMemory.supports(env.graph(),value.type()),aggregateStore=aggregate&&write,plain=!leaf&&!aggregate;
         boolean linearStore=write&&value.type().linear(),shared=R8NativeStorageCustody.needsAtomicGate(env.graph(),value.type()),custodyOperation=linearStore||value.type().copyable()&&R8NativeAggregateMemory.scopeBound(env.graph(),value.type());

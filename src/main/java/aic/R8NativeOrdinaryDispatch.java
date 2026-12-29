@@ -44,6 +44,8 @@ final class R8NativeOrdinaryDispatch {
         R8NativeStorageCustody.SharedLeafGrant storageSharedLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
         R8NativeRawStorageCustody.Grant storageRawLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
         R8NativeOrdinaryStorageView.Grant storageViewLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
+        /** Actual captured current private-frame receipt registry. Protected lookup only; helper-local registers are independently reconstructed. */
+        R8NativeOrdinaryLoanEntry.Retained retainedOrdinaryFrameLocked(R8WordBuilder b,Runtime runtime,R8NativeHelperPlans.FunctionEntry expected,Label unavailable,Label invalid);
         R8NativeStorageCustody.Start storageCustodyStarted(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant grant,Reg outerStart,Label unknown);
         /** Actual protected raw storage scope/escape policy, selected before effects and checked under the directory gate. */
         RawStorageGrant rawStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg bits,boolean read,boolean move,Label unavailable,Label denied,Label invalid);
@@ -59,12 +61,19 @@ final class R8NativeOrdinaryDispatch {
         /** Retain actual unstarted occurrence / unused staged private metadata without guessed refund. */
         void notStarted(R8WordBuilder b,Runtime runtime,Node node,Occurrence actual,Label unknown);
     }
-    record Binding(Runtime runtime,Environment managed,Reg actorGeneration,Reg sourceSite,Authority authority,R8NativeArenaDispatch.Growth growth){
+    record FrameLoans(R8NativeOrdinaryLoanEntry.EntryRows actual,R8NativeHelperPlans.FunctionEntry retainedEntry){
+        FrameLoans{if(actual!=null&&retainedEntry!=null)throw invalid("Direct captured rows and protected helper lookup are distinct routes");}
+    }
+    record Binding(Runtime runtime,Environment managed,Reg actorGeneration,Reg sourceSite,Authority authority,R8NativeArenaDispatch.Growth growth,FrameLoans frameLoans){
+        Binding(Runtime runtime,Environment managed,Reg actorGeneration,Reg sourceSite,Authority authority,R8NativeArenaDispatch.Growth growth){
+            this(runtime,managed,actorGeneration,sourceSite,authority,growth,managed.frameLoans());
+        }
         Binding{
             Objects.requireNonNull(runtime);Objects.requireNonNull(managed);Objects.requireNonNull(actorGeneration);Objects.requireNonNull(sourceSite);Objects.requireNonNull(authority);
             if(!runtime.context().equals(managed.context())||!runtime.actor().equals(managed.actor())||!runtime.scope().equals(managed.scope()))
                 throw invalid("Actual ordinary memory authority does not match managed actor/context");
         }
+        Binding withOrdinaryLoans(R8NativeOrdinaryLoanEntry.EntryRows rows){return new Binding(runtime,managed,actorGeneration,sourceSite,authority,growth,new FrameLoans(rows,null));}
     }
     private R8NativeOrdinaryDispatch(){}
     static boolean supports(Graph graph,Node node,List<Type> operands){

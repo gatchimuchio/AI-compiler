@@ -105,6 +105,11 @@ final class R8NativeOwnerForest {
     private static Reg at(R8WordBuilder b,Region region,Reg index,long stride){return add(b,region.base(),binary(b,"MULLO",index,b.literal(stride)));}
     private static Reg read(R8WordBuilder b,Reg row,int field){return loadWord(b,row,field);}
     private static void write(R8WordBuilder b,Reg row,int field,Reg value){b.storeWord(row,field,value);}
+    /** Read-only exact allocation membership from the already staged grouped owner rows. */
+    static Reg containsMovingAllocation(R8WordBuilder b,OwnerGrant grant,Reg ownerCount,Reg allocationId,Label invalid){
+        Region owners=grant.forest().owners();atMost(b,ownerCount,owners.capacity(),invalid);Reg i=b.literal(0),found=b.literal(0);Label scan=b.label("forest-moving-allocation-scan"),done=b.label("forest-moving-allocation-found");
+        b.mark(scan);b.branchZero(ult(b,i,ownerCount),done);Reg row=at(b,owners,i,OWNER_STRIDE);b.move(found,binary(b,"OR",found,eq(b,read(b,row,ALLOC_ID),allocationId)));b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);return found;
+    }
     private static Reg state(R8WordBuilder b,String name){return b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE",name));}
     private static Reg kind(R8WordBuilder b,String name){return b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE",name));}
     private static Reg allocationKind(R8WordBuilder b,String name){return b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND",name));}

@@ -6,16 +6,30 @@ import aic.R8MemoryState.LeaseSnapshot;
 import aic.R8MemoryState.ReferenceSnapshot;
 import aic.R8MemoryState.Scope;
 import aic.R8MemoryState.TypedCell;
+import aic.R8MemoryState.Extent;
+import aic.R8MemoryState.PathStep;
+import aic.R8LogicalValue.RawPointer;
 import aic.R8TypedCore.Type;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
 /** Exact recipient authority of one independently discovered contained reference. */
 final class R8ReferenceContainedCustody {
+    record StoragePath(Scope executing,ReferenceSnapshot storage,Extent selected,Extent leaf,List<PathStep> path,boolean read,Long sourceCell){
+        StoragePath{Objects.requireNonNull(executing);Objects.requireNonNull(storage);Objects.requireNonNull(selected);Objects.requireNonNull(leaf);path=List.copyOf(path);if(!selected.encloses(leaf)||read!=(sourceCell!=null)||sourceCell!=null&&sourceCell<=0)throw R8LogicalValue.invalid("Exact registered storage leaf geometry required");}
+    }
     record Request(Scope source,Scope recipient,TypedCell cell,ReferenceSnapshot reference,AllocationSnapshot referent,
-                   LeaseSnapshot sourceLease,boolean referentMoves,ContentRef actualBoundary){
-        Request{Objects.requireNonNull(source);Objects.requireNonNull(recipient);Objects.requireNonNull(cell);Objects.requireNonNull(reference);Objects.requireNonNull(referent);Objects.requireNonNull(actualBoundary);}
+                   LeaseSnapshot sourceLease,boolean referentMoves,ContentRef actualBoundary,StoragePath storage){
+        Request{Objects.requireNonNull(source);Objects.requireNonNull(recipient);if(storage==null||storage.read())Objects.requireNonNull(cell);Objects.requireNonNull(reference);Objects.requireNonNull(referent);Objects.requireNonNull(actualBoundary);}
+        Request(Scope source,Scope recipient,TypedCell cell,ReferenceSnapshot reference,AllocationSnapshot referent,LeaseSnapshot sourceLease,boolean referentMoves,ContentRef actualBoundary){this(source,recipient,cell,reference,referent,sourceLease,referentMoves,actualBoundary,null);}
+    }
+    record RawRequest(Scope source,Scope recipient,RawPointer value,StoragePath storage,ContentRef actualBoundary){
+        RawRequest{Objects.requireNonNull(source);Objects.requireNonNull(recipient);Objects.requireNonNull(value);Objects.requireNonNull(storage);Objects.requireNonNull(actualBoundary);}
+    }
+    record RawGrant(RawRequest request,ContentRef sourcePermission,ContentRef recipientPermission,ContentRef authority){
+        RawGrant{Objects.requireNonNull(request);Objects.requireNonNull(sourcePermission);Objects.requireNonNull(recipientPermission);Objects.requireNonNull(authority);}
     }
     record Grant(Request request,long recipientLease,ContentRef scopeProof,ContentRef lifetimeProof,ContentRef leaseProof,
                  ContentRef authorization,R8ConcurrencyLedger.Event sourceEvent,R8ConcurrencyLedger.Event recipientEvent){

@@ -141,7 +141,7 @@ final class R8NativeAddressLowering {
     private static void admitted(R8WordBuilder b,Binding binding,IdentityCurrent current,Admission proof,Label invalid){
         admitted(b,binding.sourceSite(),current,proof,invalid);
     }
-    private static void admitted(R8WordBuilder b,Reg sourceSite,IdentityCurrent current,Admission proof,Label invalid){
+    static void admitted(R8WordBuilder b,Reg sourceSite,IdentityCurrent current,Admission proof,Label invalid){
         List<Reg> found=List.of(proof.runtimeInstance(),proof.runLedger(),proof.ledgerGeneration(),proof.authority(),proof.actor(),proof.actorGeneration(),proof.scope(),proof.sourceSite(),proof.occurrenceSequence(),proof.admissionOrdinal());
         List<Reg> expected=List.of(current.runtimeInstance(),current.runLedgerIdentity(),current.ledgerGeneration(),current.authority(),current.actorId(),current.actorGeneration(),current.actorScope(),sourceSite,current.occurrenceSequence(),current.admissionOrdinal());
         for(int i=0;i<found.size();i++)equal(b,found.get(i),expected.get(i),invalid);nonzero(b,proof.authorizationEvidence(),invalid);
@@ -211,7 +211,20 @@ final class R8NativeAddressLowering {
         }
         b.jump(denied);b.mark(done);
     }
-    private static Selected validateGlobal(R8WordBuilder b,Reg directory,Decl declaration,Environment env,IdentityCurrent current,Global source,Label denied,Label invalid){
+    static Selected validateGlobal(R8WordBuilder b,Reg directory,Decl declaration,Environment env,IdentityCurrent current,Global source,Label denied,Label invalid){
+        return validateGlobal(b,directory,declaration,env,current.workerId(),current.workerGeneration(),current.workerScope(),current.workerLifetime(),source,denied,invalid);
+    }
+    /** Retained store receipt during known frame closure, when the original store occurrence is no longer current. */
+    static void verifyStoredGlobalAtClose(R8WordBuilder b,Reg directory,Environment env,R8NativeActorLowering.ClosingIdentity current,Global source,Label denied,Label invalid){
+        Reg name=identity(b,directory,source.globalIdentity(),"GLOBAL",null,invalid);Label done=b.label("stored-escape-global-registration-proven");
+        for(Decl declaration:env.graph().globals().values())if(writable(declaration)){
+            Label next=b.label("stored-escape-other-global");requireName(b,directory,name,declaration.id(),next,invalid);
+            validateGlobal(b,directory,declaration,env,current.worker(),current.workerGeneration(),current.workerScope(),current.workerLifetime(),source,denied,invalid);
+            constant(b,source.rights(),3,denied);b.jump(done);b.mark(next);
+        }
+        b.jump(denied);b.mark(done);
+    }
+    private static Selected validateGlobal(R8WordBuilder b,Reg directory,Decl declaration,Environment env,Reg worker,Reg workerGeneration,Reg workerScope,Reg workerLifetime,Global source,Label denied,Label invalid){
         identity(b,directory,source.moduleIdentity(),"MODULE",env.graph().moduleId(),invalid);
         Reg generation=identity(b,directory,source.moduleGeneration(),"MODULE_GENERATION",null,invalid);indices(b,generation,source.moduleIdentity(),null,null,invalid);
         Reg globalRow=identity(b,directory,source.globalIdentity(),"GLOBAL",declaration.id(),invalid);indices(b,globalRow,source.moduleIdentity(),b.literal(0),b.literal(0),invalid);
@@ -222,8 +235,8 @@ final class R8NativeAddressLowering {
         boolean tls="TLS".equals(R8TypedCore.text(declaration.syntax(),"storage"));expectedField(b,allocation,a,"kind",R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND",tls?"TLS":"STATIC"),invalid);
         Reg owner=scope(b,directory,source.ownerScope(),tls?"THREAD":"MODULE",field(b,allocation,a,"owner_actor_id"),source.lifetime(),invalid);
         equal(b,field(b,owner,"OwnerScopeRecord","scope_identity"),source.scopeIdentity(),invalid);
-        if(tls){equal(b,source.ownerWorker(),current.workerId(),denied);equal(b,source.workerGeneration(),current.workerGeneration(),denied);equal(b,source.ownerScope(),current.workerScope(),denied);equal(b,source.lifetime(),current.workerLifetime(),denied);
-            var actual=R8NativeActorLowering.nativeActorIdentity(b,env.context(),field(b,allocation,a,"owner_actor_id"),current.workerGeneration(),invalid);
+        if(tls){equal(b,source.ownerWorker(),worker,denied);equal(b,source.workerGeneration(),workerGeneration,denied);equal(b,source.ownerScope(),workerScope,denied);equal(b,source.lifetime(),workerLifetime,denied);
+            var actual=R8NativeActorLowering.nativeActorIdentity(b,env.context(),field(b,allocation,a,"owner_actor_id"),workerGeneration,invalid);
             equal(b,actual.scope(),source.ownerScope(),denied);equal(b,actual.ownerWorker(),source.ownerWorker(),denied);equal(b,actual.ownerWorkerGeneration(),source.workerGeneration(),denied);}
         else{constant(b,source.ownerWorker(),0,invalid);constant(b,source.workerGeneration(),0,invalid);}
         equal(b,field(b,allocation,a,"lifetime_id"),source.lifetime(),invalid);equal(b,field(b,allocation,a,"region_contract_id"),source.regionIdentity(),invalid);
