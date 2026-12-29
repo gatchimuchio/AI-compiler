@@ -9,6 +9,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /** Actual native-process activation under an admitted D20 effect lease. */
 final class R8NativeGuardedProcess {
@@ -35,7 +36,7 @@ final class R8NativeGuardedProcess {
 
     /** The caller is the D20 provider start method, after admission/reservation. */
     static Running activate(R8GuardSupervisor supervisor,R8HostProviders.Bound host,R8EffectBroker.Lease lease,
-                            R8HostProviders.Launch launch,long startDeadline){
+                            R8HostProviders.Launch launch,long startDeadline,Runnable prepareOutputSlots,BooleanSupplier admissionClosed){
         Objects.requireNonNull(supervisor);Objects.requireNonNull(host);Objects.requireNonNull(lease);Objects.requireNonNull(launch);
         R8Policy.Action permission=switch(lease.plan.operation()){
             case LINK->R8Policy.Action.LINK;case EXECUTE->R8Policy.Action.EXECUTE;case VERIFY->R8Policy.Action.VERIFY;
@@ -43,12 +44,13 @@ final class R8NativeGuardedProcess {
         };
         R8Product.Stage stage=switch(permission){case LINK->R8Product.Stage.LINK;case EXECUTE->R8Product.Stage.EXECUTE;case VERIFY->R8Product.Stage.VERIFY;default->throw unknown("Missing native operation stage");};
         require(launch.kind()==(permission==R8Policy.Action.LINK?R8HostProviders.LaunchKind.LINK_TOOL:R8HostProviders.LaunchKind.NATIVE_ARTIFACT),"Native launch role differs from admitted effect");
-        require(startDeadline-System.nanoTime()>0&&Instant.now().isBefore(Instant.parse(lease.plan.expiresAt())),"Actual native process start deadline expired");
+        require(!admissionClosed.getAsBoolean()&&startDeadline-System.nanoTime()>0&&Instant.now().isBefore(Instant.parse(lease.plan.expiresAt())),"Actual native process admission closed or start deadline expired");
         R8ExecutionGuard.Spec selected=host.spec(permission,stage,launch);
         // The actual OS adapter receives the same lease identity, not a child-supplied assertion.
         Map<String,Object> control=new LinkedHashMap<>(selected.control());control.put("effectLeaseId",lease.id);control.put("effectActionId",lease.plan.ref().artifactId());control.put("effectActorId",lease.plan.actorId());
         R8ExecutionGuard.Spec spec=new R8ExecutionGuard.Spec(selected.runId(),selected.operationId(),selected.domain(),selected.argv(),selected.workingDirectory(),selected.stdin(),selected.stdout(),selected.stderr(),selected.environment(),selected.approvedRoot(),selected.wallMs(),selected.cpuMs(),selected.rssBytes(),selected.processLimit(),selected.outputLimit(),selected.allowedEffects(),control);
         lease.claimNativeProcessActivation(permission,spec.runId(),spec.operationId());
+        Objects.requireNonNull(prepareOutputSlots).run();
         R8ExecutionGuard.MonitorControl additional=supervisor.additionalMonitorControl(spec);Running running=new Running();
         Thread monitor=new Thread(()->{
             try{
@@ -56,7 +58,7 @@ final class R8NativeGuardedProcess {
                     @Override public void released(R8ExecutionGuard.Session session){additional.released(session);}
                     @Override public void started(R8ExecutionGuard.Sample sample){additional.started(sample);running.first.complete(new Start(sample,null));}
                     @Override public void observed(R8ExecutionGuard.Sample sample){additional.observed(sample);}
-                    @Override public boolean stopRequested(){return running.stop.get()||additional.stopRequested()||!Instant.now().isBefore(Instant.parse(lease.plan.expiresAt()));}
+                    @Override public boolean stopRequested(){return running.stop.get()||admissionClosed.getAsBoolean()||additional.stopRequested()||!Instant.now().isBefore(Instant.parse(lease.plan.expiresAt()));}
                 };
                 R8ExecutionGuard.Outcome actual=R8ExecutionGuard.executeNative(host.provider(),spec,tracking,startDeadline);
                 supervisor.observeAdditionalOperation(actual);

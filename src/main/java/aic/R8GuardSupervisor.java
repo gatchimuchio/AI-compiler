@@ -594,7 +594,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             case START_ACTION -> startAction(q,deadline);
             case REPORT_EFFECT -> reportEffect(q);
             case SETTLE_ACTION -> settleAction(q);
-            case OBSERVE -> observe(q);
+            case OBSERVE -> observe(q,deadline);
             case WORKER_DONE -> workerDone(q);
             case STOP -> stop(q,deadline);
             case FINALIZE_WORKER -> finalizeWorker(q,deadline);
@@ -916,6 +916,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private Reply startAction(R8GuardChannel.Request q,long deadline){
         R8EffectBroker.Lease lease=lease(q);R8EffectBroker.Observation o=broker.start(lease,ref(q.body(),"action_plan_ref"),deadline);
         R8GuardChannel.Ref event=effectEvidence(o);R8GuardChannel.Ref lr=retainMetadata("guard-lease-active",broker.leaseWire(lease));
+        broker.bindLocalActivationEvidence(lease,event);
         if(o.effect()==R8GuardChannel.Effect.PROVED_UNSTARTED){
             R8GuardChannel.Ref receipt=retainMetadata("guard-command-receipt",Json.obj("schema","AIC.GuardSupervisorReceipt/1",
                     "run_identity",controller.identity(),"request_id",q.requestId(),"command",q.command().name(),
@@ -938,7 +939,18 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         R8GuardChannel.Ref event=retainMetadata("guard-effect-settlement",result.evidence());
         return ack(q,q.sessionId(),Json.obj("settlement_ref",event.wire()),result.effect(),event);
     }
-    private Reply observe(R8GuardChannel.Request q) {
+    private Reply observe(R8GuardChannel.Request q,long deadline) {
+        R8GuardChannel.Ref scope=ref(q.body(),"observation_scope_ref");
+        Map<String,Object> actual=Json.object(Json.parse(readVerifiedMetadata(scope,budget.profile().cap("per_file_bytes"),controller)));
+        if("AIC.NativeProcessObservationScope/1".equals(actual.get("schema"))){
+            same(binding,R8GuardChannel.Ref.read(actual.get("binding_ref")),"native observation binding");
+            same(q.body().get("operation_id"),actual.get("operation_id"),"native observation requested operation");
+            R8EffectBroker.Lease nativeLease=broker.lease(metadata(ref(actual,"lease_ref"),PROTOCOL,"EffectLease"));
+            same(nativeLease.plan.sessionId(),q.sessionId(),"native observation session");
+            same(nativeLease.plan.operationId(),actual.get("operation_id"),"native lease operation");
+            R8GuardChannel.Ref observation=broker.observeNativeProcess(nativeLease,text(actual,"phase"),deadline);
+            verifyReference(observation,controller);return ack(q,Json.obj("observation_ref",observation.wire()),observation);
+        }
         same(spec.operationId(),q.body().get("operation_id"),"observation operation");
         R8GuardChannel.Ref sample=retainSample(current().sample());
         return ack(q,Json.obj("observation_ref",sample.wire()),sample);

@@ -1,0 +1,434 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8ObjectModel.*;
+import aic.R8StaticLinker.*;
+import aic.R8SymbolJson.Checkpoint;
+
+import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
+import java.util.*;
+
+/** D15 controlled complete-input selection: re-emit actual surviving source contributions as relocatable objects. */
+final class R8NativeLinkStaging {
+    private static final String MEDIA = "application/octet-stream";
+    private R8NativeLinkStaging() {}
+
+    record Source(String objectId, ContentRef object, ContentRef format, ContentRef sourceMap) {
+        Source { identity(objectId); Objects.requireNonNull(object); Objects.requireNonNull(format); Objects.requireNonNull(sourceMap); }
+    }
+    record Staged(String objectId, ContentRef original, ContentRef object, ContentRef observation, ContentRef provenance, Plan plan) {}
+    record Result(List<Staged> objects, ContentRef selection, ContentRef groupSelection, ContentRef ordersAndSymbols,
+                  ContentRef sections, ContentRef relocations, List<Obligation> adapterObligations) {
+        Result { objects = List.copyOf(objects); adapterObligations = List.copyOf(adapterObligations); }
+    }
+
+    private record Span(long oldOffset, long size, long newOffset, String kind, List<String> sources) {
+        Span { sources = List.copyOf(sources); }
+        long oldEnd() { return oldOffset + size; }
+        long newEnd() { return newOffset + size; }
+        Map<String, Object> wire() { return Json.obj("original_offset", n(oldOffset), "size_bytes", n(size), "staged_offset", n(newOffset),
+                "kind", kind, "source_ids", sources); }
+    }
+    private record SectionRewrite(Section original, Section staged, List<Span> kept, List<Map<String,Object>> retired, boolean repacked) {
+        SectionRewrite { kept = List.copyOf(kept); retired = List.copyOf(retired); }
+        boolean removed() { return staged == null; }
+        long coordinate(long old, long width) {
+            require(old >= 0 && width >= 0 && old <= original.logicalSize() && width <= original.logicalSize() - old, "Original selected object reference exceeds source extent");
+            if (removed()) return -1;
+            if (!repacked) return old;
+            for (Span span : kept) if (old >= span.oldOffset() && old < span.oldEnd()) {
+                require(width <= span.oldEnd() - old, "Selected relocation/symbol crosses multiple metadata contributions");
+                return span.newOffset() + old - span.oldOffset();
+            }
+            if (width == 0 && old == original.logicalSize() && !kept.isEmpty() && kept.get(kept.size()-1).oldEnd() == old)
+                return staged.logicalSize();
+            if (width > 0) for (Span span : kept) require(old + width <= span.oldOffset() || old >= span.oldEnd(),
+                    "Selected original relocation/symbol begins in a retired contribution and overlaps a retained one");
+            return -1;
+        }
+        Map<String, Object> wire() {
+            return Json.obj("section_id", original.id(), "native_name", original.name(), "kind", original.kind(), "state", removed() ? "RETIRED" : repacked ? "REPACKED" : "RETAINED",
+                    "original_size", n(original.logicalSize()), "staged_size", removed() ? null : n(staged.logicalSize()),
+                    "original_sha256", original.zeroFill() ? null : Archive.sha256(original.raw()), "staged_sha256", removed() || staged.zeroFill() ? null : Archive.sha256(staged.raw()),
+                    "retained_spans", kept.stream().map(Span::wire).toList(), "retired_spans", retired);
+        }
+    }
+    private record Mutation(SelectedObject source, Plan plan, boolean changed, List<Map<String,Object>> sections,
+                            List<Map<String,Object>> symbols, List<Map<String,Object>> relocations) {}
+    private record NativeResult(Written encoded, Map<String,Object> observation) {}
+
+    /** Actual retained private staging artifacts; original artifacts and their original FormatRecord remain intact. */
+    static Result retain(R8EvidenceStore store, R8StaticLinker.Result selection, ContentRef actualSelection,
+                         List<Source> origins, R8Budget.Profile budget, String prefix, Checkpoint check) {
+        check.check(); store.checkpointGuarded(); store.verifyPresent(actualSelection); identity(prefix);
+        require(Arrays.equals(canonical(store.readJson(actualSelection), budget, check), canonical(selection.wire(), budget, check)),
+                "Actual native static selection differs from retained selected-object evidence");
+        Map<String, Source> originalRefs = new LinkedHashMap<>();
+        for (Source source : origins) require(originalRefs.putIfAbsent(source.objectId(), source) == null, "Duplicate original staged link object identity");
+        Map<SymbolId, SymbolBinding> bindings = new LinkedHashMap<>();
+        for (SymbolBinding binding : selection.symbols()) require(bindings.putIfAbsent(binding.reference(), binding) == null, "Duplicate actual internal symbol binding");
+        Set<SectionId> discarded = new LinkedHashSet<>(selection.discardedSections());
+        require(discarded.size() == selection.discardedSections().size(), "Duplicate discarded actual source section");
+        Set<SectionId> authorizedRetirements = new LinkedHashSet<>();
+        for (GroupDecision decision : selection.groups()) authorizedRetirements.addAll(decision.discarded());
+        require(authorizedRetirements.equals(discarded), "Selected section retirements differ from actual complete group decisions");
+        Map<String, SelectedObject> selected = new LinkedHashMap<>();
+        for (SelectedObject object : selection.selectedObjects()) require(selected.putIfAbsent(object.object().id(), object) == null, "Duplicate actual selected link object");
+        require(originalRefs.keySet().containsAll(selected.keySet()), "Selected source link object has no original retained evidence");
+        for (SectionId id : discarded) {
+            SelectedObject object = selected.get(id.objectId());
+            require(object != null && object.object().plan().sections().stream().anyMatch(s -> s.id().equals(id.sectionId())), "Discarded section identity is not actual selected source input");
+        }
+        List<Mutation> mutations = new ArrayList<>();
+        for (SelectedObject object : selected.values()) {
+            check.check(); Source source = originalRefs.get(object.object().id()); verifyOriginal(store, selection, object, source, budget, check);
+            mutations.add(rewrite(selection, object, selected, discarded, bindings, check));
+        }
+
+        List<Staged> result = new ArrayList<>(); List<Map<String,Object>> actualObjects = new ArrayList<>();
+        List<Map<String,Object>> sectionMaps = new ArrayList<>(), symbolMaps = new ArrayList<>(), relocationMaps = new ArrayList<>();
+        int ordinal = 0;
+        for (Mutation mutation : mutations) {
+            check.check(); String objectId = mutation.source().object().id(), id = prefix + "-" + ordinal++;
+            Source source = originalRefs.get(objectId);
+            if (mutation.plan() == null) {
+                ContentRef proof = evidence(store, budget, id + "-provenance", Json.obj("kind", "RETIRED_COMPLETE_OBJECT", "object_id", objectId,
+                        "actual_selection_ref", actualSelection.wire(), "original_object_ref", source.object().wire(), "original_format_ref", source.format().wire(),
+                        "section_rewrites", mutation.sections(), "symbol_rewrites", mutation.symbols(), "relocation_rewrites", mutation.relocations()), check);
+                actualObjects.add(Json.obj("object_id", objectId, "original_object_ref", source.object().wire(), "state", "RETIRED", "provenance_ref", proof.wire()));
+                continue;
+            }
+            Plan plan = mutation.plan(); ContentRef object;
+            NativeResult nativeResult;
+            if (mutation.changed()) {
+                long limit = Math.min(plan.maximumBytes(), store.payloadCapacity(id + "-object", MEDIA));
+                plan = new Plan(plan.target(), plan.targetProfile(), plan.sections(), plan.symbols(), plan.relocations(), limit,
+                        plan.sdkVerified(), plan.machSubsections(), plan.bigObjVerified());
+                nativeResult = emit(plan, check, budget);
+                byte[] bytes = nativeResult.encoded().bytes(); store.requirePayloadCapacity(id + "-object", MEDIA, bytes.length);
+                object = store.putBytes(id + "-object", MEDIA, bytes);
+            } else {
+                object = source.object(); nativeResult = null;
+            }
+            byte[] retained = store.readVerified(object);
+            Map<String,Object> observed = R8ObjectWriter.read(plan.target(), retained, plan.maximumBytes(), check);
+            if (nativeResult != null) {
+                require(Arrays.equals(retained, nativeResult.encoded().bytes()) && Arrays.equals(canonical(observed, budget, check), canonical(nativeResult.observation(), budget, check)),
+                        "Actual retained staged object differs from independently observed rebuilt native object");
+            } else {
+                Map<String,Object> originalFormat = store.readJson(source.format()); Map<String,Object> originalObservation = store.readJson(ContentRef.read(originalFormat.get("validation_record_ref")));
+                require(Arrays.equals(canonical(observed, budget, check), canonical(originalObservation.get("actual_observation"), budget, check)), "Unchanged staged object differs from original independent observation");
+            }
+            ContentRef observation = evidence(store, budget, id + "-observation", Json.obj("kind", "INDEPENDENT_STAGED_OBJECT_OBSERVATION", "object_id", objectId,
+                    "staged_object_ref", object.wire(), "actual_observation", observed, "target_profile", plan.targetProfile()), check);
+            ContentRef proof = evidence(store, budget, id + "-provenance", Json.obj("kind", mutation.changed() ? "REEMITTED_SELECTED_OBJECT" : "RETAINED_SELECTED_OBJECT",
+                    "object_id", objectId, "actual_selection_ref", actualSelection.wire(), "original_object_ref", source.object().wire(),
+                    "original_format_ref", source.format().wire(), "original_source_map_ref", source.sourceMap().wire(), "staged_object_ref", object.wire(),
+                    "independent_observation_ref", observation.wire(), "section_rewrites", mutation.sections(), "symbol_rewrites", mutation.symbols(),
+                    "relocation_rewrites", mutation.relocations(), "native_section_indices", nativeResult == null ? null : indices(nativeResult.encoded().sectionIndices()),
+                    "native_symbol_indices", nativeResult == null ? null : indices(nativeResult.encoded().symbolIndices()),
+                    "native_relocation_records", nativeResult == null ? null : nativeResult.encoded().nativeRelocations()), check);
+            actualObjects.add(Json.obj("object_id", objectId, "original_object_ref", source.object().wire(), "state", mutation.changed() ? "REEMITTED" : "RETAINED",
+                    "staged_object_ref", object.wire(), "provenance_ref", proof.wire(), "observation_ref", observation.wire()));
+            sectionMaps.add(Json.obj("object_id", objectId, "staged_object_ref", object.wire(), "provenance_ref", proof.wire(), "sections", mutation.sections()));
+            symbolMaps.add(Json.obj("object_id", objectId, "staged_object_ref", object.wire(), "provenance_ref", proof.wire(), "symbols", mutation.symbols()));
+            relocationMaps.add(Json.obj("object_id", objectId, "staged_object_ref", object.wire(), "provenance_ref", proof.wire(), "relocations", mutation.relocations()));
+            result.add(new Staged(objectId, source.object(), object, observation, proof, plan));
+        }
+        require(!result.isEmpty(), "Actual complete-input selection retired every native object");
+        ContentRef group = evidence(store, budget, prefix + "-group-selection", Json.obj("kind", "NATIVE_GROUP_SELECTION_RECORD", "actual_selection_ref", actualSelection.wire(),
+                "actual_group_decisions", selection.groups().stream().map(GroupDecision::wire).toList(), "actual_objects", actualObjects), check);
+        ContentRef orders = evidence(store, budget, prefix + "-orders-symbols", Json.obj("kind", "SELECTED_NATIVE_OBJECT_ORDER_AND_SYMBOLS", "actual_group_selection_ref", group.wire(),
+                "actual_staged_object_order", result.stream().map(o -> Json.obj("object_id", o.objectId(), "object_ref", o.object().wire(), "original_ref", o.original().wire())).toList(),
+                "symbol_bindings", symbolMaps, "original_internal_resolution", selection.symbols().stream().map(SymbolBinding::wire).toList()), check);
+        ContentRef sections = evidence(store, budget, prefix + "-sections", Json.obj("kind", "SELECTED_NATIVE_SECTION_PLAN", "actual_group_selection_ref", group.wire(), "selected_sections", sectionMaps), check);
+        ContentRef relocations = evidence(store, budget, prefix + "-relocations", Json.obj("kind", "SELECTED_NATIVE_RELOCATION_PLAN", "actual_group_selection_ref", group.wire(), "selected_relocations", relocationMaps), check);
+        List<Obligation> pending = selection.adapterObligations().stream().filter(o -> !Set.of("NATIVE_GROUP_RESERIALIZATION_REQUIRED", "NATIVE_METADATA_RESERIALIZATION_REQUIRED").contains(o.kind())).toList();
+        return new Result(result, actualSelection, group, orders, sections, relocations, pending);
+    }
+
+    private static Mutation rewrite(R8StaticLinker.Result selection, SelectedObject source, Map<String,SelectedObject> selected,
+                                     Set<SectionId> discarded, Map<SymbolId,SymbolBinding> bindings, Checkpoint check) {
+        String objectId = source.object().id(); Plan original = source.object().plan();
+        Map<String, Symbol> originalSymbols = new LinkedHashMap<>();
+        Map<String, SectionRewrite> sectionMap = new LinkedHashMap<>();
+        Map<String, List<Map<String,Object>>> retiredRanges = new LinkedHashMap<>();
+        Set<String> retiredFunctions = new HashSet<>(), retiredGlobals = new HashSet<>();
+        for (Symbol symbol : original.symbols()) {
+            require(originalSymbols.putIfAbsent(symbol.id(), symbol) == null, "Duplicate original native staged symbol identity");
+            if (symbol.sectionId() != null && discarded.contains(new SectionId(objectId, symbol.sectionId()))) {
+                if (symbol.attributes().get("function_id") instanceof String fn) retiredFunctions.add(fn);
+                if (symbol.attributes().get("global_id") instanceof String g) retiredGlobals.add(g);
+            }
+        }
+        for (Obligation obligation : selection.adapterObligations()) if (obligation.objectId().equals(objectId) && obligation.kind().equals("NATIVE_METADATA_RESERIALIZATION_REQUIRED")) {
+            List<Map<String,Object>> actual = retiredRanges.computeIfAbsent(obligation.sourceId(), ignored -> new ArrayList<>());
+            for (Object raw : Json.array(obligation.binding().get("retired_ranges"))) {
+                Map<String,Object> range = Json.object(raw); if (!actual.contains(range)) actual.add(range);
+            }
+        }
+        boolean changed = false;
+        for (Section section : original.sections()) {
+            check.check(); SectionId id = new SectionId(objectId, section.id()); SectionRewrite rewrite;
+            if (discarded.contains(id)) {
+                rewrite = new SectionRewrite(section, null, List.of(), List.of(Json.obj("offset", "0", "length", n(section.logicalSize()), "reason", "SELECTED_GROUP_RETIRED")), false);
+            } else {
+                List<Map<String,Object>> declared = retiredRanges.getOrDefault(section.id(), List.of());
+                List<Map<String,Object>> ranges = actualRanges(section);
+                for (Map<String,Object> range : declared) require(ranges.contains(range), "Native metadata retirement does not refer to actual retained producer range");
+                Set<Map<String,Object>> remove = new LinkedHashSet<>(declared);
+                if (metadataSection(section)) for (Map<String,Object> range : ranges) {
+                    if (Json.array(range.get("source_ids")).stream().anyMatch(sourceId -> retiredFunctions.contains(sourceId) || retiredGlobals.contains(sourceId))) remove.add(range);
+                    for (Symbol symbol : original.symbols()) if (section.id().equals(symbol.sectionId()) && "TLS_DESCRIPTOR".equals(symbol.attributes().get("native_metadata_role"))
+                            && retiredGlobals.contains(symbol.attributes().get("global_id"))) {
+                        long start = number(range.get("offset")), length = number(range.get("length"));
+                        if (symbol.offset() == start && symbol.size() == length) remove.add(range);
+                    }
+                }
+                rewrite = remove.isEmpty() ? new SectionRewrite(section, section, List.of(), List.of(), false) : repack(section, ranges, remove, check);
+            }
+            require(sectionMap.putIfAbsent(section.id(), rewrite) == null, "Duplicate original staged section identity");
+            changed |= rewrite.removed() || rewrite.repacked();
+        }
+        require(sectionMap.keySet().containsAll(retiredRanges.keySet()), "Native metadata retirement refers to missing selected object section");
+
+        Map<String, Symbol> stagedSymbols = new LinkedHashMap<>(); Map<String, Symbol> unavailable = new LinkedHashMap<>();
+        List<Map<String,Object>> symbolMaps = new ArrayList<>();
+        for (Symbol symbol : original.symbols()) {
+            check.check();
+            if (!symbol.definition().equals("SECTION")) { stagedSymbols.put(symbol.id(), symbol); continue; }
+            SectionRewrite rewrite = sectionMap.get(symbol.sectionId()); require(rewrite != null, "Original symbol section is missing");
+            long next = symbol.kind().equals("SECTION") && !rewrite.removed() ? 0 : rewrite.coordinate(symbol.offset(), symbol.size());
+            if (next < 0) { unavailable.put(symbol.id(), symbol); changed = true; continue; }
+            Symbol actual = next == symbol.offset() ? symbol : new Symbol(symbol.id(), symbol.name(), symbol.binding(), symbol.visibility(), symbol.kind(),
+                    symbol.definition(), symbol.sectionId(), next, symbol.size(), symbol.alignment(), symbol.weakFallbackSymbolId(), symbol.weakSearch(), symbol.attributes());
+            stagedSymbols.put(actual.id(), actual); changed |= actual != symbol;
+        }
+
+        List<Relocation> relocations = new ArrayList<>(); List<Map<String,Object>> relocationMaps = new ArrayList<>();
+        Map<String,Integer> originalPairs = new LinkedHashMap<>(), retainedPairs = new LinkedHashMap<>();
+        for (Relocation relocation : original.relocations()) {
+            check.check(); SectionRewrite rewrite = sectionMap.get(relocation.sectionId()); require(rewrite != null, "Original relocation source section missing");
+            long next = rewrite.coordinate(relocation.offset(), relocation.patchSpan());
+            if (relocation.pairGroup() != null) originalPairs.merge(relocation.pairGroup(),1,Integer::sum);
+            if (next < 0) {
+                relocationMaps.add(Json.obj("intent_id", relocation.id(), "state", "RETIRED", "original_intent", relocation.intent())); changed = true; continue;
+            }
+            if (relocation.pairGroup() != null) retainedPairs.merge(relocation.pairGroup(),1,Integer::sum);
+            String targetId = relocation.targetId(); BigInteger addend = relocation.addend();
+            if (unavailable.containsKey(targetId)) {
+                Symbol lost = unavailable.get(targetId); Symbol rebound = rebindRetiredPublic(objectId, lost, selected, bindings);
+                require(stagedSymbols.putIfAbsent(targetId, rebound) == null || stagedSymbols.get(targetId).equals(rebound), "Retired native symbol has inconsistent selected rebinding");
+            } else if (originalSymbols.containsKey(targetId)) {
+                Symbol target = originalSymbols.get(targetId); Symbol actual = stagedSymbols.get(targetId);
+                require(actual != null, "Native selected relocation target symbol is unavailable");
+                if (target.sectionId() != null && sectionMap.get(target.sectionId()).repacked() && addend.signum() != 0) {
+                    BigInteger coordinate = BigInteger.valueOf(target.offset()).add(addend);
+                    require(coordinate.signum() >= 0 && coordinate.bitLength() < 63, "Repacked metadata symbol addend lacks exact source coordinate");
+                    long newCoordinate = sectionMap.get(target.sectionId()).coordinate(coordinate.longValueExact(), 0);
+                    require(newCoordinate >= 0, "Selected metadata addend refers to retired source contribution"); addend = BigInteger.valueOf(newCoordinate).subtract(BigInteger.valueOf(actual.offset()));
+                }
+            } else {
+                SectionRewrite target = sectionMap.get(targetId); require(target != null && !target.removed(), "Retained native relocation refers to retired private section");
+                if (target.repacked()) {
+                    require(addend.signum() >= 0 && addend.bitLength() < 63, "Repacked section-reference addend has no actual source coordinate");
+                    long coordinate = target.coordinate(addend.longValueExact(), 0);
+                    require(coordinate >= 0, "Selected section-reference addend refers to retired source contribution"); addend = BigInteger.valueOf(coordinate);
+                }
+            }
+            Relocation actual = relocation;
+            if (next != relocation.offset() || !addend.equals(relocation.addend())) {
+                Map<String,Object> intent = new LinkedHashMap<>(relocation.intent()); intent.put("offset", n(next)); intent.put("addend", addend.toString());
+                actual = new Relocation(relocation.id(), relocation.sectionId(), next, relocation.kind(), targetId, addend, relocation.width(), relocation.mask(),
+                        relocation.pcAnchor(), relocation.pairGroup(), relocation.pairOrder(), relocation.form(), relocation.row(), intent);
+                changed = true;
+            }
+            relocations.add(actual);
+            relocationMaps.add(Json.obj("intent_id", relocation.id(), "state", actual == relocation ? "RETAINED" : "REBOUND_COORDINATE", "original_intent", relocation.intent(), "staged_intent", actual.intent()));
+        }
+        for (Map.Entry<String,Integer> pair : retainedPairs.entrySet()) require(pair.getValue().equals(originalPairs.get(pair.getKey())),
+                "Native selected object retirement splits actual relocation pair: " + pair.getKey());
+        // Weak auxiliary records also reference original symbol identities even when no explicit patch field does.
+        for (Symbol symbol : List.copyOf(stagedSymbols.values())) if (symbol.weakFallbackSymbolId() != null && !stagedSymbols.containsKey(symbol.weakFallbackSymbolId())) {
+            Symbol lost = unavailable.get(symbol.weakFallbackSymbolId()); require(lost != null, "Original weak fallback target absent");
+            stagedSymbols.put(lost.id(), rebindRetiredPublic(objectId, lost, selected, bindings)); changed = true;
+        }
+        List<Section> sections = new ArrayList<>(); List<Map<String,Object>> sectionMaps = new ArrayList<>();
+        for (SectionRewrite rewrite : sectionMap.values()) {
+            check.check(); sectionMaps.add(rewrite.wire()); if (rewrite.removed()) continue;
+            Section section = rewrite.staged();
+            if (section.group() != null) {
+                require(section.group().keySymbolId() == null || stagedSymbols.containsKey(section.group().keySymbolId()), "Selected native group key was retired");
+                require(section.group().parentSectionId() == null || !sectionMap.get(section.group().parentSectionId()).removed(), "Selected associated section lost its parent");
+            }
+            sections.add(section);
+        }
+        for (Symbol symbol : original.symbols()) {
+            Symbol actual = stagedSymbols.get(symbol.id()); SymbolBinding binding = bindings.get(new SymbolId(objectId, symbol.id()));
+            symbolMaps.add(Json.obj("symbol_id", symbol.id(), "native_name", symbol.name(), "original_definition", symbolRecord(symbol),
+                    "state", actual == null ? "RETIRED" : actual.equals(symbol) ? "RETAINED" : actual.definition().equals("UNDEFINED") ? "REBOUND_TO_SELECTED_PUBLIC" : "REBOUND_COORDINATE",
+                    "staged_definition", actual == null ? null : symbolRecord(actual), "actual_selected_binding", binding == null ? null : binding.wire()));
+        }
+        if (sections.isEmpty()) {
+            // A losing complete group can disappear; no placeholder relocatable object is introduced.
+            require(relocations.isEmpty() && stagedSymbols.values().stream().noneMatch(s -> !s.definition().equals("UNDEFINED") && !s.kind().equals("FILE")),
+                    "Retired native object still contains a required nonsection definition");
+            return new Mutation(source, null, true, sectionMaps, symbolMaps, relocationMaps);
+        }
+        Plan actual = changed ? new Plan(original.target(), original.targetProfile(), sections, List.copyOf(stagedSymbols.values()), relocations,
+                original.maximumBytes(), original.sdkVerified(), original.machSubsections(), original.bigObjVerified()) : original;
+        return new Mutation(source, actual, changed, sectionMaps, symbolMaps, relocationMaps);
+    }
+
+    private static Symbol rebindRetiredPublic(String objectId, Symbol lost, Map<String,SelectedObject> selected, Map<SymbolId,SymbolBinding> bindings) {
+        require(!lost.binding().equals("LOCAL") && !lost.kind().equals("SECTION") && !lost.kind().equals("FILE"),
+                "Selected retained contribution references retired private symbol: " + lost.id());
+        SymbolId original = new SymbolId(objectId, lost.id()); SymbolBinding binding = bindings.get(original);
+        require(binding != null && binding.definition() != null && !binding.definition().equals(original), "Retired public native symbol lacks exact selected replacement: " + lost.id());
+        SelectedObject provider = selected.get(binding.definition().objectId());
+        require(provider != null, "Rebound native symbol provider is not actual selected input");
+        Symbol winner = provider.object().plan().symbols().stream().filter(s -> s.id().equals(binding.definition().symbolId())).findFirst()
+                .orElseThrow(() -> invalid("Actual selected replacement native symbol does not exist"));
+        require(!winner.definition().equals("UNDEFINED") && !winner.binding().equals("LOCAL") && winner.name().equals(lost.name())
+                        && winner.kind().equals(lost.kind()) && winner.visibility().equals(lost.visibility()),
+                "Actual selected public native replacement changes required name/type/visibility");
+        SymbolBinding winnerBinding = bindings.get(binding.definition());
+        require(winnerBinding != null && Objects.equals(binding.key(), winnerBinding.key()) && Objects.equals(winnerBinding.definition(), binding.definition()),
+                "Retired native definition lacks exact compatible selected public-symbol contract");
+        Map<String,Object> attributes = new LinkedHashMap<>(lost.attributes());
+        for (String definedOnly : List.of("function_id", "frame_plan_id", "placed_mir_ref", "native_export_wrapper", "native_metadata_role",
+                "template_symbol_id", "weak_fallback_symbol_id", "weak_search")) attributes.remove(definedOnly);
+        attributes.put("retired_definition", original.wire()); attributes.put("actual_selected_definition", binding.definition().wire());
+        attributes.put("actual_linkage_contract", binding.key().wire());
+        // A retained reference now requires the exact selected definition. COFF WEAK externals would require a different, unapproved fallback contract.
+        return new Symbol(lost.id(), lost.name(), "GLOBAL", lost.visibility(), lost.kind(), "UNDEFINED", null, 0, 0,
+                lost.alignment(), null, null, attributes);
+    }
+
+    private static boolean metadataSection(Section section) {
+        return Set.of("UNWIND", "EXCEPTION", "INIT_ARRAY", "FINI_ARRAY", "METADATA").contains(section.kind())
+                || Set.of("__thread_vars", "__thread_init").contains(section.name());
+    }
+    private static List<Map<String,Object>> actualRanges(Section section) {
+        Object raw = section.attributes().get("ranges"); if (raw == null) return List.of();
+        List<Map<String,Object>> ranges = new ArrayList<>(); long end = 0;
+        for (Object item : Json.array(raw)) {
+            Map<String,Object> range = Json.object(item); long offset = number(range.get("offset")), size = number(range.get("length"));
+            require(offset == end && size > 0 && size <= section.logicalSize() - offset, "Original producer range partition has a gap, overlap or exterior span");
+            require(Set.of("INSTRUCTION_BYTES", "OTHER_DATA", "LITERAL_DATA", "PADDING").contains(Json.text(range.get("kind"))), "Unknown original producer range kind");
+            Json.array(range.get("source_ids")); ranges.add(range); end += size;
+        }
+        require(end == section.logicalSize(), "Actual source range population differs from original logical section extent");
+        return List.copyOf(ranges);
+    }
+
+    private static SectionRewrite repack(Section section, List<Map<String,Object>> ranges, Set<Map<String,Object>> remove, Checkpoint check) {
+        require(metadataSection(section) && !section.zeroFill() && !ranges.isEmpty(), "Partial selected-section rewrite is only admitted for actual typed materialized metadata");
+        // Each supported producer contribution below has self-contained native record geometry. No instruction bytes are moved within a code section.
+        int recordAlignment;
+        String name = section.name();
+        if (name.equals("__eh_frame") || name.equals("__gcc_except_tab") || name.equals("__compact_unwind")
+                || name.equals("__thread_vars") || name.equals("__thread_init") || name.equals("__mod_init_func") || name.equals("__mod_term_func")
+                || name.equals(".eh_frame") || name.startsWith(".eh_frame.") || name.equals(".gcc_except_table") || name.startsWith(".gcc_except_table.")
+                || name.equals(".init_array") || name.startsWith(".init_array.") || name.equals(".fini_array") || name.startsWith(".fini_array.")) recordAlignment = 8;
+        else if (name.equals(".pdata") || name.startsWith(".pdata$") || name.equals(".xdata") || name.startsWith(".xdata$")) recordAlignment = 4;
+        else if (name.startsWith(".CRT$")) recordAlignment = 8;
+        else throw invalid("Native metadata contribution does not have an admitted partial-rewrite record format: " + name);
+        byte[] original = section.raw(); ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        List<Span> spans = new ArrayList<>(); List<Map<String,Object>> stagedRanges = new ArrayList<>(), retired = new ArrayList<>();
+        Set<String> retiredIds = new HashSet<>();
+        for (Map<String,Object> range : ranges) {
+            check.check(); long offset = number(range.get("offset")), length = number(range.get("length"));
+            String kind = Json.text(range.get("kind")); List<String> sources = Json.array(range.get("source_ids")).stream().map(Json::text).toList();
+            if (kind.equals("PADDING")) {
+                for (long i = offset; i < offset + length; i++) require(original[(int) i] == 0, "Actual metadata alignment padding is nonzero");
+                retired.add(Json.obj("offset", n(offset), "length", n(length), "reason", "REBUILT_ALIGNMENT_PADDING")); continue;
+            }
+            require(kind.equals("OTHER_DATA") && offset % recordAlignment == 0 && !sources.isEmpty(), "Native metadata contribution lacks exact self-contained typed source range");
+            if (remove.contains(range)) {
+                retired.add(Json.obj("offset", n(offset), "length", n(length), "source_ids", sources, "reason", "SELECTED_METADATA_RETIRED")); retiredIds.addAll(sources); continue;
+            }
+            long aligned = (bytes.size() + (long) recordAlignment - 1) & -recordAlignment;
+            int padding = Math.toIntExact(aligned - bytes.size());
+            if (padding != 0) {
+                stagedRanges.add(range("PADDING", bytes.size(), padding, List.of())); bytes.writeBytes(new byte[padding]);
+            }
+            require(aligned <= original.length - length, "Staged native metadata would exceed original materialized extent");
+            bytes.write(original, (int) offset, (int) length);
+            spans.add(new Span(offset, length, aligned, kind, sources)); stagedRanges.add(range(kind, aligned, length, sources));
+        }
+        if (spans.isEmpty()) return new SectionRewrite(section, null, spans, retired, true);
+        Map<String,Object> attributes = new LinkedHashMap<>(section.attributes()); attributes.put("ranges", stagedRanges);
+        Object entityOrder = attributes.get("entity_order");
+        if (entityOrder != null) attributes.put("entity_order", Json.array(entityOrder).stream().filter(item -> !retiredIds.contains(Json.text(item))).toList());
+        Object atoms = attributes.get("atoms");
+        if (atoms != null) {
+            List<Map<String,Object>> next = new ArrayList<>();
+            for (Object raw : Json.array(atoms)) {
+                Map<String,Object> atom = Json.object(raw); long old = number(atom.get("offset")), size = number(atom.get("size"));
+                Span span = spans.stream().filter(part -> old >= part.oldOffset() && old < part.oldEnd()).findFirst().orElse(null);
+                if (span == null) continue;
+                require(size <= span.oldEnd() - old, "Native metadata atom crosses removed or rebuilt contribution boundary");
+                Map<String,Object> replacement = new LinkedHashMap<>(atom); replacement.put("offset", n(span.newOffset() + old - span.oldOffset())); next.add(replacement);
+            }
+            attributes.put("atoms", next);
+        }
+        Section replacement = new Section(section.id(), section.name(), section.segment(), section.kind(), section.alignment(), bytes.size(), bytes.toByteArray(),
+                section.permissions(), section.group(), attributes);
+        return new SectionRewrite(section, replacement, spans, retired, true);
+    }
+
+    private static Map<String,Object> range(String kind, long offset, long length, List<String> sources) {
+        return Json.obj("kind", kind, "offset", n(offset), "length", n(length), "source_ids", sources);
+    }
+
+    private static NativeResult emit(Plan plan, Checkpoint check, R8Budget.Profile budget) {
+        Written encoded = switch (plan.target()) {
+            case T_LX, T_LA, T_LR -> R8Elf64Object.write(plan, check);
+            case T_WX, T_WA -> R8CoffObject.write(plan, check);
+            case T_MX, T_MA -> R8MachO64Object.write(plan, check);
+        };
+        Map<String,Object> observation = R8ObjectWriter.read(plan.target(), encoded.bytes(), plan.maximumBytes(), check);
+        require(Arrays.equals(canonical(observation, budget, check), canonical(encoded.expectedObservation(), budget, check)),
+                "Re-emitted selected native object differs from independent actual structural observation");
+        require(encoded.sectionIndices().keySet().equals(plan.sections().stream().map(Section::id).collect(java.util.stream.Collectors.toSet())),
+                "Re-emitted selected native section population differs");
+        return new NativeResult(encoded, observation);
+    }
+
+    private static void verifyOriginal(R8EvidenceStore store, R8StaticLinker.Result selection, SelectedObject selected, Source source,
+                                       R8Budget.Profile budget, Checkpoint check) {
+        require(source != null && source.objectId().equals(selected.object().id()), "Original staged object evidence has wrong scoped identity");
+        for(ContentRef ref:List.of(source.object(), source.format(), source.sourceMap()))store.verifyPresent(ref);
+        byte[] raw = store.readVerified(source.object());
+        require(source.object().sha256().equals(selected.objectSha256()) && Arrays.equals(raw, selected.object().object()), "Selected object bytes differ from actual retained original object");
+        Map<String,Object> format = store.readJson(source.format());
+        String schema = "AIC.FormatRecord/3".equals(format.get("schema")) ? R8ObjectWriter.SCHEMA : "DP14_FinalFormatRecords.schema.json";
+        R8Schema.ofAsset(schema).validate("FormatRecord",format);
+        require(source.object().wire().equals(format.get("output_artifact_ref")) && selected.object().plan().targetProfile().equals(format.get("target_profile"))
+                        && selected.object().plan().target() == selection.target(), "Original native format record does not bind exact selected object/profile");
+        Map<String,Object> sourceMap = store.readJson(source.sourceMap());
+        require(source.object().wire().equals(sourceMap.get("object_ref")) && source.format().wire().equals(sourceMap.get("format_record_ref")),
+                "Original selected object source map refers to another object/format record");
+        ContentRef observation = ContentRef.read(format.get("validation_record_ref")); store.verifyPresent(observation);
+        Map<String,Object> actual = store.readJson(observation);
+        require(source.object().wire().equals(actual.get("object_ref")) && Boolean.TRUE.equals(actual.get("structural_match")), "Original selected object lacks actual independent structural readback");
+        Map<String,Object> read = R8ObjectWriter.read(selection.target(), raw, selected.object().plan().maximumBytes(), check);
+        require(Arrays.equals(canonical(read, budget, check), canonical(actual.get("actual_observation"), budget, check)), "Original object independent readback has changed");
+    }
+
+    private static Map<String,Object> symbolRecord(Symbol symbol) {
+        return Json.obj("binding", symbol.binding(), "visibility", symbol.visibility(), "kind", symbol.kind(), "definition", symbol.definition(),
+                "section_id", symbol.sectionId(), "offset", Long.toUnsignedString(symbol.offset()), "size", n(symbol.size()), "alignment", n(symbol.alignment()),
+                "weak_fallback_symbol_id", symbol.weakFallbackSymbolId(), "weak_search", symbol.weakSearch(), "attributes", symbol.attributes());
+    }
+    private static List<Map<String,Object>> indices(Map<String,Integer> values) { return values.entrySet().stream().map(e -> Json.obj("id", e.getKey(), "index", Integer.toUnsignedString(e.getValue()))).toList(); }
+    private static byte[] canonical(Object value, R8Budget.Profile budget, Checkpoint check) { return Json.canonicalBytes(value,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check); }
+    private static ContentRef evidence(R8EvidenceStore store,R8Budget.Profile budget,String id,Object value,Checkpoint check) { check.check(); return store.putBytes(id,"application/json",canonical(value,budget,check)); }
+    private static String n(long value) { return Long.toString(value); }
+    private static long number(Object raw) { return new BigInteger(Objects.requireNonNull(raw).toString()).longValueExact(); }
+    private static void identity(String value) { require(value!=null&&!value.isBlank()&&!value.contains("\u0000"),"Missing exact native staging identity"); }
+    private static void require(boolean condition,String reason) { if(!condition)throw invalid(reason); }
+    private static AicException invalid(String reason) { return new AicException("E_LINK",reason); }
+}

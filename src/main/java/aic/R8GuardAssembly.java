@@ -33,6 +33,7 @@ public final class R8GuardAssembly {
         RequiredControlScope requiredScope(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant);
         R8GuardEvidence.ActualControl control(R8ControlInventory.Definition definition,R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8GuardEvidence.Retainer retain);
         R8EffectBroker.Provider effectProvider(R8Policy.Grant grant,R8Budget budget);
+        default R8NativeProcessBrokerProvider.Authority nativeProcessAuthority(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){return null;}
         R8ActorLedger actorLedger(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,Map<String,Object> actualPeerEvidence);
         String attemptId(R8GuardLauncher.VerifiedBootstrap verified);
         Map<String,Object> meterMap();
@@ -241,7 +242,12 @@ public final class R8GuardAssembly {
                     actualJar,actualProvider,isolation,stop,privateRoot,scopeRef,runtime.meterMap(),runtime.runtime(),prepared.install.facts().actualOsBuild(),prepared.install.facts().nativeArchitecture().name(),attempt);
             admission=new R8GuardEvidence.Admission(provider,grant,scope,inputs,inventory.bindScope(spec.operationId(),required.fields(),required.stages(),d->runtime.control(d,spec,grant,retain)),retain,runtime::stop);
         }
-        R8GuardSupervisor supervisor=new R8GuardSupervisor(scope,grant,budget,stage,provider,spec,admission,binding->new R8EffectBroker(request.identity(),binding,authorization,profile,grant,budget,runtime.effectProvider(grant,budget)));
+        R8GuardSupervisor supervisor=new R8GuardSupervisor(scope,grant,budget,stage,provider,spec,admission,binding->{
+            R8EffectBroker.Provider effects=runtime.effectProvider(grant,budget);
+            R8NativeProcessBrokerProvider.Authority nativeAuthority=runtime.nativeProcessAuthority(verified,grant,host,stage,()->holder[0]);
+            if(nativeAuthority!=null)effects=new R8NativeProcessBrokerProvider(host,()->holder[0],stage,nativeAuthority,effects);
+            return new R8EffectBroker(request.identity(),binding,authorization,profile,grant,budget,effects);
+        });
         holder[0]=supervisor;
         try(supervisor){
             for(Stored s:pre)same(s.ref(),supervisor.register(stage,s.item(),s.ref().artifactId(),s.ref().mediaType(),s.metadata()),"Actual retained source registration differs");

@@ -37,7 +37,10 @@ final class R8ElfImageReader {
         for(Sh section:sh){if((section.flags()&2)!=0&&section.size()>0&&section.type()!=8){require(map.file(section.address(),section.size())==section.file(),"ELF allocated section does not match file-backed load range");}}
         Ph dynamic=special.get(2L);require(dynamic!=null&&dynamic.raw()>0&&dynamic.raw()%16==0&&dynamic.raw()<=dynamic.mem()&&map.file(dynamic.va(),dynamic.raw())==dynamic.file(),"ELF actual linked dynamic section absent or malformed");
         Dynamics d=new Dynamics(in,map,dynamic);readDynamic(in,map,o,d,sh,tls);
-        Ph eh=special.get(0x6474e550L);if(eh!=null)readUnwindHeader(in,map,o,eh);o.signing.put("native_signature_present",false);
+        Ph eh=special.get(0x6474e550L);Set<Long> indexed=eh==null?Set.of():readUnwindHeader(in,map,o,eh);
+        if(!sh.isEmpty()){long strings=in.u16(62);if(strings==0xffff)strings=sh.get(0).link();if(strings!=0){require(strings<sh.size()&&sh.get(integer(strings)).type()==3,"ELF section-name table identity differs");Sh names=sh.get(integer(strings));
+                for(Sh section:sh){require(section.name()<names.size(),"ELF section name index outside actual string table");String name=in.string(names.file()+section.name(),names.file()+names.size());if(name.equals(".eh_frame")&&section.size()>0)o.unwind.addAll(R8LinkedUnwindReader.dwarfSection(in,map,o.target,section.address(),section.size(),indexed));}}}
+        o.signing.put("native_signature_present",false);
     }
     private static List<Sh> sections(Bytes in,long off,int entry,int count){
         if(off==0){require(count==0,"ELF absent section table declares section count");return List.of();}
@@ -76,7 +79,7 @@ final class R8ElfImageReader {
             require((version&0x7fff)<2||ver!=null,"ELF dynamic symbol version index lacks actual version definition/need");Sym sym=new Sym(name,binding,type,visibility,section,value,size,ver,(version&0x8000)!=0);symbols.add(sym);
             if(i==0){require(name.isEmpty()&&binding==0&&type==0&&section==0&&value==0&&size==0,"ELF dynamic symbol zero differs");continue;}
             if(binding!=1&&binding!=2&&binding!=10||name.isEmpty())continue;
-            Map<String,Object> row=Json.obj("name",name,"index",num(i),"binding",num(binding),"type",num(type),"visibility",num(visibility),"version",ver,"version_hidden",sym.versionHidden(),"value",num(value),"size",num(size));
+            Map<String,Object> row=Json.obj("name",name,"index",num(i),"binding",num(binding),"type",num(type),"visibility",num(visibility),"section_index",num(section),"version",ver,"version_hidden",sym.versionHidden(),"value",num(value),"size",num(size));
             if(section==0)o.imports.add(row);
             else if(visibility==0||visibility==3){
                 if(type==6){require(tls!=null&&value<=tls.mem()&&size<=tls.mem()-value,"ELF defined TLS symbol outside actual template");}
@@ -139,11 +142,11 @@ final class R8ElfImageReader {
             else{require(next>=0,"ELF RELR bitmap precedes explicit address");for(int b=0;b<63;b++)if(((word>>>(b+1))&1)!=0){in.step();emitRelr(map,o,sites,add(next,b*8L));}next=add(next,504);}}
     }
     private static void emitRelr(Mapping map,Observation o,Sites sites,long address){map.patch(address,8);sites.add(address,8);o.relocations.add(Json.obj("table","RELR","address",num(address),"width","8","type","RELATIVE","original_word",num(map.word(address))));}
-    private static void readUnwindHeader(Bytes in,Mapping map,Observation o,Ph eh){
+    private static Set<Long> readUnwindHeader(Bytes in,Mapping map,Observation o,Ph eh){
         require(eh.raw()>=4&&map.file(eh.va(),eh.raw())==eh.file(),"ELF EH frame header outside actual file mapping");Cursor c=in.cursor(eh.file(),eh.file()+eh.raw());require(c.u8()==1,"Unsupported ELF EH frame header version");int pointerEncoding=c.u8(),countEncoding=c.u8(),tableEncoding=c.u8();
-        long frame=ehValue(c,pointerEncoding,eh.va(),eh.file()),count=ehValue(c,countEncoding,eh.va(),eh.file());map.file(frame,4);require(count>=0,"Negative ELF EH table count");long previous=-1;List<Object> entries=new ArrayList<>();
-        for(long i=0;i<count;i++){in.step();long code=ehValue(c,tableEncoding,eh.va(),eh.file()),fde=ehValue(c,tableEncoding,eh.va(),eh.file());map.execute(code);require(code>previous&&fde>=frame,"ELF native FDE index is not ordered or refers outside frame data");previous=code;long at=map.file(fde,8),length=in.u32(at),back=in.u32(at+4);require(length>=4&&length<0xfffffff0L&&back>0&&back<=fde+4-frame,"Invalid ELF FDE length/CIE backreference");map.file(fde,length+4);long cie=fde+4-back,cieAt=map.file(cie,8);require(in.u32(cieAt+4)==0&&in.u32(cieAt)>=4,"ELF FDE CIE pointer does not identify CIE");map.file(cie,4+in.u32(cieAt));entries.add(Json.obj("function",num(code),"fde",num(fde),"cie",num(cie),"fde_bytes",num(length+4)));}
-        while(c.pos<c.end)require(c.u8()==0,"Unexpected ELF EH frame header trailing bytes");o.unwind.add(Json.obj("kind","PT_GNU_EH_FRAME","address",num(eh.va()),"frame_address",num(frame),"entries",entries));
+        long frame=ehValue(c,pointerEncoding,eh.va(),eh.file()),count=ehValue(c,countEncoding,eh.va(),eh.file());map.file(frame,4);require(count>=0,"Negative ELF EH table count");long previous=-1;List<Object> entries=new ArrayList<>();Set<Long> fdes=new HashSet<>();
+        for(long i=0;i<count;i++){in.step();long code=ehValue(c,tableEncoding,eh.va(),eh.file()),fde=ehValue(c,tableEncoding,eh.va(),eh.file());map.execute(code);require(code>previous&&fde>=frame&&fdes.add(fde),"ELF native FDE index is not ordered or refers outside frame data");previous=code;long at=map.file(fde,8),back=in.u32(at+4);require(back>0&&back<=fde+4-frame,"Invalid ELF FDE CIE backreference");entries.add(R8LinkedUnwindReader.dwarfFde(in,map,o.target,fde,code));}
+        while(c.pos<c.end)require(c.u8()==0,"Unexpected ELF EH frame header trailing bytes");o.unwind.add(Json.obj("kind","PT_GNU_EH_FRAME","address",num(eh.va()),"frame_address",num(frame),"entries",entries));return fdes;
     }
     private static long ehValue(Cursor c,int encoding,long base,long file){
         require(encoding!=255&&(encoding&0x80)==0,"Unadopted ELF EH header pointer encoding");long field=base+c.pos-file;int form=encoding&15;long value=switch(form){case 0->c.u64();case 1->c.uleb();case 2->c.u16();case 3->c.u32();case 4->c.u64();case 9->c.sleb();case 10->(short)c.u16();case 11->(int)c.u32();case 12->c.bits64();default->throw bad("Unknown ELF EH header scalar encoding");};

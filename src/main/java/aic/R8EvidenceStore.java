@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /** Immutable, root-bound R8 content references and actual producer storage. */
@@ -222,6 +223,14 @@ final class R8EvidenceStore {
 
     synchronized ContentRef putJsonRoot(String artifactId,String schemaAsset,Map<String,Object> payload){
         return putTypedJson(artifactId,new TypedSchema(schemaAsset,TypedSchema.ROOT),payload);
+    }
+
+    synchronized ContentRef putNativeObservationScope(String artifactId,String operationId,ContentRef lease,String phase){
+        if(worker==null||!Set.of("TERMINAL","RESULT").contains(phase))throw invalid("Actual native observation requires the guarded worker and its finite protocol phase");
+        verifyPresent(lease);Map<String,Object> value=readJson(lease);
+        R8Schema.ofAsset("DP20_RevisedProviderProtocol.schema.json").validate("EffectLease",value);
+        same(operationId,value.get("operation_id"),"actual native lease operation");
+        return putMetadata(artifactId,Json.canonicalBytes(Json.obj("schema","AIC.NativeProcessObservationScope/1","operation_id",operationId,"binding_ref",worker.scope().workerBinding().wire(),"lease_ref",guardRef(lease).wire(),"phase",phase),profile.cap("per_file_bytes")),null);
     }
 
     private ContentRef putTypedJson(String artifactId,TypedSchema typed,Map<String,Object> payload){

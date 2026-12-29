@@ -91,28 +91,88 @@ final class R8PeImageReader {
         o.signing.put("native_signature_present",true);o.signing.put("verification_required",true);o.signing.put("certificates",records);
     }
     private static void readExceptions(Bytes in,Mapping map,Observation o,Directory d){
-        boolean x64=o.target==Target.T_WX;int stride=x64?12:8;require(d.size()%stride==0,"PE exception runtime function directory extent differs");long previous=-1;Set<Long> visited=new HashSet<>();
+        boolean x64=o.target==Target.T_WX;int stride=x64?12:8;require(d.size()%stride==0,"PE exception runtime function directory extent differs");long previous=-1;
         for(long offset=0;offset<d.size();offset+=stride){
-            in.step();long p=map.file(d.address()+offset,stride),begin=in.u32(p);long extent,unwind;
-            if(x64){long end=in.u32(p+4);unwind=in.u32(p+8);require(end>begin&&unwind%4==0,"Invalid PE x64 runtime function geometry");extent=end-begin;readX64Unwind(in,map,unwind,visited);}
-            else{unwind=in.u32(p+4);int flag=(int)(unwind&3);require(begin%4==0&&flag!=3,"Invalid PE ARM64 runtime function flag/alignment");if(flag!=0){extent=((unwind>>>2)&0x7ff)*4;require(extent>0,"PE ARM64 packed runtime function has empty interval");}
-                else extent=readArmUnwind(in,map,unwind);}
-            require(extent>0&&begin>=previous&&map.region(begin,extent).exec(),"PE runtime function intervals overlap or exceed executable mapping");map.execute(begin);previous=add(begin,extent);o.unwind.add(Json.obj("kind",x64?"X64_RUNTIME_FUNCTION":"ARM64_RUNTIME_FUNCTION","begin_rva",num(begin),"bytes",num(extent),"unwind_data",num(unwind)));
+            in.step();long p=map.file(d.address()+offset,stride),begin=in.u32(p);long extent,unwind;Object decoded;
+            if(x64){long end=in.u32(p+4);unwind=in.u32(p+8);require(end>begin&&unwind%4==0,"Invalid PE x64 runtime function geometry");extent=end-begin;decoded=readX64Unwind(in,map,unwind,extent);}
+            else{unwind=in.u32(p+4);int flag=(int)(unwind&3);require(begin%4==0&&flag!=3,"Invalid PE ARM64 runtime function flag/alignment");if(flag!=0){extent=((unwind>>>2)&0x7ff)*4;require(extent>0,"PE ARM64 packed runtime function has empty interval");int regF=(int)(unwind>>>13)&7,regI=(int)(unwind>>>16)&15,h=(int)(unwind>>>20)&1,cr=(int)(unwind>>>21)&3;long frame=(unwind>>>23)*16;require(regI<=10,"Invalid packed ARM64 integer register count");decoded=Json.obj("kind","PACKED_ARM64","flag",num(flag),"reg_f",num(regF),"reg_i",num(regI),"home",num(h),"chain_return",num(cr),"frame_bytes",num(frame));}
+                else{ArmInfo info=readArmUnwind(in,map,unwind);extent=info.extent();decoded=info.wire();}}
+            require(extent>0&&begin>=previous&&map.region(begin,extent).exec()&&map.region(begin,extent).material(begin,extent),"PE runtime function intervals overlap or exceed executable mapping");map.execute(begin);previous=add(begin,extent);o.unwind.add(Json.obj("kind",x64?"X64_RUNTIME_FUNCTION":"ARM64_RUNTIME_FUNCTION","begin_rva",num(begin),"bytes",num(extent),"unwind_data",num(unwind),"decoded",decoded));
         }
     }
-    private static void readX64Unwind(Bytes in,Mapping map,long address,Set<Long> visited){
-        Set<Long> chain=new HashSet<>();while(!visited.contains(address)){
+    private static List<Object> readX64Unwind(Bytes in,Mapping map,long address,long extent){
+        Set<Long> chain=new HashSet<>();List<Object> entries=new ArrayList<>();int frameRule=-1;while(true){
             in.step();require(address%4==0&&chain.add(address),"Cyclic or unaligned PE x64 chained unwind record");long at=map.file(address,4);int head=in.u8(at),version=head&7,flags=head>>>3,prologue=in.u8(at+1),count=in.u8(at+2),frame=in.u8(at+3);
-            require((version==1||version==2)&&Set.of(0,1,2,3,4).contains(flags),"Invalid PE x64 unwind version or flag combination");require((frame&15)!=0||(frame>>>4)==0,"Invalid PE x64 frame register/offset encoding");long bytes=4+round(count*2L,4),file=map.file(address,bytes);int previous=256;
-            for(int i=0;i<count;){in.step();int pc=in.u8(file+4+i*2L),word=in.u8(file+5+i*2L),op=word&15,info=word>>>4;require(pc<=previous&&pc<=prologue||version==2&&op==6,"Invalid PE x64 unwind code order");previous=pc;int slots=switch(op){case 0,2,3,10->1;case 1->info==0?2:info==1?3:0;case 4,8->2;case 5,9->3;case 6->version==2?1:0;default->0;};require(slots>0&&slots<=count-i,"Unsupported/truncated PE x64 unwind operation");i+=slots;}
-            long tail=address+bytes;if((flags&4)!=0){long p=map.file(tail,12),begin=in.u32(p),end=in.u32(p+4),next=in.u32(p+8);require(end>begin&&map.region(begin,end-begin).exec(),"Invalid PE x64 chained unwind interval");address=next;continue;}
-            else if((flags&3)!=0){long handler=in.u32(map.file(tail,4));map.execute(handler);}break;
-        }visited.addAll(chain);
+            require((version==1||version==2)&&Set.of(0,1,2,3,4).contains(flags)&&prologue<=extent,"Invalid PE x64 unwind version, flag or prologue extent");int frameRegister=frame&15,frameOffset=frame>>>4;require(frameRegister==0?frameOffset==0:nonvolatile(frameRegister),"Invalid PE x64 frame register/offset encoding");
+            if(frameRule>=0)require(frameRule==frame,"PE x64 chained frame register/offset differs from primary");frameRule=frame;
+            long bytes=4+round(count*2L,4),file=map.file(address,bytes);int previous=256;long stackBytes=0;boolean setFrame=false;List<Object> operations=new ArrayList<>();
+            for(int i=0;i<count;){
+                in.step();long code=file+4+i*2L;int pc=in.u8(code),word=in.u8(code+1),op=word&15,info=word>>>4;boolean epilogue=version==2&&op==6;
+                require(epilogue||pc<=previous&&pc<=prologue,"Invalid PE x64 unwind code order");if(!epilogue)previous=pc;
+                int slots=switch(op){case 0,2,3,10->1;case 1->info==0?2:info==1?3:0;case 4,8->2;case 5,9->3;case 6->version==2?1:0;default->0;};require(slots>0&&slots<=count-i,"Unsupported/truncated PE x64 unwind operation");String kind;Long operand=null;
+                switch(op){
+                    case 0->{require(nonvolatile(info),"PE UWOP_PUSH_NONVOL register is volatile");kind="PUSH_NONVOL";stackBytes=add(stackBytes,8);}
+                    case 1->{kind="ALLOC_LARGE";operand=info==0?in.u16(code+2)*8L:in.u32(code+2);require(operand>0&&operand%8==0,"Invalid PE UWOP_ALLOC_LARGE operand");stackBytes=add(stackBytes,operand);}
+                    case 2->{kind="ALLOC_SMALL";operand=8+8L*info;stackBytes=add(stackBytes,operand);}
+                    case 3->{require(info==0&&frameRegister!=0&&!setFrame,"Invalid PE UWOP_SET_FPREG");kind="SET_FPREG";setFrame=true;operand=16L*frameOffset;}
+                    case 4,5->{require(nonvolatile(info),"PE UWOP_SAVE_NONVOL register is volatile");kind=op==4?"SAVE_NONVOL":"SAVE_NONVOL_FAR";operand=op==4?in.u16(code+2)*8L:in.u32(code+2);require(operand%8==0,"Invalid PE UWOP_SAVE_NONVOL offset");}
+                    case 8,9->{require(info>=6,"PE UWOP_SAVE_XMM128 register is volatile");kind=op==8?"SAVE_XMM128":"SAVE_XMM128_FAR";operand=op==8?in.u16(code+2)*16L:in.u32(code+2);require(operand%16==0,"Invalid PE UWOP_SAVE_XMM128 offset");}
+                    case 6->{kind="EPILOG_V2";operand=(long)((info<<8)|pc);}
+                    case 10->{require(info<=1,"Invalid PE UWOP_PUSH_MACHFRAME info");kind="PUSH_MACHFRAME";operand=info==0?40L:48L;stackBytes=add(stackBytes,operand);}
+                    default->throw unsupported("Unadopted PE x64 unwind opcode");
+                }
+                if((flags&4)!=0)require(op==4||op==5||epilogue,"PE secondary chained unwind includes unadopted fixed allocation or register state change");
+                operations.add(Json.obj("opcode",kind,"pc_offset",num(pc),"info",num(info),"operand",operand==null?null:num(operand),"slots",num(slots)));i+=slots;
+            }
+            Map<String,Object> observed=Json.obj("unwind_rva",num(address),"version",num(version),"flags",num(flags),"prologue_bytes",num(prologue),"frame_register",num(frameRegister),"frame_offset",num(frameOffset*16L),"fixed_stack_bytes",num(stackBytes),"operations",operations,"version2_runtime_proof_required",version==2);entries.add(observed);
+            long tail=address+bytes;if((flags&4)!=0){long p=map.file(tail,12),begin=in.u32(p),end=in.u32(p+4),next=in.u32(p+8);require(end>begin&&map.region(begin,end-begin).exec(),"Invalid PE x64 chained unwind interval");observed.put("chain",Json.obj("begin_rva",num(begin),"end_rva",num(end),"unwind_rva",num(next)));address=next;extent=end-begin;continue;}
+            if(frameRegister!=0)require(setFrame,"Actual PE x64 frame register lacks SET_FPREG");
+            if((flags&3)!=0){long handler=in.u32(map.file(tail,4));map.execute(handler);observed.put("handler_rva",num(handler));observed.put("language",R8LinkedUnwindReader.language(in,map,Target.T_WX,tail+4,extent));}break;
+        }return entries;
     }
-    private static long readArmUnwind(Bytes in,Mapping map,long address){
+    private static boolean nonvolatile(int reg){return Set.of(3,5,6,7,12,13,14,15).contains(reg);}
+    private record ArmOp(int offset,int size,String kind,long first,long second,boolean pair){}
+    private record ArmInfo(long extent,Map<String,Object> wire){}
+    private static ArmInfo readArmUnwind(Bytes in,Mapping map,long address){
         require(address%4==0,"PE ARM64 xdata address unaligned");long at=map.file(address,4),header=in.u32(at),extent=(header&0x3ffff)*4;int version=(int)((header>>>18)&3),x=(int)((header>>>20)&1),e=(int)((header>>>21)&1),epilogs=(int)((header>>>22)&31),words=(int)((header>>>27)&31);long bytes=4;
         require(extent>0&&version==0,"Invalid PE ARM64 xdata function extent/version");if(epilogs==0&&words==0){long extension=in.u32(map.file(address+4,4));epilogs=(int)(extension&0xffff);words=(int)((extension>>>16)&255);require((extension>>>24)==0,"PE ARM64 xdata extension reserved bits differ");bytes+=4;}
-        require(words>0,"PE ARM64 xdata unwind codes absent");if(e==0){if(epilogs>0){long scopes=map.file(address+bytes,epilogs*4L);long previous=-1;for(int i=0;i<epilogs;i++){long scope=in.u32(scopes+i*4L),start=scope&0x3ffff,code=scope>>>22;require((scope&0x003c0000L)==0&&start*4<extent&&start>previous&&code<words*4L,"Invalid PE ARM64 epilogue scope record");previous=start;}bytes+=epilogs*4L;}}else require(epilogs<words*4L,"PE ARM64 packed epilogue code index exceeds unwind stream");
-        map.file(address+bytes,words*4L);bytes+=words*4L;if(x!=0)map.execute(in.u32(map.file(address+bytes,4)));return extent;
+        require(words>0,"PE ARM64 xdata unwind codes absent");Map<Long,Integer> scopes=new LinkedHashMap<>();if(e==0){if(epilogs>0){long scopeFile=map.file(address+bytes,epilogs*4L);long previous=-1;for(int i=0;i<epilogs;i++){long scope=in.u32(scopeFile+i*4L),start=scope&0x3ffff,code=scope>>>22;require((scope&0x003c0000L)==0&&start*4<extent&&start>previous&&code<words*4L,"Invalid PE ARM64 epilogue scope record");previous=start;scopes.put(start*4,integer(code));}bytes+=epilogs*4L;}}else require(epilogs<words*4L,"PE ARM64 packed epilogue code index exceeds unwind stream");
+        long codeFile=map.file(address+bytes,words*4L);List<ArmOp> operations=armCodes(in,codeFile,words*4);Map<Integer,ArmOp> byOffset=new HashMap<>();for(ArmOp op:operations)byOffset.put(op.offset(),op);
+        Set<Integer> consumed=new HashSet<>();armSequence(byOffset,0,extent,false,consumed);List<Object> scopeRows=new ArrayList<>();
+        for(var scope:scopes.entrySet()){armSequence(byOffset,scope.getValue(),extent-scope.getKey(),true,consumed);scopeRows.add(Json.obj("start",num(scope.getKey()),"code_index",num(scope.getValue())));}
+        if(e!=0){armSequence(byOffset,epilogs,extent,true,consumed);scopeRows.add(Json.obj("packed_code_index",num(epilogs)));}
+        for(ArmOp op:operations)require(consumed.contains(op.offset())||op.kind().equals("NOP"),"Unreachable nonpadding ARM64 unwind opcode");bytes+=words*4L;
+        Map<String,Object> actual=Json.obj("unwind_rva",num(address),"function_bytes",num(extent),"version",num(version),"handler_present",x!=0,"packed_epilogue",e!=0,"code_words",num(words),"scopes",scopeRows,"operations",operations.stream().map(op->Json.obj("byte_offset",num(op.offset()),"size",num(op.size()),"opcode",op.kind(),"first",Long.toString(op.first()),"second",Long.toString(op.second()))).toList());
+        if(x!=0){long handler=in.u32(map.file(address+bytes,4));map.execute(handler);actual.put("handler_rva",num(handler));actual.put("language",R8LinkedUnwindReader.language(in,map,Target.T_WA,address+bytes+4,extent));}return new ArmInfo(extent,actual);
+    }
+    private static List<ArmOp> armCodes(Bytes in,long file,int bytes){
+        List<ArmOp> result=new ArrayList<>();Cursor c=in.cursor(file,file+bytes);
+        while(c.pos<c.end){
+            in.step();int offset=integer(c.pos-file),op=c.u8();String kind;long first=0,second=0;boolean pair=false;
+            if(op<=0x1f){kind="ALLOC_S";first=(op&31)*16L;require(first>0,"Empty ARM64 small allocation opcode");}
+            else if(op<=0x3f){kind="SAVE_R19R20_X";first=(op&31)*8L;pair=true;}
+            else if(op<=0x7f){kind="SAVE_FPLR";first=(op&63)*8L;pair=true;}
+            else if(op<=0xbf){kind="SAVE_FPLR_X";first=((op&63)+1)*8L;pair=true;}
+            else if(op<=0xc7){kind="ALLOC_M";first=(((op&7)<<8)|c.u8())*16L;require(first>0,"Empty ARM64 medium allocation opcode");}
+            else if(op<=0xcf){int next=c.u8(),reg=((op&3)<<2)|(next>>>6);require(reg<=9,"ARM64 integer pair save register exceeds nonvolatile domain");kind=op<=0xcb?"SAVE_REGP":"SAVE_REGP_X";first=19+reg;second=((next&63)+(op<=0xcb?0:1))*8L;pair=true;}
+            else if(op<=0xd3){int next=c.u8(),reg=((op&3)<<2)|(next>>>6);require(reg<=9,"ARM64 integer save register exceeds nonvolatile domain");kind="SAVE_REG";first=19+reg;second=(next&63)*8L;}
+            else if(op<=0xd5){int next=c.u8(),reg=((op&1)<<3)|(next>>>5);require(reg<=9,"ARM64 preindexed integer save register exceeds nonvolatile domain");kind="SAVE_REG_X";first=19+reg;second=((next&31)+1)*8L;}
+            else if(op<=0xd7){int next=c.u8(),reg=((op&1)<<2)|(next>>>6);require(reg<=4,"ARM64 LR pair register exceeds admitted nonvolatile domain");kind="SAVE_LRPAIR";first=19+2L*reg;second=(next&63)*8L;pair=true;}
+            else if(op<=0xdb){int next=c.u8(),reg=((op&1)<<2)|(next>>>6);require(reg<=6,"ARM64 FP pair save register exceeds ABI domain");kind=op<=0xd9?"SAVE_FREGP":"SAVE_FREGP_X";first=8+reg;second=((next&63)+(op<=0xd9?0:1))*8L;pair=true;}
+            else if(op<=0xdd){int next=c.u8(),reg=((op&1)<<2)|(next>>>6);kind="SAVE_FREG";first=8+reg;second=(next&63)*8L;}
+            else if(op==0xde){int next=c.u8();kind="SAVE_FREG_X";first=8+(next>>>5);second=((next&31)+1)*8L;}
+            else switch(op){
+                case 0xe0->{kind="ALLOC_L";first=((c.u8()<<16)|(c.u8()<<8)|c.u8())*16L;require(first>0,"Empty ARM64 large allocation opcode");}
+                case 0xe1->kind="SET_FP";case 0xe2->{kind="ADD_FP";first=c.u8()*8L;}case 0xe3->kind="NOP";case 0xe4->kind="END";case 0xe5->kind="END_C";case 0xe6->kind="SAVE_NEXT";
+                default->throw unsupported("Unadopted ARM64 linked unwind opcode "+op);
+            }
+            result.add(new ArmOp(offset,integer(c.pos-file-offset),kind,first,second,pair));
+        }
+        return result;
+    }
+    private static void armSequence(Map<Integer,ArmOp> operations,int index,long remaining,boolean epilogue,Set<Integer> consumed){
+        boolean phantom=false,pair=false;long count=0;for(;;){ArmOp op=operations.get(index);require(op!=null,"ARM64 unwind scope does not select an opcode boundary");consumed.add(index);index+=op.size();if(op.kind().equals("END")){if(epilogue&&!phantom)count++;break;}
+            if(op.kind().equals("END_C")){phantom=true;pair=false;continue;}if(op.kind().equals("SAVE_NEXT"))require(pair,"ARM64 save_next lacks preceding compatible pair save");else pair=op.pair();if(!phantom)count++;}
+        require(phantom||count*4<=remaining,"ARM64 unwind instruction sequence exceeds actual function/epilogue interval");
     }
 }

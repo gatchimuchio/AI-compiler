@@ -211,10 +211,12 @@ final class R8EffectBroker {
 
     /** The actual product-side broker adapter verifies private scope and observes the authorized effect. */
     interface Provider {
+        default void attachBroker(R8EffectBroker actual){ }
         ReservationPlan prepare(Plan plan, R8Policy.Grant grant, long absoluteDeadlineNanos);
         Observation start(Lease lease, ReservationPlan reservation, long absoluteDeadlineNanos);
         Observation observe(Lease lease, R8GuardChannel.Ref eventRef, R8GuardChannel.Effect expected);
         SettlementObservation finalizeSettlement(Lease lease, R8GuardChannel.Ref settlementRef);
+        default R8GuardChannel.Ref observeNativeProcess(Lease lease,String phase,long deadline){throw invalid("Actual native process observation provider unavailable");}
         void closeAdmissions(String reason);
     }
 
@@ -245,6 +247,10 @@ final class R8EffectBroker {
         private Boolean unusedProved;
         private boolean intentObserved, settling, settled, unknown, knownViolation;
         private boolean nativeProcessActivation;
+        private String nativeProcessGuardIdentity;
+        private R8ExecutionGuard.Outcome nativeProcessOutcome;
+        private boolean localActivationUnstarted;
+        private R8GuardChannel.Ref localActivationEvidence;
         private R8GuardChannel.Effect terminalEffect;
 
         /** Only the admitted provider activation may consume this one native process start. */
@@ -256,6 +262,51 @@ final class R8EffectBroker {
                     throw invalid("Native process activation is outside its single actual effect lease");
                 nativeProcessActivation=true;
             }
+        }
+
+        void bindNativeProcessTerminal(R8ExecutionGuard.Outcome outcome){
+            synchronized(owner){
+                owner.own(this);
+                if(!nativeProcessActivation||nativeProcessOutcome!=null||outcome==null||!outcome.started()
+                        ||!plan.operationId().equals(outcome.operationId())||!plan.identity().get("run_id").equals(outcome.runId())
+                        ||outcome.stop()==null||!outcome.stop().complete()||!outcome.stop().quiescent())
+                    throw invalid("Native terminal guard domain proof unavailable");
+                Map<String,Object> actual=Json.object(outcome.stop().evidence().get("effectBroker"));
+                same(outcome.runId(),actual.get("runId"),"native domain run");same(outcome.operationId(),actual.get("operationId"),"native domain operation");
+                String guard=Json.text(actual.get("guardIdentity"));nonempty(guard);
+                nativeProcessGuardIdentity=guard;nativeProcessOutcome=outcome;
+            }
+        }
+
+        void requireNativeSlot(String runId,R8PrivateStage.Reservation slot){
+            synchronized(owner){
+                owner.own(this);
+                if(state!=State.ACTIVATING||!nativeProcessActivation||!plan.identity().get("run_id").equals(runId)||reservation.filesManaged())
+                    throw invalid("Native staging slot is outside its active global reservation");
+                FileAllowance allowance=reservation.files().stream().filter(file->file.slotId().equals(slot.slot())).findFirst()
+                        .orElseThrow(()->invalid("Native write slot has no pre-reserved file allowance"));
+                if(!allowance.writeSlot()||allowance.existing()||!allowance.path().equals(slot.path())||slot.maximumEntries()>allowance.maximumEntries()
+                        ||slot.maximumBytes()>reservation.counters().getOrDefault("total_artifact_bytes",0L)
+                        ||slot.maximumWriteBytes()>reservation.counters().getOrDefault("filesystem_write_bytes",0L))
+                    throw invalid("Native staging slot differs from exact broker reservation");
+            }
+        }
+
+        void requireSettledNativeWrite(R8PrivateStage.Reservation slot,R8ExecutionGuard.Outcome outcome,R8GuardedWriteReceipt receipt){
+            synchronized(owner){
+                owner.own(this);
+                if(!settled||unknown||knownViolation||terminalEffect!=R8GuardChannel.Effect.COMPLETED||nativeProcessOutcome!=outcome
+                        ||receipt==null||!receipt.equals(writes.get(slot.slot()))||!receipt.path().equals(slot.path())
+                        ||!Objects.equals(nativeProcessGuardIdentity,receipt.producerGuardIdentity()))
+                    throw invalid("Actual native artifact write has no complete settled broker evidence");
+            }
+        }
+        void requireSettledNativeUnstarted(){
+            synchronized(owner){owner.own(this);if(!settled||unknown||terminalEffect!=R8GuardChannel.Effect.PROVED_UNSTARTED)throw invalid("Native action lacks proved-unstarted settlement");}
+        }
+        void requireSettledNativeAbsent(R8PrivateStage.Reservation slot){
+            synchronized(owner){owner.own(this);if(!settled||unknown||knownViolation||!Set.of(R8GuardChannel.Effect.COMPLETED,R8GuardChannel.Effect.PARTIAL).contains(terminalEffect)
+                    ||!actualFiles.containsKey(slot.slot())||actualFiles.get(slot.slot())!=0||writes.containsKey(slot.slot()))throw invalid("Native output lacks exact settled zero-creation evidence");}
         }
 
         private Lease(R8EffectBroker owner, String id, Plan plan, ReservationPlan reservation) {
@@ -310,6 +361,7 @@ final class R8EffectBroker {
         same(Long.toString(grant.revision()), text(identity,"request_revision"), "grant revision");
         same(grant.authorizationDigest(), authorization.sha256(), "actual authorization digest");
         if (grant.profile() != budget.profile()) throw invalid("Budget must use accepted grant resource profile");
+        provider.attachBroker(this);
     }
 
     Reserved reserve(R8GuardChannel.Ref actionRef, Map<String,Object> metadata, String sessionId, long deadline) {
@@ -660,6 +712,7 @@ final class R8EffectBroker {
         if (deadline-System.nanoTime()<=0 || admissionsClosed.get() || !Instant.now().isBefore(Instant.parse(lease.plan.expiresAt()))) {
             // This broker has not invoked the provider, so this local no-dispatch observation is exact.
             synchronized(this) {
+                lease.localActivationUnstarted=true;
                 Observation unstarted=localUnstarted(lease);
                 apply(lease,unstarted);return unstarted;
             }
@@ -681,6 +734,10 @@ final class R8EffectBroker {
                 R8GuardChannel.Effect.PROVED_UNSTARTED,Map.of(),Map.of(),Map.of(),List.of(),null);
     }
 
+    synchronized void bindLocalActivationEvidence(Lease lease,R8GuardChannel.Ref actual){
+        own(lease);if(lease.localActivationUnstarted){if(lease.localActivationEvidence!=null||lease.state!=State.UNSTARTED)throw invalid("Local activation proof already bound or state differs");lease.localActivationEvidence=Objects.requireNonNull(actual);}
+    }
+
     Observation report(Lease lease,R8GuardChannel.Ref eventRef,R8GuardChannel.Effect expected) {
         synchronized (this) { own(lease); if (lease.settled || lease.unknown) throw invalid("Terminal lease observation requires separate reconciliation"); }
         Observation actual;
@@ -690,6 +747,18 @@ final class R8EffectBroker {
             if (actual.effect()!=expected) throw lost(lease,"Actual effect observation differs from reported kind");
             apply(lease,actual);return actual;
         }
+    }
+
+    R8GuardChannel.Ref observeNativeProcess(Lease lease,String phase,long deadline){
+        synchronized(this){
+            own(lease);requireDeadline(deadline);
+            if(!Set.of(Operation.LINK,Operation.SIGN,Operation.EXECUTE,Operation.VERIFY).contains(lease.plan.operation()))throw invalid("Native observation requires an actual native operation lease");
+            if("TERMINAL".equals(phase)){if(!Set.of(State.STARTED,State.UNSTARTED).contains(lease.state)||lease.settled)throw invalid("Native terminal observation is outside its active lease");}
+            else if("RESULT".equals(phase)){if(!lease.settled||lease.unknown||lease.knownViolation)throw invalid("Native result requires actual settled effect");}
+            else throw invalid("Unknown native observation phase");
+        }
+        if(lease.localActivationUnstarted)return Objects.requireNonNull(lease.localActivationEvidence);
+        return Objects.requireNonNull(provider.observeNativeProcess(lease,phase,deadline));
     }
 
     private void apply(Lease lease, Observation actual) {
@@ -828,7 +897,9 @@ final class R8EffectBroker {
         for (R8GuardedWriteReceipt write:actual.writes()) {
             same(actual.runId(),write.runId(),"write run");same(actual.operationId(),write.operationId(),"write operation");
             same(actual.actionId(),write.actionId(),"write action");same(actual.leaseId(),write.leaseId(),"write lease");
-            same(actual.guardIdentity(),write.producerGuardIdentity(),"write guard");
+            // Native processes have their own observed OS domain under the same admitted run lease.
+            // Only bindNativeProcessTerminal can establish that identity from the actual guarded outcome.
+            same(lease.nativeProcessGuardIdentity==null?actual.guardIdentity():lease.nativeProcessGuardIdentity,write.producerGuardIdentity(),"write guard");
             FileAllowance slot=lease.reservation.files().stream().filter(f->f.slotId().equals(write.slotId()) && f.writeSlot()).findFirst()
                     .orElseThrow(()->invalid("Observed write outside actual slot reservation"));
             same(slot.path(),write.path(),"actual write path");
@@ -878,7 +949,12 @@ final class R8EffectBroker {
             lease.settling=true;
         }
         SettlementObservation actual;
-        try { actual=Objects.requireNonNull(provider.finalizeSettlement(lease,settlementRef)); }
+        try {
+            if(lease.localActivationUnstarted){
+                same(lease.localActivationEvidence,settlementRef,"actual local no-activation proof");
+                actual=new SettlementObservation(lease.id+"-local-unstarted-settlement",text(identity,"run_id"),lease.plan.operationId(),lease.plan.ref().artifactId(),lease.id,lease.plan.actorId(),lease.reservation.guardIdentity(),lease.terminalObservationId,R8GuardChannel.Effect.PROVED_UNSTARTED,true,BigDecimal.ZERO);
+            }else actual=Objects.requireNonNull(provider.finalizeSettlement(lease,settlementRef));
+        }
         catch(RuntimeException failure) { throw lost(lease,"Actual settlement proof unavailable"); }
         synchronized(this) {
             try {

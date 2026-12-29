@@ -21,8 +21,17 @@ final class R8StaticLinker {
             require(!required || !weakGuarded, "A required native declaration cannot be marked optional weak");
         }
     }
-    record DependencyLock(String id, String version, String sha256, String abiSha256, String kind) {
-        DependencyLock { identity(id); identity(version); digest(sha256); digest(abiSha256); identity(kind); }
+    record DependencyLock(String id, String version, String sha256, String abiSha256, String kind, List<String> verifiedObjectProviders) {
+        DependencyLock {
+            identity(id); identity(version); digest(sha256); digest(abiSha256); identity(kind);
+            verifiedObjectProviders = List.copyOf(verifiedObjectProviders);
+            require(new HashSet<>(verifiedObjectProviders).size() == verifiedObjectProviders.size(), "Duplicate exact object provider binding");
+            for (String provider : verifiedObjectProviders) identity(provider);
+            require(verifiedObjectProviders.isEmpty() || kind.equals("AIC_MODULE"), "Derived object provider binding is only valid for an actual AIC source-module dependency");
+        }
+        DependencyLock(String id, String version, String sha256, String abiSha256, String kind) {
+            this(id, version, sha256, abiSha256, kind, List.of());
+        }
     }
     record SymbolId(String objectId, String symbolId) {
         SymbolId { identity(objectId); identity(symbolId); }
@@ -496,6 +505,7 @@ final class R8StaticLinker {
             if (dependencyId == null) return true;
             DependencyLock lock = request.dependencies().get(dependencyId);
             if (lock == null) return false;
+            if (lock.kind().equals("AIC_MODULE") && lock.verifiedObjectProviders().contains(candidate.owner().unit().id())) return true;
             if (Objects.equals(archiveId, dependencyId) && Objects.equals(archiveSha, lock.sha256())) return true;
             if (candidate.owner().unit().id().equals(dependencyId) && candidate.owner().sha().equals(lock.sha256())) return true;
             return candidate.linkage() != null && dependencyId.equals(candidate.linkage().dependencyId()) && candidate.owner().sha().equals(lock.sha256());
@@ -808,7 +818,7 @@ final class R8StaticLinker {
                     obligations.add(new Obligation("NATIVE_DEPENDENCY_REQUIRED", object.unit().id(), symbol.id(),
                             "Exact authorized native provider still requires adapter resolution and observed import binding",
                             Json.obj("reference", id.wire(), "key", key.wire(), "dependency_id", lock.id(), "dependency_version", lock.version(),
-                                    "dependency_sha256", lock.sha256(), "dependency_abi_sha256", lock.abiSha256(), "dependency_kind", lock.kind(),
+                                    "dependency_sha256", lock.sha256(), "dependency_abi_sha256", lock.abiSha256(), "dependency_kind", lock.kind(), "verified_object_providers", lock.verifiedObjectProviders(),
                                     "required", linkage.required(), "weak_guarded", linkage.weakGuarded())));
                 } else if (symbol.binding().equals("WEAK") && !linkage.required() && linkage.weakGuarded()) {
                     result = new SymbolBinding(id, key, "WEAK_GUARDED_ABSENT", null, null, null, null, null, 0, symbol.alignment(), null);

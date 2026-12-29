@@ -45,8 +45,8 @@ final class R8NativeLinkCommand {
                    ContentRef startupAndExport,List<Export> exports,Input exportFile){
         Startup{if(entry!=null)atom(entry);if(imageName!=null)atom(imageName);if(sdkRoot!=null)path(sdkRoot);for(ContentRef ref:List.of(sdkIdentity,loaderIdentity,startupAndExport))Objects.requireNonNull(ref);exports=List.copyOf(exports);}
     }
-    record Command(Target target,ArtifactKind kind,Tool tool,List<String> arguments,List<Input> orderedInputs,Startup startup,Path destination){
-        Command{arguments=List.copyOf(arguments);orderedInputs=List.copyOf(orderedInputs);path(destination);}
+    record Command(Target target,ArtifactKind kind,Tool tool,List<String> arguments,List<Input> orderedInputs,Startup startup,Path destination,Path mapDestination){
+        Command{arguments=List.copyOf(arguments);orderedInputs=List.copyOf(orderedInputs);path(destination);path(mapDestination);require(!destination.equals(mapDestination),"Native image and contribution map require distinct output slots");}
         List<String> argv(){List<String> all=new ArrayList<>();all.add(path(tool.executable()));all.addAll(arguments);return List.copyOf(all);}
     }
     record LinkEvidence(ContentRef dependencyLock,ContentRef ordersAndSymbols,ContentRef sectionPlan,ContentRef relocations,ContentRef runtimeRegistry,
@@ -67,7 +67,7 @@ final class R8NativeLinkCommand {
     }
 
     /** Construct only exact approved standard linker flag populations; no source compiler is invoked. */
-    static Command create(R8EvidenceStore store,Target target,ArtifactKind kind,Tool tool,List<Input> ordered,Startup startup,Path destination){
+    static Command create(R8EvidenceStore store,Target target,ArtifactKind kind,Tool tool,List<Input> ordered,Startup startup,Path destination,Path mapDestination){
         require(kind==ArtifactKind.EXE||kind==ArtifactKind.SHARED_LIBRARY,"Native tool link applies only to executable/shared image");
         verifyTool(store,tool,target);store.verifyPresent(startup.startupAndExport());
         Set<String> seen=new LinkedHashSet<>();require(!ordered.isEmpty(),"Native link input population is empty");
@@ -93,11 +93,17 @@ final class R8NativeLinkCommand {
         if(elf){values.put("<emulation>",Json.text(args.get("emulation")));values.put("<approved_interpreter>",Json.text(args.get("interpreter")));if(shared){values.put("<approved_name>",startup.imageName());values.put("<exact_exports_file>",path(startup.exportFile().argumentPath()));}}
         else if(windows){values.put("<machine>",Json.text(args.get("machine")));if(shared){values.put("<exact_approved_DLL_CRT_entry>",startup.entry());values.put("<explicit_exports>",path(startup.exportFile().argumentPath()));}}
         else{values.put("<arch>",Json.text(args.get("arch")));values.put("<exact_approved_SDK>",path(startup.sdkRoot()));if(shared){values.put("<approved_install_name>",startup.imageName());values.put("<exact_exports_file>",path(startup.exportFile().argumentPath()));}}
+        String mapFlag=elf?"-Map=":windows?"/MAP:":"-map";
+        Map<String,Object> qualification=store.readJson(tool.actualQualification());
+        String mapFormat=elf?"GNU_LD_MAP/1":windows?"MSVC_LINK_MAP/1":"LD64_MAP/1";
+        fact(mapFlag.equals(qualification.get("actual_link_map_option"))&&mapFormat.equals(qualification.get("actual_link_map_format")),"Actual native linker map option and format qualification unavailable");
         List<String> arguments=new ArrayList<>();boolean addedInputs=false,extraAdded=false;
         for(Object raw:Json.array(row.get("candidate_native_link_argv"))){
             String token=Json.text(raw);
             if(token.startsWith("<ordered_")||token.startsWith("<generated_objects_")){
-                require(!addedInputs,"Native linker profile repeats ordered input population");for(Input input:ordered)arguments.add(path(input.argumentPath()));addedInputs=true;continue;
+                require(!addedInputs,"Native linker profile repeats ordered input population");
+                if(elf||windows)arguments.add(mapFlag+path(mapDestination));else{arguments.add(mapFlag);arguments.add(path(mapDestination));}
+                for(Input input:ordered)arguments.add(path(input.argumentPath()));addedInputs=true;continue;
             }
             if(elf&&token.equals("-o")){
                 require(!extraAdded,"Native linker target extra-option placement repeated");for(Object flag:Json.array(args.get("extra_flags")))arguments.add(Json.text(flag));extraAdded=true;
@@ -106,7 +112,7 @@ final class R8NativeLinkCommand {
             require(!token.contains("<")&&!token.contains(">")&&token.indexOf(0)<0,"Unbound native linker template argument");arguments.add(token);
         }
         require(addedInputs&&(!elf||extraAdded),"Actual native linker arguments omit adopted target input or extra-option population");
-        return new Command(target,kind,tool,arguments,ordered,startup,destination);
+        return new Command(target,kind,tool,arguments,ordered,startup,destination,mapDestination);
     }
 
     /** Materialize an explicit export script from actual approved declarations, with no ambient exports. */

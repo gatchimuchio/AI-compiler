@@ -69,6 +69,7 @@ final class R8PrivateStage {
     private final Set<String> measuredWorkerDigests=new java.util.HashSet<>();
     private final Map<Publication,Prepared> observedPublications = new java.util.IdentityHashMap<>();
     private final Map<String,SlotBudget> reservations = new LinkedHashMap<>();
+    private final Map<String,R8EffectBroker.Lease> nativeReservations = new LinkedHashMap<>();
     private long reserved;
     private long stored;
     private boolean sealed;
@@ -237,6 +238,51 @@ final class R8PrivateStage {
         pending.put(slot, reservation);
         reserved += maximumBytes;
         return reservation;
+    }
+
+    /** The admitted native process already holds the common byte and file ledger; do not reserve it twice. */
+    synchronized Reservation reserveNativeSlot(R8EffectBroker.Lease lease,String slot,long maximumBytes,long maximumWriteBytes,long maximumEntries){
+        requireWorkerOpen();validateSlot(slot);
+        if(prepared.containsKey(slot)||pending.containsKey(slot))throw new AicException("E_ARTIFACT_CONFLICT","Native staging slot already reserved: "+slot);
+        if(maximumBytes<0||maximumWriteBytes<0||maximumEntries<=0||maximumBytes>perFileLimit||maximumBytes>aggregateLimit-stored-reserved||prepared.size()+pending.size()>=fileLimit)
+            throw new AicException("E_LIMIT","Native staging reservation exceeds file or byte limits");
+        Reservation reservation=new Reservation(slot,directory.resolve(slot),maximumBytes,maximumWriteBytes,maximumEntries);
+        requireAbsent(reservation.path());lease.requireNativeSlot(runId,reservation);
+        nativeReservations.put(slot,lease);pending.put(slot,reservation);reserved+=maximumBytes;return reservation;
+    }
+
+    synchronized Prepared acceptSettledNativeSlot(R8EffectBroker.Lease lease,Reservation reservation,
+                                                  R8ExecutionGuard.Outcome outcome,R8GuardedWriteReceipt receipt){
+        requireWorkerOpen();
+        try{
+            if(reservation==null||pending.get(reservation.slot())!=reservation||nativeReservations.get(reservation.slot())!=lease)
+                throw new AicException("E_SCHEMA","Native output lacks its exact reserved slot");
+            lease.requireSettledNativeWrite(reservation,outcome,receipt);
+            if(!matchingReceipt(reservation,outcome,receipt)||outcome.status()!=R8ExecutionGuard.Status.COMPLETE||receipt.state()!=R8GuardedWriteReceipt.State.KNOWN_COMPLETE)
+                throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native output has no complete guarded write evidence");
+            if(receipt.finalFileBytes()>reservation.maximumBytes()||receipt.physicalWriteBytes()>reservation.maximumWriteBytes()||receipt.cumulativeCreatedEntries()>reservation.maximumEntries())
+                throw new AicException("E_LIMIT","Native output exceeds its exact pre-reserved slot");
+            BasicFileAttributes initial=Archive.fileAttributes(reservation.path());requirePrivateFile(reservation.path());
+            if(!receipt.fileEntryIdentity().equals(R8Policy.stableFileIdentity(reservation.path()))||initial.size()!=receipt.finalFileBytes())throw new AicException("E_ARTIFACT_CONFLICT","Actual native file identity or extent differs");
+            byte[] bytes=R8FileIdentity.read(reservation.path(),reservation.maximumBytes());BasicFileAttributes completed=Archive.fileAttributes(reservation.path());
+            if(!receipt.fileEntryIdentity().equals(R8FileIdentity.identity(reservation.path()))||initial.size()!=completed.size()||!initial.lastModifiedTime().equals(completed.lastModifiedTime())||!Archive.sha256(bytes).equals(receipt.finalFileSha256()))
+                throw new AicException("E_ARTIFACT_HASH","Native output differs from its actual cumulative write receipt");
+            Prepared result=finishPrepared(reservation,bytes,completed);nativeReservations.remove(reservation.slot());return result;
+        }catch(RuntimeException failure){poisoned=true;throw failure;}
+    }
+
+    synchronized void cancelSettledNativeSlot(R8EffectBroker.Lease lease,Reservation reservation){
+        requireWorkerOpen();lease.requireSettledNativeUnstarted();
+        if(reservation==null||pending.get(reservation.slot())!=reservation||nativeReservations.get(reservation.slot())!=lease)
+            throw new AicException("E_SCHEMA","Unstarted native output lacks its exact reserved slot");
+        requireAbsent(reservation.path());nativeReservations.remove(reservation.slot());pending.remove(reservation.slot());reserved-=reservation.maximumBytes();
+    }
+
+    synchronized void cancelSettledAbsentNativeSlot(R8EffectBroker.Lease lease,Reservation reservation){
+        requireWorkerOpen();
+        if(reservation==null||pending.get(reservation.slot())!=reservation||nativeReservations.get(reservation.slot())!=lease)
+            throw new AicException("E_SCHEMA","Absent native output lacks its exact reserved slot");
+        lease.requireSettledNativeAbsent(reservation);requireAbsent(reservation.path());nativeReservations.remove(reservation.slot());pending.remove(reservation.slot());reserved-=reservation.maximumBytes();
     }
 
     synchronized Prepared write(String slot, byte[] bytes) {

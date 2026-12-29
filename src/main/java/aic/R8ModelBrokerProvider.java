@@ -95,7 +95,7 @@ final class R8ModelBrokerProvider implements R8EffectBroker.Provider {
     private volatile boolean closed;
 
     R8ModelBrokerProvider(Authority authority,R8EffectBroker.Provider other){this.authority=Objects.requireNonNull(authority);this.other=other;}
-    synchronized void attach(R8EffectBroker actual){if(broker!=null)throw invalid("Logical model broker already attached");broker=Objects.requireNonNull(actual);}
+    @Override public synchronized void attachBroker(R8EffectBroker actual){if(broker!=null)throw invalid("Logical model broker already attached");broker=Objects.requireNonNull(actual);if(other!=null)other.attachBroker(actual);}
     private static AicException invalid(String reason){return new AicException("E_MODEL_CONFIG",reason);}
     private static void same(Object a,Object b,String label){if(!Objects.equals(a,b))throw invalid("Actual "+label+" differs");}
     private void requireOpen(){if(closed||broker==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual measured model broker unavailable");}
@@ -292,6 +292,7 @@ final class R8ModelBrokerProvider implements R8EffectBroker.Provider {
                 actual==null?R8GuardChannel.Effect.UNKNOWN:terminal.effect(),actual!=null,actual);
     }
 
+    @Override public R8GuardChannel.Ref observeNativeProcess(Lease lease,String phase,long deadline){return delegate().observeNativeProcess(lease,phase,deadline);}
     @Override public void closeAdmissions(String reason){
         List<StartedDispatch> active;
         // Protective stop never waits on the provider monitor held by a broker callback.
