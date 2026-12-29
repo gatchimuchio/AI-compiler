@@ -37,6 +37,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         /** Actual one-run immutable plan registry and independently admitted worker-local private root/backing. */
         R8NativeProtectedCalls protectedCalls(R8LegalIR.Result legal,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries);
         R8NativeFunctionTransport.Environment functionEnvironment(R8LegalIR.Result legal,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries);
+        R8NativeActorServices.CheckpointAuthority taskCheckpoint(R8LegalIR.Operation operation);
         R8NativeArenaDispatch.RuntimeBinding arena(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
         ContentRef cleanupProvider(R8LegalIR.Operation operation,Function function);
         R8NativeCleanupLowering.Runtime cleanupRuntime(R8LegalIR.Operation operation,R8NativeCleanupLowering.BoundProvider accepted);
@@ -169,9 +170,11 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         @Override public FunctionBinding function(Function function){return functionOps.binding(function);}
         @Override public void enter(R8WordBuilder b,Function function,Registers values,NativeContext ctx,Label refused,Label unknown){functionOps.enter(b,function,values,ctx,refused,unknown);}
         @Override public StepSlot step(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Label invalid){return actors.step(b,ctx,operation,invalid);}
+        @Override public Reg cooperativeCheckpoint(R8WordBuilder b,NativeContext ctx,Admission admission,Label unknown){return R8NativeActorServices.cooperativeCheckpoint(b,ctx,actualLegal,admission,protectedCalls.cooperativeCheckpointAllowed(b),actors,Objects.requireNonNull(platform.taskCheckpoint(admission.operation())),unknown);}
         @Override public Reg observation(R8WordBuilder b,NativeContext ctx,Admission admission,String outcome,String diagnostic,Reg lane,Label invalid){return actors.observation(b,ctx,admission,outcome,diagnostic,lane,invalid);}
         @Override public void verifyHelperTrap(R8WordBuilder b,NativeContext ctx,Admission admission,Label invalid){actors.verifyHelperTrap(b,ctx,admission,invalid);}
         @Override public Reg observedFailureExit(R8WordBuilder b,NativeContext ctx,Admission admission,R8CallRuntime.Cause cause,Label invalid){return functionOps.observedFailureExit(b,ctx,admission,cause,invalid);}
+        @Override public Reg observedCancellationExit(R8WordBuilder b,NativeContext ctx,Admission admission,Reg actualStopIntent,Reg blockedSourceObservation,Label unknown){return functionOps.observedCancellationExit(b,ctx,admission,actualStopIntent,blockedSourceObservation,unknown);}
         @Override public void verifyCallTerminal(R8WordBuilder b,NativeContext ctx,Admission admission,int status,Reg observation,Label invalid){actors.verifyCallTerminal(b,ctx,admission,status,observation,invalid);}
         @Override public void leave(R8WordBuilder b,Function function,NativeContext ctx,Slot result,Admission admission,Continuation continuation,Label invalid){functionOps.leave(b,function,ctx,result,admission,continuation,invalid);}
         @Override public void finalizeFrame(R8WordBuilder b,NativeContext ctx,int status,Label unknown){functionOps.finalizeFrame(b,ctx,status,unknown);}

@@ -338,7 +338,8 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
     private static void verifyContinuation(Snapshot prior,Snapshot next){
         require(prior.ledger().word("charge_id").equals(next.ledger().word("charge_id"))&&prior.counters().keySet().equals(next.counters().keySet())
                 &&next.ledger().word("next_identity").compareTo(prior.ledger().word("next_identity"))>=0
-                &&next.remaining()<=prior.remaining()&&(!prior.gate().closed()||next.ledger().word("step_gate").equals(prior.ledger().word("step_gate"))&&next.winner().equals(prior.winner())),"Actual native shared ledger identity or step gate regressed");
+                &&next.remaining()<=prior.remaining()&&(!prior.gate().closed()||next.ledger().word("step_gate").equals(prior.ledger().word("step_gate"))&&next.winner().equals(prior.winner()))
+                &&(next.gate().closed()?next.winner().signum()>0:next.winner().signum()==0),"Actual native shared ledger identity or step gate regressed");
         for(var counter:prior.counters().entrySet())if(counter.getKey().metric().cumulative)require(next.counters().get(counter.getKey()).used()>=counter.getValue().used(),"Actual cumulative native run counter regressed");
     }
     private Map<String,Long> cumulative(Receipt actual){Map<String,Long> counts=new LinkedHashMap<>();actual.counters().forEach((key,value)->{if(key.metric().cumulative){if(key.metric()==Metric.PER_PATH_FILE_COUNT)counts.merge(key.metric().field,value.spent(),Math::max);else counts.put(key.metric().field,value.spent());}});return Map.copyOf(counts);}

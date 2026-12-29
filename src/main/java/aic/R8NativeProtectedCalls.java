@@ -70,6 +70,7 @@ final class R8NativeProtectedCalls {
     private final Map<FunctionEntry,R8NativeFrameAdmission.EntryAuthority> entries=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Map<String,Reservation>> callers=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Receipt> enteredReceipts=new IdentityHashMap<>();
+    private final Map<R8WordBuilder,Reg> checkpointEligibility=new IdentityHashMap<>();
     private R8NativePrivateReceiptStartup receiptStartup;
     private R8NativeStartupEntry.Selection startupSelection;
     private final Map<R8LegalIR.Operation,List<R8NativeActorWorkerThunk.Binding>> actorWorkers=new IdentityHashMap<>();
@@ -134,6 +135,7 @@ final class R8NativeProtectedCalls {
         Root root=R8NativeRuntimeTablesBootstrap.emitInitialize(b,endpoint,source,ids,unknown);receiptStartup.attachWorker(b,root,guardedWorker,unknown);return root;
     }
     Root existingReceiptWorkerRoot(R8WordBuilder b,Label unknown){Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,null,unknown);directory(b,root,unknown);return root;}
+    Reg cooperativeCheckpointAllowed(R8WordBuilder b){return Objects.requireNonNull(checkpointEligibility.get(b),"Actual stable private receipt ancestry required at cooperative source boundary");}
     List<R8NativeActorWorkerThunk.Binding> actorWorkers(R8LegalIR.Operation source,R8NativeActorServices.Kind kind){
         require(preselected,"Actual actor worker registry is not frozen");List<R8NativeActorWorkerThunk.Binding> selected=actorWorkers.get(source);require(selected!=null&&!selected.isEmpty()&&selected.stream().allMatch(x->x.operation()==source&&x.kind()==kind),"Actual actor worker registration differs from source");return selected;
     }
@@ -187,7 +189,8 @@ final class R8NativeProtectedCalls {
         phase(b,receipt,context,Phase.ENTER_PENDING,Phase.ENTERED,Map.of(),unknown);
     }
     void entryReady(R8WordBuilder b,NativeContext context,Label unknown){
-        phase(b,Objects.requireNonNull(enteredReceipts.get(b)),context,Phase.ENTERED,Phase.USER_ENTRY_READY,Map.of(),unknown);
+        Receipt receipt=Objects.requireNonNull(enteredReceipts.get(b));phase(b,receipt,context,Phase.ENTERED,Phase.USER_ENTRY_READY,Map.of(),unknown);
+        Reg eligibility=R8NativePrivateReceipts.cooperativeCheckpointAllowed(b,directory(b,receipt.root(),unknown),receipt.ticket(),context,unknown);require(checkpointEligibility.putIfAbsent(b,eligibility)==null,"Duplicate actual cooperative private frame ancestry observation");
     }
     boolean importedFunctionAlias(R8LegalIR.Operation operation){
         return producer.sourceCalls(operation).isEmpty()&&producer.externalCalls(operation).size()==1;

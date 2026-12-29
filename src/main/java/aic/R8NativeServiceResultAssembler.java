@@ -15,8 +15,13 @@ import static aic.R8NativeGuardLowering.*;
 final class R8NativeServiceResultAssembler {
     enum Completion { EFFECT_VALUE_TAG, KERNEL_COMPLETION, STATUS_AND_EFFECT_TAG }
     enum DetailField { CLOSE_FLUSH_PRESENT, READ_EOF, READ_TEMPORARY, INNER_ERROR_PRESENT, REGION_REGISTERED, REGION_RELEASED }
-    private enum Layout { DIRECT, STREAM_SEEK, STREAM_FLUSH, STREAM_CLOSE, COUNTED_READ, COUNTED_WRITE, ENTROPY, SCALAR_REGION }
-    record Detail(Map<DetailField,Reg> fields,List<Reg> innerErrorWords){Detail{fields=Map.copyOf(fields);innerErrorWords=List.copyOf(innerErrorWords);}}
+    private enum Layout { DIRECT, STREAM_SEEK, STREAM_FLUSH, STREAM_CLOSE, COUNTED_READ, COUNTED_WRITE, ENTROPY, SCALAR_REGION, VECTOR_REGION }
+    record LaneFacts(Reg index,Reg observationReceipt,Reg active,Reg state,Reg countPresent,Reg actualBytes,Reg valuePresent,List<Reg> observedWords){
+        LaneFacts{for(Reg field:List.of(index,observationReceipt,active,state,countPresent,actualBytes,valuePresent))Objects.requireNonNull(field);observedWords=List.copyOf(observedWords);}
+    }
+    record Detail(Map<DetailField,Reg> fields,List<Reg> innerErrorWords,List<LaneFacts> lanes){Detail{fields=Map.copyOf(fields);innerErrorWords=List.copyOf(innerErrorWords);lanes=List.copyOf(lanes);}}
+    record VectorInputs(Slot mask,Slot merge){}
+    private record VectorGeometry(String vectorType,String laneType,int lanes,int width,int words,boolean writing,boolean masked,boolean merge){}
     /** The actual protected provider supplies a read-only settlement witness, not an already assembled EffectOutcome. */
     record Source(ContentRef registration,Authority authority){Source{Objects.requireNonNull(registration);Objects.requireNonNull(authority);}}
     record Facts(Reg observation,Reg terminalReceipt,Reg runLedger,Reg ledgerGeneration,Reg authority,Reg actor,Reg actorGeneration,Reg actorScope,
@@ -33,10 +38,11 @@ final class R8NativeServiceResultAssembler {
                    Reg transitionObservation,Reg originalToken,Reg actualOutcomeTag,Reg nativeErrorCode,Label unresolved);
     }
     private enum ValueKind { OUTCOME_TAG, CONTINUATION_TAG, TOKEN, NORMAL, PARTIAL, ERROR, ERROR_OPTION, EVENT_SEQUENCE, OBSERVED_STATE, PROGRESS, COUNT_OPTION, COUNT,
-        TRANSITION, DELIVERED_COUNT, CLOSE_FLUSH_OPTION,CLOSE_FLUSH_STATE,CLOSE_DELIVERED_OPTION,CLOSE_DELIVERED_COUNT,READ_EOF,READ_TEMPORARY,INNER_ERROR_OPTION,INNER_ERROR,REGION_REGISTERED,REGION_RELEASED }
+        TRANSITION, DELIVERED_COUNT, CLOSE_FLUSH_OPTION,CLOSE_FLUSH_STATE,CLOSE_DELIVERED_OPTION,CLOSE_DELIVERED_COUNT,READ_EOF,READ_TEMPORARY,INNER_ERROR_OPTION,INNER_ERROR,REGION_REGISTERED,REGION_RELEASED,
+        VECTOR_ACTIVE,VECTOR_STATE,VECTOR_COUNT_OPTION,VECTOR_COUNT,VECTOR_VALUE_OPTION,VECTOR_VALUE }
     private record PieceKey(String type,int width,String representation,List<R8LegalIR.PathStep> path,long offset){PieceKey{path=List.copyOf(path);}}
     private record Assignment(int destination,int branch,ValueKind kind,int index){}
-    record Plan(Context context,SelectedRecipe recipe,Source source,Completion completion,Layout payloadLayout,boolean partialAdmitted,boolean partialTransport,boolean trailingDescriptor,
+    record Plan(Context context,SelectedRecipe recipe,Source source,Completion completion,Layout payloadLayout,VectorGeometry vector,boolean partialAdmitted,boolean partialTransport,boolean trailingDescriptor,
                 List<String> transitionIds,List<String> resultIds,int normalCount,int partialCount,List<PieceKey> errorPieces,
                 List<Assignment> assignments,ContentRef reference){
         Plan{transitionIds=List.copyOf(transitionIds);resultIds=List.copyOf(resultIds);errorPieces=List.copyOf(errorPieces);assignments=List.copyOf(assignments);}
@@ -54,7 +60,9 @@ final class R8NativeServiceResultAssembler {
         else if(R8NativeStreamControl.supports(service)){mode=Completion.EFFECT_VALUE_TAG;payload=switch(service){case "io.stream.seek"->Layout.STREAM_SEEK;case "io.stream.flush"->Layout.STREAM_FLUSH;case "io.handle.close"->Layout.STREAM_CLOSE;default->throw unavailable("Unknown owning stream result layout");};}
         else if(R8NativeCountedService.supports(service)){mode=Completion.STATUS_AND_EFFECT_TAG;payload=R8NativeCountedService.random(service)?Layout.ENTROPY:R8NativeCountedService.read(service)?Layout.COUNTED_READ:Layout.COUNTED_WRITE;}
         else if(R8NativeBoundaryScalar.supports(service)){mode=Completion.STATUS_AND_EFFECT_TAG;payload=Layout.SCALAR_REGION;}
+        else if(R8NativeExternalVector.supports(service)){mode=Completion.STATUS_AND_EFFECT_TAG;payload=Layout.VECTOR_REGION;}
         else throw unavailable("Exact product-owned typed result conversion unavailable for selected service "+service);
+        VectorGeometry vector=payload==Layout.VECTOR_REGION?vectorGeometry(c,service):null;
         Map<String,Object> registration=c.store().readJson(actual.registration());
         require("AIC.NativeServiceTerminalObserverRegistration/1".equals(registration.get("schema"))&&"REGISTERED".equals(registration.get("state"))&&service.equals(registration.get("service_id"))&&selected.target().id.equals(registration.get("target"))&&selected.recipeRef().wire().equals(registration.get("selected_route_ref"))&&c.binding().ref().wire().equals(registration.get("service_binding_ref"))&&c.helper().ref().wire().equals(registration.get("source_helper_ref"))&&c.guard().wire().equals(registration.get("guard_binding_ref"))&&c.runtimeProfile().wire().equals(registration.get("runtime_profile_ref"))&&mode.name().equals(registration.get("completion_encoding"))&&payload.name().equals(registration.get("payload_layout")),"Actual terminal observer registration differs from selected product native outcome material");
         var result=c.helper().result().slots().get(0);List<R8NativeHelperPlans.PieceShape> pieces=result.pieces();require(resultIds.size()==pieces.size()+1&&"typed-result-status".equals(resultIds.get(0)),"Actual product result register population differs");
@@ -64,7 +72,8 @@ final class R8NativeServiceResultAssembler {
         require(keys(c,result,List.of("outcome","NOT_STARTED")).equals(errorKeys),"Actual NOT_STARTED error payload differs from known typed E layout");
         if(admitsPartial)require(keys(c,result,List.of("outcome","PARTIAL","error","SOME")).equals(errorKeys),"Actual partial error payload differs from known typed E layout");
         boolean trailing=(R8NativeMemoryService.supportsService(service)||R8NativeExternalRegionLowering.supportsService(service))&&normal==0,partialTransport=mode!=Completion.KERNEL_COMPLETION&&admitsPartial;
-        int expectedTransition=switch(payload){case DIRECT->Math.addExact(3,Math.addExact(normal,Math.addExact(partialTransport?partial:0,trailing?1:0)));case STREAM_SEEK,STREAM_FLUSH,STREAM_CLOSE->9;case COUNTED_READ,COUNTED_WRITE,ENTROPY->7;case SCALAR_REGION->Math.addExact(4,normal);};
+        if(vector!=null){require(admitsPartial&&normal==(vector.writing()?0:Math.multiplyExact(vector.lanes(),vector.words()))&&partial==Math.multiplyExact(vector.lanes(),vector.writing()?4:Math.addExact(5,vector.words())),"Actual external vector result lane population differs");require(vectorWire(vector).equals(registration.get("vector_geometry")),"Actual terminal observer external vector geometry differs");present(c,ContentRef.read(registration.get("lane_observation_plan_ref")));}
+        int expectedTransition=switch(payload){case DIRECT->Math.addExact(3,Math.addExact(normal,Math.addExact(partialTransport?partial:0,trailing?1:0)));case STREAM_SEEK,STREAM_FLUSH,STREAM_CLOSE->9;case COUNTED_READ,COUNTED_WRITE,ENTROPY->7;case SCALAR_REGION,VECTOR_REGION->Math.addExact(4,normal);};
         require(transitionIds.size()==expectedTransition,"Actual transition does not carry all exact selected normal/partial payload pieces");
         List<Assignment> assignments=new ArrayList<>();int nextNormal=0,nextPartial=0;int outcomeTags=0,continuationTags=0,tokens=0;
         for(int i=0;i<pieces.size();i++){
@@ -76,11 +85,11 @@ final class R8NativeServiceResultAssembler {
                 require(field.equals("outcome"),"Actual result piece outside EffectOutcome contract");String member=path.get(1).id();
                 if(path.size()==2&&path.get(1).kind().equals("VARIANT_TAG")){require(piece.bitWidth()==8,"EffectValue tag width differs");assignment=new Assignment(i,ALL,ValueKind.OUTCOME_TAG,0);outcomeTags++;}
                 else assignment=switch(member){
-                    case "COMPLETED"->payload(c,result,payload,piece,i,COMPLETED,normalPath,errorKeys,nextNormal++);
+                    case "COMPLETED"->payload(c,result,payload,vector,piece,i,COMPLETED,normalPath,errorKeys,nextNormal++);
                     case "NOT_STARTED"->error(c,result,piece,List.of("outcome","NOT_STARTED"),errorKeys,i,NOT_STARTED);
                     case "UNKNOWN"->observation(piece,i,UNKNOWN,2);
                     case "KNOWN_ERROR"->{require(path.size()>2&&Set.of("error","observation").contains(path.get(2).id()),"Actual known-effect error missing field path");yield path.get(2).id().equals("error")?error(c,result,piece,knownErrorPath,errorKeys,i,KNOWN_ERROR):observation(piece,i,KNOWN_ERROR,3);}
-                    case "PARTIAL"->{require(admitsPartial&&path.size()>2,"Actual partial result outside selected EffectOutcome layout");String part=path.get(2).id();if(part.equals("observed"))yield payload(c,result,payload,piece,i,PARTIAL,partialPath,errorKeys,nextPartial++);if(part.equals("observation"))yield observation(piece,i,PARTIAL,3);require(part.equals("error")&&path.size()>3,"Actual partial error option field differs");if(path.get(3).kind().equals("VARIANT_TAG")){require(path.size()==4&&piece.bitWidth()==8,"Actual partial error option tag differs");yield new Assignment(i,PARTIAL,ValueKind.ERROR_OPTION,0);}yield error(c,result,piece,List.of("outcome","PARTIAL","error","SOME"),errorKeys,i,PARTIAL);}
+                    case "PARTIAL"->{require(admitsPartial&&path.size()>2,"Actual partial result outside selected EffectOutcome layout");String part=path.get(2).id();if(part.equals("observed"))yield payload(c,result,payload,vector,piece,i,PARTIAL,partialPath,errorKeys,nextPartial++);if(part.equals("observation"))yield observation(piece,i,PARTIAL,3);require(part.equals("error")&&path.size()>3,"Actual partial error option field differs");if(path.get(3).kind().equals("VARIANT_TAG")){require(path.size()==4&&piece.bitWidth()==8,"Actual partial error option tag differs");yield new Assignment(i,PARTIAL,ValueKind.ERROR_OPTION,0);}yield error(c,result,piece,List.of("outcome","PARTIAL","error","SOME"),errorKeys,i,PARTIAL);}
                     default->throw unavailable("Actual EffectOutcome alternative outside adopted contract: "+member);
                 };
             }
@@ -88,15 +97,16 @@ final class R8NativeServiceResultAssembler {
         }
         require(nextNormal==normal&&nextPartial==partial&&outcomeTags==1&&continuationTags==1&&tokens==1,"Actual EffectOutcome source/result piece mapping incomplete");
         Map<String,Object> proof=Json.obj("kind","NATIVE_PRODUCT_SERVICE_RESULT_ASSEMBLY","state","COMPILE_PLAN","service_binding_ref",c.binding().ref().wire(),"selected_route_ref",selected.recipeRef().wire(),"typed_ir_ref",c.accepted().typedRef().wire(),"source_helper_ref",c.helper().ref().wire(),"actual_result_layout_ref",c.helper().result().ref().wire(),"actual_terminal_observer_registration_ref",actual.registration().wire(),
-                "completion_encoding",mode.name(),"payload_layout",payload.name(),"continuation_codes",Json.obj("ORIGINAL","1","SUCCESSOR","2","CLOSED","3"),"argument_value_ids",transitionIds,"result_value_ids",resultIds,"normal_piece_count",Integer.toString(normal),"partial_piece_count",Integer.toString(partial),"partial_transport",partialTransport?"EXACT_TYPED_OBSERVED_PAYLOAD":admitsPartial?"KERNEL_HAS_NO_PARTIAL_COMPLETION_CODE":"NOT_APPLICABLE","assignments",assignments.stream().map(a->Json.obj("result_piece",Integer.toString(a.destination()),"branch",Integer.toString(a.branch()),"value_kind",a.kind().name(),"word_index",Integer.toString(a.index()))).toList(),"runtime_observation","NOT_RUN");
+                "completion_encoding",mode.name(),"payload_layout",payload.name(),"vector_geometry",vector==null?"NOT_CREATED":vectorWire(vector),"continuation_codes",Json.obj("ORIGINAL","1","SUCCESSOR","2","CLOSED","3"),"argument_value_ids",transitionIds,"result_value_ids",resultIds,"normal_piece_count",Integer.toString(normal),"partial_piece_count",Integer.toString(partial),"partial_transport",partialTransport?"EXACT_TYPED_OBSERVED_PAYLOAD":admitsPartial?"KERNEL_HAS_NO_PARTIAL_COMPLETION_CODE":"NOT_APPLICABLE","assignments",assignments.stream().map(a->Json.obj("result_piece",Integer.toString(a.destination()),"branch",Integer.toString(a.branch()),"value_kind",a.kind().name(),"word_index",Integer.toString(a.index()))).toList(),"runtime_observation","NOT_RUN");
         ContentRef ref=c.store().putBytes(artifact,"application/json",Json.canonicalBytes(proof,c.grant().profile().cap("per_file_bytes"),Math.toIntExact(c.grant().profile().cap("parse_depth")),c.checkpoint()::check));
-        return new Plan(c,selected,actual,mode,payload,admitsPartial,partialTransport,trailing,transitionIds,resultIds,normal,partial,errorKeys,assignments,ref);
+        return new Plan(c,selected,actual,mode,payload,vector,admitsPartial,partialTransport,trailing,transitionIds,resultIds,normal,partial,errorKeys,assignments,ref);
     }
     private static Assignment error(Context c,R8NativeHelperPlans.SlotShape slot,R8LegalIR.Piece piece,List<String> prefix,List<PieceKey> keys,int index,int branch){PieceKey key=key(c,slot,piece,prefix);int selected=keys.indexOf(key);require(selected>=0,"Actual service error payload piece not in canonical typed error layout");return new Assignment(index,branch,ValueKind.ERROR,selected);}
-    private static Assignment payload(Context c,R8NativeHelperPlans.SlotShape slot,Layout layout,R8LegalIR.Piece piece,int index,int branch,List<String> prefix,List<PieceKey> errors,int ordinal){
+    private static Assignment payload(Context c,R8NativeHelperPlans.SlotShape slot,Layout layout,VectorGeometry vector,R8LegalIR.Piece piece,int index,int branch,List<String> prefix,List<PieceKey> errors,int ordinal){
         require(begins(piece,prefix),"Actual native service payload outside selected alternative");
         if(layout==Layout.DIRECT)return new Assignment(index,branch,branch==COMPLETED?ValueKind.NORMAL:ValueKind.PARTIAL,ordinal);
         List<R8LegalIR.PathStep> path=piece.path().subList(prefix.size(),piece.path().size());
+        if(layout==Layout.VECTOR_REGION)return vectorPayload(c,slot,vector,piece,index,branch,prefix,path,ordinal);
         if(layout==Layout.STREAM_SEEK){if(branch==PARTIAL)return observation(piece,index,branch,prefix.size());require(path.isEmpty()&&piece.bitWidth()==64&&piece.type().id().equals("u64"),"Actual seek position payload differs");return new Assignment(index,branch,ValueKind.TRANSITION,4);}
         if(layout==Layout.ENTROPY){PieceKey k=key(c,slot,piece,prefix);require(path.isEmpty()&&piece.type().kind()==R8TypedCore.TypeKind.BYTES&&piece.bitWidth()==64&&Set.of(0L,8L).contains(k.offset()),"Actual entropy byte descriptor/length payload differs");return new Assignment(index,branch,ValueKind.TRANSITION,k.offset()==0?4:5);}
         if(layout==Layout.SCALAR_REGION&&branch==COMPLETED)return new Assignment(index,branch,ValueKind.TRANSITION,Math.addExact(4,ordinal));
@@ -119,6 +129,48 @@ final class R8NativeServiceResultAssembler {
         require(field.equals("flush")&&path.size()>=2,"Actual close flush payload layout differs");if(path.get(1).kind().equals("VARIANT_TAG")){tag(path,1,piece);return new Assignment(index,branch,ValueKind.CLOSE_FLUSH_OPTION,0);}
         require(path.get(1).id().equals("SOME"),"Actual close flush option member differs");return flush(piece,path.subList(2,path.size()),index,branch,true);
     }
+    private static VectorGeometry vectorGeometry(Context c,String service){
+        var attributes=c.operation().node().attributes();require("EXTERNAL".equals(R8TypedCore.text(attributes,"boundary_mode")),"Selected observed vector boundary is not external");
+        boolean writing=R8NativeExternalVector.writes(service),masked=R8NativeExternalVector.masked(service);
+        var graph=c.accepted().graph();var vector=writing?c.binding().argumentTypes().get(1):graph.type(c.binding().t());
+        require(vector.kind()==R8TypedCore.TypeKind.VECTOR,"Actual vector boundary shape differs");
+        var lane=graph.type(vector.elementTypeId());int lanes=c.layouts().get(vector.id()).repeat().count().intValueExact(),width=R8NativeBoundaryScalar.width(lane);
+        require(lanes>0,"Actual vector boundary requires positive lane count");
+        return new VectorGeometry(vector.id(),lane.id(),lanes,width,(width+63)/64,writing,masked,!writing&&masked&&"merge".equals(R8TypedCore.text(attributes,"inactive_policy")));
+    }
+    private static Map<String,Object> vectorWire(VectorGeometry g){
+        return Json.obj("vector_type",g.vectorType(),"lane_type",g.laneType(),"lane_count",Integer.toString(g.lanes()),"lane_bit_width",Integer.toString(g.width()),"lane_words",Integer.toString(g.words()),"write",g.writing(),"masked",g.masked(),"merge",g.merge());
+    }
+    private static int laneIndex(R8LegalIR.PathStep step,VectorGeometry g,String kind){
+        require(step.kind().equals(kind),"Actual external vector lane path kind differs");int lane=Integer.parseInt(step.index());require(lane>=0&&lane<g.lanes(),"Actual external vector lane index outside adopted extent");return lane;
+    }
+    private static int laneWord(R8LegalIR.Piece piece,VectorGeometry g,long relative){
+        require(piece.type().id().equals(g.laneType())&&piece.bitWidth()==Math.min(g.width(),64)&&relative>=0&&relative%8==0&&relative/8<g.words(),"Actual external vector scalar word geometry differs");return Math.toIntExact(relative/8);
+    }
+    private static Assignment vectorPayload(Context c,R8NativeHelperPlans.SlotShape slot,VectorGeometry g,R8LegalIR.Piece piece,int index,int branch,List<String> prefix,List<R8LegalIR.PathStep> path,int ordinal){
+        require(g!=null,"Actual external vector geometry unavailable");
+        if(branch==COMPLETED){
+            require(!g.writing()&&path.size()==1,"Actual complete external vector payload shape differs");int lane=laneIndex(path.get(0),g,"VECTOR");
+            long stride=c.layouts().get(g.vectorType()).repeat().stride().longValueExact(),relative=Math.subtractExact(key(c,slot,piece,prefix).offset(),Math.multiplyExact(stride,lane));
+            int word=laneWord(piece,g,relative);int n=Math.addExact(Math.multiplyExact(lane,g.words()),word);require(n==ordinal,"Actual complete external vector kernel word order differs");return new Assignment(index,branch,ValueKind.TRANSITION,Math.addExact(4,n));
+        }
+        require(path.size()>=2,"Actual external vector partial payload lacks lane path");String member=path.get(0).id();int lane=laneIndex(path.get(1),g,member.equals("active")?"VECTOR":"ARRAY");
+        switch(member){
+            case "active"->{require(path.size()==2&&piece.bitWidth()==8&&piece.type().kind()==R8TypedCore.TypeKind.BOOL,"Actual external vector active flag geometry differs");return new Assignment(index,branch,ValueKind.VECTOR_ACTIVE,lane);}
+            case "lane_state"->{tag(path,2,piece);return new Assignment(index,branch,ValueKind.VECTOR_STATE,lane);}
+            case "actual_bytes"->{require(path.size()==3,"Actual external vector actual bytes option geometry differs");if(path.get(2).kind().equals("VARIANT_TAG")){tag(path,2,piece);return new Assignment(index,branch,ValueKind.VECTOR_COUNT_OPTION,lane);}require(path.get(2).id().equals("SOME")&&piece.bitWidth()==64,"Actual external vector lane byte count geometry differs");return new Assignment(index,branch,ValueKind.VECTOR_COUNT,lane);}
+            case "observed_values"->{
+                require(!g.writing()&&path.size()==3,"Actual external vector observed lane value geometry differs");
+                if(path.get(2).kind().equals("VARIANT_TAG")){tag(path,2,piece);return new Assignment(index,branch,ValueKind.VECTOR_VALUE_OPTION,lane);}
+                require(path.get(2).id().equals("SOME"),"Actual external vector observed scalar option differs");
+                var field=c.layouts().get(c.binding().p()).slots().stream().filter(s->s.id().equals(member)).findFirst().orElseThrow(()->unavailable("Actual external vector observed-value field absent"));
+                var array=c.layouts().get(field.typeId());var option=c.layouts().get(array.repeat().elementType());var some=option.slots().stream().filter(s->s.id().equals("SOME")).findFirst().orElseThrow(()->unavailable("Actual lane value option payload absent"));
+                long base=Math.addExact(field.offset().longValueExact(),Math.addExact(Math.multiplyExact(lane,array.repeat().stride().longValueExact()),some.offset().longValueExact()));
+                int word=laneWord(piece,g,Math.subtractExact(key(c,slot,piece,prefix).offset(),base));int n=Math.addExact(Math.multiplyExact(lane,g.words()),word);return new Assignment(index,branch,ValueKind.VECTOR_VALUE,n);
+            }
+            default->throw unavailable("Unknown actual external vector partial member "+member);
+        }
+    }
     private static void tag(List<R8LegalIR.PathStep> path,int index,R8LegalIR.Piece piece){require(path.size()==index+1&&path.get(index).kind().equals("VARIANT_TAG")&&piece.bitWidth()==8,"Actual native service discriminant layout differs");}
     private static Assignment flush(R8LegalIR.Piece piece,List<R8LegalIR.PathStep> path,int index,int branch,boolean optional){
         require(!path.isEmpty(),"Actual flush observation member absent");String member=path.get(0).id();if(member.equals("flush_completed")){tag(path,1,piece);return new Assignment(index,branch,optional?ValueKind.CLOSE_FLUSH_STATE:ValueKind.TRANSITION,5);}
@@ -139,7 +191,7 @@ final class R8NativeServiceResultAssembler {
         long relative=Math.subtractExact(piece.byteOffset(),base);require(relative>=0,"Actual typed payload piece precedes its layout");return new PieceKey(piece.type().id(),piece.bitWidth(),piece.representation(),piece.path().subList(prefix.size(),piece.path().size()),relative);
     }
 
-    static void emit(R8WordBuilder b,NativeContext caller,R8NativeProtectedCalls protectedCalls,R8NativeSelector.Admission admission,Plan plan,Reg originalToken,List<Reg> transition,List<Reg> output,Label unresolved){
+    static void emit(R8WordBuilder b,NativeContext caller,R8NativeProtectedCalls protectedCalls,R8NativeSelector.Admission admission,Plan plan,Reg originalToken,VectorInputs vectorInputs,List<Reg> transition,List<Reg> output,Label unresolved){
         Context c=plan.context();require(b.target()==plan.recipe().target()&&admission.operation()==c.operation()&&transition.size()==plan.transitionIds().size()&&output.size()==plan.resultIds().size(),"Actual product native result assembler source/target/register population differs");
         var root=protectedCalls.root(b,caller.context(),unresolved);var current=R8NativeActorLowering.currentIdentity(b,caller,unresolved);equal(b,current.admissionOrdinal(),admission.ordinal(),unresolved);equal(b,current.frameSlot(),field(b,admission.slot().occurrenceRecord(),"StepOccurrenceRecord","slot_id"),unresolved);
         Reg tag=b.fresh("service-effect-value-tag");if(plan.completion()==Completion.EFFECT_VALUE_TAG){atMost(b,transition.get(0),b.literal(UNKNOWN),unresolved);b.move(tag,transition.get(0));}
@@ -148,7 +200,7 @@ final class R8NativeServiceResultAssembler {
         if(!plan.partialTransport())R8NativeGuardLowering.require(b,not(b,eq(b,tag,b.literal(PARTIAL))),unresolved);
         boolean statusAndTag=plan.completion()==Completion.STATUS_AND_EFFECT_TAG;Reg observation=transition.get(statusAndTag?2:1),rawError=statusAndTag?null:transition.get(2);
         Facts facts=Objects.requireNonNull(plan.source().authority().read(b,caller,root,plan,current,observation,originalToken,tag,rawError,unresolved));
-        verifyFacts(b,root,current,admission,tag,observation,rawError,originalToken,facts,plan.errorPieces().size(),unresolved);verifyPayloadFacts(b,plan,tag,transition,facts,unresolved);
+        verifyFacts(b,root,current,admission,tag,observation,rawError,originalToken,facts,plan.errorPieces().size(),unresolved);verifyPayloadFacts(b,plan,tag,vectorInputs,transition,facts,unresolved);
         Reg continuationTag=verifyContinuation(b,caller,root,plan,facts,tag,unresolved);Reg errorPresent=facts.errorPresent();
         List<Reg> words=new ArrayList<>();for(int i=1;i<output.size();i++){Reg word=b.fresh("assembled-service-piece");b.literal(word,0);words.add(word);} // Only active typed storage receives values in a selected arm.
         for(Assignment assignment:plan.assignments())if(assignment.branch()==ALL){Reg value=switch(assignment.kind()){case OUTCOME_TAG->tag;case CONTINUATION_TAG->continuationTag;case TOKEN->facts.continuationToken();default->throw unavailable("Invalid common EffectOutcome assignment");};b.move(words.get(assignment.destination()),value);}
@@ -157,10 +209,12 @@ final class R8NativeServiceResultAssembler {
             if(arm==PARTIAL&&!plan.partialTransport())continue;Label next=b.label("product-service-next-outcome-"+arm);b.branchZero(eq(b,tag,b.literal(arm)),next);
             for(Assignment assignment:plan.assignments())if(assignment.branch()==arm){Reg value=switch(assignment.kind()){
                 case NORMAL->transition.get(3+assignment.index());case PARTIAL->transition.get(3+plan.normalCount()+assignment.index());case ERROR->facts.errorWords().get(assignment.index());case ERROR_OPTION->errorPresent;case EVENT_SEQUENCE->facts.eventSequence();case OBSERVED_STATE->facts.observedState();case PROGRESS->facts.progress();case COUNT_OPTION->facts.countPresent();case COUNT->facts.actualCount();
-                case TRANSITION,DELIVERED_COUNT,CLOSE_FLUSH_STATE,CLOSE_DELIVERED_OPTION,CLOSE_DELIVERED_COUNT->transition.get(assignment.index());case CLOSE_FLUSH_OPTION->detail(facts,DetailField.CLOSE_FLUSH_PRESENT);case READ_EOF->detail(facts,DetailField.READ_EOF);case READ_TEMPORARY->detail(facts,DetailField.READ_TEMPORARY);case INNER_ERROR_OPTION->detail(facts,DetailField.INNER_ERROR_PRESENT);case INNER_ERROR->facts.detail().innerErrorWords().get(assignment.index());case REGION_REGISTERED->detail(facts,DetailField.REGION_REGISTERED);case REGION_RELEASED->detail(facts,DetailField.REGION_RELEASED);default->throw unavailable("Unexpected typed EffectOutcome arm assignment");};
+                case TRANSITION,DELIVERED_COUNT,CLOSE_FLUSH_STATE,CLOSE_DELIVERED_OPTION,CLOSE_DELIVERED_COUNT->transition.get(assignment.index());case CLOSE_FLUSH_OPTION->detail(facts,DetailField.CLOSE_FLUSH_PRESENT);case READ_EOF->detail(facts,DetailField.READ_EOF);case READ_TEMPORARY->detail(facts,DetailField.READ_TEMPORARY);case INNER_ERROR_OPTION->detail(facts,DetailField.INNER_ERROR_PRESENT);case INNER_ERROR->facts.detail().innerErrorWords().get(assignment.index());case REGION_REGISTERED->detail(facts,DetailField.REGION_REGISTERED);case REGION_RELEASED->detail(facts,DetailField.REGION_RELEASED);
+                case VECTOR_ACTIVE->facts.detail().lanes().get(assignment.index()).active();case VECTOR_STATE->facts.detail().lanes().get(assignment.index()).state();case VECTOR_COUNT_OPTION->facts.detail().lanes().get(assignment.index()).countPresent();case VECTOR_COUNT->facts.detail().lanes().get(assignment.index()).actualBytes();case VECTOR_VALUE_OPTION->facts.detail().lanes().get(assignment.index()).valuePresent();case VECTOR_VALUE->facts.detail().lanes().get(assignment.index()/plan.vector().words()).observedWords().get(assignment.index()%plan.vector().words());default->throw unavailable("Unexpected typed EffectOutcome arm assignment");};
                 if(arm==PARTIAL&&assignment.kind()==ValueKind.ERROR){Label absent=b.label("product-service-partial-no-error-"+assignment.destination());b.branchZero(errorPresent,absent);b.move(words.get(assignment.destination()),value);b.mark(absent);}
                 else if(assignment.kind()==ValueKind.COUNT){Label absent=b.label("product-service-no-observed-count-"+assignment.destination());b.branchZero(facts.countPresent(),absent);b.move(words.get(assignment.destination()),value);b.mark(absent);}
                 else if(assignment.kind()==ValueKind.INNER_ERROR){Label absent=b.label("product-service-no-inner-error-"+assignment.destination());b.branchZero(detail(facts,DetailField.INNER_ERROR_PRESENT),absent);b.move(words.get(assignment.destination()),value);b.mark(absent);}
+                else if(assignment.kind()==ValueKind.VECTOR_COUNT||assignment.kind()==ValueKind.VECTOR_VALUE){Reg available=assignment.kind()==ValueKind.VECTOR_COUNT?facts.detail().lanes().get(assignment.index()).countPresent():facts.detail().lanes().get(assignment.index()/plan.vector().words()).valuePresent();Label absent=b.label("product-service-vector-inactive-option-"+assignment.destination());b.branchZero(available,absent);b.move(words.get(assignment.destination()),value);b.mark(absent);}
                 else if(Set.of(ValueKind.DELIVERED_COUNT,ValueKind.CLOSE_FLUSH_STATE,ValueKind.CLOSE_DELIVERED_OPTION,ValueKind.CLOSE_DELIVERED_COUNT).contains(assignment.kind())){Label absent=b.label("product-service-inactive-flush-field-"+assignment.destination());if(assignment.kind()!=ValueKind.DELIVERED_COUNT)b.branchZero(detail(facts,DetailField.CLOSE_FLUSH_PRESENT),absent);if(assignment.kind()==ValueKind.DELIVERED_COUNT||assignment.kind()==ValueKind.CLOSE_DELIVERED_COUNT)b.branchZero(transition.get(6),absent);b.move(words.get(assignment.destination()),value);b.mark(absent);}
                 else b.move(words.get(assignment.destination()),value);
             }
@@ -187,7 +241,30 @@ final class R8NativeServiceResultAssembler {
         b.branchZero(eq(b,tag,b.literal(KNOWN_ERROR)),notError);constant(b,f.errorPresent(),1,unresolved);b.mark(notError);b.mark(stateVerified);
     }
     private static Reg detail(Facts actual,DetailField field){Reg value=actual.detail().fields().get(field);if(value==null)throw unavailable("Actual protected service terminal payload observation unavailable: "+field);return value;}
-    private static void verifyPayloadFacts(R8WordBuilder b,Plan plan,Reg tag,List<Reg> transition,Facts facts,Label unresolved){
+    private static void verifyVector(R8WordBuilder b,Plan plan,Reg tag,VectorInputs inputs,List<Reg> transition,Facts facts,Label unresolved){
+        VectorGeometry g=Objects.requireNonNull(plan.vector());Context c=plan.context();
+        require(inputs!=null&&(inputs.mask()!=null)==g.masked()&&(inputs.merge()!=null)==g.merge()&&facts.detail().lanes().size()==g.lanes(),"Actual external vector original operands/lane observations unavailable");
+        if(g.masked()){var type=inputs.mask().type();require(type.kind()==R8TypedCore.TypeKind.VECTOR&&"bool".equals(type.elementTypeId())&&c.layouts().get(type.id()).repeat().count().intValueExact()==g.lanes(),"Actual original external vector mask geometry differs");}
+        if(g.merge())require(inputs.merge().type().id().equals(g.vectorType()),"Actual original external vector merge payload type differs");
+        Reg complete=transition.get(3),stopped=b.fresh("native-vector-lane-prefix-stopped"),affected=b.fresh("native-vector-known-affected-lane");equal(b,complete,eq(b,tag,b.literal(COMPLETED)),unresolved);b.literal(stopped,0);b.literal(affected,0);
+        long stride=c.layouts().get(g.vectorType()).repeat().stride().longValueExact();
+        for(int lane=0;lane<g.lanes();lane++){
+            LaneFacts f=facts.detail().lanes().get(lane);require(f.observedWords().size()==(g.writing()?0:g.words()),"Actual external vector lane scalar observation width differs");constant(b,f.index(),lane,unresolved);nonzero(b,f.observationReceipt(),unresolved);
+            Reg originalActive=g.masked()?inputs.mask().managed().word(lane,8):b.literal(1);equal(b,f.active(),originalActive,unresolved);atMost(b,f.active(),b.literal(1),unresolved);atMost(b,f.countPresent(),b.literal(1),unresolved);atMost(b,f.valuePresent(),b.literal(1),unresolved);
+            Label inactive=b.label("native-vector-lane-inactive"),notComplete=b.label("native-vector-lane-incomplete"),notStarted=b.label("native-vector-lane-not-started"),countAbsent=b.label("native-vector-lane-count-absent"),laneDone=b.label("native-vector-lane-checked");
+            b.branchZero(f.active(),inactive);
+            b.branchZero(eq(b,f.state(),b.literal(2)),notComplete);constant(b,stopped,0,unresolved);constant(b,f.countPresent(),1,unresolved);constant(b,f.actualBytes(),g.width()/8L,unresolved);constant(b,f.valuePresent(),g.writing()?0:1,unresolved);b.literal(affected,1);
+            if(!g.writing()){Label partial=b.label("native-vector-active-partial-result");b.branchZero(complete,partial);for(int word=0;word<g.words();word++)equal(b,transition.get(4+lane*g.words()+word),f.observedWords().get(word),unresolved);b.mark(partial);}
+            b.jump(laneDone);b.mark(notComplete);constant(b,complete,0,unresolved);constant(b,f.valuePresent(),0,unresolved);
+            b.branchZero(eq(b,f.state(),b.literal(3)),notStarted);constant(b,stopped,0,unresolved);b.literal(affected,1);b.branchZero(f.countPresent(),countAbsent);atMost(b,f.actualBytes(),b.literal(g.width()/8L),unresolved);b.mark(countAbsent);b.literal(stopped,1);b.jump(laneDone);
+            b.mark(notStarted);constant(b,f.state(),1,unresolved);constant(b,f.countPresent(),0,unresolved);b.literal(stopped,1);b.jump(laneDone);
+            b.mark(inactive);constant(b,f.state(),0,unresolved);constant(b,f.countPresent(),0,unresolved);constant(b,f.valuePresent(),0,unresolved);
+            if(!g.writing()){Label partial=b.label("native-vector-inactive-partial-result");b.branchZero(complete,partial);for(int word=0;word<g.words();word++){Reg expected=g.merge()?inputs.merge().managed().word(Math.addExact(Math.multiplyExact(stride,lane),word*8L),Math.min(g.width(),64)):b.literal(0);equal(b,transition.get(4+lane*g.words()+word),expected,unresolved);}b.mark(partial);}
+            b.mark(laneDone);
+        }
+        Label done=b.label("native-vector-outcome-validated");b.branchZero(eq(b,tag,b.literal(PARTIAL)),done);constant(b,affected,1,unresolved);b.mark(done);
+    }
+    private static void verifyPayloadFacts(R8WordBuilder b,Plan plan,Reg tag,VectorInputs vectorInputs,List<Reg> transition,Facts facts,Label unresolved){
         Label inactive=b.label("native-service-payload-inactive"),checked=b.label("native-service-payload-verified"),partial=b.label("native-service-payload-partial");
         b.branchZero(binary(b,"OR",eq(b,tag,b.literal(COMPLETED)),eq(b,tag,b.literal(PARTIAL))),inactive);
         switch(plan.payloadLayout()){
@@ -203,6 +280,7 @@ final class R8NativeServiceResultAssembler {
             case SCALAR_REGION->{
                 b.branchZero(eq(b,tag,b.literal(COMPLETED)),partial);constant(b,transition.get(3),1,unresolved);b.jump(checked);b.mark(partial);constant(b,transition.get(3),0,unresolved);atMost(b,detail(facts,DetailField.REGION_REGISTERED),b.literal(1),unresolved);atMost(b,detail(facts,DetailField.REGION_RELEASED),b.literal(1),unresolved);var pointer=plan.context().binding().argumentTypes().get(0);var scalar=plan.context().accepted().graph().type(pointer.referentTypeId());Label absent=b.label("native-scalar-partial-byte-count-unavailable");b.branchZero(facts.countPresent(),absent);atMost(b,facts.actualCount(),b.literal(R8NativeBoundaryScalar.width(scalar)/8L),unresolved);b.mark(absent);
             }
+            case VECTOR_REGION->verifyVector(b,plan,tag,vectorInputs,transition,facts,unresolved);
         }
         b.jump(checked);b.mark(inactive);b.jump(checked);b.mark(checked);
     }

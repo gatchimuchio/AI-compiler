@@ -193,6 +193,9 @@ final class R8NativeFunctionTransport {
         Reg functionAddress(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Signature signature,Admission admission,Label invalid);
         /** Finalize a frame whose original trap or blocked occurrence has already been independently journaled and settled. */
         Reg finishObservedFailure(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryFrames frames,R8LegalIR.Operation operation,R8CallRuntime.Cause primary,R8NativeCleanupLowering.ExitResult cleanup,RetirementResult retirement,Admission admission,Label invalid);
+        /** The cooperative task stop is tied to an actual acknowledged request and this already settled BLOCKED source. */
+        void verifyObservedCancellation(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryFrames frames,Admission admission,Reg actualStopIntent,Reg blockedSourceObservation,Label unknown);
+        Reg finishObservedCancellation(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryFrames frames,Admission admission,Reg actualStopIntent,Reg blockedSourceObservation,R8NativeCleanupLowering.ExitResult cleanup,RetirementResult retirement,Label unknown);
         /** Preserve the original cause and typed payload; close or hold the actual frame on non-successful cleanup. */
         Terminal cleanupTerminal(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryFrames frames,R8LegalIR.Operation operation,R8CallRuntime.Cause primary,Slot primaryValue,Reg primaryOrigin,R8NativeCleanupLowering.ExitResult cleanup,RetirementResult retirement,Admission admission,Label invalid);
     }
@@ -368,6 +371,12 @@ final class R8NativeFunctionTransport {
     Reg observedFailureExit(R8WordBuilder b,NativeContext context,Admission admission,R8CallRuntime.Cause cause,Label invalid){
         int primary=switch(cause){case TRAP_EXIT,BLOCKED->1;default->throw invalid("Actual observed trap or blocked entered frame exit required");};Entered state=entered(b);R8LegalIR.Operation operation=admission.operation();Function function=state.entry().function();if(operation.node()==null||function.node(operation.node().id())!=operation.node())throw invalid("Actual observed failure source belongs to another frame");
         var actual=emitCleanup(b,context,function,operation,cause,null,invalid);RetirementResult retired=retireKnownFrame(b,context,operation,cause,null,actual.observation(),actual,admission,invalid);Reg terminal=Objects.requireNonNull(authority.finishObservedFailure(b,context,state.entry(),state.frames(),operation,cause,actual,retired,admission,invalid));checkKnownFailureClosure(b,primary,terminal,actual,retired,invalid);return terminal;
+    }
+    Reg observedCancellationExit(R8WordBuilder b,NativeContext context,Admission admission,Reg actualStopIntent,Reg blockedSourceObservation,Label unknown){
+        Entered state=entered(b);R8LegalIR.Operation operation=admission.operation();Function function=state.entry().function();if(operation.node()==null||function.node(operation.node().id())!=operation.node())throw invalid("Actual cooperative cancellation source belongs to another frame");nonzero(b,actualStopIntent,unknown);nonzero(b,blockedSourceObservation,unknown);
+        authority.verifyObservedCancellation(b,context,state.entry(),state.frames(),admission,actualStopIntent,blockedSourceObservation,unknown);
+        var cleanup=emitCleanup(b,context,function,operation,R8CallRuntime.Cause.BLOCKED,null,unknown);RetirementResult retired=retireKnownFrame(b,context,operation,R8CallRuntime.Cause.BLOCKED,null,cleanup.observation(),cleanup,admission,unknown);
+        Reg terminal=Objects.requireNonNull(authority.finishObservedCancellation(b,context,state.entry(),state.frames(),admission,actualStopIntent,blockedSourceObservation,cleanup,retired,unknown));checkKnownFailureClosure(b,1,terminal,cleanup,retired,unknown);return terminal;
     }
     private static R8CallRuntime.Cause cleanupCause(Cause cause){return switch(cause){case NORMAL_RETURN->R8CallRuntime.Cause.NORMAL_RETURN;case RETURN_ERROR->R8CallRuntime.Cause.RETURN_ERROR;case TYPED_EXCEPTION->R8CallRuntime.Cause.TYPED_UNWIND;};}
     private void returnShareFailure(R8WordBuilder b,NativeContext context,Entered state,ExitPrepared prepared,R8NativeSharedBoundary.Plan returned,Cause cause,boolean unresolved,R8NativeCleanupLowering.ExitResult cleanup,Admission admission,Continuation continuation,Label invalid){

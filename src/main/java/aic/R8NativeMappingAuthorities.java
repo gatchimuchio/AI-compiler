@@ -9,6 +9,8 @@ import aic.R8ProtectedNativeManagedPlan.Binding;
 import aic.R8ProtectedNativeManagedPlan.LeaseIdentity;
 import java.math.BigInteger;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 /** Installed controller-side bridge from actual local OS mappings to common D20 bootstrap heap custody. */
@@ -44,7 +46,9 @@ final class R8NativeMappingAuthorities {
     private record Verified(Object request,Ref observation,Map<String,Object> host){}
     private static final class Entry {
         final Verified verified;final R8NativeBootstrapHeap.Reservation reservation;Physical physical;Allocation allocation;FileAccounting.Slot file;Ref macNameProof;String macName;boolean unknown,fileSettled;
-        Publication windowsLocal;R8ProtectedActorAuthority.NativeGate windowsGate;Ref windowsAdmission,windowsObserved,windowsRetirement;R8WindowsProtectedMapping.TargetObservation windowsTarget;
+        Publication windowsLocal;R8ProtectedActorAuthority.NativeGate windowsGate;Ref windowsAdmission,windowsObserved,windowsRetirement;
+        Ref windowsFresh,windowsRole,windowsGatedPublication,windowsInitializedTarget;String windowsFreshHash,windowsGatedHash;
+        R8WindowsProtectedMapping.TargetObservation windowsTarget;
         Entry(Verified verified,R8NativeBootstrapHeap.Reservation reservation){this.verified=verified;this.reservation=reservation;}
     }
     private static final class Core {
@@ -101,13 +105,39 @@ final class R8NativeMappingAuthorities {
         @Override public synchronized void verifyLocalPublication(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Claim claim,Publication publication){Entry e=e(r,p,a);require(e.windowsLocal==null,"Actual Windows mapping publication already retained");c.publish(e,claim,publication);e.windowsLocal=publication;}
         @Override public synchronized Ref beginTargetDelegation(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Publication local,R8WindowsGuard.NativeRootGate guard,R8ActorLedger.ActorRecord root,Ref gateProof){
             Entry e=e(r,p,a);c.requireScope();require(guard!=null&&e.windowsLocal!=null&&e.windowsLocal.equals(local)&&e.windowsAdmission==null&&e.windowsGate==null,"Actual Windows local publication or one-shot target delegation differs");
+            R8ProtectedActorAuthority.NativeGate gate=currentGate(guard,root,gateProof);
+            c.supervisor.verifyControllerNativeProof(local.observed());
+            return delegate(e,a,gate);
+        }
+        @Override public synchronized Ref beginFreshTargetDelegation(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Ref exactRoleAssignment,String actualZeroSha256,R8WindowsGuard.NativeRootGate guard,R8ActorLedger.ActorRecord root,Ref gateProof){
+            Entry e=e(r,p,a);c.requireScope();
+            require(e.windowsLocal==null&&e.windowsFresh==null&&e.windowsAdmission==null&&e.windowsGate==null&&actualZeroSha256.equals(zeroSha256(a.mappedBytes())),"Actual freshly observed Windows local backing differs");
+            R8ProtectedActorAuthority.NativeGate gate=currentGate(guard,root,gateProof);
+            c.heap.verifyFreshBootstrapRole(e.reservation,exactRoleAssignment);
+            Map<String,Object> fresh=c.scope("ACTUAL_NATIVE_BOOTSTRAP_FRESH_LOCAL_VIEW");
+            fresh.putAll(Json.obj("allocation_ref",e.allocation.receipt().wire(),"actual_role_assignment_ref",exactRoleAssignment.wire(),
+                    "actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),
+                    "mapping_identity",a.sharedBackingIdentity(),"mapped_address",a.address().toString(),"mapped_bytes",Long.toString(a.mappedBytes()),
+                    "actual_complete_zero_readback",true,"actual_local_full_backing_sha256",actualZeroSha256,"local_initialization_claim_state","UNSTARTED"));
+            e.windowsRole=exactRoleAssignment;e.windowsFreshHash=actualZeroSha256;
+            e.windowsFresh=c.supervisor.retainMetadata("native-bootstrap-windows-fresh-local-view",fresh);
+            return delegate(e,a,gate);
+        }
+        private R8ProtectedActorAuthority.NativeGate currentGate(R8WindowsGuard.NativeRootGate guard,R8ActorLedger.ActorRecord root,Ref gateProof){
+            Objects.requireNonNull(guard);
             var authority=c.supervisor.nativeActorAuthority();
             R8ProtectedActorAuthority.NativeGate gate=authority.currentNativeGate(c.binding.plan().operationId());
             require("SUSPENDED_NATIVE_IMAGE".equals(gate.phase())&&guard.proof().equals(gate)&&gate.evidence().equals(gateProof)&&gate.root().equals(root),"Actual owned Windows suspended native root gate differs");
             authority.verifyNativeGate(c.binding.plan().operationId(),gate);
-            c.supervisor.verifyControllerNativeProof(local.observed());
+            return gate;
+        }
+        private Ref delegate(Entry e,R8WindowsProtectedMapping.Observation a,R8ProtectedActorAuthority.NativeGate gate){
+            var root=gate.root();
             Map<String,Object> admission=c.scope("ACTUAL_NATIVE_BOOTSTRAP_MAPPING_ADMISSION");
-            admission.putAll(Json.obj("allocation_ref",e.allocation.receipt().wire(),"actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_root_prior_ref",root.priorAdmission().wire(),"root_pid",Long.toString(root.birth().identity().pid()),"root_generation",root.birth().identity().generation(),"local_publication_ref",local.observed().wire(),"local_mapping_identity",a.sharedBackingIdentity(),"selected_target_address",a.address().toString(),"selected_target_extent",Long.toString(a.mappedBytes()),"target_protection","PAGE_READWRITE"));
+            admission.putAll(Json.obj("allocation_ref",e.allocation.receipt().wire(),"actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_root_prior_ref",root.priorAdmission().wire(),"root_pid",Long.toString(root.birth().identity().pid()),"root_generation",root.birth().identity().generation(),
+                    "local_publication_ref",e.windowsLocal==null?null:e.windowsLocal.observed().wire(),"actual_fresh_local_view_ref",e.windowsFresh==null?null:e.windowsFresh.wire(),
+                    "actual_role_assignment_ref",e.windowsRole==null?null:e.windowsRole.wire(),"source_content",e.windowsFresh==null?"LOCALLY_INITIALIZED":"FRESH_ZERO",
+                    "local_mapping_identity",a.sharedBackingIdentity(),"selected_target_address",a.address().toString(),"selected_target_extent",Long.toString(a.mappedBytes()),"target_protection","PAGE_READWRITE"));
             e.windowsGate=gate;e.windowsAdmission=c.supervisor.retainMetadata("native-bootstrap-windows-target-admission",admission);
             c.heap.beginGatedDelegation(e.reservation,e.windowsAdmission,gate);
             return e.windowsAdmission;
@@ -119,16 +149,43 @@ final class R8NativeMappingAuthorities {
         }
         private Map<String,Object> targetScope(String kind,Entry e){
             var root=e.windowsGate.root();Map<String,Object> result=c.scope(kind);
-            result.putAll(Json.obj("allocation_ref",e.allocation.receipt().wire(),"mapping_admission_ref",e.windowsAdmission.wire(),"actual_gate_ref",e.windowsGate.evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_root_prior_ref",root.priorAdmission().wire(),"root_pid",Long.toString(root.birth().identity().pid()),"root_generation",root.birth().identity().generation(),"local_publication_ref",e.windowsLocal.observed().wire()));
+            result.putAll(Json.obj("allocation_ref",e.allocation.receipt().wire(),"mapping_admission_ref",e.windowsAdmission.wire(),"actual_gate_ref",e.windowsGate.evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_root_prior_ref",root.priorAdmission().wire(),"root_pid",Long.toString(root.birth().identity().pid()),"root_generation",root.birth().identity().generation(),
+                    "local_publication_ref",e.windowsLocal==null?null:e.windowsLocal.observed().wire(),"actual_fresh_local_view_ref",e.windowsFresh==null?null:e.windowsFresh.wire(),
+                    "actual_role_assignment_ref",e.windowsRole==null?null:e.windowsRole.wire(),"source_content",e.windowsFresh==null?"LOCALLY_INITIALIZED":"FRESH_ZERO"));
             return result;
+        }
+        private static void targetGeometry(R8WindowsProtectedMapping.Observation a,R8WindowsProtectedMapping.TargetObservation target){
+            require(a.address().equals(target.address())&&a.mappedBytes()==target.mappedBytes()&&a.sharedBackingIdentity().equals(target.backingIdentity())&&target.allocationProtect()==4&&target.currentProtect()==4&&target.regionState()==0x1000&&target.regionType()==0x40000&&target.localAndTargetSha256().matches("[0-9a-f]{64}"),"Actual Windows gated target view geometry or content observation differs");
+        }
+        private static Map<String,Object> targetFacts(R8WindowsProtectedMapping.TargetObservation target){
+            return Json.obj("target_mapping_identity",target.backingIdentity(),"target_region_address",target.address().toString(),"target_region_bytes",Long.toString(target.mappedBytes()),
+                    "target_allocation_protection","PAGE_READWRITE","target_current_protection","PAGE_READWRITE","target_region_state","MEM_COMMIT","target_region_type","MEM_MAPPED",
+                    "actual_section_handle_mapping_observed",true,"actual_exact_same_va",true,"actual_complete_target_byte_readback",true,
+                    "local_and_target_sha256",target.localAndTargetSha256(),"actual_native_payload_unstarted",true);
         }
         @Override public synchronized Ref observeTarget(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Ref admission,R8WindowsProtectedMapping.TargetObservation target){
             Entry e=e(r,p,a);activeTarget(e,admission,target.root(),target.gateProof());
-            require(e.windowsObserved==null&&e.windowsRetirement==null&&a.address().equals(target.address())&&a.mappedBytes()==target.mappedBytes()&&a.sharedBackingIdentity().equals(target.backingIdentity())&&target.allocationProtect()==4&&target.currentProtect()==4&&target.regionState()==0x1000&&target.regionType()==0x40000&&target.localAndTargetSha256().matches("[0-9a-f]{64}"),"Actual Windows gated target view geometry or content observation differs");
+            require(e.windowsObserved==null&&e.windowsRetirement==null,"Actual Windows target view already observed or retired");
+            targetGeometry(a,target);if(e.windowsFresh!=null)require(e.windowsFreshHash.equals(target.localAndTargetSha256()),"Actual Windows fresh target byte readback differs");
             Map<String,Object> result=targetScope("ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW",e);
-            result.putAll(Json.obj("target_mapping_identity",target.backingIdentity(),"target_region_address",target.address().toString(),"target_region_bytes",Long.toString(target.mappedBytes()),"target_allocation_protection","PAGE_READWRITE","target_current_protection","PAGE_READWRITE","target_region_state","MEM_COMMIT","target_region_type","MEM_MAPPED","actual_section_handle_mapping_observed",true,"actual_exact_same_va",true,"actual_complete_target_byte_readback",true,"local_and_target_sha256",target.localAndTargetSha256(),"actual_native_payload_unstarted",true));
+            result.putAll(targetFacts(target));result.put("actual_complete_target_zero_readback",e.windowsFresh!=null);
             e.windowsTarget=target;e.windowsObserved=c.supervisor.retainMetadata("native-bootstrap-windows-target-view",result);
             return e.windowsObserved;
+        }
+        @Override public synchronized void verifyGatedPublication(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Claim claim,Ref actualPublication,String actualFullBackingSha256){
+            Entry e=e(r,p,a);require(e.windowsFresh!=null&&e.windowsObserved!=null&&e.windowsGatedPublication==null&&e.windowsRetirement==null,"Actual Windows initialized fresh backing admission differs");
+            activeTarget(e,e.windowsAdmission,e.windowsTarget.root(),e.windowsTarget.gateProof());
+            c.heap.verifyGatedInitializationPublication(e.reservation,e.physical,claim,actualPublication,actualFullBackingSha256);
+            e.windowsGatedPublication=actualPublication;e.windowsGatedHash=actualFullBackingSha256;
+        }
+        @Override public synchronized Ref observeInitializedTarget(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,R8WindowsProtectedMapping.TargetView initial,Ref actualPublication,R8WindowsProtectedMapping.TargetObservation target){
+            Entry e=e(r,p,a);activeTarget(e,initial.admission(),target.root(),target.gateProof());targetGeometry(a,target);
+            require(e.windowsFresh!=null&&e.windowsObserved!=null&&e.windowsObserved.equals(initial.observed())&&Objects.equals(e.windowsTarget,initial.actual())&&e.windowsGatedPublication!=null
+                    &&e.windowsGatedPublication.equals(actualPublication)&&e.windowsInitializedTarget==null&&e.windowsRetirement==null&&e.windowsGatedHash.equals(target.localAndTargetSha256()),"Actual initialized Windows target view differs from published backing");
+            Map<String,Object> result=targetScope("ACTUAL_NATIVE_BOOTSTRAP_TARGET_INITIALIZED_VIEW",e);
+            result.putAll(targetFacts(target));result.put("observed_content","GATED_INITIALIZED");result.put("initial_target_view_ref",initial.observed().wire());result.put("actual_gated_initialization_publication_ref",actualPublication.wire());
+            e.windowsInitializedTarget=c.supervisor.retainMetadata("native-bootstrap-windows-initialized-target-view",result);
+            return e.windowsInitializedTarget;
         }
         @Override public synchronized Ref observeTargetUnstarted(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Ref admission,R8ActorLedger.Identity root,Ref gateProof,int error){
             Entry e=e(r,p,a);activeTarget(e,admission,root,gateProof);require(e.windowsObserved==null&&e.windowsRetirement==null,"Actual Windows target view closeout already observed");
@@ -238,8 +295,16 @@ final class R8NativeMappingAuthorities {
     private static Map<String,Object> windows(R8WindowsProtectedMapping.Observation a){return Json.obj("actual_host",windows(a.host()),"handle",decimal(a.handle()),"proof_handle",decimal(a.proofHandle()),"mapped_address",decimal(a.address()),"mapped_bytes",Long.toString(a.mappedBytes()),"allocation_protect",Integer.toString(a.allocationProtect()),"current_protect",Integer.toString(a.currentProtect()),"region_state",Integer.toString(a.regionState()),"region_type",Integer.toString(a.regionType()),"handle_flags",Integer.toString(a.handleFlags()),"proof_flags",Integer.toString(a.proofFlags()),"owner_dacl_sha256",a.ownerDaclSha256(),"shared_backing_identity",a.sharedBackingIdentity());}
     private static Map<String,Object> windows(R8WindowsProtectedMapping.Custody a){
         var target=a.target();
-        Map<String,Object> peer=target==null?null:Json.obj("state",target.state(),"root_pid",target.root()==null?null:Long.toString(target.root().pid()),"root_generation",target.root()==null?null:target.root().generation(),"actual_gate_ref",target.gateProof()==null?null:target.gateProof().wire(),"mapping_admission_ref",target.admission()==null?null:target.admission().wire(),"target_view_ref",target.observed()==null?null:target.observed().wire(),"target_retirement_ref",target.retirement()==null?null:target.retirement().wire(),"actual_returned_address",decimal(target.address()),"selected_target_extent",Long.toString(target.mappedBytes()),"target_mapping_invoked",target.mappingInvoked(),"target_unmapping_invoked",target.unmappingInvoked());
+        Map<String,Object> peer=target==null?null:Json.obj("state",target.state(),"root_pid",target.root()==null?null:Long.toString(target.root().pid()),"root_generation",target.root()==null?null:target.root().generation(),"actual_gate_ref",target.gateProof()==null?null:target.gateProof().wire(),"mapping_admission_ref",target.admission()==null?null:target.admission().wire(),"target_view_ref",target.observed()==null?null:target.observed().wire(),"target_retirement_ref",target.retirement()==null?null:target.retirement().wire(),"actual_returned_address",decimal(target.address()),"selected_target_extent",Long.toString(target.mappedBytes()),"target_mapping_invoked",target.mappingInvoked(),"target_unmapping_invoked",target.unmappingInvoked(),"actual_role_assignment_ref",target.freshRole()==null?null:target.freshRole().wire(),"initial_zero_sha256",target.freshHash(),"actual_gated_initialization_publication_ref",target.initializedPublication()==null?null:target.initializedPublication().wire(),"actual_initialized_target_view_ref",target.initializedObservation()==null?null:target.initializedObservation().wire());
         return Json.obj("handle",decimal(a.handle()),"proof_handle",decimal(a.proofHandle()),"address",decimal(a.address()),"mapped_bytes",Long.toString(a.mappedBytes()),"view_observed",a.viewObserved(),"local_unmapped",a.localUnmapped(),"handle_closed",a.handleClosed(),"proof_closed",a.proofClosed(),"actual_target_custody",peer);
+    }
+    private static String zeroSha256(long bytes){
+        require(bytes>0,"Actual virgin mapping extent unavailable");
+        try{
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");byte[] zero=new byte[8192];
+            for(long left=bytes;left>0;){int count=(int)Math.min(left,zero.length);digest.update(zero,0,count);left-=count;}
+            return HexFormat.of().formatHex(digest.digest());
+        }catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
     }
     private static boolean samePhysical(Physical a,Physical b){return a.identity().equals(b.identity())&&a.address().equals(b.address())&&a.mappedBytes()==b.mappedBytes()&&a.actual().equals(b.actual());}
     private static Map<String,Object> pinWire(R8HostProviders.PinnedFile p){return Json.obj("path",p.path().toString(),"sha256",p.sha256(),"size_bytes",Long.toString(p.sizeBytes()));}

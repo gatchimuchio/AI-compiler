@@ -253,8 +253,18 @@ final class R8NativeServiceConstruction implements Construction {
     }
     @Override public String kernelSymbol(SelectedRecipe recipe,Map<String,Object> step){verifyKernel(recipe,step,ContentRef.read(step.get("kernel_ref")));require(actual.resultAssembler()!=null,"Product-owned typed result assembly does not require an external symbol");return actual.resultAssembler().helperKey();}
     @Override public void emitRegisteredKernel(R8WordBuilder b,NativeContext caller,SelectedRecipe recipe,Map<String,Object> step,R8NativeProtectedCalls protectedCalls,R8NativeSelector.Admission original,ValueBank values,List<Slot> operands,List<Reg> input,List<Reg> output,R8MachineIR.Label unresolved){
-        if(productAssembler!=null){verifyKernel(recipe,step,ContentRef.read(step.get("kernel_ref")));String effectRole=roleIds.get("effect");OriginalOperand token=values.original(effectRole,operands);require(token.piece()==-1&&token.actual().type().equals(c.binding().tokenType())&&token.registers().size()==1,"Actual original effect token source occurrence differs");R8NativeServiceResultAssembler.emit(b,caller,protectedCalls,original,productAssembler,token.registers().get(0),input,output,unresolved);return;}
+        if(productAssembler!=null){
+            verifyKernel(recipe,step,ContentRef.read(step.get("kernel_ref")));
+            String effectRole=roleIds.get(roleIds.containsKey("effect")?"effect":"token");OriginalOperand token=values.original(effectRole,operands);
+            require(token.piece()==-1&&token.actual().type().equals(c.binding().tokenType())&&token.registers().size()==1,"Actual original effect token source occurrence differs");
+            R8NativeServiceResultAssembler.VectorInputs vector=R8NativeExternalVector.supports(recipe.serviceId())?new R8NativeServiceResultAssembler.VectorInputs(optionalOriginal("mask",values,operands),optionalOriginal("merge",values,operands)):null;
+            R8NativeServiceResultAssembler.emit(b,caller,protectedCalls,original,productAssembler,token.registers().get(0),vector,input,output,unresolved);return;
+        }
         String key=kernelSymbol(recipe,step);R8NativeServiceAdapterCall.Registered adapter=adapterCalls.get(key);require(adapter!=null&&adapter.inputIds().equals(step.get("argument_value_refs"))&&adapter.outputIds().equals(step.get("result_value_refs")),"Actual registered native result assembler transport unavailable");R8NativeServiceAdapterCall.emit(b,caller,protectedCalls,original,adapter,input,output,unresolved);
+    }
+    private Slot optionalOriginal(String role,ValueBank values,List<Slot> operands){
+        String id=roleIds.get(role);if(id==null)return null;
+        OriginalOperand original=values.original(id,operands);require(original.piece()==-1,"Actual original vector operand role must bind full occurrence");return original.actual();
     }
     @Override public void verifyObservation(SelectedRecipe recipe,Map<String,Object> step){ready(recipe);require(RETURN_STEP.equals(step.get("step_id"))&&OUTCOME_ID.equals(step.get("typed_outcome_id"))&&materials.continuationPlan().wire().equals(step.get("continuation_evidence_ref")),"Actual service observation/continuation selection differs");present(materials.continuationPlan());present(materials.observabilityPlan());present(actual.actualObservationPlan());present(actual.actualContinuationPlan());}
     @Override public void verifyEndpoint(SelectedRecipe recipe,Map<String,Object> endpoint,Map<String,Object> step){

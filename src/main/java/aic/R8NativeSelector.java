@@ -38,9 +38,11 @@ final class R8NativeSelector {
         FunctionBinding function(Function function);
         void enter(R8WordBuilder b,Function function,Registers values,NativeContext context,Label preflightFailure,Label unknown);
         StepSlot step(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Label invalid);
+        Reg cooperativeCheckpoint(R8WordBuilder b,NativeContext context,Admission admission,Label unknown);
         Reg observation(R8WordBuilder b,NativeContext context,Admission admission,String outcome,String diagnostic,Reg lane,Label invalid);
         void verifyHelperTrap(R8WordBuilder b,NativeContext context,Admission admission,Label invalid);
         Reg observedFailureExit(R8WordBuilder b,NativeContext context,Admission admission,R8CallRuntime.Cause cause,Label invalid);
+        Reg observedCancellationExit(R8WordBuilder b,NativeContext context,Admission admission,Reg actualStopIntent,Reg blockedSourceObservation,Label unknown);
         void verifyCallTerminal(R8WordBuilder b,NativeContext context,Admission admission,int status,Reg callerObservation,Label invalid);
         void leave(R8WordBuilder b,Function function,NativeContext context,Slot result,Admission admission,Continuation continuation,Label invalid);
         void finalizeFrame(R8WordBuilder b,NativeContext context,int status,Label unknown);
@@ -110,11 +112,15 @@ final class R8NativeSelector {
     private Admission admit(R8LegalIR.Operation op){
         if(active!=null||op.charges().stream().filter(c->c.kind().equals("ORIGINAL_AIC_STEP")).count()!=1)throw defect("Missing or overlapping semantic occurrence admission");
         builder.source(List.of(op.id()),List.of());StepSlot slot=boundary.step(builder,context,op,invalid);Reg ordinal=R8NativeGuardLowering.emitStep(builder,context,slot,R8NativeGuardLowering.occurrenceEmitter(invalid),rejected,invalid,List.of(op.id()),op.charges().stream().filter(c->c.kind().equals("ORIGINAL_AIC_STEP")).map(R8LegalIR.Charge::id).toList());
-        active=new Admission(op,slot,ordinal);return active;
+        active=new Admission(op,slot,ordinal);if(!op.opcode().equals("phi"))cooperativeCheckpoint();return active;
     }
-    private void finishAdmission(String outcome,String diagnostic,Reg lane){
+    private Reg finishAdmission(String outcome,String diagnostic,Reg lane){
         if(active==null)throw defect("Native result has no actual admitted semantic occurrence");Reg observation=boundary.observation(builder,context,active,outcome,diagnostic,lane,invalid);
-        R8NativeGuardLowering.settleOccurrence(builder,active.slot(),active.ordinal(),observation,outcome.equals("UNKNOWN"),invalid);active=null;
+        R8NativeGuardLowering.settleOccurrence(builder,active.slot(),active.ordinal(),observation,outcome.equals("UNKNOWN"),invalid);active=null;return observation;
+    }
+    private void cooperativeCheckpoint(){
+        Admission source=active;Reg actual=boundary.cooperativeCheckpoint(builder,context,source,invalid);Label proceed=builder.label("task-source-continue"),known=builder.label("task-cancellation-closure-known");builder.branchZero(actual,proceed);
+        Reg blocked=finishAdmission("BLOCKED",null,null);active=source;Reg closed=boundary.observedCancellationExit(builder,context,source,actual,blocked,invalid);builder.branchZero(builder.binary("XOR",closed,builder.literal(1)),known);boundary.finalizeFrame(builder,context,2,invalid);builder.status(2);builder.mark(known);boundary.finalizeFrame(builder,context,1,invalid);builder.status(1);builder.mark(proceed);
     }
     private void trap(R8WordBuilder b,String code,Reg lane){
         if(b!=builder||active==null)throw defect("Native trap lacks exact active source operation");

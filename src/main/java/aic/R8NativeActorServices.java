@@ -686,8 +686,23 @@ final class R8NativeActorServices {
     record WorkerArguments(List<R8NativeValueLowering.Slot> arguments,Reg start,Reg committed){
         WorkerArguments{arguments=List.copyOf(arguments);Objects.requireNonNull(start);Objects.requireNonNull(committed);}
     }
-    record WorkerCompletion(TerminalProof terminal,R8NativeActorTerminalProducer.Registration registration){
+    record CancellationTerminal(Reg actor,Reg actorGeneration,Reg requestObservation,Reg acknowledgement,Reg stopIntent,
+                                Reg blockedSourceObservation,Reg semanticSite,Reg semanticSequence,Reg sourceOrdinal,Reg frameClosure,Reg terminalProof,Reg propagation){
+        CancellationTerminal{for(Reg r:List.of(actor,actorGeneration,requestObservation,acknowledgement,stopIntent,blockedSourceObservation,semanticSite,semanticSequence,sourceOrdinal,frameClosure,terminalProof,propagation))Objects.requireNonNull(r);}
+    }
+    record WorkerCompletion(TerminalProof terminal,R8NativeActorTerminalProducer.Registration registration,CancellationTerminal cancellation){
         WorkerCompletion{Objects.requireNonNull(terminal);Objects.requireNonNull(registration);}
+    }
+    record CheckpointProbe(Reg task,Reg actor,Reg actorGeneration,Reg worker,Reg workerGeneration,Reg scope,Reg sourceSite,Reg sourceOccurrence,Reg semanticSequence,Reg ordinal,Reg actualObservation){
+        CheckpointProbe{for(Reg r:List.of(task,actor,actorGeneration,worker,workerGeneration,scope,sourceSite,sourceOccurrence,semanticSequence,ordinal,actualObservation))Objects.requireNonNull(r);}
+    }
+    record CheckpointResult(Result result,Reg originalRequest,Reg acknowledgement){}
+    interface CheckpointAuthority {
+        /** Independently observe whether the actual active worker/actor is a managed task, including proved non-task presence/absence. Protected local read only. */
+        CheckpointProbe probe(R8WordBuilder b,NativeContext context,R8NativeSelector.Admission occurrence,Label unknown);
+        R8NativeActorWorkerThunk.Work task(R8WordBuilder b,NativeContext context,R8NativeSelector.Admission occurrence,CheckpointProbe actual,Label unknown);
+        /** Retain the exact cooperative stop intent from this acknowledged request and currently admitted source occurrence. */
+        Reg retainStopIntent(R8WordBuilder b,NativeContext context,R8NativeSelector.Admission occurrence,CheckpointProbe actual,CheckpointResult checkpoint,Label unknown);
     }
     record ReaperShutdown(Reg requested,Reg admissionsClosed,Reg reaper,Reg generation,Reg reservation,Reg observation){}
     record ReaperIteration(Result result,Reg retirement){}
@@ -703,6 +718,8 @@ final class R8NativeActorServices {
         /** Observe already-dispatched typed callback and materialize separate protected terminal and custody evidence backing. */
         WorkerCompletion observeCallback(R8WordBuilder b,Request request,WorkerIdentity worker,WorkerEntry entry,WorkerCallback actual,Reg physicalStatus,
                                          R8NativeHelperPlans.PacketChoice choice,R8NativeValueFrame.PacketHeader packet,R8NativeValueLowering.Slot payload,Label unknown);
+        /** Reobserve actual acknowledged source cancellation through every propagated private frame FailureRecord and closure. Under shared monitor/directory gate. */
+        void verifyCancellationTerminalLocked(R8WordBuilder b,WorkerIdentity worker,Reg actorRow,CancellationTerminal cancellation,R8NativeActorTerminalProducer.Registration registered,Label unknown);
         R8NativeActorTerminalProducer.Registration terminalRegistration(R8WordBuilder b,Request request,WorkerIdentity worker,WorkerEntry entry,TerminalProof terminal,Label unknown);
         R8NativeActorTerminalProducer.Published publishTerminalRegistration(R8WordBuilder b,WorkerIdentity worker,R8NativeActorTerminalProducer.Registration registration,Reg event,Reg clock,Label unknown);
         Admission admitReaper(R8WordBuilder b,Request request,Label unavailable,Label unknown);
@@ -817,11 +834,12 @@ final class R8NativeActorServices {
         nonzero(b,terminal.proof(),unknown);
         if(classification==0)constant(b,terminal.kind(),code("TERMINAL",choice.exception()?"FAILED":"RETURNED"),unknown);
         else require(b,not(b,eq(b,terminal.kind(),b.literal(code("TERMINAL","RETURNED")))),unknown);
+        if(classification!=1||kind!=Kind.TASK)constant(b,is(b,terminal.kind(),"TERMINAL","CANCELLED"),0,unknown);
         verifyCallbackRetention(b,request,worker,source,actual,reservation,completion,choice,packet,payload,unknown);
         NativeContext context=request.environment().context();
         if(classification==0)calls.settleReturned(b,context,reservation,terminal.proof(),unknown);
         else calls.failedReturn(b,context,reservation,terminal.proof(),classification,unknown);
-        finishWorker(b,runtime,request,worker,entry,tls,kind,terminal,completion.registration(),f,tlsUnresolved);
+        finishWorker(b,runtime,request,worker,entry,tls,kind,terminal,completion.registration(),completion.cancellation(),f,tlsUnresolved);
     }
     /** The protected gate and FIFO permit user entry only after the actual birth and parent handoff. */
     static Result executeWorker(R8WordBuilder b,InternalRuntime runtime,Request request,Kind kind,R8NativeProtectedCalls calls,R8NativeActorWorkerThunk.Invocation invocation){
@@ -869,13 +887,13 @@ final class R8NativeActorServices {
                 or(b,is(b,tlsEntry.failureKind(),"TERMINAL","TRAPPED"),or(b,is(b,tlsEntry.failureKind(),"TERMINAL","TIMEOUT"),
                         is(b,tlsEntry.failureKind(),"TERMINAL","LIMIT")))),tlsUnresolved);
         TerminalProof failed=R8NativeTlsLifecycle.initializationFailure(b,runtime,worker,entry,tlsEntry,kind,tlsUnresolved);
-        finishWorker(b,runtime,request,worker,entry,tlsEntry,kind,failed,null,f,tlsUnresolved);
+        finishWorker(b,runtime,request,worker,entry,tlsEntry,kind,failed,null,null,f,tlsUnresolved);
         b.mark(tlsUnresolved);f.reacquire();b.jump(f.heldUnknown);
         b.mark(guard);f.guard();return f.finish();
     }
 
     private static void finishWorker(R8WordBuilder b,InternalRuntime runtime,Request request,WorkerIdentity worker,WorkerEntry entry,R8NativeTlsLifecycle.Entry tlsEntry,
-                                     Kind kind,TerminalProof actual,R8NativeActorTerminalProducer.Registration retained,Flow f,Label tlsUnresolved){
+                                     Kind kind,TerminalProof actual,R8NativeActorTerminalProducer.Registration retained,CancellationTerminal cancellation,Flow f,Label tlsUnresolved){
         Admission a=worker.admission();
         nonzero(b,actual.proof(),f.gateUnknown);b.move(f.observation,actual.proof());
         require(b,not(b,ult(b,actual.kind(),b.literal(code("TERMINAL","RETURNED")))),f.gateUnknown);atMost(b,actual.kind(),b.literal(code("TERMINAL","LIMIT")),f.gateUnknown);
@@ -889,7 +907,11 @@ final class R8NativeActorServices {
         f.reacquire();Registry terminalRegistry=registry(b,request,a,f.heldUnknown);Reg terminalRow=actorLookup(b,terminalRegistry,a.actor(),a.actorGeneration(),false,f.heldUnknown);
         matchWorker(b,worker,terminalRow,kind,f.heldUnknown);expect(b,actor(b,terminalRow,"actor_state"),"ACTOR","RUNNING",f.heldUnknown);expect(b,actor(b,terminalRow,"result_state"),"RESULT","NONE",f.heldUnknown);for(String name:List.of("result_packet","result_escrow_scope","result_escrow_identity","result_escrow_lifetime","result_custody","result_storage","result_registration","result_settlement","result_recipient_packet","result_function_index","result_layout_hash_0","result_layout_hash_1","result_layout_hash_2","result_layout_hash_3","result_diagnostic_registration"))constant(b,actor(b,terminalRow,name),0,f.heldUnknown);
         Label nonCancellation=b.label("actor-terminal-not-cancelled");b.branchZero(is(b,actual.kind(),"TERMINAL","CANCELLED"),nonCancellation);
-        if(kind==Kind.TASK){expect(b,actor(b,terminalRow,"cancel_state"),"CANCEL","ACKNOWLEDGED",f.heldUnknown);}else b.jump(f.heldUnknown);
+        if(kind==Kind.TASK&&cancellation!=null&&retained!=null){
+            expect(b,actor(b,terminalRow,"cancel_state"),"CANCEL","ACKNOWLEDGED",f.heldUnknown);equal(b,cancellation.actor(),a.actor(),f.heldUnknown);equal(b,cancellation.actorGeneration(),a.actorGeneration(),f.heldUnknown);equal(b,cancellation.requestObservation(),actor(b,terminalRow,"cancel_observation"),f.heldUnknown);equal(b,cancellation.terminalProof(),actual.proof(),f.heldUnknown);equal(b,cancellation.frameClosure(),retained.frameClosure(),f.heldUnknown);
+            for(Reg proof:List.of(cancellation.requestObservation(),cancellation.acknowledgement(),cancellation.stopIntent(),cancellation.blockedSourceObservation(),cancellation.semanticSite(),cancellation.semanticSequence(),cancellation.sourceOrdinal(),cancellation.frameClosure(),cancellation.propagation()))nonzero(b,proof,f.heldUnknown);
+            Reg directory=directory(b,request.environment().context(),f.heldUnknown),gate=directoryLock(b,directory);Label bad=b.label("actor-cancellation-propagation-unresolved"),ready=b.label("actor-cancellation-propagation-proved");acquire(b,gate);runtime.verifyCancellationTerminalLocked(b,worker,terminalRow,cancellation,retained,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(f.heldUnknown);b.mark(ready);
+        }else b.jump(f.heldUnknown);
         b.mark(nonCancellation);
         Queue reapQueue=kind==Kind.THREAD?queue(b,terminalRegistry,"reaper",f.heldUnknown):null;
         QueueAppend reap=kind==Kind.THREAD?reservedAppend(b,reapQueue,f.heldUnknown):null;
@@ -1021,8 +1043,8 @@ final class R8NativeActorServices {
     }
 
     /** Actual cooperative task checkpoint. Acknowledgment is only a recorded request observation, not terminal success. */
-    static Result cancellationCheckpoint(R8WordBuilder b,InternalRuntime runtime,Request request){
-        Flow f=new Flow(b,runtime,request,"task.spawn");WorkerIdentity worker=runtime.admitWorker(b,request,Kind.TASK,f.denied,f.preUnknown);
+    static CheckpointResult cancellationCheckpoint(R8WordBuilder b,InternalRuntime runtime,Request request){
+        Flow f=new Flow(b,runtime,request,"task.spawn");Reg originalRequest=b.literal(0),acknowledgement=b.literal(0);WorkerIdentity worker=runtime.admitWorker(b,request,Kind.TASK,f.denied,f.preUnknown);
         Admission a=worker.admission();f.a=a;admission(b,request,a,f.preUnknown);f.acquire();
         Registry r=registry(b,request,a,f.heldUnknown);Reg row=actorLookup(b,r,a.actor(),a.actorGeneration(),false,f.heldUnknown);matchWorker(b,worker,row,Kind.TASK,f.heldUnknown);f.remember(row);
         expect(b,actor(b,row,"actor_state"),"ACTOR","RUNNING",f.heldUnknown);Label guard=b.label("task-checkpoint-guard"),existing=b.label("task-checkpoint-existing-request"),newAck=b.label("task-checkpoint-new-acknowledgment"),noRequest=b.label("task-checkpoint-no-request");
@@ -1031,11 +1053,24 @@ final class R8NativeActorServices {
         b.mark(existing);nonzero(b,requested,f.heldUnknown);require(b,or(b,is(b,state,"CANCEL","REQUESTED"),is(b,state,"CANCEL","ACKNOWLEDGED")),f.heldUnknown);
         b.branchZero(is(b,state,"CANCEL","ACKNOWLEDGED"),newAck);
         Reg observed=runtime.prepareCancellationCheckpoint(b,worker,row,requested,f.heldUnknown);nonzero(b,observed,f.heldUnknown);
-        PreparedEvent already=prepare(b,runtime,request,a,"TASK_CHECKPOINT_REOBSERVE_REQUEST",List.of(),observed,f.heldUnknown);commit(b,runtime,already);f.known(Outcome.REQUESTED,already.evidence(),b.literal(0),b.literal(0));
+        PreparedEvent already=prepare(b,runtime,request,a,"TASK_CHECKPOINT_REOBSERVE_REQUEST",List.of(),observed,f.heldUnknown);commit(b,runtime,already);b.move(originalRequest,requested);b.move(acknowledgement,already.evidence());f.known(Outcome.REQUESTED,already.evidence(),b.literal(0),b.literal(0));
         b.mark(newAck);Reg acknowledged=runtime.prepareCancellationCheckpoint(b,worker,row,requested,f.heldUnknown);nonzero(b,acknowledged,f.heldUnknown);
-        PreparedEvent ack=prepare(b,runtime,request,a,"TASK_CHECKPOINT_ACKNOWLEDGE",List.of(),acknowledged,f.heldUnknown);actor(b,row,"cancel_state",b.literal(code("CANCEL","ACKNOWLEDGED")));actor(b,row,"latest_observation",ack.evidence());commit(b,runtime,ack);f.known(Outcome.REQUESTED,ack.evidence(),b.literal(0),b.literal(0));
+        PreparedEvent ack=prepare(b,runtime,request,a,"TASK_CHECKPOINT_ACKNOWLEDGE",List.of(),acknowledged,f.heldUnknown);actor(b,row,"cancel_state",b.literal(code("CANCEL","ACKNOWLEDGED")));actor(b,row,"latest_observation",ack.evidence());commit(b,runtime,ack);b.move(originalRequest,requested);b.move(acknowledgement,ack.evidence());f.known(Outcome.REQUESTED,ack.evidence(),b.literal(0),b.literal(0));
         b.mark(noRequest);Reg continued=runtime.prepareCancellationCheckpoint(b,worker,row,b.literal(0),f.heldUnknown);nonzero(b,continued,f.heldUnknown);
         PreparedEvent noCancel=prepare(b,runtime,request,a,"TASK_CHECKPOINT_CONTINUE",List.of(),continued,f.heldUnknown);commit(b,runtime,noCancel);f.known(null,noCancel.evidence(),b.literal(0),b.literal(0));
-        b.mark(guard);f.guard();return f.finish();
+        b.mark(guard);f.guard();return new CheckpointResult(f.finish(),originalRequest,acknowledgement);
+    }
+
+    /** Exact original semantic admission has occurred; the next source's operations/effects have not begun. */
+    static Reg cooperativeCheckpoint(R8WordBuilder b,NativeContext context,R8LegalIR.Result legal,R8NativeSelector.Admission occurrence,
+                                     Reg ancestryAllowed,R8NativeActorLowering actorAuthority,CheckpointAuthority authority,Label unknown){
+        Reg stop=b.literal(0);Label done=b.label("task-source-checkpoint-complete"),none=b.label("task-source-no-cancellation");b.branchZero(ancestryAllowed,done);
+        CheckpointProbe actual=Objects.requireNonNull(authority.probe(b,context,occurrence,unknown));var slot=occurrence.slot();atMost(b,actual.task(),b.literal(1),unknown);
+        equal(b,actual.actor(),slot.actorId(),unknown);equal(b,actual.actorGeneration(),slot.actorGeneration(),unknown);equal(b,actual.worker(),slot.workerId(),unknown);equal(b,actual.workerGeneration(),slot.workerGeneration(),unknown);equal(b,actual.sourceSite(),slot.semanticSite(),unknown);equal(b,actual.sourceOccurrence(),slot.occurrenceRecord(),unknown);equal(b,actual.semanticSequence(),slot.eventSequence(),unknown);equal(b,actual.ordinal(),occurrence.ordinal(),unknown);nonzero(b,actual.actualObservation(),unknown);
+        b.branchZero(actual.task(),done);var actor=actorAuthority.scope(b,context,unknown);equal(b,actual.actor(),actor.actor(),unknown);equal(b,actual.actorGeneration(),actor.generation(),unknown);equal(b,actual.scope(),actor.scope(),unknown);equal(b,actual.worker(),actor.worker(),unknown);equal(b,actual.workerGeneration(),actor.workerGeneration(),unknown);
+        var work=Objects.requireNonNull(authority.task(b,context,occurrence,actual,unknown));Request request=work.request();if(request.originalAdmission()!=occurrence||request.environment().graph()!=legal.graph())throw invalid("Actual cooperative checkpoint belongs to a different typed source");equal(b,request.environment().context().context(),context.context(),unknown);equal(b,request.environment().actor(),actor.actor(),unknown);equal(b,request.environment().scope(),actor.scope(),unknown);
+        CheckpointResult checkpoint=cancellationCheckpoint(b,work.runtime(),request);constant(b,checkpoint.result().completion(),0,unknown);nonzero(b,checkpoint.result().observation(),unknown);b.branchZero(checkpoint.result().outcome(),none);
+        constant(b,checkpoint.result().outcome(),code("OUTCOME","REQUESTED"),unknown);nonzero(b,checkpoint.originalRequest(),unknown);equal(b,checkpoint.acknowledgement(),checkpoint.result().observation(),unknown);Reg intent=Objects.requireNonNull(authority.retainStopIntent(b,context,occurrence,actual,checkpoint,unknown));nonzero(b,intent,unknown);b.move(stop,intent);b.jump(done);
+        b.mark(none);constant(b,checkpoint.originalRequest(),0,unknown);constant(b,checkpoint.acknowledgement(),0,unknown);b.jump(done);b.mark(done);return stop;
     }
 }
