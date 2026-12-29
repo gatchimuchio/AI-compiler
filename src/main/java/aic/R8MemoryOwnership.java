@@ -451,8 +451,8 @@ final class R8MemoryOwnership {
             }else if(before instanceof Protected left&&after instanceof Protected right){
                 var a=left.identity();var b=right.identity();store.verifyPresent(b.evidence());identities.verifyCurrent(after.type(),b);
                 if(!a.runId().equals(b.runId())||!a.generation().equals(b.generation())||!Objects.equals(a.allocationIdentity(),b.allocationIdentity())||!Objects.equals(a.byteOffset(),b.byteOffset())||!Objects.equals(a.length(),b.length())||!Objects.equals(a.capacity(),b.capacity()))throw fault("Actual actor successor changed backing identity or typed extent");
-                if(Set.of(TypeKind.REFERENCE,TypeKind.DYNAMIC_ARRAY,TypeKind.TASK,TypeKind.THREAD).contains(after.type().kind())&&!b.actorIdentity().equals(Long.toString(destination.actor().actorId())))throw fault("Actual memory successor holder differs from recipient");
-                if(Set.of(TypeKind.FUNCTION_REF,TypeKind.TASK,TypeKind.THREAD).contains(after.type().kind())&&!a.objectIdentity().equals(b.objectIdentity()))throw fault("Actual actor transfer changed stable function or actor identity");
+                if(Set.of(TypeKind.REFERENCE,TypeKind.DYNAMIC_ARRAY,TypeKind.TASK,TypeKind.THREAD,TypeKind.CAPABILITY_HANDLE).contains(after.type().kind())&&!b.actorIdentity().equals(Long.toString(destination.actor().actorId())))throw fault("Actual memory successor holder differs from recipient");
+                if(Set.of(TypeKind.FUNCTION_REF,TypeKind.TASK,TypeKind.THREAD,TypeKind.CAPABILITY_HANDLE).contains(after.type().kind())&&!a.objectIdentity().equals(b.objectIdentity()))throw fault("Actual handoff changed stable function, actor or capability resource identity");
                 if(after.type().kind()==TypeKind.EFFECT_TOKEN&&!a.actorIdentity().equals(b.actorIdentity()))throw fault("Existing effect token chain cannot change actor");
             }else if(before instanceof R8LogicalValue.SymbolicAddress||after instanceof R8LogicalValue.SymbolicAddress||!before.equals(after))throw fault("Actual actor transfer changed logical value bits");
         }

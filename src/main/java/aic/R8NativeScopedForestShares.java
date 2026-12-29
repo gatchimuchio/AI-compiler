@@ -5,6 +5,7 @@ import aic.R8MachineIR.Reg;
 import aic.R8NativeActorOwnerTransport.CellMaterial;
 import aic.R8NativeArenaAllocator.IdentityRange;
 import aic.R8NativeArenaAllocator.OwnerGrant;
+import aic.R8NativeArenaAllocator.OrdinaryGroupMember;
 import aic.R8NativeArenaAllocator.Runtime;
 import aic.R8NativeManagedLowering.Environment;
 import aic.R8NativeOwnerForest.ExternalCell;
@@ -64,12 +65,21 @@ final class R8NativeScopedForestShares {
     }
     static Pending stageLocked(R8WordBuilder b,Environment env,Runtime source,Reg directory,List<R8NativeOwnerForest.Root> roots,OwnerGrant original,IdentityRange identities,
                                Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,List<ActiveRange> excluded,boolean explicitOwnerTransfer,List<R8NativeOwnerForest.TopAlias> topInputs,R8NativeOwnerForest.TopAliasAuthority topAuthority,Label grow,Label denied,Label unavailable,Label invalid){
+        return stageLocked(b,env,source,directory,roots,original,identities,atomicGate,material,admission,excluded,explicitOwnerTransfer,topInputs,topAuthority,false,grow,denied,unavailable,invalid);
+    }
+    static Pending stageTerminalLocked(R8WordBuilder b,Environment env,Runtime source,Reg directory,List<R8NativeOwnerForest.Root> roots,OwnerGrant original,IdentityRange identities,
+                               Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,List<R8NativeOwnerForest.TopAlias> topInputs,R8NativeOwnerForest.TopAliasAuthority topAuthority,Label grow,Label denied,Label unavailable,Label invalid){
+        return stageLocked(b,env,source,directory,roots,original,identities,atomicGate,material,admission,List.of(),false,topInputs,topAuthority,true,grow,denied,unavailable,invalid);
+    }
+    private static Pending stageLocked(R8WordBuilder b,Environment env,Runtime source,Reg directory,List<R8NativeOwnerForest.Root> roots,OwnerGrant original,IdentityRange identities,
+                               Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,List<ActiveRange> excluded,boolean explicitOwnerTransfer,List<R8NativeOwnerForest.TopAlias> topInputs,R8NativeOwnerForest.TopAliasAuthority topAuthority,boolean terminalCombined,Label grow,Label denied,Label unavailable,Label invalid){
         if(atomicGate!=null)pointer(b,atomicGate,4,invalid);
         OwnerGrant grant=R8NativeContainedRawCustody.prepare(b,directory,original,material==null?null:material.receipts(),invalid);
         equal(b,source.actor(),env.actor(),invalid);equal(b,source.scope(),env.scope(),invalid);R8NativeOwnerForest.boundaryScope(b,source,directory,grant,explicitOwnerTransfer,denied,invalid);
         if(material!=null)R8NativeOwnerForest.externalScratchGeometry(b,directory,grant.forest(),material.receipts(),CELL_STRIDE,invalid);
         R8NativeNestedLinearViews.geometry(b,directory,grant,material==null?null:material.receipts(),invalid);
-        var ordinaryGroup=R8NativeNestedBorrowGroup.begin(b,source,directory,grant,R8NativeNestedBorrowGroup.material(grant),material==null?null:material.receipts(),invalid);
+        var groupMaterial=R8NativeNestedBorrowGroup.material(grant);Region groupCopied=material==null?null:material.receipts();
+        var ordinaryGroup=terminalCombined?R8NativeNestedBorrowGroup.beginTerminal(b,source,directory,grant,groupMaterial,groupCopied,invalid):R8NativeNestedBorrowGroup.begin(b,source,directory,grant,groupMaterial,groupCopied,invalid);
         Reg cells=b.fresh(),linearCells=b.fresh();b.literal(cells,0);b.literal(linearCells,0);
         var discovered=R8NativeOwnerForest.visitExternalPlanLocked(b,env,source,directory,roots,grant,identities,topInputs,topAuthority,cell->{
             Label linear=b.label("scoped-forest-linear-external"),ordinary=b.label("scoped-forest-ordinary-external"),done=b.label("scoped-forest-external-preflight-done");
@@ -88,25 +98,60 @@ final class R8NativeScopedForestShares {
             },ordinary);b.jump(done);b.mark(ordinary);R8NativeOwnerForest.validateExternalNonownerLocked(b,source,directory,grant,cell,unavailable,denied,invalid);b.jump(done);
             b.mark(linear);R8NativeNestedLinearViews.typedCell(b,env,cell,(type,value)->R8NativeNestedLinearViews.stage(b,env,source,directory,grant,atomicGate,cell,type,value,admission,false,linearCells,material==null?null:material.receipts(),cells,identities,excluded,grow,denied,unavailable,invalid),invalid);b.mark(done);
         },grow,denied,denied,unavailable,invalid);
-        R8NativeNestedBorrowGroup.disjointTop(b,directory,ordinaryGroup,topInputs,denied,invalid);var groupProof=R8NativeNestedBorrowGroup.verifyPopulation(b,env,source,directory,ordinaryGroup,identities,material==null?null:material.receipts(),cells,grant.forest().linearMaterial(),linearCells,excluded,null,unavailable,denied,invalid);R8NativeArenaAllocator.stageNestedBorrowGroupLocked(b,source,directory,env,groupProof,grow,denied,invalid);
+        if(!R8NativeNestedBorrowGroup.combined(ordinaryGroup)){
+            R8NativeNestedBorrowGroup.disjointTop(b,directory,ordinaryGroup,topInputs,denied,invalid);var groupProof=R8NativeNestedBorrowGroup.verifyPopulation(b,env,source,directory,ordinaryGroup,identities,material==null?null:material.receipts(),cells,grant.forest().linearMaterial(),linearCells,excluded,null,unavailable,denied,invalid);R8NativeArenaAllocator.stageNestedBorrowGroupLocked(b,source,directory,env,groupProof,grow,denied,invalid);
+        }
         Reg totalViews=checkedAdd(b,cells,linearCells,invalid),groupViews=ordinaryGroup==null?b.literal(0):ordinaryGroup.count();var descriptors=table(b,directory,"DescriptorHeader",invalid);atMost(b,checkedAdd(b,checkedAdd(b,descriptors.used(),discovered.successors(),invalid),checkedAdd(b,totalViews,groupViews,invalid),invalid),descriptors.capacity(),grow);
         var slices=table(b,directory,"SliceDescriptor",invalid);atMost(b,checkedAdd(b,slices.used(),checkedAdd(b,checkedMultiply(b,totalViews,5,invalid),checkedMultiply(b,groupViews,2,invalid),invalid),invalid),slices.capacity(),grow);
         return new Pending(env,source,directory,roots,grant,identities,atomicGate,material,admission,discovered.owners(),cells,linearCells,discovered.replacements(),discovered.successors(),topInputs,topAuthority,discovered.topAliases(),ordinaryGroup);
     }
-    /** Once an actual local boundary observation exists, create each staged view. Every failure now holds UNKNOWN. */
+    /** After the actual top-level terminal reference selections, reconcile the one complete fixed + stored ordinary group. */
+    static void completeTerminalGroups(R8WordBuilder b,Pending pending,List<R8NativeNestedBorrowGroup.FixedSource> fixed,List<ActiveRange> excluded,Label grow,Label denied,Label unavailable,Label invalid){
+        var group=pending.ordinaryGroup();if(!R8NativeNestedBorrowGroup.combined(group))throw invalid("Actual combined terminal ordinary material required");
+        var grant=pending.grant();var material=pending.material();R8NativeNestedBorrowGroup.appendFixedTerminal(b,pending.env(),pending.source(),pending.directory(),grant,group,fixed,grow,denied,invalid);
+        var proof=R8NativeNestedBorrowGroup.verifyPopulation(b,pending.env(),pending.source(),pending.directory(),group,pending.identities(),material==null?null:material.receipts(),pending.cells(),grant.forest().linearMaterial(),pending.linearCells(),excluded,null,unavailable,denied,invalid);
+        R8NativeArenaAllocator.stageNestedBorrowGroupLocked(b,pending.source(),pending.directory(),pending.env(),proof,false,fixed.stream().map(f->f.path().member()).toList(),grow,denied,invalid);R8NativeNestedBorrowGroup.bindFixedPredictions(b,group,denied,invalid);
+    }
+    record GroupPublication(OwnerGrant grant,OwnerGrant externalGrant){}
+    /** Once an actual boundary observation exists, create each staged view. Every failure now holds UNKNOWN. */
     static OwnerGrant publishLocked(R8WordBuilder b,Pending pending,Reg actualBoundaryObservation,Label unknown){
+        GroupPublication grouped=publishGroupsLocked(b,pending,actualBoundaryObservation,List.of(),false,unknown);
+        return publishRemainingLocked(b,pending,grouped,actualBoundaryObservation,unknown);
+    }
+    /** Group publication first, followed by the independently simulated ordinary metadata prefix. */
+    static GroupPublication publishGroupsLocked(R8WordBuilder b,Pending pending,Reg actualBoundaryObservation,List<OrdinaryGroupMember> trailingOrdinary,boolean terminal,Label unknown){
         nonzero(b,actualBoundaryObservation,unknown);var env=pending.env();var source=pending.source();var directory=pending.directory();var material=pending.material();OwnerGrant grant=R8NativeContainedRawCustody.observe(b,directory,pending.grant(),pending.grant(),actualBoundaryObservation,material==null?null:material.receipts(),unknown);
-        if(material==null&&grant.forest().linearMaterial()==null)return grant;Reg cursor=b.fresh(),linearCursor=b.fresh();b.literal(cursor,0);b.literal(linearCursor,0);
+        if(material==null&&grant.forest().linearMaterial()==null&&!terminal)return new GroupPublication(grant,grant);
         if(material!=null)R8NativeOwnerForest.externalScratchGeometry(b,directory,grant.forest(),material.receipts(),CELL_STRIDE,unknown);
         R8NativeNestedLinearViews.geometry(b,directory,grant,material==null?null:material.receipts(),unknown);
         var group=pending.ordinaryGroup();var actualGroup=R8NativeNestedBorrowGroup.material(grant);R8NativeNestedBorrowGroup.sameMaterial(b,R8NativeNestedBorrowGroup.material(pending.grant()),actualGroup,unknown);
-        OwnerGrant externalGrant=grant;if(group!=null){
+        OwnerGrant externalGrant=grant;
+        if(terminal&&group==null){
+            var reobserved=R8NativeOwnerForest.visitExternalPlanLocked(b,env,source,directory,pending.roots(),grant,pending.identities(),pending.topInputs(),pending.topAuthority(),cell->{},unknown,unknown,unknown,unknown,unknown);
+            equal(b,reobserved.owners(),pending.owners(),unknown);equal(b,reobserved.successors(),pending.successors(),unknown);R8NativeOwnerForest.compareTopAliases(b,pending.topAliases(),reobserved.topAliases(),unknown);
+            selectMovingTerminalTop(b,pending);
+        }
+        if(group!=null){
             R8NativeNestedBorrowGroup.geometry(b,source,directory,grant,actualGroup,material==null?null:material.receipts(),unknown);
             var reobserved=R8NativeOwnerForest.visitExternalPlanLocked(b,env,source,directory,pending.roots(),grant,pending.identities(),pending.topInputs(),pending.topAuthority(),cell->R8NativeNestedBorrowGroup.observe(b,env,source,grant,group,actualGroup,cell,actualBoundaryObservation,unknown),unknown,unknown,unknown,unknown,unknown);
             equal(b,reobserved.owners(),pending.owners(),unknown);equal(b,reobserved.successors(),pending.successors(),unknown);R8NativeOwnerForest.compareTopAliases(b,pending.topAliases(),reobserved.topAliases(),unknown);
-            var proof=R8NativeNestedBorrowGroup.verifyPopulation(b,env,source,directory,group,pending.identities(),material==null?null:material.receipts(),pending.cells(),grant.forest().linearMaterial(),pending.linearCells(),List.of(),actualBoundaryObservation,unknown,unknown,unknown);R8NativeArenaAllocator.publishNestedBorrowGroupLocked(b,source,directory,env,proof,grant,actualBoundaryObservation,unknown);
+            if(terminal)selectMovingTerminalTop(b,pending);
+            if(R8NativeNestedBorrowGroup.combined(group))R8NativeNestedBorrowGroup.observeFixed(b,env,source,directory,grant,group,actualBoundaryObservation,unknown);
+            var proof=R8NativeNestedBorrowGroup.verifyPopulation(b,env,source,directory,group,pending.identities(),material==null?null:material.receipts(),pending.cells(),grant.forest().linearMaterial(),pending.linearCells(),List.of(),actualBoundaryObservation,unknown,unknown,unknown);
+            R8NativeArenaAllocator.stageNestedBorrowGroupLocked(b,source,directory,env,proof,true,trailingOrdinary,unknown,unknown,unknown);
+            R8NativeArenaAllocator.publishNestedBorrowGroupLocked(b,source,directory,env,proof,grant,actualBoundaryObservation,unknown);R8NativeNestedBorrowGroup.bindFixedPublished(b,group,actualBoundaryObservation,unknown);
             externalGrant=withReceipts(grant,grant.forest().nonowners(),R8NativeNestedBorrowGroup.retained(group,actualBoundaryObservation,null));
         }
+        return new GroupPublication(grant,externalGrant);
+    }
+    /** The original top occurrence has already been reobserved. Retain only the actual moving-owner candidates in the later owner rewrite. */
+    private static void selectMovingTerminalTop(R8WordBuilder b,Pending pending){
+        for(var actual:pending.topAliases())b.move(actual.alias().active(),actual.moving());
+    }
+    /** Remaining nested synchronized/linear witnesses consume their own protected reservations after the group prefix. */
+    static OwnerGrant publishRemainingLocked(R8WordBuilder b,Pending pending,GroupPublication grouped,Reg actualBoundaryObservation,Label unknown){
+        nonzero(b,actualBoundaryObservation,unknown);var env=pending.env();var source=pending.source();var directory=pending.directory();var material=pending.material();var group=pending.ordinaryGroup();OwnerGrant grant=grouped.grant(),externalGrant=grouped.externalGrant();
+        if(material==null&&grant.forest().linearMaterial()==null)return grant;Reg cursor=b.fresh(),linearCursor=b.fresh();b.literal(cursor,0);b.literal(linearCursor,0);
         var discovered=R8NativeOwnerForest.visitExternalPlanLocked(b,env,source,directory,pending.roots(),externalGrant,pending.identities(),pending.topInputs(),pending.topAuthority(),group!=null,cell->{
             Label linear=b.label("scoped-forest-publish-linear"),ordinary=b.label("scoped-forest-external-skip-ordinary"),done=b.label("scoped-forest-publish-cell-ready");
             b.branchZero(eq(b,cell.role(),b.literal(R8NativeOwnerForest.COPY_VIEW)),linear);typedCell(b,env,cell,(type,value)->{

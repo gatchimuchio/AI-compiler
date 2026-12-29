@@ -106,6 +106,10 @@ final class R8Product {
     static final String DP12_NATIVE_ACTOR_RESULT_BORROW_GROUP_SUPPLEMENT_SHA256 = "96432ae773d53916e34a9194df7eaa6fa9e329ade99b0e86bf927004b5da7b65";
     static final String DP12_NATIVE_ACTOR_MIXED_BORROW_GROUP_SUPPLEMENT_SHA256 = "36a905765566523f14a2fbb0b081dc52bd40256d6848b306c0c6f0496c07ba2b";
     static final String DP12_REFERENCE_SUPERVISOR_ACTOR_HANDLE_CUSTODY_SUPPLEMENT_SHA256 = "2f1f71d041dd1002214badf261e38338c829de4a7b23d776ca327012f32fc459";
+    static final String DP12_NESTED_READ_RETURN_BORROW_SUPPLEMENT_SHA256 = "b251c8862c2130e513bd4c318cc551a2b70235aeadd0d442b12f3f3989f1392d";
+    static final String DP12_COMBINED_TERMINAL_GROUP_KERNEL_SUPPLEMENT_SHA256 = "8c8b7efbe99579de169632490abcf3149781a3c942f4001dffc6826e67b891fa";
+    static final String DP12_COMBINED_TERMINAL_BORROW_GROUP_SUPPLEMENT_SHA256 = "a3dcaf610fba34ea6f9e7ca1ec81617976eda2880a49355f5a8b4d17a1f92fd9";
+    static final String DP12_REFERENCE_SUPERVISOR_CAPABILITY_CUSTODY_SUPPLEMENT_SHA256 = "32fff1d6249be9586d588f5f7e7f0a95f8140d12207584abf5b9be34a757eecc";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -787,6 +791,30 @@ final class R8Product {
         require("AIC.DesignEvidenceSupplement/1".equals(referenceSupervisorActorHandleCustodyCorrection.get("schema"))&&HANDOFF_SHA256.equals(referenceSupervisorActorHandleCustodyCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_ReferenceSupervisorActorHandleCustodySupplement.json");
         for(Object raw:Json.array(referenceSupervisorActorHandleCustodyCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_ReferenceSupervisorActorHandleCustodySupplement.json");}
         require(hashes.putIfAbsent("DP12_ReferenceSupervisorActorHandleCustodySupplement.json",DP12_REFERENCE_SUPERVISOR_ACTOR_HANDLE_CUSTODY_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_ReferenceSupervisorActorHandleCustodySupplement.json");
+        byte[] nestedReadReturnBorrow=readResource("DP12_NativeNestedReadReturnBorrowSupplement.json");
+        requireHash(nestedReadReturnBorrow,DP12_NESTED_READ_RETURN_BORROW_SUPPLEMENT_SHA256,"DP12_NativeNestedReadReturnBorrowSupplement.json");
+        Map<String,Object> nestedReadReturnBorrowCorrection=object(Json.parse(nestedReadReturnBorrow));
+        require("AIC.DesignEvidenceSupplement/1".equals(nestedReadReturnBorrowCorrection.get("schema"))&&HANDOFF_SHA256.equals(nestedReadReturnBorrowCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeNestedReadReturnBorrowSupplement.json");
+        for(Object raw:Json.array(nestedReadReturnBorrowCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeNestedReadReturnBorrowSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeNestedReadReturnBorrowSupplement.json",DP12_NESTED_READ_RETURN_BORROW_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeNestedReadReturnBorrowSupplement.json");
+        byte[] combinedTerminalGroupKernel=readResource("DP12_NativeCombinedTerminalGroupKernelSupplement.json");
+        requireHash(combinedTerminalGroupKernel,DP12_COMBINED_TERMINAL_GROUP_KERNEL_SUPPLEMENT_SHA256,"DP12_NativeCombinedTerminalGroupKernelSupplement.json");
+        Map<String,Object> combinedTerminalGroupKernelCorrection=object(Json.parse(combinedTerminalGroupKernel));
+        require("AIC.DesignEvidenceSupplement/1".equals(combinedTerminalGroupKernelCorrection.get("schema"))&&HANDOFF_SHA256.equals(combinedTerminalGroupKernelCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeCombinedTerminalGroupKernelSupplement.json");
+        for(Object raw:Json.array(combinedTerminalGroupKernelCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeCombinedTerminalGroupKernelSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeCombinedTerminalGroupKernelSupplement.json",DP12_COMBINED_TERMINAL_GROUP_KERNEL_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeCombinedTerminalGroupKernelSupplement.json");
+        byte[] combinedTerminalBorrowGroup=readResource("DP12_NativeCombinedTerminalBorrowGroupSupplement.json");
+        requireHash(combinedTerminalBorrowGroup,DP12_COMBINED_TERMINAL_BORROW_GROUP_SUPPLEMENT_SHA256,"DP12_NativeCombinedTerminalBorrowGroupSupplement.json");
+        Map<String,Object> combinedTerminalBorrowGroupCorrection=object(Json.parse(combinedTerminalBorrowGroup));
+        require("AIC.DesignEvidenceSupplement/1".equals(combinedTerminalBorrowGroupCorrection.get("schema"))&&HANDOFF_SHA256.equals(combinedTerminalBorrowGroupCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeCombinedTerminalBorrowGroupSupplement.json");
+        for(Object raw:Json.array(combinedTerminalBorrowGroupCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeCombinedTerminalBorrowGroupSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeCombinedTerminalBorrowGroupSupplement.json",DP12_COMBINED_TERMINAL_BORROW_GROUP_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeCombinedTerminalBorrowGroupSupplement.json");
+        byte[] referenceSupervisorCapabilityCustody=readResource("DP12_ReferenceSupervisorCapabilityCustodySupplement.json");
+        requireHash(referenceSupervisorCapabilityCustody,DP12_REFERENCE_SUPERVISOR_CAPABILITY_CUSTODY_SUPPLEMENT_SHA256,"DP12_ReferenceSupervisorCapabilityCustodySupplement.json");
+        Map<String,Object> referenceSupervisorCapabilityCustodyCorrection=object(Json.parse(referenceSupervisorCapabilityCustody));
+        require("AIC.DesignEvidenceSupplement/1".equals(referenceSupervisorCapabilityCustodyCorrection.get("schema"))&&HANDOFF_SHA256.equals(referenceSupervisorCapabilityCustodyCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_ReferenceSupervisorCapabilityCustodySupplement.json");
+        for(Object raw:Json.array(referenceSupervisorCapabilityCustodyCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_ReferenceSupervisorCapabilityCustodySupplement.json");}
+        require(hashes.putIfAbsent("DP12_ReferenceSupervisorCapabilityCustodySupplement.json",DP12_REFERENCE_SUPERVISOR_CAPABILITY_CUSTODY_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_ReferenceSupervisorCapabilityCustodySupplement.json");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

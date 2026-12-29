@@ -42,15 +42,16 @@ final class R8CapabilityRuntime implements R8LogicalValue.IdentityAuthority {
         ContentRef authorizeUse(Step step,Scope scope,HandleSnapshot current,UseRequest request,R8Policy.EffectPermit permit);
         ContentRef confirmUse(HandleSnapshot before,UseRequest request,Disposition disposition,String actualNativeState,ContentRef actualTerminal);
         ContentRef authorizeTransfer(Step source,Scope recipient,HandleSnapshot current,Rights narrowed,Transfer mode,ContentRef actualTransferPlan);
+        ContentRef authorizeSupervisorTransfer(Scope source,Scope recipient,HandleSnapshot current,ContentRef terminalObservation,ContentRef actualTransferPlan);
         ContentRef confirmTransfer(HandleSnapshot current,Scope recipient,Rights narrowed,Transfer mode,ContentRef admitted,ContentRef actualHandoff);
         ContentRef proveTransferUnused(HandleSnapshot current,Scope recipient,Rights narrowed,Transfer mode,ContentRef admitted,ContentRef actualUnused);
         ContentRef confirmBorrowRelease(Step step,Scope holder,HandleSnapshot current,ContentRef actualRelease);
         ContentRef proveUnused(IssuePlan plan,ContentRef prepared,ContentRef actualUnused);
     }
     private static final class Resource {
-        final String scopeId,resourceId,nativeIdentity;final long generation;Scope owner;String nativeState;ContentRef observation;
+        final String scopeId,resourceId,nativeIdentity;final long generation,stableIdentity;Scope owner;String nativeState;ContentRef observation;
         State state=State.LIVE;final Set<Long> handles=new LinkedHashSet<>();final Set<Use> active=new LinkedHashSet<>();
-        Resource(String scopeId,Scope owner,ActualHandle actual){this.scopeId=scopeId;this.owner=owner;resourceId=actual.resourceId();nativeIdentity=actual.nativeIdentity();generation=actual.generation();nativeState=actual.nativeState();observation=actual.observation();}
+        Resource(String scopeId,Scope owner,ActualHandle actual,long stableIdentity){this.scopeId=scopeId;this.owner=owner;this.stableIdentity=stableIdentity;resourceId=actual.resourceId();nativeIdentity=actual.nativeIdentity();generation=actual.generation();nativeState=actual.nativeState();observation=actual.observation();}
     }
     private static final class Entry {
         final Type type;final Rights rights;final Scope holder;final boolean owning;final Long parent;final Resource resource;final ProtectedIdentity identity;
@@ -78,7 +79,7 @@ final class R8CapabilityRuntime implements R8LogicalValue.IdentityAuthority {
     static final class PendingTransfer {
         private final R8CapabilityRuntime owner;private final Entry source;private final Scope recipient;private final Rights narrowed;
         private final Transfer mode;private final ProtectedIssue issue;private final HandleSnapshot before;private final ContentRef admitted;
-        private boolean settled;
+        private boolean settled;private Protected published;
         private PendingTransfer(R8CapabilityRuntime owner,Entry source,Scope recipient,Rights narrowed,Transfer mode,ProtectedIssue issue,HandleSnapshot before,ContentRef admitted){
             this.owner=owner;this.source=source;this.recipient=recipient;this.narrowed=narrowed;this.mode=mode;this.issue=issue;this.before=before;this.admitted=admitted;
         }
@@ -115,7 +116,7 @@ final class R8CapabilityRuntime implements R8LogicalValue.IdentityAuthority {
         if(!actual.actualRights().equals(pendingIssue.rights.rights()))throw invalid("Actual returned handle rights differ from exact nominal class");
         ContentRef observed=proof(authority.confirmIssue(pendingIssue.scope,pendingIssue.issue.type(),pendingIssue.rights,pendingIssue.plan,pendingIssue.admitted,actual));
         String key=resourceKey(actual);if(resources.containsKey(key))throw invalid("Actual resource generation already has an owning handle");
-        Resource resource=new Resource(pendingIssue.plan.resourceScopeId(),pendingIssue.scope,actual);resource.observation=observed;
+        Resource resource=new Resource(pendingIssue.plan.resourceScopeId(),pendingIssue.scope,actual,pendingIssue.issue.id());resource.observation=observed;
         resources.put(key,resource);
         try{Protected value=publish(pendingIssue.issue,pendingIssue.scope,pendingIssue.rights,resource,true,null,observed);pendingIssue.settled=true;return value;}
         catch(RuntimeException|OutOfMemoryError e){resource.state=State.UNKNOWN;pendingIssue.settled=true;poisoned=true;throw e;}
@@ -129,7 +130,7 @@ final class R8CapabilityRuntime implements R8LogicalValue.IdentityAuthority {
     }
     private void requireIssue(PendingIssue p){open();if(p==null||p.owner!=this||p.settled)throw invalid("Missing current protected capability issue");}
     private Protected publish(ProtectedIssue issue,Scope scope,Rights rights,Resource resource,boolean owning,Long parent,ContentRef observed){
-        long id=issue.id();ProtectedIdentity identity=new ProtectedIdentity(store.identity().runId(),BigInteger.valueOf(id),"cap-"+id,
+        long id=issue.id();ProtectedIdentity identity=new ProtectedIdentity(store.identity().runId(),BigInteger.valueOf(id),"cap-resource-"+resource.stableIdentity,
                 BigInteger.valueOf(resource.generation),null,null,Long.toString(scope.actor().actorId()),null,null,observed);
         Entry entry=new Entry(issue.type(),rights,scope,owning,parent,resource,identity);
         pending.put(id,identity);
@@ -179,7 +180,7 @@ final class R8CapabilityRuntime implements R8LogicalValue.IdentityAuthority {
     private void requireUse(Use use){if(!pending(use))throw invalid("Missing or already settled capability use");}
     synchronized PendingTransfer reserveTransfer(Step source,Scope recipient,Protected original,Type narrowedType,Transfer mode,ContentRef actualTransferPlan){
         open();Objects.requireNonNull(source);Objects.requireNonNull(recipient);Entry old=entry(original,true);Rights narrowed=rights(narrowedType);
-        if(!source.actor.equals(old.holder.actor())||!narrowed.kind().equals(old.rights.kind())||!old.rights.rights().containsAll(narrowed.rights()))
+        if((!source.actor.equals(old.holder.actor())&&!source.actor.equals(recipient.actor()))||!narrowed.kind().equals(old.rights.kind())||!old.rights.rights().containsAll(narrowed.rights()))
             throw denied("Capability transfer cannot expand rights or substitute actors");
         if(mode==Transfer.MOVE&&(!old.owning||old.resource.handles.size()!=1||!old.resource.active.isEmpty()))
             throw denied("Owning transfer requires exclusive quiescent capability");
@@ -188,27 +189,52 @@ final class R8CapabilityRuntime implements R8LogicalValue.IdentityAuthority {
         ProtectedIssue issue=memory.reserveHandoffProtectedIdentity(source,recipient,narrowedType,admitted);
         old.state=State.IN_FLIGHT;return new PendingTransfer(this,old,recipient,narrowed,mode,issue,before,admitted);
     }
+    synchronized PendingTransfer reserveSupervisorTransfer(R8ActorRuntime.SupervisorCapabilityAdmission context){
+        open();Objects.requireNonNull(context);Scope source=context.source(),recipient=context.recipient();Entry old=entry(context.original(),true);
+        if(!source.equals(old.holder)||recipient.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||recipient.actor().equals(source.actor())||!old.owning||old.resource.handles.size()!=1||!old.resource.active.isEmpty())throw denied("Actual distinct supervisor transfer requires exclusive quiescent capability");
+        proof(context.observation());proof(context.plan());HandleSnapshot before=old.snapshot();
+        ContentRef admitted=proof(authority.authorizeSupervisorTransfer(source,recipient,before,context.observation(),context.plan()));
+        ProtectedIssue issue=memory.reserveSupervisorProtectedIdentity(recipient,old.type,context.origin(),context.observation(),admitted);
+        old.state=State.IN_FLIGHT;return new PendingTransfer(this,old,recipient,old.rights,Transfer.MOVE,issue,before,admitted);
+    }
     synchronized Protected publishTransfer(PendingTransfer transfer,ContentRef actualHandoff){
         requireTransfer(transfer);proof(actualHandoff);
         Entry old=transfer.source;Scope recipient=transfer.recipient;Transfer mode=transfer.mode;Rights narrowed=transfer.narrowed;
         ContentRef observed;
         try{observed=proof(authority.confirmTransfer(transfer.before,recipient,narrowed,mode,transfer.admitted,actualHandoff));}
-        catch(RuntimeException e){memory.unknownProtectedIssue(transfer.issue,actualHandoff.artifactId());old.resource.state=State.UNKNOWN;transfer.settled=true;throw e;}
+        catch(RuntimeException|OutOfMemoryError failure){try{holdUnknownTransfer(transfer,actualHandoff);}catch(RuntimeException uncertainty){failure.addSuppressed(uncertainty);}throw failure;}
         try{
-            Protected value=publish(transfer.issue,recipient,narrowed,old.resource,mode==Transfer.MOVE,mode==Transfer.SHARE?old.id():null,observed);
+            Protected value=publish(transfer.issue,recipient,narrowed,old.resource,mode==Transfer.MOVE,mode==Transfer.SHARE?old.id():null,observed);transfer.published=value;
             if(mode==Transfer.MOVE){old.state=State.CLOSED;old.resource.owner=recipient;old.resource.handles.remove(old.id());memory.retireDelegatedIdentity(old.value,this,observed);}
             else old.state=transfer.before.state();
             transfer.settled=true;return value;
-        }catch(RuntimeException|OutOfMemoryError e){old.resource.state=State.UNKNOWN;transfer.settled=true;throw e;}
+        }catch(RuntimeException|OutOfMemoryError failure){try{holdUnknownTransfer(transfer,observed);}catch(RuntimeException uncertainty){failure.addSuppressed(uncertainty);}throw failure;}
+    }
+    synchronized boolean supervisorTransferSettled(PendingTransfer transfer){
+        return transfer!=null&&transfer.owner==this&&transfer.settled&&transfer.source.resource.state!=State.UNKNOWN;
+    }
+    synchronized Protected supervisorTransferPublished(PendingTransfer transfer){
+        if(transfer==null||transfer.owner!=this)throw invalid("Actual supervisor capability transfer required");return transfer.published;
+    }
+    synchronized void holdSupervisorTransfer(PendingTransfer transfer,ContentRef actual){
+        if(transfer==null||transfer.owner!=this)throw invalid("Actual supervisor capability transfer required");proof(actual);
+        if(!transfer.settled){unknownTransfer(transfer,actual);return;}
+        if(transfer.published!=null)holdUnknownTransfer(transfer,actual);
+    }
+    private void holdUnknownTransfer(PendingTransfer transfer,ContentRef actual){
+        Resource resource=transfer.source.resource;resource.state=State.UNKNOWN;resource.observation=actual;
+        for(long id:resource.handles){Entry current=entries.get(id);if(current!=null)current.state=State.UNKNOWN;}
+        try{if(!transfer.issue.settled())memory.unknownProtectedIssue(transfer.issue,actual.artifactId());}finally{transfer.settled=true;}
     }
     synchronized void unknownTransfer(PendingTransfer transfer,ContentRef actualUnknown){
-        requireTransfer(transfer);proof(actualUnknown);transfer.source.resource.state=State.UNKNOWN;transfer.source.resource.observation=actualUnknown;
-        memory.unknownProtectedIssue(transfer.issue,actualUnknown.artifactId());transfer.settled=true;
+        requireTransfer(transfer);proof(actualUnknown);holdUnknownTransfer(transfer,actualUnknown);
     }
     synchronized void cancelTransfer(PendingTransfer transfer,ContentRef actualUnused){
         requireTransfer(transfer);proof(actualUnused);
-        ContentRef actual=proof(authority.proveTransferUnused(transfer.before,transfer.recipient,transfer.narrowed,transfer.mode,transfer.admitted,actualUnused));
-        memory.cancelProtectedIssue(transfer.issue,actual);transfer.source.state=transfer.before.state();transfer.settled=true;
+        try{
+            ContentRef actual=proof(authority.proveTransferUnused(transfer.before,transfer.recipient,transfer.narrowed,transfer.mode,transfer.admitted,actualUnused));
+            memory.cancelProtectedIssue(transfer.issue,actual);transfer.source.state=transfer.before.state();transfer.settled=true;
+        }catch(RuntimeException|OutOfMemoryError failure){try{holdUnknownTransfer(transfer,actualUnused);}catch(RuntimeException uncertainty){failure.addSuppressed(uncertainty);}throw failure;}
     }
     private void requireTransfer(PendingTransfer transfer){if(transfer==null||transfer.owner!=this||transfer.settled||transfer.source.state!=State.IN_FLIGHT)throw invalid("Missing pending actual capability handoff");}
     synchronized void releaseBorrow(Step step,Scope scope,Protected borrowed,ContentRef actualRelease){

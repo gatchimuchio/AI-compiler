@@ -216,6 +216,7 @@ final class R8NativeActorOwnerTransport {
         var forest=R8NativeOwnerForest.stageLocked(b,env,rt,directory,R8NativeOwnerBoundary.roots(pending.plans()),exact,reservation.identities(),false,pending.topInputs(),pending.topAuthority(),failed,failed,failed,failed,failed);
         R8NativeOwnerForest.compareTopAliases(b,pending.topAliases(),forest.topAliases(),failed);equal(b,forest.observation().owners(),pending.ownersCount(),failed);
         List<Slot> arguments=R8NativeOwnerBoundary.replace(b,env.graph(),pending.plans(),handed,forest,failed);arguments=R8NativeOwnerForest.replaceTop(b,env,arguments,forest.topAliases(),failed);R8NativeOwnerForest.commitLocked(b,forest);
+        R8NativeNestedBorrowGroup.verifyPublishedPopulation(b,directory,group,event,failed);
         release(b,gate);release(b,reservation.atomicGate());b.jump(done);
         b.mark(failed);R8NativeNestedBorrowGroup.hold(b,directory,pending.ordinaryGroup(),unlock);b.mark(unlock);release(b,gate);release(b,reservation.atomicGate());b.jump(unknown);b.mark(done);return new Publication(pending,forest,arguments);
     }

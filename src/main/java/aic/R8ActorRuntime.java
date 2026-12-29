@@ -95,9 +95,17 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
         ResultEscrow escrow(){return escrow;}
         Value escrowValue(){return escrowValue;} FailureCustody failureCustody(){return failureCustody;} ContentRef diagnosticRegistration(){return diagnosticRegistration;}
     }
+    static final class SupervisorCapabilityAdmission {
+        private final Scope source,recipient;private final Protected original;private final R8ManagedMeter.Site origin;private final ContentRef observation,plan;
+        private SupervisorCapabilityAdmission(Scope source,Scope recipient,Protected original,R8ManagedMeter.Site origin,ContentRef observation,ContentRef plan){this.source=source;this.recipient=recipient;this.original=original;this.origin=origin;this.observation=observation;this.plan=plan;}
+        Scope source(){return source;} Scope recipient(){return recipient;} Protected original(){return original;}
+        R8ManagedMeter.Site origin(){return origin;} ContentRef observation(){return observation;} ContentRef plan(){return plan;}
+    }
+    private record SupervisorCapability(R8CapabilityRuntime runtime,R8CapabilityRuntime.PendingTransfer transfer,Scope recipient){}
     private static final class SupervisorCustody {
         private final Entry producer;private final Value source;private final R8ManagedMeter.Site site;private final ContentRef observation;
         private final List<PendingHandleTransfer> transfers=new ArrayList<>();
+        private final List<SupervisorCapability> capabilities=new ArrayList<>();
         private SupervisorCustody(Entry producer,Value source,R8ManagedMeter.Site site,ContentRef observation){this.producer=producer;this.source=source;this.site=site;this.observation=observation;}
     }
     static final class PendingHandleTransfer {
@@ -257,6 +265,14 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
             PendingHandleTransfer pending=new PendingHandleTransfer(this,null,custody,handle,source,recipient,original,issue,admitted);handle.handleTransfer=pending;custody.transfers.add(pending);return pending;
         }
     }
+    R8CapabilityRuntime.PendingTransfer reserveSupervisorCapabilityTransfer(Entry producer,R8CapabilityRuntime capabilities,Scope recipient,Protected original,ContentRef actualPlan){
+        own(producer);proof(actualPlan);Objects.requireNonNull(capabilities);synchronized(lock){
+            SupervisorCustody custody=producer.supervisorCustody;Scope source=producer.escrow.scope();
+            if(custody==null||recipient==null||recipient.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||recipient.actor().equals(source.actor())||original==null||original.type().kind()!=TypeKind.CAPABILITY_HANDLE||!containsProtected(custody.source,original))throw invalid("Actual active typed supervisor capability custody required");
+            R8CapabilityRuntime.PendingTransfer pending=capabilities.reserveSupervisorTransfer(new SupervisorCapabilityAdmission(source,recipient,original,custody.site,custody.observation,actualPlan));
+            custody.capabilities.add(new SupervisorCapability(capabilities,pending,recipient));return pending;
+        }
+    }
     private void requireHandleTransfer(PendingHandleTransfer pending){
         if(pending==null||pending.owner!=this||pending.settled||pending.entry.handleTransfer!=pending||pending.entry.handle!=pending.original||!pending.entry.holder.equals(pending.source)||pending.entry.join!=JoinState.JOINABLE||pending.entry.waiting||pending.custody!=null&&pending.custody.producer.supervisorCustody!=pending.custody)throw invalid("Exact pending actor handle transfer required");
     }
@@ -310,11 +326,17 @@ final class R8ActorRuntime implements R8LogicalValue.IdentityAuthority {
             if(!pending.settled||pending.entry.join==JoinState.UNKNOWN||pending.entry.state==State.UNKNOWN)throw blocked("Actual supervisor actor handle transfer remains unresolved");
             if(pending.published!=null&&(!pending.recipient.equals(supervisor)||!containsProtected(retained,pending.published)))throw invalid("Actual retained supervisor value differs from published actor handle");
         }
+        for(SupervisorCapability capability:custody.capabilities){
+            if(!capability.runtime().supervisorTransferSettled(capability.transfer()))throw blocked("Actual supervisor capability transfer remains unresolved");
+            Protected published=capability.runtime().supervisorTransferPublished(capability.transfer());
+            if(published!=null&&(!capability.recipient().equals(supervisor)||!containsProtected(retained,published)))throw invalid("Actual retained supervisor value differs from published capability");
+        }
     }
     private void holdSupervisorTransfers(SupervisorCustody custody,ContentRef actual,Throwable failure){
         for(PendingHandleTransfer pending:custody.transfers)if(!pending.settled||pending.published!=null){
             try{holdHandleTransfer(pending,actual);}catch(RuntimeException uncertainty){failure.addSuppressed(uncertainty);}
         }
+        for(SupervisorCapability capability:custody.capabilities)try{capability.runtime().holdSupervisorTransfer(capability.transfer(),actual);}catch(RuntimeException uncertainty){failure.addSuppressed(uncertainty);}
     }
     private static boolean failureTerminal(TerminalState kind){
         return Set.of(TerminalState.FAILED,TerminalState.TRAPPED,TerminalState.TIMEOUT,TerminalState.LIMIT).contains(kind);

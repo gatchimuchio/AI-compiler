@@ -1,19 +1,19 @@
 {
   "schema": "AIC.R8.ImplementationCheckpoint/1",
-  "id": "DI12-NATIVE-CONSTRUCTION-22",
+  "id": "DI12-NATIVE-CONSTRUCTION-23",
   "subject": "AICompiler",
-  "basis_commit": "35ba22c8953eb2ecd37d664b1ff3611b8880242b",
-  "prior_checkpoint_sha256": "f042eef1ec6369dd51720e013e16bfee539d9f373b982d8b28f00f786c1f1397",
+  "basis_commit": "740bfd6437855d7f4b68ebe60fa74ea08008e24e",
+  "prior_checkpoint_sha256": "b5fb4650f15e0c840406c16a7ab0fc0b2d1cad67d35b69a6c63474688dd2f7ba",
   "design_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
   "state": "IN_PROGRESS",
   "reason": "Active implementation construction batch, exact Java 17 index-build checkpoint",
   "units": {
     "DI12": {
       "implementation_state": "IN_PROGRESS",
-      "scope": "実typed legal IR/9 pass/MIR/数値/ABI/guard/actor/arena、通常typed/byte/vector/masked memory全有効lane事前検査・load.bytes grouped commitment・plain/protected leaf MOVE、nested typed ZERO/derived cell基盤、通常借用とbit-only dynamic array 9種・immutable bytes/string 13種、raw bit変換・実export/import pin/observed retirement、限定whole owner移管、managed atomic＋条件付きtagged/fence機械語、同期16種・identity2種・外部scalar4種実kernelと標準service route descriptor/typed plan結合の追加施工。追加施工：native address登録（local/global/TLS）、外部領域登録・解放、raw/volatile 64/128-bit physical-pieceとfence、外部vector有効lane全事前検査・順序、shared-sync lease/view/releaseの保護状態とatomic初期化、owner forestの子孫所有権・alias・carrierの保護された一括移動、管理heap allocate/releaseの実トークン開始hook、TLS address/load/store、stream/console/randomの有限confirmed-prefix、seek/flush/close、clock/environment、thread/task spawn/join/detach/await/cancel及びworker/reaper/cancellation checkpointの機械語構築と選択済みサービス経路の結線。。追加施工：guarded file open/delete/identity（root/path/identity/lease）、process spawn/wait/observer close、exact ProcessInfo 4 selector、network単一guarded exchange・送受信実prefix・immutable result、DP09実foreign import/ABI classifier/frame/bridgeと単一adapter dispatchの型付き観測kernel。選択済み標準native endpoint母集団の照合、製品内NativeServicePlanの固定構築・実transition/kernel素材と型付き結果assemblerの参照束縛を追加。。追加施工：nested protected aggregate普通メモリCOPY/MOVE/storeの実active union/variant pathとgrouped typed cell/race commit、raw pointer/function reference scope・code identity、zero-stride copyable論理pathの有限materialization。protected動的配列leaf（BYTES/STRING/ordinary ref/dynamic_array）の型付きcapacity cells、再配置・実owner保持、contained managed owner forestのset/shrink下降順retirement・free interval shadow、事前全検査とUNKNOWN凍結。製品内実EffectOutcome tag/Continuationをnative settlement後検査し、現在所有されるlive同型tokenだけ許可。。追加施工：保護SSA aggregateの型付きpath projection、construct/copy/move/select/extract/insert/deep equality、active union/variant・logical FP/bytes/ref比較、linear owner/cleanup重複検査、raw/function/capability/task/thread/effect token/qualified shared referenceの現在scope実carrier guard。動的配列の保護複合要素active tree・zero-stride・INDEX pathの新規/再配置/集合retirement、copyable get/borrow/pop/set/resize、actual live sidecars移譲。unique typed exception landing-padの実edge/packet/actor/owner/occurrenceを照合して一度消費するhelper。 追加施工：複合動的配列のraw/function/qualified referenceのINDEX・scope・code・lifetime実storage grant、移動済み複合要素の現存owner path及びactive union/variant discriminatorによるset/shrink retirement、共有制御から独立した跨actor dependent view・lease・actor membershipの実guardと外部referentへの受領側nonowner再束縛。cleanup.register/disarm/execute、実LIFO handler/frame退出、module lifecycle topo/reverse completed ledger、明示runtime terminator planの機械語構築及び実選択helperとの結線。 追加施工：直接・間接private callの暗黙の型付き例外退出、既知child異常のcallee照合とcaller LIFO、native source/helper trap・blockedのsemantic occurrence一度確定後のcleanup/実frame closure、既知secondary cleanup失敗を通常packetやedgeへ昇格させない実terminal guard。承認済みadditional nominal bit-only atomic carrierの完全・重複なしbit layout（128bit以内）のpacking/unpacking、managed indivisible exact byte widthと既存選択tagged carrierへの結線。 追加施工：所有権forest内部referentの実recipient fresh descriptor、型・scope・generation・path・lease・authorityを全事前照合して旧descriptor invalidationとtyped cell carrierの一括更新。D11のgated birth/ACTOR_START確定後に実child scopeへの共有nonowner viewとmembership登録、ACTOR_ENTER時のstart clock mergeとframe consumption、未知は再実行なし。通常borrow lease退役の準備/一括確定・child先行順序・対象backingを解放しない実scope guard、stack frame/TLS slot/worker aliasの実worklist準備とlogical retirement、物理解放の別観測。TYPED_VARIADICの実tail TypeId・variant tag・順序・arity・binding plan ref、固定array/tuple/recordと管理dynamic packの実native構築、callee frame preflight/actual pack bindと拒否・未知時予約閉包。既存forest supplementの元bytesと後続参照を復元し最新版r2を独立追加、18補足の根拠順序とSHA整合。 追加施工：D09の同一actor内frame-bound shared refs、active aggregate path毎の実recipient view、宣言RETURN_SYNC_REFERENCEの実source/lifetime/sync証明とcaller結果carrier結線、明示unique shared control MOVEのlease holder移管（元allocation owner維持）、D11 nested share gated spawnの実receipt/path/active照合、typed C promotionを明示packに反映。D09 normal/typed unwind/known trap/blocked/child failureの実frame ownership/loan settlement後のordered product scope退役、元cause/secondary失敗・UNKNOWNの保持、global resource gate denialのframe hold。TLS managed leaf/aggregate preflight→token start→実commit、worker actual initialized populationの入口・既知初期化失敗prefix（callback未開始）・THREAD actual reverse-completed fini/slot retirement/alias retirement・TASK worker維持・reaper物理解放の実別証拠。汎用Platform.emitSpecializedを除き独立承認済みadditional nominal atomicのみ具体的provider契約とし、必須route不成立は明示施工欠陥。22補足根拠チェーン全数照合。 追加施工：同一辺Phiの全active typed snapshotと共通線形owner一意性の実検査。D09 private call/return/typed exception, D11 gated actor start の複数active owner reference/dynamic_array root一括移管、元cell/selector/length/capacity/element TypeId、contained外部共有viewの独立発見、事前検査、実境界観測・受領側viewの確定後に現directoryでforestを再構築し全実後継carrierを接続。D09 ordinary BORROWのREAD/WRITE、CALL_ONLY/SOURCE_LIFETIME、active/null・exact frame occurrence/grant、全引数重複と容量の事前検査、product lease確定、宣言RETURN_BORROWのsource/rights/lifetime/recipient scopeと実旧view・leaseの退役/移管、失敗時UNKNOWN hold、plain bits・active selectorの不変照合。D08 mutable registered global/TLS の NONOWNING RW accessと所有値MOVE・型付きaggregate custody、同一actor scopeにおけるstored shared NONOWNING view COPY・unique SHARED_SYNC control MOVE、atomic→directory gate、実retry receipt、FOREST再構築・race/clock prefix・typed memory commit・失敗時UNKNOWN、参照実行側のregistered storage transactionとTLS SSA実後継settlement。ref.is_null/eq/order/diff のholder・allocation generation・logical view及びlease membershipの実確認、stale/UNKNOWNの区別。補足6件追加、Java17 exact staged index build 成功。 追加施工：ordinary NONOWNING ROのprivate frame COPY、active aggregate leaf・unleased successor/actual parent child lease、実surviving recipient view・元owner/leaseを保持するCOPY returnを通常/ReturnError実packetへ接続。実entry/receiptの封印済みactive logical piece全数一致、nullable null保存、明示shared policyとinactive path検査、D09 explicit linear SHARED_SYNC control return MOVE/typed unwindと実元cause保持。D09 dynamic_array BORROWの実3-word temporary payload・same backing・whole scoped child lease、READ/WRITEと既存ancestor/zero-stride/zero-capacity guard、borrowed owner消費禁止、既知退出時の実entry loan人口・original receipt・cleanup後のproduct whole-loan closeからscope retirementへの接続。D08登録storageの所属Grant/retry receiptをトップ/内包shared各 material/startへ束縛、予約identity range相互非重複を事前検査、top-level interactor実HB/clocksとsame-actor区別、unique RW dependent view MOVEで元descriptorをMOVEDにし制御lease保持。C_ABI NativeCursorEntry/Decode/Packの7 ABI物理register-save/cursorと実bounded stack/copy/indirect・scalar/aggregate decode・exact typed tail/pack kernel、採用DP04/DP09のpost-promotion Pを宣言validator/cursorに統一しsource promotion ruleとactual classifier固定prefix・variadic・canonical signatureを束縛。Private C_ABI typed packは実昇格済みPのcarrierを保存し暗黙の再昇格を除去。7補足根拠追加、Java17 exact staged index build 成功。 追加施工：D09 ordinary NONOWNING RWのactive aggregate private argument/normal・ReturnError MOVE result、元の実descriptorのみMOVED、allocation owner/generation/parent leaseを保持、実callee entryにおける全active/null/unleased leafのexact TypeId/received descriptor/lease/allocation/gen/access/receipt/frame ticketと実close人口の独立照合、既に移動済みdescriptorに依存しないlease-only closure、既知RELEASED/actual return-holder rebind/actual active lease retirement、ordinary→dynamic→scope retirementの実証拠接続。D09/D11 unique qualified NONOWNING RW shared view MOVEをcontrol MOVEから別の実plan/receiptとして結線、同一actor FrameAdmission及びactor gated birth/START後の実dependent view生成と旧descriptor MOVED、shared scope/owner維持、null/inactive active selector・receipt。D08 registered storage内ordinary RO COPY/RW MOVEの実先scope view、unique BORROW_READ/WRITE実control lease（依存なしの実正規寿命範囲）、raw bits-only COPY/MOVEの双方向実unsafe authority/pin-proof不持越し、exact source/target receipt/active path/identity range、実prefix→typed storage commit。4補足根拠追加、Java17 exact staged index build成功。 追加施工：D08/D11 actual compiler TypeIdからforest内包の真のallocation OWNERとlinear NONOWNING/borrow/SHARED_SYNC controlを区別、actual stored-source cell/path/descriptor/租借scopeとretained successorの実別証拠、charged専用linear receipt scratch、内部参照のownerとviewの別実後継、同一actor scope・interactor実HB・gated actor生起を別証拠で照合、元MOVED後のretained exact source lineageと最終group rewrite。D09 escaping typed exception of ordinary NONOWNING RWを実宣言TypeId・元originでMOVE、普通/動的RETURN_BORROWの宣言parameterを実入り口bankからactive aggregate pathとactual captured ordinary receiptで一意に選択、動的array elementのexact whole/child lease・surviving parent/caller owner・zero stride canonical view・nested intermediate chainの実reparent/end、明示destinationの実profile/authorization確認。D09 protected nonmemory private carrier：immutable bytes/string/function_refの正規identity COPY/MOVE検査、READ logical BORROWの実ParamSpec・lifetime/loan evidence、実entry/exit全populationと実known close、TASK/THREADのactual registry monitor/rowとprotected descriptorのsame-actor MOVE、CAPABILITY_HANDLE/EFFECT_TOKENの選択済みactual physical registry-word layout/row/charge/gate/owner/chain proofに従うproduct MOVE（materialはDI15成立条件）。RAW_PTRの実unchanged bits、sourceSite・source/recipient unsafe scope/profile/lifetime authority、target proof/pinを暗黙に持ち越さない。実private function引数/結果consumerとmonitor→directory gate・known start/commit receipt・先行作用後のUNKNOWN holdに接続。6補足根拠追加、Java17 exact staged index build 成功。 追加施工：明示ref.owner.transferのactual current occurrence/compiler site、実run/scope nominal recipient 登録bytes、実元descriptor/TypeId/owner boundary evidence、atomic→directory gate、actual start/observed grouped transfer・actual successor receipt・既知未開始/開始後UNKNOWN、内部/external dependent viewの実material/recompute、explicit same-scope direct owner recipientは同一actor/generation/registered scopeのみ許容。Dynamic BORROW actual callee entryのsource+recipient descriptor・lease/parent/allocation/gen/scope/lifetime/original receiptの実全leaf capture、close人口及びdeclared RETURN_BORROW aggregate source・dynamic surviving parentの選択を独立保持記録に結線。D10 capability_handleのexact admitted ParamSpec BORROW（READ/WRITE・CALL_ONLY/SOURCE_LIFETIME・FORBID）、選択済み実registry layout/row/materialのsource owner/dependent handle・actual rights/lifetime/parent/member count、新recipient dependent descriptorの実reservation/commit、元owner/holder・resource状態を保持しknown terminalの実dependent child/quiescence/active-use/parent counter・descriptor retirement/actual close receiptをentry/exitに接続。実generic carrier MOVEとcapability貸与同一groupは事前に全descriptor容量・identity range非重複・同resource MOVE/loan競合・registry row edits非重複を照合し、同一real start後のgeneric commit→actual tableで貸与descriptor insertion geometryを再計算。5補足根拠追加、Java17 exact staged index build成功。 追加施工：D11 gated spawn の実原操作Admissionと実service occurrenceをprivate helperまで伝達し、TASK/THREAD・owning CAPABILITY_HANDLEの型付きactive aggregate SSA leafを実source/recipient actor・gen・scope・life、実registry row、独立充填可能な実payload slice/charge、実権限、予約ID、共通monitor→directoryで事前準備。実ACTOR_START・worker/gate CLOSED後、元descriptor MOVED、実registry ownership/holder/descriptor、実payloadと新LIVE descriptorを更新、実args envelope receiptを結線してからactivation。既存share/owner/carrierのactive descriptor・slice枠とidentity範囲非重複の合算照合およびknown-unstarted materialを引渡し。D10 private capability loan実accepted function index、args/result bank pointer、worker/gen/frame scope/terminal admission証拠強化。明示same-scope owner forest は外部stored control/view・leaseを実元scopeで保持して内部参照のみactual successorへ更新。D09 ordinary nested RETURN_BORROW は実declared selected entered source、実存続 caller/parent scopeとlease、ending intermediate chainとactual child exclusivityを照合しselected descendant再親付け、論理view actual ownerとending lease settlement、後続scope closeを結線。D08 参照独立実行器の実module generation・STATIC登録/seal、型付きglobal projection/read/writeおよびordinary load MOVEの実SSA custody/UNKNOWN保護。参照owner forestでは実stored path/descriptor/leaseと元grant、同一scope retain、内外scope successor、actual interactor HB event pairの独立確認と原・後継exact custody/UNKNOWN保持をgrouped direct/store transactionへ接続。5補足根拠追加、Java17 exact staged index build成功。 追加施工：D11 actor join/awaitの実terminal/quiescence/reaper/cleanup/TLS・current join holder、元packetとchild HEAP_OWNER escrow登録、正規ActorTerminalValue TypeId/保護ValueFrame+bitmap backing、actual terminal clock→prepared/committed TERMINAL_JOIN、受取先actor/gen/scope/lifetime・権限。通常/qualified referenceと実owner forest/nested共有の事前計画・保持・実post-join再観測・actual受取descriptor、元scope alias populationの実close、独立typed result packetを消費。実original handle descriptor退役、元packet closureとrecipient receipt・row CONSUMED/RETIRED・通常結果公開を結線。D11 gated spawnのactual actor capability BORROW/SHARE_SYNC exact ParamSpecと実current actor/gen→child actor/gen・実frame ticket、selected registry owner/parent/dependent rowとdescriptor・rights/resource/lifetime・parent/owner counter、実gated start前予約/後再観測/actual entry and close/UNKNOWN holdを共通private dependent kernelへ接続。owner MOVE/loan同resource競合と全group identity range/descriptor枠合算。BYTES/STRING/FUNCTION_REF/RAW_PTR actor引数のexact immutable backing/code/lifetime retention、独立source/recipient unsafe scope・bits-only・target proof/pinなし、actual selected path/mode・原operation/service occurrence・scope/actor/gen・実START receiptとactual envelope。元typed SSAの全plain/selector値から実child argument bankを機械的に再構成、保護leafはactual transport receiptでのみ置換、未実装active protected leafは事前拒否。D08 独立参照実行器のtop-level registered storage普通・qualified reference/rawのactual source SSA/read cell・scope/lease・typed path・raw証拠、実COPY/MOVE後継とSTATIC/TLS/通常参照の実result consumerを結線。D09 declared GLOBAL/REGISTERED_REGION exact実登録由来、非BORROW COPY/MOVE selected sourceの生存証明、actual captured ordinary EntryLoanのborrowPolicy/TypeId、actual scope close disposition3 registered MODULE/THREAD destinationの実typed cell・destination proof。helperは同一機械builderの実rows又はexact accepted FunctionEntryから保護frame entry registry/元args packet/実全active loan populationをdirectory gate下再確認し、normal/global/TLS Bindingと元frame紐付け。CALL_ONLY/FORBID/RETURN_ONLYの保存前拒否・DECLARED_DESTINATION exact profile/実source and destination grants・実lease祖先の確認を追加。7補足根拠追加、Java17 exact staged index build成功。 追加施工：D11 actual actor terminal producerは実accepted FunctionEntryと実child/gen/frame/cleanup・completion/registered HEAP_OWNER結果escrow/charged backing、宣言済みActorTerminalValue又は未宣言時の実private completion選択（normal/typed exception）を検証。元packet登録・escrow scope/identity/lifetime/custody/storage・terminal event/clockと受取後settlement/recipient packetを共通v2 actor registryに固定、全consumerは同一geometry。join/detached supervisorは実登録された元packetとactual physical terminal/reaper/quiescenceに結合。actual CAPABILITY_HANDLE/TASK/THREAD terminal ownerの現live escrow→recipient registry row/holder/payload/descriptor移管、RAW_PTR actual源・受取unsafe grantとbits-only、immutable backing/function actual recipient lifetime retentionを追加。OwnerForest実grouped top typed aliasはexact path/source occurrence+referent owner/allocation/genを発見/許可照合後、同一moving forestのactual successorをbinding/再観測/SSA slot置換、独立leafとrange識別。actor spawnとterminal joinの両consumerを結線しnullable presentを実selectorと区別。D11 actual detached sole reaper claim/clock descendant/quiescence/TLS/cleanup/escrow registration、共通typed owner/reference/carrier/raw/immutable transferでactual supervisor custody packetを作成してから既存実effect providerによる元frame/bitmap release又はhistory保全をexact receiptと物理stateで再照合、CONSUMED/RETIREDは最後。canonical及びactual private completion choiceの実known処理。D11 gated actor普通NONOWNING/borrow/dynamic whole loanはactual source/extent/active path、child actor/gen/scope/lifetime・real START・scope policy、owner forestに同時移るtop aliasを独立leaseから分離し、独立leafは実lease/descriptor/typed receipt、combined identity/descriptor/slice/lease/view容量を照合してgated child argument bankへ。Dynamic native GET及び実body writer（in-place/relocation）はactual D11 clock/範囲/事前race guard・typed mutationのcombined reserved capacity・既知効果後のactual metadata rebase/clock commit、no foreign-owner shortcut。actor dynamic entryは実parent START→child ENTER/HBと元source actor証拠を保持。D09 actor immutable READ依存は同一FunctionEntryのactual actor-origin/normal privateを区別し、actual parentSTART/args receipt/child ENTER/HBとoriginal backing/lifetime/actual known closeを接続。D08 owner forest内raw cellは実source/dest typed path/64bit bits/unsafe permissionを事前予約・実開始後reobserve、target pin/proofを生成せず、native direct/actor/storage/scoped/detachedと独立参照実行器で実consumerへ。参照独立実行器の普通借用control+same-lease dependent viewの全件explicit grouped custody（child/pin/cleanup/UNKNOWN及び未選択依存拒否、実recipient grantとunique holder change/全actual successor）。参照actor root結果は早期parent transferをchild-owned escrowへ変更、actual backing reservation、declared return/actual returned lease successor/terminal種別（actual cancellation proof）、actual terminal/handle preflight/TERMINAL_JOIN後のcurrent holder actual result transfer、同一意味/typed control/registered source closureを照合、known handle retireとdetached supervisor実settlement、開始後UNKNOWNは実結果owner保持。11補足根拠追加、Java17 exact staged index build成功。 追加施工。登録済みstorageと動的owner forestの通常借用control/viewの全同一leaseを対象とする明示group、dependent-first/control-lastの移管。dynamic actorの実captured sourceと保持entry祖先の照合。実actor terminal producerのgraph/frame/statusとv3保護registry、RETURNED/CANCELLEDの受取側投影。独立参照実行器の実actor handle MOVEとprivate completion投影。Java 17のstaged index構築成立。 追加施工。native固定pathのprivate call・return・actor spawnにおけるunique BORROW controlと同一lease dependent viewの実group、既存leaseのholder一回移転とentry/closeの一回解放。dynamic element通常参照GETの実D11 read・source type/path・protected lease receipt registry、実frame entryと退役閉包、captured array/ordinary originのactor及び登録済みstorageの帰属。native actorの実登録ServiceError・可視failure投影・独立typed exception supervisor custody・v3 registry照合、declared ReturnErrorの正常R保持。参照実行器の同一規則とprivate argument/return/cleanupの別frame actual successor・source/recipient観測。Java 17 exact index構築成立。 追加施工。native actor gated spawnのtop SSAとruntime-variable stored cellの同じ借用control/viewを完全母集団として一括予約・実境界でpublicationし、実entry/closure receiptにcontrolling cellとTypeIdを保持。native actor terminal join/detached固定path groupの実escrow transfer、実result消費不明時のresult_state UNKNOWNおよび実recipient/supervisor packet保持。借用dynamic arrayのraw/qualified shared/関数・immutable既存経路を実typed pathとD11 read/予約で結合。独立参照実行器のprivate frame/cleanup及びactor prebirthの実未開始・不明時の保護reservation処置、実detached/failure supervisorのactor handle専用custodyと同じD20上限内mechanical metadata予約。Java 17 exact index構築成立。",
+      "scope": "実typed legal IR/9 pass/MIR/数値/ABI/guard/actor/arena、通常typed/byte/vector/masked memory全有効lane事前検査・load.bytes grouped commitment・plain/protected leaf MOVE、nested typed ZERO/derived cell基盤、通常借用とbit-only dynamic array 9種・immutable bytes/string 13種、raw bit変換・実export/import pin/observed retirement、限定whole owner移管、managed atomic＋条件付きtagged/fence機械語、同期16種・identity2種・外部scalar4種実kernelと標準service route descriptor/typed plan結合の追加施工。追加施工：native address登録（local/global/TLS）、外部領域登録・解放、raw/volatile 64/128-bit physical-pieceとfence、外部vector有効lane全事前検査・順序、shared-sync lease/view/releaseの保護状態とatomic初期化、owner forestの子孫所有権・alias・carrierの保護された一括移動、管理heap allocate/releaseの実トークン開始hook、TLS address/load/store、stream/console/randomの有限confirmed-prefix、seek/flush/close、clock/environment、thread/task spawn/join/detach/await/cancel及びworker/reaper/cancellation checkpointの機械語構築と選択済みサービス経路の結線。。追加施工：guarded file open/delete/identity（root/path/identity/lease）、process spawn/wait/observer close、exact ProcessInfo 4 selector、network単一guarded exchange・送受信実prefix・immutable result、DP09実foreign import/ABI classifier/frame/bridgeと単一adapter dispatchの型付き観測kernel。選択済み標準native endpoint母集団の照合、製品内NativeServicePlanの固定構築・実transition/kernel素材と型付き結果assemblerの参照束縛を追加。。追加施工：nested protected aggregate普通メモリCOPY/MOVE/storeの実active union/variant pathとgrouped typed cell/race commit、raw pointer/function reference scope・code identity、zero-stride copyable論理pathの有限materialization。protected動的配列leaf（BYTES/STRING/ordinary ref/dynamic_array）の型付きcapacity cells、再配置・実owner保持、contained managed owner forestのset/shrink下降順retirement・free interval shadow、事前全検査とUNKNOWN凍結。製品内実EffectOutcome tag/Continuationをnative settlement後検査し、現在所有されるlive同型tokenだけ許可。。追加施工：保護SSA aggregateの型付きpath projection、construct/copy/move/select/extract/insert/deep equality、active union/variant・logical FP/bytes/ref比較、linear owner/cleanup重複検査、raw/function/capability/task/thread/effect token/qualified shared referenceの現在scope実carrier guard。動的配列の保護複合要素active tree・zero-stride・INDEX pathの新規/再配置/集合retirement、copyable get/borrow/pop/set/resize、actual live sidecars移譲。unique typed exception landing-padの実edge/packet/actor/owner/occurrenceを照合して一度消費するhelper。 追加施工：複合動的配列のraw/function/qualified referenceのINDEX・scope・code・lifetime実storage grant、移動済み複合要素の現存owner path及びactive union/variant discriminatorによるset/shrink retirement、共有制御から独立した跨actor dependent view・lease・actor membershipの実guardと外部referentへの受領側nonowner再束縛。cleanup.register/disarm/execute、実LIFO handler/frame退出、module lifecycle topo/reverse completed ledger、明示runtime terminator planの機械語構築及び実選択helperとの結線。 追加施工：直接・間接private callの暗黙の型付き例外退出、既知child異常のcallee照合とcaller LIFO、native source/helper trap・blockedのsemantic occurrence一度確定後のcleanup/実frame closure、既知secondary cleanup失敗を通常packetやedgeへ昇格させない実terminal guard。承認済みadditional nominal bit-only atomic carrierの完全・重複なしbit layout（128bit以内）のpacking/unpacking、managed indivisible exact byte widthと既存選択tagged carrierへの結線。 追加施工：所有権forest内部referentの実recipient fresh descriptor、型・scope・generation・path・lease・authorityを全事前照合して旧descriptor invalidationとtyped cell carrierの一括更新。D11のgated birth/ACTOR_START確定後に実child scopeへの共有nonowner viewとmembership登録、ACTOR_ENTER時のstart clock mergeとframe consumption、未知は再実行なし。通常borrow lease退役の準備/一括確定・child先行順序・対象backingを解放しない実scope guard、stack frame/TLS slot/worker aliasの実worklist準備とlogical retirement、物理解放の別観測。TYPED_VARIADICの実tail TypeId・variant tag・順序・arity・binding plan ref、固定array/tuple/recordと管理dynamic packの実native構築、callee frame preflight/actual pack bindと拒否・未知時予約閉包。既存forest supplementの元bytesと後続参照を復元し最新版r2を独立追加、18補足の根拠順序とSHA整合。 追加施工：D09の同一actor内frame-bound shared refs、active aggregate path毎の実recipient view、宣言RETURN_SYNC_REFERENCEの実source/lifetime/sync証明とcaller結果carrier結線、明示unique shared control MOVEのlease holder移管（元allocation owner維持）、D11 nested share gated spawnの実receipt/path/active照合、typed C promotionを明示packに反映。D09 normal/typed unwind/known trap/blocked/child failureの実frame ownership/loan settlement後のordered product scope退役、元cause/secondary失敗・UNKNOWNの保持、global resource gate denialのframe hold。TLS managed leaf/aggregate preflight→token start→実commit、worker actual initialized populationの入口・既知初期化失敗prefix（callback未開始）・THREAD actual reverse-completed fini/slot retirement/alias retirement・TASK worker維持・reaper物理解放の実別証拠。汎用Platform.emitSpecializedを除き独立承認済みadditional nominal atomicのみ具体的provider契約とし、必須route不成立は明示施工欠陥。22補足根拠チェーン全数照合。 追加施工：同一辺Phiの全active typed snapshotと共通線形owner一意性の実検査。D09 private call/return/typed exception, D11 gated actor start の複数active owner reference/dynamic_array root一括移管、元cell/selector/length/capacity/element TypeId、contained外部共有viewの独立発見、事前検査、実境界観測・受領側viewの確定後に現directoryでforestを再構築し全実後継carrierを接続。D09 ordinary BORROWのREAD/WRITE、CALL_ONLY/SOURCE_LIFETIME、active/null・exact frame occurrence/grant、全引数重複と容量の事前検査、product lease確定、宣言RETURN_BORROWのsource/rights/lifetime/recipient scopeと実旧view・leaseの退役/移管、失敗時UNKNOWN hold、plain bits・active selectorの不変照合。D08 mutable registered global/TLS の NONOWNING RW accessと所有値MOVE・型付きaggregate custody、同一actor scopeにおけるstored shared NONOWNING view COPY・unique SHARED_SYNC control MOVE、atomic→directory gate、実retry receipt、FOREST再構築・race/clock prefix・typed memory commit・失敗時UNKNOWN、参照実行側のregistered storage transactionとTLS SSA実後継settlement。ref.is_null/eq/order/diff のholder・allocation generation・logical view及びlease membershipの実確認、stale/UNKNOWNの区別。補足6件追加、Java17 exact staged index build 成功。 追加施工：ordinary NONOWNING ROのprivate frame COPY、active aggregate leaf・unleased successor/actual parent child lease、実surviving recipient view・元owner/leaseを保持するCOPY returnを通常/ReturnError実packetへ接続。実entry/receiptの封印済みactive logical piece全数一致、nullable null保存、明示shared policyとinactive path検査、D09 explicit linear SHARED_SYNC control return MOVE/typed unwindと実元cause保持。D09 dynamic_array BORROWの実3-word temporary payload・same backing・whole scoped child lease、READ/WRITEと既存ancestor/zero-stride/zero-capacity guard、borrowed owner消費禁止、既知退出時の実entry loan人口・original receipt・cleanup後のproduct whole-loan closeからscope retirementへの接続。D08登録storageの所属Grant/retry receiptをトップ/内包shared各 material/startへ束縛、予約identity range相互非重複を事前検査、top-level interactor実HB/clocksとsame-actor区別、unique RW dependent view MOVEで元descriptorをMOVEDにし制御lease保持。C_ABI NativeCursorEntry/Decode/Packの7 ABI物理register-save/cursorと実bounded stack/copy/indirect・scalar/aggregate decode・exact typed tail/pack kernel、採用DP04/DP09のpost-promotion Pを宣言validator/cursorに統一しsource promotion ruleとactual classifier固定prefix・variadic・canonical signatureを束縛。Private C_ABI typed packは実昇格済みPのcarrierを保存し暗黙の再昇格を除去。7補足根拠追加、Java17 exact staged index build 成功。 追加施工：D09 ordinary NONOWNING RWのactive aggregate private argument/normal・ReturnError MOVE result、元の実descriptorのみMOVED、allocation owner/generation/parent leaseを保持、実callee entryにおける全active/null/unleased leafのexact TypeId/received descriptor/lease/allocation/gen/access/receipt/frame ticketと実close人口の独立照合、既に移動済みdescriptorに依存しないlease-only closure、既知RELEASED/actual return-holder rebind/actual active lease retirement、ordinary→dynamic→scope retirementの実証拠接続。D09/D11 unique qualified NONOWNING RW shared view MOVEをcontrol MOVEから別の実plan/receiptとして結線、同一actor FrameAdmission及びactor gated birth/START後の実dependent view生成と旧descriptor MOVED、shared scope/owner維持、null/inactive active selector・receipt。D08 registered storage内ordinary RO COPY/RW MOVEの実先scope view、unique BORROW_READ/WRITE実control lease（依存なしの実正規寿命範囲）、raw bits-only COPY/MOVEの双方向実unsafe authority/pin-proof不持越し、exact source/target receipt/active path/identity range、実prefix→typed storage commit。4補足根拠追加、Java17 exact staged index build成功。 追加施工：D08/D11 actual compiler TypeIdからforest内包の真のallocation OWNERとlinear NONOWNING/borrow/SHARED_SYNC controlを区別、actual stored-source cell/path/descriptor/租借scopeとretained successorの実別証拠、charged専用linear receipt scratch、内部参照のownerとviewの別実後継、同一actor scope・interactor実HB・gated actor生起を別証拠で照合、元MOVED後のretained exact source lineageと最終group rewrite。D09 escaping typed exception of ordinary NONOWNING RWを実宣言TypeId・元originでMOVE、普通/動的RETURN_BORROWの宣言parameterを実入り口bankからactive aggregate pathとactual captured ordinary receiptで一意に選択、動的array elementのexact whole/child lease・surviving parent/caller owner・zero stride canonical view・nested intermediate chainの実reparent/end、明示destinationの実profile/authorization確認。D09 protected nonmemory private carrier：immutable bytes/string/function_refの正規identity COPY/MOVE検査、READ logical BORROWの実ParamSpec・lifetime/loan evidence、実entry/exit全populationと実known close、TASK/THREADのactual registry monitor/rowとprotected descriptorのsame-actor MOVE、CAPABILITY_HANDLE/EFFECT_TOKENの選択済みactual physical registry-word layout/row/charge/gate/owner/chain proofに従うproduct MOVE（materialはDI15成立条件）。RAW_PTRの実unchanged bits、sourceSite・source/recipient unsafe scope/profile/lifetime authority、target proof/pinを暗黙に持ち越さない。実private function引数/結果consumerとmonitor→directory gate・known start/commit receipt・先行作用後のUNKNOWN holdに接続。6補足根拠追加、Java17 exact staged index build 成功。 追加施工：明示ref.owner.transferのactual current occurrence/compiler site、実run/scope nominal recipient 登録bytes、実元descriptor/TypeId/owner boundary evidence、atomic→directory gate、actual start/observed grouped transfer・actual successor receipt・既知未開始/開始後UNKNOWN、内部/external dependent viewの実material/recompute、explicit same-scope direct owner recipientは同一actor/generation/registered scopeのみ許容。Dynamic BORROW actual callee entryのsource+recipient descriptor・lease/parent/allocation/gen/scope/lifetime/original receiptの実全leaf capture、close人口及びdeclared RETURN_BORROW aggregate source・dynamic surviving parentの選択を独立保持記録に結線。D10 capability_handleのexact admitted ParamSpec BORROW（READ/WRITE・CALL_ONLY/SOURCE_LIFETIME・FORBID）、選択済み実registry layout/row/materialのsource owner/dependent handle・actual rights/lifetime/parent/member count、新recipient dependent descriptorの実reservation/commit、元owner/holder・resource状態を保持しknown terminalの実dependent child/quiescence/active-use/parent counter・descriptor retirement/actual close receiptをentry/exitに接続。実generic carrier MOVEとcapability貸与同一groupは事前に全descriptor容量・identity range非重複・同resource MOVE/loan競合・registry row edits非重複を照合し、同一real start後のgeneric commit→actual tableで貸与descriptor insertion geometryを再計算。5補足根拠追加、Java17 exact staged index build成功。 追加施工：D11 gated spawn の実原操作Admissionと実service occurrenceをprivate helperまで伝達し、TASK/THREAD・owning CAPABILITY_HANDLEの型付きactive aggregate SSA leafを実source/recipient actor・gen・scope・life、実registry row、独立充填可能な実payload slice/charge、実権限、予約ID、共通monitor→directoryで事前準備。実ACTOR_START・worker/gate CLOSED後、元descriptor MOVED、実registry ownership/holder/descriptor、実payloadと新LIVE descriptorを更新、実args envelope receiptを結線してからactivation。既存share/owner/carrierのactive descriptor・slice枠とidentity範囲非重複の合算照合およびknown-unstarted materialを引渡し。D10 private capability loan実accepted function index、args/result bank pointer、worker/gen/frame scope/terminal admission証拠強化。明示same-scope owner forest は外部stored control/view・leaseを実元scopeで保持して内部参照のみactual successorへ更新。D09 ordinary nested RETURN_BORROW は実declared selected entered source、実存続 caller/parent scopeとlease、ending intermediate chainとactual child exclusivityを照合しselected descendant再親付け、論理view actual ownerとending lease settlement、後続scope closeを結線。D08 参照独立実行器の実module generation・STATIC登録/seal、型付きglobal projection/read/writeおよびordinary load MOVEの実SSA custody/UNKNOWN保護。参照owner forestでは実stored path/descriptor/leaseと元grant、同一scope retain、内外scope successor、actual interactor HB event pairの独立確認と原・後継exact custody/UNKNOWN保持をgrouped direct/store transactionへ接続。5補足根拠追加、Java17 exact staged index build成功。 追加施工：D11 actor join/awaitの実terminal/quiescence/reaper/cleanup/TLS・current join holder、元packetとchild HEAP_OWNER escrow登録、正規ActorTerminalValue TypeId/保護ValueFrame+bitmap backing、actual terminal clock→prepared/committed TERMINAL_JOIN、受取先actor/gen/scope/lifetime・権限。通常/qualified referenceと実owner forest/nested共有の事前計画・保持・実post-join再観測・actual受取descriptor、元scope alias populationの実close、独立typed result packetを消費。実original handle descriptor退役、元packet closureとrecipient receipt・row CONSUMED/RETIRED・通常結果公開を結線。D11 gated spawnのactual actor capability BORROW/SHARE_SYNC exact ParamSpecと実current actor/gen→child actor/gen・実frame ticket、selected registry owner/parent/dependent rowとdescriptor・rights/resource/lifetime・parent/owner counter、実gated start前予約/後再観測/actual entry and close/UNKNOWN holdを共通private dependent kernelへ接続。owner MOVE/loan同resource競合と全group identity range/descriptor枠合算。BYTES/STRING/FUNCTION_REF/RAW_PTR actor引数のexact immutable backing/code/lifetime retention、独立source/recipient unsafe scope・bits-only・target proof/pinなし、actual selected path/mode・原operation/service occurrence・scope/actor/gen・実START receiptとactual envelope。元typed SSAの全plain/selector値から実child argument bankを機械的に再構成、保護leafはactual transport receiptでのみ置換、未実装active protected leafは事前拒否。D08 独立参照実行器のtop-level registered storage普通・qualified reference/rawのactual source SSA/read cell・scope/lease・typed path・raw証拠、実COPY/MOVE後継とSTATIC/TLS/通常参照の実result consumerを結線。D09 declared GLOBAL/REGISTERED_REGION exact実登録由来、非BORROW COPY/MOVE selected sourceの生存証明、actual captured ordinary EntryLoanのborrowPolicy/TypeId、actual scope close disposition3 registered MODULE/THREAD destinationの実typed cell・destination proof。helperは同一機械builderの実rows又はexact accepted FunctionEntryから保護frame entry registry/元args packet/実全active loan populationをdirectory gate下再確認し、normal/global/TLS Bindingと元frame紐付け。CALL_ONLY/FORBID/RETURN_ONLYの保存前拒否・DECLARED_DESTINATION exact profile/実source and destination grants・実lease祖先の確認を追加。7補足根拠追加、Java17 exact staged index build成功。 追加施工：D11 actual actor terminal producerは実accepted FunctionEntryと実child/gen/frame/cleanup・completion/registered HEAP_OWNER結果escrow/charged backing、宣言済みActorTerminalValue又は未宣言時の実private completion選択（normal/typed exception）を検証。元packet登録・escrow scope/identity/lifetime/custody/storage・terminal event/clockと受取後settlement/recipient packetを共通v2 actor registryに固定、全consumerは同一geometry。join/detached supervisorは実登録された元packetとactual physical terminal/reaper/quiescenceに結合。actual CAPABILITY_HANDLE/TASK/THREAD terminal ownerの現live escrow→recipient registry row/holder/payload/descriptor移管、RAW_PTR actual源・受取unsafe grantとbits-only、immutable backing/function actual recipient lifetime retentionを追加。OwnerForest実grouped top typed aliasはexact path/source occurrence+referent owner/allocation/genを発見/許可照合後、同一moving forestのactual successorをbinding/再観測/SSA slot置換、独立leafとrange識別。actor spawnとterminal joinの両consumerを結線しnullable presentを実selectorと区別。D11 actual detached sole reaper claim/clock descendant/quiescence/TLS/cleanup/escrow registration、共通typed owner/reference/carrier/raw/immutable transferでactual supervisor custody packetを作成してから既存実effect providerによる元frame/bitmap release又はhistory保全をexact receiptと物理stateで再照合、CONSUMED/RETIREDは最後。canonical及びactual private completion choiceの実known処理。D11 gated actor普通NONOWNING/borrow/dynamic whole loanはactual source/extent/active path、child actor/gen/scope/lifetime・real START・scope policy、owner forestに同時移るtop aliasを独立leaseから分離し、独立leafは実lease/descriptor/typed receipt、combined identity/descriptor/slice/lease/view容量を照合してgated child argument bankへ。Dynamic native GET及び実body writer（in-place/relocation）はactual D11 clock/範囲/事前race guard・typed mutationのcombined reserved capacity・既知効果後のactual metadata rebase/clock commit、no foreign-owner shortcut。actor dynamic entryは実parent START→child ENTER/HBと元source actor証拠を保持。D09 actor immutable READ依存は同一FunctionEntryのactual actor-origin/normal privateを区別し、actual parentSTART/args receipt/child ENTER/HBとoriginal backing/lifetime/actual known closeを接続。D08 owner forest内raw cellは実source/dest typed path/64bit bits/unsafe permissionを事前予約・実開始後reobserve、target pin/proofを生成せず、native direct/actor/storage/scoped/detachedと独立参照実行器で実consumerへ。参照独立実行器の普通借用control+same-lease dependent viewの全件explicit grouped custody（child/pin/cleanup/UNKNOWN及び未選択依存拒否、実recipient grantとunique holder change/全actual successor）。参照actor root結果は早期parent transferをchild-owned escrowへ変更、actual backing reservation、declared return/actual returned lease successor/terminal種別（actual cancellation proof）、actual terminal/handle preflight/TERMINAL_JOIN後のcurrent holder actual result transfer、同一意味/typed control/registered source closureを照合、known handle retireとdetached supervisor実settlement、開始後UNKNOWNは実結果owner保持。11補足根拠追加、Java17 exact staged index build成功。 追加施工。登録済みstorageと動的owner forestの通常借用control/viewの全同一leaseを対象とする明示group、dependent-first/control-lastの移管。dynamic actorの実captured sourceと保持entry祖先の照合。実actor terminal producerのgraph/frame/statusとv3保護registry、RETURNED/CANCELLEDの受取側投影。独立参照実行器の実actor handle MOVEとprivate completion投影。Java 17のstaged index構築成立。 追加施工。native固定pathのprivate call・return・actor spawnにおけるunique BORROW controlと同一lease dependent viewの実group、既存leaseのholder一回移転とentry/closeの一回解放。dynamic element通常参照GETの実D11 read・source type/path・protected lease receipt registry、実frame entryと退役閉包、captured array/ordinary originのactor及び登録済みstorageの帰属。native actorの実登録ServiceError・可視failure投影・独立typed exception supervisor custody・v3 registry照合、declared ReturnErrorの正常R保持。参照実行器の同一規則とprivate argument/return/cleanupの別frame actual successor・source/recipient観測。Java 17 exact index構築成立。 追加施工。native actor gated spawnのtop SSAとruntime-variable stored cellの同じ借用control/viewを完全母集団として一括予約・実境界でpublicationし、実entry/closure receiptにcontrolling cellとTypeIdを保持。native actor terminal join/detached固定path groupの実escrow transfer、実result消費不明時のresult_state UNKNOWNおよび実recipient/supervisor packet保持。借用dynamic arrayのraw/qualified shared/関数・immutable既存経路を実typed pathとD11 read/予約で結合。独立参照実行器のprivate frame/cleanup及びactor prebirthの実未開始・不明時の保護reservation処置、実detached/failure supervisorのactor handle専用custodyと同じD20上限内mechanical metadata予約。Java 17 exact index構築成立。 追加施工。native terminal join/detachedの固定pathとruntime-variable stored cellの同一leaseを単一complete groupに統合し、実terminal/reaper始動後の独立再観測、dependent-first/control-last、exact per-leaf identity range、実recipient cell/descriptorと同じgroupの実live母集団再照合。native nested dynamic READからcross-referent RETURN_BORROWを実captured array originとactual referent lease ancestor・parent survival・返却root/descendant再結合・registry closureへ接続。独立参照実行器の実capability resource安定identity、実source/recipient境界、登録supervisor custodyのexact typed capability leaf・同じD20予算と実receipt、未確定時のresource UNKNOWN保持。Java 17 exact index構築成立。",
       "known_remaining": [
-        "native mixed terminal join/detachedの固定path＋runtime-variable owner forest同一lease complete group、private call/return及びregistered storage mixed groupと実controlling lease移出closure、全publisherの組合せ物理予約。",
-        "dynamic nested read RETURN_BORROWのcross-referent実親lease保持と許可済みborrow_element WRITE/storeの実typed recipient custody。その他SSA_ONLY型のuser storage禁止は正本通り。",
+        "native private call/return及びregistered storageのfixed SSA＋runtime-variable owner-forest mixed groupと実controlling lease移出closure。全publisher間の物理metadata予約合成及び実recipient-owned arena寿命、terminal groupのshared/linear/owner等と同じprefixの実consumer。",
+        "許可済みdynamic-array borrow_element WRITE経由のcopyable typed store（ordinary/raw/shared）の実source/recipient・D11 eventとprotected custody。owner-consuming set/pop/push/resizeやSSA_ONLY user storage拒否は正本条件維持。",
         "C ABI NativeCursorEntry/Decode/Pack kernelとpost-promotion P validator施工済み。DP15のhardware native wrapper、実承認caller/prefix/stack extent、dynamic pack allocatorとprivate FunctionEntryの接続が残る。",
         "DP15の7targetプラットフォームproducer、guard/ABI/runtime/OS endpoint、D20 broker、native carrier/cleanup/frame/loan、TLS・worker/main lifecycle、typed packet、DI16の独立参照実行器の実authority。"
       ]
@@ -47,10 +47,10 @@
     "command": "javac --release 17 --add-modules jdk.incubator.foreign -encoding UTF-8 -d <private-index-class-output> <260 Java index blobs>",
     "exit_code": 0,
     "sources": 260,
-    "class_files": 2810,
-    "class_bytes": 14645497,
-    "staged_sources_sha256": "e3da53075e9e6eb7576ef28d9c04195e8c22b4fdeef3f501dbd66d34756faad9",
-    "diagnostic": "途中のspecial-read snapshotには次のmixed group allocatorの依存未含有を観測。mixed group関連sourceを結合後にArrayList import不備1件を是正、全260 sourceと正本pinを確定して再構築 exit 0、jdk.incubator.foreign警告1件。",
+    "class_files": 2816,
+    "class_bytes": 14708560,
+    "staged_sources_sha256": "292c773fe5d9d1794be5cdf13c0a7c00863fe043693b3045e052ef66088d6d62",
+    "diagnostic": "jdk.incubator.foreign incubator警告1件、Java 17 exact staged index build exit 0。",
     "product_execution": "NOT_RUN",
     "quality": "NOT_RUN"
   },
@@ -76,8 +76,8 @@
     {
       "path": "src/main/java/aic/R8ActorRuntime.java",
       "unit": "DI12",
-      "sha256": "792465d1d34d57f8eaa2f4a0582d34e1b4ff2b3508417dd260e0b062c877fb0b",
-      "bytes": 63439
+      "sha256": "dedc7b73df03c003d17d4b9d17420199799c0f27a416ac66b8094161b69af98b",
+      "bytes": 66220
     },
     {
       "path": "src/main/java/aic/R8BranchPlacement.java",
@@ -90,6 +90,12 @@
       "unit": "DI12",
       "sha256": "7262a1d915fe72437935e9ae3db56f8923f033ce47007f414029c88d24c7fc95",
       "bytes": 58800
+    },
+    {
+      "path": "src/main/java/aic/R8CapabilityRuntime.java",
+      "unit": "DI12",
+      "sha256": "2e9caab02563a05bc8eeef5b1dd5b6cd0029f9439a509a79b644779e07961f3d",
+      "bytes": 25436
     },
     {
       "path": "src/main/java/aic/R8ConcurrencyLedger.java",
@@ -202,8 +208,8 @@
     {
       "path": "src/main/java/aic/R8MemoryOwnership.java",
       "unit": "DI12",
-      "sha256": "f8c345ff745dbbc79db94f34c49cece541350b09c27fb68ae8ebe38e14ee70e1",
-      "bytes": 70258
+      "sha256": "a0102decd06396c6bd5da91683935ca755aa7c6b31f6b4585185faf319621c13",
+      "bytes": 70326
     },
     {
       "path": "src/main/java/aic/R8MemoryState.java",
@@ -244,8 +250,8 @@
     {
       "path": "src/main/java/aic/R8NativeActorOwnerTransport.java",
       "unit": "DI12",
-      "sha256": "1ccba03274b8aae6f8d1bf5cbd251be6321a113f3f5fd3876ca3ad508db3c025",
-      "bytes": 28469
+      "sha256": "a44a5c88025696e0fb704bca5d9d368b0d5aedc1234fd96969d5850bef1ca64a",
+      "bytes": 28562
     },
     {
       "path": "src/main/java/aic/R8NativeActorResultCarrier.java",
@@ -268,8 +274,8 @@
     {
       "path": "src/main/java/aic/R8NativeActorResultTransport.java",
       "unit": "DI12",
-      "sha256": "7e6b3a4d79245626e7d6f2f242b5914bed5cf6bd6a3f5b5087ffbf9183a41d31",
-      "bytes": 69600
+      "sha256": "89b57ec96ae901034a10657c882bb9ff78363be773afe1b960ca18f158a255ff",
+      "bytes": 78379
     },
     {
       "path": "src/main/java/aic/R8NativeActorServices.java",
@@ -316,8 +322,8 @@
     {
       "path": "src/main/java/aic/R8NativeArenaAllocator.java",
       "unit": "DI12",
-      "sha256": "33233b08714aa95ceb0f5d993dd05bd3e3228599e36348f5e75ce6fbdefe918e",
-      "bytes": 468712
+      "sha256": "8519351383ba11cd20f230c892b79402db9789ebce9c957752d3875b0f17bd8c",
+      "bytes": 480256
     },
     {
       "path": "src/main/java/aic/R8NativeArenaDispatch.java",
@@ -352,8 +358,8 @@
     {
       "path": "src/main/java/aic/R8NativeCallBorrow.java",
       "unit": "DI12",
-      "sha256": "36f4602f8213564220a2fac510e5fd725877cd15c3c141dc3465aefeb9c854af",
-      "bytes": 95386
+      "sha256": "21530a99fe842ab110a35ff13229aeefa5c094df504975403baf9b5d26c7651e",
+      "bytes": 103452
     },
     {
       "path": "src/main/java/aic/R8NativeCallFrames.java",
@@ -430,8 +436,8 @@
     {
       "path": "src/main/java/aic/R8NativeDetachedResultSettlement.java",
       "unit": "DI12",
-      "sha256": "e8ba1ba766eae96089434bc985c5954f1d19737a3d273537c6995d1d83b671c8",
-      "bytes": 14479
+      "sha256": "699ea868c98694dbd5b5fa0d1823c95c800c262cb3df28bbdfec8e2e69f36931",
+      "bytes": 14736
     },
     {
       "path": "src/main/java/aic/R8NativeDirectOwnerTransfer.java",
@@ -478,8 +484,8 @@
     {
       "path": "src/main/java/aic/R8NativeDynamicReadLoans.java",
       "unit": "DI12",
-      "sha256": "2b0eb6f6840022c905158d254474e3a5bfaf74caed88d7755f043681dd3bd1fc",
-      "bytes": 22443
+      "sha256": "c17a346706406473b1c2910aa60ebcc2c5c7e1f314e15995387a637c99fb9b80",
+      "bytes": 23518
     },
     {
       "path": "src/main/java/aic/R8NativeDynamicSpecialRead.java",
@@ -532,8 +538,8 @@
     {
       "path": "src/main/java/aic/R8NativeFunctionTransport.java",
       "unit": "DI12",
-      "sha256": "9be9dfe5c0928359a0d3701f415c366cac47599bb8a2c6fd8d40056b5691fd8f",
-      "bytes": 139407
+      "sha256": "dae0637a2c8fb5a858fe4151b04f92d78ca7b1c5358209e6296ecba197ec2261",
+      "bytes": 139435
     },
     {
       "path": "src/main/java/aic/R8NativeGuardLowering.java",
@@ -604,8 +610,8 @@
     {
       "path": "src/main/java/aic/R8NativeNestedBorrowGroup.java",
       "unit": "DI12",
-      "sha256": "8f1f0de67fd36e6a7069190bdda2a7311115af82d6b1c3cfd6a7cf5e755f6eec",
-      "bytes": 36255
+      "sha256": "ba866816363319e8818ade9afc8733a0c0d142738faec0a43490b2c5fb9b1424",
+      "bytes": 44788
     },
     {
       "path": "src/main/java/aic/R8NativeNestedLinearViews.java",
@@ -712,8 +718,8 @@
     {
       "path": "src/main/java/aic/R8NativeScopedForestShares.java",
       "unit": "DI12",
-      "sha256": "59a4798e9a265c84b7b256cff8a9ad3be169aa7efe506f7c4b02664d9cf38016",
-      "bytes": 17932
+      "sha256": "b7ba6942302ac1784a905a41af3067408c2cbaaacbb0a44cf7a1e2cde073ffa8",
+      "bytes": 23541
     },
     {
       "path": "src/main/java/aic/R8NativeSelector.java",
@@ -832,8 +838,8 @@
     {
       "path": "src/main/java/aic/R8Product.java",
       "unit": "DI12",
-      "sha256": "5bfc6a2cdd814a3d730f37be0951151b01c6e2feb73e0009a0e8391cb8b867fe",
-      "bytes": 137425
+      "sha256": "3982c41eebc22d6e3975a062ca69c87bc5b49f3d77170b2c11be68b4ae3d8b9c",
+      "bytes": 143365
     },
     {
       "path": "src/main/java/aic/R8ReferenceContainedCustody.java",
@@ -1053,6 +1059,16 @@
       "bytes": 5811
     },
     {
+      "path": "docs/r8-design/DP12_NativeCombinedTerminalBorrowGroupSupplement.json",
+      "sha256": "a3dcaf610fba34ea6f9e7ca1ec81617976eda2880a49355f5a8b4d17a1f92fd9",
+      "bytes": 6007
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeCombinedTerminalGroupKernelSupplement.json",
+      "sha256": "8c8b7efbe99579de169632490abcf3149781a3c942f4001dffc6826e67b891fa",
+      "bytes": 2863
+    },
+    {
       "path": "docs/r8-design/DP12_NativeContainedRawCustodySupplement.json",
       "sha256": "ca32479866a4bddeb358ec44deb53b1532c8b497f1fcd57345e313eea9486a07",
       "bytes": 5328
@@ -1136,6 +1152,11 @@
       "path": "docs/r8-design/DP12_NativeNestedBorrowGroupSupplement.json",
       "sha256": "9c714cc61c3c612a1a6d56e67d918993fbae7e75ccd4e047334c0a083e96e71b",
       "bytes": 4648
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeNestedReadReturnBorrowSupplement.json",
+      "sha256": "b251c8862c2130e513bd4c318cc551a2b70235aeadd0d442b12f3f3989f1392d",
+      "bytes": 5290
     },
     {
       "path": "docs/r8-design/DP12_NativeOccurrenceRecordSupplement.json",
@@ -1366,6 +1387,11 @@
       "path": "docs/r8-design/DP12_ReferenceSupervisorActorHandleCustodySupplement.json",
       "sha256": "2f1f71d041dd1002214badf261e38338c829de4a7b23d776ca327012f32fc459",
       "bytes": 3102
+    },
+    {
+      "path": "docs/r8-design/DP12_ReferenceSupervisorCapabilityCustodySupplement.json",
+      "sha256": "32fff1d6249be9586d588f5f7e7f0a95f8140d12207584abf5b9be34a757eecc",
+      "bytes": 3157
     }
   ],
   "integration_correction": {
@@ -1374,5 +1400,5 @@
   },
   "implementation_handoff": "NOT_CREATED",
   "quality": "NOT_RUN",
-  "resume": "DI12のmixed terminal/private/storage group、借用RETURN_BORROW・許可済み書込と実custody closure、全publisher物理予約合成を続行。DI17施工完了。DI12からDI13以降の依存施工へ進み、DI24引渡し後に独立品質工程。"
+  "resume": "DI12 mixed private/storage custody、全publisher物理arena予約・recipient寿命、borrowed WRITEの実typed storage closureを続行。DI17施工完了。DI12からDI13以降の依存施工へ進み、DI24引渡し後独立品質工程。"
 }
