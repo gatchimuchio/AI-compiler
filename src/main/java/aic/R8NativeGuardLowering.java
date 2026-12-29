@@ -311,7 +311,8 @@ final class R8NativeGuardLowering {
         Reg quiescence=field(b,shared,"SharedScopeRecord","quiescence");
         require(b,not(b,eq(b,quiescence,b.literal(R8NativeSidecars.enumCode("ENUM_QUIESCENCE","UNKNOWN")))),unknown);
         constant(b,quiescence,R8NativeSidecars.enumCode("ENUM_QUIESCENCE","ACTIVE"),owner);
-        equal(b,field(b,lease,"LeaseRecord","holder_scope"),field(b,shared,"SharedScopeRecord","original_owner"),unknown);
+        Reg controlHolder=lookup(b,table(b,directory,"OwnerScopeRecord",unknown),field(b,lease,"LeaseRecord","holder_scope"),unknown);
+        nonzero(b,field(b,controlHolder,"OwnerScopeRecord","actor_id"),unknown);nonzero(b,field(b,controlHolder,"OwnerScopeRecord","lifetime_id"),unknown);
         nonzero(b,field(b,reference.allocation(),a,"sync_binding_id"),unknown);
         if(direct)b.jump(owner);else sharedMember(b,directory,reference,shared,actor,scope,owner,unknown);
         b.jump(shareReady);

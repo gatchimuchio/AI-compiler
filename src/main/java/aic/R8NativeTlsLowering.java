@@ -50,6 +50,10 @@ final class R8NativeTlsLowering {
     record Slot(Reg moduleIdentity,Reg moduleGeneration,Reg globalIdentity,Reg allocationId,Reg generation,Reg ownerScope,Reg lifetime,
                 Reg workerId,Reg workerGeneration,Reg extent,Reg rootCellId,Reg rootType,Reg rootPath,Reg physicalAddress,Reg rights,
                 Reg registrationEvidence,Reg initializedEvidence,Reg moduleEvidence,Reg accessEvidence){}
+    /** Independently admitted exact stored value/worker lifetime. The provider must retain the actual source and designated move admission. */
+    record ValueLifetime(Reg runtimeInstance,Reg runLedger,Reg ledgerGeneration,Reg authority,Reg actor,Reg actorGeneration,Reg executingScope,Reg sourceSite,
+                         Reg reservation,Reg memoryObservation,Reg storageAllocation,Reg storageGeneration,Reg storageScope,Reg storageLifetime,
+                         Reg lower,Reg upper,Reg typeIndex,Reg write,Reg designatedMove,Reg evidence){}
     record Start(Reg status,Reg evidence){}
     enum Failure {WRONG_THREAD,INVALID_SLOT_OR_REFERENCE,UNINITIALIZED,OWNERSHIP_OR_RIGHTS,RESOURCE_LIMIT}
     record KnownFailure(Reg observation,Reg errorCode){}
@@ -61,6 +65,9 @@ final class R8NativeTlsLowering {
         R8NativeAddressLowering.Binding addressBinding(R8WordBuilder b,Request request,Admission admission,Label unavailable,Label unknown);
         /** Actual protected live TLS registration lookup by allocation/generation on this worker. No native call under gate. */
         Slot slot(R8WordBuilder b,Request request,Admission admission,IdentityCurrent current,Worker worker,Reg directory,Reference reference,Label unavailable,Label denied,Label unknown);
+        /** Exact protected typed carrier and scope/worker lifetime admission, no user effect or storage mutation. */
+        ValueLifetime valueLifetime(R8WordBuilder b,Request request,Admission admission,Worker worker,Slot slot,Reg directory,
+                                    R8NativeMemoryTransaction.AccessPlan access,ValueShape actual,boolean write,Label unavailable,Label denied,Label unknown);
         /** Actual start record and exact token LIVE -> IN_FLIGHT in pre-reserved evidence; no outer gate/provider call. */
         Start start(R8WordBuilder b,Request request,Admission admission,Token token,Reg directory);
         /** Retain/settle actual completed memory or address observation; the provider issues the exact DP10 continuation. */
@@ -91,8 +98,7 @@ final class R8NativeTlsLowering {
         Label deniedBefore=b.label("tls-denied-before"),unknownBefore=b.label("tls-unknown-before"),unavailable=b.label("tls-unavailable"),unknown=b.label("tls-unknown");
         IdentityCurrent initial=R8NativeActorLowering.currentIdentity(b,env.context(),unknownBefore);equal(b,env.actor(),initial.actorId(),unknownBefore);equal(b,env.scope(),initial.actorScope(),unknownBefore);
         Admission admission=runtime.admit(b,request,initial,token.single(),deniedBefore,unknownBefore);checkAdmission(b,admission,initial,token.single(),unknown);
-        if(!address&&!R8NativeOrdinaryDispatch.supportsPlain(env.graph(),write?request.actualOperands().get(1).type():request.payload().type())){
-            // Protected TLS values need a scope-correct prepared owner/descriptor handoff. No effect start or fallback copy is safe yet.
+        if(!address&&!R8NativeOrdinaryDispatch.supportsGlobal(env.graph(),write?request.actualOperands().get(1).type():request.payload().type(),!write)){
             b.jump(unavailable);
         }else{
             Worker worker=runtime.currentWorker(b,request,admission,initial,unavailable,unknown);worker(b,initial,worker,unknown);
@@ -200,33 +206,62 @@ final class R8NativeTlsLowering {
         Table cellIds=slice(b,directory,field(b,ref.allocation(),a,"cell_table_ref"),"ID_WORD",invalid);R8NativeAddressLowering.contains(b,cellIds,slot.rootCellId(),invalid);
         atMost(b,ref.upper(),slot.extent(),denied);
     }
+    private static void lifetime(R8WordBuilder b,Runtime runtime,Request request,Admission admission,Worker worker,Slot slot,Reg directory,
+                                 R8NativeMemoryTransaction.AccessPlan access,ValueShape value,boolean write,Label unavailable,Label denied,Label unknown){
+        ValueLifetime actual=runtime.valueLifetime(b,request,admission,worker,slot,directory,access,value,write,unavailable,denied,unknown);
+        if(actual==null)throw invalid("Actual protected TLS value lifetime admission unavailable");
+        var expectedEnd=checkedAdd(b,access.reference().offset(),access.access().size(),unknown);
+        List<Reg> supplied=List.of(actual.runtimeInstance(),actual.runLedger(),actual.ledgerGeneration(),actual.authority(),actual.actor(),actual.actorGeneration(),actual.executingScope(),actual.sourceSite(),actual.reservation(),actual.memoryObservation(),
+                actual.storageAllocation(),actual.storageGeneration(),actual.storageScope(),actual.storageLifetime(),actual.lower(),actual.upper(),actual.typeIndex(),actual.write(),actual.designatedMove());
+        List<Reg> observed=List.of(admission.runtimeInstance(),admission.runLedger(),admission.ledgerGeneration(),admission.authority(),admission.actor(),admission.actorGeneration(),admission.actorScope(),admission.sourceSite(),admission.memoryReservation(),admission.memoryObservation(),
+                slot.allocationId(),slot.generation(),slot.ownerScope(),slot.lifetime(),access.reference().offset(),expectedEnd,request.environment().index(b,value.type()),b.literal(write?1:0),b.literal(write&&value.type().linear()?1:0));
+        for(int i=0;i<supplied.size();i++)equal(b,supplied.get(i),observed.get(i),denied);nonzero(b,actual.evidence(),unavailable);
+    }
     private static void memory(R8WordBuilder b,Runtime runtime,Request request,Admission admission,IdentityCurrent initial,Worker worker,
                                R8NativeAddressLowering.Binding binding,boolean write,Terminal terminal,Label unavailable,Label unknown){
         var ordinary=Objects.requireNonNull(binding.ordinary(),"Actual TLS ordinary memory admission required");Environment env=request.environment();
         ValueShape source=request.actualOperands().get(0),value=write?request.actualOperands().get(1):request.payload();var layout=env.layouts().get(value.type().id());long size=layout.size().longValueExact(),alignment=layout.alignment().longValueExact();
+        boolean leaf=R8NativeManagedLowering.supportsProtectedLeaf(value.type()),aggregate=R8NativeAggregateMemory.supports(env.graph(),value.type()),aggregateStore=aggregate&&write,plain=!leaf&&!aggregate;
+        if(!write&&!value.type().copyable()||write&&!value.type().copyable()&&(!value.type().linear()||!value.type().movable()))throw invalid("Exact TLS copy or designated linear store required");
         Label attempt=b.label("tls-memory-attempt"),outsideCapacity=b.label("tls-memory-stage-capacity"),lockedCapacity=b.label("tls-memory-capacity"),postCapacity=b.label("tls-memory-staged-capacity"),lockedUnavailable=b.label("tls-memory-unavailable"),lockedUnknown=b.label("tls-memory-unknown"),
-                denied=b.label("tls-memory-denied"),uninit=b.label("tls-memory-uninitialized"),postDenied=b.label("tls-memory-staged-denied"),postUnknown=b.label("tls-memory-staged-unknown"),conflict=b.label("tls-memory-race"),startRefused=b.label("tls-memory-start-refused"),startUnknown=b.label("tls-memory-start-unknown"),started=b.label("tls-memory-started");
+                denied=b.label("tls-memory-denied"),uninit=b.label("tls-memory-uninitialized"),postDenied=b.label("tls-memory-staged-denied"),postUnknown=b.label("tls-memory-staged-unknown"),postUnavailable=b.label("tls-memory-value-unavailable"),postUninit=b.label("tls-memory-value-uninitialized"),postLimit=b.label("tls-memory-value-limit"),conflict=b.label("tls-memory-race"),startRefused=b.label("tls-memory-start-refused"),startUnknown=b.label("tls-memory-start-unknown"),started=b.label("tls-memory-started");
         b.mark(attempt);R8NativeRaceLowering.Staging stage=size!=0||write?ordinary.authority().stage(b,binding.runtime(),request.node(),outsideCapacity,unknown):null;
-        var ids=size!=0?R8NativeRaceLowering.reserve(b,binding.runtime(),stage,unknown):null;
+        var ids=aggregateStore?R8NativeRaceLowering.reserveAggregate(b,binding.runtime(),stage,unknown):size!=0?R8NativeRaceLowering.reserve(b,binding.runtime(),stage,unknown):null;
         Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory);acquire(b,gate);Token token=token(b,request,admission,initial,worker,directory,denied,lockedUnknown);
         Reference ref=reference(b,directory,source.single(),env.index(b,source.type()),denied,lockedUnknown);
         Slot slot=runtime.slot(b,request,admission,initial,worker,directory,ref,lockedUnavailable,denied,lockedUnknown);verifySlot(b,directory,ref,slot,worker,denied,lockedUnknown);
-        var access=R8NativeMemoryTransaction.ordinaryPreflight(b,directory,source.single(),env.index(b,source.type()),env.index(b,value.type()),env.actor(),env.scope(),b.literal(size),alignment,!write,write,!write,write||size==0,false,denied,denied,uninit,lockedUnknown);
+        var access=R8NativeMemoryTransaction.ordinaryPreflight(b,directory,source.single(),env.index(b,source.type()),env.index(b,value.type()),env.actor(),env.scope(),b.literal(size),alignment,!write,write,plain&&!write||aggregate,leaf||write||size==0,false,denied,denied,uninit,lockedUnknown);
         ordinary.authority().admitAccess(b,binding.runtime(),directory,request.node(),access,denied,lockedUnknown);
-        if(!write)R8NativeMemoryTransaction.initializedPlainPieces(b,directory,access,env,value,uninit,lockedUnknown);
+        if(!write&&plain)R8NativeMemoryTransaction.initializedPlainPieces(b,directory,access,env,value,uninit,lockedUnknown);
         var event=ordinary.authority().prepare(b,binding.runtime(),directory,request.node(),size!=0,lockedCapacity,lockedUnknown);
         if((size!=0)!=(event.clock()!=null))throw invalid("TLS memory event clock differs");
         equal(b,event.sourceSite(),admission.sourceSite(),postUnknown);equal(b,event.actorGeneration(),admission.actorGeneration(),postUnknown);equal(b,event.reservationId(),admission.memoryReservation(),postUnknown);equal(b,event.observationId(),admission.memoryObservation(),postUnknown);
         R8NativeRaceLowering.Prepared race=null;if(size!=0){
             equal(b,event.eventId(),event.clock().eventId(),postUnknown);equal(b,event.clock().actorId(),admission.actor(),postUnknown);equal(b,event.clock().actorGeneration(),admission.actorGeneration(),postUnknown);
             racePreflight(b,directory,access.reference(),b.literal(size),event.clock().clockId(),write,conflict,postUnknown);
-            race=R8NativeRaceLowering.prepare(b,binding.runtime(),directory,access.reference(),b.literal(size),access.access().address(),event.actorGeneration(),event.clock().clockId(),event.eventId(),event.observationId(),write,stage,ids,postCapacity,postUnknown);
+            if(!aggregateStore)race=R8NativeRaceLowering.prepare(b,binding.runtime(),directory,access.reference(),b.literal(size),access.access().address(),event.actorGeneration(),event.clock().clockId(),event.eventId(),event.observationId(),write,stage,ids,postCapacity,postUnknown);
         }else constant(b,event.eventId(),0,postUnknown);
-        R8NativeRaceLowering.Region scratch=!write?null:size!=0?race.remainingSliceScratch(b,postUnknown):new R8NativeRaceLowering.Region(stage.slices().base(),binary(b,"LSHR",stage.slices().extent(),b.literal(3)),stage.slices().extent(),stage.slices().chargeId());
-        var transaction=R8NativeMemoryTransaction.preparePlainTransaction(b,directory,access,env,value,event.reservationId(),event.observationId(),scratch,write,postCapacity,postDenied,postUnknown);
+        R8NativeMemoryTransaction.PlainTransaction plainTransaction=null;R8NativeManagedLowering.ProtectedTransaction protectedTransaction=null;
+        R8NativeAggregateMemory.Store store=null;R8NativeAggregateMemory.Publication publication=null;
+        if(aggregate){
+            var prepared=R8NativeAggregateMemory.prepareValues(b,env,directory,access,value,!write,false,ordinary,request.node(),postUnavailable,postLimit,postDenied,postUninit,postUnknown);
+            lifetime(b,runtime,request,admission,worker,slot,directory,access,value,write,postUnavailable,postDenied,postUnknown);
+            if(aggregateStore){
+                var combined=R8NativeRaceLowering.prepareAggregateStore(b,binding.runtime(),directory,access.reference(),b.literal(size),access.access().address(),event.actorGeneration(),size!=0?event.clock().clockId():b.literal(0),event.eventId(),event.observationId(),stage,ids,size!=0,prepared,postCapacity,postUnknown);
+                race=combined.race();publication=combined.result();store=R8NativeAggregateMemory.prepareStore(b,directory,prepared,race.remainingSliceScratch(b,postUnknown),postCapacity,postDenied,postUnknown);
+            }
+        }else if(leaf){
+            var mutation=new R8NativeManagedLowering.MutationBinding(directory,access,event.reservationId(),event.observationId(),List.of(),List.of());
+            protectedTransaction=write?R8NativeManagedLowering.prepareProtectedStore(b,env,value,mutation,postDenied,postUnknown):R8NativeManagedLowering.prepareProtectedLoad(b,env,value,mutation,false,postDenied,postUnknown);
+            lifetime(b,runtime,request,admission,worker,slot,directory,access,value,write,postUnavailable,postDenied,postUnknown);
+        }else{
+            R8NativeRaceLowering.Region scratch=!write?null:size!=0?race.remainingSliceScratch(b,postUnknown):new R8NativeRaceLowering.Region(stage.slices().base(),binary(b,"LSHR",stage.slices().extent(),b.literal(3)),stage.slices().extent(),stage.slices().chargeId());
+            plainTransaction=R8NativeMemoryTransaction.preparePlainTransaction(b,directory,access,env,value,event.reservationId(),event.observationId(),scratch,write,postCapacity,postDenied,postUnknown);
+        }
         Start start=runtime.start(b,request,admission,token,directory);b.branchZero(start.status(),started);b.branchZero(eq(b,start.status(),b.literal(1)),startUnknown);b.jump(startRefused);
-        b.mark(started);nonzero(b,start.evidence(),startUnknown);R8NativeMemoryTransaction.commitPlainTransaction(b,transaction);
-        if(size!=0){R8NativeRaceLowering.commit(b,race);R8NativeClockLowering.commit(b,event.clock());}release(b,gate);
+        b.mark(started);nonzero(b,start.evidence(),startUnknown);
+        if(aggregateStore)R8NativeAggregateMemory.applyStore(b,store,publication);else if(leaf)R8NativeManagedLowering.commitProtected(b,protectedTransaction);else if(plain)R8NativeMemoryTransaction.commitPlainTransaction(b,plainTransaction);
+        if(race!=null)R8NativeRaceLowering.commit(b,race);if(size!=0)R8NativeClockLowering.commit(b,event.clock());release(b,gate);
         ordinary.authority().committed(b,binding.runtime(),request.node(),event,race,unknown);complete(b,runtime,request,admission,start,event.observationId(),terminal,unknown);
         b.mark(startRefused);release(b,gate);ordinary.authority().notStarted(b,binding.runtime(),request.node(),event,unknown);b.jump(unavailable);
         b.mark(startUnknown);release(b,gate);b.jump(unknown);
@@ -235,6 +270,9 @@ final class R8NativeTlsLowering {
         b.mark(lockedUnknown);release(b,gate);b.jump(unknown);
         b.mark(postDenied);release(b,gate);ordinary.authority().notStarted(b,binding.runtime(),request.node(),event,unknown);fail(b,runtime,request,admission,Failure.OWNERSHIP_OR_RIGHTS,terminal,unknown);
         b.mark(postUnknown);release(b,gate);ordinary.authority().notStarted(b,binding.runtime(),request.node(),event,unknown);b.jump(unknown);
+        if(leaf||aggregate){b.mark(postUnavailable);release(b,gate);ordinary.authority().notStarted(b,binding.runtime(),request.node(),event,unknown);b.jump(unavailable);}
+        if(aggregate){b.mark(postUninit);release(b,gate);ordinary.authority().notStarted(b,binding.runtime(),request.node(),event,unknown);fail(b,runtime,request,admission,Failure.UNINITIALIZED,terminal,unknown);
+            b.mark(postLimit);release(b,gate);ordinary.authority().notStarted(b,binding.runtime(),request.node(),event,unknown);fail(b,runtime,request,admission,Failure.RESOURCE_LIMIT,terminal,unknown);}
         if(size!=0){b.mark(conflict);release(b,gate);ordinary.authority().notStarted(b,binding.runtime(),request.node(),event,unknown);Reg observed=runtime.notStarted(b,request,admission);nonzero(b,observed,unknown);b.trap("RACE_GUARD_FAILURE",null);}
         if(size!=0||write){b.mark(postCapacity);release(b,gate);ordinary.authority().notStarted(b,binding.runtime(),request.node(),event,unknown);growth(b,runtime,request,admission,binding,terminal,attempt,unavailable,unknown);}
         b.mark(lockedCapacity);release(b,gate);growth(b,runtime,request,admission,binding,terminal,attempt,unavailable,unknown);

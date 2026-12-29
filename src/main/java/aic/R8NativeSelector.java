@@ -49,6 +49,7 @@ final class R8NativeSelector {
         void publishManagedPhi(R8WordBuilder b,NativeContext context,List<PendingPhi> actual,Label invalid);
         R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext context,Function function,Label invalid);
         Reg denied(R8WordBuilder b,NativeContext context,boolean gateClosed);
+        Reg holdGateDenial(R8WordBuilder b,NativeContext context,Reg originalStatus,Label unknown);
     }
     private static AicException defect(String text){return new AicException("E_LOWERING",text);}
     private final R8LegalIR.Result legal;
@@ -205,6 +206,7 @@ final class R8NativeSelector {
     }
     private void failure(Label label,boolean gateClosed){
         builder.mark(label);builder.source(List.of(declaration),List.of());Reg observed=boundary.denied(builder,context,gateClosed);Label unknown=builder.label("failure-unknown");
+        if(gateClosed)observed=boundary.holdGateDenial(builder,context,observed,unknown);
         Reg admissible=builder.binary("OR",builder.binary("EQ",observed,builder.literal(1)),builder.binary("OR",builder.binary("EQ",observed,builder.literal(2)),builder.binary("EQ",observed,builder.literal(3))));
         builder.branchZero(admissible,unknown);builder.move(R8NativePrivateCalls.status(legal.graph().target()),observed);builder.jump(epilogue);builder.mark(unknown);builder.status(2);
     }

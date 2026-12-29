@@ -29,6 +29,10 @@ final class R8Product {
     static final String DP12_PARTIAL_DYNAMIC_DISCARD_SUPPLEMENT_SHA256 = "ab2e47bce543bb7812c630369e60f97c266ddb5e40397827180ba5ab9837beaf";
     static final String DP12_MODULE_LIFECYCLE_SUPPLEMENT_SHA256 = "9498c5d5da38450ccf6098f9f954a43ac1169a02b20e55bd0ca3fb5f00023080";
     static final String DP12_CONTAINED_RETIREMENT_SUPPLEMENT_SHA256 = "bce8a545f687580f9fa19e59f299dea6988996abadb3c374785c78b0f7c037ea";
+    static final String DP12_OWNER_FOREST_R3_SUPPLEMENT_SHA256 = "e9f76a7a08927a6d624e4ef2082d9b812f06173558739d77ff94d7bd02500c76";
+    static final String DP12_TLS_SCOPE_CLOSURE_SUPPLEMENT_SHA256 = "146e7f0620cd50a96beca3b78e20a7d6c2deae09c81eca9971fcd34f4685c134";
+    static final String DP12_TLS_WORKER_EXIT_SUPPLEMENT_SHA256 = "0fe2d7e2ad5ee9825b032290f1e381e191f6995fd7cf76c60289eb28d69486b4";
+    static final String DP12_TLS_WORKER_EXIT_R2_SUPPLEMENT_SHA256 = "f35a539e056de9e3510c01391b5817f0901df46e41d04f418e70ea91d6fd28e8";
     static final String DP12_OWNER_FOREST_R2_SUPPLEMENT_SHA256 = "568e3c79c124a0774e7ab4b765eee243109f75c9ca60e2c58a0c11f6bfbd908d";
     static final String DP12_SCOPE_LEASE_RETIREMENT_SUPPLEMENT_SHA256 = "db2b1b107f2d6c049c9088fa3ba17053716779837f515cb2fc827a958014bacf";
     static final String DP12_OWNER_FOREST_SUPPLEMENT_SHA256 = "6ed5cca057898868126c27f0e91ecfec7b5e3c01cd86e22307512d3265ea48ac";
@@ -283,6 +287,30 @@ final class R8Product {
         require("AIC.DesignEvidenceSupplement/1".equals(scopeLeaseCorrection.get("schema"))&&HANDOFF_SHA256.equals(scopeLeaseCorrection.get("basis_handoff_sha256")),"Invalid supplemental scope lease retirement identity");
         for(Object raw:Json.array(scopeLeaseCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental scope lease retirement basis mismatch");}
         require(hashes.putIfAbsent("DP12_NativeScopeAndLeaseRetirementSupplement.json",DP12_SCOPE_LEASE_RETIREMENT_SUPPLEMENT_SHA256)==null,"Duplicate supplemental scope lease retirement geometry");
+        byte[] forestR3=readResource("DP12_NativeOwnershipForestAndShareSupplement_r3.json");
+        requireHash(forestR3,DP12_OWNER_FOREST_R3_SUPPLEMENT_SHA256,"DP12_NativeOwnershipForestAndShareSupplement_r3.json");
+        Map<String,Object> forestR3Correction=object(Json.parse(forestR3));
+        require("AIC.DesignEvidenceSupplement/1".equals(forestR3Correction.get("schema"))&&HANDOFF_SHA256.equals(forestR3Correction.get("basis_handoff_sha256")),"Invalid supplemental forestR3 identity");
+        for(Object raw:Json.array(forestR3Correction.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental forestR3 basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeOwnershipForestAndShareSupplement_r3.json",DP12_OWNER_FOREST_R3_SUPPLEMENT_SHA256)==null,"Duplicate supplemental forestR3 geometry");
+        byte[] tlsScope=readResource("DP12_NativeTlsProtectedAndScopeClosureSupplement.json");
+        requireHash(tlsScope,DP12_TLS_SCOPE_CLOSURE_SUPPLEMENT_SHA256,"DP12_NativeTlsProtectedAndScopeClosureSupplement.json");
+        Map<String,Object> tlsScopeCorrection=object(Json.parse(tlsScope));
+        require("AIC.DesignEvidenceSupplement/1".equals(tlsScopeCorrection.get("schema"))&&HANDOFF_SHA256.equals(tlsScopeCorrection.get("basis_handoff_sha256")),"Invalid supplemental tlsScope identity");
+        for(Object raw:Json.array(tlsScopeCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental tlsScope basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeTlsProtectedAndScopeClosureSupplement.json",DP12_TLS_SCOPE_CLOSURE_SUPPLEMENT_SHA256)==null,"Duplicate supplemental tlsScope geometry");
+        byte[] tlsWorker=readResource("DP12_NativeTlsWorkerExitSupplement.json");
+        requireHash(tlsWorker,DP12_TLS_WORKER_EXIT_SUPPLEMENT_SHA256,"DP12_NativeTlsWorkerExitSupplement.json");
+        Map<String,Object> tlsWorkerCorrection=object(Json.parse(tlsWorker));
+        require("AIC.DesignEvidenceSupplement/1".equals(tlsWorkerCorrection.get("schema"))&&HANDOFF_SHA256.equals(tlsWorkerCorrection.get("basis_handoff_sha256")),"Invalid supplemental tlsWorker identity");
+        for(Object raw:Json.array(tlsWorkerCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental tlsWorker basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeTlsWorkerExitSupplement.json",DP12_TLS_WORKER_EXIT_SUPPLEMENT_SHA256)==null,"Duplicate supplemental tlsWorker geometry");
+        byte[] tlsWorkerR2=readResource("DP12_NativeTlsWorkerExitSupplement_r2.json");
+        requireHash(tlsWorkerR2,DP12_TLS_WORKER_EXIT_R2_SUPPLEMENT_SHA256,"DP12_NativeTlsWorkerExitSupplement_r2.json");
+        Map<String,Object> tlsWorkerR2Correction=object(Json.parse(tlsWorkerR2));
+        require("AIC.DesignEvidenceSupplement/1".equals(tlsWorkerR2Correction.get("schema"))&&HANDOFF_SHA256.equals(tlsWorkerR2Correction.get("basis_handoff_sha256")),"Invalid supplemental tlsWorkerR2 identity");
+        for(Object raw:Json.array(tlsWorkerR2Correction.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental tlsWorkerR2 basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeTlsWorkerExitSupplement_r2.json",DP12_TLS_WORKER_EXIT_R2_SUPPLEMENT_SHA256)==null,"Duplicate supplemental tlsWorkerR2 geometry");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

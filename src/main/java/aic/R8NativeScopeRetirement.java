@@ -37,6 +37,24 @@ final class R8NativeScopeRetirement {
         Reg storageCount(){return storageCount;} Reg aliasCount(){return aliasCount;}
     }
     record Retired(Reg scope,Reg lifetime,Reg storageCount,Reg aliasCount,Reg reservation,Reg terminalEvidence){}
+    enum Refusal { CAPACITY,CONFLICT,START_NOT_ADMITTED }
+    record Start(Reg status,Reg evidence){}
+    /** A charge-covered private observation row. The final publication must not require a new check or allocation. */
+    record PreparedReceipt(Reg identity,Reg row){}
+    interface Observer {
+        /** Actual pre-reserved protected start; 0 STARTED, 1 proven NOT_STARTED, 2 UNKNOWN. No native/provider call under either gate. */
+        Start startLocked(R8WordBuilder b,Prepared actual,Label unknown);
+        PreparedReceipt prepareReceiptLocked(R8WordBuilder b,Prepared actual,Retired retired,Reg startEvidence,Label unknown);
+        void commitReceiptLocked(R8WordBuilder b,PreparedReceipt actual);
+        /** Retain known no-start evidence outside both gates. */
+        Reg refused(R8WordBuilder b,Closure closure,Reservation reservation,Refusal refusal,Reg startObservation);
+        /** Hold closure/ownership/backing authority on unknown observation. */
+        Reg unresolved(R8WordBuilder b,Closure closure,Reservation reservation);
+    }
+    record Outcome(Reg status,Reg observation,Reg storageCount,Reg aliasCount){}
+    private record Committed(Retired actual,Reg receipt){}
+    @FunctionalInterface private interface ScopePreparation {Prepared prepare(R8WordBuilder b,Reg directory,Label growth,Label conflict,Label invalid);}
+
     private R8NativeScopeRetirement(){}
     private static Reg code(R8WordBuilder b,String kind,String member){return b.literal(R8NativeSidecars.enumCode(kind,member));}
     private static Reg at(R8WordBuilder b,Prepared prepared,Reg index){return add(b,prepared.reservation.worklist().base(),binary(b,"MULLO",index,b.literal(STRIDE)));}
@@ -143,20 +161,54 @@ final class R8NativeScopeRetirement {
         return R8NativeArenaAllocator.prepareBorrowReleaseLocked(b,rt,directory,descriptorId,typeIndex,access,conflict,conflict,invalid);
     }
     static void commitFrameBorrowLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeArenaAllocator.BorrowRetirement prepared,Label unknown){
-        Reference ref=prepared.reference();R8NativeArenaAllocator.commitBorrowReleaseLocked(b,rt,directory,ref.allocation(),ref.allocationId(),ref.generation(),prepared.lease(),prepared.leaseId(),unknown);
+        Reference ref=prepared.reference();Label failed=b.label("scope-borrow-unresolved"),done=b.label("scope-borrow-retired");
+        R8NativeArenaAllocator.commitBorrowReleaseLocked(b,rt,directory,ref.allocation(),ref.allocationId(),ref.generation(),prepared.lease(),prepared.leaseId(),failed);b.jump(done);
+        b.mark(failed);setField(b,prepared.lease(),L,"state",code(b,"ENUM_LEASE_STATE","UNKNOWN"));setField(b,ref.descriptor(),D,"state",code(b,"ENUM_VALUE_STATE","UNKNOWN"));setField(b,ref.allocation(),A,"state",code(b,"ENUM_ALLOC_STATE","UNKNOWN"));b.jump(unknown);b.mark(done);
     }
     /** Actual prepared worklist publishes under unchanged gates. Failure freezes exactly the staged rows and never publishes free backing. */
-    static Retired commitLocked(R8WordBuilder b,Runtime rt,Reg directory,Prepared prepared,Reg actualStart,Label unknown){
+    private static Committed commitLocked(R8WordBuilder b,Runtime rt,Reg directory,Prepared prepared,Reg actualStart,Observer observer,Label unknown){
         if(prepared.runtime!=rt)throw invalid("Scope retirement prepared by another runtime");nonzero(b,actualStart,unknown);
         Reg i=b.fresh();b.literal(i,0);Label scan=b.label("scope-retirement-publish"),alias=b.label("scope-retirement-publish-alias"),next=b.label("scope-retirement-publish-next"),done=b.label("scope-retirement-published"),failed=b.label("scope-retirement-publication-unresolved");
+        Reg freeCount=null,freeBytes=null;if(prepared.shadow!=null){freeCount=field(b,prepared.shadow.descriptor(),"TableDescriptor","used_count");freeBytes=checkedMultiply(b,freeCount,prepared.shadow.original().stride(),failed);atMost(b,freeCount,prepared.shadow.original().capacity(),failed);atMost(b,freeBytes,prepared.shadow.original().extent(),failed);}
         b.mark(scan);b.branchZero(ult(b,i,prepared.count),done);Reg item=at(b,prepared,i),mode=loadWord(b,item,MODE),target=loadWord(b,item,ROW),id=loadWord(b,item,ID),generation=loadWord(b,item,GENERATION);
         b.branchZero(eq(b,mode,b.literal(STORAGE)),alias);equal(b,field(b,target,A,"allocation_id"),id,failed);equal(b,field(b,target,A,"generation"),generation,failed);R8NativeArenaAllocator.commitScopedStorageLocked(b,rt,directory,target,prepared.stack,failed);b.jump(next);
         b.mark(alias);equal(b,mode,b.literal(ALIAS),failed);equal(b,field(b,target,D,"descriptor_id"),id,failed);R8NativeArenaAllocator.commitScopedAliasLocked(b,rt,directory,id,loadWord(b,item,TYPE),failed);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
-        if(prepared.shadow!=null){Reg count=field(b,prepared.shadow.descriptor(),"TableDescriptor","used_count"),bytes=checkedMultiply(b,count,prepared.shadow.original().stride(),failed);atMost(b,count,prepared.shadow.original().capacity(),failed);atMost(b,bytes,prepared.shadow.original().extent(),failed);R8NativeArenaAllocator.publishRetirementShadow(b,prepared.shadow,count,bytes);}
+        Retired retired=new Retired(prepared.scope(),prepared.lifetime(),prepared.storageCount(),prepared.aliasCount(),prepared.reservation(),prepared.closure.terminalEvidence());
+        PreparedReceipt receipt=Objects.requireNonNull(observer.prepareReceiptLocked(b,prepared,retired,actualStart,failed));nonzero(b,receipt.identity(),failed);pointer(b,receipt.row(),8,failed);
+        if(prepared.shadow!=null)R8NativeArenaAllocator.publishRetirementShadow(b,prepared.shadow,freeCount,freeBytes);
+        observer.commitReceiptLocked(b,receipt);
         Label success=b.label("scope-retirement-complete");b.jump(success);b.mark(failed);b.literal(i,0);Label freeze=b.label("scope-retirement-freeze"),freezeAlias=b.label("scope-retirement-freeze-alias"),advance=b.label("scope-retirement-freeze-next"),frozen=b.label("scope-retirement-frozen");
         b.mark(freeze);b.branchZero(ult(b,i,prepared.count),frozen);Reg frozenItem=at(b,prepared,i),frozenRow=loadWord(b,frozenItem,ROW);b.branchZero(eq(b,loadWord(b,frozenItem,MODE),b.literal(STORAGE)),freezeAlias);
         setField(b,frozenRow,A,"state",code(b,"ENUM_ALLOC_STATE","UNKNOWN"));b.jump(advance);b.mark(freezeAlias);setField(b,frozenRow,D,"state",code(b,"ENUM_VALUE_STATE","UNKNOWN"));b.mark(advance);b.move(i,add(b,i,b.literal(1)));b.jump(freeze);b.mark(frozen);b.jump(unknown);b.mark(success);
-        return new Retired(prepared.scope(),prepared.lifetime(),prepared.storageCount(),prepared.aliasCount(),prepared.reservation(),prepared.closure.terminalEvidence());
+        return new Committed(retired,receipt.identity());
+    }
+    /** Actual full frame closure after the selected result/exception escape and owner/loan settlement. */
+    static Outcome frame(R8WordBuilder b,Runtime rt,Environment env,Closure closure,Reservation reservation,IdentityRange identities,Reg atomicGate,Observer observer,Label invalid){
+        return finish(b,rt,closure,reservation,atomicGate,observer,(builder,directory,growth,conflict,bad)->prepareFrameLocked(builder,rt,env,directory,closure,reservation,identities,growth,conflict,bad),invalid);
+    }
+    static Outcome tlsSlot(R8WordBuilder b,Runtime rt,Closure closure,Reservation reservation,R8NativeTlsLowering.Worker worker,R8NativeTlsLowering.Slot slot,Reg finiEvidence,
+                           Reg atomicGate,Observer observer,Label invalid){
+        return finish(b,rt,closure,reservation,atomicGate,observer,(builder,directory,growth,conflict,bad)->prepareTlsSlotLocked(builder,rt,directory,closure,reservation,worker,slot,finiEvidence,growth,conflict,bad),invalid);
+    }
+    static Outcome worker(R8WordBuilder b,Runtime rt,Environment env,Closure closure,Reservation reservation,Reg atomicGate,Observer observer,Label invalid){
+        return finish(b,rt,closure,reservation,atomicGate,observer,(builder,directory,growth,conflict,bad)->prepareWorkerAliasesLocked(builder,rt,env,directory,closure,reservation,growth,conflict,bad),invalid);
+    }
+    /** All inputs and scratch are already authorized. No external operation may be emitted while either metadata gate is owned. */
+    private static Outcome finish(R8WordBuilder b,Runtime rt,Closure closure,Reservation reservation,Reg atomicGate,Observer observer,ScopePreparation preparation,Label invalid){
+        Objects.requireNonNull(observer);pointer(b,atomicGate,4,invalid);
+        Reg directory=directory(b,rt.context(),invalid),directoryGate=directoryLock(b,directory);constant(b,eq(b,atomicGate,directoryGate),0,invalid);
+        Reg status=b.fresh(),observation=b.fresh(),storage=b.fresh(),aliases=b.fresh();for(Reg value:List.of(status,observation,storage,aliases))b.literal(value,0);
+        Label capacity=b.label("scope-retirement-capacity"),conflict=b.label("scope-retirement-conflict"),lockedUnknown=b.label("scope-retirement-unknown"),refusedStart=b.label("scope-retirement-refused-start"),started=b.label("scope-retirement-started"),unknown=b.label("scope-retirement-evidence-unresolved"),done=b.label("scope-retirement-finished");
+        acquire(b,atomicGate);acquire(b,directoryGate);Prepared prepared=preparation.prepare(b,directory,capacity,conflict,lockedUnknown);
+        Start start=Objects.requireNonNull(observer.startLocked(b,prepared,lockedUnknown));b.branchZero(start.status(),started);b.branchZero(eq(b,start.status(),b.literal(1)),lockedUnknown);b.jump(refusedStart);
+        b.mark(started);nonzero(b,start.evidence(),lockedUnknown);Committed actual=commitLocked(b,rt,directory,prepared,start.evidence(),observer,lockedUnknown);
+        release(b,directoryGate);release(b,atomicGate);b.move(observation,actual.receipt());b.move(storage,actual.actual().storageCount());b.move(aliases,actual.actual().aliasCount());b.jump(done);
+        b.mark(capacity);release(b,directoryGate);release(b,atomicGate);b.move(observation,observer.refused(b,closure,reservation,Refusal.CAPACITY,b.literal(0)));nonzero(b,observation,unknown);b.literal(status,3);b.jump(done);
+        b.mark(conflict);release(b,directoryGate);release(b,atomicGate);b.move(observation,observer.refused(b,closure,reservation,Refusal.CONFLICT,b.literal(0)));nonzero(b,observation,unknown);b.literal(status,3);b.jump(done);
+        b.mark(refusedStart);nonzero(b,start.evidence(),lockedUnknown);release(b,directoryGate);release(b,atomicGate);b.move(observation,observer.refused(b,closure,reservation,Refusal.START_NOT_ADMITTED,start.evidence()));nonzero(b,observation,unknown);b.literal(status,3);b.jump(done);
+        b.mark(lockedUnknown);release(b,directoryGate);release(b,atomicGate);b.jump(unknown);
+        b.mark(unknown);b.move(observation,observer.unresolved(b,closure,reservation));b.literal(status,2);b.jump(done);
+        b.mark(done);return new Outcome(status,observation,storage,aliases);
     }
 }

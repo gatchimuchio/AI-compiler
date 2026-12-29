@@ -35,6 +35,7 @@ final class R8NativeContainedRetirement {
     record Prepared(Reg count,Reg intervalCount,Reg intervalBytes){}
     private R8NativeContainedRetirement(){}
     private static Reg state(R8WordBuilder b,String name){return b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE",name));}
+    private static Reg code(R8WordBuilder b,String kind,String name){return b.literal(R8NativeSidecars.enumCode(kind,name));}
     private static Reg kind(R8WordBuilder b,String name){return b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE",name));}
     private static Reg address(R8WordBuilder b,Work work,Reg index){return add(b,work.reservation().owners().base(),binary(b,"MULLO",index,b.literal(OWNER_STRIDE)));}
     private static Reg read(R8WordBuilder b,Reg row,int column){return loadWord(b,row,column);}
@@ -201,7 +202,7 @@ final class R8NativeContainedRetirement {
         equal(b,field(b,child,l,"allocation_id"),read(b,item,ALLOCATION_ID),invalid);equal(b,field(b,child,l,"generation"),read(b,item,GENERATION),invalid);
         b.branchZero(eq(b,field(b,child,l,"parent_lease"),leaseId),next);
         Reg state=field(b,child,l,"state");Label active=b.label("contained-lease-child-active");
-        b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED"))),active);b.jump(next);b.mark(active);
+        b.branchZero(eq(b,state,code(b,"ENUM_LEASE_STATE","RELEASED")),active);b.jump(next);b.mark(active);
         expectedField(b,child,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),invalid);
         Reg j=b.fresh(),found=b.fresh();b.literal(j,0);b.literal(found,0);Label members=b.label("contained-lease-child-worklist"),other=b.label("contained-lease-child-other"),end=b.label("contained-lease-child-admitted");
         b.mark(members);b.branchZero(ult(b,j,work.count()),end);Reg candidate=address(b,work,j);
@@ -243,7 +244,7 @@ final class R8NativeContainedRetirement {
         b.mark(failed);b.literal(start,0);Label freeze=b.label("contained-retirement-freeze"),frozen=b.label("contained-retirement-frozen");
         b.mark(freeze);b.branchZero(ult(b,start,prepared.count()),frozen);Reg frozenRow=address(b,work,start);
         setField(b,read(b,frozenRow,DESCRIPTOR),D,"state",state(b,"UNKNOWN"));setField(b,read(b,frozenRow,ALLOCATION),A,"state",b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","UNKNOWN")));
-        Reg frozenLease=read(b,frozenRow,OWNER_LEASE);Label noLease=b.label("contained-retirement-freeze-no-lease");b.branchZero(frozenLease,noLease);setField(b,frozenLease,"LeaseRecord","state",b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN")));b.mark(noLease);
+        Reg frozenLease=read(b,frozenRow,OWNER_LEASE);Label noLease=b.label("contained-retirement-freeze-no-lease");b.branchZero(frozenLease,noLease);setField(b,frozenLease,"LeaseRecord","state",code(b,"ENUM_LEASE_STATE","UNKNOWN"));b.mark(noLease);
         b.move(start,add(b,start,b.literal(1)));b.jump(freeze);b.mark(frozen);
         setField(b,outerDescriptor,D,"state",state(b,"UNKNOWN"));setField(b,outerAllocation,A,"state",b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","UNKNOWN")));b.jump(unknown);b.mark(done);
     }

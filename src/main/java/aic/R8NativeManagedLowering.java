@@ -394,8 +394,14 @@ final class R8NativeManagedLowering {
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);
     }
 
+    /** Fully preflighted typed leaf transaction, kept private until the actual enclosing occurrence starts. */
+    record ProtectedTransaction(R8NativeMemoryTransaction.Prepared staged,R8NativeMemoryTransaction.BitmapPlan bitmap,CellNeighborhood neighborhood,
+                                boolean write,List<R8NativeMemoryTransaction.PreparedInsertion> insertions){ProtectedTransaction{insertions=List.copyOf(insertions);}}
     /** COPY uses the actual typed root and protected value; MOVE additionally transfers the unique current cell owner. */
     static void emitProtectedLoad(R8WordBuilder b,Environment e,ValueShape result,MutationBinding actual,boolean move,Label ownership,Label invalid){
+        commitProtected(b,prepareProtectedLoad(b,e,result,actual,move,ownership,invalid));
+    }
+    static ProtectedTransaction prepareProtectedLoad(R8WordBuilder b,Environment e,ValueShape result,MutationBinding actual,boolean move,Label ownership,Label invalid){
         if(!supportsProtectedLeaf(result.type())||!actual.access().read()||actual.access().write()!=move||(!move&&!result.type().copyable()))throw invalid("Protected load transfer differs from adopted contract");
         Reg cell=actual.access().cell();nonzero(b,cell,invalid);restorePlain(b,result,actual.access().access().address());
         ProtectedValue value=protectedValue(b,e,actual.directory(),result,ownership,invalid);
@@ -414,12 +420,13 @@ final class R8NativeManagedLowering {
                     "initialized",b.literal(R8NativeSidecars.enumCode("ENUM_INIT_STATE","UNINITIALIZED")),"owner_scope",b.literal(0),"descriptor_id",b.literal(0))));
         }
         var staged=R8NativeMemoryTransaction.prepare(b,new R8NativeMemoryTransaction.Staged(edits,List.of(),actual.reservation(),actual.observation()),invalid);
-        R8NativeMemoryTransaction.apply(b,staged);
-        if(move){R8NativeMemoryTransaction.markBytes(b,bitmap,false);commitNeighborhood(b,neighborhood);}
-        for(var insertion:actual.insertions())R8NativeMemoryTransaction.applyInsertion(b,insertion);
+        return new ProtectedTransaction(staged,bitmap,neighborhood,false,actual.insertions());
     }
     /** Store exactly the validated carrier and current logical owner. No descriptor authority is reconstructed from stored bits. */
     static void emitProtectedStore(R8WordBuilder b,Environment e,ValueShape input,MutationBinding actual,Label ownership,Label invalid){
+        commitProtected(b,prepareProtectedStore(b,e,input,actual,ownership,invalid));
+    }
+    static ProtectedTransaction prepareProtectedStore(R8WordBuilder b,Environment e,ValueShape input,MutationBinding actual,Label ownership,Label invalid){
         if(!supportsProtectedLeaf(input.type())||!actual.access().write())throw invalid("Protected store requires actual admitted typed value and target");
         Reg cell=actual.access().cell();nonzero(b,cell,invalid);ProtectedValue value=protectedValue(b,e,actual.directory(),input,ownership,invalid);
         if(input.type().linear()){
@@ -437,8 +444,12 @@ final class R8NativeManagedLowering {
                 "active_member",b.literal(0),"tag_present",b.literal(0),"tag_type",b.literal(0),"tag_lo",b.literal(0),"tag_hi",b.literal(0))));
         var bitmap=R8NativeMemoryTransaction.bitmapPlan(b,actual.directory(),actual.access().access(),invalid);
         var staged=R8NativeMemoryTransaction.prepare(b,new R8NativeMemoryTransaction.Staged(edits,List.of(bytes),actual.reservation(),actual.observation()),invalid);
-        R8NativeMemoryTransaction.apply(b,staged);R8NativeMemoryTransaction.markBytes(b,bitmap,true);commitNeighborhood(b,neighborhood);
-        for(var insertion:actual.insertions())R8NativeMemoryTransaction.applyInsertion(b,insertion);
+        return new ProtectedTransaction(staged,bitmap,neighborhood,true,actual.insertions());
+    }
+    static void commitProtected(R8WordBuilder b,ProtectedTransaction prepared){
+        R8NativeMemoryTransaction.apply(b,prepared.staged());
+        if(prepared.bitmap()!=null){R8NativeMemoryTransaction.markBytes(b,prepared.bitmap(),prepared.write());commitNeighborhood(b,prepared.neighborhood());}
+        for(var insertion:prepared.insertions())R8NativeMemoryTransaction.applyInsertion(b,insertion);
     }
     /** The adopted checked SSA flow consumes the source of a MOVE; actual descriptor ownership remains the same identity in the result. */
     private static void protectedValueTransfer(R8WordBuilder b,ValueShape source,ValueShape result,Environment e,boolean move){
