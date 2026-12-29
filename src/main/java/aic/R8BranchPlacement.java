@@ -9,11 +9,16 @@ import java.util.function.Supplier;
 /** Actual machine-form geometry, monotone local branch placement and typed unresolved fixups. */
 final class R8BranchPlacement {
     record DataField(String sectionId,long offset,int widthBits,int alignmentBytes,String signedness){DataField{if(sectionId==null||offset<0||widthBits<=0||alignmentBytes<=0||Integer.bitCount(alignmentBytes)!=1||!Set.of("SIGNED","UNSIGNED","BIT_PATTERN").contains(signedness))throw bad("Invalid actual typed data field");}}
+    record DataLabel(String sectionId,long offset,String dataFieldId){DataLabel{if(sectionId==null||sectionId.isBlank()||offset<0||dataFieldId==null||dataFieldId.isBlank())throw bad("Invalid actual typed data label");}}
     record Shape(int size,int displacementOffset,int displacementBytes,int immediateOffset,int immediateBytes,int relativeOffset,int relativeBytes){ }
     record Site(String sectionId,long offset,int length){ }
     record LabelSite(String sectionId,long offset,String blockId){ }
     record LocalBinding(String instructionId,String selectedFormId,String targetLabelId,String sectionId,long fromOffset,long targetOffset,long byteDelta,int promotionRank,List<String> sourceEdgeIds,List<String> veneerIds,String resolvedSymbolicFixupId){LocalBinding{sourceEdgeIds=List.copyOf(sourceEdgeIds);veneerIds=List.copyOf(veneerIds);}}
-    record Result(List<MachineFunction> functions,Map<String,Long> sectionBytes,Map<String,Site> instructionSites,Map<String,LabelSite> labelSites,List<LocalBinding> localBindings,List<Map<String,Object>> relocationIntents,int promotionIterations){Result{functions=List.copyOf(functions);sectionBytes=Collections.unmodifiableMap(new LinkedHashMap<>(sectionBytes));instructionSites=Collections.unmodifiableMap(new LinkedHashMap<>(instructionSites));labelSites=Collections.unmodifiableMap(new LinkedHashMap<>(labelSites));localBindings=List.copyOf(localBindings);relocationIntents=List.copyOf(relocationIntents);}}
+    record Result(List<MachineFunction> functions,Map<String,Long> sectionBytes,Map<String,Site> instructionSites,Map<String,LabelSite> labelSites,List<LocalBinding> localBindings,List<Map<String,Object>> relocationIntents,int promotionIterations,
+                  List<MachineFunction> originalFunctions,List<Fixup> symbolicFixups,Map<String,Long> initialSectionBytes,Map<String,DataField> dataFields,Map<String,DataLabel> dataLabels,List<String> generatedVeneerIds,long objectByteLimit){
+        Result{functions=List.copyOf(functions);sectionBytes=Collections.unmodifiableMap(new LinkedHashMap<>(sectionBytes));instructionSites=Collections.unmodifiableMap(new LinkedHashMap<>(instructionSites));labelSites=Collections.unmodifiableMap(new LinkedHashMap<>(labelSites));localBindings=List.copyOf(localBindings);relocationIntents=List.copyOf(relocationIntents);
+            originalFunctions=List.copyOf(originalFunctions);symbolicFixups=List.copyOf(symbolicFixups);initialSectionBytes=Collections.unmodifiableMap(new LinkedHashMap<>(initialSectionBytes));dataFields=Collections.unmodifiableMap(new LinkedHashMap<>(dataFields));dataLabels=Collections.unmodifiableMap(new LinkedHashMap<>(dataLabels));generatedVeneerIds=List.copyOf(generatedVeneerIds);}
+    }
     private record Layout(Map<String,Long> sectionBytes,Map<String,Site> sites,Map<String,LabelSite> labels,Map<String,Block> owners){ }
     private record LongRv(String firstId,String secondId,Label target,Register rd,Register temporary){ }
     private static final BigInteger ONE=BigInteger.ONE;
@@ -46,11 +51,18 @@ final class R8BranchPlacement {
         if(size<1||size>15)throw bad("Selected x86 instruction length outside architectural bound");return new Shape(size,dispAt,dispBytes,immAt,immBytes,relAt,relBytes);
     }
     static Result place(Target target,List<MachineFunction> functions,List<Fixup> fixups,Map<String,Long> initialSectionBytes,Map<String,DataField> dataFields,long objectByteLimit,Supplier<String> ids,R8SymbolJson.Checkpoint checkpoint){
-        if(objectByteLimit<=0)throw bad("Actual object size limit required");List<MachineFunction> working=new ArrayList<>();Map<String,Integer> ranks=new LinkedHashMap<>();Map<String,LongRv> longRv=new LinkedHashMap<>();Map<String,List<String>> veneerIds=new LinkedHashMap<>();Map<String,String> resolved=new LinkedHashMap<>();String isa=R8MirForms.isa(target);
-        Map<String,Fixup> byFix=new LinkedHashMap<>();for(Fixup fix:fixups)if(byFix.putIfAbsent(fix.id(),fix)!=null)throw bad("Duplicate symbolic fixup identity");Layout initialLayout=layout(target,functions,initialSectionBytes,objectByteLimit,checkpoint);
+        return place(target,functions,fixups,initialSectionBytes,dataFields,Map.of(),objectByteLimit,ids,checkpoint);
+    }
+    static Result place(Target target,List<MachineFunction> functions,List<Fixup> fixups,Map<String,Long> initialSectionBytes,Map<String,DataField> dataFields,Map<String,DataLabel> dataLabels,long objectByteLimit,Supplier<String> ids,R8SymbolJson.Checkpoint checkpoint){
+        if(objectByteLimit<=0)throw bad("Actual object size limit required");List<MachineFunction> working=new ArrayList<>();Map<String,Integer> ranks=new LinkedHashMap<>();Map<String,LongRv> longRv=new LinkedHashMap<>();Map<String,List<String>> veneerIds=new LinkedHashMap<>();Map<String,String> resolved=new LinkedHashMap<>();List<String> generated=new ArrayList<>();String isa=R8MirForms.isa(target);
+        Map<String,Fixup> byFix=new LinkedHashMap<>();for(Fixup fix:fixups)if(byFix.putIfAbsent(fix.id(),fix)!=null)throw bad("Duplicate symbolic fixup identity");Layout initialLayout=layout(target,functions,initialSectionBytes,dataFields,dataLabels,objectByteLimit,checkpoint);
         // A short local x86 branch is an initial candidate only; promotion never shrinks it later.
         for(MachineFunction fn:functions){List<Block> blocks=new ArrayList<>();for(Block block:fn.blocks()){List<Instruction> body=new ArrayList<>();for(Instruction i:block.instructions()){
             String form=i.opcodeId();Map<String,Operand> roles=R8MirForms.roles(target,i);boolean locallyResolved=false;
+            for(Operand value:roles.values()){
+                if(value instanceof Label label&&dataLabels.containsKey(label.labelId())||value instanceof Symbol symbol&&dataLabels.containsKey(symbol.symbolId()))validateDataTarget(target,i,value,dataFields,dataLabels);
+                else if(literalForm(form)&&(value instanceof Label label&&(label.sectionId().equals(block.sectionId())||initialLayout.labels().containsKey(label.labelId()))||value instanceof Symbol symbol&&initialLayout.labels().containsKey(symbol.symbolId())))throw bad("Actual internal literal target must be a typed data label");
+            }
             for(var operand:new ArrayList<>(roles.entrySet()))if(operand.getValue() instanceof Label label&&label.relocIntentId()!=null&&label.sectionId().equals(block.sectionId())&&initialLayout.labels().containsKey(label.labelId())){
                 Fixup fix=byFix.get(label.relocIntentId());if(fix!=null&&localOrdinary(target,fix,i,operand.getKey(),label)){roles.put(operand.getKey(),new Label(label.labelId(),label.sectionId(),null));resolved.put(i.id(),fix.id());locallyResolved=true;}
             }
@@ -58,7 +70,7 @@ final class R8BranchPlacement {
                 if(form.equals("jmp.rel32/rel32"))form="jmp.rel8/rel8";if(form.equals("jcc.rel32/rel32"))form="jcc.rel8/rel8";
             }body.add(form.equals(i.opcodeId())&&!locallyResolved?i:replace(target,i,form,roles));}blocks.add(block.withInstructions(body));}working.add(fn.withBlocks(fn.frameRef(),blocks));}
         int iterations=0;Layout layout;
-        while(true){checkpoint.check();layout=layout(target,working,initialSectionBytes,objectByteLimit,checkpoint);boolean promoted=false;List<MachineFunction> next=new ArrayList<>();
+        while(true){checkpoint.check();layout=layout(target,working,initialSectionBytes,dataFields,dataLabels,objectByteLimit,checkpoint);boolean promoted=false;List<MachineFunction> next=new ArrayList<>();
             for(MachineFunction fn:working){List<Block> blocks=new ArrayList<>();for(int bi=0;bi<fn.blocks().size();bi++){
                 Block block=fn.blocks().get(bi);List<Instruction> body=new ArrayList<>();for(Instruction i:block.instructions()){
                     checkpoint.check();Map<String,Operand> roles=R8MirForms.roles(target,i);Label label=label(roles);if(label==null||label.relocIntentId()!=null||!label.sectionId().equals(block.sectionId())){body.add(i);continue;}
@@ -68,25 +80,39 @@ final class R8BranchPlacement {
                     }
                     if(isa.equals("aarch64")&&a64Conditional(form)&&!fitsA64Conditional(form,delta)){
                         Label fallthrough=fallthrough(fn,bi,i,block);Map<String,Operand> inverse=new LinkedHashMap<>(roles);inverse.put("pc_target",fallthrough);String inverseForm=invertA64(form,inverse);
-                        body.add(replace(target,i,inverseForm,inverse));String id=ids.get();body.add(R8MirForms.direct(target,"b",Map.of("pc_target",label),id,i.sourceIds(),List.of()));ranks.put(i.id(),rank+1);veneerIds.put(i.id(),List.of(id));if(resolved.containsKey(i.id()))resolved.put(id,resolved.remove(i.id()));promoted=true;continue;
+                        body.add(replace(target,i,inverseForm,inverse));String id=ids.get();generated.add(id);body.add(R8MirForms.direct(target,"b",Map.of("pc_target",label),id,i.sourceIds(),List.of()));ranks.put(i.id(),rank+1);veneerIds.put(i.id(),List.of(id));if(resolved.containsKey(i.id()))resolved.put(id,resolved.remove(i.id()));promoted=true;continue;
                     }
                     if(isa.equals("riscv64")&&rvConditional(form)&&!fitsScaled(delta,13,2)){
-                        Label fallthrough=fallthrough(fn,bi,i,block);Map<String,Operand> inverse=new LinkedHashMap<>(roles);inverse.put("pc_target",fallthrough);body.add(replace(target,i,invertRv(form),inverse));String id=ids.get();body.add(R8MirForms.direct(target,"jal",Map.of("rd",new Reg(R8MirForms.physical("x0",64,"GPR")),"pc_target",label),id,i.sourceIds(),List.of()));ranks.put(i.id(),rank+1);veneerIds.put(i.id(),List.of(id));if(resolved.containsKey(i.id()))resolved.put(id,resolved.remove(i.id()));promoted=true;continue;
+                        Label fallthrough=fallthrough(fn,bi,i,block);Map<String,Operand> inverse=new LinkedHashMap<>(roles);inverse.put("pc_target",fallthrough);body.add(replace(target,i,invertRv(form),inverse));String id=ids.get();generated.add(id);body.add(R8MirForms.direct(target,"jal",Map.of("rd",new Reg(R8MirForms.physical("x0",64,"GPR")),"pc_target",label),id,i.sourceIds(),List.of()));ranks.put(i.id(),rank+1);veneerIds.put(i.id(),List.of(id));if(resolved.containsKey(i.id()))resolved.put(id,resolved.remove(i.id()));promoted=true;continue;
                     }
                     if(isa.equals("riscv64")&&form.equals("jal")&&!fitsScaled(delta,21,2)){
-                        Register scratch=R8MirForms.physical("x5",64,"GPR");requireVeneerScratch(fn,block,i,scratch);Register rd=((Reg)roles.get("rd")).register();String second=ids.get();LongRv pair=new LongRv(i.id(),second,label,rd,scratch);longRv.put(i.id(),pair);
+                        Register scratch=R8MirForms.physical("x5",64,"GPR");requireVeneerScratch(fn,block,i,scratch);Register rd=((Reg)roles.get("rd")).register();String second=ids.get();generated.add(second);LongRv pair=new LongRv(i.id(),second,label,rd,scratch);longRv.put(i.id(),pair);
                         body.add(auipc(target,i,scratch,0));body.add(jalr(target,i,second,rd,scratch,0));ranks.put(i.id(),rank+1);veneerIds.put(i.id(),List.of(second));promoted=true;continue;
                     }
                     body.add(i);
                 }blocks.add(block.withInstructions(body));}next.add(fn.withBlocks(fn.frameRef(),blocks));}
             if(!promoted)break;working=next;iterations=Math.addExact(iterations,1);if(iterations>Math.multiplyExact(3,Math.max(1,layout.sites().size())))throw bad("Monotone branch promotion bound exceeded");
         }
-        working=materializeRv(target,working,longRv,layout);layout=layout(target,working,initialSectionBytes,objectByteLimit,checkpoint);
+        working=materializeRv(target,working,longRv,layout);layout=layout(target,working,initialSectionBytes,dataFields,dataLabels,objectByteLimit,checkpoint);
         List<LocalBinding> local=localBindings(target,working,layout,ranks,veneerIds,longRv,resolved,checkpoint);List<Map<String,Object>> intents=fixups(target,working,fixups,layout,dataFields,new LinkedHashSet<>(resolved.values()),checkpoint);
-        return new Result(working,layout.sectionBytes(),layout.sites(),layout.labels(),local,intents,iterations);
+        return new Result(working,layout.sectionBytes(),layout.sites(),layout.labels(),local,intents,iterations,functions,fixups,initialSectionBytes,dataFields,dataLabels,generated,objectByteLimit);
     }
-    private static Layout layout(Target target,List<MachineFunction> functions,Map<String,Long> initial,long bound,R8SymbolJson.Checkpoint checkpoint){
+    /** DP13 re-observes final coordinates and uses the same adopted registry normalization as the actual placement producer. */
+    static List<Map<String,Object>> normalizeAgain(Target target,Result placed,List<Fixup> symbolic,Set<String> resolved,R8SymbolJson.Checkpoint checkpoint){
+        if(!placed.symbolicFixups().equals(symbolic))throw new AicException("E_RELOCATION","Placed symbolic fixup origin population differs from actual producer");
+        Iterator<String> generated=placed.generatedVeneerIds().iterator();Result actual=place(target,placed.originalFunctions(),symbolic,placed.initialSectionBytes(),placed.dataFields(),placed.dataLabels(),placed.objectByteLimit(),()->{if(!generated.hasNext())throw new AicException("E_ENCODE","Actual promoted veneer identity absent");return generated.next();},checkpoint);
+        if(generated.hasNext()||!actual.functions().equals(placed.functions())||!actual.sectionBytes().equals(placed.sectionBytes())||!actual.instructionSites().equals(placed.instructionSites())||!actual.labelSites().equals(placed.labelSites())||!actual.localBindings().equals(placed.localBindings())||actual.promotionIterations()!=placed.promotionIterations())throw new AicException("E_ENCODE","Actual placement geometry or promoted source changed before encoding");
+        Set<String> localFixups=new LinkedHashSet<>();for(LocalBinding binding:actual.localBindings())if(binding.resolvedSymbolicFixupId()!=null&&!localFixups.add(binding.resolvedSymbolicFixupId()))throw new AicException("E_RELOCATION","Actual resolved symbolic fixup repeated");
+        if(!localFixups.equals(resolved)||!actual.relocationIntents().equals(placed.relocationIntents()))throw new AicException("E_RELOCATION","Actual relocation normalization or resolved source population changed before encoding");
+        return actual.relocationIntents();
+    }
+    private static Layout layout(Target target,List<MachineFunction> functions,Map<String,Long> initial,Map<String,DataField> fields,Map<String,DataLabel> dataLabels,long bound,R8SymbolJson.Checkpoint checkpoint){
         Map<String,Long> section=new LinkedHashMap<>(initial);for(var e:section.entrySet())if(e.getValue()==null||e.getValue()<0)throw bad("Invalid fixed section prefix size: "+e.getKey());Map<String,Site> sites=new LinkedHashMap<>();Map<String,LabelSite> labels=new LinkedHashMap<>();Map<String,Block> owners=new LinkedHashMap<>();boolean word=!R8MirForms.isa(target).equals("x86_64");
+        for(var entry:dataLabels.entrySet()){
+            checkpoint.check();DataLabel label=entry.getValue();DataField field=fields.get(label.dataFieldId());Long prefix=section.get(label.sectionId());
+            if(entry.getKey()==null||entry.getKey().isBlank()||field==null||prefix==null||!field.sectionId().equals(label.sectionId())||field.offset()!=label.offset()||label.offset()%field.alignmentBytes()!=0||Math.addExact(label.offset(),(field.widthBits()+7L)/8)>prefix)throw bad("Actual data label does not denote a typed prefix field");
+            labels.put(entry.getKey(),new LabelSite(label.sectionId(),label.offset(),null));
+        }
         for(MachineFunction function:functions)for(Block block:function.blocks()){
             checkpoint.check();long offset=section.getOrDefault(block.sectionId(),0L);if(word&&offset%4!=0)throw bad("Actual A64/RV instruction section prefix is not four-byte aligned");
             for(String label:block.labels())if(labels.putIfAbsent(label,new LabelSite(block.sectionId(),offset,block.id()))!=null)throw bad("Duplicate actual placed label "+label);
@@ -95,7 +121,18 @@ final class R8BranchPlacement {
         }long total=0;for(long count:section.values()){total=Math.addExact(total,count);if(total>bound)throw bad("Placed machine section bytes exceed admitted object limit");}return new Layout(section,sites,labels,owners);
     }
     private static Instruction replace(Target target,Instruction from,String form,Map<String,Operand> roles){return R8MirForms.direct(target,form,roles,from.id(),from.sourceIds(),from.chargeSiteIds());}
-    private static boolean localOrdinary(Target target,Fixup fix,Instruction instruction,String role,Label label){
+    private static boolean literalForm(String form){return form.startsWith("ldr.literal.")||form.equals("ldrsw.literal");}
+    private static void validateDataTarget(Target target,Instruction instruction,Operand operand,Map<String,DataField> fields,Map<String,DataLabel> labels){
+        String id=operand instanceof Label l?l.labelId():((Symbol)operand).symbolId();DataLabel label=labels.get(id);DataField field=fields.get(label.dataFieldId());String form=instruction.opcodeId();
+        if(operand instanceof Label l&&!l.sectionId().equals(label.sectionId()))throw bad("Actual data target section differs");
+        if(instruction.implicitEffects().stream().anyMatch(e->Set.of("CONTROL_FLOW","CALL","RETURN").contains(e.kind()))||form.startsWith("jmp.")||form.startsWith("jcc.")||form.startsWith("call.")||form.equals("jal")||form.equals("jalr")||form.equals("b")||form.equals("bl")||a64Conditional(form)||rvConditional(form))throw bad("Control flow cannot target a typed data label");
+        if(operand instanceof Label l&&l.relocIntentId()==null&&(!R8MirForms.isa(target).equals("aarch64")||!form.equals("adr")&&!literalForm(form)))throw bad("Local data address requires exact admitted ADR or literal form");
+        if(literalForm(form)){
+            int bytes=switch(form){case "ldr.literal.4","ldr.literal.s","ldrsw.literal"->4;case "ldr.literal.8","ldr.literal.d"->8;case "ldr.literal.q"->16;default->throw bad("Exact A64 literal load form required");};
+            if(field==null||field.widthBits()!=bytes*8||label.offset()%4!=0)throw bad("Actual literal field extent or address alignment differs");
+        }
+    }
+    static boolean localOrdinary(Target target,Fixup fix,Instruction instruction,String role,Label label){
         if(fix.pairGroup()!=null||fix.relaxationAllowed()||fix.logicalAddend().signum()!=0||!fix.targetSymbolId().equals(label.labelId())||!"INSTRUCTION".equals(fix.origin().get("kind"))||!instruction.id().equals(fix.origin().get("mir_id"))||!instruction.opcodeId().equals(fix.origin().get("opcode_id"))||!role.equals(fix.origin().get("operand_role")))return false;
         boolean ordinary=Set.of("R_X86_64_PC32","IMAGE_REL_AMD64_REL32","X86_64_RELOC_BRANCH","R_AARCH64_CONDBR19","R_AARCH64_TSTBR14","R_AARCH64_JUMP26","R_AARCH64_CALL26","R_AARCH64_ADR_PREL_LO21","R_AARCH64_LD_PREL_LO19","IMAGE_REL_ARM64_BRANCH26","IMAGE_REL_ARM64_BRANCH19","IMAGE_REL_ARM64_BRANCH14","IMAGE_REL_ARM64_REL21","ARM64_RELOC_BRANCH26","R_RISCV_BRANCH","R_RISCV_JAL").contains(fix.kind());
         if(!ordinary)return false;for(Map<String,Object> row:R8Product.current().linesAsset("DP13_FinalRelocationRegistry.jsonl"))if(target.id.equals(row.get("target"))&&fix.kind().equals(row.get("name")))return Json.array(row.get("form_operand_binding")).contains(instruction.opcodeId());return false;
@@ -135,10 +172,11 @@ final class R8BranchPlacement {
         for(MachineFunction fn:functions)for(Block b:fn.blocks())for(Instruction i:b.instructions()){
             checkpoint.check();Label label=label(R8MirForms.roles(target,i));LongRv pair=longRv.get(i.id());if(pair!=null)label=pair.target();if(label==null||label.relocIntentId()!=null)continue;
             if(!label.sectionId().equals(b.sectionId()))throw bad("Cross-section label needs actual symbolic relocation plan: "+label.labelId());LabelSite site=requiredLabel(layout,label);Site from=layout.sites().get(i.id());long delta=site.offset()-from.offset();String form=i.opcodeId();boolean legal;
+            if(site.blockId()==null&&(!isa.equals("aarch64")||!form.equals("adr")&&!literalForm(form))||literalForm(form)&&site.blockId()!=null)throw bad("Actual local data/control target kind differs from selected form");
             if(isa.equals("x86_64")){delta-=from.length();legal=fitsSigned(BigInteger.valueOf(delta),form.endsWith("/rel8")?8:32);}
             else if(isa.equals("aarch64")){if(form.equals("adrp"))throw bad("Page-relative local label requires actual admitted page placement or relocation");legal=a64Conditional(form)?fitsA64Conditional(form,delta):form.equals("b")||form.equals("bl")?fitsScaled(delta,28,4):form.startsWith("ldr.literal")||form.equals("ldrsw.literal")?fitsScaled(delta,21,4):form.equals("adr")&&fitsSigned(BigInteger.valueOf(delta),21);}
             else legal=pair!=null?delta%4==0:rvConditional(form)?fitsScaled(delta,13,4):form.equals("jal")&&fitsScaled(delta,21,4);
-            if(!legal)throw bad("Actual selected local branch/literal displacement out of exact range: "+i.id());Block landing=blocks.get(site.blockId());List<String> edges=b.successorEdges().stream().filter(landing.incomingEdges()::contains).toList();result.add(new LocalBinding(i.id(),form,label.labelId(),b.sectionId(),from.offset(),site.offset(),delta,ranks.getOrDefault(i.id(),0),edges,veneers.getOrDefault(i.id(),List.of()),resolved.get(i.id())));
+            if(!legal)throw bad("Actual selected local branch/literal displacement out of exact range: "+i.id());Block landing=site.blockId()==null?null:blocks.get(site.blockId());List<String> edges=landing==null?List.of():b.successorEdges().stream().filter(landing.incomingEdges()::contains).toList();result.add(new LocalBinding(i.id(),form,label.labelId(),b.sectionId(),from.offset(),site.offset(),delta,ranks.getOrDefault(i.id(),0),edges,veneers.getOrDefault(i.id(),List.of()),resolved.get(i.id())));
         }return List.copyOf(result);
     }
     private record Range(String signedness,BigInteger min,BigInteger max,int alignment){ }

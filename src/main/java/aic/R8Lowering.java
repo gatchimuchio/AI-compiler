@@ -14,8 +14,10 @@ import java.util.concurrent.atomic.AtomicLong;
 /** The D12 normal lowering stage: accepted typed IR to immutable, placed machine instructions. */
 final class R8Lowering {
     record Sections(List<ContentRef> sections,List<ContentRef> globals,List<ContentRef> imports,List<ContentRef> exceptions,
-                    Map<String,Long> initialBytes,Map<String,R8BranchPlacement.DataField> fields,List<Fixup> dataFixups){
-        Sections{sections=List.copyOf(sections);globals=List.copyOf(globals);imports=List.copyOf(imports);exceptions=List.copyOf(exceptions);initialBytes=Map.copyOf(initialBytes);fields=Map.copyOf(fields);dataFixups=List.copyOf(dataFixups);}
+                    Map<String,Long> initialBytes,Map<String,R8BranchPlacement.DataField> fields,
+                    Map<String,R8BranchPlacement.DataLabel> dataLabels,List<Fixup> dataFixups,
+                    List<R8DirectEncoder.SectionInput> inputPlans){
+        Sections{sections=List.copyOf(sections);globals=List.copyOf(globals);imports=List.copyOf(imports);exceptions=List.copyOf(exceptions);initialBytes=Map.copyOf(initialBytes);fields=Map.copyOf(fields);dataLabels=Map.copyOf(dataLabels);dataFixups=List.copyOf(dataFixups);inputPlans=List.copyOf(inputPlans);if(!inputPlans.stream().map(R8DirectEncoder.SectionInput::planRef).toList().equals(sections))throw defect("Actual initial section plan references differ");}
     }
     record FrameRequirements(R8AbiFramePlan.EntryAlignment entry,long stackBound,long pageBytes,long outgoingBytes,long outgoingAlignment,
                              ContentRef entryProof,ContentRef cleanup,ContentRef continuation,R8NativeFrameLowering.ProbeBinding probe,boolean framePointer){
@@ -28,7 +30,7 @@ final class R8Lowering {
         Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData data,List<FunctionBody> functions);
         FrameRequirements frame(FunctionBody body);
     }
-    record Result(R8LegalIR.Result legal,R8LoweringPasses.Result machine,R8AggregateDomain.StaticData data,Map<String,R8AbiFramePlan.Plan> frames,ContentRef provenance){
+    record Result(R8LegalIR.Result legal,R8LoweringPasses.Result machine,R8AggregateDomain.StaticData data,Sections sections,Map<String,R8AbiFramePlan.Plan> frames,ContentRef provenance){
         Result{frames=Map.copyOf(frames);}
     }
     private final R8EvidenceStore store;
@@ -98,7 +100,7 @@ final class R8Lowering {
         }
         ContentRef registers=evidence("virtual-piece-map",Json.obj("legal_ir_ref",legal.ref().wire(),"source_map_ref",legal.sourceMap().wire(),"functions",registerMaps));
         var selected=new R8MachineIR.Module(legal.target(),accepted.typedRef(),legal.semantic(),"VIRTUAL",sections.sections(),functions,sections.globals(),sections.imports(),sections.exceptions(),registers,List.of(),prepared.passRecords(),fixups);
-        var machine=R8LoweringPasses.complete(prepared,selected,this::planFrame,plan->{FrameRequirements actual=requirements.get(plan.request().functionId());if(actual==null||frames.get(plan.request().functionId())!=plan)throw defect("Probe binding does not match exact frame occurrence");return actual.probe();},sections.initialBytes(),sections.fields(),()->id("machine"),checkpoint);
+        var machine=R8LoweringPasses.complete(prepared,selected,this::planFrame,plan->{FrameRequirements actual=requirements.get(plan.request().functionId());if(actual==null||frames.get(plan.request().functionId())!=plan)throw defect("Probe binding does not match exact frame occurrence");return actual.probe();},sections.initialBytes(),sections.fields(),sections.dataLabels(),()->id("machine"),checkpoint);
         ContentRef maps=evidence("node-meter-map",Json.obj("original_source_map_ref",legal.sourceMap().wire(),"selected_piece_map_ref",registers.wire(),"machine_source_map_ref",machine.sourceMap().wire(),"charge_map_ref",machine.chargeMap().wire()));
         ContentRef relocation=evidence("relocations",Json.obj("mir_ref",machine.mirRef().wire(),"actual_symbolic_fixups",machine.mir().symbolicFixups().stream().map(Fixup::wire).toList(),"actual_relocation_intents",machine.mir().relocationIntents(),"branch_layout_plan",machine.branchPlan().wire()));
         ContentRef provenance=evidence("lower-provenance",Json.obj("typed_ir_ref",accepted.typedRef().wire(),"legal_ir_ref",legal.ref().wire(),"static_data_ref",data.evidence().wire(),"mir_ref",machine.mirRef().wire(),"actual_pass_records",wire(machine.passRecords()),"allocation_plans",wire(machine.allocationPlans()),"frame_evidence",machine.frameEvidence().wire(),"branch_plan",machine.branchPlan().wire(),"maps_ref",maps.wire(),"relocation_ref",relocation.wire(),"resource_profile_ref",resourceProfile.wire(),"resource_ledger_ref",resource.wire()));
@@ -106,6 +108,6 @@ final class R8Lowering {
         journal.bind(operation,R8StageJournal.Role.SOURCE_MAP,"METER_AND_NODE_MAP",maps,List.of(accepted.typedRef(),machine.mirRef()),profiles);
         journal.bind(operation,R8StageJournal.Role.RELOCATION,"SYMBOLIC_RELOCS",relocation,List.of(machine.mirRef(),data.evidence()),profiles);
         journal.bind(operation,R8StageJournal.Role.BUILD_RECORD,"ACTUAL_PROVENANCE",provenance,List.of(machine.mirRef(),maps,relocation,resource),profiles);
-        return new Result(legal,machine,data,frames,provenance);
+        return new Result(legal,machine,data,sections,frames,provenance);
     }
 }

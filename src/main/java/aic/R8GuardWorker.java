@@ -351,6 +351,14 @@ final class R8GuardWorker {
         }
 
         /** Ordinary payload bytes are written and independently read back inside the measured worker. */
+        synchronized void requirePayloadCapacity(String artifactId,String mediaType,long bytes){
+            requireActive();
+            PayloadSlot permit=boot.payloadSlots().stream().filter(p->p.artifactId().equals(artifactId)&&p.mediaType().equals(mediaType)).findFirst()
+                    .orElseThrow(()->invalid("Actual payload slot and media type were not pre-reserved"));
+            if(bytes<0||bytes>permit.maxBytes())throw new AicException("E_LIMIT","Materialization exceeds actual worker payload pre-reservation");
+            if(producedPayloadSlots.contains(permit.slot()))throw invalid("Actual payload slot was already used");
+        }
+
         synchronized R8GuardChannel.Ref producePayload(String artifactId,String mediaType,byte[] exact)throws IOException{
             requireActive();authority.requireRoot();Objects.requireNonNull(exact);
             PayloadSlot permit=boot.payloadSlots().stream().filter(p->p.artifactId().equals(artifactId)&&p.mediaType().equals(mediaType)).findFirst()
