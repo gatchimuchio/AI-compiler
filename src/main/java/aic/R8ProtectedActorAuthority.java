@@ -231,6 +231,13 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         NativeState n=nativeState(slice);require(n.root!=null&&n.meter==null,"Actual native meter root unavailable or already bound");
         Map<String,Object> proof=read(actualBinding);require("ACTUAL_NATIVE_ACTOR_METER_BINDING".equals(proof.get("kind"))&&runId.equals(proof.get("run_id"))&&slice.operationId().equals(proof.get("operation_id"))
                 &&wire(runtime).equals(proof.get("runtime_identity"))&&n.root.birth().observation().wire().equals(proof.get("actual_root_birth_ref"))&&slice.priorAdmission().wire().equals(proof.get("native_admission_ref")),"Actual protected meter authority differs from native root");
+        if(host==R8Product.Host.WINDOWS){
+            NativeGate gate=currentNativeGate(slice.operationId());
+            Map<String,Object> guard=Json.object(read(gate.evidence()).get("actual_guard_observation"));
+            require(gate.evidence().wire().equals(proof.get("actual_guard_root_gate_ref"))&&Objects.equals(guard.get("actual_primary_thread_id"),proof.get("actual_primary_thread_id"))&&Objects.equals(guard.get("actual_primary_thread_creation_ticks"),proof.get("actual_primary_thread_creation_ticks"))&&guard.get("actual_primary_thread_id") instanceof String&&guard.get("actual_primary_thread_creation_ticks") instanceof String&&Boolean.TRUE.equals(guard.get("actual_primary_thread_live")),"Actual Windows native root meter binding lacks its observed primary thread");
+            Map<String,Object> custody=read(Ref.read(proof.get("actual_ledger_custody_ref")));
+            require("ACTUAL_NATIVE_BOOTSTRAP_LEDGER_CUSTODY".equals(custody.get("kind"))&&gate.evidence().wire().equals(custody.get("actual_root_gate_ref"))&&gate.root().birth().observation().wire().equals(custody.get("actual_root_birth_ref"))&&Boolean.TRUE.equals(custody.get("actual_native_counter_readback_verified")),"Actual Windows native root meter binding lacks its common ledger custody");
+        }
         n.meter=runtime;n.meterBinding=actualBinding;
     }
     synchronized Ref reconcileNative(NativeAdmission slice,NativeHistoryObservation actual,long meterProcesses,long meterChildren){
