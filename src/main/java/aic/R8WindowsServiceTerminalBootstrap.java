@@ -203,7 +203,14 @@ final class R8WindowsServiceTerminalBootstrap {
         long unit=R8NativeServiceTerminalGeometry.countUnit(site.serviceId()).code();BigInteger actualUnit=row.get("count_unit_code");
         require(actualUnit.equals(BigInteger.valueOf(unit))||unit==0&&actualUnit.equals(BigInteger.valueOf(13)),"Actual provider count unit differs from adopted service contract");
         for(String field:REGISTRY_FIELDS)if(!Set.of("count_unit_code","adopted_count_unit_identity").contains(field))require(row.get(field).signum()>0,"Actual provider registry identity missing: "+field);
-        require((actualUnit.intValueExact()==13)==(row.get("adopted_count_unit_identity").signum()>0),"Actual provider count specialization identity differs");
+        BigInteger specialization=row.get("adopted_count_unit_identity");
+        if(actualUnit.intValueExact()==13){
+            // The adopted foreign route may expressly have no common count. An existing
+            // no-common-count service specialized to code13 requires its actual adopted binding.
+            require(unit==13||specialization.signum()>0,"Actual adopted provider count specialization is missing");
+            if(specialization.signum()>0)supervisor.verifyNativeAdmissionReference(Ref.read(source.get("actual_count_specialization_ref")));
+            else require(source.get("actual_count_specialization_ref")==null,"Actual foreign no-count registration supplies a conflicting specialization");
+        }else require(specialization.signum()==0&&source.get("actual_count_specialization_ref")==null,"Actual fixed provider count unit cannot carry another specialization");
         put(row,"provider_registration_id",slot.registration());put(row,"provider_generation",slot.generation());put(row,"state",1);put(row,"source_site",site.sourceSite());
         put(row,"provider_root_allocation_id",root.allocation().allocation());put(row,"provider_root_generation",root.allocation().generation());
         row.put("provider_root_offset",root.address().subtract(root.allocation().base()));put(row,"provider_root_extent",root.bytes());put(row,"provider_root_charge_id",root.charge());

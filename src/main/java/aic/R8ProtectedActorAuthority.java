@@ -43,12 +43,15 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         volatile ActorRecord root;
         volatile R8ManagedMeter.RunIdentity meter;
         volatile Ref meterBinding;
-        NativeGate gate;Object hostGateAccess;Ref startupPublication;
+        NativeGate gate;Object hostGateAccess;Ref startupPublication,releaseStart,resumeObservation;
         boolean uncertain,payloadReleaseStarted;
         NativeState(NativeAdmission slice,NativeSource source){this.slice=slice;this.source=source;next=slice.generation();}
     }
     record ChildReservation(AdmissionKey key,Ref prior){}
     record NativeGate(ActorRecord root,String phase,Ref evidence){NativeGate{Objects.requireNonNull(root);Objects.requireNonNull(phase);Objects.requireNonNull(evidence);}}
+    record LiveWindowsRoot(ActorRecord root,NativeGate gate,Ref startup,Ref resume){
+        LiveWindowsRoot{for(Object actual:List.of(root,gate,startup,resume))Objects.requireNonNull(actual);}
+    }
 
     private final String runId;
     private final R8Product.Host host;
@@ -221,7 +224,30 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         require(n.meter!=null&&n.meterBinding!=null&&slice.meterClaimed(n.meter),"Actual native root ledger and actor meter claim unavailable before payload release");
         if(host==R8Product.Host.WINDOWS){require(n.startupPublication!=null,"Actual verified Windows startup endpoint unavailable before payload release");read(n.startupPublication);}
         n.payloadReleaseStarted=true;
-        emit("actor-native-root-release-start",Json.obj("kind","ACTUAL_NATIVE_ROOT_PAYLOAD_RELEASE_START","run_id",runId,"operation_id",slice.operationId(),"actual_gate_ref",gate.evidence().wire(),"actual_meter_binding_ref",n.meterBinding.wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),"actual_startup_publication_ref",n.startupPublication==null?null:n.startupPublication.wire()));
+        n.releaseStart=emit("actor-native-root-release-start",Json.obj("kind","ACTUAL_NATIVE_ROOT_PAYLOAD_RELEASE_START","run_id",runId,"operation_id",slice.operationId(),"actual_gate_ref",gate.evidence().wire(),"actual_meter_binding_ref",n.meterBinding.wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),"actual_startup_publication_ref",n.startupPublication==null?null:n.startupPublication.wire()));
+    }
+    synchronized void observeWindowsNativeResume(NativeAdmission slice,NativeGate gate,long pid,long tid,int observedPreviousSuspendCount){
+        NativeState n=nativeState(slice);
+        require(host==R8Product.Host.WINDOWS&&n.payloadReleaseStarted&&n.releaseStart!=null&&n.startupPublication!=null&&n.resumeObservation==null
+                &&gate.equals(n.gate)&&n.root.equals(gate.root())&&pid==gate.root().birth().identity().pid()&&observedPreviousSuspendCount==1,"Actual Windows suspended native root release occurrence differs");
+        Map<String,Object> guard=Json.object(read(gate.evidence()).get("actual_guard_observation"));
+        require(Long.toUnsignedString(tid).equals(guard.get("actual_primary_thread_id")),"Actual resumed Windows thread differs from the observed primary thread");
+        n.resumeObservation=emit("actor-windows-native-root-resume",Json.obj("kind","ACTUAL_NATIVE_WINDOWS_ROOT_RESUME","run_id",runId,"operation_id",slice.operationId(),
+                "actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),
+                "actual_startup_ref",n.startupPublication.wire(),"actual_release_start_ref",n.releaseStart.wire(),
+                "actual_process_id",Long.toUnsignedString(pid),"actual_primary_thread_id",Long.toUnsignedString(tid),
+                "actual_previous_suspend_count",Integer.toString(observedPreviousSuspendCount),"actual_resume_observed",true));
+    }
+    synchronized LiveWindowsRoot liveWindowsRoot(String operation){
+        NativeAdmission slice=activeNativeAdmission(operation);NativeState n=nativeState(slice);
+        require(host==R8Product.Host.WINDOWS&&n.payloadReleaseStarted&&n.gate!=null&&n.startupPublication!=null&&n.resumeObservation!=null,"Actual Windows native root resume observation unavailable");
+        ActorRecord root=actualNativeRoot(slice);
+        Map<String,Object> resume=read(n.resumeObservation);
+        require("ACTUAL_NATIVE_WINDOWS_ROOT_RESUME".equals(resume.get("kind"))&&root.birth().observation().wire().equals(resume.get("actual_root_birth_ref"))&&n.gate.evidence().wire().equals(resume.get("actual_gate_ref"))&&Boolean.TRUE.equals(resume.get("actual_resume_observed")),"Actual resumed Windows root proof differs");
+        return new LiveWindowsRoot(root,n.gate,n.startupPublication,n.resumeObservation);
+    }
+    synchronized void verifyLiveWindowsRoot(String operation,LiveWindowsRoot root){
+        require(liveWindowsRoot(operation).equals(root),"Actual live Windows root occurrence differs");
     }
     /** Trusted host provider must reserve each actual native child before creation. */
     synchronized ChildReservation nativeChildReserve(NativeAdmission slice,LaunchIntent intent,Ref preflight){

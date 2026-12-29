@@ -262,6 +262,25 @@ final class R8NativeBootstrapHeap {
         require(current.equals(exact),"Actual Windows target observation is stale or belongs to another backing");
         targetProof(entry,gate,current,rootAccounted?"ACTUAL_NATIVE_BOOTSTRAP_ROOT_ACCOUNTING_TARGET_VIEW":initialized?"ACTUAL_NATIVE_BOOTSTRAP_TARGET_INITIALIZED_VIEW":"ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW");
     }
+    synchronized void verifyWindowsLiveTargetView(Allocation allocation,Ref exactRole,Ref exactView,R8ProtectedActorAuthority.LiveWindowsRoot live,Ref actualContinuity){
+        require(transferred,"Actual native heap custody has not been transferred");
+        supervisor.nativeActorAuthority().verifyLiveWindowsRoot(binding.plan().operationId(),live);
+        Entry entry=entries.get(allocation.charge());
+        require(entry!=null&&entry.state==State.COMMITTED&&allocation.equals(entry.allocation)&&entry.delegated
+                &&entry.targetRetirement==null&&Objects.equals(entry.roleAssignment,exactRole),"Actual live native backing/role ownership unavailable");
+        Ref current=entry.rootAccountingTarget!=null?entry.rootAccountingTarget:entry.targetInitializedObservation!=null?entry.targetInitializedObservation:entry.targetObservation;
+        require(current!=null&&current.equals(exactView),"Actual live native backing refers to a different pre-payload mapping");
+        supervisor.verifyControllerNativeProof(actualContinuity);
+        Map<String,Object> proof=supervisor.readNativeAdmissionContent(actualContinuity);
+        require("ACTUAL_NATIVE_WINDOWS_LIVE_MAPPING_CONTINUITY".equals(proof.get("kind"))
+                &&binding.plan().identity().equals(proof.get("identity"))&&lease.leaseId().equals(proof.get("lease_id"))
+                &&allocation.receipt().wire().equals(proof.get("allocation_ref"))&&exactRole.wire().equals(proof.get("role_ref"))&&exactView.wire().equals(proof.get("pre_payload_target_view_ref"))
+                &&live.gate().evidence().wire().equals(proof.get("actual_root_gate_ref"))&&live.root().birth().observation().wire().equals(proof.get("actual_root_birth_ref"))
+                &&live.startup().wire().equals(proof.get("actual_startup_ref"))&&live.resume().wire().equals(proof.get("actual_root_resume_ref"))
+                &&allocation.mappingIdentity().equals(proof.get("actual_mapping_identity"))&&Boolean.TRUE.equals(proof.get("actual_retained_shared_backing_identity_verified"))
+                &&Boolean.TRUE.equals(proof.get("actual_no_replacement_or_unmediated_unmap")),"Actual live native shared mapping continuity proof unavailable");
+        supervisor.verifyControllerNativeProof(Ref.read(proof.get("actual_independent_continuity_source_ref")));
+    }
     synchronized Snapshot initialAccounting(){require(lastSnapshot!=null&&lastSnapshot.used()==used&&lastSnapshot.reserved()==0&&reserved==0&&unknown==0&&lastSnapshot.unknown()==0&&lastSnapshot.nextIdentity()==nextIdentity,"Actual initial coherent native accounting differs from current allocation identity population");return lastSnapshot;}
     private List<Ref> actualTargetViews(Snapshot snapshot){
         List<Ref> views=new ArrayList<>();

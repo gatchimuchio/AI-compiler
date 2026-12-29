@@ -48,6 +48,7 @@ final class R8NativeServiceTerminalRegistry {
         void verifyDirectoryLocked(R8WordBuilder b,Root root,Fields directory,Label unresolved);
         void verifyTableLocked(R8WordBuilder b,Root root,String role,Extent table,Label unresolved);
         Reg providerAdmissionReceiptLocked(R8WordBuilder b,Root root,Ticket ticket,Label unresolved);
+        Reg eventIdentityReceiptLocked(R8WordBuilder b,Root root,Ticket ticket,Reg actualEvent,Label unresolved);
         /** Independently resolve actual origin/capture receipt through the admitted provider/guard registry. */
         void verifyOriginLocked(R8WordBuilder b,Root root,Prepared prepared,Provider provider,Ticket ticket,String role,Receipt row,Label unresolved);
     }
@@ -69,13 +70,13 @@ final class R8NativeServiceTerminalRegistry {
         Reg gate=directoryLock(b,root.directory());Label bad=b.label("terminal-ticket-reservation-invalid"),ready=b.label("terminal-ticket-reservation-verified");
         acquire(b,gate);Locked locked=lookupLocked(b,root,prepared,provider,physical,current,snapshot,actual,"RESERVED",bad);
         for(String name:List.of("transition_observation_id","terminal_receipt_id","terminal_commit_receipt_id","consumer_claim_receipt_id","publication_kind","result_publication_receipt_id","suppression_receipt_id","typed_projection_capture_receipt_id","durable_ack_id","raw_capture_receipt_id","ticket_retirement_receipt_id"))constant(b,locked.ticket().get(name),0,bad);
-        receiptLocked(b,root,prepared,provider,physical,actual,locked,actual.reservationReceipt(),"RESERVATION",b.literal(0),bad);
-        receiptLocked(b,root,prepared,provider,physical,actual,locked,physical.providerAdmissionReceiptLocked(b,root,actual,bad),"PROVIDER_ADMISSION",b.literal(0),bad);
+        receiptLocked(b,root,prepared,provider,physical,actual,locked,actual.reservationReceipt(),"RESERVATION",null,bad);
+        receiptLocked(b,root,prepared,provider,physical,actual,locked,physical.providerAdmissionReceiptLocked(b,root,actual,bad),"PROVIDER_ADMISSION",null,bad);
         List<Region> backing=List.of(requiredRoleLocked(b,root,prepared,provider,physical,actual,locked,1,"CONTROL_FRAME",prepared.control().totalBytes(),prepared.control().alignment(),bad),
                 requiredRoleLocked(b,root,prepared,provider,physical,actual,locked,2,"CONTROL_BITMAP",prepared.control().initBitmapBytes(),1,bad),
                 requiredRoleLocked(b,root,prepared,provider,physical,actual,locked,3,"EVIDENCE_FRAME",prepared.evidence().totalBytes(),prepared.evidence().alignment(),bad),
                 requiredRoleLocked(b,root,prepared,provider,physical,actual,locked,4,"EVIDENCE_BITMAP",prepared.evidence().initBitmapBytes(),1,bad));
-        for(int i=0;i<backing.size();i++)for(int j=0;j<i;j++)disjoint(b,backing.get(i),backing.get(j),bad);
+        for(int i=0;i<backing.size();i++){constant(b,and(b,backing.get(i).rights(),b.literal(3)),3,bad);for(int j=0;j<i;j++)disjoint(b,backing.get(i),backing.get(j),bad);}
         release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unavailable);b.mark(ready);
         return actual;
     }
@@ -106,7 +107,7 @@ final class R8NativeServiceTerminalRegistry {
         verifyRegion(b,root,providerRoot,selected.get("provider_root_extent"),8,bad);
         Extent tickets=extent(b,root,physical,selected,"ticket",TICKET,"TICKET_TABLE",bad);
         Extent receipts=extent(b,root,physical,selected,"receipt",RECEIPT,"RECEIPT_TABLE",bad);
-        Reg ticketRow=lookup(b,tickets.table(),actual.id(),bad);Fields ticket=read(b,ticketRow,TICKET);
+        Reg ticketRow=lookupUnique(b,tickets,actual.id(),bad);Fields ticket=read(b,ticketRow,TICKET);
         equal(b,ticket.get("record_generation"),actual.generation(),bad);equal(b,ticket.get("provider_registration_id"),selected.get("provider_registration_id"),bad);
         equal(b,ticket.get("provider_generation"),selected.get("provider_generation"),bad);
         equal(b,ticket.get("runtime_instance"),root.instance(),bad);equal(b,ticket.get("run_ledger_identity"),root.run(),bad);
@@ -142,20 +143,35 @@ final class R8NativeServiceTerminalRegistry {
         b.branchZero(before,right);b.move(low,add(b,mid,b.literal(1)));b.jump(again);b.mark(right);b.move(high,mid);b.mark(again);b.jump(loop);
         b.mark(candidate);Reg found=row(b,actual.table(),low,bad);equal(b,word(b,found,PROVIDER,"provider_registration_id"),registration,bad);equal(b,word(b,found,PROVIDER,"provider_generation"),generation,bad);
         Reg next=checkedAdd(b,low,b.literal(1),bad);Label unique=b.label("terminal-provider-unique");b.branchZero(ult(b,next,actual.used()),unique);
-        Reg successor=row(b,actual.table(),next,bad);constant(b,and(b,eq(b,word(b,successor,PROVIDER,"provider_registration_id"),registration),eq(b,word(b,successor,PROVIDER,"provider_generation"),generation)),0,bad);b.mark(unique);
+        Reg successor=row(b,actual.table(),next,bad);Reg nextRegistration=word(b,successor,PROVIDER,"provider_registration_id"),nextGeneration=word(b,successor,PROVIDER,"provider_generation");
+        require(b,b.binary("OR",ult(b,registration,nextRegistration),and(b,eq(b,registration,nextRegistration),ult(b,generation,nextGeneration))),bad);b.mark(unique);
         return found;
+    }
+
+    private static Reg lookupUnique(R8WordBuilder b,Extent actual,Reg key,Label bad){
+        nonzero(b,key,bad);Reg low=b.fresh(),high=b.fresh();b.literal(low,0);b.move(high,actual.used());
+        Label loop=b.label("terminal-record-lower-bound"),candidate=b.label("terminal-record-candidate"),right=b.label("terminal-record-right"),again=b.label("terminal-record-next");
+        b.mark(loop);b.branchZero(ult(b,low,high),candidate);Reg mid=add(b,low,binary(b,"LSHR",sub(b,high,low),b.literal(1))),entry=row(b,actual.table(),mid,bad);
+        b.branchZero(ult(b,loadWord(b,entry,0),key),right);b.move(low,add(b,mid,b.literal(1)));b.jump(again);b.mark(right);b.move(high,mid);b.mark(again);b.jump(loop);
+        b.mark(candidate);Reg found=row(b,actual.table(),low,bad);equal(b,loadWord(b,found,0),key,bad);
+        Reg next=checkedAdd(b,low,b.literal(1),bad);Label unique=b.label("terminal-record-unique");b.branchZero(ult(b,next,actual.used()),unique);Reg successor=row(b,actual.table(),next,bad);
+        require(b,ult(b,key,loadWord(b,successor,0)),bad);b.mark(unique);return found;
     }
 
     static Receipt receiptLocked(R8WordBuilder b,Root root,Prepared prepared,Provider provider,PhysicalRegistry physical,Ticket actual,Locked locked,
                                  Reg id,String role,Reg event,Label bad){
-        Fields fields=read(b,lookup(b,locked.receipts().table(),id,bad),RECEIPT);Receipt receipt=new Receipt(fields);
+        Fields fields=read(b,lookupUnique(b,locked.receipts(),id,bad),RECEIPT);Receipt receipt=new Receipt(fields);
         constant(b,fields.get("role_code"),R8NativeServiceTerminalGeometry.receiptRole(role),bad);
         require(b,b.binary("OR",eq(b,fields.get("state"),b.literal(2)),eq(b,fields.get("state"),b.literal(3))),bad);
         for(String field:List.of("provider_registration_id","provider_generation","ticket_id","record_generation","semantic_outcome_reservation_id","semantic_outcome_sequence","source_site","semantic_sequence","admission_ordinal","retention_ticket_id"))equal(b,fields.get(field),locked.ticket().get(field),bad);
-        if(event!=null)equal(b,fields.get("effect_event_id"),event,bad);
+        if(event!=null){
+            if(Set.of("AUTHORITY","RESERVATION","START","INPUT_VALUES","PROVIDER_ADMISSION","ROLE_BACKING_ADMISSION").contains(role))require(b,b.binary("OR",eq(b,fields.get("effect_event_id"),event),eq(b,fields.get("effect_event_id"),b.literal(0))),bad);
+            else equal(b,fields.get("effect_event_id"),event,bad);
+        }
         for(String field:List.of("origin_receipt_identity","actual_observation_identity","actual_capture_source_receipt_id"))nonzero(b,fields.get(field),bad);
         Reg present=fields.get("provider_observation_sequence_present");atMost(b,present,b.literal(1),bad);
         Label sequencePresent=b.label("terminal-provider-sequence-present");b.branchZero(not(b,present),sequencePresent);constant(b,fields.get("provider_observation_sequence"),0,bad);b.mark(sequencePresent);
+        Label notRetained=b.label("terminal-receipt-not-durable");b.branchZero(eq(b,fields.get("state"),b.literal(3)),notRetained);nonzero(b,fields.get("controller_registry_entry_id"),bad);nonzero(b,fields.get("durable_ack_id"),bad);b.mark(notRetained);
         physical.verifyOriginLocked(b,root,prepared,provider,actual,role,receipt,bad);
         return receipt;
     }

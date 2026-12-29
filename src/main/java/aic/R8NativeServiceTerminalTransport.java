@@ -105,6 +105,7 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
         checkedReceipt(b,root,actual,locked,words,"provider_terminal_commit_receipt_id","TERMINAL_COMMIT",event,bad);
         Receipt terminalSource=checkedReceipt(b,root,actual,locked,words,"terminal_observation_source_receipt_id","TERMINAL_SOURCE_OBSERVATION",event,bad);
         equal(b,terminalSource.get("actual_observation_identity"),transitionObservation,bad);
+        receiptLocked(b,root,prepared,provider,physical,actual,locked,physical.eventIdentityReceiptLocked(b,root,actual,event,bad),"EVENT_IDENTITY_PUBLICATION",event,bad);
         checkedReceipt(b,root,actual,locked,words,"input_values_receipt_id","INPUT_VALUES",event,bad);
         checkedReceipt(b,root,actual,locked,words,"typed_result_receipt_id","TYPED_RESULT",event,bad);
         optionalReceipt(b,root,actual,locked,words.get("start_observation_receipt_id"),"START",event,bad);
@@ -153,7 +154,7 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
         equal(b,words.get("original_token_id"),source.token(),bad);equal(b,words.get("original_sequence"),source.sequence(),bad);equal(b,words.get("original_predecessor"),source.predecessor(),bad);equal(b,words.get("effect_domain"),source.domain(),bad);
         equal(b,words.get("event_sequence"),words.get("admission_ordinal"),bad);nonzero(b,words.get("effect_event_id"),bad);equal(b,words.get("outcome_tag"),tag,bad);
         optionalWord(b,words.get("count_present"),words.get("actual_count"),bad);optionalWord(b,words.get("provider_observation_sequence_present"),words.get("provider_observation_sequence"),bad);
-        if(prepared.countUnit().code()==0)constant(b,words.get("count_present"),0,bad);
+        if(prepared.countUnit().code()==0||prepared.countUnit().code()==13&&(prepared.countSpecialization()==null||!prepared.countSpecialization().present()))constant(b,words.get("count_present"),0,bad);
         atMost(b,words.get("error_present"),b.literal(1),bad);atMost(b,words.get("observed_state"),b.literal(2),bad);atMost(b,words.get("progress"),b.literal(4),bad);
         long started=R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION","STARTED"),notStarted=R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION","NOT_STARTED");
         Label startUnknown=b.label("terminal-no-required-start-receipt"),startKnown=b.label("terminal-start-receipt-checked");b.branchZero(eq(b,words.get("start_code"),b.literal(started)),startUnknown);nonzero(b,words.get("start_observation_receipt_id"),bad);b.jump(startKnown);b.mark(startUnknown);
@@ -282,7 +283,9 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
         Reg gate=directoryLock(b,root.directory());Label invalid=b.label("terminal-publication-intent-invalid"),verified=b.label("terminal-publication-intent-verified");acquire(b,gate);
         Ticket ticket=witness.snapshot().terminalTicket();Locked locked=lookupLocked(b,root,prepared,provider,physical,witness.current(),witness.snapshot(),ticket,"PUBLICATION_PENDING",invalid);
         equal(b,locked.ticket().get("consumer_claim_receipt_id"),claim.identity(),invalid);equal(b,locked.ticket().get("typed_projection_capture_receipt_id"),claim.projectionCapture(),invalid);
+        receiptLocked(b,root,prepared,provider,physical,ticket,locked,claim.identity(),"CONSUMER_CLAIM",witness.evidence().get("effect_event_id"),invalid);
         receiptLocked(b,root,prepared,provider,physical,ticket,locked,claim.projectionCapture(),"TYPED_PROJECTION_CAPTURE",witness.evidence().get("effect_event_id"),invalid);
+        receiptLocked(b,root,prepared,provider,physical,ticket,locked,claim.publicationIntent(),"PUBLICATION_INTENT",witness.evidence().get("effect_event_id"),invalid);
         constant(b,locked.ticket().get("result_publication_receipt_id"),0,invalid);constant(b,locked.ticket().get("suppression_receipt_id"),0,invalid);
         release(b,gate);b.jump(verified);b.mark(invalid);release(b,gate);b.jump(unresolved);b.mark(verified);emitted.put(b,witness.claimed(claim));
     }

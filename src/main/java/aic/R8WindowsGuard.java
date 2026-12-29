@@ -803,7 +803,13 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 if(closed||released||run.incomplete||run.violation)throw fail("Actual suspended admission no longer ready",false);
                 if(nativeGate!=null)nativeGate.closeForRelease();
                 long startNs=timeNs();
-                if(api.i("ResumeThread",born.thread())!=1){run.incomplete=true;throw fail("Actual resume outcome not established",true);}
+                int previousSuspendCount=api.i("ResumeThread",born.thread());
+                if(previousSuspendCount!=1){run.incomplete=true;throw fail("Actual resume outcome not established",true);}
+                if(nativeGate!=null)try{
+                    actor.observeWindowsNativeResume(nativeGate.proof(),born.pid(),born.threadId(),previousSuspendCount);
+                }catch(RuntimeException failure){
+                    run.incomplete=true;var unresolved=fail("Actual Windows native root resume evidence unresolved",true);unresolved.addSuppressed(failure);throw unresolved;
+                }
                 released=true;api.close(born.thread());
                 return new WindowsSession(spec,run,group,job,born.process(),new ProcessIdentity(born.pid(),creation),broker,domain,startNs,born,actor);
             }
