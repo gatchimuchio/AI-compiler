@@ -191,7 +191,7 @@ final class R8CapabilityRuntime implements R8LogicalValue.IdentityAuthority {
     }
     synchronized PendingTransfer reserveSupervisorTransfer(R8ActorRuntime.SupervisorCapabilityAdmission context){
         open();Objects.requireNonNull(context);Scope source=context.source(),recipient=context.recipient();Entry old=entry(context.original(),true);
-        if(!source.equals(old.holder)||recipient.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||recipient.actor().equals(source.actor())||!old.owning||old.resource.handles.size()!=1||!old.resource.active.isEmpty())throw denied("Actual distinct supervisor transfer requires exclusive quiescent capability");
+        if(!source.equals(old.holder)||!source.equals(old.resource.owner)||recipient.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||recipient.actor().equals(source.actor())||!old.owning||old.resource.handles.size()!=1||!old.resource.active.isEmpty())throw denied("Actual distinct supervisor transfer requires exclusive quiescent capability");
         proof(context.observation());proof(context.plan());HandleSnapshot before=old.snapshot();
         ContentRef admitted=proof(authority.authorizeSupervisorTransfer(source,recipient,before,context.observation(),context.plan()));
         ProtectedIssue issue=memory.reserveSupervisorProtectedIdentity(recipient,old.type,context.origin(),context.observation(),admitted);

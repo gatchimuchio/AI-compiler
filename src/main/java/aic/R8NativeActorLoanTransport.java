@@ -150,6 +150,11 @@ final class R8NativeActorLoanTransport {
                                            Candidate candidate,Grant grant,Reg directory,Label denied,Label invalid){
         Reference reference=candidate.ordinary();Environment env=request.environment();
         Label noSelected=b.label("actor-loan-no-selected-source"),done=b.label("actor-loan-source-escape-complete");Reg found=zero(b);
+        var readFrame=env.dynamicReadFrame();R8NativeDynamicReadLoans.Origin origin=null;
+        if(reference!=null&&readFrame!=null){
+            var registry=readFrame.actual()==null?Objects.requireNonNull(authority.retainedActorDynamicReadRegistryLocked(b,request,spawn,reserved,readFrame.retainedEntry(),denied,invalid)):readFrame.actual();
+            origin=R8NativeDynamicReadLoans.originLocked(b,env,directory,registry,reference,invalid);
+        }
         if(reference!=null){
             b.branchZero(reference.leaseId(),noSelected);var bound=env.frameLoans();R8NativeOrdinaryLoanEntry.EntryRows entered=null;
             if(bound==null)b.jump(denied);
@@ -162,10 +167,21 @@ final class R8NativeActorLoanTransport {
                 equal(b,entered.scope(),env.scope(),invalid);equal(b,entered.lifetime(),grant.sourceScopeLifetime(),invalid);nonzero(b,entered.frameReceipt(),invalid);nonzero(b,entered.captureEvidence(),invalid);
                 for(var saved:entered.loans())if(saved.passMode().equals("BORROW")){
                     Label next=b.label("actor-loan-other-source-entry");b.branchZero(saved.hasLease(),next);
-                    b.branchZero(R8NativeOrdinaryStorageView.ancestor(b,directory,reference,saved.lease(),invalid),next);constant(b,found,0,invalid);b.literal(found,1);
+                    Reg direct=R8NativeOrdinaryStorageView.ancestor(b,directory,reference,saved.lease(),invalid),nested=b.literal(0);
+                    if(origin!=null)b.move(nested,and(b,origin.present(),and(b,eq(b,origin.sourceKind(),b.literal(1)),eq(b,origin.arrayLease(),saved.lease()))));
+                    b.branchZero(binary(b,"OR",direct,nested),next);constant(b,and(b,direct,nested),0,invalid);constant(b,found,0,invalid);b.literal(found,1);
+                    Label directSource=b.label("actor-loan-direct-ordinary-source"),sourceReady=b.label("actor-loan-ordinary-source-proven");b.branchZero(nested,directSource);SourceEscape proof=grant.sourceEscape();
+                    if(origin==null||proof==null||proof.nestedReadRootLease()==null||proof.nestedReadGroup()==null)b.jump(denied);
+                    else{
+                        List<Reg> captured=List.of(origin.ticket(),origin.frameReceipt(),origin.captureEvidence(),origin.parameter(),origin.piece(),origin.originalReceipt(),origin.rootLease(),origin.group());
+                        List<Reg> expected=List.of(entered.ticket(),entered.frameReceipt(),entered.captureEvidence(),b.literal(saved.ordinal()),b.literal(saved.piece()),saved.originalReceipt(),proof.nestedReadRootLease(),proof.nestedReadGroup());
+                        for(int i=0;i<captured.size();i++)equal(b,captured.get(i),expected.get(i),denied);
+                        verifyEscapeProof(b,env,spawn,candidate,proof,saved.allowedStorageDestination(),entered.ticket(),entered.frameReceipt(),entered.captureEvidence(),entered.lifetime(),saved.ordinal(),saved.piece(),saved.originalReceipt(),saved.lease(),saved.typeIndex(),candidate.allocation(),candidate.generation(),directory,denied,invalid);
+                    }
+                    b.jump(sourceReady);b.mark(directSource);
                     verifyEscapeProof(b,env,spawn,candidate,grant.sourceEscape(),saved.allowedStorageDestination(),entered.ticket(),entered.frameReceipt(),entered.captureEvidence(),entered.lifetime(),saved.ordinal(),saved.piece(),saved.originalReceipt(),saved.lease(),saved.typeIndex(),saved.allocation(),saved.generation(),directory,denied,invalid);
                     if(grant.sourceEscape()!=null&&grant.sourceEscape().nestedReadRootLease()!=null)constant(b,grant.sourceEscape().nestedReadRootLease(),0,denied);
-                    if(grant.sourceEscape()!=null&&grant.sourceEscape().nestedReadGroup()!=null)constant(b,grant.sourceEscape().nestedReadGroup(),0,denied);b.mark(next);
+                    if(grant.sourceEscape()!=null&&grant.sourceEscape().nestedReadGroup()!=null)constant(b,grant.sourceEscape().nestedReadGroup(),0,denied);b.mark(sourceReady);b.mark(next);
                 }
             }
         }else b.branchZero(candidate.dynamic().view().borrowed(),noSelected);
@@ -177,17 +193,12 @@ final class R8NativeActorLoanTransport {
             var retained=Objects.requireNonNull(authority.retainedActorDynamicSourceLoansLocked(b,request,spawn,reserved,dynamicBound.retainedEntry(),denied,invalid));
             dynamicRows=R8NativeDynamicLoanEntry.verifyRetained(b,env,dynamicBound.retainedEntry(),retained,directory,invalid);
         }
-        var readFrame=env.dynamicReadFrame();R8NativeDynamicReadLoans.Origin origin=null;
-        if(reference!=null&&readFrame!=null){
-            var registry=readFrame.actual()==null?Objects.requireNonNull(authority.retainedActorDynamicReadRegistryLocked(b,request,spawn,reserved,readFrame.retainedEntry(),denied,invalid)):readFrame.actual();
-            origin=R8NativeDynamicReadLoans.originLocked(b,env,directory,registry,reference,invalid);
-        }
         if(dynamicRows!=null){
             equal(b,dynamicRows.scope(),env.scope(),invalid);equal(b,dynamicRows.lifetime(),grant.sourceScopeLifetime(),invalid);nonzero(b,dynamicRows.frameReceipt(),invalid);nonzero(b,dynamicRows.captureEvidence(),invalid);
             for(var saved:dynamicRows.loans()){
                 Label next=b.label("actor-loan-other-dynamic-source-entry");b.branchZero(saved.active(),next);
                 Reg ancestor=reference!=null?R8NativeOrdinaryStorageView.ancestor(b,directory,reference,saved.lease(),invalid):R8NativeDynamicLowering.ancestor(b,candidate.dynamic().view(),directory,table(b,directory,"LeaseRecord",invalid),saved.lease(),invalid);
-                Reg nested=b.literal(0);if(origin!=null)b.move(nested,and(b,origin.present(),eq(b,origin.arrayLease(),saved.lease())));
+                Reg nested=b.literal(0);if(origin!=null)b.move(nested,and(b,origin.present(),and(b,eq(b,origin.sourceKind(),b.literal(0)),eq(b,origin.arrayLease(),saved.lease()))));
                 b.branchZero(binary(b,"OR",ancestor,nested),next);constant(b,and(b,ancestor,nested),0,invalid);constant(b,found,0,invalid);b.literal(found,1);
                 Label direct=b.label("actor-loan-direct-dynamic-source"),selected=b.label("actor-loan-dynamic-source-proven");b.branchZero(nested,direct);
                 SourceEscape proof=grant.sourceEscape();

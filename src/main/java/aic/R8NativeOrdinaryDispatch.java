@@ -41,6 +41,13 @@ final class R8NativeOrdinaryDispatch {
         R8NativeStorageCustody.Grant storageCustody(R8WordBuilder b,R8NativeStorageCustody.Context context,List<R8NativeOwnerForest.Root> roots,
                                                    Label capacity,Label unavailable,Label denied,Label invalid);
         R8NativeStorageCustody.GateGrant storageAtomicGate(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label invalid);
+        R8NativeProjectedDynamicRead.Ports projectedDynamicRead(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label invalid);
+        R8NativeProjectedDynamicRead.Grant projectedReadLocked(R8WordBuilder b,Runtime runtime,Node node,Reg directory,R8NativeMemoryTransaction.AccessPlan access,Occurrence occurrence,R8NativeDynamicLoanEntry.EntryLoan source,
+                                                               R8NativeBorrowedElementStore.Element selected,Label unavailable,Label denied,Label invalid);
+        R8NativeBorrowedOrdinaryStorage.Grant ordinaryBorrowedStorageLocked(R8WordBuilder b,Runtime runtime,Node node,Reg directory,R8NativeMemoryTransaction.AccessPlan access,Occurrence occurrence,Type referent,
+                                                                           R8NativeOrdinaryLoanEntry.EntryRows rows,R8NativeOrdinaryLoanEntry.EntryLoan source,Label unavailable,Label denied,Label invalid);
+        R8NativeBorrowedElementStore.Grant borrowedElementStoreLocked(R8WordBuilder b,Runtime runtime,Node node,Reg directory,R8NativeMemoryTransaction.AccessPlan access,Occurrence occurrence,Type referent,
+                                                                     Label unavailable,Label denied,Label invalid);
         R8NativeStorageCustody.SharedLeafGrant storageSharedLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
         R8NativeRawStorageCustody.Grant storageRawLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
         R8NativeOrdinaryStorageView.Grant storageViewLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
@@ -112,13 +119,15 @@ final class R8NativeOrdinaryDispatch {
         if(!supportsGlobal(binding.managed().graph(),type,read)||value==null||!value.type().equals(type))throw invalid("Exact global typed memory operation required");
         return emitTyped(b,node,null,value,type,read,false,binding,selected,unknown);
     }
-    static Reg emit(R8WordBuilder b,Node node,List<ValueShape> operands,ValueShape result,Binding binding,Label unknown){
+    static Reg emit(R8WordBuilder b,Node node,List<ValueShape> operands,ValueShape result,Binding binding,long sourceSite,Label unknown){
         if(R8NativeVectorMemoryDispatch.supports(binding.managed().graph(),node,operands.stream().map(ValueShape::type).toList()))return R8NativeVectorMemoryDispatch.emit(b,node,operands,result,binding,unknown);
         if(R8NativeByteDispatch.supports(node,operands.stream().map(ValueShape::type).toList()))return R8NativeByteDispatch.emit(b,node,operands,result,binding,unknown);
         Environment env=binding.managed();boolean read=node.opId().equals("load"),move=read&&"MOVE".equals(R8TypedCore.text(node.attributes(),"transfer"));
         if(!supports(env.graph(),node,operands.stream().map(ValueShape::type).toList()))throw invalid("Exact ordinary typed COPY/store route unavailable for operation domain");
         ValueShape ref=operands.get(0),value=read?result:operands.get(1);Type referent=env.graph().types().get(ref.type().referentTypeId());
         if(value==null||!referent.equals(value.type()))throw invalid("Actual ordinary typed reference/value geometry differs");
+        if(read&&!move&&R8NativeProjectedDynamicRead.needs(binding,ref.type(),referent))
+            return R8NativeProjectedDynamicRead.emit(b,node,ref,value,binding,sourceSite,()->emitTyped(b,node,ref,value,referent,true,false,binding,null,unknown),unknown);
         return emitTyped(b,node,ref,value,referent,read,move,binding,null,unknown);
     }
     private static Reg emitTyped(R8WordBuilder b,Node node,ValueShape ref,ValueShape value,Type referent,boolean read,boolean move,
@@ -127,7 +136,8 @@ final class R8NativeOrdinaryDispatch {
         boolean projectedGlobalMove=move&&ref!=null&&"NONOWNING".equals(ref.type().field("ownership"));
         boolean scopedShared=R8NativeStorageCustody.needsAtomicGate(env.graph(),referent),qualifiedCopy=referent.copyable()&&R8NativeAggregateMemory.scopeBound(env.graph(),referent);
         boolean projectedGlobalStore=ref!=null&&"NONOWNING".equals(ref.type().field("ownership"))&&(!read&&referent.linear()||qualifiedCopy&&!move);
-        boolean custodyOperation=(referent.linear()&&write||qualifiedCopy)&&(registered!=null||projectedGlobalMove||projectedGlobalStore);
+        boolean borrowedCopyStore=!read&&qualifiedCopy&&ref!=null&&Set.of("BORROW_WRITE","NONOWNING").contains(ref.type().field("ownership"));
+        boolean custodyOperation=(referent.linear()&&write||qualifiedCopy)&&(registered!=null||projectedGlobalMove||projectedGlobalStore)||borrowedCopyStore;
         boolean protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(referent),aggregate=R8NativeAggregateMemory.supports(env.graph(),referent),
                 plainRead=read&&!protectedLeaf&&!aggregate,plainMove=move&&!protectedLeaf&&!aggregate,plainStore=!read&&!protectedLeaf&&!aggregate,aggregateStore=aggregate&&!read;
         long size=env.layouts().get(referent.id()).size().longValueExact(),alignment=env.layouts().get(referent.id()).alignment().longValueExact();
@@ -144,6 +154,7 @@ final class R8NativeOrdinaryDispatch {
         R8NativeMemoryTransaction.AccessPlan access;
         if(registered==null)access=R8NativeMemoryTransaction.ordinaryPreflight(b,directory,ref.single(),env.index(b,ref.type()),env.index(b,referent),env.actor(),env.scope(),b.literal(size),alignment,read,write,plainRead||aggregate,typedCellRequired,move,projectedGlobalMove,refDenied,ownerDenied,initDenied,invalidLocked);
         else access=R8NativeMemoryTransaction.registeredGlobalPreflight(b,directory,registered.resolve(b,directory,unavailable,ownerDenied,invalidLocked),env.index(b,referent),env.actor(),env.scope(),b.literal(size),alignment,read,write,plainRead||aggregate,typedCellRequired,refDenied,ownerDenied,initDenied,invalidLocked);
+        if(!read&&referent.linear())constant(b,access.reference().leaseId(),0,ownerDenied);
         binding.authority().admitAccess(b,binding.runtime(),directory,node,access,ownerDenied,invalidLocked);
         if(projectedGlobalMove){
             var selected=binding.authority().globalMove(b,binding.runtime(),directory,node,access,unavailable,ownerDenied,invalidLocked);
@@ -174,7 +185,7 @@ final class R8NativeOrdinaryDispatch {
             var current=R8NativeActorLowering.currentIdentity(b,env.context(),invalidStaged);Reg generation=b.fresh();b.move(generation,current.actorGeneration());
             Label local=b.label("ordinary-custody-not-tls");b.branchZero(eq(b,field(b,access.reference().allocation(),"AllocationHeader","kind"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","TLS"))),local);
             b.move(generation,current.workerGeneration());b.mark(local);
-            custodyContext=R8NativeStorageCustody.bind(b,binding,directory,node,access,generation,atomicGate,read,occurrence.reservationId(),occurrence.observationId(),postOwner,invalidStaged);
+            custodyContext=R8NativeStorageCustody.bind(b,binding,directory,node,access,generation,atomicGate,read,occurrence.reservationId(),occurrence.observationId(),referent,occurrence,borrowedCopyStore,postUnavailable,postOwner,invalidStaged);
         }
         if(aggregate){
             ValueShape actual=custodyOperation&&!read?R8NativeStorageCustody.copyValue(b,value):value;

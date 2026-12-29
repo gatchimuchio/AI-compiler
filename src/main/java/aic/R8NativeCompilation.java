@@ -227,7 +227,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
                 var env=managed(b,ctx,operation,unknown);var binding=platform.ordinary(b,ctx,operation,env,unknown);var current=actors.scope(b,ctx,unknown);
                 if(!Objects.equals(binding.frameLoans(),env.frameLoans())||!Objects.equals(binding.managed().dynamicFrameLoans(),env.dynamicFrameLoans())||!Objects.equals(binding.managed().dynamicReadFrame(),env.dynamicReadFrame()))throw defect("Actual ordinary binding omits the current frame loan population");
                 R8NativeGuardLowering.equal(b,binding.actorGeneration(),current.generation(),unknown);R8NativeGuardLowering.constant(b,binding.sourceSite(),actors.catalog().site(operation),unknown);
-                return R8NativeOrdinaryDispatch.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),binding,unknown);
+                return R8NativeOrdinaryDispatch.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),binding,actors.catalog().site(operation),unknown);
             }
             if(R8NativeUnsafeLowering.supports(accepted.graph(),node,types)){
                 var env=managed(b,ctx,operation,unknown);var binding=platform.unsafe(b,ctx,operation,env,operands,unknown);var current=actors.scope(b,ctx,unknown);

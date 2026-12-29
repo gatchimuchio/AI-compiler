@@ -77,27 +77,41 @@ final class R8NativeDynamicOrdinaryRead {
             }
             nonzero(b,found,denied);return actual;
         }
+    /** Stored source geometry with distinct ordinary-reference and dynamic-array ancestry. */
+    record Source(ValueShape value,Reg allocation,Reg allocationId,Reg generation,Reg base,Reg lease,Reg index,Reg lower,Reg upper,Reg borrowed,
+                  boolean ordinary,R8NativeMemoryTransaction.AccessPlan projection,long stride,Reg length,Reg capacity){
+        static Source dynamic(R8NativeDynamicRace.Footprint footprint){var view=footprint.view();return new Source(footprint.source(),view.allocation(),view.allocationId(),view.generation(),view.base(),view.ownerBinding(),footprint.from(),footprint.lower(),footprint.upper(),view.borrowed(),false,null,footprint.stride(),view.length(),view.capacity());}
+        static Source ordinary(R8WordBuilder b,ValueShape value,R8NativeMemoryTransaction.AccessPlan access,Reg captured,Label invalid){Reference ref=access.reference();return new Source(value,ref.allocation(),ref.allocationId(),ref.generation(),field(b,ref.allocation(),"AllocationHeader","physical_base"),captured,b.literal(0),ref.offset(),checkedAdd(b,ref.offset(),access.access().size(),invalid),b.literal(1),true,access,0,b.literal(1),b.literal(1));}
+    }
     static final class Leaf {
         private final ValueShape value;private final Reg active,source,cell,present,expectedAddress,expectedCharge,attempted;private final Receipt receipt;private Grant grant;
         Leaf(R8WordBuilder b,ValueShape value,Reg active,Reg cell){this.value=value;this.active=active;this.cell=cell;source=zero(b);present=zero(b);expectedAddress=zero(b);expectedCharge=zero(b);attempted=zero(b);receipt=new Receipt(active,present,zero(b),source,zero(b),zero(b),zero(b),zero(b),zero(b));}
         ValueShape value(){return value;}Reg active(){return active;}Reg source(){return source;}Reg cell(){return cell;}Reg present(){return present;}Grant grant(){return grant;}Receipt receipt(){return receipt;}Reg expectedAddress(){return expectedAddress;}Reg expectedCharge(){return expectedCharge;}Reg attempted(){return attempted;}
     }
     static final class Reader {
-        private final Runtime runtime;private final Environment env;private final Node node;private final Authority authority;private final Reserved reserved;private final R8NativeDynamicRace.Footprint footprint;
+        private final Runtime runtime;private final Environment env;private final Node node;private final Authority authority;private final Reserved reserved;private final Source source;
         private final R8NativeOrdinaryDispatch.Occurrence event;private final Reg directory,sourceActor,sourceScope,sourceLifetime,recipientLifetime,borrowed,readCommitted;
         private final Label unavailable,denied,invalid;private final R8NativeDynamicReadLoans.Registry registry;private final Capture capture;private final List<Leaf> leaves=new ArrayList<>();
         Reader(R8WordBuilder b,Runtime runtime,Environment env,Node node,Authority authority,Reserved reserved,R8NativeDynamicRace.Footprint footprint,R8NativeOrdinaryDispatch.Occurrence event,
                Reg directory,long site,Label unavailable,Label denied,Label invalid){
-            this.runtime=runtime;this.env=env;this.node=node;this.authority=authority;this.reserved=reserved;this.footprint=footprint;this.event=event;this.directory=directory;this.unavailable=unavailable;this.denied=denied;this.invalid=invalid;this.readCommitted=zero(b);
-            var view=footprint.view();borrowed=view.borrowed();String a="AllocationHeader",o="OwnerScopeRecord";
-            sourceActor=field(b,view.allocation(),a,"owner_actor_id");sourceScope=field(b,view.allocation(),a,"scope_id");sourceLifetime=field(b,view.allocation(),a,"lifetime_id");
+            this(b,runtime,env,node,authority,reserved,Source.dynamic(footprint),footprint,null,event,directory,site,unavailable,denied,invalid);
+        }
+        Reader(R8WordBuilder b,Runtime runtime,Environment env,Node node,Authority authority,Reserved reserved,Source source,Capture captured,R8NativeOrdinaryDispatch.Occurrence event,
+               Reg directory,long site,Label unavailable,Label denied,Label invalid){
+            this(b,runtime,env,node,authority,reserved,source,null,Objects.requireNonNull(captured),event,directory,site,unavailable,denied,invalid);
+        }
+        private Reader(R8WordBuilder b,Runtime runtime,Environment env,Node node,Authority authority,Reserved reserved,Source source,R8NativeDynamicRace.Footprint footprint,Capture captured,R8NativeOrdinaryDispatch.Occurrence event,
+               Reg directory,long site,Label unavailable,Label denied,Label invalid){
+            this.runtime=runtime;this.env=env;this.node=node;this.authority=authority;this.reserved=reserved;this.source=source;this.event=event;this.directory=directory;this.unavailable=unavailable;this.denied=denied;this.invalid=invalid;this.readCommitted=zero(b);
+            borrowed=source.borrowed();String a="AllocationHeader",o="OwnerScopeRecord";
+            sourceActor=field(b,source.allocation(),a,"owner_actor_id");sourceScope=field(b,source.allocation(),a,"scope_id");sourceLifetime=field(b,source.allocation(),a,"lifetime_id");
             Reg scope=lookup(b,table(b,directory,o,invalid),env.scope(),invalid);recipientLifetime=field(b,scope,o,"lifetime_id");
-            var reservation=reserved.actual();equal(b,reservation.source(),footprint.source().word(0,64),invalid);equal(b,reservation.sourceType(),env.index(b,footprint.source().type()),invalid);equal(b,reservation.index(),footprint.from(),invalid);constant(b,reservation.sourceSite(),site,invalid);equal(b,reservation.borrowed(),borrowed,invalid);
+            var reservation=reserved.actual();equal(b,reservation.source(),source.value().word(0,64),invalid);equal(b,reservation.sourceType(),env.index(b,source.value().type()),invalid);equal(b,reservation.index(),source.index(),invalid);constant(b,reservation.sourceSite(),site,invalid);equal(b,reservation.borrowed(),borrowed,invalid);
             Label owner=b.label("nested-read-owner-no-custody");b.branchZero(borrowed,owner);nonzero(b,reservation.evidence(),unavailable);nonzero(b,recipientLifetime,invalid);nonzero(b,sourceLifetime,invalid);var binding=Objects.requireNonNull(reservation.registry());var frame=env.dynamicReadFrame();
             if(frame==null)throw invalid("Actual private-frame registry provenance unavailable");
             if(frame.retainedEntry()!=null){var retained=Objects.requireNonNull(authority.retainedDynamicReadRegistryLocked(b,runtime,frame.retainedEntry(),unavailable,invalid));R8NativeDynamicReadLoans.same(b,binding,retained,invalid);}
             registry=R8NativeDynamicReadLoans.forReadLocked(b,env,directory,binding,invalid);
-            capture=capturedSource(b,env,directory,footprint,sourceScope,sourceLifetime,recipientLifetime,entry->authority.retainedDynamicReadFrameLocked(b,runtime,entry,unavailable,invalid),unavailable,denied,invalid);
+            capture=captured!=null?captured:capturedSource(b,env,directory,footprint,sourceScope,sourceLifetime,recipientLifetime,entry->authority.retainedDynamicReadFrameLocked(b,runtime,entry,unavailable,invalid),unavailable,denied,invalid);
             equal(b,capture.frameReceipt(),registry.binding().frameReceipt(),invalid);b.mark(owner);
         }
         Leaf declare(R8WordBuilder b,ValueShape value,Reg cell,Reg active){
@@ -116,17 +130,21 @@ final class R8NativeDynamicOrdinaryRead {
             return new ProtectedValue(actualId,actualOwner);
         }
         private void verifyCell(R8WordBuilder b,ValueShape value,Reg descriptor,Reg cell,Label unknown){
-            String c="TypedCellRecord",p="PathStepRecord";var view=footprint.view();nonzero(b,cell,unknown);
-            equal(b,field(b,cell,c,"allocation_id"),view.allocationId(),unknown);equal(b,field(b,cell,c,"generation"),view.generation(),unknown);equal(b,field(b,cell,c,"type_index"),env.index(b,value.type()),unknown);
+            String c="TypedCellRecord",p="PathStepRecord";nonzero(b,cell,unknown);
+            equal(b,field(b,cell,c,"allocation_id"),source.allocationId(),unknown);equal(b,field(b,cell,c,"generation"),source.generation(),unknown);equal(b,field(b,cell,c,"type_index"),env.index(b,value.type()),unknown);
             expectedField(b,cell,c,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),unknown);expectedField(b,cell,c,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),unknown);
-            equal(b,field(b,cell,c,"descriptor_id"),descriptor,unknown);constant(b,field(b,cell,c,"owner_scope"),0,unknown);atMost(b,footprint.lower(),field(b,cell,c,"lower"),unknown);atMost(b,field(b,cell,c,"upper"),footprint.upper(),unknown);
-            Reg pathId=field(b,cell,c,"path_slice");Table path=slice(b,directory,pathId,"PATH_STEP",unknown);nonzero(b,path.used(),unknown);Reg first=row(b,path,b.literal(0),unknown);
-            expectedField(b,first,p,"step_kind",R8NativeSidecars.enumCode("ENUM_PATH_KIND","INDEX"),unknown);equal(b,field(b,first,p,"value_lo"),footprint.from(),unknown);constant(b,field(b,first,p,"value_hi"),0,unknown);constant(b,field(b,first,p,"tag_type_index"),0,unknown);
+            equal(b,field(b,cell,c,"descriptor_id"),descriptor,unknown);constant(b,field(b,cell,c,"owner_scope"),0,unknown);atMost(b,source.lower(),field(b,cell,c,"lower"),unknown);atMost(b,field(b,cell,c,"upper"),source.upper(),unknown);
+            Reg pathId=field(b,cell,c,"path_slice");Table path=slice(b,directory,pathId,"PATH_STEP",unknown);
+            if(source.ordinary()){
+                Table base=referencePath(b,directory,source.projection().reference(),unknown);atMost(b,base.used(),path.used(),unknown);Reg i=zero(b);Label scan=b.label("nested-read-ordinary-cell-prefix"),ready=b.label("nested-read-ordinary-cell-proven");b.mark(scan);b.branchZero(ult(b,i,base.used()),ready);Reg a=row(b,path,i,unknown),o=row(b,base,i,unknown);for(int j=0;j<4;j++)equal(b,loadWord(b,a,8L*j),loadWord(b,o,8L*j),unknown);b.move(i,checkedAdd(b,i,b.literal(1),unknown));b.jump(scan);b.mark(ready);
+            }else{
+                nonzero(b,path.used(),unknown);Reg first=row(b,path,b.literal(0),unknown);expectedField(b,first,p,"step_kind",R8NativeSidecars.enumCode("ENUM_PATH_KIND","INDEX"),unknown);equal(b,field(b,first,p,"value_lo"),source.index(),unknown);constant(b,field(b,first,p,"value_hi"),0,unknown);constant(b,field(b,first,p,"tag_type_index"),0,unknown);
+            }
         }
         private void verifyGrant(R8WordBuilder b,ValueShape value,Reg cell,Reg descriptor,Grant grant,CallBorrowCandidate candidate,Label unavailable,Label denied,Label unknown){
-            String c="TypedCellRecord";var ref=candidate.source();var view=footprint.view();Reg pathId=field(b,cell,c,"path_slice"),path=lookup(b,table(b,directory,"SliceDescriptor",unknown),pathId,unknown);
+            String c="TypedCellRecord";var ref=candidate.source();Reg pathId=field(b,cell,c,"path_slice"),path=lookup(b,table(b,directory,"SliceDescriptor",unknown),pathId,unknown);
             List<Reg> supplied=List.of(grant.reservation(),grant.event(),grant.observation(),grant.arrayDescriptor(),grant.arrayAllocation(),grant.arrayGeneration(),grant.arrayLease(),grant.index(),grant.cell(),grant.path(),grant.pathGeneration(),grant.lower(),grant.upper(),grant.type(),grant.descriptor(),grant.allocation(),grant.generation(),grant.referentLower(),grant.referentUpper(),grant.sourceActor(),grant.sourceScope(),grant.sourceScopeLifetime(),grant.sourceLease(),grant.referenceLifetime(),grant.recipientActor(),grant.recipientGeneration(),grant.recipientScope(),grant.recipientLifetime(),grant.entryTicket(),grant.frameReceipt(),grant.captureEvidence(),grant.parameterOrdinal(),grant.pieceOrdinal(),grant.sourceLoanReceipt());
-            List<Reg> expected=List.of(reserved.actual().evidence(),event.eventId(),event.observationId(),footprint.source().word(0,64),view.allocationId(),view.generation(),view.ownerBinding(),footprint.from(),field(b,cell,c,"cell_id"),pathId,field(b,path,"SliceDescriptor","generation"),field(b,cell,c,"lower"),field(b,cell,c,"upper"),env.index(b,value.type()),descriptor,ref.allocationId(),ref.generation(),ref.lower(),ref.upper(),sourceActor,sourceScope,sourceLifetime,candidate.parent(),ref.life(),env.actor(),event.actorGeneration(),env.scope(),recipientLifetime,capture.ticket(),capture.frameReceipt(),capture.captureEvidence(),capture.ordinal(),capture.piece(),capture.originalReceipt());
+            List<Reg> expected=List.of(reserved.actual().evidence(),event.eventId(),event.observationId(),source.value().word(0,64),source.allocationId(),source.generation(),source.lease(),source.index(),field(b,cell,c,"cell_id"),pathId,field(b,path,"SliceDescriptor","generation"),field(b,cell,c,"lower"),field(b,cell,c,"upper"),env.index(b,value.type()),descriptor,ref.allocationId(),ref.generation(),ref.lower(),ref.upper(),sourceActor,sourceScope,sourceLifetime,candidate.parent(),ref.life(),env.actor(),event.actorGeneration(),env.scope(),recipientLifetime,capture.ticket(),capture.frameReceipt(),capture.captureEvidence(),capture.ordinal(),capture.piece(),capture.originalReceipt());
             for(int i=0;i<expected.size();i++)equal(b,supplied.get(i),expected.get(i),denied);
             for(Reg proof:List.of(grant.authorization(),grant.lifetimeEvidence(),grant.sourcePolicyEvidence(),grant.leaseEvidence()))nonzero(b,proof,unavailable);
         }
@@ -136,10 +154,10 @@ final class R8NativeDynamicOrdinaryRead {
         Stage preflight(R8WordBuilder b,R8NativeRaceLowering.Prepared race,R8NativeRaceLowering.Staging raceStage,Label capacity){
             Label owner=b.label("nested-read-preflight-no-custody");b.branchZero(borrowed,owner);var scratch=reserved.actual().freeScratch();
             disjoint(b,scratch.base(),scratch.extent(),raceStage.intervals().base(),raceStage.intervals().extent());disjoint(b,scratch.base(),scratch.extent(),raceStage.slices().base(),raceStage.slices().extent());
-            disjoint(b,scratch.base(),scratch.extent(),footprint.view().base(),field(b,footprint.view().allocation(),"AllocationHeader","size_bytes"));
+            disjoint(b,scratch.base(),scratch.extent(),source.base(),field(b,source.allocation(),"AllocationHeader","size_bytes"));
             disjoint(b,registry.base(),registry.extent(),scratch.base(),scratch.extent());disjoint(b,registry.base(),registry.extent(),raceStage.intervals().base(),raceStage.intervals().extent());
             disjoint(b,registry.base(),registry.extent(),raceStage.slices().base(),raceStage.slices().extent());
-            disjoint(b,registry.base(),registry.extent(),footprint.view().base(),field(b,footprint.view().allocation(),"AllocationHeader","size_bytes"));
+            disjoint(b,registry.base(),registry.extent(),source.base(),field(b,source.allocation(),"AllocationHeader","size_bytes"));
             R8NativeContainedRetirement.validateScratch(b,runtime,directory,List.of(scratch),invalid);
             R8NativeArenaAllocator.requireRetirementScratchDisjointFreeLocked(b,runtime,directory,new R8NativeRaceLowering.Region(registry.base(),registry.capacity(),registry.extent(),registry.binding().charge()),invalid);
             var shadow=R8NativeArenaAllocator.prepareRetirementShadow(b,directory,scratch,capacity,invalid);Label noRaceBacking=b.label("nested-read-no-race-backing");b.branchZero(race.backing.bytes(),noRaceBacking);
@@ -172,7 +190,7 @@ final class R8NativeDynamicOrdinaryRead {
             Reg complete=Objects.requireNonNull(authority.ordinaryElementCopiedLocked(b,runtime,node,reserved.actual(),event,receipts(),unknown));nonzero(b,complete,unknown);
             Reg nextRow=b.fresh();b.move(nextRow,registry.used());
             for(Leaf leaf:leaves){Label skip=b.label("nested-read-registry-other-leaf");b.branchZero(leaf.active(),skip);b.branchZero(leaf.present(),skip);
-                R8NativeDynamicReadLoans.appendLocked(b,registry,nextRow,leaf.grant(),leaf.receipt(),event.sourceSite(),complete,unknown);b.mark(skip);}
+                R8NativeDynamicReadLoans.appendLocked(b,registry,nextRow,leaf.grant(),leaf.receipt(),event.sourceSite(),complete,source.ordinary(),unknown);b.mark(skip);}
             R8NativeDynamicReadLoans.publishCount(b,registry,nextRow,unknown);b.mark(owner);
         }
         private List<Receipt> receipts(){return leaves.stream().map(Leaf::receipt).toList();}

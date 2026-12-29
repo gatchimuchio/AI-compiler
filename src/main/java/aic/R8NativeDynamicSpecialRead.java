@@ -72,29 +72,37 @@ final class R8NativeDynamicSpecialRead {
     }
     static final class Reader {
         private final Runtime runtime,sourceRuntime;private final Environment env,sourceEnv;private final Node node;private final Authority authority;private final Reserved reserved;
-        private final R8NativeDynamicRace.Footprint footprint;private final R8NativeOrdinaryDispatch.Occurrence event;private final Reg directory,borrowed,sourceActor,sourceScope,sourceLifetime,committed;
+        private final R8NativeDynamicOrdinaryRead.Source source;private final R8NativeOrdinaryDispatch.Occurrence event;private final Reg directory,borrowed,sourceActor,sourceScope,sourceLifetime,committed;
         private final Scope recipient;private final R8NativeDynamicOrdinaryRead.Capture captured;private final Label unavailable,denied,invalid;private final List<Leaf> leaves=new ArrayList<>();
         Reader(R8WordBuilder b,Runtime runtime,Environment env,Node node,R8NativeDynamicRace.Authority authority,Reserved reserved,R8NativeDynamicRace.Footprint footprint,
                R8NativeOrdinaryDispatch.Occurrence event,Reg directory,R8NativeDynamicOrdinaryRead.Reader ordinary,long site,Label unavailable,Label denied,Label invalid){
-            this.runtime=runtime;this.env=env;this.node=node;this.authority=authority;this.reserved=reserved;this.footprint=footprint;this.event=event;this.directory=directory;
+            this(b,runtime,env,node,authority,reserved,R8NativeDynamicOrdinaryRead.Source.dynamic(footprint),footprint,ordinary==null?null:ordinary.sourceCapture(),event,directory,site,unavailable,denied,invalid);
+        }
+        Reader(R8WordBuilder b,Runtime runtime,Environment env,Node node,R8NativeDynamicRace.Authority authority,Reserved reserved,R8NativeDynamicOrdinaryRead.Source source,
+               R8NativeDynamicOrdinaryRead.Capture captured,R8NativeOrdinaryDispatch.Occurrence event,Reg directory,long site,Label unavailable,Label denied,Label invalid){
+            this(b,runtime,env,node,authority,reserved,source,null,Objects.requireNonNull(captured),event,directory,site,unavailable,denied,invalid);
+        }
+        private Reader(R8WordBuilder b,Runtime runtime,Environment env,Node node,R8NativeDynamicRace.Authority authority,Reserved reserved,R8NativeDynamicOrdinaryRead.Source source,
+               R8NativeDynamicRace.Footprint footprint,R8NativeDynamicOrdinaryRead.Capture capture,R8NativeOrdinaryDispatch.Occurrence event,Reg directory,long site,Label unavailable,Label denied,Label invalid){
+            this.runtime=runtime;this.env=env;this.node=node;this.authority=authority;this.reserved=reserved;this.source=source;this.event=event;this.directory=directory;
             this.unavailable=unavailable;this.denied=denied;this.invalid=invalid;committed=b.literal(0);
-            var view=footprint.view();borrowed=view.borrowed();String a="AllocationHeader",o="OwnerScopeRecord";sourceActor=field(b,view.allocation(),a,"owner_actor_id");
-            sourceScope=field(b,view.allocation(),a,"scope_id");sourceLifetime=field(b,view.allocation(),a,"lifetime_id");
+            borrowed=source.borrowed();String a="AllocationHeader",o="OwnerScopeRecord";sourceActor=field(b,source.allocation(),a,"owner_actor_id");
+            sourceScope=field(b,source.allocation(),a,"scope_id");sourceLifetime=field(b,source.allocation(),a,"lifetime_id");
             sourceRuntime=new Runtime(runtime.context(),runtime.arenaDirectory(),sourceActor,sourceScope);sourceEnv=new Environment(env.graph(),env.layouts(),env.nativeTypeIndices(),env.context(),sourceActor,sourceScope);
             Reg holder=lookup(b,table(b,directory,o,invalid),env.scope(),invalid);
             recipient=new Scope(env.actor(),event.actorGeneration(),env.scope(),field(b,holder,o,"lifetime_id"),field(b,holder,o,"scope_kind"),field(b,holder,o,"scope_identity"));
-            Reservation actual=reserved.actual();equal(b,actual.source(),footprint.source().word(0,64),invalid);equal(b,actual.sourceType(),env.index(b,footprint.source().type()),invalid);
-            equal(b,actual.index(),footprint.from(),invalid);constant(b,actual.sourceSite(),site,invalid);equal(b,actual.borrowed(),borrowed,invalid);
+            Reservation actual=reserved.actual();equal(b,actual.source(),source.value().word(0,64),invalid);equal(b,actual.sourceType(),env.index(b,source.value().type()),invalid);
+            equal(b,actual.index(),source.index(),invalid);constant(b,actual.sourceSite(),site,invalid);equal(b,actual.borrowed(),borrowed,invalid);
             Label own=b.label("special-read-owned-array");b.branchZero(borrowed,own);nonzero(b,actual.evidence(),unavailable);
-            captured=ordinary==null?R8NativeDynamicOrdinaryRead.capturedSource(b,env,directory,footprint,sourceScope,sourceLifetime,recipient.lifetime(),entry->authority.retainedDynamicReadFrameLocked(b,runtime,entry,unavailable,invalid),unavailable,denied,invalid):ordinary.sourceCapture();
+            captured=capture!=null?capture:R8NativeDynamicOrdinaryRead.capturedSource(b,env,directory,footprint,sourceScope,sourceLifetime,recipient.lifetime(),entry->authority.retainedDynamicReadFrameLocked(b,runtime,entry,unavailable,invalid),unavailable,denied,invalid);
             b.mark(own);
         }
         void verifyBacking(R8WordBuilder b,DynamicBacking backing,Reg index,Label unknown){
-            if(backing.future()||backing.stride()!=footprint.stride())throw invalid("Actual borrowed array element geometry differs");
-            var view=footprint.view();List<Reg> supplied=List.of(backing.descriptor(),backing.allocation(),backing.generation(),backing.ownerActor(),backing.ownerScope(),backing.lifetime(),backing.base(),backing.length(),backing.capacity(),index);
-            List<Reg> actual=List.of(footprint.source().word(0,64),view.allocationId(),view.generation(),sourceActor,sourceScope,sourceLifetime,view.base(),view.length(),view.capacity(),footprint.from());
+            if(backing.future()||backing.stride()!=source.stride()||backing.ordinarySource()!=source.ordinary())throw invalid("Actual borrowed storage geometry differs");
+            List<Reg> supplied=List.of(backing.descriptor(),backing.allocation(),backing.generation(),backing.ownerActor(),backing.ownerScope(),backing.lifetime(),backing.base(),backing.length(),backing.capacity(),index);
+            List<Reg> actual=List.of(source.value().word(0,64),source.allocationId(),source.generation(),sourceActor,sourceScope,sourceLifetime,source.base(),source.length(),source.capacity(),source.index());
             for(int i=0;i<actual.size();i++)equal(b,supplied.get(i),actual.get(i),unknown);
-            equal(b,backing.extent(),field(b,view.allocation(),"AllocationHeader","size_bytes"),unknown);equal(b,backing.charge(),field(b,view.allocation(),"AllocationHeader","charge_id"),unknown);
+            equal(b,backing.extent(),field(b,source.allocation(),"AllocationHeader","size_bytes"),unknown);equal(b,backing.charge(),field(b,source.allocation(),"AllocationHeader","charge_id"),unknown);
         }
         Leaf declare(R8WordBuilder b,ValueShape value,Reg active,Reg cell){
             if(!value.type().copyable()||!(shared(value.type())||value.type().kind()==TypeKind.RAW_PTR||value.type().kind()==TypeKind.FUNCTION_REF))throw invalid("Exact copyable storable special carrier required");
@@ -107,7 +115,7 @@ final class R8NativeDynamicSpecialRead {
             var location=storage.location();
             List<Reg> supplied=List.of(binding.event(),binding.observation(),binding.reservation(),binding.storageReservation(),binding.storageAuthorization(),binding.arrayLease(),binding.cell(),binding.path(),binding.pathGeneration(),
                     binding.entryTicket(),binding.frameReceipt(),binding.captureEvidence(),binding.parameter(),binding.piece(),binding.originalReceipt());
-            List<Reg> expected=List.of(event.eventId(),event.observationId(),reserved.actual().evidence(),storage.reservation(),storage.authorization(),footprint.view().ownerBinding(),location.cellId(),location.pathId(),location.pathGeneration(),
+            List<Reg> expected=List.of(event.eventId(),event.observationId(),reserved.actual().evidence(),storage.reservation(),storage.authorization(),source.lease(),location.cellId(),location.pathId(),location.pathGeneration(),
                     captured.ticket(),captured.frameReceipt(),captured.captureEvidence(),captured.ordinal(),captured.piece(),captured.originalReceipt());
             for(int i=0;i<expected.size();i++)equal(b,supplied.get(i),expected.get(i),unknown);nonzero(b,binding.evidence(),unavailable);
             Label different=b.label("special-read-other-source-actor");b.branchZero(eq(b,actual.actor(),recipient.actor()),different);equal(b,actual.generation(),recipient.generation(),unknown);b.mark(different);return actual;
@@ -184,7 +192,7 @@ final class R8NativeDynamicSpecialRead {
             R8NativeArenaAllocator.RetirementShadow shadow;Reg ordinaryDescriptors=b.literal(0),ordinarySlices=b.literal(0);
             if(ordinary!=null){shadow=ordinary.shadow();b.move(ordinaryDescriptors,ordinary.descriptors());b.move(ordinarySlices,ordinary.slices());}
             else{var scratch=reserved.actual().freeScratch();disjoint(b,scratch,stage.intervals().base(),stage.intervals().extent());disjoint(b,scratch,stage.slices().base(),stage.slices().extent());
-                disjoint(b,scratch,footprint.view().base(),field(b,footprint.view().allocation(),"AllocationHeader","size_bytes"));
+                disjoint(b,scratch,source.base(),field(b,source.allocation(),"AllocationHeader","size_bytes"));
                 R8NativeContainedRetirement.validateScratch(b,runtime,directory,List.of(scratch),invalid);
                 shadow=R8NativeArenaAllocator.prepareRetirementShadow(b,directory,scratch,capacity,invalid);
                 Label none=b.label("special-read-no-race-prefix");b.branchZero(race.backing.bytes(),none);

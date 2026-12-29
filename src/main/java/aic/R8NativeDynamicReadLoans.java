@@ -17,7 +17,7 @@ final class R8NativeDynamicReadLoans {
     private static final int USED=120,CAPACITY=128,STATE=136,CLOSURE=144;
     private static final int EVENT=0,OBSERVATION=8,SITE=16,ARRAY=24,ARRAY_ALLOCATION=32,ARRAY_GENERATION=40,ARRAY_LEASE=48,INDEX=56,
             CELL=64,PATH=72,PATH_GENERATION=80,ORIGINAL=88,SUCCESSOR=96,TYPE=104,ALLOCATION=112,GENERATION=120,LEASE=128,
-            PARENT=136,LOWER=144,UPPER=152,GRANT=160,RECIPIENT_LIFETIME=168,GROUP=176,ENTRY_TICKET=184,FRAME_RECEIPT=192,CAPTURE=200,PARAMETER=208,PIECE=216,SOURCE_LOAN_RECEIPT=224,LIFETIME_PROOF=232,SOURCE_POLICY_PROOF=240,LEASE_PROOF=248,RESERVED=256;
+            PARENT=136,LOWER=144,UPPER=152,GRANT=160,RECIPIENT_LIFETIME=168,GROUP=176,ENTRY_TICKET=184,FRAME_RECEIPT=192,CAPTURE=200,PARAMETER=208,PIECE=216,SOURCE_LOAN_RECEIPT=224,LIFETIME_PROOF=232,SOURCE_POLICY_PROOF=240,LEASE_PROOF=248,SOURCE_KIND=256;
     private static final long OPEN=1,RETIRED=2,UNKNOWN=3;
     private static final String L="LeaseRecord",A="AllocationHeader";
     private R8NativeDynamicReadLoans(){}
@@ -28,7 +28,7 @@ final class R8NativeDynamicReadLoans {
     record Registry(Binding binding,Reg base,Reg used,Reg capacity,Reg extent){}
     record Origin(Reg present,Reg rootLease,Reg arrayLease,Reg ticket,Reg frameReceipt,Reg captureEvidence,Reg parameter,Reg piece,Reg originalReceipt,Reg group,
                   Reg originalDescriptor,Reg originalType,Reg referentAllocation,Reg referentGeneration,Reg originalParent,Reg lower,Reg upper,Reg readEvent,Reg readObservation,
-                  Reg lifetimeEvidence,Reg sourcePolicyEvidence,Reg leaseEvidence){}
+                  Reg lifetimeEvidence,Reg sourcePolicyEvidence,Reg leaseEvidence,Reg sourceKind){}
     record CloseReservation(Runtime runtime,R8NativeScopeRetirement.Closure closure,Binding registry,Reg atomicGate,Reg evidence,CloseAuthority authority){}
     record CloseResult(Reg status,Reg observation){}
     record Settlement(Reg event,Reg originalGroup,Reg lease,Reg allocation,Reg generation,Reg holder,Reg state,Reg successor,Reg type,Reg terminal,Reg evidence){}
@@ -41,7 +41,8 @@ final class R8NativeDynamicReadLoans {
         Reg unresolved(R8WordBuilder b,CloseReservation reservation,Reg actualStart);
     }
     static boolean needed(FunctionEntry entry){
-        return entry.function().nodes().values().stream().anyMatch(n->n.opId().equals("dynamic_array.get")&&n.resultType()!=null&&R8NativeDynamicOrdinaryRead.needs(entry.graph(),n.resultType()));
+        return entry.function().nodes().values().stream().anyMatch(n->n.resultType()!=null&&R8NativeDynamicOrdinaryRead.needs(entry.graph(),n.resultType())&&
+                (n.opId().equals("dynamic_array.get")||n.opId().equals("load")&&(R8NativeDynamicLoanEntry.needsCapture(entry)||R8NativeOrdinaryLoanEntry.needsCapture(entry))&&"COPY".equals(R8TypedCore.text(n.attributes(),"transfer"))));
     }
     static void same(R8WordBuilder b,Binding a,Binding c,Label invalid){
         List<Reg> x=List.of(a.slice(),a.generation(),a.charge(),a.frameReceipt()),y=List.of(c.slice(),c.generation(),c.charge(),c.frameReceipt());
@@ -110,10 +111,10 @@ final class R8NativeDynamicReadLoans {
         atMost(b,checkedAdd(b,registry.used(),count,unknown),registry.capacity(),capacity);
     }
     static void appendLocked(R8WordBuilder b,Registry registry,Reg next,R8NativeDynamicOrdinaryRead.Grant selected,R8NativeDynamicOrdinaryRead.Receipt actual,
-                             Reg site,Reg group,Label unknown){
+                             Reg site,Reg group,boolean ordinarySource,Label unknown){
         Reg row=at(b,registry,next,unknown);List<Reg> values=List.of(selected.event(),selected.observation(),site,selected.arrayDescriptor(),selected.arrayAllocation(),selected.arrayGeneration(),
                 selected.arrayLease(),selected.index(),actual.cell(),selected.path(),selected.pathGeneration(),actual.original(),actual.successor(),selected.type(),actual.allocation(),actual.generation(),
-                actual.lease(),actual.originalLease(),selected.referentLower(),selected.referentUpper(),selected.authorization(),selected.recipientLifetime(),group,selected.entryTicket(),selected.frameReceipt(),selected.captureEvidence(),selected.parameterOrdinal(),selected.pieceOrdinal(),selected.sourceLoanReceipt(),selected.lifetimeEvidence(),selected.sourcePolicyEvidence(),selected.leaseEvidence(),b.literal(0));
+                actual.lease(),actual.originalLease(),selected.referentLower(),selected.referentUpper(),selected.authorization(),selected.recipientLifetime(),group,selected.entryTicket(),selected.frameReceipt(),selected.captureEvidence(),selected.parameterOrdinal(),selected.pieceOrdinal(),selected.sourceLoanReceipt(),selected.lifetimeEvidence(),selected.sourcePolicyEvidence(),selected.leaseEvidence(),b.literal(ordinarySource?1:0));
         for(int i=0;i<values.size();i++)b.storeWord(row,8L*i,values.get(i));b.move(next,checkedAdd(b,next,b.literal(1),unknown));
     }
     static void publishCount(R8WordBuilder b,Registry registry,Reg next,Label unknown){
@@ -124,7 +125,7 @@ final class R8NativeDynamicReadLoans {
     private static Reg currentLease(R8WordBuilder b,Registry registry,Reg row,Reg directory,Label unknown){
         for(int off:List.of(EVENT,OBSERVATION,SITE,ARRAY,ARRAY_ALLOCATION,ARRAY_GENERATION,ARRAY_LEASE,CELL,PATH,PATH_GENERATION,ORIGINAL,SUCCESSOR,TYPE,ALLOCATION,GENERATION,LEASE,GRANT,RECIPIENT_LIFETIME,GROUP,ENTRY_TICKET,FRAME_RECEIPT,CAPTURE,SOURCE_LOAN_RECEIPT,LIFETIME_PROOF,SOURCE_POLICY_PROOF,LEASE_PROOF))
             nonzero(b,loadWord(b,row,off),unknown);
-        constant(b,loadWord(b,row,RESERVED),0,unknown);equal(b,loadWord(b,row,RECIPIENT_LIFETIME),loadWord(b,registry.base(),88),unknown);equal(b,loadWord(b,row,FRAME_RECEIPT),registry.binding().frameReceipt(),unknown);
+        atMost(b,loadWord(b,row,SOURCE_KIND),b.literal(1),unknown);equal(b,loadWord(b,row,RECIPIENT_LIFETIME),loadWord(b,registry.base(),88),unknown);equal(b,loadWord(b,row,FRAME_RECEIPT),registry.binding().frameReceipt(),unknown);
         atMost(b,loadWord(b,row,LOWER),loadWord(b,row,UPPER),unknown);constant(b,eq(b,loadWord(b,row,ORIGINAL),loadWord(b,row,SUCCESSOR)),0,unknown);
         Reg lease=lookup(b,table(b,directory,L,unknown),loadWord(b,row,LEASE),unknown);
         equal(b,field(b,lease,L,"allocation_id"),loadWord(b,row,ALLOCATION),unknown);equal(b,field(b,lease,L,"generation"),loadWord(b,row,GENERATION),unknown);
@@ -134,7 +135,7 @@ final class R8NativeDynamicReadLoans {
     /** Match actual descendant ancestry of a previously published ordinary read to one exact retained whole-array entry source. */
     static Origin originLocked(R8WordBuilder b,Environment env,Reg directory,Binding binding,Reference source,Label unknown){
         Registry registry=forReadLocked(b,env,directory,binding,unknown);
-        Origin selected=new Origin(b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0));
+        Origin selected=new Origin(b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0),b.literal(0));
         Reg i=b.literal(0);Label scan=b.label("nested-read-origin-scan"),next=b.label("nested-read-origin-other"),done=b.label("nested-read-origin-proven");
         b.mark(scan);b.branchZero(ult(b,i,registry.used()),done);Reg row=at(b,registry,i,unknown);
         b.branchZero(and(b,eq(b,loadWord(b,row,ALLOCATION),source.allocationId()),eq(b,loadWord(b,row,GENERATION),source.generation())),next);
@@ -142,9 +143,9 @@ final class R8NativeDynamicReadLoans {
         currentLease(b,registry,row,directory,unknown);constant(b,selected.present(),0,unknown);b.literal(selected.present(),1);
         List<Reg> out=List.of(selected.rootLease(),selected.arrayLease(),selected.ticket(),selected.frameReceipt(),selected.captureEvidence(),selected.parameter(),selected.piece(),selected.originalReceipt(),selected.group(),
                 selected.originalDescriptor(),selected.originalType(),selected.referentAllocation(),selected.referentGeneration(),selected.originalParent(),selected.lower(),selected.upper(),selected.readEvent(),selected.readObservation(),
-                selected.lifetimeEvidence(),selected.sourcePolicyEvidence(),selected.leaseEvidence());
+                selected.lifetimeEvidence(),selected.sourcePolicyEvidence(),selected.leaseEvidence(),selected.sourceKind());
         int[] offsets={LEASE,ARRAY_LEASE,ENTRY_TICKET,FRAME_RECEIPT,CAPTURE,PARAMETER,PIECE,SOURCE_LOAN_RECEIPT,GROUP,
-                ORIGINAL,TYPE,ALLOCATION,GENERATION,PARENT,LOWER,UPPER,EVENT,OBSERVATION,LIFETIME_PROOF,SOURCE_POLICY_PROOF,LEASE_PROOF};
+                ORIGINAL,TYPE,ALLOCATION,GENERATION,PARENT,LOWER,UPPER,EVENT,OBSERVATION,LIFETIME_PROOF,SOURCE_POLICY_PROOF,LEASE_PROOF,SOURCE_KIND};
         for(int n=0;n<offsets.length;n++)b.move(out.get(n),loadWord(b,row,offsets[n]));
         b.mark(next);b.move(i,checkedAdd(b,i,b.literal(1),unknown));b.jump(scan);b.mark(done);return selected;
     }

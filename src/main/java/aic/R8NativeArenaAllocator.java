@@ -1993,7 +1993,9 @@ final class R8NativeArenaAllocator {
                 pathBytes=checkedMultiply(b,oldPath.used(),R8NativeSidecars.stride("PathStepRecord"),invalid),atomicBytes=b.literal(atomic==null?0:8);
         Reg total=checkedAdd(b,checkedAdd(b,checkedAdd(b,b.literal(R8NativeSidecars.stride("ReferencePayload")),pathBytes,invalid),leaseBytes,invalid),atomicBytes,invalid);
         Request request=new Request("HEAP",targetType,pointeeType,total,b.literal(8),8,0,false,false);
-        Fit fit=firstFit(b,directory,arenas,rt,request,total,b.literal(8),grow,invalid);
+        // Linear shared control and its scope lists can survive transfer out of their original holder scope.
+        Runtime metadata=new Runtime(rt.context(),rt.arenaDirectory(),rt.actor(),zero);
+        Fit fit=firstFit(b,directory,arenas,metadata,request,total,b.literal(8),grow,invalid);
         Reg payload=fit.address(),path=checkedAdd(b,payload,b.literal(R8NativeSidecars.stride("ReferencePayload")),invalid),
                 leaseList=checkedAdd(b,path,pathBytes,invalid),atomicList=checkedAdd(b,leaseList,leaseBytes,invalid),charge=fit.arena().charge();
         Reg backingEnd=checkedAdd(b,payload,total,invalid);
@@ -2123,7 +2125,9 @@ final class R8NativeArenaAllocator {
         Reg oldPathBytes=checkedMultiply(b,oldCount,R8NativeSidecars.stride("PathStepRecord"),invalid),pathBytes=checkedMultiply(b,pathCount,R8NativeSidecars.stride("PathStepRecord"),invalid);
         Reg total=checkedAdd(b,checkedAdd(b,checkedAdd(b,checkedAdd(b,b.literal(R8NativeSidecars.stride("ReferencePayload")),pathBytes,invalid),views.bytes(),invalid),actors.bytes(),invalid),locations.bytes(),invalid);
         Request request=new Request("HEAP",plan.targetType(),targetPointee,total,b.literal(8),8,0,false,false);
-        Fit fit=firstFit(b,directory,arenas,rt,request,total,b.literal(8),grow,invalid);Reg charge=fit.arena().charge(),payload=fit.address(),
+        // Shared scope lists outlive any individual participating frame. Their replacements use process-owned metadata.
+        Runtime metadata=new Runtime(rt.context(),rt.arenaDirectory(),rt.actor(),b.literal(0));
+        Fit fit=firstFit(b,directory,arenas,metadata,request,total,b.literal(8),grow,invalid);Reg charge=fit.arena().charge(),payload=fit.address(),
                 path=checkedAdd(b,payload,b.literal(R8NativeSidecars.stride("ReferencePayload")),invalid),viewList=checkedAdd(b,path,pathBytes,invalid),
                 actorList=checkedAdd(b,viewList,views.bytes(),invalid),atomicList=checkedAdd(b,actorList,actors.bytes(),invalid),end=checkedAdd(b,payload,total,invalid);
         if(expected!=null){equal(b,ids.descriptor(),expected.descriptor(),invalid);equal(b,total,expected.bytes(),invalid);equal(b,payload,expected.address(),invalid);equal(b,charge,expected.charge(),invalid);}
@@ -2438,7 +2442,7 @@ final class R8NativeArenaAllocator {
             if(scratch==null)b.jump(unavailable);else{
                 requireRetirementScratchDisjointFreeLocked(b,rt,directory,scratch,invalid);RetirementShadow shadow=prepareRetirementShadow(b,directory,scratch,unavailable,invalid);Directory arenas=arenaDirectory(b,rt,invalid);Reg count=b.fresh(),views=b.fresh();b.literal(count,0);b.literal(views,0);
                 for(boolean controls:List.of(false,true))for(var member:members){if(borrowControl(member)!=controls)continue;Label absent=b.label("ordinary-group-reserve-inactive");b.branchZero(member.frameBoundary()?groupEnabled(b,member):member.active(),absent);Reference ref=reference(b,directory,member.source().single(),env.index(b,member.source().type()),denied,invalid);Reg pathBytes=checkedMultiply(b,referencePath(b,directory,ref,invalid).used(),R8NativeSidecars.stride("PathStepRecord"),invalid);Reg total=checkedAdd(b,b.literal(R8NativeSidecars.stride("ReferencePayload")),pathBytes,invalid);
-                    Reg cursor=b.fresh();b.move(cursor,member.identities().cursor());Ids ids=rangeIds(b,new IdentityRange(cursor,member.identities().end()),invalid);Request metadata=new Request("HEAP",b.literal(0),b.literal(0),total,b.literal(8),8,0,false,false);Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,rt,metadata,total,b.literal(8),unavailable,invalid);applyInterval(b,fit,prepareInterval(b,fit,ids,unavailable,invalid));
+                    Reg cursor=b.fresh();b.move(cursor,member.identities().cursor());Ids ids=rangeIds(b,new IdentityRange(cursor,member.identities().end()),invalid);Request metadata=new Request("HEAP",b.literal(0),b.literal(0),total,b.literal(8),8,0,false,false);Runtime recipient=new Runtime(rt.context(),rt.arenaDirectory(),member.actor(),member.scope());Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,recipient,metadata,total,b.literal(8),unavailable,invalid);applyInterval(b,fit,prepareInterval(b,fit,ids,unavailable,invalid));
                     b.move(count,checkedAdd(b,count,b.literal(1),invalid));b.move(views,checkedAdd(b,views,not(b,eq(b,field(b,ref.payload(),"ReferencePayload","logical_view_id"),b.literal(0))),invalid));b.mark(absent);}
                 for(var check:List.of(Map.entry("DescriptorHeader",count),Map.entry("SliceDescriptor",checkedMultiply(b,count,2,invalid)),Map.entry("LogicalViewRecord",views))){Table table=table(b,directory,check.getKey(),invalid);atMost(b,check.getValue(),checkedSubtract(b,table.capacity(),table.used(),invalid),unavailable);}
             }b.mark(inactive);
@@ -2523,7 +2527,9 @@ final class R8NativeArenaAllocator {
                 "allocation_id",ref.allocationId(),"generation",ref.generation(),"owner_kind",ownerKind,"owner_or_lease_id",ownerId,"charge_id",field(b,views.descriptor(),"TableDescriptor","charge_id"));
         PreparedInsertion insertion=insert(b,views,"view_id",List.of(successor),invalid);b.move(view,reservedView);b.mark(noView);
         RefPlan plan=new RefPlan(ref,actual.type(),ref.offset(),ref.lower(),ref.upper(),ref.rights(),actual.actor(),actual.scope(),actual.lease(),view,ref.life(),referencePath(b,directory,ref,invalid),null);
-        Derived derived=prepareDerived(b,rt,directory,arenaDirectory(b,rt,invalid),plan,ids,null,capacity,invalid);return new RegisteredProjection(derived,insertion,view);
+        // Successor metadata must be reachable throughout the actual recipient scope, including after the source frame/escrow closes.
+        Runtime recipient=new Runtime(rt.context(),rt.arenaDirectory(),actual.actor(),actual.scope());
+        Derived derived=prepareDerived(b,recipient,directory,arenaDirectory(b,rt,invalid),plan,ids,null,capacity,invalid);return new RegisteredProjection(derived,insertion,view);
     }
     static Reg stageOrdinaryRegisteredLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,R8NativeManagedLowering.ValueShape source,
                                              Reg actor,Reg scope,Reg lease,Reg sourceCell,IdentityRange identities,Label capacity,Label denied,Label invalid){
@@ -2579,12 +2585,12 @@ final class R8NativeArenaAllocator {
         Label empty=b.label("nested-borrow-group-no-members");b.branchZero(count,empty);
         RetirementShadow shadow=prepareRetirementShadow(b,directory,plan.material().freeScratch(),capacity,invalid);Directory arenas=arenaDirectory(b,rt,invalid);Reg views=b.fresh();b.literal(views,0);
         for(boolean controls:List.of(false,true))R8NativeNestedBorrowGroup.members(b,env,directory,proof,controls,member->{
-            RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,member.value(),member.actor(),member.scope(),member.lease(),member.sourceCell(),b.literal(1),plan.actorMixed(),plan.actorMixed(),denied,invalid);Reference ref=actual.reference();
+            RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,member.value(),member.actor(),member.scope(),member.lease(),member.sourceCell(),b.literal(1),plan.frameBoundary(),plan.sourceFrameSurvives(),denied,invalid);Reference ref=actual.reference();
             Reg cellId=b.fresh();b.literal(cellId,0);Label ssa=b.label("nested-borrow-group-ssa-cleanup");b.branchZero(member.sourceCell(),ssa);b.move(cellId,field(b,member.sourceCell(),"TypedCellRecord","cell_id"));b.mark(ssa);
             R8NativeManagedLowering.guardCleanup(b,directory,actual.descriptor(),cellId,denied,invalid);stageAliasBacking(b,directory,ref,actual.descriptor(),arenas,invalid);
             Reg cursor=b.fresh();b.move(cursor,member.identities().cursor());RegisteredProjection projection=prepareRegisteredOrdinary(b,rt,directory,actual,new IdentityRange(cursor,member.identities().end()),capacity,invalid);if(reobserved)R8NativeNestedBorrowGroup.reobservePrediction(b,member,projection.derived().ids().descriptor(),invalid);else R8NativeNestedBorrowGroup.prediction(b,member,projection.derived().ids().descriptor());
             Reg pathBytes=checkedMultiply(b,referencePath(b,directory,ref,invalid).used(),R8NativeSidecars.stride("PathStepRecord"),invalid),total=checkedAdd(b,b.literal(R8NativeSidecars.stride("ReferencePayload")),pathBytes,invalid);
-            Request metadata=new Request("HEAP",actual.type(),actual.type(),total,b.literal(8),8,0,false,false);Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,rt,metadata,total,b.literal(8),capacity,invalid);applyInterval(b,fit,prepareInterval(b,fit,projection.derived().ids(),capacity,invalid));
+            Request metadata=new Request("HEAP",actual.type(),actual.type(),total,b.literal(8),8,0,false,false);Runtime recipient=new Runtime(rt.context(),rt.arenaDirectory(),actual.actor(),actual.scope());Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,recipient,metadata,total,b.literal(8),capacity,invalid);applyInterval(b,fit,prepareInterval(b,fit,projection.derived().ids(),capacity,invalid));
             b.move(views,checkedAdd(b,views,not(b,eq(b,projection.viewId(),b.literal(0))),invalid));
         },invalid);
         for(OrdinaryGroupMember member:trailingOrdinary){
@@ -2592,7 +2598,7 @@ final class R8NativeArenaAllocator {
             RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,member.source(),member.actor(),member.scope(),member.lease(),member.sourceCell(),denied,invalid);Reference ref=actual.reference();
             Reg cursor=b.fresh();b.move(cursor,member.identities().cursor());var projection=prepareRegisteredOrdinary(b,rt,directory,actual,new IdentityRange(cursor,member.identities().end()),capacity,invalid);
             Reg pathBytes=checkedMultiply(b,referencePath(b,directory,ref,invalid).used(),R8NativeSidecars.stride("PathStepRecord"),invalid),total=checkedAdd(b,b.literal(R8NativeSidecars.stride("ReferencePayload")),pathBytes,invalid);
-            Request metadata=new Request("HEAP",actual.type(),actual.type(),total,b.literal(8),8,0,false,false);Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,rt,metadata,total,b.literal(8),capacity,invalid);applyInterval(b,fit,prepareInterval(b,fit,projection.derived().ids(),capacity,invalid));
+            Request metadata=new Request("HEAP",actual.type(),actual.type(),total,b.literal(8),8,0,false,false);Runtime recipient=new Runtime(rt.context(),rt.arenaDirectory(),actual.actor(),actual.scope());Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,recipient,metadata,total,b.literal(8),capacity,invalid);applyInterval(b,fit,prepareInterval(b,fit,projection.derived().ids(),capacity,invalid));
             b.move(views,checkedAdd(b,views,not(b,eq(b,projection.viewId(),b.literal(0))),invalid));b.mark(inactive);
         }
         for(var check:List.of(Map.entry("DescriptorHeader",count),Map.entry("SliceDescriptor",checkedMultiply(b,count,2,invalid)),Map.entry("LogicalViewRecord",views))){Table table=table(b,directory,check.getKey(),invalid);atMost(b,check.getValue(),checkedSubtract(b,table.capacity(),table.used(),invalid),capacity);}b.mark(empty);
@@ -2601,7 +2607,7 @@ final class R8NativeArenaAllocator {
     static void publishNestedBorrowGroupLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,R8NativeNestedBorrowGroup.Proof proof,OwnerGrant owner,Reg observation,Label unknown){
         if(proof==null)return;nonzero(b,observation,unknown);
         for(boolean controls:List.of(false,true))R8NativeNestedBorrowGroup.members(b,env,directory,proof,controls,member->{
-            RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,member.value(),member.actor(),member.scope(),member.lease(),member.sourceCell(),b.literal(1),proof.plan().actorMixed(),proof.plan().actorMixed(),unknown,unknown);RegisteredProjection projection=prepareRegisteredOrdinary(b,rt,directory,actual,member.identities(),unknown,unknown);publishDerived(b,projection.derived());Label noView=b.label("nested-group-publish-no-view");b.branchZero(projection.viewId(),noView);R8NativeMemoryTransaction.applyInsertion(b,projection.view());b.mark(noView);
+            RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,member.value(),member.actor(),member.scope(),member.lease(),member.sourceCell(),b.literal(1),proof.plan().frameBoundary(),proof.plan().sourceFrameSurvives(),unknown,unknown);RegisteredProjection projection=prepareRegisteredOrdinary(b,rt,directory,actual,member.identities(),unknown,unknown);publishDerived(b,projection.derived());Label noView=b.label("nested-group-publish-no-view");b.branchZero(projection.viewId(),noView);R8NativeMemoryTransaction.applyInsertion(b,projection.view());b.mark(noView);
             if(actual.borrowed()){commitScopedAliasMoveLocked(b,rt,directory,actual.descriptor(),actual.type(),unknown);Reg holder=lookup(b,table(b,directory,"LeaseRecord",unknown),actual.lease(),unknown);setField(b,holder,"LeaseRecord","holder_scope",actual.scope());}
             R8NativeNestedBorrowGroup.published(b,directory,member,projection.derived().ids().descriptor(),observation,owner,unknown);
         },unknown);
@@ -2882,7 +2888,9 @@ final class R8NativeArenaAllocator {
         RetirementStage staged=stageSharedLocations(b,rt,directory,ref,grant.sharedScopeId(),locations,grant,grow,busy,missingHb,unavailable,invalid);
         IdList hb=mergeList(b,priorHb,grant.hbEvent(),false,invalid);Reg hbSliceId=ids.next(b,invalid),intervalId=ids.next(b,invalid);
         Table slices=table(b,directory,"SliceDescriptor",invalid);capacity(b,slices,1,grow,invalid);preflightSliceRange(b,arenas,priorHb,invalid);
-        MetadataBacking backing=prepareMetadataBacking(b,rt,directory,hb.bytes(),intervalId,grow,invalid);Label noHbBacking=b.label("shared-retire-empty-hb-backing");
+        // The retired shared scope retains its final happens-before evidence independently of the releasing holder.
+        Runtime metadata=new Runtime(rt.context(),rt.arenaDirectory(),rt.actor(),b.literal(0));
+        MetadataBacking backing=prepareMetadataBacking(b,metadata,directory,hb.bytes(),intervalId,grow,invalid);Label noHbBacking=b.label("shared-retire-empty-hb-backing");
         b.branchZero(hb.bytes(),noHbBacking);Label noPriorHb=b.label("shared-retire-no-prior-hb");b.branchZero(priorHb.extent(),noPriorHb);
         Reg dstEnd=checkedAdd(b,backing.address(),hb.bytes(),invalid),priorEnd=checkedAdd(b,priorHb.base(),priorHb.extent(),invalid);
         constant(b,and(b,ult(b,backing.address(),priorEnd),ult(b,priorHb.base(),dstEnd)),0,invalid);b.mark(noPriorHb);b.mark(noHbBacking);
@@ -3524,7 +3532,8 @@ final class R8NativeArenaAllocator {
     private static ReturnBorrowPrepared prepareReturnBorrowLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg sourceId,Reg typeIndex,
                                                            Reg recipientScope,Reg rights,boolean leased,IdentityRange identities,ElementParent reparent,
                                                            Label growth,Label denied,Label invalid){
-        return prepareReturnBorrowLocked(b,rt,rt,directory,sourceId,typeIndex,recipientScope,rights,leased,identities,reparent,growth,denied,invalid);
+        Runtime metadata=new Runtime(rt.context(),rt.arenaDirectory(),rt.actor(),recipientScope);
+        return prepareReturnBorrowLocked(b,rt,metadata,directory,sourceId,typeIndex,recipientScope,rights,leased,identities,reparent,growth,denied,invalid);
     }
     private static ReturnBorrowPrepared prepareReturnBorrowLocked(R8WordBuilder b,Runtime rt,Runtime metadata,Reg directory,Reg sourceId,Reg typeIndex,
                                                            Reg recipientScope,Reg rights,boolean leased,IdentityRange identities,ElementParent reparent,
@@ -3837,7 +3846,8 @@ final class R8NativeArenaAllocator {
         Reference ref=candidate.source();
         RefPlan plan=new RefPlan(ref,candidate.typeIndex(),ref.offset(),ref.lower(),ref.upper(),ref.rights(),candidate.recipientActor(),candidate.recipientScope(),
                 candidate.recipientLease(),field(b,ref.payload(),"ReferencePayload","logical_view_id"),ref.life(),referencePath(b,directory,ref,invalid),null);
-        return new CopyReturnPrepared(candidate,prepareDerived(b,rt,directory,arenaDirectory(b,rt,invalid),plan,rangeIds(b,identities,invalid),null,growth,invalid));
+        Runtime recipient=new Runtime(rt.context(),rt.arenaDirectory(),candidate.recipientActor(),candidate.recipientScope());
+        return new CopyReturnPrepared(candidate,prepareDerived(b,recipient,directory,arenaDirectory(b,rt,invalid),plan,rangeIds(b,identities,invalid),null,growth,invalid));
     }
     static LeaseTransition commitCopyReturnLocked(R8WordBuilder b,CopyReturnPrepared prepared){
         Reference ref=prepared.candidate().source();publishDerived(b,prepared.derived());

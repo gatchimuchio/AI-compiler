@@ -279,10 +279,26 @@ final class R8NativeOrdinaryLoanEntry {
             equal(b,selected.allocation(),actual.allocation(),invalid);equal(b,selected.generation(),actual.generation(),invalid);
             equal(b,selected.access(),actual.access(),invalid);equal(b,selected.originalReceipt(),actual.originalReceipt(),invalid);
             var destination=actual.allowedStorageDestination();boolean mayStore=destination!=null&&List.of("BORROW_READ","BORROW_WRITE").contains(actual.type().field("ownership"));
+            boolean movedControl=actual.passMode().equals("MOVE")&&R8NativeFixedBorrowGroup.control(actual.type());
             Label absent=b.label("ordinary-entry-no-lease-close"),next=b.label("ordinary-entry-close-matched"),notStorage=b.label("ordinary-entry-not-stored-escape");
-            b.branchZero(controlling,absent);nonzero(b,selected.authorization(),invalid);atMost(b,selected.disposition(),b.literal(mayStore?3:actual.mayReturn()?2:1),invalid);
-            if(actual.passMode().equals("MOVE")&&R8NativeFixedBorrowGroup.control(actual.type())){
+            b.branchZero(controlling,absent);nonzero(b,selected.authorization(),invalid);atMost(b,selected.disposition(),b.literal(movedControl?4:mayStore?3:actual.mayReturn()?2:1),invalid);
+            if(movedControl){
                 Label other=b.label("ordinary-entry-group-return-qualifier");b.branchZero(eq(b,selected.disposition(),b.literal(2)),other);equal(b,selected.returnedType(),actual.typeIndex(),invalid);b.mark(other);
+                Label notMove=b.label("ordinary-entry-no-control-transfer");b.branchZero(eq(b,selected.disposition(),b.literal(4)),notMove);
+                var proof=selected.controlEscape();if(proof==null)b.jump(invalid);else{
+                    equal(b,proof.frameReceipt(),entered.frameReceipt(),invalid);equal(b,proof.captureEvidence(),entered.captureEvidence(),invalid);
+                    equal(b,proof.ordinal(),b.literal(actual.ordinal()),invalid);equal(b,proof.piece(),b.literal(actual.piece()),invalid);
+                    equal(b,proof.originalReceipt(),actual.originalReceipt(),invalid);equal(b,proof.capturedDescriptor(),actual.descriptor(),invalid);
+                    equal(b,proof.controllingLease(),actual.lease(),invalid);equal(b,proof.controllingType(),actual.typeIndex(),invalid);
+                    equal(b,proof.sourceScope(),entered.scope(),invalid);equal(b,proof.sourceLifetime(),entered.lifetime(),invalid);
+                    equal(b,proof.recipientDescriptor(),selected.returnedDescriptor(),invalid);equal(b,proof.recipientScope(),selected.recipientScope(),invalid);
+                    equal(b,selected.returnedType(),actual.typeIndex(),invalid);
+                    if(proof.kind()==R8NativeCallBorrow.ControlDestination.REGISTERED_STORAGE){var stored=selected.storageEscape();if(stored==null)b.jump(invalid);else{
+                        equal(b,stored.frameReceipt(),entered.frameReceipt(),invalid);equal(b,stored.captureEvidence(),entered.captureEvidence(),invalid);
+                        equal(b,stored.parameterOrdinal(),b.literal(actual.ordinal()),invalid);equal(b,stored.pieceOrdinal(),b.literal(actual.piece()),invalid);
+                    }}
+                }b.mark(notMove);
+                Label notForbiddenStorage=b.label("ordinary-entry-no-borrow-store");b.branchZero(eq(b,selected.disposition(),b.literal(3)),notForbiddenStorage);if(!mayStore)b.jump(invalid);b.mark(notForbiddenStorage);
             }
             if(mayStore){
                 b.branchZero(eq(b,selected.disposition(),b.literal(3)),notStorage);var proof=selected.storageEscape();

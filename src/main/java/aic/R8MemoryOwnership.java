@@ -437,17 +437,20 @@ final class R8MemoryOwnership {
     }
     private void verifyTransportedValue(Value original,Value received,Scope destination){
         record Pair(Value original,Value received){}
-        var pending=new ArrayDeque<Pair>();pending.add(new Pair(original,received));
+        var pending=new ArrayDeque<Pair>();capacity.admit(ZERO,ONE,ZERO);pending.add(new Pair(original,received));BigInteger visited=ZERO;
         while(!pending.isEmpty()){
-            checkpoint.check();var pair=pending.removeLast();Value before=pair.original(),after=pair.received();
+            checkpoint.check();var pair=pending.removeLast();visited=visited.add(ONE);capacity.admit(ZERO,visited.add(BigInteger.valueOf(pending.size())),ZERO);
+            Value before=pair.original(),after=pair.received();
             if(before==null||after==null){if(before!=after)throw fault("Actual actor transfer changed payload presence");continue;}
             if(!before.type().equals(after.type()))throw fault("Actual actor transfer changed exact TypeId");
             if(before instanceof R8LogicalValue.Sequence left&&after instanceof R8LogicalValue.Sequence right){
-                if(left.values().size()!=right.values().size())throw fault("Actual actor transfer changed aggregate extent");for(int i=0;i<left.values().size();i++)pending.add(new Pair(left.values().get(i),right.values().get(i)));
+                if(left.values().size()!=right.values().size())throw fault("Actual actor transfer changed aggregate extent");
+                capacity.admit(ZERO,visited.add(BigInteger.valueOf((long)pending.size()+left.values().size())),ZERO);
+                for(int i=0;i<left.values().size();i++){checkpoint.check();pending.add(new Pair(left.values().get(i),right.values().get(i)));}
             }else if(before instanceof R8LogicalValue.Union left&&after instanceof R8LogicalValue.Union right){
-                if(!left.member().equals(right.member()))throw fault("Actual actor transfer changed union member");pending.add(new Pair(left.payload(),right.payload()));
+                if(!left.member().equals(right.member()))throw fault("Actual actor transfer changed union member");capacity.admit(ZERO,visited.add(BigInteger.valueOf(pending.size()+1L)),ZERO);pending.add(new Pair(left.payload(),right.payload()));
             }else if(before instanceof R8LogicalValue.Variant left&&after instanceof R8LogicalValue.Variant right){
-                if(!left.tag().equals(right.tag()))throw fault("Actual actor transfer changed variant tag");pending.add(new Pair(left.payload(),right.payload()));
+                if(!left.tag().equals(right.tag()))throw fault("Actual actor transfer changed variant tag");capacity.admit(ZERO,visited.add(BigInteger.valueOf(pending.size()+1L)),ZERO);pending.add(new Pair(left.payload(),right.payload()));
             }else if(before instanceof Protected left&&after instanceof Protected right){
                 var a=left.identity();var b=right.identity();store.verifyPresent(b.evidence());identities.verifyCurrent(after.type(),b);
                 if(!a.runId().equals(b.runId())||!a.generation().equals(b.generation())||!Objects.equals(a.allocationIdentity(),b.allocationIdentity())||!Objects.equals(a.byteOffset(),b.byteOffset())||!Objects.equals(a.length(),b.length())||!Objects.equals(a.capacity(),b.capacity()))throw fault("Actual actor successor changed backing identity or typed extent");

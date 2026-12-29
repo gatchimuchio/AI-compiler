@@ -222,7 +222,8 @@ final class R8NativeActorServices {
         R8NativeSyncLowering.EventReservation actual=runtime.reserveEvent(b,a,transition,unknown);nonzero(b,actual.observation(),unknown);Reg directory=directory(b,request.environment().context(),unknown),gate=directoryLock(b,directory);acquire(b,gate);Label bad=b.label("actor-event-preflight-unresolved"),ready=b.label("actor-event-prepared");
         for(var source:sources){nonzero(b,source.event(),bad);nonzero(b,source.clock(),bad);}var clock=R8NativeClockLowering.prepare(b,directory,actual.clock(),a.actor(),a.actorGeneration(),actual.nextTick(),sources.stream().map(R8NativeSyncLowering.ClockSource::clock).toList(),bad);var observation=runtime.prepareEvent(b,a,transition,actual,sources,clock,cause,bad);Objects.requireNonNull(observation,"Actual actor observation required");b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return new PreparedEvent(gate,clock,observation,actual.observation());
     }
-    private static void commit(R8WordBuilder b,Runtime runtime,PreparedEvent prepared){R8NativeClockLowering.commit(b,prepared.clock());runtime.commitEvent(b,prepared.observation());release(b,prepared.directoryGate());}
+    private static void commitHeld(R8WordBuilder b,Runtime runtime,PreparedEvent prepared){R8NativeClockLowering.commit(b,prepared.clock());runtime.commitEvent(b,prepared.observation());}
+    private static void commit(R8WordBuilder b,Runtime runtime,PreparedEvent prepared){commitHeld(b,runtime,prepared);release(b,prepared.directoryGate());}
     private static Reg min(R8WordBuilder b,Reg a,Reg c){Reg result=b.fresh("actor-wait-deadline");b.move(result,c);Label done=b.label("actor-min-deadline");b.branchZero(ult(b,a,c),done);b.move(result,a);b.mark(done);return result;}
     private static Reg expired(R8WordBuilder b,Runtime runtime,Admission a,boolean user,Label guard,Label unknown){R8NativeSyncLowering.Sample sample=runtime.monotonic(b,a);constant(b,sample.status(),0,unknown);equal(b,sample.origin(),a.deadline().origin(),unknown);nonzero(b,sample.origin(),unknown);require(b,ult(b,sample.nanoseconds(),a.deadline().guardEnd()),guard);atMost(b,a.deadline().immediate(),b.literal(1),unknown);return user?or(b,a.deadline().immediate(),not(b,ult(b,sample.nanoseconds(),a.deadline().userEnd()))):b.literal(0);}
     private static void waitGate(R8WordBuilder b,Runtime runtime,Admission a,boolean user,Label unknown){Reg end=user?min(b,a.deadline().userEnd(),a.deadline().guardEnd()):a.deadline().guardEnd();R8NativeSyncLowering.WaitReturn actual=runtime.waitUntil(b,a,end);atMost(b,actual.status(),b.literal(1),unknown);}
@@ -261,8 +262,9 @@ final class R8NativeActorServices {
         JoinProof proof=new JoinProof(a,actualRow,handle,packet,kind,joined);Reg directory=directory(b,request.environment().context(),stageUnknown);
         var material=Objects.requireNonNull(runtime.reserveJoinTransfer(b,request,proof,selected,atomic,stageDenied,stageUnknown));equal(b,atomic,material.atomicGate(),stageUnknown);
         var pending=R8NativeActorResultTransport.stageLocked(b,request.environment(),directory,proof,request.handle().type(),terminalLayout,material,stageDenied,stageDenied,stageDenied,stageUnknown);
-        // Actual terminal synchronization precedes recipient publication. The waiting holder and atomic gate remain reserved.
-        commit(b,runtime,joined);b.move(f.observation,joined.evidence());Reg gate=directoryLock(b,directory);acquire(b,gate);
+        // The already-prepared actual terminal event commits under the same directory gate as the physical prefix preflight.
+        // Keep that gate and the atomic gate through nonblocking result publication/consumption; no unrelated allocation can consume the prefix.
+        Reg gate=joined.directoryGate();equal(b,gate,directoryLock(b,directory),stageUnknown);commitHeld(b,runtime,joined);b.move(f.observation,joined.evidence());
         var publication=R8NativeActorResultTransport.commitLocked(b,pending,joined.evidence(),commitUnknown);
         nonzero(b,publication.packet(),commitUnknown);nonzero(b,publication.observation(),commitUnknown);
         JoinConsumption consumed=Objects.requireNonNull(runtime.consumeJoinResult(b,a,handle,selected,publication,joined.clock().eventId(),consumptionUnknown));

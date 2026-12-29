@@ -71,6 +71,18 @@ final class R8NativeNestedLinearViews {
             if(use.initial()!=null)throw invalid("Nested linear handoff retains existing atomic locations");if(spawn)for(Reg absent:List.of(g.sourceClock(),g.recipientClock(),g.handoffEvent()))constant(b,absent,0,invalid);
         }else if(actual.shared()!=null)throw invalid("Ordinary linear reference cannot acquire shared authority");
     }
+    static Reg previewCellId(R8WordBuilder b,Material material,Reg index,Label unknown){return loadWord(b,row(b,material,index,unknown),0);}
+    static R8NativeActorMetadataPrefix.Stored previewStored(R8WordBuilder b,Reg directory,Material material,Reg index,Label unknown){
+        Reg row=row(b,material,index,unknown);var cell=R8NativeActorMetadataPrefix.currentCell(b,directory,loadWord(b,row,0),loadWord(b,row,8),loadWord(b,row,16),loadWord(b,row,11*8L),unknown);var actual=previewRange(b,material,index,cell,unknown);
+        return new R8NativeActorMetadataPrefix.Stored(cell,actual.recipientLease(),actual.identities());
+    }
+    /** Actual ordered staged linear receipt, reused only for the physical metadata prefix simulation. */
+    record Preview(IdentityRange identities,Reg recipientLease){}
+    static Preview previewRange(R8WordBuilder b,Material material,Reg index,ExternalCell cell,Label unknown){
+        Reg receipt=row(b,material,index,unknown);List<Reg> expected=snapshot(cell);
+        for(int i=0;i<expected.size();i++)equal(b,loadWord(b,receipt,i*8L),expected.get(i),unknown);
+        return new Preview(new IdentityRange(loadWord(b,receipt,FIRST),loadWord(b,receipt,END)),loadWord(b,receipt,29*8L));
+    }
     static void disjointRange(R8WordBuilder b,Material material,Reg count,IdentityRange candidate,Label invalid){
         if(material==null)return;Reg i=b.fresh();b.literal(i,0);Label scan=b.label("nested-linear-range-scan"),done=b.label("nested-linear-ranges-clear");b.mark(scan);b.branchZero(ult(b,i,count),done);
         Reg row=row(b,material,i,invalid);IdentityRange earlier=new IdentityRange(loadWord(b,row,FIRST),loadWord(b,row,END));

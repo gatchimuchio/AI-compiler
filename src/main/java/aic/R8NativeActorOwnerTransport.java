@@ -49,6 +49,18 @@ final class R8NativeActorOwnerTransport {
         require(b,ult(b,index,receipts.capacity()),unknown);return checkedAdd(b,receipts.base(),checkedMultiply(b,index,CELL_STRIDE,unknown),unknown);
     }
     private static Reg receipt(R8WordBuilder b,Reservation reserved,Reg index,Label unknown){return receipt(b,reserved.cellReceipts(),index,unknown);}
+    static Reg previewCellId(R8WordBuilder b,Region receipts,Reg index,Label unknown){return loadWord(b,receipt(b,receipts,index,unknown),0);}
+    static R8NativeActorMetadataPrefix.Stored previewStored(R8WordBuilder b,Reg directory,Region receipts,Reg index,Label unknown){
+        Reg row=receipt(b,receipts,index,unknown);var cell=R8NativeActorMetadataPrefix.currentCell(b,directory,loadWord(b,row,0),loadWord(b,row,8),loadWord(b,row,16),b.literal(R8NativeOwnerForest.COPY_VIEW),unknown);
+        return new R8NativeActorMetadataPrefix.Stored(cell,cell.sourceLease(),previewRange(b,receipts,index,cell,unknown));
+    }
+    /** Actual ordered staged shared-copy reservation, reused only for the physical metadata prefix simulation. */
+    static IdentityRange previewRange(R8WordBuilder b,Region receipts,Reg index,ExternalCell cell,Label unknown){
+        Reg row=receipt(b,receipts,index,unknown);List<Reg> expected=List.of(cell.cellId(),cell.sourceDescriptor(),cell.typeIndex(),cell.allocationId(),cell.generation(),cell.sourceLease());
+        for(int i=0;i<expected.size();i++)equal(b,loadWord(b,row,i*8L),expected.get(i),unknown);
+        List<Reg> path=List.of(cell.containerAllocation(),cell.containerGeneration(),cell.pathSlice(),cell.lower(),cell.upper());for(int i=0;i<path.size();i++)equal(b,loadWord(b,row,(16L+i)*8),path.get(i),unknown);
+        return new IdentityRange(loadWord(b,row,13*8L),loadWord(b,row,14*8L));
+    }
     static List<Reg> fields(ExternalCell cell,CellMaterial material){
         var g=material.grant();var s=g.sourceUse();return List.of(cell.cellId(),cell.sourceDescriptor(),cell.typeIndex(),cell.allocationId(),cell.generation(),cell.sourceLease(),
             s.sharedScopeId(),s.syncBindingId(),s.authorityEvidence(),g.recipientScopeIdentity(),g.recipientScopeKind(),g.boundaryIdentity(),g.authorityEvidence(),material.identities().cursor(),material.identities().end(),material.evidence(),

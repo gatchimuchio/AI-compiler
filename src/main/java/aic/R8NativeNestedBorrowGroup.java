@@ -30,13 +30,14 @@ final class R8NativeNestedBorrowGroup {
     interface Authority {Grant material(R8WordBuilder b,ExternalCell cell,Type type,OwnerGrant owner,boolean retained,Reg observation,Label unavailable,Label invalid);}
     record Material(Region rows,Region freeScratch,Authority authority){Material{Objects.requireNonNull(rows);Objects.requireNonNull(freeScratch);Objects.requireNonNull(authority);}}
     static Material material(OwnerGrant owner){var linear=owner.forest().linearMaterial();return linear==null?null:linear.group();}
-    private enum Mode { STORED,ACTOR_FRAME,TERMINAL }
+    private enum Mode { STORED,ACTOR_FRAME,PRIVATE_CALL,PRIVATE_RETURN,TERMINAL,REGISTERED_STORAGE }
     static final class Plan {
         private final Material material;private final Reg count,storedCount;private final Mode mode;
         private List<Fixed> fixed=List.of();private R8NativeFixedBorrowGroup.Range fixedRange;private boolean fixedAppended;
         private Plan(Material material,Reg count,Reg storedCount,Mode mode){this.material=material;this.count=count;this.storedCount=storedCount;this.mode=mode;}
         Material material(){return material;}Reg count(){return count;}Reg storedCount(){return fixedAppended?storedCount:count;}
-        boolean actorMixed(){return mode==Mode.ACTOR_FRAME;}boolean hasFixed(){return fixedAppended;}
+        boolean frameBoundary(){return mode==Mode.ACTOR_FRAME||mode==Mode.PRIVATE_CALL||mode==Mode.PRIVATE_RETURN;}
+        boolean sourceFrameSurvives(){return mode==Mode.ACTOR_FRAME||mode==Mode.PRIVATE_CALL;}boolean hasFixed(){return fixedAppended;}
     }
     record FixedSource(R8NativeFixedBorrowGroup.Path path,int ordinal,int piece,Reg occurrence,Reg sourceGeneration,Reg sourceLifetime,
                        Reg recipientGeneration,Reg recipientLifetime,Reg authority,Reg lifetimeEvidence,Reg leaseEvidence,Reg reservation){}
@@ -73,6 +74,12 @@ final class R8NativeNestedBorrowGroup {
     static Plan beginTerminal(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant owner,Material material,Region copied,Label invalid){
         return begin(b,rt,directory,owner,material,copied,Mode.TERMINAL,invalid);
     }
+    static Plan beginPrivate(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant owner,Material material,Region copied,boolean returning,Label invalid){
+        return begin(b,rt,directory,owner,material,copied,returning?Mode.PRIVATE_RETURN:Mode.PRIVATE_CALL,invalid);
+    }
+    static Plan beginRegistered(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant owner,Material material,Region copied,Label invalid){
+        return begin(b,rt,directory,owner,material,copied,Mode.REGISTERED_STORAGE,invalid);
+    }
     private static Plan begin(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant owner,Material material,Region copied,Mode mode,Label invalid){
         if(material==null)return null;geometry(b,rt,directory,owner,material,copied,invalid);Reg count=b.fresh(),stored=b.fresh();b.literal(count,0);b.literal(stored,0);return new Plan(material,count,stored,mode);
     }
@@ -108,7 +115,7 @@ final class R8NativeNestedBorrowGroup {
         },done);b.mark(done);return selected;
     }
     /** Exact fixed SSA rows use CELL=0. Fields 37..39 bind the original ordinal, piece and source occurrence. */
-    private static List<Reg> fixedFields(R8WordBuilder b,Environment env,Runtime rt,Reg directory,OwnerGrant owner,FixedSource selected,Label denied,Label invalid){
+    private static List<Reg> fixedFields(R8WordBuilder b,Environment env,Runtime rt,Reg directory,OwnerGrant owner,Plan plan,FixedSource selected,Label denied,Label invalid){
         var path=selected.path();var member=path.member();var receipt=path.receipt();
         var actual=R8NativeFixedBorrowGroup.candidate(b,env,directory,path,denied,invalid);Reference ref=actual.source();
         equal(b,ref.allocationId(),path.allocation(),invalid);equal(b,ref.generation(),path.generation(),invalid);
@@ -117,8 +124,15 @@ final class R8NativeNestedBorrowGroup {
         Reg source=lookup(b,table(b,directory,"OwnerScopeRecord",invalid),rt.scope(),invalid);equal(b,field(b,source,"OwnerScopeRecord","lifetime_id"),selected.sourceLifetime(),denied);
         for(Reg proof:List.of(selected.occurrence(),selected.authority(),selected.lifetimeEvidence(),selected.leaseEvidence(),selected.reservation()))nonzero(b,proof,denied);
         int role=R8NativeFixedBorrowGroup.control(path.type())?R8NativeOwnerForest.BORROW_CONTROL:path.type().copyable()?R8NativeOwnerForest.COPY_VIEW:R8NativeOwnerForest.LINEAR_VIEW;
-        Reg z=b.literal(0);
-        return List.of(z,path.source(),env.index(b,path.type()),ref.allocationId(),ref.generation(),receipt.lease(),z,z,z,z,z,b.literal(role),ref.offset(),ref.lower(),ref.upper(),ref.rights(),ref.life(),
+        Reg cellId=b.fresh(),container=b.fresh(),containerGeneration=b.fresh(),cellPath=b.fresh(),cellLower=b.fresh(),cellUpper=b.fresh();
+        for(Reg absent:List.of(cellId,container,containerGeneration,cellPath,cellLower,cellUpper))b.literal(absent,0);
+        Label ssa=b.label("mixed-ordinary-direct-source-ssa");b.branchZero(member.sourceCell(),ssa);
+        if(plan.mode!=Mode.REGISTERED_STORAGE)b.jump(denied);
+        String c="TypedCellRecord";Reg cell=member.sourceCell();b.move(cellId,field(b,cell,c,"cell_id"));equal(b,lookup(b,table(b,directory,c,invalid),cellId,invalid),cell,invalid);
+        expectedField(b,cell,c,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),denied);expectedField(b,cell,c,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),denied);
+        equal(b,field(b,cell,c,"descriptor_id"),path.source(),denied);equal(b,field(b,cell,c,"type_index"),env.index(b,path.type()),denied);equal(b,field(b,cell,c,"owner_scope"),rt.scope(),denied);
+        b.move(container,field(b,cell,c,"allocation_id"));b.move(containerGeneration,field(b,cell,c,"generation"));b.move(cellPath,field(b,cell,c,"path_slice"));b.move(cellLower,field(b,cell,c,"lower"));b.move(cellUpper,field(b,cell,c,"upper"));b.mark(ssa);
+        return List.of(cellId,path.source(),env.index(b,path.type()),ref.allocationId(),ref.generation(),receipt.lease(),container,containerGeneration,cellPath,cellLower,cellUpper,b.literal(role),ref.offset(),ref.lower(),ref.upper(),ref.rights(),ref.life(),
                 rt.actor(),rt.scope(),selected.sourceGeneration(),member.actor(),selected.recipientGeneration(),member.scope(),selected.recipientLifetime(),owner.boundaryIdentity(),selected.authority(),
                 selected.occurrence(),selected.lifetimeEvidence(),selected.leaseEvidence(),receipt.lease(),member.identities().cursor(),member.identities().end(),selected.reservation(),
                 receipt.group(),receipt.sourceControl(),receipt.populationEvidence(),receipt.destinationEvidence(),b.literal(selected.ordinal()),b.literal(selected.piece()),selected.occurrence());
@@ -131,13 +145,21 @@ final class R8NativeNestedBorrowGroup {
         if(plan==null||plan.mode!=Mode.TERMINAL)throw invalid("Actual mixed terminal escrow preparation required");
         appendFixedRows(b,env,rt,directory,owner,plan,null,sources,capacity,denied,invalid);
     }
+    static void appendFixedPrivate(R8WordBuilder b,Environment env,Runtime rt,Reg directory,OwnerGrant owner,Plan plan,R8NativeFixedBorrowGroup.Range range,List<FixedSource> sources,Label capacity,Label denied,Label invalid){
+        if(plan==null||!(plan.mode==Mode.PRIVATE_CALL||plan.mode==Mode.PRIVATE_RETURN))throw invalid("Actual mixed private owner/frame preparation required");
+        appendFixedRows(b,env,rt,directory,owner,plan,Objects.requireNonNull(range),sources,capacity,denied,invalid);
+    }
+    static void appendRegistered(R8WordBuilder b,Environment env,Runtime rt,Reg directory,OwnerGrant owner,Plan plan,List<FixedSource> sources,Label capacity,Label denied,Label invalid){
+        if(plan==null||plan.mode!=Mode.REGISTERED_STORAGE)throw invalid("Actual mixed registered storage preparation required");
+        appendFixedRows(b,env,rt,directory,owner,plan,null,sources,capacity,denied,invalid);
+    }
     private static void appendFixedRows(R8WordBuilder b,Environment env,Runtime rt,Reg directory,OwnerGrant owner,Plan plan,R8NativeFixedBorrowGroup.Range range,List<FixedSource> sources,Label capacity,Label denied,Label invalid){
         if(plan.hasFixed())throw invalid("Exact single mixed ordinary group preparation required");
         b.move(plan.storedCount,plan.count());List<Fixed> bindings=new ArrayList<>();
         for(FixedSource selected:sources){
             var path=selected.path();Reg address=b.fresh();b.literal(address,0);Label absent=b.label("mixed-ordinary-fixed-inactive");
             b.branchZero(path.receipt().group(),absent);Reg target=row(b,plan,plan.count(),capacity);
-            List<Reg> words=fixedFields(b,env,rt,directory,owner,selected,denied,invalid);
+            List<Reg> words=fixedFields(b,env,rt,directory,owner,plan,selected,denied,invalid);
             if(words.size()!=WORDS)throw invalid("Mixed actor ordinary fixed receipt fields differ");
             for(int i=0;i<words.size();i++)b.storeWord(target,i*8L,words.get(i));for(int offset=PREDICTED;offset<STRIDE;offset+=8)b.storeWord(target,offset,b.literal(0));
             b.move(address,target);b.move(plan.count(),checkedAdd(b,plan.count(),b.literal(1),invalid));b.mark(absent);bindings.add(new Fixed(selected,address));
@@ -147,7 +169,8 @@ final class R8NativeNestedBorrowGroup {
         for(Fixed selected:plan.fixed){
             var path=selected.source().path();Label inactive=b.label("mixed-ordinary-fixed-selection-inactive");b.branchZero(path.member().active(),inactive);
             Reg i=b.fresh();b.literal(i,0);Label scan=b.label("mixed-ordinary-fixed-selection"),next=b.label("mixed-ordinary-fixed-other-lease"),done=b.label("mixed-ordinary-fixed-checked");
-            b.mark(scan);b.branchZero(ult(b,i,plan.count()),done);Reg member=row(b,plan,i,invalid);b.branchZero(eq(b,loadWord(b,member,SOURCE_LEASE),path.member().lease()),next);
+            Reference original=reference(b,directory,path.source(),env.index(b,path.type()),denied,invalid);
+            b.mark(scan);b.branchZero(ult(b,i,plan.count()),done);Reg member=row(b,plan,i,invalid);b.branchZero(eq(b,loadWord(b,member,SOURCE_LEASE),original.leaseId()),next);
             nonzero(b,selected.row(),denied);equal(b,path.receipt().group(),loadWord(b,member,GROUP),denied);b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);b.mark(inactive);
         }
     }
@@ -157,25 +180,28 @@ final class R8NativeNestedBorrowGroup {
             var path=fixed.source().path();Label absent=b.label("mixed-ordinary-fixed-prediction-absent");b.branchZero(fixed.row(),absent);b.move(path.predicted(),loadWord(b,fixed.row(),PREDICTED));
             Reg i=b.fresh(),controls=b.fresh();b.literal(i,0);b.literal(controls,0);Label scan=b.label("mixed-ordinary-fixed-control"),next=b.label("mixed-ordinary-fixed-next-control"),done=b.label("mixed-ordinary-fixed-control-ready");
             b.mark(scan);b.branchZero(ult(b,i,plan.count()),done);Reg row=row(b,plan,i,invalid);b.branchZero(and(b,groupMatch(b,fixed.row(),row),eq(b,loadWord(b,row,ROLE),b.literal(R8NativeOwnerForest.BORROW_CONTROL))),next);
-            b.move(path.receipt().recipientControl(),loadWord(b,row,PREDICTED));b.move(path.receipt().controlType(),loadWord(b,row,TYPE));b.move(path.receipt().controlCell(),loadWord(b,row,CELL));b.move(controls,checkedAdd(b,controls,b.literal(1),invalid));b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);constant(b,controls,1,denied);nonzero(b,path.receipt().recipientControl(),invalid);b.mark(absent);
+            b.move(path.receipt().recipientControl(),loadWord(b,row,PREDICTED));b.move(path.receipt().controlType(),loadWord(b,row,TYPE));
+            Reg controlCell=loadWord(b,row,CELL);
+            if(plan.mode==Mode.REGISTERED_STORAGE){Reg selectedCell=b.fresh();b.literal(selectedCell,0);Label direct=b.label("registered-mixed-direct-control-cell");b.branchZero(ult(b,i,plan.storedCount()),direct);b.move(selectedCell,controlCell);b.mark(direct);controlCell=selectedCell;}
+            b.move(path.receipt().controlCell(),controlCell);b.move(controls,checkedAdd(b,controls,b.literal(1),invalid));b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);constant(b,controls,1,denied);nonzero(b,path.receipt().recipientControl(),invalid);b.mark(absent);
         }
     }
     static void observeFixed(R8WordBuilder b,Environment env,Runtime rt,Reg directory,OwnerGrant owner,Plan plan,Reg observation,Label unknown){
         if(!combined(plan))return;
         for(Fixed fixed:plan.fixed){
             Label absent=b.label("mixed-ordinary-fixed-observe-absent");b.branchZero(fixed.row(),absent);
-            List<Reg> values=fixedFields(b,env,rt,directory,owner,fixed.source(),unknown,unknown);
+            List<Reg> values=fixedFields(b,env,rt,directory,owner,plan,fixed.source(),unknown,unknown);
             for(int i=0;i<values.size();i++)equal(b,loadWord(b,fixed.row(),i*8),values.get(i),unknown);
             constant(b,loadWord(b,fixed.row(),REOBSERVED),0,unknown);b.storeWord(fixed.row(),REOBSERVED,observation);b.mark(absent);
         }
     }
     static void bindFixedPublished(R8WordBuilder b,Plan plan,Reg observation,Label unknown){
         if(!combined(plan))return;
-        if(plan.mode==Mode.ACTOR_FRAME)R8NativeFixedBorrowGroup.consumeMixedRange(b,plan.fixedRange,unknown);
+        if(plan.frameBoundary())R8NativeFixedBorrowGroup.consumeMixedRange(b,plan.fixedRange,unknown);
         for(Fixed fixed:plan.fixed){
             Label absent=b.label("mixed-ordinary-fixed-publish-absent");b.branchZero(fixed.row(),absent);
             equal(b,loadWord(b,fixed.row(),OBSERVATION),observation,unknown);var path=fixed.source().path();
-            if(plan.mode==Mode.TERMINAL){
+            if(!plan.frameBoundary()){
                 equal(b,loadWord(b,fixed.row(),FIRST),path.member().identities().cursor(),unknown);
                 equal(b,loadWord(b,fixed.row(),END),path.member().identities().end(),unknown);
                 path.member().identities().block(b,b.literal(12),unknown);
@@ -200,6 +226,8 @@ final class R8NativeNestedBorrowGroup {
         equal(b,field(b,lease,l,"holder_scope"),loadWord(b,selected,22*8),unknown);constant(b,field(b,lease,l,"shared_scope"),0,unknown);constant(b,field(b,lease,l,"pin_count"),0,unknown);
         Reg access=field(b,lease,l,"access");require(b,binary(b,"OR",eq(b,access,code(b,"ENUM_LEASE_ACCESS","READ")),eq(b,access,code(b,"ENUM_LEASE_ACCESS","WRITE"))),unknown);
         Label storedControl=b.label("mixed-ordinary-published-cell-ready");Reg cellId=loadWord(b,selected,CELL);b.branchZero(cellId,storedControl);
+        // Direct destructive registered load retains its original source cell until the outer admitted cell mutation.
+        if(plan.mode==Mode.REGISTERED_STORAGE)b.branchZero(ult(b,i,plan.storedCount()),storedControl);
         Reg cell=lookup(b,cells,cellId,unknown);expectedField(b,cell,c,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),unknown);expectedField(b,cell,c,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),unknown);
         equal(b,field(b,cell,c,"descriptor_id"),target,unknown);equal(b,field(b,cell,c,"type_index"),loadWord(b,selected,TYPE),unknown);equal(b,field(b,cell,c,"allocation_id"),loadWord(b,selected,6*8),unknown);
         equal(b,field(b,cell,c,"generation"),loadWord(b,selected,7*8),unknown);equal(b,field(b,cell,c,"path_slice"),loadWord(b,selected,8*8),unknown);equal(b,field(b,cell,c,"lower"),loadWord(b,selected,9*8),unknown);equal(b,field(b,cell,c,"upper"),loadWord(b,selected,10*8),unknown);
@@ -274,7 +302,11 @@ final class R8NativeNestedBorrowGroup {
         Reg i=b.fresh(),count=b.fresh();b.literal(i,0);b.literal(count,0);Label scan=b.label("nested-group-selection-scan"),done=b.label("nested-group-selection-ready");b.mark(scan);b.branchZero(ult(b,i,plan.count()),done);Reg row=row(b,plan,i,invalid);Reg match=and(b,groupMatch(b,group,row),eq(b,descriptor,loadWord(b,row,SOURCE)));if(cellId!=null)match=and(b,match,eq(b,cellId,loadWord(b,row,CELL)));b.move(count,add(b,count,match));b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);return count;
     }
     static void members(R8WordBuilder b,Environment env,Reg directory,Proof proof,boolean controls,Action action,Label invalid){
-        if(proof==null)return;Plan plan=proof.plan();Reg i=b.fresh();b.literal(i,0);Label scan=b.label("nested-group-member-scan"),next=b.label("nested-group-member-next"),done=b.label("nested-group-members-ready");b.mark(scan);b.branchZero(ult(b,i,plan.count()),done);Reg row=row(b,plan,i,invalid);Reg control=eq(b,loadWord(b,row,ROLE),b.literal(R8NativeOwnerForest.BORROW_CONTROL));b.branchZero(controls?control:not(b,control),next);
+        if(proof!=null)previewMembers(b,env,directory,proof.plan(),controls,action,invalid);
+    }
+    /** Reserved selected rows only, for the independently verified physical prefix; no semantic proof is produced. */
+    static void previewMembers(R8WordBuilder b,Environment env,Reg directory,Plan plan,boolean controls,Action action,Label invalid){
+        if(plan==null)return;Reg i=b.fresh();b.literal(i,0);Label scan=b.label("nested-group-member-scan"),next=b.label("nested-group-member-next"),done=b.label("nested-group-members-ready");b.mark(scan);b.branchZero(ult(b,i,plan.count()),done);Reg row=row(b,plan,i,invalid);Reg control=eq(b,loadWord(b,row,ROLE),b.literal(R8NativeOwnerForest.BORROW_CONTROL));b.branchZero(controls?control:not(b,control),next);
         ordinaryType(b,env,loadWord(b,row,TYPE),type->{Reg value=loadWord(b,row,SOURCE);ValueShape shape=new ValueShape(type,List.of(new Piece(value,0,64,List.of())));Reg cell=b.fresh();b.literal(cell,0);Reg cellId=loadWord(b,row,CELL);Label ssa=b.label("mixed-ordinary-member-ssa");b.branchZero(cellId,ssa);b.move(cell,lookup(b,table(b,directory,"TypedCellRecord",invalid),cellId,invalid));b.mark(ssa);action.apply(new Member(row,shape,loadWord(b,row,20*8),loadWord(b,row,22*8),loadWord(b,row,29*8),cell,new IdentityRange(loadWord(b,row,FIRST),loadWord(b,row,END))));},invalid);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
     }
