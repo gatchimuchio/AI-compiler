@@ -52,13 +52,13 @@ final class R8NativeActorTerminalProducer {
                      Reg escrowLifetime,Reg event,Reg clock,Reg custody,Reg storageEvidence,Reg observation,
                      Reg functionIndex,List<Reg> layoutDigest,Reg diagnosticRegistration){Published{layoutDigest=List.copyOf(layoutDigest);}}
 
-    static void verifyLocked(R8WordBuilder b,Request request,WorkerIdentity worker,Reg directory,Reg entryPlan,TerminalProof terminal,Registration actual,Label unknown){
+    static void verifyLocked(R8WordBuilder b,Request request,WorkerIdentity worker,Reg directory,Reg entryPlan,TerminalProof terminal,Registration actual,R8NativeHelperPlans.FunctionEntry selectedFunction,Label unknown){
         Objects.requireNonNull(actual);Environment env=request.environment();var admission=worker.admission();
         List<Reg> supplied=List.of(actual.packet(),actual.entryPlan(),actual.child(),actual.childGeneration(),actual.childScope(),actual.childLifetime(),actual.completion(),actual.cleanup(),actual.instance());
         List<Reg> expected=List.of(terminal.packet(),entryPlan,admission.actor(),admission.actorGeneration(),admission.actorScope(),worker.actorLifetime(),terminal.proof(),terminal.cleanup(),field(b,directory,"MemoryDirectoryPrefix","runtime_instance"));
         for(int i=0;i<supplied.size();i++)equal(b,supplied.get(i),expected.get(i),unknown);
         var function=Objects.requireNonNull(actual.function(),"Actual selected actor entry function required");
-        if(function.graph()!=env.graph()||env.graph().functions().get(function.function().id())!=function.function())throw invalid("Terminal completion function belongs to a different accepted graph");
+        if(function!=selectedFunction||function.graph().target()!=env.graph().target()||function.graph().functions().get(function.function().id())!=function.function())throw invalid("Terminal completion function differs from the actual selected owning entry");
         if(request.entry()!=null&&!request.entry().type().field("signature").equals(function.function().signature().id()))throw invalid("Actual actor completion signature differs from entry");
         constant(b,actual.functionIndex(),function.functionIndex(),unknown);
         Reg scope=lookup(b,table(b,directory,"OwnerScopeRecord",unknown),actual.escrowScope(),unknown);
@@ -73,6 +73,7 @@ final class R8NativeActorTerminalProducer {
         var frame=R8NativeActorResultTransport.frame(b,directory,actual.layout(),actual.instance(),backing,unknown);
         boolean statusOnly=declared==null&&actual.layout()==function.actorStatus();
         var escrowEnv=new Environment(function.graph(),function.layouts(),function.typeIndices(),env.context(),actual.child(),actual.escrowScope());
+        var canonicalEnv=new Environment(env.graph(),env.layouts(),env.nativeTypeIndices(),env.context(),actual.child(),actual.escrowScope());R8NativeActorResultProjection.verifySharedType(escrowEnv,canonicalEnv,resultId);
         if(actual.escaped()!=null&&(actual.diagnostic()==null||!statusOnly&&declared==null))throw invalid("Escaped typed exception requires separate diagnostic registration and no duplicated private result packet");
         Reg escaped=b.literal(0);
         if(actual.escaped()!=null){
@@ -87,8 +88,8 @@ final class R8NativeActorTerminalProducer {
         }else if(declared!=null)constant(b,R8NativeActorFailureDiagnostic.failure(b,terminal.kind()),0,unknown);
         if(statusOnly)verifyStatusOnly(b,directory,terminal,actual,unknown);
         else if(actual.status()!=null)throw invalid("Typed actor completion cannot carry status-only disposition");
-        if(declared!=null){var slots=R8NativeValueFrame.loadFrame(b,env.graph(),frame,unknown);if(slots.size()!=1)throw invalid("Exact terminal variant frame required");var slot=slots.get(0);R8NativeActorResultTransport.terminal(b,terminal.kind(),slot,unknown);if(diagnostic!=null)R8NativeActorFailureDiagnostic.canonical(b,escrowEnv,directory,diagnostic,slot,unknown);verifyNormalReturn(b,escrowEnv,directory,terminal,actual,slot,unknown);verifyTypedCustody(b,escrowEnv,directory,slot,actual,unknown);}
-        else{var header=R8NativeValueFrame.readPacketHeader(b,frame,unknown);Reg matched=b.literal(0);for(var choice:actual.layout().packet().choices()){Label next=b.label("actor-terminal-internal-choice-next");Reg selected=and(b,eq(b,header.kind(),b.literal(choice.code())),eq(b,header.typeIndex(),b.literal(choice.typeIndex())));b.branchZero(selected,next);constant(b,matched,0,unknown);b.literal(matched,1);R8NativeActorResultTransport.internalTerminal(b,terminal.kind(),choice,unknown);var value=R8NativeValueFrame.loadPacketChoice(b,env.graph(),frame,header,choice,unknown);if(value!=null)verifyTypedCustody(b,escrowEnv,directory,value,actual,unknown);b.mark(next);}constant(b,matched,1,unknown);}
+        if(declared!=null){var slots=R8NativeValueFrame.loadFrame(b,env.graph(),frame,unknown);if(slots.size()!=1)throw invalid("Exact terminal variant frame required");var slot=slots.get(0);R8NativeActorResultTransport.terminal(b,terminal.kind(),slot,unknown);if(diagnostic!=null)R8NativeActorFailureDiagnostic.canonical(b,canonicalEnv,directory,diagnostic,slot,unknown);verifyNormalReturn(b,canonicalEnv,directory,terminal,actual,slot,unknown);verifyTypedCustody(b,canonicalEnv,directory,slot,actual,unknown);}
+        else{var header=R8NativeValueFrame.readPacketHeader(b,frame,unknown);Reg matched=b.literal(0);for(var choice:actual.layout().packet().choices()){Label next=b.label("actor-terminal-internal-choice-next");Reg selected=and(b,eq(b,header.kind(),b.literal(choice.code())),eq(b,header.typeIndex(),b.literal(choice.typeIndex())));b.branchZero(selected,next);constant(b,matched,0,unknown);b.literal(matched,1);R8NativeActorResultTransport.internalTerminal(b,terminal.kind(),choice,unknown);var value=R8NativeValueFrame.loadPacketChoice(b,function.graph(),frame,header,choice,unknown);if(value!=null)verifyTypedCustody(b,escrowEnv,directory,value,actual,unknown);b.mark(next);}constant(b,matched,1,unknown);}
     }
 
     private static void verifyNormalReturn(R8WordBuilder b,Environment env,Reg directory,TerminalProof terminal,Registration actual,R8NativeValueLowering.Slot canonical,Label unknown){

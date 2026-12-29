@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /** Register the real private body and immutable call-plan bytes before actual placement. */
@@ -47,6 +48,7 @@ final class R8NativePlanProducer {
     private final R8ModuleResolver.ResolvedGraph resolved;
     private final Registry registry;private final Map<String,Body> bodies=new LinkedHashMap<>();
     private final Map<ContentRef,Call> calls=new LinkedHashMap<>();private final Map<ContentRef,Helper> helpers=new LinkedHashMap<>();private final Map<String,List<Call>> sourceCalls=new LinkedHashMap<>();private final Map<String,List<FunctionCall>> externalCalls=new LinkedHashMap<>();private boolean callerRegistryFrozen;private long ordinal;
+    private final Map<ContentRef,ContentRef> owningCallbacks=new LinkedHashMap<>();
     R8NativePlanProducer(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8NativeSectionProducer sections,
                          R8Budget.Profile budget,Map<String,Object> abi,ContentRef abiRef,ContentRef runtimeProfile,String prefix,R8SymbolJson.Checkpoint check){
         this(store,accepted,sections,budget,abi,abiRef,runtimeProfile,null,prefix,check);
@@ -209,5 +211,11 @@ final class R8NativePlanProducer {
     /** All admitted candidate addresses are immutable compiler-owned data, selected by actual pointer equality before dereferencing. */
     List<Call> callsFor(FunctionEntry entry){
         return calls.values().stream().filter(call->call.actual().entry()==entry).toList();
+    }
+    /** Actual owning callee registration for the loader's authorized external callback pointer slots. */
+    ContentRef owningCallbackRegistration(FunctionCall actual){
+        require(callerRegistryFrozen&&resolved!=null&&actual.authority().calleeKind()==R8AbiEvidence.CalleeKind.AIC_IMPORT,"Actual resolved owning callback registration required");Call registered=call(actual);ContentRef cached=owningCallbacks.get(actual.ref());if(cached!=null)return cached;
+        Map<String,Object> source=store.readJson(actual.authority().source());require("AIC.NativeRegisteredIncoming/1".equals(source.get("schema"))&&Set.of("ACTOR_CALLBACK","ONCE_CALLBACK","CLEANUP_CALLBACK").contains(source.get("kind"))&&resolved.graphRef().wire().equals(source.get("actual_resolved_graph_ref")),"Actual owned external callback source differs");
+        ContentRef evidence=evidence("owning-external-callback-registration",Json.obj("kind","NATIVE_OWNING_CALLBACK_CALL_PLAN","state","COMPILE_PLAN","resolved_graph_ref",resolved.graphRef().wire(),"owner_module_id",accepted.graph().moduleId(),"function_entry_ref",actual.entry().ref().wire(),"call_plan_ref",actual.ref().wire(),"actual_source_binding_ref",actual.authority().source().wire(),"immutable_plan_bytes_ref",actual.planBytes().wire(),"protected_registry_ref",registry.proof().wire(),"actual_private_code_symbol_id",registered.callee().symbolId(),"actual_immutable_plan_symbol_id",registered.symbolId(),"actual_plan_symbol_registration_ref",registered.proof().wire(),"actual_body_declaration_ref",registered.callee().declaration().wire(),"runtime_pointer_registration","NOT_RUN"));owningCallbacks.put(actual.ref(),evidence);return evidence;
     }
 }

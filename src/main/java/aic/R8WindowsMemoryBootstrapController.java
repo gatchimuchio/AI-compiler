@@ -212,6 +212,7 @@ final class R8WindowsMemoryBootstrapController implements R8NativeMemoryBootstra
         }
         local.supervisor().verifyControllerNativeProof(ledger.publication().observed());
         Map<String,Object> physical=proof(ledgerTarget.observed(),"ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW");
+        local.heap().verifyWindowsTargetView(local.heap().reservationFor(ledger.admission().ledger().allocation()),ledgerTarget.observed(),actualGate);
         require(ledgerTarget.actual().root().equals(actor.birth().identity())&&ledgerTarget.actual().gateProof().equals(actualGate.evidence())&&ledgerTarget.actual().address().equals(ledger.admission().ledger().allocation().base()),"Actual common ledger target geometry differs");
         same(physical,"allocation_ref",ledger.admission().ledger().allocation().receipt().wire());same(physical,"mapping_admission_ref",ledgerTarget.admission().wire());
         same(physical,"actual_gate_ref",actualGate.evidence().wire());same(physical,"actual_root_birth_ref",actor.birth().observation().wire());
@@ -236,6 +237,7 @@ final class R8WindowsMemoryBootstrapController implements R8NativeMemoryBootstra
     @Override public Admission prepare(Binding binding,R8NativeLedgerBootstrap.Result actualLedger,List<Geometry> exactTables){
         require(state==State.TARGETS_MAPPED&&local.binding().equals(binding)&&ledger.equals(actualLedger)&&TABLES.equals(exactTables)&&targets.size()==slots.size(),"Actual D08 memory initialization plan differs");
         verifySources();List<Table> tables=new ArrayList<>();
+        for(var target:targets.entrySet())local.heap().verifyWindowsTargetView(local.heap().reservationFor(target.getKey()),target.getValue().observed(),gate.proof());
         for(TableBacking table:local.tables())tables.add(new Table(table.geometry(),table.generation(),table.capacity(),table.slot()==null?null:table.slot().region(),initial.rows().get(table.geometry().id())));
         Ref reservation=local.supervisor().retainMetadata("native-memory-gated-initialization-reservation",Json.obj("kind","ACTUAL_NATIVE_MEMORY_BOOTSTRAP_RESERVATION",
                 "identity",binding.plan().identity(),"lease_id",local.heap().lease().leaseId(),"memory_selection_ref",local.selection().wire(),"actual_initial_source_ref",initial.actualSource().wire(),
@@ -246,6 +248,7 @@ final class R8WindowsMemoryBootstrapController implements R8NativeMemoryBootstra
     @Override public void verifyAdmission(Binding binding,R8NativeLedgerBootstrap.Result actualLedger,Admission actual){
         require(state==State.ADMITTED&&local.binding().equals(binding)&&ledger.equals(actualLedger)&&actual.equals(admission),"Actual Windows memory admission occurrence differs");
         verifySources();local.supervisor().verifyControllerNativeProof(actual.reservation());
+        for(var target:targets.entrySet())local.heap().verifyWindowsTargetView(local.heap().reservationFor(target.getKey()),target.getValue().observed(),gate.proof());
     }
     @Override public Claim claim(Binding binding,Admission actual)throws R8ExecutionGuard.GuardFailure{
         verifyAdmission(binding,ledger,actual);
@@ -296,6 +299,7 @@ final class R8WindowsMemoryBootstrapController implements R8NativeMemoryBootstra
     @Override public void verifyPublication(Binding binding,Admission actual,Claim claim,Publication observed){
         require(state==State.PUBLISHED&&local.binding().equals(binding)&&actual.equals(admission)&&claim.equals(start)&&observed.equals(publication)&&initialized.size()==slots.size(),"Actual Windows memory directory publication differs");
         local.supervisor().verifyControllerNativeProof(observed.observed());local.supervisor().verifyControllerNativeProof(fullPublication);
+        for(var target:initialized.entrySet())local.heap().verifyWindowsTargetView(local.heap().reservationFor(target.getKey()),target.getValue().observed(),gate.proof());
     }
     @Override public void cancelUnstarted(Binding binding,Admission actual,Claim refusal)throws R8ExecutionGuard.GuardFailure{
         require(state==State.ADMITTED&&local.binding().equals(binding)&&actual.equals(admission)&&start==null&&refusal==null,"Actual memory startup may already have started");

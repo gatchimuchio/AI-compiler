@@ -50,9 +50,9 @@ final class R8NativeProtectedCalls {
         /** Actual authorized requested artifact and the selected root module/user entry. */
         R8NativeStartupEntry.Selection startupSelection();
         R8NativeActorReaperThunk.Material runtimeReaper(R8ModuleResolver.ResolvedGraph graph);
-        List<FunctionEntry> actorWorkerEntries(R8LegalIR.Operation operation);
-        R8NativePlanProducer.Call actorWorkerCall(R8LegalIR.Operation operation,FunctionEntry entry);
-        R8NativeActorWorkerThunk.Material actorWorker(R8LegalIR.Operation operation,R8NativeActorServices.Kind kind,R8NativePlanProducer.Call registered);
+        List<R8NativeActorWorkerThunk.TargetCall> actorWorkerCandidates(R8LegalIR.Operation operation);
+        R8NativeExternalCallbacks.Candidate externalCallback(FunctionCall actual);
+        R8NativeActorWorkerThunk.Material actorWorker(R8LegalIR.Operation operation,R8NativeActorServices.Kind kind,R8NativeActorWorkerThunk.TargetCall registered);
         /** Register the actual selected native startup producer before machine body selection. */
         void registerReceiptStartup(R8NativePrivateReceiptStartup actual);
         Entering entry(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,Label refused);
@@ -106,10 +106,10 @@ final class R8NativeProtectedCalls {
             if(!"thread.spawn".equals(service)&&!"task.spawn".equals(service))continue;
             var kind="thread.spawn".equals(service)?R8NativeActorServices.Kind.THREAD:R8NativeActorServices.Kind.TASK;
             List<R8NativeActorWorkerThunk.Binding> registered=new ArrayList<>();
-            for(FunctionEntry entry:material.actorWorkerEntries(operation)){
-                require(actual.get(entry.function().id())==entry,"Actual selected actor callback belongs to another accepted registry");
-                var call=Objects.requireNonNull(material.actorWorkerCall(operation,entry));require(call.actual().entry()==entry&&call.actual().authority().siteId().equals(operation.id()),"Actual actor source lacks exact registered callback candidate: "+entry.function().id());verifyRegisteredCallback(call.actual(),"ACTOR_CALLBACK");
-                registered.add(R8NativeActorWorkerThunk.register(producer,operation,kind,call,Objects.requireNonNull(material.actorWorker(operation,kind,call)),ids,check));
+            for(var call:material.actorWorkerCandidates(operation)){
+                FunctionEntry entry=call.actual().entry();require(call.local()!=null?actual.get(entry.function().id())==entry:material.externalCallback(call.actual())==call.external(),"Actual selected actor callback belongs to another accepted registry");
+                require(call.actual().authority().siteId().equals(operation.id()),"Actual actor source lacks exact registered callback candidate: "+entry.function().id());verifyRegisteredCallback(call.actual(),"ACTOR_CALLBACK");
+                registered.add(R8NativeActorWorkerThunk.register(producer,graph,operation,kind,call,Objects.requireNonNull(material.actorWorker(operation,kind,call)),ids,check));
             }
             require(!registered.isEmpty(),"Actual actor spawn source has no registered callback body candidate");actorWorkers.put(operation,List.copyOf(registered));
         }
@@ -231,6 +231,8 @@ final class R8NativeProtectedCalls {
         require(kind!=R8NativePrivateReceipts.SourceKind.SEMANTIC_CALL,"Actual provider adapter source must be explicit");
         if(call.entry().graph()==graph){
             Reg actualPlan=b.fresh("admitted-adapter-plan-address");R8NativeSymbolAddress.emitPrivate(b,actualPlan,producer.call(call).address(),ids,refused);equal(b,actualPlan,plan,refused);
+        }else if(material.externalCallback(call)!=null){
+            Reg actualPlan=b.fresh("admitted-imported-adapter-plan-address");R8NativeSymbolAddress.emitPrivate(b,actualPlan,material.externalCallback(call).planAddress(),ids,refused);equal(b,actualPlan,plan,refused);
         }
         Calling actual=new Calling(backing,ticket);R8NativeValueFrame.validateRegisters(b,call.entry().graph(),call.entry().args(),arguments,refused);
         var proof=Objects.requireNonNull(receipts().adapter(b,caller,root,call,actual,plan,kind,sourceObservation,refused));
@@ -239,7 +241,10 @@ final class R8NativeProtectedCalls {
         return reserveActual(b,caller,root,call,actual,plan,proof,kind,refused);
     }
     R8NativePrivateCalls.CallTarget adapterTarget(R8WordBuilder b,FunctionCall actual,R8NativePrivateCalls.CallTarget observed,Label refused){
-        if(actual.entry().graph()!=graph)return observed;
+        if(actual.entry().graph()!=graph){
+            var external=material.externalCallback(actual);if(external==null)return observed;
+            require(observed.entry() instanceof Reg&&observed.relocationKind()==null,"Actual imported adapter requires independently observed native code pointer");Reg entry=b.fresh("admitted-imported-adapter-code-address");R8NativeSymbolAddress.emitPrivate(b,entry,external.codeAddress(),ids,refused);equal(b,entry,(Reg)observed.entry(),refused);return new R8NativePrivateCalls.CallTarget(entry,null);
+        }
         R8NativePrivateCalls.CallTarget expected=producer.candidate(producer.call(actual)).target();
         require(expected.entry() instanceof R8MachineIR.Symbol&&observed.entry() instanceof R8MachineIR.Symbol,"Actual local adapter requires registered selected callee code symbol");
         require(((R8MachineIR.Symbol)expected.entry()).symbolId().equals(((R8MachineIR.Symbol)observed.entry()).symbolId())&&Objects.equals(expected.relocationKind(),observed.relocationKind()),"Actual adapter local callee code symbol differs");
@@ -250,7 +255,7 @@ final class R8NativeProtectedCalls {
     }
     void verifyRegisteredCallback(FunctionCall actual,String kind){
         require(List.of("CLEANUP_CALLBACK","ONCE_CALLBACK","ACTOR_CALLBACK","STARTUP").contains(kind)&&actual.entry().graph().target()==graph.target(),"Actual registered callback target or source kind differs");
-        if(actual.entry().graph()==graph)producer.call(actual);
+        if(actual.entry().graph()==graph)producer.call(actual);else require(material.externalCallback(actual)!=null,"Actual imported callback has no exact caller-side admitted code and plan binding");
         producer.store().verifyPresent(actual.authority().source());Map<String,Object> source=producer.store().readJson(actual.authority().source());
         require("AIC.NativeRegisteredIncoming/1".equals(source.get("schema"))&&"COMPILE_PLAN".equals(source.get("state"))&&kind.equals(source.get("kind"))
                 &&actual.authority().siteId().equals(source.get("site_id"))&&actual.entry().function().id().equals(source.get("function_id"))

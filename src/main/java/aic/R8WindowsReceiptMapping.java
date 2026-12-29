@@ -38,6 +38,7 @@ final class R8WindowsReceiptMapping {
             same(assigned,"allocation_ref",backing.allocation().receipt().wire());same(assigned,"role","PRIVATE_CALL_"+role.name());
             same(assigned,"selection_ref",prepared.selection().wire());same(assigned,"backing",backing.wire());
             heap.verifyBootstrapDelegation(heap.reservationFor(backing.allocation()),physical.admission());
+            heap.verifyWindowsTargetView(heap.reservationFor(backing.allocation()),physical.observed(),gate.proof());
             Map<String,Object> admission=proof(supervisor,heap,physical.admission(),"ACTUAL_NATIVE_BOOTSTRAP_MAPPING_ADMISSION");
             same(admission,"allocation_ref",backing.allocation().receipt().wire());same(admission,"actual_role_assignment_ref",assignment.wire());
             same(admission,"actual_gate_ref",gateRef.wire());same(admission,"actual_root_birth_ref",root.birth().observation().wire());

@@ -769,7 +769,12 @@ final class R8NativeActorServices {
         if(invocation.binding().kind()!=kind||actual.call()!=invocation.binding().call().actual())throw invalid("Actual actor callback differs from generated registered thunk");
         equal(b,source.entryPlan(),invocation.admitted().entryPlan(),tlsUnresolved);equal(b,source.argumentsEnvelope(),invocation.admitted().argsEnvelope(),tlsUnresolved);equal(b,actual.moduleGeneration(),invocation.admitted().moduleGeneration(),tlsUnresolved);equal(b,actual.planAddress(),invocation.admitted().callPlan(),tlsUnresolved);equal(b,actual.originalSelectionObservation(),invocation.admitted().selectedObservation(),tlsUnresolved);
         calls.verifyRegisteredCallback(actual.call(),"ACTOR_CALLBACK");var function=actual.call().entry();
-        if(function.graph()!=request.environment().graph())throw invalid("Worker thunk must bind the owning accepted function graph");
+        if(invocation.binding().sourceGraph()!=request.environment().graph()||function.graph().target()!=request.environment().graph().target())throw invalid("Actual worker thunk caller and owning accepted function differ");
+        if(function.graph()!=request.environment().graph()){
+            var child=request.environment();var callee=new R8NativeManagedLowering.Environment(function.graph(),function.layouts(),function.typeIndices(),child.context(),child.actor(),child.scope());
+            for(var parameter:function.function().signature().parameters())R8NativeActorResultProjection.verifySharedType(child,callee,parameter.type().id());
+            if(function.function().signature().resultType()!=null)R8NativeActorResultProjection.verifySharedType(child,callee,function.function().signature().resultType().id());
+        }
         if(request.originalAdmission()!=null&&!request.originalAdmission().operation().id().equals(actual.call().authority().siteId()))throw invalid("Actual registered actor callback source differs");
         if(request.entry()!=null&&!request.entry().type().field("signature").equals(function.function().signature().id()))throw invalid("Actual actor callback signature differs");
         List<Reg> expected=workerSource(source),observed=workerSource(actual.source());for(int i=0;i<expected.size();i++){nonzero(b,expected.get(i),tlsUnresolved);equal(b,expected.get(i),observed.get(i),tlsUnresolved);}
@@ -819,7 +824,7 @@ final class R8NativeActorServices {
                                                 R8NativeValueFrame.PacketHeader packet,R8NativeValueLowering.Slot payload,Label unknown){
         var registered=completion.registration();var function=actual.call().entry();if(registered.function()!=function)throw invalid("Actual actor terminal registration selects another entry");
         Reg directory=directory(b,request.environment().context(),unknown),gate=directoryLock(b,directory);Label bad=b.label("actor-private-terminal-retention-invalid"),ready=b.label("actor-private-terminal-retention-observed");
-        acquire(b,gate);R8NativeActorTerminalProducer.verifyLocked(b,request,worker,directory,source.entryPlan(),completion.terminal(),registered,bad);
+        acquire(b,gate);R8NativeActorTerminalProducer.verifyLocked(b,request,worker,directory,source.entryPlan(),completion.terminal(),registered,function,bad);
         independentBacking(b,reservation,registered.layout(),registered.backing(),bad);
         if(registered.normal()!=null)independentBacking(b,reservation,function.result(),registered.normal().backing(),bad);
         if(registered.escaped()!=null)independentBacking(b,reservation,function.result(),registered.escaped().backing(),bad);
@@ -853,7 +858,7 @@ final class R8NativeActorServices {
         NativeContext context=request.environment().context();
         if(classification==0)calls.settleReturned(b,context,reservation,terminal.proof(),unknown);
         else calls.failedReturn(b,context,reservation,terminal.proof(),classification,unknown);
-        finishWorker(b,runtime,request,worker,entry,tls,kind,terminal,completion.registration(),completion.cancellation(),f,tlsUnresolved);
+        finishWorker(b,runtime,request,worker,entry,tls,kind,terminal,completion.registration(),completion.cancellation(),actual.call().entry(),f,tlsUnresolved);
     }
     /** The protected gate and FIFO permit user entry only after the actual birth and parent handoff. */
     static Result executeWorker(R8WordBuilder b,InternalRuntime runtime,Request request,Kind kind,R8NativeProtectedCalls calls,R8NativeActorWorkerThunk.Invocation invocation){
@@ -901,13 +906,13 @@ final class R8NativeActorServices {
                 or(b,is(b,tlsEntry.failureKind(),"TERMINAL","TRAPPED"),or(b,is(b,tlsEntry.failureKind(),"TERMINAL","TIMEOUT"),
                         is(b,tlsEntry.failureKind(),"TERMINAL","LIMIT")))),tlsUnresolved);
         TerminalProof failed=R8NativeTlsLifecycle.initializationFailure(b,runtime,worker,entry,tlsEntry,kind,tlsUnresolved);
-        finishWorker(b,runtime,request,worker,entry,tlsEntry,kind,failed,null,null,f,tlsUnresolved);
+        finishWorker(b,runtime,request,worker,entry,tlsEntry,kind,failed,null,null,invocation.binding().call().actual().entry(),f,tlsUnresolved);
         b.mark(tlsUnresolved);f.reacquire();b.jump(f.heldUnknown);
         b.mark(guard);f.guard();return f.finish();
     }
 
     private static void finishWorker(R8WordBuilder b,InternalRuntime runtime,Request request,WorkerIdentity worker,WorkerEntry entry,R8NativeTlsLifecycle.Entry tlsEntry,
-                                     Kind kind,TerminalProof actual,R8NativeActorTerminalProducer.Registration retained,CancellationTerminal cancellation,Flow f,Label tlsUnresolved){
+                                     Kind kind,TerminalProof actual,R8NativeActorTerminalProducer.Registration retained,CancellationTerminal cancellation,R8NativeHelperPlans.FunctionEntry function,Flow f,Label tlsUnresolved){
         Admission a=worker.admission();
         nonzero(b,actual.proof(),f.gateUnknown);b.move(f.observation,actual.proof());
         require(b,not(b,ult(b,actual.kind(),b.literal(code("TERMINAL","RETURNED")))),f.gateUnknown);atMost(b,actual.kind(),b.literal(code("TERMINAL","LIMIT")),f.gateUnknown);
@@ -934,7 +939,7 @@ final class R8NativeActorServices {
         PreparedEvent finished=prepare(b,runtime,request,a,"ACTOR_TERMINAL",List.of(),actual.proof(),f.heldUnknown);
         Label packetUnknown=b.label("actor-terminal-escrow-unresolved");
         Reg terminalDirectory=directory(b,request.environment().context(),packetUnknown);
-        R8NativeActorTerminalProducer.verifyLocked(b,request,worker,terminalDirectory,actor(b,terminalRow,"entry_plan"),actual,registration,packetUnknown);
+        R8NativeActorTerminalProducer.verifyLocked(b,request,worker,terminalDirectory,actor(b,terminalRow,"entry_plan"),actual,registration,function,packetUnknown);
         var registered=runtime.publishTerminalRegistration(b,worker,registration,finished.clock().eventId(),finished.clock().clockId(),packetUnknown);
         R8NativeActorTerminalProducer.verifyPublished(b,registration,registered,finished.clock().eventId(),finished.clock().clockId(),packetUnknown);
         actor(b,terminalRow,"terminal_kind",actual.kind());actor(b,terminalRow,"terminal_event",finished.clock().eventId());actor(b,terminalRow,"terminal_clock",finished.clock().clockId());

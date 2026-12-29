@@ -70,11 +70,14 @@ final class R8NativeActorResultProjection {
 
     /** Actual canonical producer RETURNED must wrap the complete normal machine R, including its declared error tag. */
     static void verifyReturned(R8WordBuilder b,Environment env,R8NativeHelperPlans.FunctionEntry function,Slot privateValue,FrameShape destination,Slot canonical,Label unknown){
+        var source=new Environment(function.graph(),function.layouts(),function.typeIndices(),env.context(),env.actor(),env.scope());if(function.function().signature().resultType()!=null)verifySharedType(source,env,function.function().signature().resultType().id());
         var choice=function.result().packet().normal();var from=choice.slotIndex()<0?null:function.result().slots().get(choice.slotIndex());
         if((privateValue==null)!=(from==null))throw invalid("Actual private normal result payload presence differs");
         var words=map(env,from,destination.slots().get(0),"RETURNED");
         for(int i=0;i<words.size();i++){int index=words.get(i);Reg expected=index>=0?privateValue.registers().get(index):b.literal(0);equal(b,canonical.registers().get(i),expected,unknown);}
     }
+
+    static void verifySharedType(Environment source,Environment recipient,String typeId){registry(source,recipient);types(source,recipient,typeId,new HashSet<>());}
 
     private static void registry(Environment source,Environment recipient){
         Map<Long,String> names=new HashMap<>();for(var entry:source.nativeTypeIndices().entrySet())names.put(entry.getValue(),entry.getKey());
