@@ -11,9 +11,11 @@ import aic.R8NativeSelector.*;
 import aic.R8NativeValueLowering.Registers;
 import aic.R8NativeValueLowering.Slot;
 import aic.R8TypedCore.Function;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
@@ -76,15 +78,49 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         functionEntries=Map.copyOf(entries);functionOps=new R8NativeFunctionTransport(accepted.graph(),layouts,entries,platform.functionEnvironment(legal,actors,plans,Map.copyOf(entries)),this::exitCleanup,()->id("private-call"),checkpoint);return new SourceBoundary();
     }
     private R8NativeCleanupLowering.Runtime cleanupRuntime(R8LegalIR.Operation operation,Function function){var bound=R8NativeCleanupLowering.bind(store,accepted,function,operation.node(),platform.cleanupProvider(operation,function));var runtime=Objects.requireNonNull(platform.cleanupRuntime(operation,bound));if(runtime.provider()!=bound)throw defect("Actual cleanup provider binding differs");return runtime;}
-    private R8NativeCleanupLowering.ExitResult exitCleanup(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,R8CallRuntime.Cause cause,List<String> policies,Label unknown){var env=managed(b,context,unknown);return R8NativeCleanupLowering.emitExit(b,cleanupRuntime(operation,function),new R8NativeCleanupLowering.ExitRequest(env,function,operation.node(),cause,policies),unknown);}
+    private R8NativeCleanupLowering.ExitResult exitCleanup(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,R8CallRuntime.Cause cause,List<String> policies,Label unknown){var env=managed(b,context,unknown);var bound=R8NativeCleanupLowering.bindExit(store,accepted,function,operation.node(),platform.cleanupProvider(operation,function));var runtime=Objects.requireNonNull(platform.cleanupRuntime(operation,bound));if(runtime.provider()!=bound)throw defect("Actual exit cleanup provider binding differs");return R8NativeCleanupLowering.emitExit(b,runtime,new R8NativeCleanupLowering.ExitRequest(env,function,operation.node(),cause,policies),unknown);}
     private R8NativeManagedLowering.Environment managed(R8WordBuilder b,NativeContext ctx,Label invalid){
         var actual=actors.scope(b,ctx,invalid);return new R8NativeManagedLowering.Environment(accepted.graph(),layouts,registry.typeIndices(),ctx,actual.actor(),actual.scope());
     }
-    private R8NativeAtomicLowering.WordBits bits(Slot slot,int width){
-        if(slot==null||slot.registers().size()!=(width+63)/64||slot.registers().isEmpty()||slot.registers().size()>2)throw defect("Actual atomic scalar carrier geometry differs");
-        return new R8NativeAtomicLowering.WordBits(slot.registers().get(0),slot.registers().size()==2?slot.registers().get(1):null,width);
+    private record AtomicPiece(Reg register,int offset,int width){}
+    private List<AtomicPiece> atomicPieces(Slot slot,boolean oldField){
+        if(slot==null)return List.of();long base=0;
+        if(oldField)base=layouts.get(slot.type().id()).slots().stream().filter(p->p.id().equals("old")).findFirst().orElseThrow(()->defect("Actual CAS old layout field absent")).offset().longValueExact();
+        List<AtomicPiece> pieces=new ArrayList<>();for(int i=0;i<slot.pieces().size();i++){
+            var piece=slot.pieces().get(i);if(oldField&&(piece.path().isEmpty()||!piece.path().get(0).id().equals("old")))continue;
+            if(!List.of("RAW_BITS","TYPED_COMPONENT","LOGICAL_BOOL").contains(piece.representation()))return List.of();
+            pieces.add(new AtomicPiece(slot.registers().get(i),Math.toIntExact(Math.multiplyExact(Math.subtractExact(piece.byteOffset(),base),8)),piece.bitWidth()));
+        }return List.copyOf(pieces);
     }
-    private List<Reg> words(R8NativeAtomicLowering.WordBits value){return value.high()==null?List.of(value.low()):List.of(value.low(),value.high());}
+    private static BigInteger bitMask(int width){return BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);}
+    private static boolean completeAtomicPieces(List<AtomicPiece> pieces,int width){
+        BigInteger seen=BigInteger.ZERO;for(AtomicPiece piece:pieces){if(piece.offset()<0||piece.width()<1||piece.offset()+piece.width()>width)return false;BigInteger mask=bitMask(piece.width()).shiftLeft(piece.offset());if(seen.and(mask).signum()!=0)return false;seen=seen.or(mask);}return seen.equals(bitMask(width));
+    }
+    private boolean packedAtomic(R8AtomicDomain.Request request,List<Slot> operands,Slot result){
+        if(request.fence())return true;if(request.width().signum()<=0||request.width().compareTo(BigInteger.valueOf(128))>0||!R8NativeManagedLowering.bitOnly(accepted.graph(),request.type(),new HashSet<>()))return false;
+        int width=request.width().intValueExact();if(width%8!=0)return false;
+        if(request.cas()&&!completeAtomicPieces(atomicPieces(operands.get(1),false),width))return false;
+        if(request.writes()&&!completeAtomicPieces(atomicPieces(operands.get(request.cas()?2:1),false),width))return false;
+        return !request.reads()||completeAtomicPieces(atomicPieces(result,request.cas()),width);
+    }
+    private R8NativeAtomicLowering.WordBits bits(R8WordBuilder b,Slot slot,int width){
+        List<AtomicPiece> pieces=atomicPieces(slot,false);if(!completeAtomicPieces(pieces,width))throw defect("Actual atomic nominal carrier has incomplete bit geometry");
+        Reg low=b.literal(0),high=width>64?b.literal(0):null;for(AtomicPiece piece:pieces){
+            int consumed=0;while(consumed<piece.width()){
+                int offset=piece.offset()+consumed,shift=offset%64,count=Math.min(piece.width()-consumed,64-shift);
+                Reg part=consumed==0?piece.register():b.binary("LSHR",piece.register(),b.literal(consumed));
+                if(count<64)part=b.binary("AND",part,b.literal(bitMask(count)));if(shift!=0)part=b.binary("SHL",part,b.literal(shift));
+                Reg target=offset<64?low:high;b.move(target,b.binary("OR",target,part));consumed+=count;
+            }
+        }return new R8NativeAtomicLowering.WordBits(low,high,width);
+    }
+    private void unpackAtomic(R8WordBuilder b,List<AtomicPiece> pieces,R8NativeAtomicLowering.WordBits value){
+        if(!completeAtomicPieces(pieces,value.width()))throw defect("Actual atomic result bit geometry differs");
+        for(AtomicPiece piece:pieces){Reg output=b.literal(0);int consumed=0;while(consumed<piece.width()){
+            int offset=piece.offset()+consumed,shift=offset%64,count=Math.min(piece.width()-consumed,64-shift);
+            Reg part=offset<64?value.low():value.high();if(shift!=0)part=b.binary("LSHR",part,b.literal(shift));if(count<64)part=b.binary("AND",part,b.literal(bitMask(count)));if(consumed!=0)part=b.binary("SHL",part,b.literal(consumed));b.move(output,b.binary("OR",output,part));consumed+=count;
+        }b.move(piece.register(),output);}
+    }
     private Reg managedAtomic(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,R8AtomicDomain.Binding acceptedBinding,List<Slot> operands,Slot result,Label unknown){
         var request=acceptedBinding.request();AtomicMachine machine=platform.atomic(b,ctx,operation,acceptedBinding,operands,result,unknown);var geometry=machine.geometry();
         if(!ctx.equals(geometry.context())||!request.order().name().equals(geometry.order())||!Objects.equals(request.failureOrder()==null?null:request.failureOrder().name(),geometry.failureOrder()))throw defect("Native atomic machine binding violates accepted capability/order");
@@ -96,8 +132,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         }
         int width=request.width().intValueExact();if(width!=geometry.width()||request.alignment().longValueExact()!=geometry.alignment())throw defect("Native atomic width/alignment differs from accepted plan");
         R8NativeGuardLowering.constant(b,geometry.referenceTypeIndex(),registry.type(request.referenceType().id()),unknown);R8NativeGuardLowering.constant(b,geometry.pointeeTypeIndex(),registry.type(request.type().id()),unknown);
-        Reg descriptor=operands.get(0).registers().get(0);R8NativeAtomicLowering.WordBits expected=request.cas()?bits(operands.get(1),width):null;
-        R8NativeAtomicLowering.WordBits input=request.writes()?bits(operands.get(request.cas()?2:1),width):null;
+        Reg descriptor=operands.get(0).registers().get(0);R8NativeAtomicLowering.WordBits expected=request.cas()?bits(b,operands.get(1),width):null;
+        R8NativeAtomicLowering.WordBits input=request.writes()?bits(b,operands.get(request.cas()?2:1),width):null;
         var outcome=R8NativeAtomicLowering.emit(b,request.operation(),geometry,descriptor,input,expected,machine.trace());
         return atomicResult(b,request,result,outcome);
     }
@@ -105,7 +141,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         var request=acceptedBinding.request();var machine=platform.taggedAtomic(b,ctx,operation,acceptedBinding,operands,result,unknown);var actor=actors.scope(b,ctx,unknown);
         R8NativeGuardLowering.constant(b,machine.storage().sourceSite(),actors.catalog().site(operation),unknown);R8NativeGuardLowering.equal(b,machine.storage().actorGeneration(),actor.generation(),unknown);R8NativeGuardLowering.equal(b,machine.storage().actorId(),actor.actor(),unknown);
         int width=request.width().intValueExact();Reg descriptor=operands.get(0).registers().get(0);
-        var expected=request.cas()?bits(operands.get(1),width):null;var input=request.writes()?bits(operands.get(request.cas()?2:1),width):null;
+        var expected=request.cas()?bits(b,operands.get(1),width):null;var input=request.writes()?bits(b,operands.get(request.cas()?2:1),width):null;
         return atomicResult(b,request,result,R8NativeTaggedAtomic.emit(b,acceptedBinding,machine,descriptor,input,expected,unknown));
     }
     private Reg nativeFence(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,R8AtomicDomain.Binding acceptedBinding,List<Slot> operands,Slot result,Label unknown){
@@ -118,11 +154,11 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         if(request.reads()){
             if(result==null||outcome.old()==null)throw defect("Actual atomic observed return bits absent");
             if(request.cas()){
-                List<Reg> old=new ArrayList<>();Reg success=null;for(int i=0;i<result.pieces().size();i++){
-                    var path=result.pieces().get(i).path();if(path.isEmpty())throw defect("CAS result lacks exact typed component");if(path.get(0).id().equals("old"))old.add(result.registers().get(i));else if(path.get(0).id().equals("success")&&path.size()==1)success=result.registers().get(i);else throw defect("Unexpected CAS result field");
+                Reg success=null;for(int i=0;i<result.pieces().size();i++){
+                    var path=result.pieces().get(i).path();if(path.isEmpty())throw defect("CAS result lacks exact typed component");if(path.get(0).id().equals("old"))continue;if(path.get(0).id().equals("success")&&path.size()==1&&success==null)success=result.registers().get(i);else throw defect("Unexpected CAS result field");
                 }
-                if(success==null||outcome.succeeded()==null)throw defect("Actual CAS success field unavailable");R8NativeValueLowering.copy(b,old,words(outcome.old()));b.move(success,outcome.succeeded());
-            }else R8NativeValueLowering.copy(b,result.registers(),words(outcome.old()));
+                if(success==null||outcome.succeeded()==null)throw defect("Actual CAS success field unavailable");unpackAtomic(b,atomicPieces(result,true),outcome.old());b.move(success,outcome.succeeded());
+            }else unpackAtomic(b,atomicPieces(result,false),outcome.old());
         }else if(result!=null)throw defect("Void atomic store has an unexpected result");
         return b.literal(0);
     }
@@ -132,6 +168,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         @Override public StepSlot step(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Label invalid){return actors.step(b,ctx,operation,invalid);}
         @Override public Reg observation(R8WordBuilder b,NativeContext ctx,Admission admission,String outcome,String diagnostic,Reg lane,Label invalid){return actors.observation(b,ctx,admission,outcome,diagnostic,lane,invalid);}
         @Override public void verifyHelperTrap(R8WordBuilder b,NativeContext ctx,Admission admission,Label invalid){actors.verifyHelperTrap(b,ctx,admission,invalid);}
+        @Override public Reg observedFailureExit(R8WordBuilder b,NativeContext ctx,Admission admission,R8CallRuntime.Cause cause,Label invalid){return functionOps.observedFailureExit(b,ctx,admission,cause,invalid);}
         @Override public void verifyCallTerminal(R8WordBuilder b,NativeContext ctx,Admission admission,int status,Reg observation,Label invalid){actors.verifyCallTerminal(b,ctx,admission,status,observation,invalid);}
         @Override public void leave(R8WordBuilder b,Function function,NativeContext ctx,Slot result,Admission admission,Continuation continuation,Label invalid){functionOps.leave(b,function,ctx,result,admission,continuation,invalid);}
         @Override public void symbolicConstant(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,R8LogicalValue.Value value,Slot result,Label invalid){platform.symbolicConstant(b,ctx,operation,value,result,invalid);}
@@ -198,9 +235,9 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             }
             if(R8AtomicDomain.supports(node.opId())){
                 var actual=atomicDomain.binding(accepted.graph(),accepted.graph().functions().get(operation.source().function()),node);
-                if(actual.managed()&&(actual.request().fence()||actual.route().baseline()))return managedAtomic(b,ctx,operation,actual,operands,result,unknown);
+                if(actual.managed()&&packedAtomic(actual.request(),operands,result))return managedAtomic(b,ctx,operation,actual,operands,result,unknown);
                 if(!actual.managed()&&actual.request().fence())return nativeFence(b,ctx,operation,actual,operands,result,unknown);
-                if(!actual.managed()&&!actual.request().fence()&&Objects.equals(actual.route().carrierBits(),64)&&actual.request().width().intValueExact()<=32)return taggedAtomic(b,ctx,operation,actual,operands,result,unknown);
+                if(!actual.managed()&&!actual.request().fence()&&Objects.equals(actual.route().carrierBits(),64)&&List.of(BigInteger.valueOf(8),BigInteger.valueOf(16),BigInteger.valueOf(32)).contains(actual.request().width())&&packedAtomic(actual.request(),operands,result))return taggedAtomic(b,ctx,operation,actual,operands,result,unknown);
             }
             String service=R8ServiceRegistry.selected(node);
             if(service!=null&&!R8ServiceRegistry.managedVector(node)){

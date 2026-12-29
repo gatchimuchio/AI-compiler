@@ -33,6 +33,8 @@ final class R8NativeCleanupLowering {
     private static Reg or(R8WordBuilder b,Reg a,Reg c){return binary(b,"OR",a,c);}
     private static void same(Object expected,Object actual,String role){if(!Objects.equals(expected,actual))throw invalid(role+" differs");}
     private static long mask(R8CallRuntime.Cause cause){return switch(cause){case NORMAL_RETURN->1;case RETURN_ERROR->2;case TYPED_UNWIND->4;case TRAP_EXIT->8;default->throw invalid("No logical cleanup from unknown/blocked native exit");};}
+    /** BLOCKED is an actual closed frame cause but is never an adopted callback condition. */
+    private static long exitMask(R8CallRuntime.Cause cause){return cause==R8CallRuntime.Cause.BLOCKED?0:mask(cause);}
     private static String attrId(Node node,String key){var raw=R8TypedCore.record(node.attributes());var value=raw.field(key);return R8SymbolCodec.content(value) instanceof RecordValue row?R8TypedCore.text(row,"id"):R8TypedCore.text(raw,key);}
     private static Signature signature(Graph graph,Node node){
         Signature sig=graph.signatures().get(attrId(node,"signature"));if(sig==null||sig.parameters().size()!=1||!"DP09-PRIVATE-CALL".equals(sig.abi()))throw invalid("Exact admitted cleanup signature absent");return sig;
@@ -53,14 +55,20 @@ final class R8NativeCleanupLowering {
         if(policies.size()!=1)throw invalid("Actual function-frame cleanup policy absent or ambiguous");return new Policy(R8TypedCore.text(policies.get(0),"id"),null);
     }
     static final class BoundProvider {
-        final Graph graph;final Function function;final Node node;final ContentRef ref;final Signature signature;final Policy policy;final long conditions,pass;
-        private BoundProvider(Graph graph,Function function,Node node,ContentRef ref,Signature signature,Policy policy,long conditions,long pass){
-            this.graph=graph;this.function=function;this.node=node;this.ref=ref;this.signature=signature;this.policy=policy;this.conditions=conditions;this.pass=pass;
+        final Graph graph;final Function function;final Node node;final ContentRef ref;final Signature signature;final Policy policy;final long conditions,pass;final boolean exit;
+        private BoundProvider(Graph graph,Function function,Node node,ContentRef ref,Signature signature,Policy policy,long conditions,long pass,boolean exit){
+            this.graph=graph;this.function=function;this.node=node;this.ref=ref;this.signature=signature;this.policy=policy;this.conditions=conditions;this.pass=pass;this.exit=exit;
         }
     }
     static BoundProvider bind(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,Function function,Node node,ContentRef provider){
+        if(!supports(node))throw invalid("Explicit cleanup provider requires an actual registered cleanup operation");
+        return bindProvider(store,accepted,function,node,provider,false);
+    }
+    static BoundProvider bindExit(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,Function function,Node node,ContentRef provider){
+        return bindProvider(store,accepted,function,node,provider,true);
+    }
+    private static BoundProvider bindProvider(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,Function function,Node node,ContentRef provider,boolean exit){
         Graph graph=accepted.graph();if(graph.functions().get(function.id())!=function||function.nodes().get(node.id())!=node)throw invalid("Cleanup provider source not exact accepted typed graph");
-        if(!supports(node)&&!node.terminator())throw invalid("Cleanup provider must be exact registered operation or actual scope exit");
         store.verifyPresent(provider);store.verifyPresent(accepted.typedRef());store.verifyPresent(accepted.reportRef());Map<String,Object> proof=store.readJson(provider);
         same("NativeCleanupProvider/1",proof.get("kind"),"Cleanup provider kind");same(graph.target().id,proof.get("target"),"Cleanup target");
         same(accepted.typedRef().wire(),proof.get("typed_ir_ref"),"Actual accepted typed IR");same(accepted.reportRef().wire(),proof.get("validation_ref"),"Actual accepted validation");
@@ -69,17 +77,17 @@ final class R8NativeCleanupLowering {
         for(String field:List.of("guard_ref","frame_registry_ref","ownership_registry_ref","cleanup_capture_registry_ref","registration_sequence_ref","resource_reservation_ref","typed_call_plan_ref","actual_observation_ref","cleanup_result_plan_ref","provider_artifact_ref"))
             store.verifyPresent(ContentRef.read(proof.get(field)));
         Signature sig=null;Policy selected=null;long conditions=0,mode=0;
-        if(node.opId().equals("cleanup.register")||node.opId().equals("cleanup.execute")){
+        if(!exit&&(node.opId().equals("cleanup.register")||node.opId().equals("cleanup.execute"))){
             sig=signature(graph,node);same(R8ForeignBinding.signatureRef(sig,store::checkpointGuarded),proof.get("signature_ref"),"Exact cleanup signature");mode=pass(sig);
         }
-        if(node.opId().equals("cleanup.register")){
+        if(!exit&&node.opId().equals("cleanup.register")){
             selected=policy(function,node.blockId());same(selected.id(),proof.get("policy_id"),"Enclosing cleanup policy");
             for(var item:R8TypedCore.seq(R8TypedCore.record(node.attributes().field("condition")).field("on_exit")))conditions|=mask(R8CallRuntime.Cause.valueOf(R8TypedCore.text(item)));
             if(conditions==0)throw invalid("Empty cleanup conditions");
             same(Long.toString(conditions),proof.get("condition_mask"),"Adopted cleanup conditions");
         }
-        if(node.terminator()){store.verifyPresent(ContentRef.read(proof.get("scope_exit_plan_ref")));store.verifyPresent(ContentRef.read(proof.get("independence_after_failure_ref")));}
-        return new BoundProvider(graph,function,node,provider,sig,selected,conditions,mode);
+        if(exit){store.verifyPresent(ContentRef.read(proof.get("scope_exit_plan_ref")));store.verifyPresent(ContentRef.read(proof.get("independence_after_failure_ref")));}
+        return new BoundProvider(graph,function,node,provider,sig,selected,conditions,mode,exit);
     }
     record Request(Environment environment,Function function,Node node,List<Slot> operands,Slot result){
         Request{for(Object value:List.of(environment,function,node))Objects.requireNonNull(value);operands=List.copyOf(operands);}
@@ -351,7 +359,7 @@ final class R8NativeCleanupLowering {
     }
 
     private static void request(Request request,BoundProvider bound){
-        if(request.environment().graph()!=bound.graph||request.function()!=bound.function||request.node()!=bound.node||!supports(request.node()))throw invalid("Actual cleanup request/provider occurrence differs");
+        if(bound.exit||request.environment().graph()!=bound.graph||request.function()!=bound.function||request.node()!=bound.node||!supports(request.node()))throw invalid("Actual cleanup request/provider occurrence differs");
         int count=request.node().opId().equals("cleanup.register")?2:1;if(request.operands().size()!=count)throw invalid("Exact cleanup ordered operands required");
         for(int i=0;i<count;i++){
             Slot actual=request.operands().get(i);String value=R8TypedCore.text(R8TypedCore.record(request.node().operands().get(i)),"id");ValueDef expected=request.function().value(value);
@@ -406,7 +414,15 @@ final class R8NativeCleanupLowering {
     }
 
     private static void exitRequest(ExitRequest request,BoundProvider provider,ExitPlan plan){
-        if(request.environment().graph()!=provider.graph||request.function()!=provider.function||request.node()!=provider.node||!request.node().terminator())throw invalid("Cleanup exit source differs from actual typed terminator");
+        if(!provider.exit||request.environment().graph()!=provider.graph||request.function()!=provider.function||request.node()!=provider.node)throw invalid("Cleanup exit source differs from actual typed occurrence");
+        boolean valid=switch(request.cause()){
+            case NORMAL_RETURN->request.node().opId().equals("ret");
+            case RETURN_ERROR->Set.of("ret","error.return").contains(request.node().opId());
+            case TYPED_UNWIND->Set.of("exception.raise","resume","call.direct","call.indirect","invoke").contains(request.node().opId());
+            case TRAP_EXIT,BLOCKED->true;
+            case UNKNOWN->false;
+        };
+        if(!valid)throw invalid("Cleanup exit cause is not relevant to the actual typed source occurrence");
         if(request.exitedPolicies().size()!=plan.scopes().size()||new HashSet<>(request.exitedPolicies()).size()!=request.exitedPolicies().size())throw invalid("Exact ordered scope-exit policy population differs");
         var attributes=R8TypedCore.record(request.function().syntax().field("attributes"));Map<String,RecordValue> policies=R8TypedCore.index(attributes,"cleanup_policies","E_TYPE"),handlers=R8TypedCore.index(attributes,"handler_scopes","E_TYPE");
         String earlier=null;boolean frameSeen=false;
@@ -425,7 +441,7 @@ final class R8NativeCleanupLowering {
                 earlier=scope.handlerId();
             }
         }
-        mask(request.cause());
+        exitMask(request.cause());
     }
     /** Scan exactly the still-authorized frame, rejecting a newly inserted entry beyond its sealed exit ceiling. */
     private static Reg nextExitEntry(R8WordBuilder b,Reg directory,Frame frame,Scope scope,Reg ceiling,Reg cursor,Label unknown){
@@ -463,7 +479,7 @@ final class R8NativeCleanupLowering {
         Label independent=b.label("cleanup-exit-no-prior-failure");b.branchZero(x.secondary,independent);
         nonzero(b,runtime.independentAfterFailureLocked(b,request,frame,x.secondary,captured,f.lockedDenied,f.lockedUnknown),f.lockedUnknown);b.mark(independent);
         require(b,not(b,eq(b,captured.conditions(),zero(b))),f.lockedUnknown);constant(b,and(b,captured.conditions(),b.literal(~15L)),0,f.lockedUnknown);
-        Label matching=b.label("cleanup-exit-applicable");b.branchZero(eq(b,and(b,captured.conditions(),b.literal(mask(request.cause()))),zero(b)),matching);
+        Label matching=b.label("cleanup-exit-applicable");b.branchZero(eq(b,and(b,captured.conditions(),b.literal(exitMask(request.cause()))),zero(b)),matching);
         Reg disarmed=disarmLocked(b,runtime,env,frame,row,captured,f,"exit-condition-not-selected/"+request.cause().name());
         f.rememberObservation(disarmed);release(b,f.gate);nonzero(b,runtime.recordAutomatic(b,request,frame,captured,b.literal(1),disarmed,zero(b)),f.unknown);b.jump(loop);
         b.mark(matching);release(b,f.gate);

@@ -42,7 +42,7 @@ final class R8NativeAtomicLowering {
         if(op.equals("atomic.fence")){fence(b,binding,trace);return new Result(null,null);}
         if(!Set.of("atomic.load","atomic.store","atomic.exchange","atomic.cas.strong","atomic.cas.weak","atomic.fetch_add","atomic.fetch_sub","atomic.fetch_and","atomic.fetch_or","atomic.fetch_xor").contains(op))
             throw invalid("Unknown atomic native opcode");
-        if(!Set.of(8,16,32,64,128).contains(binding.width()))throw invalid("Additional nominal atomic type needs typed exact bit specialization");
+        if(binding.width()<=0||binding.width()>128||binding.width()%8!=0||op.startsWith("atomic.fetch_")&&!Set.of(8,16,32,64,128).contains(binding.width()))throw invalid("Actual native atomic carrier geometry is outside its selected bit specialization");
         boolean load=op.equals("atomic.load"),store=op.equals("atomic.store"),cas=op.startsWith("atomic.cas.");
         if(!load&&(operand==null||operand.width()!=binding.width())||cas&&(expected==null||expected.width()!=binding.width()))throw invalid("Exact native atomic operands required");
         Label rejected=b.label("atomic-admission-denied"),invalidBefore=b.label("atomic-state-unknown-before"),invalidLocked=b.label("atomic-state-unknown"),observedUnknown=b.label("atomic-observed-unresolved"),done=b.label("atomic-done");

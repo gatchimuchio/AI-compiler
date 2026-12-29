@@ -41,7 +41,7 @@ final class R8NativeCallFrames {
         R8NativePrivateCalls.dispatchStatus(b,observed,new R8NativePrivateCalls.StatusEdges(completed,trapped,unknown,blocked));
         b.mark(trapped);continuation.observedHelperTrap();
         b.mark(unknown);continuation.terminal(2,"UNKNOWN",null,null);
-        b.mark(blocked);continuation.terminal(3,"BLOCKED",null,null);
+        b.mark(blocked);continuation.observedHelperBlocked();
         b.mark(completed);
         FrameAccess returned=R8NativeValueFrame.bindFrame(b,plan.result(),frames.result().base(),frames.instance(),"STACK","STACK",invalid);
         equal(b,returned.bitmap(),frames.result().bitmap(),invalid);R8NativeValueFrame.disjoint(b,frames.arguments(),returned,invalid);

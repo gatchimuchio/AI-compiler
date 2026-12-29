@@ -28,6 +28,7 @@ final class R8NativeSelector {
     interface Continuation {
         void terminal(int status,String outcome,String diagnostic,Reg lane);
         void observedHelperTrap();
+        void observedHelperBlocked();
         void observedCallTerminal(int status,Reg callerObservation,boolean unknown);
         void completedEdge(String edge);
     }
@@ -38,6 +39,7 @@ final class R8NativeSelector {
         StepSlot step(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Label invalid);
         Reg observation(R8WordBuilder b,NativeContext context,Admission admission,String outcome,String diagnostic,Reg lane,Label invalid);
         void verifyHelperTrap(R8WordBuilder b,NativeContext context,Admission admission,Label invalid);
+        Reg observedFailureExit(R8WordBuilder b,NativeContext context,Admission admission,R8CallRuntime.Cause cause,Label invalid);
         void verifyCallTerminal(R8WordBuilder b,NativeContext context,Admission admission,int status,Reg callerObservation,Label invalid);
         void leave(R8WordBuilder b,Function function,NativeContext context,Slot result,Admission admission,Continuation continuation,Label invalid);
         void symbolicConstant(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8LogicalValue.Value value,Slot result,Label invalid);
@@ -115,10 +117,18 @@ final class R8NativeSelector {
         if(b!=builder||active==null)throw defect("Native trap lacks exact active source operation");
         // Emission builds both dynamic paths. Preserve the compile-time ticket for the nontrapping continuation.
         Admission saved=active;finishAdmission("TRAPPED",code,lane);active=saved;
+        knownFailureExit(saved,R8CallRuntime.Cause.TRAP_EXIT,1);
+    }
+    private void knownFailureExit(Admission actual,R8CallRuntime.Cause cause,int primaryStatus){
+        Reg closure=boundary.observedFailureExit(builder,context,actual,cause,invalid);
+        Label known=builder.label("known-frame-failure-closed");
+        builder.branchZero(builder.binary("XOR",closure,builder.literal(primaryStatus)),known);
+        builder.status(2);builder.mark(known);
     }
     private final Continuation continuation=new Continuation(){
         @Override public void terminal(int status,String outcome,String diagnostic,Reg lane){Admission saved=active;finishAdmission(outcome,diagnostic,lane);active=saved;builder.status(status);}
-        @Override public void observedHelperTrap(){if(active==null)throw defect("Actual helper trap lacks caller admission");boundary.verifyHelperTrap(builder,context,active,invalid);builder.status(1);}
+        @Override public void observedHelperTrap(){if(active==null)throw defect("Actual helper trap lacks caller admission");boundary.verifyHelperTrap(builder,context,active,invalid);knownFailureExit(active,R8CallRuntime.Cause.TRAP_EXIT,1);builder.status(1);}
+        @Override public void observedHelperBlocked(){if(active==null)throw defect("Actual helper refusal lacks caller admission");Admission saved=active;finishAdmission("BLOCKED",null,null);active=saved;knownFailureExit(saved,R8CallRuntime.Cause.BLOCKED,3);builder.status(3);}
         @Override public void observedCallTerminal(int status,Reg callerObservation,boolean unknown){
             if(active==null||status<1||status>3||unknown!=(status==2))throw defect("Actual nested call terminal outcome differs");
             boundary.verifyCallTerminal(builder,context,active,status,callerObservation,invalid);R8NativeGuardLowering.settleOccurrence(builder,active.slot(),active.ordinal(),callerObservation,unknown,invalid);builder.status(status);
