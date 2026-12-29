@@ -1,0 +1,215 @@
+{
+  "schema": "AIC.DesignEvidenceSupplement/1",
+  "id": "DP12-NativeSynchronization-Supplement",
+  "subject": "AICompiler",
+  "basis_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
+  "original_refs": [
+    {
+      "path": "docs/r8-design/DP11_FinalConcurrencyContract.jsonl",
+      "sha256": "f481aaebeacb779fac092ea9eb69cf8fbd14a9334d2e023439d99efb2eeb592c"
+    },
+    {
+      "path": "docs/r8-design/DP11_FinalOperationBindings.jsonl",
+      "sha256": "3c03920e8e04785b6ab5fbcef17341b13321791618a30c3a2541bd86a7a91acb"
+    },
+    {
+      "path": "docs/r8-design/DP11_ConcurrentServiceRows.jsonl",
+      "sha256": "031c2907546d4c988d554573131e1165b728283334b672eea656e0846ee3b09f"
+    },
+    {
+      "path": "docs/r8-design/DP11_FinalConcurrencyArtifacts.schema.json",
+      "sha256": "cfee96f398ce26d79b553bff619b7b6f5a4a1c3ef31b8fb24ab243787787ed00"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl",
+      "sha256": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsRecipes.jsonl",
+      "sha256": "71ef27317b80b9bc80b0b3a2f28178b8efee876601d97d7ba730bc82a9acdbea"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl",
+      "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsNativeLayouts.jsonl",
+      "sha256": "01167c30c52edca8c786b54c0b4822557e8f99d3d41a75b82b1da8f4a26bbb6f"
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceRegistry.jsonl",
+      "sha256": "67dddee33bc415bc0e54690b2045c0b899da3209a9f45c5395fb1a49bfd7df2e"
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarLayout.jsonl",
+      "sha256": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce"
+    },
+    {
+      "path": "docs/r8-design/DP12_FinalDesignClosure.json",
+      "sha256": "b2ad50dfd94525fd056405b2b184191c0cbe87ba291fe1b1393d994e05f96510"
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeAtomicObservationSupplement.json",
+      "sha256": "f53e74c4c1053b79c99187b6a5bcc9c99b3a0d5973b412623fbf4c02ba23c104"
+    }
+  ],
+  "correction": {
+    "kind": "AIC.DP12.NativeSynchronizationSupplement/1",
+    "basis": [
+      "DP11-FINAL-SYNC",
+      "DP11-FINAL-DEADLINES",
+      "STD-THREAD-TASK-SYNC"
+    ],
+    "records": {
+      "NativeSyncState": {
+        "stride_bytes": 232,
+        "alignment_bytes": 8,
+        "fields": {
+          "realm_id": 0,
+          "realm_generation": 8,
+          "resource_id": 16,
+          "resource_generation": 24,
+          "kind": 32,
+          "lifecycle": 40,
+          "owner_actor": 48,
+          "owner_generation": 56,
+          "waiter_count": 64,
+          "borrower_count": 72,
+          "release_event": 80,
+          "release_clock": 88,
+          "once_state": 96,
+          "once_claim_event": 104,
+          "once_terminal_event": 112,
+          "once_terminal_clock": 120,
+          "count": 128,
+          "bound": 136,
+          "waiter_base": 144,
+          "waiter_capacity": 152,
+          "waiter_extent": 160,
+          "waiter_charge": 168,
+          "permit_base": 176,
+          "permit_capacity": 184,
+          "permit_extent": 192,
+          "permit_charge": 200,
+          "next_permit_id": 208,
+          "permit_head": 216,
+          "permit_used": 224
+        }
+      },
+      "NativeSyncWaiter": {
+        "stride_bytes": 80,
+        "alignment_bytes": 8,
+        "fields": {
+          "waiter_id": 0,
+          "waiter_generation": 8,
+          "actor_id": 16,
+          "actor_generation": 24,
+          "resource_id": 32,
+          "resource_generation": 40,
+          "associated_mutex_id": 48,
+          "associated_mutex_generation": 56,
+          "requested_count": 64,
+          "state": 72
+        }
+      },
+      "NativeSyncPermitRange": {
+        "stride_bytes": 48,
+        "alignment_bytes": 8,
+        "fields": {
+          "first_id": 0,
+          "count": 8,
+          "release_event": 16,
+          "release_clock": 24,
+          "charge_id": 32,
+          "state": 40
+        }
+      }
+    },
+    "enums": {
+      "KIND": {
+        "MUTEX": 1,
+        "CONDITION": 2,
+        "ONCE": 3,
+        "SEMAPHORE": 4
+      },
+      "LIFECYCLE": {
+        "LIVE": 1,
+        "RETIRED": 2,
+        "UNKNOWN": 3
+      },
+      "ONCE": {
+        "UNINITIALIZED": 1,
+        "RUNNING": 2,
+        "DONE": 3,
+        "FAILED": 4,
+        "UNKNOWN": 5
+      },
+      "WAITER": {
+        "EMPTY": 0,
+        "WAITING": 1,
+        "SELECTED": 2
+      },
+      "PERMIT": {
+        "EMPTY": 0,
+        "LIVE": 1
+      },
+      "OUTCOME": {
+        "ACQUIRED": 1,
+        "TIMEOUT": 2,
+        "RETURNED": 3,
+        "RECURSIVE_LOCK": 4,
+        "NON_OWNER": 5,
+        "BUSY": 6,
+        "INITIALIZED": 7,
+        "ALREADY_INITIALIZED": 8,
+        "INIT_FAILED": 9,
+        "REENTRANT_ONCE": 10,
+        "CLOSED": 11,
+        "INVALID_COUNT": 12,
+        "WOKE": 13,
+        "SPURIOUS": 14
+      }
+    },
+    "provider_contract": {
+      "identity": "NativeSyncProvider/1",
+      "runtime_binding_fields": [
+        "runtime_profile_ref",
+        "native_gate_layout_ref",
+        "guard_binding_ref",
+        "provider_artifact_ref",
+        "gate_identity_ref",
+        "typed_call_plan_ref",
+        "observer_plan_ref",
+        "deadline_plan_ref",
+        "reserved_state_plan_ref"
+      ],
+      "required": "All actual refs verified and selected exact service/target recipe; shared native monitor realm identity enforced. No user pointer, guessed actor, guessed completion or arbitrary provider symbol. Provider absence stops construction. Native helper invocation uses existing selected typed helper and adapter ABI.",
+      "actions": {
+        "LOCK": "Actual native acquire; KNOWN_HELD or KNOWN_NOT_HELD or UNKNOWN. Never fake held.",
+        "WAIT": "Atomically release shared native monitor and wait to finite bounded real deadline; known return proves exact same gate reacquired, otherwise UNKNOWN. Native wake/timeout hint never replaces monotonic predicate check.",
+        "NOTIFY_ALL": "Actual native broadcast held by same realm. Logical selection occurs before broadcast; no extra ownership.",
+        "UNLOCK": "Actual native release. Unknown gate state causes provider quarantine without speculative unlock/retry.",
+        "RETIRE": "Only exclusive quiescent logical state and exact reserved backing; common native gate is never destroyed by individual object.",
+        "INITIALIZER": "Exact approved DP09 void/no-arg function call outside native gate once, retains actual completion/error/unknown and effects."
+      },
+      "lock_order": "Common native monitor precedes protected directory gate; directory gate is never held during physical wait or initializer. Stage actual clock/evidence before semantic state mutation; commit only observed event. Provider failure after mutation preserves observation and marks uncertainty; no re-entry by guess.",
+      "binding_hash_fields": [
+        "recipe_sha256",
+        "selected_route_sha256",
+        "sync_contract_sha256",
+        "geometry_sha256"
+      ],
+      "initializer_terminal_evidence": "Actual DP09 completion observation is a required event observation input for DONE/FAILED/UNKNOWN; initializer invocation outside gate, claim retained before invocation.",
+      "create": "Actual pre-admitted zeroed disjoint protected backing, exact realm/object identities, typed capability reservation; native common gate already initialized. Initialize logical state under gate after observer and publication preparation, publish typed capability only on known actual observation. Individual create never initializes physical monitor.",
+      "spurious": "Optional independently observed spurious wait proof may be returned only with known actual same-gate reacquisition and no unrelated shared-gate broadcast/selection attribution; otherwise physical hint rechecks predicate. Condition reacquire observer carries actual wake proof and release event.",
+      "selection_capacity": "Exact actual runtime-backed waiter and selection capacities, never reduced to native thread count; logical task and waiter population uses the admitted resource account. Retain and release actual precharged scratch only observed; unknown preserves reservation.",
+      "native_endpoints": "Exact ordered NativeEndpoint objects, including finite max_native_starts and actual provider/ABI/observer/guard references, bound to inline synchronization transition kernel. Outer plan may not start the same endpoint identification independently. Runtime must actually enforce all endpoint budgets.",
+      "kernel_observations": "Actual status/outcome/event identity; create additionally returns exact protected capability handle only on actual known publication. Same DP10 typed result/continuation observed by the standard plan.",
+      "source_operands": "Exact original capability/related handle, count or initializer, exact logical deadline source and effect token are retained in the generated managed kernel request. The actual actor and generation must agree directly with the protected current actor binding. A normalized finite deadline must trace to the original typed deadline and actual monotonic/guard sample. Reserved normalized roles cannot replace unrelated original operands."
+    },
+    "waiter_contract": "Protected queue fixed capacity exact actual backing; reservations provide unique waiter ID+generation outside the gate, registration/removal under the shared gate. EMPTY rows reusable only after observed release. Physical broadcasts cause predicate check only. User wait and earlier run/guard/authorization edges are distinct. When reacquisition required use a finite guard deadline even after user deadline. Unknown reacquisition retains registered waiter/ownership and quarantine. No fairness implied.",
+    "permit_contract": "Unsigned u64 checked count and bound. Contiguous unique permit ranges with exact release event+clock, initial range has zero event+clock. All-or-none acquire consumes matched ranges only after staged actual proof; release pre-reserves new range; no zero releases/acquisitions or overflow. Range storage is bounded protected ring. head/used identify actual retained permit ranges; initial permit range has zero release event/clock. Exhausted unique ID sequence stores next_permit_id=0 and refuses subsequent releases. Each acquire scans actual ranges, stages exact complete and partial matches and merges matched release clocks before any count/permit mutation. Fully consumed range charge cleanup follows observed commit.",
+    "condition_selection_contract": "Actual gate-protected eligible waiter subset is staged in actual runtime-precharged private scratch, checked dynamic capacity/extent/charge/nonoverlap, and observer preparation references selected rows before logical selection mutation. No fixed waiter count independent of admitted resources. Notification physically broadcasts only after observing logical eligible selection. Wait follows actual selected predicate/deadline, releases and reacquires mutex under same shared monitor, timeout return still held; any unresolved reacquisition quarantined."
+  },
+  "quality": "NOT_RUN"
+}

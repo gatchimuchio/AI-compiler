@@ -47,7 +47,15 @@ final class R8NativeRaceLowering {
     private R8NativeRaceLowering(){}
 
     static IdentityRange reserve(R8WordBuilder b,Runtime runtime,Staging staging,Label invalid){
-        Reg count=checkedAdd(b,checkedAdd(b,staging.intervals().capacity(),staging.slices().capacity(),invalid),b.literal(1),invalid);
+        return reserve(b,runtime,staging,0,invalid);
+    }
+    static IdentityRange reserve(R8WordBuilder b,Runtime runtime,Staging staging,long additional,Label invalid){
+        Reg count=checkedAdd(b,checkedAdd(b,staging.intervals().capacity(),staging.slices().capacity(),invalid),b.literal(Math.addExact(1,additional)),invalid);
+        return R8NativeArenaAllocator.reserveIdentityRange(b,runtime,count,invalid);
+    }
+    static IdentityRange reserveLanes(R8WordBuilder b,Runtime runtime,Staging staging,int lanes,Label invalid){
+        if(lanes<=0)throw invalid("Actual adopted vector lane population required");
+        Reg count=checkedAdd(b,checkedAdd(b,checkedMultiply(b,staging.intervals().capacity(),lanes,invalid),staging.slices().capacity(),invalid),b.literal(1),invalid);
         return R8NativeArenaAllocator.reserveIdentityRange(b,runtime,count,invalid);
     }
     private static void region(R8WordBuilder b,Region region,int stride,Label invalid){
@@ -75,6 +83,11 @@ final class R8NativeRaceLowering {
     }
     static Prepared prepare(R8WordBuilder b,Runtime runtime,Reg directory,Reference reference,Reg length,List<Reg> dataAddresses,
                             Reg actorGeneration,Reg clock,Reg event,Reg observation,boolean write,Staging staging,IdentityRange ids,Label unavailable,Label invalid){
+        Build state=stageSingle(b,runtime,directory,reference,length,dataAddresses,actorGeneration,clock,event,observation,write,staging,ids,unavailable,invalid);
+        return finish(b,runtime,state,staging,dataAddresses,length,observation);
+    }
+    private static Build stageSingle(R8WordBuilder b,Runtime runtime,Reg directory,Reference reference,Reg length,List<Reg> dataAddresses,
+                                     Reg actorGeneration,Reg clock,Reg event,Reg observation,boolean write,Staging staging,IdentityRange ids,Label unavailable,Label invalid){
         nonzero(b,length,invalid);nonzero(b,event,invalid);nonzero(b,clock,invalid);nonzero(b,runtime.actor(),invalid);nonzero(b,actorGeneration,invalid);
         nonzero(b,observation,invalid);
         region(b,staging.intervals(),INTERVAL_BYTES,invalid);region(b,staging.slices(),SLICE_BYTES,invalid);
@@ -89,7 +102,29 @@ final class R8NativeRaceLowering {
         for(Reg r:List.of(used,newSlices,bytes,emptyReaders))b.literal(r,0);
         Build state=new Build(directory,intervals,slices,staging,ids,reference,runtime.actor(),actorGeneration,clock,event,used,newSlices,bytes,emptyReaders,write,unavailable,invalid);
         transform(b,state,intervals,length,true);
-        return finish(b,runtime,state,staging,dataAddresses,length,observation);
+        return state;
+    }
+    record ImmutableRead(Prepared race,R8NativeArenaAllocator.ImmutablePlan result){}
+    /** Both the result storage and immutable ordinary read sets consume one actual arena free interval and one slice merge. */
+    static ImmutableRead prepareImmutableRead(R8WordBuilder b,Runtime runtime,Reg directory,Reference source,Reg length,Reg sourceAddress,Reg resultType,
+                                             Reg actorGeneration,Reg clock,Reg event,Reg observation,Staging staging,IdentityRange ids,
+                                             Label unavailable,Label overflow,Label invalid){
+        Build state=stageSingle(b,runtime,directory,source,length,List.of(sourceAddress),actorGeneration,clock,event,observation,false,staging,ids,unavailable,invalid);
+        R8NativeImmutableLowering.Body body=new R8NativeImmutableLowering.Body("load.bytes",length,List.of(new R8NativeImmutableLowering.Span(sourceAddress,length)),null,null,List.of(),false);
+        var geometry=R8NativeArenaAllocator.immutableGeometry(b,body,overflow);
+        Reg bytes=checkedAdd(b,state.backingBytes(),geometry.total(),overflow);
+        MetadataBacking backing=selectBacking(b,runtime,state,staging,List.of(sourceAddress),length,bytes);
+        // Materialize reader sets from their original snapshots while the result tail is still private.
+        materializeReaders(b,state,backing);
+        Reg resultAddress=checkedAdd(b,backing.address(),state.backingBytes(),invalid);
+        var result=R8NativeArenaAllocator.prepareImmutableLocked(b,runtime,directory,body,resultType,"bytes",ids,geometry,resultAddress,backing.arenaId(),backing.charge(),unavailable,invalid);
+        for(var descriptor:result.slices()){
+            require(b,ult(b,state.sliceUsed(),staging.slices().capacity()),unavailable);
+            Reg dst=address(b,staging.slices().base(),state.sliceUsed(),SLICE_BYTES);
+            for(var field:R8NativeSidecars.geometry(SLICE).fields())setField(b,dst,SLICE,field.name(),descriptor.fields().get(field.name()));
+            advance(b,state.sliceUsed());
+        }
+        return new ImmutableRead(finalizePrepared(b,state,observation,backing),result);
     }
     /** One original copy/move event: source READ and destination WRITE are checked against the same prior clock population.
      * For overlapping copies the destination write supersedes the own read there; source-only residual retains read evidence. */
@@ -155,17 +190,66 @@ final class R8NativeRaceLowering {
         b.mark(next);advance(b,i);b.jump(scan);
         b.mark(finish);Label allCovered=b.label("race-all-covered");b.branchZero(ult(b,cursor,end),allCovered);changed(b,state,cursor,end,b.literal(0),b.literal(0),b.literal(0));b.mark(allCovered);
     }
+    record LaneRange(Reg active,Reference reference,Reg address,Reg length){}
+    /** Compose all selected, disjoint vector lane updates in private ping-pong scratch before any user-byte effect. */
+    static Prepared prepareLanes(R8WordBuilder b,Runtime runtime,Reg directory,List<LaneRange> lanes,Reg actorGeneration,Reg clock,Reg event,Reg observation,
+                                 boolean write,Staging staging,IdentityRange ids,Label unavailable,Label invalid){
+        if(lanes.isEmpty())throw invalid("Exact vector lane range population required");
+        for(Reg r:List.of(runtime.actor(),actorGeneration,clock,event,observation))nonzero(b,r,invalid);
+        region(b,staging.intervals(),INTERVAL_BYTES,invalid);region(b,staging.slices(),SLICE_BYTES,invalid);
+        Table intervals=table(b,directory,INTERVAL,invalid),slices=table(b,directory,SLICE,invalid);
+        disjoint(b,staging.intervals().base(),staging.intervals().extent(),staging.slices().base(),staging.slices().extent(),invalid);
+        for(Region stage:List.of(staging.intervals(),staging.slices())){
+            disjoint(b,stage.base(),stage.extent(),intervals.base(),intervals.extent(),invalid);disjoint(b,stage.base(),stage.extent(),slices.base(),slices.extent(),invalid);
+            for(LaneRange lane:lanes){Label skip=b.label("lane-stage-disjoint-inactive");b.branchZero(lane.active(),skip);disjoint(b,stage.base(),stage.extent(),lane.address(),lane.length(),invalid);b.mark(skip);}
+        }
+        Reg scan=b.fresh();b.literal(scan,0);Label loop=b.label("lane-old-readers"),validated=b.label("lane-old-readers-ready");
+        b.mark(loop);b.branchZero(ult(b,scan,intervals.used()),validated);Reg old=row(b,intervals,scan,invalid);slice(b,directory,field(b,old,INTERVAL,"ordinary_reads"),"READ_CLOCK_ENTRY",invalid);advance(b,scan);b.jump(loop);b.mark(validated);
+        Reg firstCap=binary(b,"LSHR",staging.intervals().capacity(),b.literal(1)),firstBytes=checkedMultiply(b,firstCap,INTERVAL_BYTES,invalid);
+        Region first=new Region(staging.intervals().base(),firstCap,firstBytes,staging.intervals().chargeId()),second=new Region(checkedAdd(b,first.base(),firstBytes,invalid),
+                checkedSubtract(b,staging.intervals().capacity(),firstCap,invalid),checkedSubtract(b,staging.intervals().extent(),firstBytes,invalid),staging.intervals().chargeId());
+        Reg currentBase=b.fresh(),currentUsed=b.fresh(),currentCap=b.fresh(),currentExtent=b.fresh(),selector=b.fresh(),selected=b.fresh(),newSlices=b.fresh(),bytes=b.fresh(),emptyReaders=b.fresh();
+        b.move(currentBase,intervals.base());b.move(currentUsed,intervals.used());b.move(currentCap,intervals.capacity());b.move(currentExtent,intervals.extent());
+        for(Reg r:List.of(selector,selected,newSlices,bytes,emptyReaders))b.literal(r,0);
+        for(LaneRange lane:lanes){
+            Label skip=b.label("lane-race-inactive"),chooseSecond=b.label("lane-stage-second"),chosen=b.label("lane-stage-selected");b.branchZero(lane.active(),skip);
+            Reg base=b.fresh(),capacity=b.fresh(),extent=b.fresh(),used=b.fresh();b.literal(used,0);
+            b.branchZero(not(b,selector),chooseSecond);b.move(base,first.base());b.move(capacity,first.capacity());b.move(extent,first.extent());b.jump(chosen);
+            b.mark(chooseSecond);b.move(base,second.base());b.move(capacity,second.capacity());b.move(extent,second.extent());b.mark(chosen);
+            Region target=new Region(base,capacity,extent,staging.intervals().chargeId());
+            Table input=new Table(intervals.descriptor(),currentBase,currentUsed,currentCap,currentExtent,INTERVAL,INTERVAL_BYTES);
+            Build state=new Build(directory,intervals,slices,new Staging(target,staging.slices()),ids,lane.reference(),runtime.actor(),actorGeneration,clock,event,used,newSlices,bytes,emptyReaders,write,unavailable,invalid);
+            transform(b,state,input,lane.length(),false);
+            b.move(currentBase,base);b.move(currentUsed,used);b.move(currentCap,capacity);b.move(currentExtent,extent);
+            b.move(selector,binary(b,"XOR",selector,b.literal(1)));b.literal(selected,1);b.mark(skip);
+        }
+        nonzero(b,selected,invalid);
+        Region result=new Region(currentBase,currentCap,currentExtent,staging.intervals().chargeId());
+        Build state=new Build(directory,intervals,slices,new Staging(result,staging.slices()),ids,lanes.get(0).reference(),runtime.actor(),actorGeneration,clock,event,currentUsed,newSlices,bytes,emptyReaders,write,unavailable,invalid);
+        MetadataBacking backing=selectBacking(b,runtime,state,staging,List.of(),b.literal(0),bytes);
+        for(LaneRange lane:lanes){Label skip=b.label("lane-backing-disjoint-inactive");b.branchZero(lane.active(),skip);disjoint(b,backing.address(),backing.bytes(),lane.address(),lane.length(),invalid);b.mark(skip);}
+        materializeReaders(b,state,backing);return finalizePrepared(b,state,observation,backing);
+    }
     private static Prepared finish(R8WordBuilder b,Runtime runtime,Build state,Staging fullStaging,List<Reg> dataAddresses,Reg length,Reg observation){
+        MetadataBacking backing=selectBacking(b,runtime,state,fullStaging,dataAddresses,length,state.backingBytes());
+        materializeReaders(b,state,backing);
+        return finalizePrepared(b,state,observation,backing);
+    }
+    private static MetadataBacking selectBacking(R8WordBuilder b,Runtime runtime,Build state,Staging fullStaging,List<Reg> dataAddresses,Reg length,Reg bytes){
         Table intervals=state.intervals(),slices=state.slices();Label invalid=state.invalid(),unavailable=state.unavailable();
         atMost(b,state.intervalUsed(),intervals.capacity(),unavailable);
-        Reg finalSlices=checkedAdd(b,slices.used(),state.sliceUsed(),invalid);atMost(b,finalSlices,slices.capacity(),unavailable);
-        MetadataBacking backing=R8NativeArenaAllocator.prepareMetadataBacking(b,runtime,state.directory(),state.backingBytes(),state.identities().next(b,invalid),unavailable,invalid);
+        atMost(b,checkedAdd(b,slices.used(),state.sliceUsed(),invalid),slices.capacity(),unavailable);
+        MetadataBacking backing=R8NativeArenaAllocator.prepareMetadataBacking(b,runtime,state.directory(),bytes,state.identities().next(b,invalid),unavailable,invalid);
         for(Region stage:List.of(fullStaging.intervals(),fullStaging.slices()))
             disjoint(b,backing.address(),backing.bytes(),stage.base(),stage.extent(),invalid);
         for(Reg dataAddress:dataAddresses)disjoint(b,backing.address(),backing.bytes(),dataAddress,length,invalid);
         disjoint(b,backing.address(),backing.bytes(),intervals.base(),intervals.extent(),invalid);
         disjoint(b,backing.address(),backing.bytes(),slices.base(),slices.extent(),invalid);
-        materializeReaders(b,state,backing);
+        return backing;
+    }
+    private static Prepared finalizePrepared(R8WordBuilder b,Build state,Reg observation,MetadataBacking backing){
+        Table intervals=state.intervals(),slices=state.slices();Label invalid=state.invalid(),unavailable=state.unavailable();
+        Reg finalSlices=checkedAdd(b,slices.used(),state.sliceUsed(),invalid);atMost(b,finalSlices,slices.capacity(),unavailable);
         // New slice IDs must not collide with retained IDs, even if a concurrently admitted actor reserved earlier IDs.
         validateSliceMerge(b,state);
         Retirements retirements=prepareRetirements(b,state,observation);

@@ -24,6 +24,8 @@ final class R8Product {
     static final String DP12_ARENA_BINDING_SUPPLEMENT_SHA256 = "677407638930a4cb5c543d62c92000970e2bb60e73db985c025d9ef54bcddd44";
     static final String DP09_PRIVATE_FUNCTION_SUPPLEMENT_SHA256 = "4a44cf47fef4f28c9d8caa7555f6b9afa5f67b9474f97282c7278556d049b885";
     static final String DP12_ATOMIC_OBSERVATION_SUPPLEMENT_SHA256 = "f53e74c4c1053b79c99187b6a5bcc9c99b3a0d5973b412623fbf4c02ba23c104";
+    static final String DP12_RAW_BINDING_SUPPLEMENT_SHA256 = "81fcb2b2c467a5a3eeb55084c5972bc2e607eda0bee91c203c0d81cd30aa425e";
+    static final String DP12_SYNC_SUPPLEMENT_SHA256 = "cad4c937b8aba63a148fecc95c7b969b254afaffcc24b38910f1ae7829b69925";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -205,6 +207,20 @@ final class R8Product {
         for(Object raw:Json.array(atomicCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
             require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental atomic observation basis mismatch");}
         require(hashes.putIfAbsent("DP12_NativeAtomicObservationSupplement.json",DP12_ATOMIC_OBSERVATION_SUPPLEMENT_SHA256)==null,"Duplicate supplemental atomic observation evidence");
+        byte[] rawSupplement=readResource("DP12_NativeRawBindingSupplement.json");
+        requireHash(rawSupplement,DP12_RAW_BINDING_SUPPLEMENT_SHA256,"DP12 native raw binding supplement");
+        Map<String,Object> rawCorrection=object(Json.parse(rawSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(rawCorrection.get("schema"))&&HANDOFF_SHA256.equals(rawCorrection.get("basis_handoff_sha256")),"Invalid supplemental native raw identity");
+        for(Object raw:Json.array(rawCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental native raw basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeRawBindingSupplement.json",DP12_RAW_BINDING_SUPPLEMENT_SHA256)==null,"Duplicate supplemental native raw binding");
+        byte[] syncSupplement=readResource("DP12_NativeSynchronizationSupplement.json");
+        requireHash(syncSupplement,DP12_SYNC_SUPPLEMENT_SHA256,"DP12 native synchronization supplement");
+        Map<String,Object> syncCorrection=object(Json.parse(syncSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(syncCorrection.get("schema"))&&HANDOFF_SHA256.equals(syncCorrection.get("basis_handoff_sha256")),"Invalid supplemental native synchronization identity");
+        for(Object raw:Json.array(syncCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental native synchronization basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeSynchronizationSupplement.json",DP12_SYNC_SUPPLEMENT_SHA256)==null,"Duplicate supplemental native synchronization geometry");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

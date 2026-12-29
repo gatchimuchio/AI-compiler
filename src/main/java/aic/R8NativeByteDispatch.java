@@ -18,8 +18,8 @@ final class R8NativeByteDispatch {
     private R8NativeByteDispatch(){}
     private static boolean ordinary(Type t){return t.kind()==TypeKind.REFERENCE&&!"SHARED_SYNC".equals(t.field("ownership"))&&!"ATOMIC".equals(t.field("access_mode"));}
     static boolean supports(Node node,List<Type> operands){
-        if(!Set.of("memcpy","memmove","memset","store.bytes").contains(node.opId()))return false;
-        if(operands.size()!=(node.opId().equals("store.bytes")?2:3)||!ordinary(operands.get(0)))return false;
+        if(!Set.of("memcpy","memmove","memset","store.bytes","load.bytes").contains(node.opId()))return false;
+        if(operands.size()!=(Set.of("store.bytes","load.bytes").contains(node.opId())?2:3)||!ordinary(operands.get(0)))return false;
         return switch(node.opId()){
             case "memcpy","memmove"->ordinary(operands.get(1));
             case "store.bytes"->operands.get(1).kind()==TypeKind.BYTES;
@@ -27,6 +27,7 @@ final class R8NativeByteDispatch {
         };
     }
     static Reg emit(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,Binding binding,Label unknown){
+        if(node.opId().equals("load.bytes"))return load(b,node,values,result,binding,unknown);
         if(!supports(node,values.stream().map(ValueShape::type).toList())||result!=null&&result.type().kind()!=TypeKind.VOID)throw invalid("Actual validated managed byte operation required");
         boolean store=node.opId().equals("store.bytes"),copy=Set.of("memcpy","memmove").contains(node.opId());
         Reg length=store?values.get(1).word(8,64):values.get(2).single(),status=b.fresh();
@@ -45,6 +46,63 @@ final class R8NativeByteDispatch {
             b.mark(blocked);b.literal(status,3);b.jump(done);
         }
         b.mark(done);return status;
+    }
+    private static Reg load(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,Binding binding,Label unknown){
+        if(!supports(node,values.stream().map(ValueShape::type).toList())||result==null||result.type().kind()!=TypeKind.BYTES)throw invalid("Exact load.bytes result/operands required");
+        Reg length=values.get(1).single(),status=b.fresh();Label attempt=b.label("byte-read-attempt"),empty=b.label("byte-read-empty"),capacity=b.label("byte-read-capacity"),done=b.label("byte-read-result");
+        b.mark(attempt);b.branchZero(length,empty);loadPath(b,node,values.get(0),result,binding,length,true,status,capacity,done,unknown);
+        b.mark(empty);loadPath(b,node,values.get(0),result,binding,length,false,status,capacity,done,unknown);
+        b.mark(capacity);if(binding.growth()==null){b.literal(status,3);b.jump(done);}else{
+            Reg reply=binding.growth().grow(b,binding.runtime(),node,unknown);b.branchZero(reply,attempt);
+            Label limit=b.label("byte-read-growth-limit"),blocked=b.label("byte-read-growth-blocked");
+            b.branchZero(not(b,eq(b,reply,b.literal(1))),limit);
+            Reg known=binary(b,"OR",eq(b,reply,b.literal(2)),binary(b,"OR",eq(b,reply,b.literal(3)),eq(b,reply,b.literal(5))));b.branchZero(known,unknown);b.jump(blocked);
+            b.mark(limit);b.trap("RESOURCE_LIMIT",null);b.mark(blocked);b.literal(status,3);b.jump(done);
+        }
+        b.mark(done);return status;
+    }
+    private static void loadPath(R8WordBuilder b,Node node,ValueShape source,ValueShape result,Binding binding,Reg length,boolean nonempty,
+                                 Reg status,Label capacity,Label done,Label unknown){
+        var env=binding.managed();var runtime=binding.runtime();
+        Label refDenied=b.label("byte-read-reference"),ownerDenied=b.label("byte-read-owner"),initDenied=b.label("byte-read-uninitialized"),bad=b.label("byte-read-invalid"),
+                lockedCapacity=b.label("byte-read-locked-capacity"),postCapacity=b.label("byte-read-staged-capacity"),postInvalid=b.label("byte-read-staged-invalid"),
+                overflow=b.label("byte-read-staged-overflow"),raceFailure=b.label("byte-read-race");
+        checkNonNull(b,source.single());
+        R8NativeRaceLowering.Staging stage=nonempty?binding.authority().stage(b,runtime,node,capacity,unknown):null;
+        var ids=nonempty?R8NativeRaceLowering.reserve(b,runtime,stage,7,unknown):null;
+        Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory);acquire(b,gate);
+        AccessPlan src=R8NativeMemoryTransaction.bytePreflight(b,directory,source.single(),env.index(b,source.type()),env.actor(),env.scope(),length,false,refDenied,ownerDenied,bad);
+        binding.authority().admitAccess(b,runtime,directory,node,src,ownerDenied,bad);
+        if(nonempty)initialized(b,directory,src.access(),initDenied,bad);
+        Occurrence actual=binding.authority().prepare(b,runtime,directory,node,nonempty,lockedCapacity,bad);
+        if(nonempty!=(actual.clock()!=null))throw invalid("Actual load.bytes occurrence clock differs");
+        equal(b,actual.actorGeneration(),binding.actorGeneration(),postInvalid);equal(b,actual.sourceSite(),binding.sourceSite(),postInvalid);
+        nonzero(b,actual.reservationId(),postInvalid);nonzero(b,actual.observationId(),postInvalid);
+        if(nonempty){
+            nonzero(b,actual.eventId(),postInvalid);equal(b,actual.eventId(),actual.clock().eventId(),postInvalid);
+            equal(b,actual.clock().actorId(),runtime.actor(),postInvalid);equal(b,actual.clock().actorGeneration(),binding.actorGeneration(),postInvalid);
+            racePreflight(b,directory,src.reference(),length,actual.clock().clockId(),false,raceFailure,postInvalid);
+            var combined=R8NativeRaceLowering.prepareImmutableRead(b,runtime,directory,src.reference(),length,src.access().address(),env.index(b,result.type()),
+                    actual.actorGeneration(),actual.clock().clockId(),actual.eventId(),actual.observationId(),stage,ids,postCapacity,overflow,postInvalid);
+            R8NativeArenaAllocator.writeImmutable(b,combined.result());R8NativeRaceLowering.commit(b,combined.race());
+            R8NativeArenaAllocator.publishImmutable(b,combined.result());R8NativeClockLowering.commit(b,actual.clock());
+            release(b,gate);binding.authority().committedAllocation(b,runtime,node,actual,combined.race(),combined.result().allocation(),unknown);
+            b.move(result.word(0,64),combined.result().allocation().descriptorId());b.move(result.word(8,64),length);
+        }else{
+            constant(b,actual.eventId(),0,postInvalid);release(b,gate);binding.authority().committed(b,runtime,node,actual,null,unknown);
+            b.literal(result.word(0,64),0);b.literal(result.word(8,64),0);
+        }
+        b.literal(status,0);b.jump(done);
+        b.mark(refDenied);release(b,gate);b.trap("STALE_OR_OUT_OF_BOUNDS_REFERENCE",null);b.mark(ownerDenied);release(b,gate);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);
+        if(nonempty){b.mark(initDenied);release(b,gate);b.trap("UNINITIALIZED_MEMORY",null);}
+        b.mark(bad);release(b,gate);b.jump(unknown);
+        b.mark(postInvalid);release(b,gate);binding.authority().notStarted(b,runtime,node,actual,unknown);b.jump(unknown);
+        if(nonempty){
+            b.mark(raceFailure);release(b,gate);binding.authority().notStarted(b,runtime,node,actual,unknown);b.trap("RACE_GUARD_FAILURE",null);
+            b.mark(overflow);release(b,gate);binding.authority().notStarted(b,runtime,node,actual,unknown);b.trap("SIZE_OVERFLOW",null);
+            b.mark(postCapacity);release(b,gate);binding.authority().notStarted(b,runtime,node,actual,unknown);b.jump(capacity);
+        }
+        b.mark(lockedCapacity);release(b,gate);b.jump(capacity);
     }
     private static void path(R8WordBuilder b,Node node,List<ValueShape> values,Binding binding,Reg length,boolean store,boolean copy,boolean nonempty,
                              Reg status,Label capacity,Label done,Label unknown){

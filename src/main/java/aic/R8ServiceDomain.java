@@ -234,7 +234,7 @@ final class R8ServiceDomain implements R8SemanticValidation.DomainVerifier,R8Res
         Map<String,Object> reference=Json.obj("id",signature.get("id"),"version","1","sha256",actual.sha256());
         if(!request.requestedSignature().isEmpty())exact(request.requestedSignature(),reference,"Actual Service SignatureRef differs");
         if("REGISTERED_GENERIC_PRODUCER".equals(request.row().get("entry_kind"))){
-            Map<String,Object> frozen=R8ServiceRegistry.producerSignature(request.serviceId(),Json.text(signature.get("id")));
+            Map<String,Object> frozen=R8ServiceRegistry.producerSignature(request.serviceId(),Json.text(signature.get("id")),request.arguments());
             require(frozen!=null&&reference.equals(frozen.get("signature_ref"))&&signature.equals(frozen.get("signature")),"Exact adopted producer signature differs");
         }
         if(!request.serviceId().equals("call.foreign")){

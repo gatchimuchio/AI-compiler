@@ -25,7 +25,15 @@ final class R8NativeArenaDispatch {
     interface Growth {
         Reg grow(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,Node original,Label unknown);
     }
-    record RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth){
+    /** Actual actor, nominal recipient and D11 synchronization producer. Preflight and observation are outside directory gate. */
+    interface OwnershipAuthority {
+        R8NativeArenaAllocator.OwnerGrant prepareOwnerTransfer(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,
+                                                              Node node,ValueShape source,ValueShape recipient,Label unavailable,Label unknown);
+        void ownerTransferred(R8WordBuilder builder,Node node,R8NativeArenaAllocator.OwnerGrant grant,R8NativeArenaAllocator.OwnerHandoff actual,Label unknown);
+        void ownerTransferNotStarted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.OwnerGrant grant,Label unknown);
+    }
+    record RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership){
+        RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth){this(runtime,managed,observation,growth,null);}
         RuntimeBinding {
             Objects.requireNonNull(runtime);Objects.requireNonNull(managed);Objects.requireNonNull(observation);
             if(!runtime.context().equals(managed.context())||!runtime.actor().equals(managed.actor())||!runtime.scope().equals(managed.scope()))
@@ -38,7 +46,7 @@ final class R8NativeArenaDispatch {
             "string.from_c_bytes","string.from_bytes","string.to_bytes","string.utf8_refresh");
     static boolean supports(Node node,List<Type> operands){
         if(IMMUTABLE.contains(node.opId()))return true;
-        if(Set.of("alloc","free","ref.offset","ref.index","ref.addr.field","ref.borrow.read","ref.borrow.write").contains(node.opId()))return true;
+        if(Set.of("alloc","free","ref.offset","ref.index","ref.addr.field","ref.borrow.read","ref.borrow.write","ref.owner.transfer").contains(node.opId()))return true;
         if(node.opId().equals("ref.borrow.release"))return !operands.isEmpty()&&Set.of("BORROW_READ","BORROW_WRITE").contains(operands.get(0).field("ownership"));
         return node.opId().equals("ref.subobject")&&!operands.isEmpty()&&!"SHARED_SYNC".equals(operands.get(0).field("ownership"));
     }
@@ -54,6 +62,7 @@ final class R8NativeArenaDispatch {
             case "alloc"->allocation(b,node,operands,result,actual,unknown);
             case "free"->retirement(b,node,operands,actual,unknown);
             case "ref.borrow.read","ref.borrow.write","ref.borrow.release"->lease(b,node,operands,result,actual,unknown);
+            case "ref.owner.transfer"->ownerTransfer(b,node,operands,result,actual,unknown);
             default->derive(b,node,operands,result,actual,unknown);
         };
     }
@@ -89,23 +98,17 @@ final class R8NativeArenaDispatch {
         Type errorType=member(graph,result.type(),"ERROR");
         emitTag(b,result,List.of("ERROR"),tag(errorType,error));b.literal(status,0);b.jump(done);
     }
-    private static boolean rawZero(Graph graph,Type type){
-        return switch(type.kind()){
-            case BOOL,INT,FLOAT,VOID->true;
-            case ARRAY,VECTOR->rawZero(graph,graph.types().get(type.elementTypeId()));
-            case RECORD,TUPLE->type.components().stream().allMatch(c->rawZero(graph,graph.types().get(c.typeId())));
-            default->false;
-        };
-    }
     private static Reg allocation(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
         Graph graph=binding.managed().graph();boolean typed=attr(node,"failure_mode").equals("RETURN_ERROR");
         Type reference=typed?member(graph,result.type(),"OK"):result.type(),pointee=graph.types().get(attr(node,"type"));
         if(reference==null||reference.kind()!=TypeKind.REFERENCE||pointee==null||!reference.referentTypeId().equals(pointee.id())||
                 !reference.field("ownership").equals("OWNER")||values.size()!=2)throw invalid("Actual accepted allocation input/result shape differs");
         var layout=binding.managed().layouts().get(pointee.id());
+        boolean zeroInit=R8TypedCore.bool(node.attributes(),"zero_init");
+        var zero=zeroInit||pointee.kind()==TypeKind.VECTOR?R8NativeCellLowering.zeroPlan(binding.managed(),pointee):null;
         R8NativeArenaAllocator.Request request=new R8NativeArenaAllocator.Request(attr(node,"kind"),
                 binding.managed().index(b,reference),binding.managed().index(b,pointee),values.get(0).single(),values.get(1).single(),
-                layout.alignment().longValueExact(),layout.size().longValueExact(),R8TypedCore.bool(node.attributes(),"zero_init"),rawZero(graph,pointee));
+                layout.alignment().longValueExact(),layout.size().longValueExact(),zeroInit,false,zero,zero==null?null:binding.managed());
         Label attempt=b.label("alloc-attempt"),growth=b.label("alloc-capacity-growth"),badAlignment=b.label("alloc-bad-align"),overflow=b.label("alloc-size-overflow"),done=b.label("alloc-return");
         Reg status=b.fresh();b.mark(attempt);
         R8NativeArenaAllocator.Allocation actual=R8NativeArenaAllocator.allocate(b,binding.runtime(),request,growth,badAlignment,overflow,unknown);
@@ -249,6 +252,29 @@ final class R8NativeArenaDispatch {
         if(!release){b.mark(lifetime);b.trap("REFERENCE_LIFETIME_FAILURE",null);}
         b.mark(conflict);b.trap("REFERENCE_BORROW_CONFLICT",null);
         b.mark(done);return b.literal(0);
+    }
+    private static Reg ownerTransfer(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
+        if(values.size()!=2||result==null||!values.get(0).type().equals(result.type())||!"OWNER".equals(result.type().field("ownership")))throw invalid("Exact whole owner transfer operands required");
+        if(binding.ownership()==null)return b.literal(3);
+        Label attempt=b.label("owner-handoff-attempt"),unavailable=b.label("owner-handoff-authority-unavailable"),capacity=b.label("owner-handoff-capacity"),
+                denied=b.label("owner-handoff-denied"),stale=b.label("owner-handoff-stale"),conflict=b.label("owner-handoff-borrow-conflict"),
+                complex=b.label("owner-handoff-forest-unavailable"),unresolved=b.label("owner-handoff-unresolved"),done=b.label("owner-handoff-result");
+        Reg status=b.fresh();b.mark(attempt);
+        var grant=binding.ownership().prepareOwnerTransfer(b,binding.runtime(),node,values.get(0),values.get(1),unavailable,unknown);
+        var ids=R8NativeArenaAllocator.reserveIdentityRange(b,binding.runtime(),b.literal(11),unknown);
+        Reg directory=R8NativeGuardLowering.directory(b,binding.runtime().context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory);
+        R8NativeGuardLowering.acquire(b,gate);
+        var actual=R8NativeArenaAllocator.transferOwnerLocked(b,binding.runtime(),directory,values.get(0).single(),binding.managed().index(b,result.type()),
+                binding.managed(),values.get(1),grant,ids,capacity,denied,stale,conflict,complex,unresolved);
+        R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferred(b,node,grant,actual,unknown);
+        b.move(result.single(),actual.descriptor());b.literal(status,0);b.jump(done);
+        b.mark(capacity);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);growth(b,node,binding,attempt,unknown);
+        b.mark(denied);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);
+        b.mark(stale);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);b.trap("STALE_REFERENCE",null);
+        b.mark(conflict);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);b.trap("REFERENCE_BORROW_CONFLICT",null);
+        b.mark(complex);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);b.literal(status,3);b.jump(done);
+        b.mark(unresolved);R8NativeGuardLowering.release(b,gate);b.jump(unknown);
+        b.mark(unavailable);b.literal(status,3);b.mark(done);return status;
     }
     private static Reg retirement(R8WordBuilder b,Node node,List<ValueShape> values,RuntimeBinding binding,Label unknown){
         if(values.size()!=1||values.get(0).type().kind()!=TypeKind.REFERENCE||!"OWNER".equals(values.get(0).type().field("ownership")))throw invalid("Accepted whole owner free required");

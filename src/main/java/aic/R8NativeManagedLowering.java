@@ -60,6 +60,8 @@ final class R8NativeManagedLowering {
         if(op.startsWith("layout.")||op.equals("ref.null"))return true;
         if(Set.of("bytes.length","bytes.index","bytes.compare","bytes.eq","string.byte_length","string.byte_index","string.compare","string.eq",
                 "string.codepoint_length","string.codepoint_index","dynamic_array.length","dynamic_array.capacity","ref.is_null","ref.eq","ref.order","ref.diff").contains(op))return true;
+        if(Set.of("value.copy","value.move").contains(op)&&result!=null&&supportsProtectedLeaf(result))
+            return operands.size()==1&&operands.get(0).equals(result)&&(op.equals("value.copy")?result.copyable():result.movable());
         if(Set.of("select","bitcast","value.copy","value.move","array.construct","record.construct","tuple.construct","array.extract","record.extract","tuple.extract","array.insert","record.insert","tuple.insert").contains(op))
             return result!=null&&bitOnly(graph,result,new java.util.HashSet<>())&&operands.stream().allMatch(t->bitOnly(graph,t,new java.util.HashSet<>()));
         if(Set.of("array.eq","record.eq","tuple.eq").contains(op))return !operands.isEmpty()&&operands.stream().allMatch(t->bitOnly(graph,t,new java.util.HashSet<>()));
@@ -76,6 +78,9 @@ final class R8NativeManagedLowering {
         String op=node.opId();
         if(op.startsWith("layout.")){layout(b,node,result,e);return;}
         if(op.equals("ref.null")){b.literal(result.single(),0);return;}
+        if(Set.of("value.copy","value.move").contains(op)&&supportsProtectedLeaf(result.type())){
+            protectedValueTransfer(b,operands.get(0),result,e,op.equals("value.move"));return;
+        }
         if(op.equals("select")){select(b,operands,result,e);return;}
         if(op.equals("bitcast")||op.equals("value.copy")){
             ValueShape value=operands.get(0);
@@ -239,6 +244,216 @@ final class R8NativeManagedLowering {
         R8NativeMemoryTransaction.Prepared prepared=R8NativeMemoryTransaction.prepare(b,new R8NativeMemoryTransaction.Staged(edits,bytes,actual.reservation(),actual.observation()),fail);
         R8NativeMemoryTransaction.apply(b,prepared);R8NativeMemoryTransaction.markBytes(b,bitmap,true);
         for(var insertion:actual.insertions())R8NativeMemoryTransaction.applyInsertion(b,insertion);
+    }
+    static boolean supportsProtectedLeaf(Type type){
+        return switch(type.kind()){
+            case BYTES,STRING,DYNAMIC_ARRAY->true;
+            case REFERENCE->type.field("access_mode").equals("ORDINARY")&&!type.field("ownership").equals("SHARED_SYNC");
+            default->false;
+        };
+    }
+    private record ProtectedValue(Reg id,Reg ownerScope){}
+    /** An actual protected value resolves its private descriptor and the exact current logical carrier. */
+    private static ProtectedValue protectedValue(R8WordBuilder b,Environment e,Reg directory,ValueShape value,Label denied,Label invalid){
+        Type type=value.type();Reg id=value.word(0,64),ownerScope=b.fresh();b.literal(ownerScope,0);
+        if(type.kind()==TypeKind.BYTES||type.kind()==TypeKind.STRING){
+            ImmutableView view=immutable(b,value,e,directory,invalid);
+            if(type.kind()==TypeKind.STRING)validateUtf8(b,view,invalid);
+        }else if(type.kind()==TypeKind.DYNAMIC_ARRAY){
+            var view=R8NativeDynamicLowering.view(b,value,e,directory,invalid);
+            guardLinearRegion(b,directory,view.allocation(),view.allocationId(),view.generation(),view.ownerBinding(),true,denied,invalid);
+            b.move(ownerScope,e.scope());
+        }else if(type.kind()==TypeKind.REFERENCE){
+            Label empty=b.label("protected-null-reference"),finish=b.label("protected-reference-valid");
+            b.branchZero(id,empty);
+            Reference ref=reference(b,directory,id,e.index(b,type),denied,invalid);
+            equal(b,field(b,ref.descriptor(),"DescriptorHeader","owner_actor_id"),e.actor(),denied);
+            equal(b,field(b,ref.descriptor(),"DescriptorHeader","scope_id"),e.scope(),denied);
+            equal(b,field(b,ref.payload(),"ReferencePayload","owner_actor_id"),e.actor(),denied);
+            constant(b,ref.rights(),type.field("rights").equals("RO")?1:3,denied);
+            Reg owner=lookup(b,table(b,directory,"OwnerScopeRecord",invalid),field(b,ref.allocation(),"AllocationHeader","scope_id"),invalid);
+            equal(b,field(b,owner,"OwnerScopeRecord","actor_id"),field(b,ref.allocation(),"AllocationHeader","owner_actor_id"),invalid);
+            equal(b,field(b,owner,"OwnerScopeRecord","lifetime_id"),ref.life(),invalid);
+            Label leased=b.label("protected-reference-leased"),authority=b.label("protected-reference-authorized");
+            b.branchZero(eq(b,ref.leaseId(),b.literal(0)),leased);
+            equal(b,field(b,ref.allocation(),"AllocationHeader","owner_actor_id"),e.actor(),denied);b.jump(authority);
+            b.mark(leased);Reg lease=lookup(b,table(b,directory,"LeaseRecord",invalid),ref.leaseId(),invalid);
+            expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);
+            equal(b,field(b,lease,"LeaseRecord","allocation_id"),ref.allocationId(),invalid);equal(b,field(b,lease,"LeaseRecord","generation"),ref.generation(),invalid);
+            equal(b,field(b,lease,"LeaseRecord","holder_scope"),e.scope(),denied);b.mark(authority);
+            if(type.linear()){
+                if(type.field("ownership").equals("OWNER"))constant(b,ref.leaseId(),0,denied);else nonzero(b,ref.leaseId(),denied);
+                guardLinearRegion(b,directory,ref.allocation(),ref.allocationId(),ref.generation(),ref.leaseId(),type.field("ownership").equals("OWNER"),denied,invalid);
+                b.move(ownerScope,e.scope());
+            }
+            b.jump(finish);b.mark(empty);if(!R8TypedCore.bool(type.definition(),"nullable"))b.jump(denied);b.mark(finish);
+        }else throw invalid("Protected leaf authority unavailable for exact type");
+        return new ProtectedValue(id,ownerScope);
+    }
+    /** A whole owner cannot move while a dependent pin or borrow is active; a lease may not move with live children. */
+    private static void guardLinearRegion(R8WordBuilder b,Reg directory,Reg allocation,Reg allocationId,Reg generation,Reg currentLease,
+                                          boolean wholeOwner,Label denied,Label invalid){
+        constant(b,field(b,allocation,"AllocationHeader","pin_count"),0,denied);
+        Table ids=slice(b,directory,field(b,allocation,"AllocationHeader","lease_table_ref"),"ID_WORD",invalid),leases=table(b,directory,"LeaseRecord",invalid);
+        Reg i=b.fresh();b.literal(i,0);Label loop=b.label("protected-owner-lease-scan"),next=b.label("protected-owner-lease-next"),done=b.label("protected-owner-lease-clear");
+        b.mark(loop);b.branchZero(ult(b,i,ids.used()),done);Reg id=loadWord(b,row(b,ids,i,invalid),0),lease=lookup(b,leases,id,invalid);
+        equal(b,field(b,lease,"LeaseRecord","allocation_id"),allocationId,invalid);equal(b,field(b,lease,"LeaseRecord","generation"),generation,invalid);
+        Reg state=field(b,lease,"LeaseRecord","state");b.branchZero(not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED")))),next);
+        expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),invalid);
+        constant(b,field(b,lease,"LeaseRecord","pin_count"),0,denied);
+        if(wholeOwner)equal(b,id,currentLease,denied);else constant(b,eq(b,field(b,lease,"LeaseRecord","parent_lease"),currentLease),0,denied);
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);
+    }
+    private static void guardStoredOwner(R8WordBuilder b,Reg directory,Reg descriptor,Reg permittedCell,Label denied,Label invalid){
+        Label noOwner=b.label("protected-null-owner");b.branchZero(descriptor,noOwner);
+        Table cells=table(b,directory,"TypedCellRecord",invalid);Reg i=b.fresh();b.literal(i,0);
+        Label loop=b.label("protected-stored-owner-scan"),next=b.label("protected-stored-owner-next");
+        b.mark(loop);b.branchZero(ult(b,i,cells.used()),noOwner);Reg cell=row(b,cells,i,invalid);
+        b.branchZero(eq(b,field(b,cell,"TypedCellRecord","descriptor_id"),descriptor),next);
+        Reg state=field(b,cell,"TypedCellRecord","value_state");constant(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"))),0,invalid);
+        b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),next);
+        nonzero(b,field(b,cell,"TypedCellRecord","owner_scope"),invalid);equal(b,cell,permittedCell,denied);
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(noOwner);
+    }
+    private static void guardCleanup(R8WordBuilder b,Reg directory,Reg descriptor,Reg cellId,Label denied,Label invalid){
+        Table reservations=table(b,directory,"CleanupReservationRecord",invalid),resources=table(b,directory,"CleanupResourceRecord",invalid);
+        Reg i=b.fresh();b.literal(i,0);Label loop=b.label("protected-cleanup-scan"),next=b.label("protected-cleanup-next"),done=b.label("protected-cleanup-clear");
+        b.mark(loop);b.branchZero(ult(b,i,reservations.used()),done);Reg row=row(b,reservations,i,invalid),state=field(b,row,"CleanupReservationRecord","state");
+        Reg unresolved=eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_CLEANUP_STATE","UNKNOWN")));
+        Reg armed=binary(b,"OR",unresolved,binary(b,"OR",eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_CLEANUP_STATE","REGISTERED"))),eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_CLEANUP_STATE","RUNNING")))));
+        b.branchZero(armed,next);Reg resource=lookup(b,resources,field(b,row,"CleanupReservationRecord","resource_identity"),invalid);
+        Reg byValue=and(b,not(b,eq(b,descriptor,b.literal(0))),eq(b,field(b,resource,"CleanupResourceRecord","descriptor_id"),descriptor));
+        Reg byCell=and(b,not(b,eq(b,cellId,b.literal(0))),eq(b,field(b,resource,"CleanupResourceRecord","cell_id"),cellId));
+        Reg related=binary(b,"OR",byValue,byCell);constant(b,and(b,related,unresolved),0,invalid);constant(b,related,0,denied);
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);
+    }
+    private record CellNeighborhood(Table ids,Table cells,Table slices,Table targetPath,Reg root,Reg from,Reg end,boolean move){}
+    private static Reg prefix(R8WordBuilder b,Reg prefixBase,Reg prefixCount,Reg pathBase,Reg pathCount){
+        Reg same=b.fresh(),i=b.fresh();b.literal(same,0);b.literal(i,0);Label loop=b.label("protected-path-prefix"),yes=b.label("protected-path-prefix-yes"),done=b.label("protected-path-prefix-done");
+        b.branchZero(not(b,ult(b,pathCount,prefixCount)),done);b.mark(loop);b.branchZero(ult(b,i,prefixCount),yes);
+        int stride=R8NativeSidecars.stride("PathStepRecord");Reg offset=binary(b,"MULLO",i,b.literal(stride)),a=add(b,prefixBase,offset),c=add(b,pathBase,offset);
+        for(int field=0;field<stride;field+=8)b.branchZero(eq(b,loadWord(b,a,field),loadWord(b,c,field)),done);
+        b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(yes);b.literal(same,1);b.mark(done);return same;
+    }
+    private record Relation(Reg affected,Reg ancestor){}
+    private static Relation relation(R8WordBuilder b,Reg lower,Reg upper,Reg from,Reg end,Reg base,Reg count,Table target){
+        Reg sameOrAncestor=prefix(b,base,count,target.base(),target.used()),descendant=prefix(b,target.base(),target.used(),base,count);
+        Reg encloses=and(b,not(b,ult(b,from,lower)),not(b,ult(b,upper,end))),enclosed=and(b,not(b,ult(b,lower,from)),not(b,ult(b,end,upper)));
+        Reg overlap=and(b,ult(b,lower,upper),and(b,ult(b,from,end),and(b,ult(b,lower,end),ult(b,from,upper))));
+        Reg affected=binary(b,"OR",overlap,and(b,binary(b,"OR",sameOrAncestor,descendant),binary(b,"OR",encloses,enclosed)));
+        return new Relation(affected,and(b,sameOrAncestor,and(b,encloses,ult(b,count,target.used()))));
+    }
+    private static CellNeighborhood preflightNeighborhood(R8WordBuilder b,MutationBinding actual,boolean move,Label denied,Label invalid){
+        Reg directory=actual.directory(),root=actual.access().cell();Reference ref=actual.access().reference();
+        nonzero(b,root,invalid);Table ids=slice(b,directory,field(b,ref.allocation(),"AllocationHeader","cell_table_ref"),"ID_WORD",invalid),
+                cells=table(b,directory,"TypedCellRecord",invalid),slices=table(b,directory,"SliceDescriptor",invalid),types=table(b,directory,"TypeLayoutRecord",invalid),target=referencePath(b,directory,ref,invalid);
+        Reg from=ref.offset(),end=checkedAdd(b,from,actual.access().access().size(),invalid),i=b.fresh();b.literal(i,0);
+        Label loop=b.label("protected-cell-neighborhood"),next=b.label("protected-cell-neighborhood-next"),done=b.label("protected-cell-neighborhood-ready");
+        b.mark(loop);b.branchZero(ult(b,i,ids.used()),done);Reg item=lookup(b,cells,loadWord(b,row(b,ids,i,invalid),0),invalid);
+        equal(b,field(b,item,"TypedCellRecord","allocation_id"),ref.allocationId(),invalid);equal(b,field(b,item,"TypedCellRecord","generation"),ref.generation(),invalid);
+        Reg lower=field(b,item,"TypedCellRecord","lower"),upper=field(b,item,"TypedCellRecord","upper"),state=field(b,item,"TypedCellRecord","value_state");
+        atMost(b,lower,upper,invalid);atMost(b,upper,field(b,ref.allocation(),"AllocationHeader","size_bytes"),invalid);
+        Table path=slice(b,directory,field(b,item,"TypedCellRecord","path_slice"),"PATH_STEP",invalid);
+        Relation related=relation(b,lower,upper,from,end,path.base(),path.used(),target);
+        b.branchZero(related.affected(),next);
+        constant(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"))),0,invalid);
+        b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),next);
+        Reg selected=eq(b,item,root),type=lookup(b,types,field(b,item,"TypedCellRecord","type_index"),invalid);
+        Reg linear=not(b,eq(b,and(b,field(b,type,"TypeLayoutRecord","lifecycle_flags"),b.literal(128)),b.literal(0)));
+        Reg permitted=move?binary(b,"OR",selected,related.ancestor()):related.ancestor();
+        constant(b,and(b,linear,not(b,permitted)),0,denied);
+        if(move){guardCleanup(b,directory,field(b,item,"TypedCellRecord","descriptor_id"),field(b,item,"TypedCellRecord","cell_id"),denied,invalid);}
+        else{Label retain=b.label("protected-store-retain-ancestor");b.branchZero(not(b,related.ancestor()),retain);
+            guardCleanup(b,directory,field(b,item,"TypedCellRecord","descriptor_id"),field(b,item,"TypedCellRecord","cell_id"),denied,invalid);b.mark(retain);}
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);
+        return new CellNeighborhood(ids,cells,slices,target,root,from,end,move);
+    }
+    /** The gate and stable keys were checked above; commit traversal cannot introduce a new rejection after user bytes change. */
+    private static Reg trustedLookup(R8WordBuilder b,Table table,Reg id){
+        Reg low=b.fresh(),high=b.fresh();b.literal(low,0);b.move(high,table.used());Label loop=b.label("protected-commit-key"),lower=b.label("protected-commit-lower"),done=b.label("protected-commit-key-found");
+        b.mark(loop);b.branchZero(ult(b,low,high),done);Reg middle=add(b,low,binary(b,"LSHR",sub(b,high,low),b.literal(1))),
+                current=add(b,table.base(),binary(b,"MULLO",middle,b.literal(table.stride())));
+        b.branchZero(ult(b,loadWord(b,current,0),id),lower);b.move(low,add(b,middle,b.literal(1)));b.jump(loop);
+        b.mark(lower);b.move(high,middle);b.jump(loop);b.mark(done);return add(b,table.base(),binary(b,"MULLO",low,b.literal(table.stride())));
+    }
+    private static void commitNeighborhood(R8WordBuilder b,CellNeighborhood plan){
+        Reg i=b.fresh();b.literal(i,0);Label loop=b.label("protected-cell-commit"),next=b.label("protected-cell-commit-next"),done=b.label("protected-cell-commit-done");
+        b.mark(loop);b.branchZero(ult(b,i,plan.ids().used()),done);
+        Reg item=trustedLookup(b,plan.cells(),loadWord(b,add(b,plan.ids().base(),binary(b,"SHL",i,b.literal(3))),0));
+        b.branchZero(not(b,eq(b,item,plan.root())),next);
+        Reg state=field(b,item,"TypedCellRecord","value_state");b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),next);
+        Reg path=trustedLookup(b,plan.slices(),field(b,item,"TypedCellRecord","path_slice"));
+        Relation related=relation(b,field(b,item,"TypedCellRecord","lower"),field(b,item,"TypedCellRecord","upper"),plan.from(),plan.end(),
+                field(b,path,"SliceDescriptor","base"),field(b,path,"SliceDescriptor","used_count"),plan.targetPath());
+        b.branchZero(related.affected(),next);if(!plan.move())b.branchZero(not(b,related.ancestor()),next);
+        setField(b,item,"TypedCellRecord","value_state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE",plan.move()?"MOVED":"INVALIDATED")));
+        setField(b,item,"TypedCellRecord","initialized",b.literal(R8NativeSidecars.enumCode("ENUM_INIT_STATE","UNINITIALIZED")));
+        setField(b,item,"TypedCellRecord","owner_scope",b.literal(0));setField(b,item,"TypedCellRecord","descriptor_id",b.literal(0));
+        Label retainTag=b.label("protected-retain-enclosing-tag");b.branchZero(not(b,related.ancestor()),retainTag);
+        for(String name:List.of("active_member","tag_present","tag_type","tag_lo","tag_hi"))setField(b,item,"TypedCellRecord",name,b.literal(0));b.mark(retainTag);
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);
+    }
+
+    /** COPY uses the actual typed root and protected value; MOVE additionally transfers the unique current cell owner. */
+    static void emitProtectedLoad(R8WordBuilder b,Environment e,ValueShape result,MutationBinding actual,boolean move,Label ownership,Label invalid){
+        if(!supportsProtectedLeaf(result.type())||!actual.access().read()||actual.access().write()!=move||(!move&&!result.type().copyable()))throw invalid("Protected load transfer differs from adopted contract");
+        Reg cell=actual.access().cell();nonzero(b,cell,invalid);restorePlain(b,result,actual.access().access().address());
+        ProtectedValue value=protectedValue(b,e,actual.directory(),result,ownership,invalid);
+        equal(b,field(b,cell,"TypedCellRecord","descriptor_id"),value.id(),invalid);
+        equal(b,field(b,cell,"TypedCellRecord","owner_scope"),value.ownerScope(),invalid);
+        List<R8NativeMemoryTransaction.RecordEdit> edits=new ArrayList<>(actual.edits());CellNeighborhood neighborhood=null;
+        R8NativeMemoryTransaction.BitmapPlan bitmap=null;
+        if(move){
+            Reference source=actual.access().reference();constant(b,source.leaseId(),0,ownership);
+            equal(b,field(b,source.allocation(),"AllocationHeader","owner_actor_id"),e.actor(),ownership);
+            constant(b,field(b,source.allocation(),"AllocationHeader","pin_count"),0,ownership);
+            if(result.type().linear())guardStoredOwner(b,actual.directory(),value.id(),cell,ownership,invalid);
+            guardCleanup(b,actual.directory(),value.id(),field(b,cell,"TypedCellRecord","cell_id"),ownership,invalid);
+            neighborhood=preflightNeighborhood(b,actual,true,ownership,invalid);bitmap=R8NativeMemoryTransaction.bitmapPlan(b,actual.directory(),actual.access().access(),invalid);
+            edits.add(R8NativeMemoryTransaction.fieldEdit(b,cell,"TypedCellRecord",Map.of("value_state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED")),
+                    "initialized",b.literal(R8NativeSidecars.enumCode("ENUM_INIT_STATE","UNINITIALIZED")),"owner_scope",b.literal(0),"descriptor_id",b.literal(0))));
+        }
+        var staged=R8NativeMemoryTransaction.prepare(b,new R8NativeMemoryTransaction.Staged(edits,List.of(),actual.reservation(),actual.observation()),invalid);
+        R8NativeMemoryTransaction.apply(b,staged);
+        if(move){R8NativeMemoryTransaction.markBytes(b,bitmap,false);commitNeighborhood(b,neighborhood);}
+        for(var insertion:actual.insertions())R8NativeMemoryTransaction.applyInsertion(b,insertion);
+    }
+    /** Store exactly the validated carrier and current logical owner. No descriptor authority is reconstructed from stored bits. */
+    static void emitProtectedStore(R8WordBuilder b,Environment e,ValueShape input,MutationBinding actual,Label ownership,Label invalid){
+        if(!supportsProtectedLeaf(input.type())||!actual.access().write())throw invalid("Protected store requires actual admitted typed value and target");
+        Reg cell=actual.access().cell();nonzero(b,cell,invalid);ProtectedValue value=protectedValue(b,e,actual.directory(),input,ownership,invalid);
+        if(input.type().linear()){
+            guardStoredOwner(b,actual.directory(),value.id(),b.literal(0),ownership,invalid);
+            guardCleanup(b,actual.directory(),value.id(),b.literal(0),ownership,invalid);
+        }
+        CellNeighborhood neighborhood=preflightNeighborhood(b,actual,false,ownership,invalid);
+        guardCleanup(b,actual.directory(),field(b,cell,"TypedCellRecord","descriptor_id"),field(b,cell,"TypedCellRecord","cell_id"),ownership,invalid);
+        var layout=e.layouts().get(input.type().id());long size=layout.size().longValueExact();Reg scratch=b.scratch(size,layout.alignment().longValueExact()).base();
+        stagePlain(b,input,scratch);
+        var bytes=new R8NativeMemoryTransaction.ByteEdit(actual.access().access().address(),b.literal(size),scratch,b.literal(size),b.literal(size),false);
+        List<R8NativeMemoryTransaction.RecordEdit> edits=new ArrayList<>(actual.edits());
+        edits.add(R8NativeMemoryTransaction.fieldEdit(b,cell,"TypedCellRecord",Map.of("value_state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID")),
+                "initialized",b.literal(R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED")),"owner_scope",value.ownerScope(),"descriptor_id",value.id(),
+                "active_member",b.literal(0),"tag_present",b.literal(0),"tag_type",b.literal(0),"tag_lo",b.literal(0),"tag_hi",b.literal(0))));
+        var bitmap=R8NativeMemoryTransaction.bitmapPlan(b,actual.directory(),actual.access().access(),invalid);
+        var staged=R8NativeMemoryTransaction.prepare(b,new R8NativeMemoryTransaction.Staged(edits,List.of(bytes),actual.reservation(),actual.observation()),invalid);
+        R8NativeMemoryTransaction.apply(b,staged);R8NativeMemoryTransaction.markBytes(b,bitmap,true);commitNeighborhood(b,neighborhood);
+        for(var insertion:actual.insertions())R8NativeMemoryTransaction.applyInsertion(b,insertion);
+    }
+    /** The adopted checked SSA flow consumes the source of a MOVE; actual descriptor ownership remains the same identity in the result. */
+    private static void protectedValueTransfer(R8WordBuilder b,ValueShape source,ValueShape result,Environment e,boolean move){
+        if(!source.type().equals(result.type())||(move?!result.type().movable():!result.type().copyable()))throw invalid("Exact protected value transfer differs");
+        e.actualContext();Label before=b.label("protected-transfer-runtime-unavailable"),denied=b.label("protected-transfer-owner-denied"),
+                bad=b.label("protected-transfer-unknown"),done=b.label("protected-transfer-complete");
+        Reg directory=directory(b,e.context(),before),gate=directoryLock(b,directory);acquire(b,gate);
+        ProtectedValue actual=protectedValue(b,e,directory,source,denied,bad);
+        if(move&&source.type().linear()){
+            guardStoredOwner(b,directory,actual.id(),b.literal(0),denied,bad);
+            guardCleanup(b,directory,actual.id(),b.literal(0),denied,bad);
+        }
+        project(b,source,result,0,0,extentBits(e,result.type()));release(b,gate);b.jump(done);
+        b.mark(denied);release(b,gate);b.status(2);
+        b.mark(bad);release(b,gate);b.status(2);b.mark(before);b.status(3);b.mark(done);
     }
     private static void aggregateEqual(R8WordBuilder b,ValueShape a,ValueShape c,ValueShape result,Environment e){
         if(!bitOnly(e.graph(),a.type(),new java.util.HashSet<>())||!a.type().equals(c.type()))throw invalid("Actual managed component equality/liveness required");

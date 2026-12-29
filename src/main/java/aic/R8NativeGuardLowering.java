@@ -28,7 +28,12 @@ final class R8NativeGuardLowering {
         long resultBytes(){return word(planBytes,152);}
     }
     record Table(Reg descriptor,Reg base,Reg used,Reg capacity,Reg extent,String kind,int stride){}
-    record Reference(Reg descriptor,Reg allocation,Reg payload,Reg allocationId,Reg generation,Reg offset,Reg lower,Reg upper,Reg rights,Reg leaseId,Reg life){}
+    /** Internal registered-storage projections may bind the real root-path slice without fabricating a descriptor payload. */
+    record Reference(Reg descriptor,Reg allocation,Reg payload,Reg allocationId,Reg generation,Reg offset,Reg lower,Reg upper,Reg rights,Reg leaseId,Reg life,Reg registeredPath){
+        Reference(Reg descriptor,Reg allocation,Reg payload,Reg allocationId,Reg generation,Reg offset,Reg lower,Reg upper,Reg rights,Reg leaseId,Reg life){
+            this(descriptor,allocation,payload,allocationId,generation,offset,lower,upper,rights,leaseId,life,null);
+        }
+    }
     record Access(Reg address,Reg offset,Reg size,Reg allocation,Reg initMap){}
     /** Actual pre-admitted worker's immutable denial slot; no identity derived from an address. */
     record StepSlot(Reg workerId,Reg workerGeneration,Reg actorId,Reg actorGeneration,Reg semanticSite,Reg eventSequence,Reg diagnosticCode,Reg denialOrdinal,Reg occurrenceRecord,Reg denialCell){
@@ -244,14 +249,28 @@ final class R8NativeGuardLowering {
     }
     record AccessFailures(Label ownership,Label rights,Label range,Label overflow,Label alignment,Label unknown){}
     static Access access(R8WordBuilder b,Reg directory,Reference reference,Reg actor,Reg scope,Reg size,long alignment,boolean write,boolean atomic,AccessFailures failures){
+        return access(b,directory,reference,actor,scope,size,alignment,write,atomic,failures,false,false);
+    }
+    /** Ordinary managed access can use actual module/TLS scope authority, which the caller must separately verify per access. */
+    static Access ordinaryAccess(R8WordBuilder b,Reg directory,Reference reference,Reg actor,Reg scope,Reg size,long alignment,boolean write,Label fail){
+        return access(b,directory,reference,actor,scope,size,alignment,write,false,new AccessFailures(fail,fail,fail,fail,fail,fail),true,reference.registeredPath()!=null);
+    }
+    private static Access access(R8WordBuilder b,Reg directory,Reference reference,Reg actor,Reg scope,Reg size,long alignment,boolean write,boolean atomic,AccessFailures failures,boolean registeredScope,boolean direct){
         Label owner=failures.ownership(),rights=failures.rights(),range=failures.range(),overflow=failures.overflow(),align=failures.alignment(),unknown=failures.unknown();
         long right=write?3:1;constant(b,and(b,reference.rights(),b.literal(right)),right,rights);
         String a="AllocationHeader";
         Label leased=b.label("ref-leased"),ownerDone=b.label("ref-authority-done");
         b.branchZero(eq(b,reference.leaseId(),b.literal(0)),leased);
-        equal(b,field(b,reference.descriptor(),"DescriptorHeader","owner_actor_id"),actor,owner);
-        equal(b,field(b,reference.descriptor(),"DescriptorHeader","scope_id"),scope,owner);
-        equal(b,field(b,reference.allocation(),a,"owner_actor_id"),actor,owner);
+        if(!direct){equal(b,field(b,reference.descriptor(),"DescriptorHeader","owner_actor_id"),actor,owner);equal(b,field(b,reference.descriptor(),"DescriptorHeader","scope_id"),scope,owner);}
+        if(registeredScope){
+            Reg kind=field(b,reference.allocation(),a,"kind"),ownerScope=lookup(b,table(b,directory,"OwnerScopeRecord",unknown),field(b,reference.allocation(),a,"scope_id"),unknown);
+            Label tls=b.label("ordinary-static-or-tls"),other=b.label("ordinary-local-owner"),authorityReady=b.label("ordinary-region-owner-ready");
+            b.branchZero(eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","STATIC"))),tls);
+            expectedField(b,ownerScope,"OwnerScopeRecord","scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","MODULE"),owner);b.jump(authorityReady);
+            b.mark(tls);b.branchZero(eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","TLS"))),other);
+            expectedField(b,ownerScope,"OwnerScopeRecord","scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","THREAD"),owner);b.jump(authorityReady);
+            b.mark(other);if(direct)b.jump(unknown);else equal(b,field(b,reference.allocation(),a,"owner_actor_id"),actor,owner);b.mark(authorityReady);
+        }else equal(b,field(b,reference.allocation(),a,"owner_actor_id"),actor,owner);
         expectedField(b,reference.allocation(),a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),owner);
         b.jump(atomic?owner:ownerDone);b.mark(leased);
         Reg lease=lookup(b,table(b,directory,"LeaseRecord",unknown),reference.leaseId(),unknown);
@@ -502,7 +521,7 @@ final class R8NativeGuardLowering {
     }
     static void leaveFrame(R8WordBuilder b,Reg frame,Label fail){setField(b,frame,"FrameDepthRecord","current_depth",checkedSubtract(b,field(b,frame,"FrameDepthRecord","current_depth"),b.literal(1),fail));}
     static Table referencePath(R8WordBuilder b,Reg directory,Reference reference,Label fail){
-        return slice(b,directory,field(b,reference.payload(),"ReferencePayload","reference_identity"),"PATH_STEP",fail);
+        return slice(b,directory,reference.registeredPath()!=null?reference.registeredPath():field(b,reference.payload(),"ReferencePayload","reference_identity"),"PATH_STEP",fail);
     }
     static Reg samePath(R8WordBuilder b,Table a,Table c,Label fail){
         if(!a.kind().equals("PATH_STEP")||!c.kind().equals("PATH_STEP"))throw invalid("Exact protected path required");
@@ -514,10 +533,14 @@ final class R8NativeGuardLowering {
         b.move(cursor,add(b,cursor,b.literal(1)));b.jump(loop);b.mark(same);b.literal(result,1);b.mark(done);return result;
     }
     static Reg typedCell(R8WordBuilder b,Reg directory,Reference ref,Reg typeIndex,Reg size,boolean read,Label fail){
+        return typedCell(b,directory,ref,typeIndex,size,read,false,fail,fail);
+    }
+    /** A known moved or invalidated plain/managed destination can be restored by a separately guarded typed store. */
+    static Reg typedCell(R8WordBuilder b,Reg directory,Reference ref,Reg typeIndex,Reg size,boolean read,boolean revive,Label fail,Label unknown){
         String k="TypedCellRecord";Table ids=slice(b,directory,field(b,ref.allocation(),"AllocationHeader","cell_table_ref"),"ID_WORD",fail);
         Table cells=table(b,directory,k,fail),path=referencePath(b,directory,ref,fail);
-        Reg limit=checkedAdd(b,ref.offset(),size,fail),cursor=b.fresh(),matched=b.fresh();
-        b.literal(cursor,0);b.literal(matched,0);Label loop=b.label("typed-cell-scan"),next=b.label("typed-cell-next"),done=b.label("typed-cell-done");
+        Reg limit=checkedAdd(b,ref.offset(),size,fail),cursor=b.fresh(),matched=b.fresh(),matchedLive=b.fresh();
+        b.literal(cursor,0);b.literal(matched,0);b.literal(matchedLive,0);Label loop=b.label("typed-cell-scan"),next=b.label("typed-cell-next"),done=b.label("typed-cell-done");
         b.mark(loop);b.branchZero(ult(b,cursor,ids.used()),done);
         Reg c=lookup(b,cells,loadWord(b,row(b,ids,cursor,fail),0),fail);
         equal(b,field(b,c,k,"allocation_id"),ref.allocationId(),fail);equal(b,field(b,c,k,"generation"),ref.generation(),fail);
@@ -526,10 +549,16 @@ final class R8NativeGuardLowering {
         Table selected=slice(b,directory,field(b,c,k,"path_slice"),"PATH_STEP",fail);
         b.branchZero(samePath(b,path,selected,fail),next);
         Reg state=field(b,c,k,"value_state");
+        require(b,not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")))),unknown);
         if(read)b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),next);
-        else b.branchZero(binary(b,"OR",eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),
-                eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNINITIALIZED")))),next);
-        constant(b,matched,0,fail);b.move(matched,c);
+        else if(revive){
+            Label previous=b.label("typed-cell-restore-previous");b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),previous);
+            constant(b,matchedLive,0,unknown);b.literal(matchedLive,1);b.move(matched,c);b.jump(next);b.mark(previous);
+            Reg restorable=binary(b,"OR",eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNINITIALIZED"))),
+                    binary(b,"OR",eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"))),eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED")))));
+            b.branchZero(and(b,restorable,not(b,matchedLive)),next);b.move(matched,c);b.jump(next);
+        }else b.branchZero(binary(b,"OR",eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNINITIALIZED")))),next);
+        if(!revive||read){constant(b,matched,0,fail);b.move(matched,c);}
         b.mark(next);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(loop);
         b.mark(done);nonzero(b,matched,fail);
         if(read)expectedField(b,matched,k,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),fail);

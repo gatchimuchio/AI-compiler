@@ -52,29 +52,178 @@ final class R8NativeMemoryTransaction {
     }
     /** Ordinary guarded typed access; the caller owns the actual directory gate before entering. */
     static AccessPlan ordinaryPreflight(R8WordBuilder b,Reg directory,Reg descriptorId,Reg referenceType,Reg pointeeType,Reg actor,Reg scope,
-                                        Reg size,long alignment,boolean read,boolean write,boolean rawScalarCopy,Label referenceFailure,Label ownership,Label uninitialized,Label invalid){
+                                        Reg size,long alignment,boolean read,boolean write,boolean plainCopy,boolean requiresTypedCell,boolean move,
+                                        Label referenceFailure,Label ownership,Label uninitialized,Label invalid){
         Reference ref=reference(b,directory,descriptorId,referenceType,referenceFailure,invalid);
         require(b,not(b,eq(b,field(b,ref.allocation(),"AllocationHeader","kind"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","EXTERN_REGION")))),referenceFailure);
+        return typedPreflight(b,directory,ref,pointeeType,actor,scope,size,alignment,read,write,plainCopy,requiresTypedCell,move,referenceFailure,ownership,uninitialized,invalid);
+    }
+    /** The caller has resolved the actual declared global's allocation/owner/root path; no logical ref TypeId is synthesized. */
+    static AccessPlan registeredGlobalPreflight(R8WordBuilder b,Reg directory,Reference ref,Reg pointeeType,Reg actor,Reg scope,
+                                                Reg size,long alignment,boolean read,boolean write,boolean plainCopy,boolean requiresTypedCell,
+                                                Label referenceFailure,Label ownership,Label uninitialized,Label invalid){
+        if(ref.registeredPath()==null)throw invalid("Actual globally registered root path required");constant(b,ref.leaseId(),0,invalid);
+        return typedPreflight(b,directory,ref,pointeeType,actor,scope,size,alignment,read,write,plainCopy,requiresTypedCell,false,referenceFailure,ownership,uninitialized,invalid);
+    }
+    private static AccessPlan typedPreflight(R8WordBuilder b,Reg directory,Reference ref,Reg pointeeType,Reg actor,Reg scope,
+                                             Reg size,long alignment,boolean read,boolean write,boolean plainCopy,boolean requiresTypedCell,boolean move,
+                                             Label referenceFailure,Label ownership,Label uninitialized,Label invalid){
         ordinaryAuthority(b,directory,ref,actor,scope,size,write,ownership,invalid);
-        Access access=access(b,directory,ref,actor,scope,size,alignment,write,false,referenceFailure);
-        Reg viewId=field(b,ref.payload(),"ReferencePayload","logical_view_id");Label direct=b.label("ordinary-direct-typed-view");
-        b.branchZero(viewId,direct);Reg view=lookup(b,table(b,directory,"LogicalViewRecord",invalid),viewId,invalid);
-        equal(b,field(b,view,"LogicalViewRecord","allocation_id"),ref.allocationId(),invalid);
-        equal(b,field(b,view,"LogicalViewRecord","generation"),ref.generation(),invalid);
-        equal(b,field(b,view,"LogicalViewRecord","element_type"),pointeeType,invalid);
-        require(b,ult(b,field(b,view,"LogicalViewRecord","index"),field(b,view,"LogicalViewRecord","count")),referenceFailure);b.mark(direct);
-        Reg cell=read&&rawScalarCopy?b.literal(0):typedCell(b,directory,ref,pointeeType,size,read,read?uninitialized:referenceFailure);
-        if(write)guardPlainOverwrite(b,directory,ref,size,ownership,invalid);
-        if(read)initialized(b,directory,access,uninitialized,invalid);
+        if(move){
+            expectedField(b,ref.allocation(),"AllocationHeader","shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),ownership);
+            equal(b,field(b,ref.allocation(),"AllocationHeader","owner_actor_id"),actor,ownership);constant(b,ref.leaseId(),0,ownership);
+            constant(b,field(b,ref.allocation(),"AllocationHeader","pin_count"),0,ownership);
+        }
+        Access access=ordinaryAccess(b,directory,ref,actor,scope,size,alignment,write,referenceFailure);
+        if(ref.registeredPath()==null){
+            Reg viewId=field(b,ref.payload(),"ReferencePayload","logical_view_id");Label direct=b.label("ordinary-direct-typed-view");
+            b.branchZero(viewId,direct);Reg view=lookup(b,table(b,directory,"LogicalViewRecord",invalid),viewId,invalid);
+            equal(b,field(b,view,"LogicalViewRecord","allocation_id"),ref.allocationId(),invalid);
+            equal(b,field(b,view,"LogicalViewRecord","generation"),ref.generation(),invalid);
+            equal(b,field(b,view,"LogicalViewRecord","element_type"),pointeeType,invalid);
+            require(b,ult(b,field(b,view,"LogicalViewRecord","index"),field(b,view,"LogicalViewRecord","count")),referenceFailure);b.mark(direct);
+        }
+        Reg cell=!requiresTypedCell?b.literal(0):typedCell(b,directory,ref,pointeeType,size,read,!read,read?uninitialized:referenceFailure,invalid);
+        if(write&&!move)guardPlainOverwrite(b,directory,ref,size,ownership,invalid);
+        if(read&&!plainCopy)initialized(b,directory,access,uninitialized,invalid);
         return new AccessPlan(ref,access,cell,b.literal(0),read,write);
+    }
+    /** Plain COPY requires the logical value pieces, never arbitrary representation padding. */
+    static void initializedPlainPieces(R8WordBuilder b,Reg directory,AccessPlan actual,R8NativeManagedLowering.Environment environment,R8NativeManagedLowering.ValueShape shape,Label uninitialized,Label invalid){
+        Access whole=actual.access();
+        for(var piece:shape.pieces()){
+            if((piece.bitOffset()&7)!=0||(piece.bitWidth()&7)!=0)throw invalid("Exact byte-aligned plain logical pieces required");
+            Reg relative=b.literal(piece.bitOffset()/8),count=b.literal(piece.bitWidth()/8);
+            atMost(b,count,checkedSubtract(b,whole.size(),relative,invalid),invalid);
+            Access part=new Access(checkedAdd(b,whole.address(),relative,invalid),checkedAdd(b,whole.offset(),relative,invalid),count,whole.allocation(),whole.initMap());
+            initialized(b,directory,part,uninitialized,invalid);
+            if(boolPiece(environment,shape.type(),piece))boolRepresentation(b,directory,actual.reference(),environment,shape.type(),piece,part.offset(),whole.size(),uninitialized,invalid);
+        }
+    }
+    private record PathKey(Reg kind,Reg value){}
+    private static R8TypedCore.Type child(R8NativeManagedLowering.Environment env,R8TypedCore.Type parent,R8LegalIR.PathStep step){
+        return switch(parent.kind()){
+            case ARRAY,VECTOR->env.graph().types().get(parent.elementTypeId());
+            case RECORD,TUPLE->env.graph().types().get(parent.components().stream().filter(c->c.id().equals(step.id())).findFirst().orElseThrow(()->invalid("Exact logical component path differs")).typeId());
+            default->throw invalid("Plain scalar piece path exceeds declared type");
+        };
+    }
+    private static boolean boolPiece(R8NativeManagedLowering.Environment env,R8TypedCore.Type root,R8NativeManagedLowering.Piece piece){
+        R8TypedCore.Type current=root;for(var step:piece.path())current=child(env,current,step);return current.kind()==R8TypedCore.TypeKind.BOOL;
+    }
+    /** A valid scalar bool cell, or a valid enclosing plain typed value, proves canonical representation without reading an unadmitted byte. */
+    private static void boolRepresentation(R8WordBuilder b,Reg directory,Reference ref,R8NativeManagedLowering.Environment env,R8TypedCore.Type root,
+                                           R8NativeManagedLowering.Piece piece,Reg offset,Reg fullSize,Label guard,Label invalid){
+        List<PathKey> suffix=new ArrayList<>();R8TypedCore.Type current=root;Table typeTable=table(b,directory,"TypeLayoutRecord",invalid);
+        for(var step:piece.path()){
+            if(current.kind()==R8TypedCore.TypeKind.ARRAY||current.kind()==R8TypedCore.TypeKind.VECTOR){
+                suffix.add(new PathKey(b.literal(R8NativeSidecars.enumCode("ENUM_PATH_KIND","INDEX")),b.literal(new java.math.BigInteger(step.index()))));
+            }else{
+                Reg layout=lookup(b,typeTable,env.index(b,current),invalid);
+                Reg identity=R8NativeArenaAllocator.identity(b,directory,field(b,layout,"TypeLayoutRecord","nominal_type_id"),field(b,layout,"TypeLayoutRecord","kind"),step.id(),invalid);
+                String kind=current.kind()==R8TypedCore.TypeKind.RECORD?"FIELD":"POSITION";
+                suffix.add(new PathKey(b.literal(R8NativeSidecars.enumCode("ENUM_PATH_KIND",kind)),identity));
+            }
+            current=child(env,current,step);
+        }
+        if(current.kind()!=R8TypedCore.TypeKind.BOOL||piece.bitWidth()!=8)throw invalid("Exact logical bool leaf geometry differs");
+        String cell="TypedCellRecord";Table basePath=referencePath(b,directory,ref,invalid),cells=table(b,directory,cell,invalid),ids=slice(b,directory,field(b,ref.allocation(),"AllocationHeader","cell_table_ref"),"ID_WORD",invalid);
+        Reg typeIndex=env.index(b,current),end=checkedAdd(b,offset,b.literal(1),invalid),pathCount=checkedAdd(b,basePath.used(),b.literal(suffix.size()),invalid);
+        Reg i=b.fresh(),found=b.fresh();b.literal(i,0);b.literal(found,0);Label scan=b.label("bool-piece-cells"),next=b.label("bool-piece-next"),finish=b.label("bool-piece-ready"),proven=b.label("bool-piece-representation");
+        b.mark(scan);b.branchZero(ult(b,i,ids.used()),finish);Reg item=lookup(b,cells,loadWord(b,row(b,ids,i,invalid),0),invalid);
+        equal(b,field(b,item,cell,"allocation_id"),ref.allocationId(),invalid);equal(b,field(b,item,cell,"generation"),ref.generation(),invalid);
+        b.branchZero(eq(b,field(b,item,cell,"type_index"),typeIndex),next);b.branchZero(and(b,eq(b,field(b,item,cell,"lower"),offset),eq(b,field(b,item,cell,"upper"),end)),next);
+        Table path=slice(b,directory,field(b,item,cell,"path_slice"),"PATH_STEP",invalid);b.branchZero(eq(b,path.used(),pathCount),next);b.branchZero(pathPrefix(b,basePath,path,invalid),next);
+        for(int j=0;j<suffix.size();j++){
+            Reg step=row(b,path,add(b,basePath.used(),b.literal(j)),invalid);PathKey expected=suffix.get(j);
+            b.branchZero(eq(b,field(b,step,"PathStepRecord","step_kind"),expected.kind()),next);b.branchZero(eq(b,field(b,step,"PathStepRecord","value_lo"),expected.value()),next);
+            b.branchZero(eq(b,field(b,step,"PathStepRecord","value_hi"),b.literal(0)),next);b.branchZero(eq(b,field(b,step,"PathStepRecord","tag_type_index"),b.literal(0)),next);
+        }
+        Reg state=field(b,item,cell,"value_state");require(b,not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")))),invalid);
+        b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),next);
+        expectedField(b,item,cell,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),guard);constant(b,found,0,invalid);b.literal(found,1);
+        b.mark(next);advanceIndex(b,i);b.jump(scan);b.mark(finish);b.branchZero(not(b,found),proven);
+        typedCell(b,directory,ref,env.index(b,root),fullSize,true,false,guard,invalid);b.mark(proven);
     }
     static AccessPlan bytePreflight(R8WordBuilder b,Reg directory,Reg descriptorId,Reg referenceType,Reg actor,Reg scope,Reg size,boolean write,
                                     Label referenceFailure,Label ownership,Label invalid){
         Reference ref=reference(b,directory,descriptorId,referenceType,referenceFailure,invalid);
         require(b,not(b,eq(b,field(b,ref.allocation(),"AllocationHeader","kind"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","EXTERN_REGION")))),referenceFailure);
         ordinaryAuthority(b,directory,ref,actor,scope,size,write,ownership,invalid);
-        Access access=access(b,directory,ref,actor,scope,size,1,write,false,referenceFailure);
+        Access access=ordinaryAccess(b,directory,ref,actor,scope,size,1,write,referenceFailure);
         return new AccessPlan(ref,access,b.literal(0),b.literal(0),!write,write);
+    }
+    /** Scalar lane derived from the actual base descriptor only after its mask is active. No new user descriptor is minted. */
+    static AccessPlan vectorLanePreflight(R8WordBuilder b,Reg directory,Reference base,Reg offset,Reg laneType,Reg vectorType,
+                                          Reg actor,Reg scope,Reg size,long alignment,int ordinal,boolean vectorBase,boolean boolLane,boolean write,
+                                          Label guard,Label invalid){
+        Reference lane=new Reference(base.descriptor(),base.allocation(),base.payload(),base.allocationId(),base.generation(),offset,base.lower(),base.upper(),base.rights(),base.leaseId(),base.life());
+        ordinaryAuthority(b,directory,lane,actor,scope,size,write,guard,invalid);
+        Access access=ordinaryAccess(b,directory,lane,actor,scope,size,alignment,write,guard);
+        Reg cell=laneCell(b,directory,base,lane,laneType,size,ordinal,vectorBase,write,guard,invalid);
+        if(write)guardPlainOverwrite(b,directory,lane,size,guard,invalid);
+        else {
+            initialized(b,directory,access,guard,invalid);
+            if(boolLane){
+                Label proven=b.label("bool-lane-typed-proof");b.branchZero(eq(b,cell,b.literal(0)),proven);
+                if(vectorBase){
+                    // A fully valid enclosing plain vector also proves its canonical scalar representation.
+                    Reg layout=lookup(b,table(b,directory,"TypeLayoutRecord",invalid),vectorType,invalid);
+                    typedCell(b,directory,base,vectorType,field(b,layout,"TypeLayoutRecord","size_bytes"),true,guard);
+                }else b.jump(guard);
+                b.mark(proven);
+            }
+        }
+        return new AccessPlan(lane,access,cell,b.literal(0),!write,write);
+    }
+    /** Exact lane records may use the base path, its indexed child, or the corresponding actual stream index. */
+    private static Reg laneCell(R8WordBuilder b,Reg directory,Reference base,Reference lane,Reg laneType,Reg size,int ordinal,boolean vectorBase,
+                                boolean write,Label guard,Label invalid){
+        String k="TypedCellRecord";Table ids=slice(b,directory,field(b,base.allocation(),"AllocationHeader","cell_table_ref"),"ID_WORD",invalid),cells=table(b,directory,k,invalid),basePath=referencePath(b,directory,base,invalid);
+        Reg expectedIndex=b.fresh();b.literal(expectedIndex,ordinal);
+        if(!vectorBase){
+            Label rootPath=b.label("lane-cell-stream-root");b.branchZero(basePath.used(),rootPath);
+            Reg last=row(b,basePath,sub(b,basePath.used(),b.literal(1)),invalid);
+            b.branchZero(eq(b,field(b,last,"PathStepRecord","step_kind"),b.literal(R8NativeSidecars.enumCode("ENUM_PATH_KIND","INDEX"))),rootPath);
+            b.move(expectedIndex,checkedAdd(b,field(b,last,"PathStepRecord","value_lo"),b.literal(ordinal),guard));b.mark(rootPath);
+            Reg view=field(b,base.payload(),"ReferencePayload","logical_view_id");Label noView=b.label("lane-cell-direct-stream");b.branchZero(view,noView);
+            Reg row=lookup(b,table(b,directory,"LogicalViewRecord",invalid),view,invalid);b.move(expectedIndex,checkedAdd(b,field(b,row,"LogicalViewRecord","index"),b.literal(ordinal),guard));b.mark(noView);
+        }
+        Reg i=b.fresh(),found=b.fresh(),foundLive=b.fresh(),end=checkedAdd(b,lane.offset(),size,invalid);for(Reg r:List.of(i,found,foundLive))b.literal(r,0);
+        Label scan=b.label("lane-cell-scan"),next=b.label("lane-cell-next"),done=b.label("lane-cell-ready");b.mark(scan);b.branchZero(ult(b,i,ids.used()),done);
+        Reg item=lookup(b,cells,loadWord(b,row(b,ids,i,invalid),0),invalid);
+        equal(b,field(b,item,k,"allocation_id"),base.allocationId(),invalid);equal(b,field(b,item,k,"generation"),base.generation(),invalid);
+        b.branchZero(eq(b,field(b,item,k,"type_index"),laneType),next);b.branchZero(eq(b,field(b,item,k,"lower"),lane.offset()),next);b.branchZero(eq(b,field(b,item,k,"upper"),end),next);
+        Table candidate=slice(b,directory,field(b,item,k,"path_slice"),"PATH_STEP",invalid);
+        Reg match=b.fresh();b.literal(match,0);Label indexed=b.label("lane-cell-indexed"),sibling=b.label("lane-cell-stream-index"),pathReady=b.label("lane-cell-path-ready");
+        if(!vectorBase){b.branchZero(samePath(b,basePath,candidate,invalid),indexed);b.literal(match,1);b.jump(pathReady);}
+        b.mark(indexed);b.branchZero(eq(b,candidate.used(),checkedAdd(b,basePath.used(),b.literal(1),invalid)),sibling);
+        b.branchZero(pathPrefix(b,basePath,candidate,invalid),sibling);
+        Reg child=row(b,candidate,basePath.used(),invalid);b.move(match,indexStep(b,child,expectedIndex));b.jump(pathReady);
+        b.mark(sibling);
+        if(!vectorBase){
+            b.branchZero(basePath.used(),pathReady);b.branchZero(eq(b,basePath.used(),candidate.used()),pathReady);
+            Reg last=sub(b,basePath.used(),b.literal(1)),baseLast=row(b,basePath,last,invalid),otherLast=row(b,candidate,last,invalid);
+            b.branchZero(eq(b,field(b,baseLast,"PathStepRecord","step_kind"),b.literal(R8NativeSidecars.enumCode("ENUM_PATH_KIND","INDEX"))),pathReady);
+            Table prefix=new Table(basePath.descriptor(),basePath.base(),last,basePath.capacity(),basePath.extent(),basePath.kind(),basePath.stride());
+            b.branchZero(pathPrefix(b,prefix,candidate,invalid),pathReady);b.move(match,indexStep(b,otherLast,expectedIndex));
+        }
+        b.mark(pathReady);b.branchZero(match,next);Reg state=field(b,item,k,"value_state");
+        require(b,not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")))),invalid);
+        Label nonLive=b.label("lane-cell-not-live");b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),nonLive);
+        constant(b,foundLive,0,invalid);b.literal(foundLive,1);b.move(found,item);
+        if(!write)expectedField(b,item,k,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),guard);
+        b.jump(next);b.mark(nonLive);
+        if(write){b.branchZero(not(b,foundLive),next);b.move(found,item);}
+        b.mark(next);advanceIndex(b,i);b.jump(scan);b.mark(done);return found;
+    }
+    static Reg vectorRootCell(R8WordBuilder b,Reg directory,Reference base,Reg vectorType,Reg size,Label guard,Label invalid){
+        return laneCell(b,directory,base,base,vectorType,size,0,false,true,guard,invalid);
+    }
+    private static void advanceIndex(R8WordBuilder b,Reg index){b.move(index,add(b,index,b.literal(1)));}
+    private static Reg indexStep(R8WordBuilder b,Reg step,Reg expected){
+        String path="PathStepRecord";return and(b,eq(b,field(b,step,path,"step_kind"),b.literal(R8NativeSidecars.enumCode("ENUM_PATH_KIND","INDEX"))),
+                and(b,eq(b,field(b,step,path,"value_lo"),expected),and(b,eq(b,field(b,step,path,"value_hi"),b.literal(0)),eq(b,field(b,step,path,"tag_type_index"),b.literal(0)))));
     }
     record RawCells(Reg base,Reg count){}
     /** Stage exact affected live typed cells; raw byte writes cannot transfer owner or recreate a typed proof. */
@@ -104,6 +253,44 @@ final class R8NativeMemoryTransaction {
         setField(b,item,cell,"initialized",b.literal(R8NativeSidecars.enumCode("ENUM_INIT_STATE","UNINITIALIZED")));
         for(String name:List.of("active_member","tag_present","tag_type","tag_lo","tag_hi","owner_scope","descriptor_id"))setField(b,item,cell,name,b.literal(0));
         b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);
+    }
+    /** Destructive plain typed load stages every affected live logical cell, including zero-stride paths. */
+    static RawCells preparePlainMoveCells(R8WordBuilder b,Reg directory,AccessPlan plan,R8NativeRaceLowering.Region scratch,Label unavailable,Label ownership,Label invalid){
+        Reference ref=plan.reference();String k="TypedCellRecord";Table cells=table(b,directory,k,invalid),types=table(b,directory,"TypeLayoutRecord",invalid);
+        Table ids=slice(b,directory,field(b,ref.allocation(),"AllocationHeader","cell_table_ref"),"ID_WORD",invalid),selectedPath=referencePath(b,directory,ref,invalid);
+        equal(b,checkedMultiply(b,scratch.capacity(),8,invalid),scratch.extent(),invalid);Label noScratch=b.label("plain-move-no-scratch");
+        b.branchZero(scratch.capacity(),noScratch);pointer(b,scratch.base(),8,invalid);nonzero(b,scratch.chargeId(),invalid);checkedAdd(b,scratch.base(),scratch.extent(),invalid);b.mark(noScratch);
+        Reg end=checkedAdd(b,ref.offset(),plan.access().size(),invalid),i=b.fresh(),used=b.fresh(),selected=b.fresh();for(Reg r:List.of(i,used,selected))b.literal(r,0);
+        Label scan=b.label("plain-move-cell-preflight"),next=b.label("plain-move-cell-next"),done=b.label("plain-move-cells-ready");
+        b.mark(scan);b.branchZero(ult(b,i,ids.used()),done);Reg item=lookup(b,cells,loadWord(b,row(b,ids,i,invalid),0),invalid);
+        equal(b,field(b,item,k,"allocation_id"),ref.allocationId(),invalid);equal(b,field(b,item,k,"generation"),ref.generation(),invalid);
+        Reg lo=field(b,item,k,"lower"),hi=field(b,item,k,"upper"),state=field(b,item,k,"value_state");atMost(b,lo,hi,invalid);
+        Table path=slice(b,directory,field(b,item,k,"path_slice"),"PATH_STEP",invalid);
+        Reg ancestor=pathPrefix(b,path,selectedPath,invalid),descendant=pathPrefix(b,selectedPath,path,invalid);
+        Reg overlap=and(b,and(b,ult(b,ref.offset(),hi),ult(b,lo,end)),and(b,not(b,eq(b,plan.access().size(),b.literal(0))),ult(b,lo,hi)));
+        Reg encloses=and(b,not(b,ult(b,lo,ref.offset())),not(b,ult(b,end,hi))),enclosed=and(b,not(b,ult(b,ref.offset(),lo)),not(b,ult(b,hi,end)));
+        b.branchZero(binary(b,"OR",overlap,binary(b,"OR",and(b,ancestor,enclosed),and(b,descendant,encloses))),next);
+        require(b,not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")))),invalid);
+        b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),next);
+        Reg type=lookup(b,types,field(b,item,k,"type_index"),invalid);constant(b,and(b,field(b,type,"TypeLayoutRecord","lifecycle_flags"),b.literal(128)),0,ownership);constant(b,field(b,item,k,"owner_scope"),0,ownership);
+        b.move(selected,binary(b,"OR",selected,eq(b,item,plan.cell())));require(b,ult(b,used,scratch.capacity()),unavailable);
+        b.storeWord(add(b,scratch.base(),binary(b,"SHL",used,b.literal(3))),0,item);advanceIndex(b,used);
+        b.mark(next);advanceIndex(b,i);b.jump(scan);b.mark(done);nonzero(b,selected,invalid);return new RawCells(scratch.base(),used);
+    }
+    static void applyPlainMove(R8WordBuilder b,AccessPlan access,R8NativeManagedLowering.ValueShape result,BitmapPlan bitmap,RawCells cells){
+        for(var piece:result.pieces()){
+            if((piece.bitOffset()&7)!=0||(piece.bitWidth()&7)!=0)throw invalid("Exact plain move scalar pieces required");
+            Reg word=b.fresh();b.literal(word,0);for(int byteIndex=0;byteIndex<piece.bitWidth()/8;byteIndex++){
+                Reg value=loadByte(b,access.access().address(),piece.bitOffset()/8+byteIndex);if(byteIndex!=0)value=binary(b,"SHL",value,b.literal(8L*byteIndex));
+                b.move(word,binary(b,"OR",word,value));
+            }b.move(piece.register(),word);
+        }
+        markBytes(b,bitmap,false);
+        Reg i=b.fresh();b.literal(i,0);Label loop=b.label("plain-move-cell-commit"),done=b.label("plain-move-cell-committed");
+        b.mark(loop);b.branchZero(ult(b,i,cells.count()),done);Reg cell=loadWord(b,add(b,cells.base(),binary(b,"SHL",i,b.literal(3))),0);
+        setField(b,cell,"TypedCellRecord","value_state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED")));
+        setField(b,cell,"TypedCellRecord","initialized",b.literal(R8NativeSidecars.enumCode("ENUM_INIT_STATE","UNINITIALIZED")));
+        advanceIndex(b,i);b.jump(loop);b.mark(done);
     }
     /** Plain bytes cannot retire a live linear value through an overlapping differently typed reference. */
     private static void guardPlainOverwrite(R8WordBuilder b,Reg directory,Reference ref,Reg size,Label denied,Label invalid){
@@ -138,9 +325,10 @@ final class R8NativeMemoryTransaction {
     }
     private static void ordinaryAuthority(R8WordBuilder b,Reg directory,Reference ref,Reg actor,Reg scope,Reg size,boolean write,Label denied,Label invalid){
         String allocation="AllocationHeader",descriptor="DescriptorHeader",lease="LeaseRecord";
-        equal(b,field(b,ref.descriptor(),descriptor,"owner_actor_id"),actor,denied);
-        equal(b,field(b,ref.descriptor(),descriptor,"scope_id"),scope,denied);
-        equal(b,field(b,ref.payload(),"ReferencePayload","owner_actor_id"),actor,denied);
+        if(ref.registeredPath()==null){
+            equal(b,field(b,ref.descriptor(),descriptor,"owner_actor_id"),actor,denied);equal(b,field(b,ref.descriptor(),descriptor,"scope_id"),scope,denied);
+            equal(b,field(b,ref.payload(),"ReferencePayload","owner_actor_id"),actor,denied);
+        }
         Table owners=table(b,directory,"OwnerScopeRecord",invalid);
         Reg holder=lookup(b,owners,scope,invalid),original=lookup(b,owners,field(b,ref.allocation(),allocation,"scope_id"),invalid);
         equal(b,field(b,holder,"OwnerScopeRecord","actor_id"),actor,invalid);
@@ -281,6 +469,78 @@ final class R8NativeMemoryTransaction {
         Reg offset=binary(b,"LSHR",index,b.literal(3)),mask=binary(b,"SHL",b.literal(1),and(b,index,b.literal(7))),address=add(b,base,offset),old=loadByte(b,address,0);
         Reg clear=and(b,old,binary(b,"XOR",mask,b.literal(0xff))),bit=binary(b,"MULLO",mask,initialized);
         b.storeByte(address,0,binary(b,"OR",clear,bit));
+    }
+    /** Exact preflighted lane map addresses; only selected lane bytes become initialized. */
+    static void initializeLane(R8WordBuilder b,Reg initializedBase,Reg knownBase,Reg offset,Reg count,Reg cell){
+        Reg i=b.fresh();b.literal(i,0);Label loop=b.label("lane-init-commit"),known=b.label("lane-init-known"),done=b.label("lane-init-ready"),skipCell=b.label("lane-cell-unchanged");
+        b.mark(loop);b.branchZero(ult(b,i,count),done);Reg index=add(b,offset,i);bitmapSet(b,initializedBase,index,b.literal(1));
+        b.branchZero(knownBase,known);bitmapSet(b,knownBase,index,b.literal(1));b.mark(known);advanceIndex(b,i);b.jump(loop);b.mark(done);
+        b.branchZero(cell,skipCell);markPlainCell(b,cell);b.mark(skipCell);
+    }
+    static void markPlainCell(R8WordBuilder b,Reg cell){
+        setField(b,cell,"TypedCellRecord","value_state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID")));
+        setField(b,cell,"TypedCellRecord","initialized",b.literal(R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED")));
+    }
+    record PlainStoreCells(Reg base,Reg count){}
+    /** Refresh only exact declared plain descendants; raw aliases are invalidated and enclosing owner paths stay live. */
+    static PlainStoreCells preparePlainStoreCells(R8WordBuilder b,Reg directory,AccessPlan access,R8NativeManagedLowering.Environment env,
+                                                  R8TypedCore.Type valueType,R8NativeRaceLowering.Region scratch,Label unavailable,Label ownership,Label invalid){
+        var recipe=R8NativeCellLowering.zeroPlan(env,valueType);if(recipe==null)throw invalid("Exact plain typed descendant recipe unavailable");
+        var bound=R8NativeCellLowering.bind(b,env,directory,recipe,invalid);
+        Reference ref=access.reference();String k="TypedCellRecord";Table cells=table(b,directory,k,invalid),types=table(b,directory,"TypeLayoutRecord",invalid);
+        Table ids=slice(b,directory,field(b,ref.allocation(),"AllocationHeader","cell_table_ref"),"ID_WORD",invalid),basePath=referencePath(b,directory,ref,invalid);
+        equal(b,checkedMultiply(b,scratch.capacity(),8,invalid),scratch.extent(),invalid);Label noScratch=b.label("plain-store-no-scratch");
+        b.branchZero(scratch.capacity(),noScratch);pointer(b,scratch.base(),8,invalid);nonzero(b,scratch.chargeId(),invalid);checkedAdd(b,scratch.base(),scratch.extent(),invalid);b.mark(noScratch);
+        Reg end=checkedAdd(b,ref.offset(),access.access().size(),invalid),i=b.fresh(),used=b.fresh();b.literal(i,0);b.literal(used,0);
+        Label scan=b.label("plain-store-cell-preflight"),next=b.label("plain-store-cell-next"),done=b.label("plain-store-cells-ready");
+        b.mark(scan);b.branchZero(ult(b,i,ids.used()),done);Reg item=lookup(b,cells,loadWord(b,row(b,ids,i,invalid),0),invalid);
+        equal(b,field(b,item,k,"allocation_id"),ref.allocationId(),invalid);equal(b,field(b,item,k,"generation"),ref.generation(),invalid);b.branchZero(not(b,eq(b,item,access.cell())),next);
+        Reg lo=field(b,item,k,"lower"),hi=field(b,item,k,"upper"),state=field(b,item,k,"value_state"),typeIndex=field(b,item,k,"type_index");atMost(b,lo,hi,invalid);
+        Table path=slice(b,directory,field(b,item,k,"path_slice"),"PATH_STEP",invalid);
+        Reg ancestor=pathPrefix(b,path,basePath,invalid),descendant=pathPrefix(b,basePath,path,invalid);
+        Reg overlap=and(b,and(b,ult(b,ref.offset(),hi),ult(b,lo,end)),and(b,not(b,eq(b,access.access().size(),b.literal(0))),ult(b,lo,hi)));
+        Reg encloses=and(b,not(b,ult(b,lo,ref.offset())),not(b,ult(b,end,hi))),enclosed=and(b,not(b,ult(b,ref.offset(),lo)),not(b,ult(b,hi,end)));
+        b.branchZero(binary(b,"OR",overlap,binary(b,"OR",and(b,ancestor,enclosed),and(b,descendant,encloses))),next);
+        require(b,not(b,eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")))),invalid);
+        Label notDescendant=b.label("plain-store-no-declared-descendant"),staged=b.label("plain-store-cell-staged");Reg action=b.fresh();b.literal(action,0);
+        b.branchZero(descendant,notDescendant);
+        Reg declared=declaredCell(b,bound,path,basePath.used(),ref.offset(),typeIndex,lo,hi,invalid);
+        b.branchZero(declared,notDescendant);b.literal(action,1);
+        for(String field:List.of("active_member","tag_present","tag_type","tag_lo","tag_hi","owner_scope","descriptor_id"))constant(b,field(b,item,k,field),0,invalid);
+        b.jump(staged);b.mark(notDescendant);
+        // Proper containing typed paths remain valid when one declared plain component is replaced.
+        b.branchZero(not(b,and(b,ancestor,and(b,enclosed,ult(b,path.used(),basePath.used())))),next);
+        b.branchZero(eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),next);
+        Reg type=lookup(b,types,typeIndex,invalid);constant(b,and(b,field(b,type,"TypeLayoutRecord","lifecycle_flags"),b.literal(128)),0,ownership);constant(b,field(b,item,k,"owner_scope"),0,ownership);
+        b.mark(staged);Reg words=checkedAdd(b,used,b.literal(2),invalid);atMost(b,words,scratch.capacity(),unavailable);
+        Reg slot=add(b,scratch.base(),binary(b,"SHL",used,b.literal(3)));b.storeWord(slot,0,item);b.storeWord(slot,8,action);b.move(used,words);
+        b.mark(next);advanceIndex(b,i);b.jump(scan);b.mark(done);return new PlainStoreCells(scratch.base(),binary(b,"LSHR",used,b.literal(1)));
+    }
+    private static Reg declaredCell(R8WordBuilder b,R8NativeCellLowering.Bound bound,Table path,Reg position,Reg offset,Reg actualType,Reg lower,Reg upper,Label invalid){
+        Reg result=b.fresh();b.literal(result,0);Label children=b.label("plain-store-declared-child"),done=b.label("plain-store-declared-result");
+        b.branchZero(eq(b,position,path.used()),children);
+        b.move(result,and(b,eq(b,bound.type(),actualType),and(b,eq(b,offset,lower),eq(b,checkedAdd(b,offset,b.literal(bound.plan().size()),invalid),upper))));b.jump(done);
+        b.mark(children);
+        for(var child:bound.children()){
+            Label next=b.label("plain-store-declared-next");Reg step=row(b,path,position,invalid);var expected=child.step();
+            b.branchZero(eq(b,field(b,step,"PathStepRecord","step_kind"),expected.kind()),next);
+            b.branchZero(eq(b,field(b,step,"PathStepRecord","value_hi"),expected.high()),next);b.branchZero(eq(b,field(b,step,"PathStepRecord","tag_type_index"),expected.tagType()),next);
+            Reg index=b.literal(0);if(child.child().pathKind().equals("INDEX")){
+                index=field(b,step,"PathStepRecord","value_lo");b.branchZero(ult(b,index,b.literal(child.child().repeat())),next);
+            }else b.branchZero(eq(b,field(b,step,"PathStepRecord","value_lo"),expected.low()),next);
+            Reg nestedOffset=checkedAdd(b,checkedAdd(b,offset,b.literal(child.child().offset()),invalid),checkedMultiply(b,index,child.child().stride(),invalid),invalid);
+            Reg matched=declaredCell(b,child.target(),path,add(b,position,b.literal(1)),nestedOffset,actualType,lower,upper,invalid);
+            b.branchZero(matched,next);b.literal(result,1);b.jump(done);b.mark(next);
+        }
+        b.mark(done);return result;
+    }
+    static void applyPlainStoreCells(R8WordBuilder b,PlainStoreCells plan){
+        String k="TypedCellRecord";Reg i=b.fresh();b.literal(i,0);Label scan=b.label("plain-store-cell-publish"),invalidate=b.label("plain-store-cell-invalidate"),next=b.label("plain-store-cell-publish-next"),done=b.label("plain-store-cells-published");
+        b.mark(scan);b.branchZero(ult(b,i,plan.count()),done);Reg slot=add(b,plan.base(),binary(b,"SHL",i,b.literal(4))),cell=loadWord(b,slot,0);
+        b.branchZero(loadWord(b,slot,8),invalidate);markPlainCell(b,cell);b.jump(next);
+        b.mark(invalidate);setField(b,cell,k,"value_state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED")));setField(b,cell,k,"initialized",b.literal(R8NativeSidecars.enumCode("ENUM_INIT_STATE","UNINITIALIZED")));
+        for(String name:List.of("active_member","tag_present","tag_type","tag_lo","tag_hi","owner_scope","descriptor_id"))setField(b,cell,k,name,b.literal(0));
+        b.mark(next);advanceIndex(b,i);b.jump(scan);b.mark(done);
     }
     /** Each old source byte and the corresponding old initialization bit are consumed before writing that destination index. */
     static void applyRawCopy(R8WordBuilder b,RawCopy copy){

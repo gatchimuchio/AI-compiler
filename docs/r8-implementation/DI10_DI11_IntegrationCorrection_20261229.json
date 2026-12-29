@@ -1,0 +1,60 @@
+{
+  "schema": "AIC.R8.ImplementationIntegrationCorrection/1",
+  "subject": "AICompiler",
+  "basis_commit": "79a0696a757af13a3fcb798f4f697c8dde635c1f",
+  "design_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
+  "affected_units": {
+    "DI10": {
+      "state": "CONSTRUCTED",
+      "design_basis": [
+        "DP10_FinalProducerServices.jsonl",
+        "DP10_FinalServiceRegistry.jsonl"
+      ],
+      "correction": "owner.recipientの既存thread<R>・task<R>の正規2 SignatureRefテンプレートを実nominal型、READ/CALL_ONLY/FORBID BORROW、同一結果/効果とcanonical identity/hashで解決。固定2 caseも維持。"
+    },
+    "DI11": {
+      "state": "CONSTRUCTED",
+      "design_basis": [
+        "DP15_FinalStandardServicePlanBindingsContract.jsonl",
+        "DP11_FinalConcurrencyContract.jsonl"
+      ],
+      "correction": "STD-THREAD-TASK-SYNCの正のsemaphore acquire/release count契約に参照実行器も整合。create初期count 0は保持。"
+    }
+  },
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8ServiceDomain.java",
+      "unit": "DI10",
+      "previous_sha256": "02ebc8a49ab614fbcba289c0fe95f6a08d3683394267272a502897d0bcfff026",
+      "sha256": "67f95bbf6005a05a1728882d8c745009478aa023221b901a126417f2536ea6fb",
+      "bytes": 44661
+    },
+    {
+      "path": "src/main/java/aic/R8ServiceRegistry.java",
+      "unit": "DI10",
+      "previous_sha256": "0d236f1e818d7a02ef5de31e6ca6cbd93ef127ed8db4e5db9319eb072d5438a7",
+      "sha256": "76f6cb7c17acb8269999d1a8db1bd7cac19d3ed71545614f8f9bf424db36092a",
+      "bytes": 10973
+    },
+    {
+      "path": "src/main/java/aic/R8SyncRuntime.java",
+      "unit": "DI11",
+      "previous_sha256": "ce0b1fdb46ac9b1af517b7f3b8c65f8faa0515c7e8547293a67a864be66117a9",
+      "sha256": "12ceadfc8984de7b119f307ac3e0b0aae0a8402a1c0affe435a27911705a4de3",
+      "bytes": 30103
+    }
+  ],
+  "construction": {
+    "jdk": "Microsoft OpenJDK 17.0.20.1",
+    "command": "javac --release 17 --add-modules jdk.incubator.foreign -encoding UTF-8 -d <private-index-class-output> <192 Java index blobs>",
+    "exit_code": 0,
+    "sources": 192,
+    "class_files": 1942,
+    "class_bytes": 9567359,
+    "staged_sources_sha256": "76342005f04da025e2380b3623be69e7979ae4befeb7ed2e8f6f2533af95e333",
+    "diagnostic": "jdk.incubator.foreign module warning",
+    "product_execution": "NOT_RUN",
+    "quality": "NOT_RUN"
+  },
+  "quality": "NOT_RUN"
+}

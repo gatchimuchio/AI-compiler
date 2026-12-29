@@ -17,10 +17,10 @@ final class R8NativeTaggedAtomic {
     private static final long PREPARED=1,STARTED=2,KNOWN=3;
 
     record Storage(Reg carrier,Reg base,Reg extent,Reg charge,Reg actors,Reg slotsPerActor,
-                   Reg actorSlot,Reg slotOrdinal,Reg actorGeneration,Reg event,Reg sourceSite,
+                   Reg actorSlot,Reg slotOrdinal,Reg actorId,Reg actorGeneration,Reg event,Reg sourceSite,
                    Reg location,Reg generation,Reg initialEvent,Reg ownSlot) {
         Storage { for(Reg value:List.of(carrier,base,extent,charge,actors,slotsPerActor,actorSlot,slotOrdinal,
-                actorGeneration,event,sourceSite,location,generation,initialEvent,ownSlot))Objects.requireNonNull(value); }
+                actorId,actorGeneration,event,sourceSite,location,generation,initialEvent,ownSlot))Objects.requireNonNull(value); }
     }
     record Observed(Reg priorCarrier,Reg priorRaw,Reg priorTag,Reg priorModification,Reg publishedTag,
                     Reg newRaw,Reg success,Reg modified,Reg ownSlot) {}
@@ -33,6 +33,14 @@ final class R8NativeTaggedAtomic {
     record Binding(Storage storage,R8AtomicDomain.NativeProof proof,Relations relations) {
         Binding { Objects.requireNonNull(storage);Objects.requireNonNull(proof);Objects.requireNonNull(relations); }
     }
+    record FenceReservation(Reg eventId,Reg reservation,Reg oldToken,Reg successorToken){FenceReservation{for(Reg r:List.of(eventId,reservation,oldToken,successorToken))Objects.requireNonNull(r);}}
+    interface FenceTrace {
+        FenceReservation prepare(R8WordBuilder b,R8AtomicDomain.Binding accepted,Reg token,Label denied,Label unknown);
+        /** Actual nonblocking typed fence/SC relation observation. Retain the started event on failure. */
+        Reg observe(R8WordBuilder b,R8AtomicDomain.Binding accepted,FenceReservation actual);
+        void unknown(R8WordBuilder b,R8AtomicDomain.Binding accepted,FenceReservation actual);
+    }
+    record FenceBinding(R8AtomicDomain.NativeProof proof,Reg actorId,Reg actorGeneration,Reg sourceSite,FenceTrace trace){FenceBinding{for(Object value:List.of(proof,actorId,actorGeneration,sourceSite,trace))Objects.requireNonNull(value);}}
     private R8NativeTaggedAtomic(){}
 
     private static Imm bit(int value){return new Imm(BigInteger.valueOf(value),1,"UNSIGNED");}
@@ -72,7 +80,7 @@ final class R8NativeTaggedAtomic {
     }
     private static Reg prepare(R8WordBuilder b,Storage s,int width,Label bad){
         pointer(b,s.carrier(),8,bad);pointer(b,s.base(),8,bad);nonzero(b,s.charge(),bad);nonzero(b,s.actors(),bad);nonzero(b,s.slotsPerActor(),bad);
-        nonzero(b,s.actorGeneration(),bad);nonzero(b,s.event(),bad);nonzero(b,s.sourceSite(),bad);nonzero(b,s.location(),bad);nonzero(b,s.generation(),bad);nonzero(b,s.initialEvent(),bad);
+        nonzero(b,s.actorId(),bad);nonzero(b,s.actorGeneration(),bad);nonzero(b,s.event(),bad);nonzero(b,s.sourceSite(),bad);nonzero(b,s.location(),bad);nonzero(b,s.generation(),bad);nonzero(b,s.initialEvent(),bad);
         require(b,ult(b,s.actorSlot(),s.actors()),bad);require(b,ult(b,s.slotOrdinal(),s.slotsPerActor()),bad);
         Reg count=multiplyExact(b,s.actors(),s.slotsPerActor(),bad);atMost(b,count,b.literal(BigInteger.ONE.shiftLeft(64-width).subtract(BigInteger.ONE)),bad);
         equal(b,s.extent(),checkedMultiply(b,count,R8NativeSidecars.stride(SLOT),bad),bad);checkedAdd(b,s.base(),s.extent(),bad);
@@ -120,5 +128,12 @@ final class R8NativeTaggedAtomic {
         b.mark(unknown);setField(b,s.ownSlot(),SLOT,"observed_state",b.literal(4));physicalFence(b);b.jump(unresolved);
         b.mark(denied);b.status(3);b.mark(done);
         return new R8NativeAtomicLowering.Result(store?null:new WordBits(priorRaw,null,width),cas?success:null);
+    }
+    static Reg fence(R8WordBuilder b,R8AtomicDomain.Binding admitted,FenceBinding binding,Reg token,Label unresolved){
+        var request=admitted.request();if(admitted.managed()||!request.fence()||request.graph().target()!=b.target()||binding.proof()!=admitted.nativeProof()||binding.proof().physicalCarrierBits()!=null)throw invalid("Exact admitted native fence proof required");
+        Label denied=b.label("native-fence-not-started"),unknown=b.label("native-fence-observation-unknown"),done=b.label("native-fence-observed");
+        FenceReservation actual=binding.trace().prepare(b,admitted,token,denied,unresolved);nonzero(b,actual.eventId(),denied);nonzero(b,actual.reservation(),denied);equal(b,actual.oldToken(),token,denied);nonzero(b,actual.successorToken(),denied);
+        physicalFence(b);constant(b,binding.trace().observe(b,admitted,actual),0,unknown);b.jump(done);
+        b.mark(unknown);binding.trace().unknown(b,admitted,actual);b.jump(unresolved);b.mark(denied);b.status(3);b.mark(done);return actual.successorToken();
     }
 }

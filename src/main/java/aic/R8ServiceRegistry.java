@@ -1,6 +1,7 @@
 package aic;
 
 import aic.R8TypedCore.*;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -90,6 +91,24 @@ final class R8ServiceRegistry {
                 .orElseThrow(()->new AicException("E_TYPE","Unknown registered capability rights class"));
     }
     static Map<String,Object> producerSignature(String service,String signatureId){return Holder.CATALOG.producerSignatures.get(service+"/"+signatureId);}
+    /** Exact adopted nominal handle template, using the actual typed argument identity and canonical signature bytes. */
+    static Map<String,Object> producerSignature(String service,String signatureId,List<Type> arguments){
+        Map<String,Object> frozen=producerSignature(service,signatureId);if(frozen!=null)return frozen;
+        if(!"owner.recipient".equals(service)||arguments.size()!=1)return null;Type argument=arguments.get(0);
+        String selected=switch(argument.kind()){case THREAD->"NATIVE_THREAD_HANDLE";case TASK->"MANAGED_TASK_HANDLE";default->null;};if(selected==null)return null;
+        Map<String,Object> adopted=row(service);Map<String,Object> template=null,base=null;
+        for(Object item:Json.array(adopted.get("logical_inputs"))){Map<String,Object> entry=Json.object(item);if(selected.equals(entry.get("case")))template=entry;else if(entry.get("signature_identity_value") instanceof List<?> list&&list.size()==6&&"APPROVED_SCOPE".equals(list.get(2)))base=entry;}
+        if(template==null||base==null)throw defect("Exact owner recipient nominal signature template is unavailable");
+        List<Object> identity=Json.array(template.get("signature_identity_template"));if(identity.size()!=6||!List.of("AIC.R8.ServiceSignature/1",service,selected).equals(identity.subList(0,3))||!List.of("exact "+argument.kind().wire()+" TypeRef").equals(identity.get(3))||!"SYNC".equals(identity.get(5)))throw defect("Owner recipient signature template identity differs");
+        String result=Json.text(identity.get(4));List<Object> actualIdentity=List.of(identity.get(0),service,selected,List.of(argument.id()),result,identity.get(5));
+        byte[] canonical=Json.canonicalBytes(actualIdentity,1_048_576);String id="r8.svc.sig."+Archive.sha256(Arrays.copyOf(canonical,canonical.length-1));if(!id.equals(signatureId))return null;
+        if(!"BORROW".equals(template.get("pass_mode")))throw defect("Owner recipient handle template must be nonconsuming BORROW");
+        Map<String,Object> policy=Json.object(template.get("borrow_policy"));if(!"READ".equals(policy.get("kind"))||!"CALL_ONLY".equals(policy.get("lifetime"))||!"FORBID".equals(policy.get("escape")))throw defect("Owner recipient handle template lifetime/rights differs");
+        Map<String,Object> signature=new LinkedHashMap<>(Json.object(base.get("signature")));signature.put("id",id);signature.put("params",List.of(Json.obj("id","arg0","type",argument.id(),"pass_mode",template.get("pass_mode"),"borrow_policy",policy)));signature.put("result_type",Json.obj("kind","SOME","value",result));
+        R8Schema.ofAsset("AIC_1_0.strict.candidate.schema.json").validate("Signature",signature);String digest=Archive.sha256(Json.canonicalBytes(signature,1_048_576));
+        return Json.obj("case",selected,"signature_identity_value",actualIdentity,"signature",signature,"signature_ref",Json.obj("id",id,"version","1","sha256",digest),"identity_bytes_rule","ID hash canonical value without final LF; exact immutable signature artifact hash standalone canonical with final LF.");
+    }
+
     static Map<String,Object> openedFile(){return Holder.CATALOG.openedFile;}
     static Set<String> strings(Object value){return Set.copyOf(Json.array(value).stream().map(Json::text).toList());}
     static String fixedResult(String expression){

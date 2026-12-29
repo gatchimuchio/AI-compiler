@@ -56,6 +56,27 @@ final class R8NativeActorLowering {
     Catalog catalog(){return catalog;}
     record ActorScope(Reg actor,Reg generation,Reg scope,Reg worker,Reg workerGeneration){}
     ActorScope scope(R8WordBuilder b,NativeContext context,Label invalid){Current c=current(b,context,invalid);Reg scope=get(b,c.actor(),ACTOR,"actor_scope");nonzero(b,scope,invalid);return new ActorScope(c.actorId(),c.actorGen(),scope,c.workerId(),c.workerGen());}
+    /** The actual admitted current worker, dispatch actor and active native semantic frame. The OS token is an opaque registered identity, never a raw user-supplied pthread value. */
+    record IdentityCurrent(Reg runtimeInstance,Reg runLedgerIdentity,Reg ledgerGeneration,Reg authority,Reg processScope,
+                           Reg workerId,Reg workerGeneration,Reg workerScope,Reg workerLifetime,Reg nativeThreadIdentity,Reg workerAdmission,
+                           Reg actorId,Reg actorGeneration,Reg actorScope,Reg actorLifecycle,Reg frameDepth,Reg frameSlot,Reg occurrenceSequence,Reg admissionOrdinal){}
+    static IdentityCurrent currentIdentity(R8WordBuilder b,NativeContext context,Label invalid){
+        Current c=current(b,context,invalid);Reg depth=actualDepth(b,c,invalid),slot=slotAtDepth(b,c,depth,invalid);
+        expectedField(b,slot,STEP,"evidence_state",STARTED,invalid);Reg seq=field(b,slot,STEP,"semantic_sequence"),ordinal=field(b,slot,STEP,"observed_admission_ordinal");nonzero(b,seq,invalid);nonzero(b,ordinal,invalid);
+        return new IdentityCurrent(loadWord(b,context.context(),48),field(b,c.ledger(),LEDGER,"run_ledger_identity"),field(b,c.ledger(),LEDGER,"ledger_generation"),field(b,c.ledger(),LEDGER,"authority_id"),get(b,c.workerRoot(),WORKER_CONTEXT,"process_scope"),
+                c.workerId(),c.workerGen(),get(b,c.worker(),WORKER,"worker_scope"),get(b,c.worker(),WORKER,"lifetime_id"),get(b,c.worker(),WORKER,"native_thread_identity"),get(b,c.worker(),WORKER,"admission_evidence_id"),
+                c.actorId(),c.actorGen(),get(b,c.actor(),ACTOR,"actor_scope"),get(b,c.actor(),ACTOR,"lifecycle_evidence_id"),depth,field(b,slot,STEP,"slot_id"),seq,ordinal);
+    }
+
+    record NativeActorIdentity(Reg actor,Reg generation,Reg scope,Reg ownerWorker,Reg ownerWorkerGeneration,Reg lifecycleEvidence){}
+    /** Current worker's actual native-thread actor is resolved independently from the current logical task/actor. */
+    static NativeActorIdentity nativeActorIdentity(R8WordBuilder b,NativeContext context,Reg actorId,Reg actorGeneration,Label invalid){
+        Current c=current(b,context,invalid);Reg root=c.workerRoot();Table actors=table(b,get(b,root,WORKER_CONTEXT,"actor_base"),get(b,root,WORKER_CONTEXT,"actor_capacity"),get(b,root,WORKER_CONTEXT,"actor_extent"),get(b,root,WORKER_CONTEXT,"actor_charge_id"),stride(ACTOR),invalid);
+        nonzero(b,actorId,invalid);nonzero(b,actorGeneration,invalid);Reg index=b.fresh("native-actor-index"),found=b.fresh("native-actor-registry-row");b.literal(index,0);b.literal(found,0);Label scan=b.label("native-actor-registry-scan"),next=b.label("native-actor-registry-next"),done=b.label("native-actor-registry-found");
+        b.mark(scan);b.branchZero(ult(b,index,actors.count()),done);Reg actor=item(b,actors,index,invalid);b.branchZero(eq(b,get(b,actor,ACTOR,"actor_id"),actorId),next);b.branchZero(eq(b,get(b,actor,ACTOR,"actor_generation"),actorGeneration),next);constant(b,found,0,invalid);
+        equal(b,get(b,actor,ACTOR,"owner_worker_id"),c.workerId(),invalid);equal(b,get(b,actor,ACTOR,"owner_worker_generation"),c.workerGen(),invalid);equal(b,get(b,actor,ACTOR,"actor_scope"),get(b,c.worker(),WORKER,"worker_scope"),invalid);expected(b,actor,ACTOR,"lifecycle_state",RUNNING,invalid);expected(b,actor,ACTOR,"reserved_zero",0,invalid);nonzero(b,get(b,actor,ACTOR,"lifecycle_evidence_id"),invalid);b.move(found,actor);
+        b.mark(next);b.move(index,add(b,index,b.literal(1)));b.jump(scan);b.mark(done);nonzero(b,found,invalid);return new NativeActorIdentity(get(b,found,ACTOR,"actor_id"),get(b,found,ACTOR,"actor_generation"),get(b,found,ACTOR,"actor_scope"),get(b,found,ACTOR,"owner_worker_id"),get(b,found,ACTOR,"owner_worker_generation"),get(b,found,ACTOR,"lifecycle_evidence_id"));
+    }
     private static Table table(R8WordBuilder b,Reg base,Reg count,Reg extent,Reg charge,int stride,Label bad){
         nonzero(b,count,bad);pointer(b,base,8,bad);nonzero(b,charge,bad);equal(b,checkedMultiply(b,count,stride,bad),extent,bad);checkedAdd(b,base,extent,bad);return new Table(base,count,extent,charge,stride);
     }
