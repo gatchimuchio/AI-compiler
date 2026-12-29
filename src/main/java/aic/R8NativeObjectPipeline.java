@@ -17,6 +17,8 @@ final class R8NativeObjectPipeline {
             require(accepted.graph().moduleId().equals(module.moduleId())&&accepted.graph().target().id.equals(targetProfile.get("id")),"Actual accepted module/target differs from native object pipeline");
         }
     }
+    record LowerRequest(Context context,R8StageJournal.Operation operation,ContentRef resource,String prefix){LowerRequest{for(Object v:List.of(context,operation,resource,prefix))Objects.requireNonNull(v);}}
+    private record PreparedLower(Context context,R8StageJournal.Operation operation,R8NativeCompilation authority,R8Lowering.PreparedModule module){}
     record Lowered(Context context,R8StageJournal.Operation operation,R8Lowering.Result actual){}
     record Encoded(Lowered lower,R8StageJournal.Operation operation,R8DirectEncoder.Result actual){}
     record ObjectProfiles(Map<String,Object> format,ContentRef formatRef,Map<String,Object> abi,ContentRef abiRef,
@@ -27,11 +29,24 @@ final class R8NativeObjectPipeline {
 
     static Lowered lower(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,Context context,
                          ContentRef actualResource,String prefix,R8SymbolJson.Checkpoint check){
+        return lowerAll(store,journal,List.of(new LowerRequest(context,operation,actualResource,prefix)),check).get(0);
+    }
+    /** Prepare every independently resolved accepted module before any machine body selection. */
+    static List<Lowered> lowerAll(R8EvidenceStore store,R8StageJournal journal,List<LowerRequest> requests,R8SymbolJson.Checkpoint check){
+        if(requests.isEmpty())throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Complete actual resolved LOWER population required");var resolved=requests.get(0).context().actualPlatform().compilerInstallation().resolved();Map<R8TypedCore.Graph,LowerRequest> byGraph=new java.util.IdentityHashMap<>();Set<String> operations=new java.util.HashSet<>();String attempt=requests.get(0).operation().attemptId();for(LowerRequest request:requests){check.check();var context=request.context();require(request.operation().stage()==R8Product.Stage.LOWER&&Objects.equals(attempt,request.operation().attemptId())&&operations.add(request.operation().id())&&context.actualPlatform().compilerInstallation().resolved()==resolved&&byGraph.putIfAbsent(context.accepted().graph(),request)==null,"Actual resolved LOWER stage/module population differs");}
+        List<PreparedLower> prepared=new java.util.ArrayList<>();for(var module:resolved.resolution().modules()){var request=byGraph.get(module.graph());require(request!=null&&request.context().module().equals(module.key()),"Actual independently resolved module has no exact LOWER request");prepared.add(prepare(store,journal,request,check));}require(prepared.size()==requests.size(),"Unresolved module LOWER request supplied");
+        var boundaries=R8NativeResolvedCompilation.prepare(store,prepared.stream().map(p->new R8NativeResolvedCompilation.Unit(p.authority(),p.module().legal(),p.module().passes())).toList(),check);List<Lowered> result=new java.util.ArrayList<>();for(PreparedLower unit:prepared)result.add(select(journal,unit,Objects.requireNonNull(boundaries.get(unit.context().accepted().graph()))));return List.copyOf(result);
+    }
+    private static PreparedLower prepare(R8EvidenceStore store,R8StageJournal journal,LowerRequest input,R8SymbolJson.Checkpoint check){
+        var context=input.context();var operation=input.operation();var actualResource=input.resource();String prefix=input.prefix();
         running(store,journal,operation,R8Product.Stage.LOWER,actualResource,check);
         for(ContentRef ref:List.of(context.accepted().typedRef(),context.accepted().reportRef(),context.resourceProfile(),context.staticLifecycle(),context.buildBasis()))store.verifyPresent(ref);
         require(journal.view(operation).inputRefs().contains(context.accepted().typedRef()),"Actual accepted typed module is absent from admitted LOWER input population");
         R8NativeCompilation authority=new R8NativeCompilation(store,context.accepted(),context.aggregate().layouts(context.accepted()),context.atomic(),context.services(),context.abi(),context.foreign(),context.budget().profile(),context.actualPlatform(),context.sections(),context.resourceProfile(),actualResource,prefix+"-native",check);
-        R8Lowering.Result actual=R8Lowering.build(store,journal,operation,context.accepted(),context.aggregate(),context.budget(),actualResource,context.resourceProfile(),context.targetProfile(),context.optimization(),context.staticLifecycle(),context.profiles(),context.sections(),authority,context.buildBasis(),prefix+"-lower",check);
+        R8Lowering.PreparedModule actual=R8Lowering.prepare(store,journal,operation,context.accepted(),context.aggregate(),context.budget(),actualResource,context.resourceProfile(),context.targetProfile(),context.optimization(),context.staticLifecycle(),context.profiles(),context.sections(),authority,context.buildBasis(),prefix+"-lower",check);return new PreparedLower(context,operation,authority,actual);
+    }
+    private static Lowered select(R8StageJournal journal,PreparedLower prepared,R8NativeSelector.Boundary boundary){
+        var context=prepared.context();var operation=prepared.operation();R8Lowering.Result actual=prepared.module().select(boundary);
         require(actual.legal().graph()==context.accepted().graph()&&actual.machine().mirRef().equals(journal.actualBoundOutput(operation,R8StageJournal.Role.MIR,"LEGALIZED_IR")),"Actual LOWER output differs from accepted module occurrence");
         // Finalize exact native object symbol and export plans while the actual selected placement is available.
         context.sections().symbols(actual);return new Lowered(context,operation,actual);

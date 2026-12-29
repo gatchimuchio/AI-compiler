@@ -6,6 +6,7 @@ import aic.R8MachineIR.Reg;
 import aic.R8NativeGuardLowering.NativeContext;
 import aic.R8NativeGuardLowering.StepSlot;
 import aic.R8NativeHelperPlans.Compiled;
+import aic.R8NativeHelperPlans.FunctionCall;
 import aic.R8NativeHelperPlans.FunctionEntry;
 import aic.R8NativeSelector.*;
 import aic.R8NativeValueLowering.Registers;
@@ -34,9 +35,12 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         R8NativeHelperPlans.NestedAuthority nestedPlans(R8NativePlanProducer.Registry actual);
         void registerSemanticSites(ContentRef catalog,R8NativeActorLowering.Catalog actual);
         /** Actual installed native transport sources. Product owns preselection, immutable registry and root body construction. */
-        R8NativeCompilerMaterial.Sources privateSources(R8LegalIR.Result legal,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries,R8NativePlanProducer.Registry actual);
+        R8NativeCompilerMaterial.Sources privateSources(R8LegalIR.Result legal,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries,R8NativePlanProducer.Registry actual,List<R8NativeExternalIncomingMaterial.Peer> resolvedPeers);
+        /** Bind actual caller-side loader/linkage sources after all owning bodies and CallPlans exist. */
+        R8NativeCompilerMaterial.ExternalSources externalPrivateSources(R8LegalIR.Result legal,List<R8NativeCompilerMaterial.OwningCallback> callbacks,List<R8NativeResolvedCompilation.SemanticCall> calls,Map<String,FunctionCall> lifecycle);
         /** Receive exact emitted actor source registrations from the owning module preselection, prior to complete resolved terminal catalog construction. */
         void registerActorTerminalSources(R8ModuleResolver.ResolvedGraph resolved,R8NativeExternalIncomingMaterial.Peer peer,List<R8NativeActorWorkerThunk.Binding> bindings);
+        void installActorTerminalCatalog(R8NativeActorTerminalCatalog actual);
         R8NativeFunctionTransport.Environment functionEnvironment(R8LegalIR.Result legal,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries);
         R8NativeActorServices.CheckpointAuthority taskCheckpoint(R8LegalIR.Operation operation);
         R8NativeArenaDispatch.RuntimeBinding arena(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
@@ -76,13 +80,38 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     private String id(String label){return prefix+"-"+label+"-"+ids.getAndIncrement();}
     @Override public R8LegalIR.HelperAuthority plans(){return plans;}
     @Override public Boundary functions(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared){
+        if(installation.resolved().resolution().modules().size()!=1)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Complete resolved native module preparation required before machine selection");
+        return R8NativeResolvedCompilation.prepare(store,List.of(new R8NativeResolvedCompilation.Unit(this,legal,prepared)),checkpoint).get(accepted.graph());
+    }
+    void prepareEntries(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared){
         if(actualLegal!=null||prepared.legal()!=legal||legal.graph()!=accepted.graph())throw defect("Exact single accepted legalization required");actualLegal=legal;
         R8NativeActorLowering.Catalog catalog=new R8NativeActorLowering.Catalog(legal);ContentRef ref=store.putBytes(id("site-catalog"),"application/json",Json.canonicalBytes(catalog.wire(),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),checkpoint::check));actors=new R8NativeActorLowering(catalog);platform.registerSemanticSites(ref,catalog);
         var functionRegistry=producer.registry().functions();Map<String,FunctionEntry> entries=new LinkedHashMap<>();for(Function function:accepted.graph().functions().values())entries.put(function.id(),plans.functionEntry(legal,function,functionRegistry));
-        functionEntries=Map.copyOf(entries);var privateSources=Objects.requireNonNull(platform.privateSources(legal,actors,plans,functionEntries,producer.registry()));compilerMaterial=R8NativeCompilerMaterial.bind(store,accepted,legal,serviceDomain,sectionProducer,producer,functionEntries,resourceProfile,resourceLedger,installation,privateSources,prefix+"-compiler-material",()->id("private-material"),checkpoint);protectedCalls=compilerMaterial.calls();protectedCalls.preselect(legal,plans,functionEntries,registry);
-        platform.registerActorTerminalSources(installation.resolved(),new R8NativeExternalIncomingMaterial.Peer(accepted,legal,serviceDomain),protectedCalls.terminalSources(legal));
-        functionOps=new R8NativeFunctionTransport(accepted.graph(),layouts,entries,protectedCalls,platform.functionEnvironment(legal,actors,plans,functionEntries),this::exitCleanup,this::allocateVariadicPack,this::managed,()->id("private-call"),checkpoint);return new SourceBoundary();
+        functionEntries=Map.copyOf(entries);
     }
+    R8NativeExternalIncomingMaterial.Peer peer(){return new R8NativeExternalIncomingMaterial.Peer(accepted,Objects.requireNonNull(actualLegal),serviceDomain);}
+    R8ModuleResolver.ResolvedGraph resolvedGraph(){return installation.resolved();}
+    Map<String,FunctionEntry> entries(){return Objects.requireNonNull(functionEntries);}
+    R8Budget.Profile budgetProfile(){return budget;}
+    String resolvedArtifactId(String purpose){return id(purpose);}
+    boolean requiresExternalLifecycle(){return installation.intent().emittedKind()==R8Product.ArtifactKind.EXE;}
+    void prepareOwned(List<R8NativeExternalIncomingMaterial.Peer> peers){
+        if(compilerMaterial!=null||actualLegal==null)throw defect("Actual all-module entry registration must precede one owning plan pass");var source=Objects.requireNonNull(platform.privateSources(actualLegal,actors,plans,functionEntries,producer.registry(),peers));
+        if(source.peers().size()!=peers.size()||source.peers().stream().anyMatch(p->peers.stream().noneMatch(expected->expected.accepted()==p.accepted()&&expected.legal()==p.legal()&&expected.services()==p.services())))throw defect("Actual owning native transport peer sources differ from product all-module preparation");
+        compilerMaterial=R8NativeCompilerMaterial.bind(store,accepted,actualLegal,serviceDomain,sectionProducer,producer,functionEntries,resourceProfile,resourceLedger,installation,source,prefix+"-compiler-material",()->id("private-material"),checkpoint);producer.prepareOwned(actualLegal,plans,functionEntries,compilerMaterial.compilerPreflight());
+    }
+    R8NativeCompilerMaterial material(){return Objects.requireNonNull(compilerMaterial);}
+    R8NativePlanProducer.Call ownSemanticCall(FunctionEntry callee,R8NativeHelperPlans.CallAuthority authority){if(entries().get(callee.function().id())!=callee)throw defect("Actual immutable semantic CallPlan belongs to another owning module");return producer.call(plans.functionCall(callee,authority));}
+    ContentRef publishOwningSemantic(R8TypedCore.Graph caller,R8LegalIR.Operation source,R8ModuleResolver.Import dependency,R8NativePlanProducer.Call plan){
+        var actual=plan.actual();if(dependency.owner()!=caller||dependency.module().graph()!=accepted.graph()||dependency.function()!=actual.entry().function()||!actual.authority().siteId().equals(source.id())||producer.call(actual)!=plan)throw defect("Actual owning semantic call declaration differs from resolved module source");ContentRef registration=store.putBytes(id("owning-external-semantic-call"),"application/json",Json.canonicalBytes(Json.obj("kind","NATIVE_OWNING_SEMANTIC_CALL_PLAN","state","COMPILE_PLAN","resolved_graph_ref",installation.resolved().graphRef().wire(),"owner_module_id",accepted.graph().moduleId(),"actual_source",source.source().wire(),"actual_import_id",dependency.declaration().id(),"actual_dependency_resolution_ref",dependency.evidence().wire(),"function_entry_ref",actual.entry().ref().wire(),"call_plan_ref",actual.ref().wire(),"actual_source_binding_ref",actual.authority().source().wire(),"immutable_plan_bytes_ref",actual.planBytes().wire(),"actual_private_code_symbol_id",plan.callee().symbolId(),"actual_immutable_plan_symbol_id",plan.symbolId(),"actual_plan_symbol_registration_ref",plan.proof().wire(),"actual_body_declaration_ref",plan.callee().declaration().wire(),"runtime_pointer_registration","NOT_RUN"),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),checkpoint::check));material().publishOwningSemantic(actual,registration);return registration;
+    }
+    Boundary bindExternal(List<R8NativeCompilerMaterial.OwningCallback> callbacks,List<R8NativeResolvedCompilation.SemanticCall> semantic,Map<String,FunctionCall> lifecycle){
+        if(protectedCalls!=null||compilerMaterial==null)throw defect("Actual owning native preselection must precede one resolved caller freeze");var external=Objects.requireNonNull(platform.externalPrivateSources(actualLegal,callbacks,semantic,lifecycle));for(var owning:callbacks){var population=Objects.requireNonNull(external.callbacks().get(owning.operation().id()),"Actual caller-side resolved callback population absent");var selected=population.candidates().stream().filter(c->c.importId().equals(owning.importId())).toList();if(selected.size()!=1||selected.get(0).call()!=owning.plan().actual()||!selected.get(0).owningRegistration().equals(owning.registration()))throw defect("Actual caller callback linkage does not bind the product-owned callee CallPlan");}compilerMaterial.bindExternalSources(serviceDomain,external,lifecycle);protectedCalls=compilerMaterial.calls();protectedCalls.preselect(actualLegal,plans,functionEntries,registry);
+        platform.registerActorTerminalSources(installation.resolved(),peer(),protectedCalls.terminalSources(actualLegal));
+        functionOps=new R8NativeFunctionTransport(accepted.graph(),layouts,functionEntries,protectedCalls,platform.functionEnvironment(actualLegal,actors,plans,functionEntries),this::exitCleanup,this::allocateVariadicPack,this::managed,()->id("private-call"),checkpoint);return new SourceBoundary();
+    }
+    List<R8NativeActorWorkerThunk.Binding> terminalSources(){return Objects.requireNonNull(protectedCalls).terminalSources(actualLegal);}
+    void installTerminalCatalog(R8NativeActorTerminalCatalog actual){protectedCalls.terminalCatalog(actual);platform.installActorTerminalCatalog(actual);}
     private R8NativeCleanupLowering.Runtime cleanupRuntime(R8LegalIR.Operation operation,Function function){var bound=R8NativeCleanupLowering.bind(store,accepted,function,operation.node(),platform.cleanupProvider(operation,function));var runtime=Objects.requireNonNull(platform.cleanupRuntime(operation,bound));if(runtime.provider()!=bound)throw defect("Actual cleanup provider binding differs");return runtime;}
     private R8NativeCleanupLowering.ExitResult exitCleanup(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,R8CallRuntime.Cause cause,List<String> policies,Label unknown){var env=managed(b,context,unknown);var bound=R8NativeCleanupLowering.bindExit(store,accepted,function,operation.node(),platform.cleanupProvider(operation,function));var runtime=Objects.requireNonNull(platform.cleanupRuntime(operation,bound));if(runtime.provider()!=bound)throw defect("Actual exit cleanup provider binding differs");return R8NativeCleanupLowering.emitExit(b,runtime,protectedCalls,new R8NativeCleanupLowering.ExitRequest(env,function,operation.node(),cause,policies),unknown);}
     private void allocateVariadicPack(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeFunctionTransport.VariadicPack pack,Label blocked,Label unknown){var env=managed(b,context,unknown);var arena=platform.arena(b,context,operation,env,unknown);R8NativeArenaDispatch.allocateVariadicPack(b,operation.node(),pack.elements().stream().map(Slot::managed).toList(),pack.pack().managed(),arena,blocked,unknown);}

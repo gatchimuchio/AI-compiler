@@ -40,7 +40,7 @@ final class R8NativeBootstrapHeap {
     }
     private static final class Entry {
         final Reservation reservation;State state=State.RESERVED;Physical physical;Allocation allocation;Ref last;
-        Claim initialization;R8ProtectedActorAuthority.NativeGate initializationGate;Publication localPublication;LocalLedgerTransaction ledgerTransaction,settlementTransaction;RootLedgerTransaction rootAccounting;Ref ledgerTransactionCompletion,settlementTransactionCompletion,rootAccountingTarget,rootAccountingCompletion;Ref knownRetirement,delegation,roleAssignment,targetObservation,targetInitializedObservation,gatedPublication,targetRetirement;boolean delegated;
+        Claim initialization;R8ProtectedActorAuthority.NativeGate initializationGate;Publication localPublication;LocalLedgerTransaction ledgerTransaction,settlementTransaction;RootLedgerTransaction rootAccounting;R8WindowsRootLedgerAccounting.Result observedRootAccounting;Ref ledgerTransactionCompletion,settlementTransactionCompletion,rootAccountingTarget,rootAccountingCompletion;Ref knownRetirement,delegation,roleAssignment,targetObservation,targetInitializedObservation,gatedPublication,targetRetirement;boolean delegated;
         Entry(Reservation reservation){this.reservation=reservation;last=reservation.receipt();}
     }
     private final Binding binding;private final LeaseIdentity lease;private final R8GuardSupervisor supervisor;
@@ -229,6 +229,13 @@ final class R8NativeBootstrapHeap {
                 &&Long.toUnsignedString(tx.primaryThread().threadId()).equals(source.get("actual_primary_thread_id"))&&Long.toUnsignedString(tx.primaryThread().creationTicks()).equals(source.get("actual_primary_thread_creation_ticks"))
                 &&Boolean.TRUE.equals(source.get("all_other_ledger_bytes_verified_preserved"))&&Boolean.TRUE.equals(source.get("actual_native_payload_unstarted")),"Actual Windows root accounting completion differs");
         e.rootAccountingCompletion=actual.completion();
+        e.observedRootAccounting=actual;
+    }
+    synchronized R8WindowsRootLedgerAccounting.Result observedWindowsRootAccounting(Allocation allocation){
+        Entry entry=entries.get(allocation.charge());
+        require(entry!=null&&allocation.equals(entry.allocation),"Actual native root accounting allocation differs");
+        if(entry.observedRootAccounting!=null)supervisor.verifyControllerNativeProof(entry.observedRootAccounting.completion());
+        return entry.observedRootAccounting;
     }
 
     /** Actual initial accounting is exported once to the native ledger; after transfer no local budget substitute may admit payload allocation. */

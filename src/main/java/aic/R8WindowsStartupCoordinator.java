@@ -98,6 +98,9 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
     synchronized R8WindowsMemoryBootstrapController memoryController(){return memoryController;}
     synchronized R8WindowsRuntimeTablesController runtimeController(){return runtimeController;}
     synchronized TargetMaterial material(){return material;}
+    synchronized R8WindowsRootLedgerAccounting.Result observedRootAccounting(){
+        return local==null?null:heap.observedWindowsRootAccounting(local.ledger().result().admission().ledger().allocation());
+    }
     synchronized Ready ready(){require(state==State.TARGET_READY&&ready!=null,"Actual Windows startup endpoint not ready");return ready;}
 
     @Override public synchronized R8NativeManagedLedgerBacking.Prepared prepare(LeaseIdentity actualLease,Binding requested,R8NativeBudgetBridge.Prior prior,
@@ -147,8 +150,14 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
 
     /** Invoked by the actual Windows controller only after its protected native-root birth and gate. */
     synchronized Ready initializeTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord actor)throws R8ExecutionGuard.GuardFailure{
-        Objects.requireNonNull(gate);Objects.requireNonNull(actor);
+        return initializeTarget(gate,actor,()->{});
+    }
+    synchronized Ready initializeTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord actor,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(gate);Objects.requireNonNull(actor);Objects.requireNonNull(launchCheck);
         require(state==State.RESERVATION_OBSERVED&&local!=null&&reservation!=null,"Actual local common ledger reservation not ready for startup");
+        R8SymbolJson.Checkpoint leaseCheck=check;
+        check=()->{leaseCheck.check();launchCheck.check();};
+        check.check();
         var proof=gate.proof();require("SUSPENDED_NATIVE_IMAGE".equals(proof.phase())&&proof.root().equals(actor),"Actual Windows startup gate/root differs");
         supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),proof);
         require(supervisor.nativeActorAuthority().nativeGateAccess(binding.plan().operationId())==gate,"Actual Windows startup does not own the selected native gate");

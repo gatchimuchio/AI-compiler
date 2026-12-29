@@ -47,7 +47,8 @@ final class R8NativePlanProducer {
     private final String prefix;private final R8SymbolJson.Checkpoint check;private final Target target;
     private final R8ModuleResolver.ResolvedGraph resolved;
     private final Registry registry;private final Map<String,Body> bodies=new LinkedHashMap<>();
-    private final Map<ContentRef,Call> calls=new LinkedHashMap<>();private final Map<ContentRef,Helper> helpers=new LinkedHashMap<>();private final Map<String,List<Call>> sourceCalls=new LinkedHashMap<>();private final Map<String,List<FunctionCall>> externalCalls=new LinkedHashMap<>();private boolean callerRegistryFrozen;private long ordinal;
+    private record ExternalSite(R8TypedCore.Signature signature,R8AbiEvidence.CalleeKind kind){}
+    private final Map<ContentRef,Call> calls=new LinkedHashMap<>();private final Map<ContentRef,Helper> helpers=new LinkedHashMap<>();private final Map<String,List<Call>> sourceCalls=new LinkedHashMap<>();private final Map<String,List<FunctionCall>> externalCalls=new LinkedHashMap<>();private final Map<R8LegalIR.Operation,ExternalSite> externalSites=new LinkedHashMap<>();private boolean ownedPrepared,callerRegistryFrozen;private long ordinal;
     private final Map<ContentRef,ContentRef> owningCallbacks=new LinkedHashMap<>();
     R8NativePlanProducer(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8NativeSectionProducer sections,
                          R8Budget.Profile budget,Map<String,Object> abi,ContentRef abiRef,ContentRef runtimeProfile,String prefix,R8SymbolJson.Checkpoint check){
@@ -130,8 +131,8 @@ final class R8NativePlanProducer {
         Call result=new Call(actual,callee,data.address(),data.symbol(),data.proof());calls.put(actual.ref(),result);return result;
     }
     /** Populate the actual finite local caller registry before emitting any callee entry. */
-    void preflight(R8LegalIR.Result legal,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries,PreflightSource source){
-        require(!callerRegistryFrozen&&legal.graph()==accepted.graph()&&entries.keySet().equals(accepted.graph().functions().keySet()),"Exact one-time actual private caller prepass required");
+    void prepareOwned(R8LegalIR.Result legal,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries,PreflightSource source){
+        require(!ownedPrepared&&!callerRegistryFrozen&&legal.graph()==accepted.graph()&&entries.keySet().equals(accepted.graph().functions().keySet()),"Exact one-time actual owning private caller prepass required");
         for(var entry:entries.values()){BodySource body=Objects.requireNonNull(source.body(entry));function(entry,body.frameRequirements(),body.frame());}
         for(var operation:legal.operations()){
             check.check();if(!List.of("call.direct","call.indirect","invoke").contains(operation.opcode()))continue;
@@ -159,15 +160,7 @@ final class R8NativePlanProducer {
                 planned.add(call(plans.functionCall(target,authority)));
             }
             sourceCalls.put(operation.id(),List.copyOf(planned));
-            if(mode!=R8AbiEvidence.CalleeKind.AIC_DIRECT){
-                List<FunctionCall> admitted=List.copyOf(source.external(operation,signature));
-                if(mode==R8AbiEvidence.CalleeKind.AIC_IMPORT&&admitted.size()!=1)throw unavailable("Actual exact imported private definition unavailable");
-                for(FunctionCall target:admitted){
-                    require(target.entry().graph()!=accepted.graph()&&target.entry().graph().target()==this.target&&target.authority().siteId().equals(operation.id())&&target.authority().calleeKind()==mode&&R8ForeignBinding.signatureHash(signature,check).equals(R8ForeignBinding.signatureHash(target.entry().function().signature(),check)),"Actual resolved cross-module private callsite differs");
-                    present(target.ref());present(target.planBytes());present(target.callsite());
-                }
-                externalCalls.put(operation.id(),admitted);
-            }
+            if(mode!=R8AbiEvidence.CalleeKind.AIC_DIRECT)externalSites.put(operation,new ExternalSite(signature,mode));
         }
         for(AdditionalCall additional:source.additional(legal,plans,entries)){
             check.check();require(entries.get(additional.entry().function().id())==additional.entry(),"Actual registered incoming call uses another FunctionEntry registry");
@@ -175,6 +168,13 @@ final class R8NativePlanProducer {
         }
         for(var operation:legal.operations())if(operation.route().equals("RUNTIME")&&(operation.node()==null||!operation.node().terminator()))for(ContentRef ref:operation.helpers()){
             check.check();Compiled actual=plans.compiled(ref);BodySource sourceBody=Objects.requireNonNull(source.helper(operation,actual));helper(actual,sourceBody.frameRequirements(),sourceBody.frame());
+        }
+        ownedPrepared=true;
+    }
+    void bindExternal(PreflightSource source){
+        require(ownedPrepared&&!callerRegistryFrozen,"Actual owning plans must precede one-time resolved external caller binding");for(var site:externalSites.entrySet()){
+            check.check();var operation=site.getKey();var signature=site.getValue().signature();var mode=site.getValue().kind();List<FunctionCall> admitted=List.copyOf(source.external(operation,signature));
+            if(mode==R8AbiEvidence.CalleeKind.AIC_IMPORT&&admitted.size()!=1)throw unavailable("Actual exact imported private definition unavailable");for(FunctionCall target:admitted){require(target.entry().graph()!=accepted.graph()&&target.entry().graph().target()==this.target&&target.authority().siteId().equals(operation.id())&&target.authority().calleeKind()==mode&&R8ForeignBinding.signatureHash(signature,check).equals(R8ForeignBinding.signatureHash(target.entry().function().signature(),check)),"Actual resolved cross-module private callsite differs");present(target.ref());present(target.planBytes());present(target.callsite());}externalCalls.put(operation.id(),admitted);
         }
         callerRegistryFrozen=true;
     }
@@ -215,7 +215,7 @@ final class R8NativePlanProducer {
     }
     /** Actual owning callee registration for the loader's authorized external callback pointer slots. */
     ContentRef owningCallbackRegistration(FunctionCall actual){
-        require(callerRegistryFrozen&&resolved!=null&&actual.authority().calleeKind()==R8AbiEvidence.CalleeKind.AIC_IMPORT,"Actual resolved owning callback registration required");Call registered=call(actual);ContentRef cached=owningCallbacks.get(actual.ref());if(cached!=null)return cached;
+        require(ownedPrepared&&resolved!=null&&actual.authority().calleeKind()==R8AbiEvidence.CalleeKind.AIC_IMPORT&&calls.get(actual.ref())!=null,"Actual resolved owning callback registration required");Call registered=call(actual);ContentRef cached=owningCallbacks.get(actual.ref());if(cached!=null)return cached;
         Map<String,Object> source=store.readJson(actual.authority().source());require("AIC.NativeRegisteredIncoming/1".equals(source.get("schema"))&&Set.of("ACTOR_CALLBACK","ONCE_CALLBACK","CLEANUP_CALLBACK").contains(source.get("kind"))&&resolved.graphRef().wire().equals(source.get("actual_resolved_graph_ref")),"Actual owned external callback source differs");
         ContentRef evidence=evidence("owning-external-callback-registration",Json.obj("kind","NATIVE_OWNING_CALLBACK_CALL_PLAN","state","COMPILE_PLAN","resolved_graph_ref",resolved.graphRef().wire(),"owner_module_id",accepted.graph().moduleId(),"function_entry_ref",actual.entry().ref().wire(),"call_plan_ref",actual.ref().wire(),"actual_source_binding_ref",actual.authority().source().wire(),"immutable_plan_bytes_ref",actual.planBytes().wire(),"protected_registry_ref",registry.proof().wire(),"actual_private_code_symbol_id",registered.callee().symbolId(),"actual_immutable_plan_symbol_id",registered.symbolId(),"actual_plan_symbol_registration_ref",registered.proof().wire(),"actual_body_declaration_ref",registered.callee().declaration().wire(),"runtime_pointer_registration","NOT_RUN"));owningCallbacks.put(actual.ref(),evidence);return evidence;
     }

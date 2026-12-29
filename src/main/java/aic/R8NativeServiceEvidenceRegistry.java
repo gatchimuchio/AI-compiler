@@ -74,7 +74,7 @@ final class R8NativeServiceEvidenceRegistry {
         R8GuardSupervisor.NativeReceiptSlot slot=supervisor.reserveNativeServiceObservationSlot(key.ordinal(),maximumBytes,maximumWriteBytes);
         // The canonical artifact identity and actual controlled write allowance are reserved before action.
         try{
-            Ref reservation=supervisor.retainMetadata("native-service-observation-reservation",Json.obj("kind","ACTUAL_NATIVE_SERVICE_OBSERVATION_RESERVATION","identity",binding.plan().identity(),"lease_id",lease.leaseId(),
+            Ref reservation=supervisor.retainMetadata("native-service-observation-reservation",Json.obj("kind","ACTUAL_NATIVE_SERVICE_OBSERVATION_RESERVATION","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"runtime_identity",runtime(),
                     "key",key.wire(),"actual_ticket_reservation_ref",a.actualTicketReservation().wire(),"slot_artifact_id",slot.artifact(),
                     "maximum_bytes",Long.toString(maximumBytes),"maximum_write_bytes",Long.toString(maximumWriteBytes),"actual_write_reserved",true));
             Ticket result=new Ticket(a,slot,reservation);tickets.put(key,result);ticketIds.add(key.ticket());return result;
@@ -88,8 +88,7 @@ final class R8NativeServiceEvidenceRegistry {
         Admission a=ticket.admission;Key key=a.key();
         Map<String,Object> actual=proof(capture.readback(),"ACTUAL_NATIVE_SERVICE_RECEIPT_BINDING_READBACK",key);
         Map<String,Object> reserved=proof(a.actualTicketReservation(),"ACTUAL_NATIVE_SERVICE_TERMINAL_TICKET_RESERVATION",key);
-        same(actual,"actual_directory_generation",reserved.get("actual_directory_generation"));
-        same(actual,"actual_receipt_table_generation",reserved.get("actual_receipt_table_generation"));
+        verifyReceiptPopulation(key,actual,reserved);
         same(actual,"actual_binding_row_ref",capture.rawBindingRow().wire());
         same(actual,"actual_origin_ref",capture.actualOrigin().wire());
         same(actual,"actual_content_ref",capture.actualContent()==null?null:capture.actualContent().wire());
@@ -112,7 +111,7 @@ final class R8NativeServiceEvidenceRegistry {
         if(event.signum()>0)require(ticket.event==null||ticket.event.equals(event),"Actual service receipt refers to another effect event");
         ContentRef content=capture.actualContent()==null?null:content(capture.actualContent());
         long controllerId=nextIdentity();
-        Ref entry=supervisor.retainMetadata("native-service-receipt-registry-entry",Json.obj("kind","ACTUAL_NATIVE_SERVICE_RECEIPT_REGISTRY_ENTRY","identity",binding.plan().identity(),"lease_id",lease.leaseId(),
+        Ref entry=supervisor.retainMetadata("native-service-receipt-registry-entry",Json.obj("kind","ACTUAL_NATIVE_SERVICE_RECEIPT_REGISTRY_ENTRY","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"runtime_identity",runtime(),
                 "key",key.wire(),"controller_registry_entry_id",Long.toString(controllerId),"receipt_binding",row.wire(),
                 "actual_readback_ref",capture.readback().wire(),"actual_origin_ref",capture.actualOrigin().wire(),"actual_content_ref",content==null?null:content.wire()));
         Registered result=new Registered(controllerId,id,event,role,entry,content,capture.actualOrigin());
@@ -180,7 +179,7 @@ final class R8NativeServiceEvidenceRegistry {
         Ref stored=supervisor.writeNativeReceiptSlot(ticket.slot,canonical);
         require(stored.artifactId().equals(ticket.slot.artifact())&&stored.sha256().equals(Archive.sha256(canonical)),"Actual retained ServiceObservation identity or hash differs");
         long ackId=nextIdentity();
-        Ref ack=supervisor.retainMetadata("native-service-observation-durable-ack",Json.obj("kind","ACTUAL_NATIVE_SERVICE_OBSERVATION_DURABLE_ACK","identity",binding.plan().identity(),"lease_id",lease.leaseId(),
+        Ref ack=supervisor.retainMetadata("native-service-observation-durable-ack",Json.obj("kind","ACTUAL_NATIVE_SERVICE_OBSERVATION_DURABLE_ACK","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"runtime_identity",runtime(),
                 "key",key.wire(),"ack_identity",Long.toString(ackId),"effect_event_identity",ticket.event.toString(),
                 "actual_observation_reservation_ref",ticket.reservation.wire(),"actual_projection_ref",actualProjection.wire(),
                 "terminal_receipt_id",terminal.bindingId().toString(),"terminal_commit_receipt_id",commit.bindingId().toString(),
@@ -207,9 +206,27 @@ final class R8NativeServiceEvidenceRegistry {
         }
         Registered registered=selected(ticket,roles.get(role),role);require(actual.equals(registered.content()),"Actual service evidence field differs from independently registered receipt: "+field);
     }
+    private void verifyReceiptPopulation(Key key,Map<String,Object> current,Map<String,Object> original){
+        BigInteger oldDirectory=decimal(original,"actual_directory_generation"),oldTable=decimal(original,"actual_receipt_table_generation");
+        BigInteger directory=decimal(current,"actual_directory_generation"),table=decimal(current,"actual_receipt_table_generation");
+        require(directory.compareTo(oldDirectory)>=0&&table.compareTo(oldTable)>=0,"Actual service receipt directory/table generation regressed");
+        if(directory.equals(oldDirectory)&&table.equals(oldTable))return;
+        Ref transitionRef=Ref.read(current.get("actual_receipt_population_transition_ref"));
+        Map<String,Object> transition=proof(transitionRef,"ACTUAL_NATIVE_SERVICE_RECEIPT_POPULATION_TRANSITION",key);
+        same(transition,"prior_directory_generation",oldDirectory.toString());same(transition,"prior_table_generation",oldTable.toString());
+        same(transition,"actual_directory_generation",directory.toString());same(transition,"actual_table_generation",table.toString());
+        same(transition,"actual_old_and_new_backings_charged",true);same(transition,"actual_live_binding_population_preserved",true);
+        same(transition,"actual_current_generation_readback",true);
+        supervisor.verifyControllerNativeProof(Ref.read(transition.get("actual_directory_table_transition_observation_ref")));
+    }
+    private Map<String,Object> runtime(){
+        var actual=binding.runtime();
+        return Json.obj("runtime_instance",Long.toString(actual.runtimeInstance()),"run_ledger_identity",Long.toString(actual.ledgerId()),
+                "ledger_generation",Long.toString(actual.generation()),"authority_id",Long.toString(actual.authorityId()));
+    }
     private Map<String,Object> proof(Ref ref,String kind,Key key){
         supervisor.verifyControllerNativeProof(ref);Map<String,Object> result=supervisor.readNativeAdmissionContent(ref);
-        same(result,"kind",kind);same(result,"identity",binding.plan().identity());same(result,"lease_id",lease.leaseId());same(result,"key",key.wire());return result;
+        same(result,"kind",kind);same(result,"identity",binding.plan().identity());same(result,"lease_id",lease.leaseId());same(result,"runtime_identity",runtime());same(result,"key",key.wire());return result;
     }
     private ContentRef content(Ref actual){
         supervisor.verifyNativeAdmissionReference(actual);

@@ -55,7 +55,7 @@ final class R8NativeCompilerPreflight implements R8NativePlanProducer.PreflightS
     private record Stack(long bound,long page,long modulus,long residue,boolean framePointer,R8NativeFrameLowering.ProbeBinding probe){}
     private record OutgoingBound(long bytes,long alignment,List<ContentRef> actualPlacements){}
     private record BodyPlans(ContentRef cleanup,ContentRef continuation,boolean framePointer){}
-    private record CallKey(String operation,String target,String kind){}
+    private record CallKey(String operation,String target,String kind,String resolution){}
 
     private final Context c;
     private final R8EvidenceStore store;
@@ -76,6 +76,7 @@ final class R8NativeCompilerPreflight implements R8NativePlanProducer.PreflightS
     private final Map<String,BodySource> bodySources=new LinkedHashMap<>();
     private final Map<String,ContentRef> contractRefs=new LinkedHashMap<>();
     private final Map<CallKey,CallAuthority> callAuthorities=new LinkedHashMap<>();
+    private boolean externalRegistrationClosed;
     private final List<Map<String,Object>> actualGuards;
     private final ContentRef acceptedSourceMap,flowWitness,moduleVersion;
     private Stack stack;
@@ -114,13 +115,14 @@ final class R8NativeCompilerPreflight implements R8NativePlanProducer.PreflightS
 
     /** Bind actual cross-module plans constructed by the owning callee helper-plan producer before the caller prepass. */
     synchronized void registerImported(External entry){
-        require(bodySources.isEmpty()&&!additionalIssued&&operations.containsKey(entry.operationId()),"Actual imported call registration must precede caller prepass");
+        require(!externalRegistrationClosed&&operations.containsKey(entry.operationId()),"Actual imported call registration must precede resolved caller freeze");
         List<External> group=imported.computeIfAbsent(entry.operationId(),key->new ArrayList<>());
         require(group.isEmpty(),"Duplicate exact imported private target registration");group.add(entry);
     }
     synchronized void registerIndirect(IndirectPopulation entry){
-        require(bodySources.isEmpty()&&!additionalIssued&&operations.containsKey(entry.operationId())&&indirect.putIfAbsent(entry.operationId(),entry)==null,"Invalid or duplicate exact indirect target registration before caller prepass");
+        require(!externalRegistrationClosed&&operations.containsKey(entry.operationId())&&indirect.putIfAbsent(entry.operationId(),entry)==null,"Invalid or duplicate exact indirect target registration before resolved caller freeze");
     }
+    synchronized void closeExternalRegistration(){require(!externalRegistrationClosed&&additionalIssued,"Actual owning registration must precede external freeze");externalRegistrationClosed=true;}
 
     private Stack stack(){
         if(stack!=null)return stack;
@@ -223,7 +225,7 @@ final class R8NativeCompilerPreflight implements R8NativePlanProducer.PreflightS
     private synchronized CallAuthority callAuthority(R8LegalIR.Operation operation,FunctionEntry callee,R8AbiEvidence.CalleeKind kind,ContentRef resolution){
         Node node=actualCall(operation);Function caller=graph.functions().get(operation.source().function());Signature signature=calledSignature(node);
         verifyEntry(callee);require(R8ForeignBinding.signatureHash(signature,c.checkpoint()).equals(R8ForeignBinding.signatureHash(callee.function().signature(),c.checkpoint())),"Actual private call/callee signature hash differs");
-        CallKey key=new CallKey(operation.id(),callee.ref().sha256(),kind.name());CallAuthority prior=callAuthorities.get(key);if(prior!=null)return prior;
+        CallKey key=new CallKey(operation.id(),callee.ref().sha256(),kind.name(),resolution==null?"LOCAL":resolution.sha256());CallAuthority prior=callAuthorities.get(key);if(prior!=null)return prior;
         BodyPlans callerPlans=bodyPlans(caller);List<Value> args=R8TypedCore.seq(node.operands().get(1));R8CoreControl.validateArguments(signature,args,caller.values(),node);
         List<ContentRef> owners=new ArrayList<>();for(int i=0;i<args.size();i++){
             Value actual=args.get(i);RecordValue value=R8TypedCore.record(actual);require("VALUE".equals(R8TypedCore.text(value,"kind")),"Private call argument lacks actual typed SSA source");String id=R8TypedCore.text(value,"id");ValueDef def=caller.value(id);require(def!=null,"Actual private call argument value unavailable");
@@ -251,15 +253,15 @@ final class R8NativeCompilerPreflight implements R8NativePlanProducer.PreflightS
     }
 
     @Override public List<FunctionCall> external(R8LegalIR.Operation operation,Signature signature){
-        Node node=actualCall(operation);require(calledSignature(node)==signature,"Actual external call expected signature differs");RecordValue callee=R8TypedCore.record(node.operands().get(0));String kind=R8TypedCore.text(callee,"kind");
+        require(externalRegistrationClosed,"Actual complete external registration not frozen");Node node=actualCall(operation);require(calledSignature(node)==signature,"Actual external call expected signature differs");RecordValue callee=R8TypedCore.record(node.operands().get(0));String kind=R8TypedCore.text(callee,"kind");
         String declarationId=R8TypedCore.text(callee,"id");
         if(kind.equals("IMPORT")||kind.equals("FUNCTION")&&!graph.functions().containsKey(declarationId)&&R8ForeignBinding.internalImport(graph.imports(),graph.dependencies(),declarationId)){
             List<External> entries=imported.getOrDefault(operation.id(),List.of());require(entries.size()==1&&resolved!=null,"Actual imported private definition registration unavailable");External actual=entries.get(0);String importId=R8TypedCore.text(callee,"id");require(importId.equals(actual.importId()),"Actual imported private call declaration differs");
             verifyExternal(actual,operation,signature,R8AbiEvidence.CalleeKind.AIC_IMPORT);return List.of(actual.call());
         }
         require(kind.equals("VALUE"),"External call population is not an indirect private call");IndirectPopulation actual=indirect.get(operation.id());require(actual!=null,"Actual closed indirect external target population unavailable");present(actual.actualClosedSet());Map<String,Object> proof=store.readJson(actual.actualClosedSet());
-        require("AIC.NativeIndirectExternalPopulation/1".equals(proof.get("schema"))&&"CLOSED".equals(proof.get("state"))&&operation.id().equals(proof.get("operation_id"))&&c.accepted().typedRef().wire().equals(proof.get("typed_ir_ref"))&&R8ForeignBinding.signatureHash(signature,c.checkpoint()).equals(proof.get("signature_sha256"))&&actual.candidates().stream().map(e->e.call().entry().ref().wire()).toList().equals(proof.get("exact_external_entry_refs")),"Actual indirect external population proof differs");
-        Set<ContentRef> unique=new HashSet<>();for(External candidate:actual.candidates()){require(unique.add(candidate.call().entry().ref()),"Duplicate actual external indirect candidate");verifyExternal(candidate,operation,signature,R8AbiEvidence.CalleeKind.AIC_INDIRECT);}
+        require("AIC.NativeIndirectExternalPopulation/1".equals(proof.get("schema"))&&"CLOSED".equals(proof.get("state"))&&operation.id().equals(proof.get("operation_id"))&&c.accepted().typedRef().wire().equals(proof.get("typed_ir_ref"))&&R8ForeignBinding.signatureHash(signature,c.checkpoint()).equals(proof.get("signature_sha256"))&&actual.candidates().stream().map(e->e.call().entry().ref().wire()).toList().equals(proof.get("exact_external_entry_refs"))&&actual.candidates().stream().map(e->e.call().ref().wire()).toList().equals(proof.get("exact_external_call_refs"))&&actual.candidates().stream().map(e->e.actualResolution().wire()).toList().equals(proof.get("exact_dependency_resolution_refs")),"Actual indirect external population proof differs");
+        Set<ContentRef> unique=new HashSet<>();for(External candidate:actual.candidates()){require(unique.add(candidate.call().ref()),"Duplicate actual external indirect candidate");verifyExternal(candidate,operation,signature,R8AbiEvidence.CalleeKind.AIC_INDIRECT);}
         return actual.candidates().stream().map(External::call).toList();
     }
     private void verifyExternal(External registered,R8LegalIR.Operation operation,Signature signature,R8AbiEvidence.CalleeKind kind){

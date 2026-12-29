@@ -14,7 +14,9 @@ final class R8NativeServiceTerminalReceipt {
     private R8NativeServiceTerminalReceipt(){}
 
     record Snapshot(ServiceReservation semanticReservation,Reg token,Reg typeIndex,Reg ownerActor,Reg ownerScope,
-                    Reg domain,Reg sequence,Reg predecessor){}
+                    Reg domain,Reg sequence,Reg predecessor,Reg sourceSite,R8NativeServiceTerminalRegistry.Ticket terminalTicket){
+        Snapshot withTicket(R8NativeServiceTerminalRegistry.Ticket actual){if(terminalTicket!=null||actual==null)throw invalid("Actual service terminal ticket already attached or unavailable");return new Snapshot(semanticReservation,token,typeIndex,ownerActor,ownerScope,domain,sequence,predecessor,sourceSite,actual);}
+    }
 
     static Snapshot capture(R8WordBuilder b,NativeContext caller,Root root,R8NativeSelector.Admission admission,Reg token,long typeIndex,Label unavailable){
         ServiceReservation source=R8NativeActorLowering.activeServiceReservation(b,caller,admission,unavailable);
@@ -25,7 +27,9 @@ final class R8NativeServiceTerminalReceipt {
         Reg descriptor=valueDescriptor(b,directory,token,"effect_token",expectedType,bad),payload=fixedPayload(b,directory,descriptor,"EFFECT_TOKEN_PAYLOAD",bad);
         Reg actor=field(b,descriptor,DESCRIPTOR,"owner_actor_id"),scope=field(b,descriptor,DESCRIPTOR,"scope_id"),domain=field(b,payload,TOKEN,"domain"),sequence=field(b,payload,TOKEN,"sequence"),predecessor=field(b,payload,TOKEN,"predecessor");
         equal(b,actor,root.actor(),bad);equal(b,scope,current.actorScope(),bad);nonzero(b,domain,bad);release(b,gate);b.jump(done);b.mark(bad);release(b,gate);b.jump(unavailable);b.mark(done);
-        return new Snapshot(source,token,expectedType,actor,scope,domain,sequence,predecessor);
+        Reg sourceSite=field(b,admission.slot().occurrenceRecord(),"StepOccurrenceRecord","semantic_site");
+        nonzero(b,sourceSite,unavailable);
+        return new Snapshot(source,token,expectedType,actor,scope,domain,sequence,predecessor,sourceSite,null);
     }
 
     static void verify(R8WordBuilder b,NativeContext caller,Root root,R8NativeSelector.Admission admission,Snapshot before,Facts observed,Label unresolved){

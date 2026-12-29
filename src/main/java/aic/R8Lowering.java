@@ -33,6 +33,13 @@ final class R8Lowering {
     record Result(R8LegalIR.Result legal,R8LoweringPasses.Result machine,R8AggregateDomain.StaticData data,Sections sections,Map<String,R8AbiFramePlan.Plan> frames,Map<String,ContentRef> frameDemands,ContentRef provenance,ContentRef buildIdentity,ContentRef buildRecord){
         Result{frames=Map.copyOf(frames);frameDemands=Map.copyOf(frameDemands);}
     }
+    /** Actual retained legalization and prepared passes, prior to resolved-program native call registration and machine selection. */
+    static final class PreparedModule {
+        private final R8Lowering owner;private final R8AggregateDomain.StaticData data;private final R8LoweringPasses.Prepared passes;private boolean finished;
+        private PreparedModule(R8Lowering owner,R8AggregateDomain.StaticData data,R8LoweringPasses.Prepared passes){this.owner=owner;this.data=data;this.passes=passes;}
+        R8LegalIR.Result legal(){return owner.legal;}R8LoweringPasses.Prepared passes(){return passes;}
+        synchronized Result select(R8NativeSelector.Boundary boundary){if(finished)throw defect("Actual prepared native module selection already started");finished=true;return owner.select(data,passes,Objects.requireNonNull(boundary));}
+    }
     private final R8EvidenceStore store;
     private final R8StageJournal journal;
     private final R8StageJournal.Operation operation;
@@ -63,7 +70,12 @@ final class R8Lowering {
     static Result build(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8SemanticValidation.Accepted accepted,R8AggregateDomain domain,R8Budget budget,
                         ContentRef resource,ContentRef resourceProfile,Map<String,Object> profile,Map<String,Object> optimization,ContentRef staticLifecycle,List<ContentRef> profiles,
                         R8ConstantData.RelocationResolver relocations,NativeAuthority authority,ContentRef buildIdentity,String prefix,R8SymbolJson.Checkpoint checkpoint){
-        return new R8Lowering(store,journal,operation,accepted,domain,budget,resource,resourceProfile,profile,optimization,staticLifecycle,profiles,relocations,authority,buildIdentity,prefix,checkpoint).build();
+        PreparedModule actual=prepare(store,journal,operation,accepted,domain,budget,resource,resourceProfile,profile,optimization,staticLifecycle,profiles,relocations,authority,buildIdentity,prefix,checkpoint);return actual.select(authority.functions(actual.legal(),actual.passes()));
+    }
+    static PreparedModule prepare(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8SemanticValidation.Accepted accepted,R8AggregateDomain domain,R8Budget budget,
+                                  ContentRef resource,ContentRef resourceProfile,Map<String,Object> profile,Map<String,Object> optimization,ContentRef staticLifecycle,List<ContentRef> profiles,
+                                  R8ConstantData.RelocationResolver relocations,NativeAuthority authority,ContentRef buildIdentity,String prefix,R8SymbolJson.Checkpoint checkpoint){
+        return new R8Lowering(store,journal,operation,accepted,domain,budget,resource,resourceProfile,profile,optimization,staticLifecycle,profiles,relocations,authority,buildIdentity,prefix,checkpoint).prepare();
     }
     private String id(String part){return prefix+"-"+part+"-"+next.getAndIncrement();}
     private ContentRef evidence(String part,Object value){checkpoint.check();return store.putBytes(id(part),"application/json",Json.canonicalBytes(value,budget.profile().cap("per_file_bytes"),Math.toIntExact(budget.profile().cap("parse_depth")),checkpoint::check));}
@@ -85,11 +97,13 @@ final class R8Lowering {
         ContentRef demand=evidence("native-frame-resource-plan",Json.obj("kind","NATIVE_FRAME_RESOURCE_PLAN","state","ADMITTED_PLAN","function_id",function.id(),"frame_plan_id",plan.id(),"planned_stack_bytes",Long.toString(plan.nativeBytes()),"admitted_stack_bound_bytes",Long.toString(requested.stackBound()),"frame_plan_ref",ref.wire(),"entry_proof_ref",requested.entryProof().wire(),"resource_profile_ref",resourceProfile.wire(),"resource_ledger_ref",resource.wire(),"native_runtime_reservation","NOT_RUN"));
         frames.put(function.id(),plan);frameDemands.put(function.id(),demand);requirements.put(function.id(),requested);return new R8RegisterAllocation.FrameBinding(plan,ref);
     }
-    private Result build(){
+    private PreparedModule prepare(){
         R8AggregateDomain.StaticData data=domain.retainStatic(accepted,journal,operation,budget,staticLifecycle,resource,profiles,relocations,checkpoint);
         legal=R8LegalIR.build(store,accepted,domain.layouts(accepted),budget.profile(),resource,authority.plans(),id("legal"),checkpoint);
         R8LoweringPasses.Prepared prepared=R8LoweringPasses.prepare(store,legal,accepted,domain.constants(accepted),budget.profile(),resourceProfile,profile,optimization,id("passes"),checkpoint);
-        R8NativeSelector.Boundary boundary=authority.functions(legal,prepared);
+        return new PreparedModule(this,data,prepared);
+    }
+    private Result select(R8AggregateDomain.StaticData data,R8LoweringPasses.Prepared prepared,R8NativeSelector.Boundary boundary){
         for(Function function:accepted.graph().functions().values()){
             checkpoint.check();addBody(R8NativeSelector.select(legal,prepared,accepted,domain.constants(accepted),boundary,function,checkpoint));
         }

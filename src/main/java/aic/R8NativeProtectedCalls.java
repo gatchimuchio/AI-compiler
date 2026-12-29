@@ -82,7 +82,7 @@ final class R8NativeProtectedCalls {
     }
     void preselect(R8LegalIR.Result legal,R8NativeHelperPlans plans,Map<String,FunctionEntry> actual,R8NativeHelperPlans.RegistryBinding types){
         require(!preselected&&producer.registry().types().equals(types)&&legal.graph().target()==endpoint.target()&&producer.runtimeProfile().equals(endpoint.profile()),"Actual native plan/root registry or target differs");
-        producer.preflight(legal,plans,actual,Objects.requireNonNull(material.compilerPreflight()));graph=legal.graph();
+        producer.bindExternal(Objects.requireNonNull(material.compilerPreflight()));graph=legal.graph();
         receiptStartup=R8NativePrivateReceiptStartup.register(producer,endpoint,graph.moduleId(),receipts(),ids,check);
         material.registerReceiptStartup(receiptStartup);
         startupSelection=Objects.requireNonNull(material.startupSelection(),"Actual requested artifact/root startup selection required");
@@ -212,7 +212,7 @@ final class R8NativeProtectedCalls {
         for(var call:local){long count=observed.candidates().stream().filter(c->c.plan()==call.actual()).count();require(count==1,"Actual selected local private callee absent from complete source registry");candidates.add(producer.candidate(call));}
         for(FunctionCall call:external){List<Candidate> matching=observed.candidates().stream().filter(c->c.plan()==call).toList();require(matching.size()==1,"Actual selected imported private callee absent from complete source registry");candidates.add(matching.get(0));}
         require(candidates.size()==observed.candidates().size(),"Actual observed callee population exceeds immutable admitted module registry");
-        if(kind.equals("VALUE")){require(observed.selectedIndex()!=null,"Actual protected function-ref selection missing");nonzero(b,observed.selectedIndex(),unknown);return new Resolution(candidates,observed.selectedIndex());}
+        if(kind.equals("VALUE")){require(observed.selectedIndex()!=null&&observed.selectedOrdinal()!=null&&observed.selectedPlanAddress()!=null,"Actual protected function-ref selection missing");for(int i=0;i<candidates.size();i++)require(candidates.get(i).plan()==observed.candidates().get(i).plan(),"Actual selected ordinal belongs to another immutable ordered candidate population");nonzero(b,observed.selectedIndex(),unknown);nonzero(b,observed.selectedOrdinal(),unknown);nonzero(b,observed.selectedPlanAddress(),unknown);return new Resolution(candidates,observed.selectedIndex(),observed.selectedOrdinal(),observed.selectedPlanAddress());}
         require(candidates.size()==1,"Actual fixed imported private target population differs");
         if(observed.selectedIndex()!=null)constant(b,observed.selectedIndex(),candidates.get(0).plan().entry().functionIndex(),unknown);
         return new Resolution(candidates,null);
