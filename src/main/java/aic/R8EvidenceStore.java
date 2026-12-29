@@ -248,6 +248,14 @@ final class R8EvidenceStore {
         if(worker==null||!"AIC.NativeLaunchProposal/1".equals(payload.get("schema")))throw invalid("Native launch proposal requires guarded worker control metadata");
         same(identity.wire(),payload.get("identity"),"native launch proposal identity");return putMetadata(artifactId,Json.canonicalBytes(payload,profile.cap("per_file_bytes")),null);
     }
+    synchronized ContentRef putNativeToolQualification(String artifactId,Map<String,Object> payload){
+        checkpointGuarded();
+        if(!payload.keySet().equals(Set.of("kind","identity","program_sha256","argv"))||!"NATIVE_TOOL_QUALIFICATION".equals(payload.get("kind")))throw invalid("Unregistered native tool qualification metadata shape");
+        same(identity.wire(),payload.get("identity"),"native tool qualification identity");
+        String digest=Json.text(payload.get("program_sha256"));List<Object> argv=Json.array(payload.get("argv"));
+        if(!digest.matches("[0-9a-f]{64}")||argv.size()!=2||argv.stream().anyMatch(value->!(value instanceof String s)||s.isBlank()||s.indexOf(0)>=0))throw invalid("Invalid exact native tool qualification program or argument");
+        return putMetadata(artifactId,Json.canonicalBytes(payload,profile.cap("per_file_bytes")),null);
+    }
 
     private ContentRef putTypedJson(String artifactId,TypedSchema typed,Map<String,Object> payload){
         Objects.requireNonNull(payload);typed.validate(payload);

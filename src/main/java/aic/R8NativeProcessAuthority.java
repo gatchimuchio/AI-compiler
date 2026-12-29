@@ -93,8 +93,8 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
                 for(String key:List.of("dependency_lock","orders_and_symbols_ref","section_plan_ref","relocations_ref","runtime_registry_ref","startup_and_export_ref","authorization_ref","guard_proof_ref"))guard.verifyNativeAdmissionReference(content(payload.get(key)));
                 verifyLinkArguments(guard,entry,payload,tool,executable);
             }else{
-                same("NATIVE_TOOL_QUALIFICATION",payload.get("kind"),"link tool qualification payload");same(argv,payload.get("argv"),"qualification argv");same(launch.executable().sha256(),payload.get("program_sha256"),"qualification executable pin");
-                List<String> actual=launch.arguments();boolean allowed=switch(host.grant.target()){case T_LX,T_LA,T_LR->actual.equals(List.of("--version"))||actual.equals(List.of("--help"));case T_WX,T_WA->actual.equals(List.of("/?"));case T_MX,T_MA->actual.equals(List.of("-v","-version_details"))||actual.equals(List.of("-help","--help"));};require(allowed,"Unregistered native linker qualification action");
+                require(payload.keySet().equals(Set.of("kind","identity","program_sha256","argv")),"Native linker qualification metadata population differs");same("NATIVE_TOOL_QUALIFICATION",payload.get("kind"),"link tool qualification payload");same(scope.identity(),payload.get("identity"),"link tool qualification run");same(argv,payload.get("argv"),"qualification argv");same(launch.executable().sha256(),payload.get("program_sha256"),"qualification executable pin");
+                List<String> actual=launch.arguments();R8Product.Target target=host.grant.target();boolean allowed=actual.size()==1&&(R8NativeLinkPreparation.versionArgs(target).contains(actual.get(0))||R8NativeLinkPreparation.helpArgs(target).contains(actual.get(0)));require(allowed,"Unregistered native linker qualification action");
             }
         }else if(entry.operation()==R8EffectBroker.Operation.SIGN){
             same(scope.identity(),payload.get("identity"),"signing run identity");same(host.grant.target().id,payload.get("target_id"),"signing target");

@@ -22,6 +22,7 @@ final class R8NativeProcessClient {
     }
     private final R8GuardWorker.Session worker;private final R8EvidenceStore store;
     R8NativeProcessClient(R8GuardWorker.Session worker,R8EvidenceStore store){this.worker=Objects.requireNonNull(worker);this.store=Objects.requireNonNull(store);}
+    String physicalActorId(){return worker.physicalActorId();}
     private static AicException invalid(String reason){return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
     private static void require(boolean condition,String reason){if(!condition)throw invalid(reason);}
     private static void same(Object expected,Object actual,String what){require(Objects.equals(expected,actual),"Actual native "+what+" differs");}

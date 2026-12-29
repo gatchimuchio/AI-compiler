@@ -41,7 +41,8 @@ final class R8NativePublicWrapper {
     interface Provider extends R8NativeAbiTransfer.CopyOutAuthority,R8NativeCursorDecode.FixedBoundaryAuthority {
         Admission admit(R8WordBuilder b,Binding binding,Root independentlyAdmitted,Label denied,Label unknown);
         Prepared prepare(R8WordBuilder b,Binding binding,Admission admission,R8NativeAbiTransfer.Arguments arguments,List<Slot> decoded,Label denied,Label unknown);
-        Started start(R8WordBuilder b,Binding binding,Admission admission,Prepared prepared,NativeContext context,EntryFrames frames,Label unknown);
+        /** Under the actual common gate, report START before the first custody mutation and commit after the exact argument receipt publication. */
+        Started start(R8WordBuilder b,Binding binding,Admission admission,Prepared prepared,NativeContext context,EntryFrames frames,R8NativeCallBorrow.ArgumentReceipt receipt,Label unknown);
         Returned observeReturn(R8WordBuilder b,Binding binding,Admission admission,Prepared prepared,Started start,NativeContext context,Reg actualStatus,Label unknown);
         /** Called while the exact result backing remains live. This also settles typed result custody and cleanup. */
         Finished finish(R8WordBuilder b,Binding binding,Admission admission,Prepared prepared,Started start,Returned returned,
@@ -167,28 +168,37 @@ final class R8NativePublicWrapper {
         for(int i=0;i<decoded.size();i++)preserve(b,graph,decoded.get(i),prepared.arguments().get(i),false,unknown);
         NativeContext context=new NativeContext(admission.root().context(),planAddress,prepared.frames().arguments().address(),prepared.frames().result().address());
         // Actual independent backing and depth grants are required before the private call can start.
-        R8NativeFrameAdmission.verifyFreshCallerFrames(b,context,admission.root(),prepared.frames(),entry,unknown);
-        R8NativeFrameAdmission.reserveDepth(b,context,admission.root(),prepared.ticket(),unknown);
-        EntryFrames frames=R8NativeFrameAdmission.initializeCallerFrames(b,context,admission.root(),prepared.frames(),entry,unknown);
-        Started started=Objects.requireNonNull(provider.start(b,binding,admission,prepared,context,frames,unknown));
+        var reservation=protectedCalls.reserveAdapter(b,context,admission.root(),binding.call().actual(),prepared.frames(),prepared.ticket(),planAddress,
+                R8NativePrivateReceipts.SourceKind.ADMITTED_NATIVE_EXPORT,admission.physical().callerObservation(),prepared.arguments(),unknown);
+        EntryFrames frames=reservation.frames();
+        Started started=Objects.requireNonNull(provider.start(b,binding,admission,prepared,context,frames,protectedCalls.argumentReceipt(b,context,reservation,unknown),unknown));
         matchTicket(b,prepared.ticket(),started.ticket(),unknown);nonzero(b,started.evidence(),unknown);
         R8NativeValueFrame.validateRegisters(b,graph,entry.args(),started.arguments(),unknown);for(int i=0;i<decoded.size();i++)preserve(b,graph,decoded.get(i),started.arguments().get(i),true,unknown);
+        protectedCalls.verifyAdapterArguments(b,reservation,started.ticket().startObservation(),started.ticket().argumentsObservation(),unknown);
         R8NativeValueFrame.storeFrame(b,graph,frames.arguments(),started.arguments(),unknown);
+        protectedCalls.argumentPacketReady(b,context,reservation,started.arguments(),graph,unknown);
+        protectedCalls.invocationIntent(b,context,reservation,unknown);
         var candidate=plans.candidate(binding.call());
         Reg observed=R8NativePrivateCalls.emit(b,candidate.target(),new R8NativePrivateCalls.Pointers(context.context(),context.plan(),context.arguments(),context.stagedResult()),ids);
-        Returned returned=Objects.requireNonNull(provider.observeReturn(b,binding,admission,prepared,started,context,observed,unknown));
-        nonzero(b,returned.evidence(),unknown);equal(b,returned.status(),observed,unknown);
-        Label completed=b.label("wrapper-private-completed");b.branchZero(returned.status(),completed);
-        Label childUnknown=b.label("wrapper-child-unknown");b.branchZero(b.binary("OR",eq(b,returned.status(),b.literal(1)),eq(b,returned.status(),b.literal(3))),childUnknown);
-        R8NativeFrameAdmission.failedReturn(b,context,admission.root(),prepared.ticket(),returned.evidence(),false,unknown);b.jump(noncomplete);
-        b.mark(childUnknown);R8NativeFrameAdmission.failedReturn(b,context,admission.root(),prepared.ticket(),returned.evidence(),true,unknown);b.jump(unknown);
-        b.mark(completed);R8NativeFrameAdmission.callerRestored(b,context,admission.root(),prepared.ticket(),unknown);
+        Label completed=b.label("wrapper-private-completed"),childTrap=b.label("wrapper-child-trap"),childBlocked=b.label("wrapper-child-blocked"),childUnknown=b.label("wrapper-child-unknown");
+        R8NativePrivateCalls.dispatchStatus(b,observed,new R8NativePrivateCalls.StatusEdges(completed,childTrap,childUnknown,childBlocked));
+        b.mark(childTrap);protectedCalls.beginFailedReturn(b,context,reservation,observed,1,unknown);
+        Returned trapped=Objects.requireNonNull(provider.observeReturn(b,binding,admission,prepared,started,context,observed,unknown));nonzero(b,trapped.evidence(),unknown);equal(b,trapped.status(),observed,unknown);
+        protectedCalls.failedReturn(b,context,reservation,trapped.evidence(),1,unknown);b.jump(noncomplete);
+        b.mark(childBlocked);protectedCalls.beginFailedReturn(b,context,reservation,observed,3,unknown);
+        Returned refused=Objects.requireNonNull(provider.observeReturn(b,binding,admission,prepared,started,context,observed,unknown));nonzero(b,refused.evidence(),unknown);equal(b,refused.status(),observed,unknown);
+        protectedCalls.failedReturn(b,context,reservation,refused.evidence(),3,unknown);b.jump(noncomplete);
+        b.mark(childUnknown);protectedCalls.beginFailedReturn(b,context,reservation,observed,2,unknown);b.jump(unknown);
+        b.mark(completed);protectedCalls.claimReturned(b,context,reservation,observed,0,unknown);
+        Returned returned=Objects.requireNonNull(provider.observeReturn(b,binding,admission,prepared,started,context,observed,unknown));nonzero(b,returned.evidence(),unknown);equal(b,returned.status(),observed,unknown);
         var header=R8NativeValueFrame.readPacketHeader(b,frames.result(),unknown);
+        protectedCalls.verifyClaimedPacket(b,reservation,header.origin(),unknown);
         for(var choice:entry.result().packet().choices()){
             Label next=b.label("next-wrapper-packet-alternative");
             b.branchZero(and(b,eq(b,header.kind(),b.literal(choice.code())),eq(b,header.typeIndex(),b.literal(choice.typeIndex()))),next);
             Slot value=R8NativeValueFrame.loadPacketChoice(b,graph,frames.result(),header,choice,unknown);
             ResultCase mapping=resultCase(binding,choice);Finished finished=Objects.requireNonNull(provider.finish(b,binding,admission,prepared,started,returned,choice,mapping,header.origin(),value,unknown));nonzero(b,finished.evidence(),unknown);preserve(b,graph,value,finished.value(),true,unknown);
+            protectedCalls.settleReturned(b,context,reservation,finished.evidence(),unknown);
             if(mapping.route()!=ReturnRoute.NONRETURNING){
                 Slot mapped=mappedResult(b,binding,entry,mapping,finished.value());
                 ContentRef layout=binding.resultConversion()==null?null:binding.resultConversion().evidence();
@@ -198,7 +208,7 @@ final class R8NativePublicWrapper {
             }else{provider.terminate(b,binding,header.origin(),"UNMAPPED_TYPED_EXCEPTION");b.jump(guardStop);}
             b.mark(next);
         }
-        b.jump(unknown);b.mark(noncomplete);provider.terminate(b,binding,returned.status(),"PRIVATE_NONCOMPLETE");b.jump(guardStop);
+        b.jump(unknown);b.mark(noncomplete);provider.terminate(b,binding,observed,"PRIVATE_NONCOMPLETE");b.jump(guardStop);
         b.mark(deny);provider.terminate(b,binding,b.literal(3),"ENTRY_ADMISSION_DENIED");b.jump(guardStop);
         b.mark(unknown);provider.terminate(b,binding,b.literal(2),"ENTRY_OR_COMPLETION_UNKNOWN");b.jump(guardStop);
         // A provider violating its admitted nonreturning contract cannot return normally or be retried.

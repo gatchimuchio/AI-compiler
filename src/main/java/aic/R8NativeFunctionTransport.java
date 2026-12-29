@@ -232,7 +232,7 @@ final class R8NativeFunctionTransport {
         Entered state=entered(b);Reg actual=Objects.requireNonNull(authority.holdDeniedFrame(b,context,state.entry(),state.frames(),originalStatus,invalid));constant(b,actual,2,invalid);protectedCalls.holdEntered(b,context,invalid);return actual;
     }
     /** Protected boundary preparation may rebind authenticated handles, but cannot alter logical scalar bits or active selectors. */
-    private static void preserveBits(R8WordBuilder b,Graph graph,Slot source,Slot receiving,Label invalid){
+    static void preserveBits(R8WordBuilder b,Graph graph,Slot source,Slot receiving,Label invalid){
         if(source==null||receiving==null){if(source!=receiving)throw invalid("Exact boundary value/void population differs");return;}
         Slot recipient=R8NativeValueFrame.rebind(receiving,source.id(),source.type(),source.pieces());
         List<Reg> before=R8NativeValueLowering.snapshotActive(b,graph,source,invalid),after=R8NativeValueLowering.snapshotActive(b,graph,recipient,invalid);

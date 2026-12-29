@@ -11,7 +11,7 @@ import java.util.Objects;
 
 /** Machine construction for protected DP08/DP15 headers and DP20 common managed accounting. */
 final class R8NativeGuardLowering {
-    private static final long U32_MASK=0xffff_ffffL, CLOSED=Long.MIN_VALUE, STEP_LIMIT=100_000_000L;
+    private static final long U32_MASK=0xffff_ffffL, CLOSED=Long.MIN_VALUE, MAX_STEP_LIMIT=100_000_000L, MAX_FRAME_DEPTH=1024;
     private static final int CONTEXT_BYTES=112,PLAN_BYTES=160,FRAME_BYTES=64;
     record NativeContext(Reg context,Reg plan,Reg arguments,Reg stagedResult){
         NativeContext{Objects.requireNonNull(context);Objects.requireNonNull(plan);Objects.requireNonNull(arguments);Objects.requireNonNull(stagedResult);}
@@ -145,7 +145,8 @@ final class R8NativeGuardLowering {
         expectedField(b,root,kind,"header_bytes",R8NativeSidecars.stride(kind),fail);
         equal(b,field(b,root,kind,"runtime_instance"),loadWord(b,ctx.context(),48),fail);
         for(String name:new String[]{"run_ledger_identity","ledger_generation","authority_id","charge_id"})nonzero(b,field(b,root,kind,name),fail);
-        expectedField(b,root,kind,"semantic_step_limit",STEP_LIMIT,fail);
+        // The protected bootstrap binds this immutable field to the actual approved resource profile.
+        atMost(b,field(b,root,kind,"semantic_step_limit"),b.literal(MAX_STEP_LIMIT),fail);
         return root;
     }
     static Reg directory(R8WordBuilder b,NativeContext ctx,Label fail){
@@ -437,6 +438,7 @@ final class R8NativeGuardLowering {
         Objects.requireNonNull(recorder,"Actual protected semantic occurrence producer required");
         String ledgerKind="LedgerDirectoryPrefix",denialKind="DenialCellRecord";
         Reg ledger=ledger(b,ctx,invalid);
+        Reg selectedLimit=field(b,ledger,ledgerKind,"semantic_step_limit");atMost(b,selectedLimit,b.literal(MAX_STEP_LIMIT),invalid);
         Reg gate=checkedAdd(b,ledger,b.literal(R8NativeSidecars.fieldOffset(ledgerKind,"step_gate")),invalid);aligned(b,gate,8,invalid);
         Reg denial=field(b,ledger,ledgerKind,"denial_cells");Table table=descriptor(b,denial,denialKind,22,invalid);
         equal(b,table.capacity(),field(b,ledger,ledgerKind,"denial_capacity"),invalid);
@@ -447,10 +449,10 @@ final class R8NativeGuardLowering {
         recorder.pending(b,slot);
         Label retry=b.label("step-cas"),open=b.label("step-open"),denied=b.label("step-denied"),empty=b.label("step-empty"),closeWon=b.label("step-close-won"),accepted=b.label("step-admitted");
         b.mark(retry);
-        Reg actual=loadWord(b,gate,0),remaining=and(b,actual,b.literal(U32_MASK));
+        Reg actual=loadWord(b,gate,0),remaining=and(b,actual,b.literal(U32_MASK));atMost(b,remaining,selectedLimit,invalid);
         b.branchZero(and(b,actual,b.literal(CLOSED)),open);
         recorder.denied(b,slot,actual);b.jump(rejected);
-        b.mark(open);equal(b,actual,remaining,invalid);atMost(b,remaining,b.literal(STEP_LIMIT),invalid);
+        b.mark(open);equal(b,actual,remaining,invalid);
         b.branchZero(remaining,empty);
         Reg after=sub(b,remaining,b.literal(1)),admitted=compareExchange(b,gate,actual,after,sourceIds,chargeIds);
         b.branchZero(admitted,retry);b.jump(accepted);
@@ -468,7 +470,7 @@ final class R8NativeGuardLowering {
         b.mark(closeWon);setField(b,cell,denialKind,"evidence_state",b.literal(R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION","KNOWN")));b.jump(denied);
         b.mark(denied);recorder.denied(b,slot,closed);b.jump(rejected);
         b.mark(accepted);
-        Reg ordinal=add(b,sub(b,b.literal(STEP_LIMIT),remaining),b.literal(1));recorder.admitted(b,slot,ordinal);return ordinal;
+        Reg ordinal=add(b,sub(b,selectedLimit,remaining),b.literal(1));recorder.admitted(b,slot,ordinal);return ordinal;
     }
     static Reg ledgerLock(R8WordBuilder b,Reg ledger){return add(b,ledger,b.literal(R8NativeSidecars.fieldOffset("LedgerDirectoryPrefix","ledger_lock")));}
     static Reg directoryLock(R8WordBuilder b,Reg directory){return add(b,directory,b.literal(R8NativeSidecars.fieldOffset("MemoryDirectoryPrefix","directory_lock")));}
@@ -542,10 +544,11 @@ final class R8NativeGuardLowering {
     static Reg frameDepth(R8WordBuilder b,Reg ledger,Reg worker,Reg generation,Label fail){
         String k="FrameDepthRecord";Table depths=descriptor(b,field(b,ledger,"LedgerDirectoryPrefix","depth_table"),k,21,fail);
         equal(b,depths.capacity(),field(b,ledger,"LedgerDirectoryPrefix","depth_capacity"),fail);
-        Reg frame=member(b,depths,"worker_id",worker,"worker_generation",generation,fail);expectedField(b,frame,k,"limit",1024,fail);return frame;
+        Reg frame=member(b,depths,"worker_id",worker,"worker_generation",generation,fail);frameLimit(b,frame,fail);return frame;
     }
+    private static Reg frameLimit(R8WordBuilder b,Reg frame,Label fail){Reg limit=field(b,frame,"FrameDepthRecord","limit");atMost(b,limit,b.literal(MAX_FRAME_DEPTH),fail);return limit;}
     static void reserveFrame(R8WordBuilder b,Reg frame,Label fail){
-        String k="FrameDepthRecord";Reg remaining=checkedSubtract(b,field(b,frame,k,"limit"),field(b,frame,k,"current_depth"),fail);
+        String k="FrameDepthRecord";Reg remaining=checkedSubtract(b,frameLimit(b,frame,fail),field(b,frame,k,"current_depth"),fail);
         Reg reserved=field(b,frame,k,"reserved_depth");remaining=checkedSubtract(b,remaining,reserved,fail);
         remaining=checkedSubtract(b,remaining,field(b,frame,k,"unknown_hold"),fail);nonzero(b,remaining,fail);
         setField(b,frame,k,"reserved_depth",add(b,reserved,b.literal(1)));
@@ -554,7 +557,7 @@ final class R8NativeGuardLowering {
         String k="FrameDepthRecord";Reg reserved=checkedSubtract(b,field(b,frame,k,"reserved_depth"),b.literal(1),fail);
         Reg current=field(b,frame,k,"current_depth"),held=field(b,frame,k,"unknown_hold");
         if(entered)current=checkedAdd(b,current,b.literal(1),fail);if(unknown)held=checkedAdd(b,held,b.literal(1),fail);
-        atMost(b,held,checkedSubtract(b,checkedSubtract(b,field(b,frame,k,"limit"),current,fail),reserved,fail),fail);
+        atMost(b,held,checkedSubtract(b,checkedSubtract(b,frameLimit(b,frame,fail),current,fail),reserved,fail),fail);
         setField(b,frame,k,"reserved_depth",reserved);setField(b,frame,k,"current_depth",current);setField(b,frame,k,"unknown_hold",held);
     }
     static void leaveFrame(R8WordBuilder b,Reg frame,Label fail){setField(b,frame,"FrameDepthRecord","current_depth",checkedSubtract(b,field(b,frame,"FrameDepthRecord","current_depth"),b.literal(1),fail));}

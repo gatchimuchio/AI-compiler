@@ -178,7 +178,8 @@ final class R8NativePrivateReceipts {
         for(Reg observation:List.of(origin.authority(),origin.site(),origin.observation()))nonzero(b,observation,bad);
         Label noParent=b.label("private-receipt-root-source"),parentReady=b.label("private-receipt-parent-checked");b.branchZero(frame.parentDepth(),noParent);nonzero(b,origin.parentTicket(),bad);Reg cursor=b.literal(0),matched=b.literal(0);Label loop=b.label("private-receipt-parent-scan"),done=b.label("private-receipt-parent-found"),next=b.label("private-receipt-parent-next");
         b.mark(loop);b.branchZero(ult(b,cursor,handle.grant().capacity()),done);Reg row=rowAt(b,handle,cursor,bad);b.branchZero(eq(b,cell(b,row,"ticket_id"),origin.parentTicket()),next);
-        if(origin.kind()==SourceKind.SEMANTIC_CALL)constant(b,cell(b,row,"phase"),contract().phases.get(Phase.USER_ENTRY_READY),bad);else require(b,binary(b,"OR",is(b,row,Phase.USER_ENTRY_READY),is(b,row,Phase.RETURN_PREPARED)),bad);
+        if(origin.kind()==SourceKind.ADMITTED_CLEANUP_CALL||origin.kind()==SourceKind.ADMITTED_CALLBACK)require(b,binary(b,"OR",is(b,row,Phase.USER_ENTRY_READY),is(b,row,Phase.RETURN_PREPARED)),bad);
+        else constant(b,cell(b,row,"phase"),contract().phases.get(Phase.USER_ENTRY_READY),bad);
         equal(b,cell(b,row,"worker_id"),root.worker(),bad);equal(b,cell(b,row,"worker_generation"),root.workerGeneration(),bad);equal(b,cell(b,row,"actor_id"),root.actor(),bad);equal(b,cell(b,row,"actor_generation"),root.actorGeneration(),bad);equal(b,checkedAdd(b,cell(b,row,"parent_depth"),b.literal(1),bad),frame.parentDepth(),bad);equal(b,cell(b,row,"recipient_scope"),frame.parentScope(),bad);equal(b,cell(b,row,"recipient_scope_identity"),origin.parentScopeIdentity(),bad);equal(b,cell(b,row,"recipient_lifetime"),origin.parentLifetime(),bad);b.binary("ADD",matched,matched,b.literal(1));b.mark(next);b.binary("ADD",cursor,cursor,b.literal(1));b.jump(loop);b.mark(done);constant(b,matched,1,bad);b.jump(parentReady);
         b.mark(noParent);constant(b,origin.parentTicket(),0,bad);if(origin.kind()==SourceKind.SEMANTIC_CALL)b.jump(bad);b.mark(parentReady);
         if(origin.kind()==SourceKind.SEMANTIC_CALL){
@@ -424,6 +425,11 @@ final class R8NativePrivateReceipts {
     static void confirmUnknownLocked(R8WordBuilder b,Handle handle,Ticket ticket,Label unknown){
         validateLocked(b,handle,unknown);Reg row=findLocked(b,handle,ticket,unknown);ownerLocked(b,handle,row,unknown);require(b,is(b,row,Phase.UNKNOWN_HELD),unknown);
         constant(b,cell(b,row,"caller_terminal_status"),2,unknown);nonzero(b,cell(b,row,"caller_failure_record"),unknown);
+    }
+    static void verifyCommittedArguments(R8WordBuilder b,Handle handle,Ticket ticket,Reg observedStart,Reg observedCommit,Label unknown){
+        Reg gate=handle.gate();Label bad=b.label("private-receipt-committed-arguments-invalid"),ready=b.label("private-receipt-committed-arguments-ready");acquire(b,gate);validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);ownerLocked(b,handle,row,bad);
+        require(b,is(b,row,Phase.ARGUMENTS_COMMITTED),bad);nonzero(b,observedStart,bad);nonzero(b,observedCommit,bad);equal(b,cell(b,row,"argument_start"),observedStart,bad);equal(b,cell(b,row,"argument_custody_committed"),observedCommit,bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
     static void verifyClaimedPacket(R8WordBuilder b,Handle handle,Ticket ticket,Reg observedOrigin,Label unknown){
         Reg gate=handle.gate();Label bad=b.label("private-receipt-claimed-packet-invalid"),ready=b.label("private-receipt-claimed-packet-ready");acquire(b,gate);validateLocked(b,handle,bad);

@@ -279,6 +279,7 @@ final class R8GuardWorker {
         }
 
         R8GuardChannel.Scope scope() { return boot.scope(); }
+        String physicalActorId() { requireActive(); return Long.toString(boot.workerPhysicalPid()); }
         Path metadataRoot() { return boot.metadataRoot(); }
         Map<String,Object> launchPlan() { return launchPlan; }
         long deadline() { return deadline; }

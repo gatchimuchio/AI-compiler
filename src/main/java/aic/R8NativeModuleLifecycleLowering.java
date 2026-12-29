@@ -5,6 +5,8 @@ import aic.R8MachineIR.*;
 import aic.R8ModuleLifecycle.Entry;
 import aic.R8ModuleLifecycle.Phase;
 import aic.R8NativeGuardLowering.NativeContext;
+import aic.R8NativeFrameAdmission.Frames;
+import aic.R8NativeFrameAdmission.FrameTicket;
 import aic.R8NativeHelperPlans.FunctionCall;
 import aic.R8NativeHelperPlans.PacketChoice;
 import aic.R8NativeValueFrame.FrameAccess;
@@ -95,9 +97,10 @@ final class R8NativeModuleLifecycleLowering {
                     Reg runtimeInstance,Reg runLedger,Reg ledgerGeneration,Reg authority,Reg authorization,Reg actor,Reg actorGeneration,Reg actorScope,Reg instanceEvidence){}
     record Quiescence(Reg identity,Reg generation,Reg completedPrefix,Reg sequence,Reg evidence){}
     record Invocation(R8NativePrivateCalls.CallTarget target,Reg immutablePlan,Reg planExtent,List<Slot> arguments,Reg functionIndex,
-                      Reg instance,Reg generation,Reg rowIndex,Reg actor,Reg actorGeneration,Reg actorScope,Reg admission,Reg targetEvidence){
-        Invocation{arguments=List.copyOf(arguments);}
+                      Reg instance,Reg generation,Reg rowIndex,Reg actor,Reg actorGeneration,Reg actorScope,Reg admission,Reg targetEvidence,Frames frames,FrameTicket ticket){
+        Invocation{arguments=List.copyOf(arguments);Objects.requireNonNull(frames);Objects.requireNonNull(ticket);}
     }
+    record ArgumentsStarted(List<Slot> actual,Reg start,Reg committed){ArgumentsStarted{actual=List.copyOf(actual);Objects.requireNonNull(start);Objects.requireNonNull(committed);}}
     /** Actual start result: status 0 observed started, 3 proved unstarted, 2 or other unknown. */
     record Start(Reg status,Reg observation){}
     enum Cause {NORMAL,TYPED_RETURN_ERROR,TYPED_EXCEPTION,KNOWN_TRAP,CALLEE_BLOCKED,UNRESOLVED}
@@ -114,6 +117,9 @@ final class R8NativeModuleLifecycleLowering {
         Quiescence quiescence(R8WordBuilder b,NativeContext context,Instance instance,Entry entry,Reg completedPrefix,Reg sequence,List<Reg> completedProofs,Label unknown);
         /** Emit only the protected observed-start transition for this exact admitted private invocation, with the registry gate held. */
         Start startLocked(R8WordBuilder b,NativeContext context,Instance instance,Entry entry,Invocation invocation,R8NativeCallFrames.Staging frames,Reg sequence);
+        /** Transfer exact typed argument custody, using the common directory gate receipt START and commit before packet staging. */
+        ArgumentsStarted transferArguments(R8WordBuilder b,NativeContext context,Instance instance,Entry entry,Invocation invocation,Start start,
+                                           R8NativeCallFrames.Staging frames,R8NativeCallBorrow.ArgumentReceipt receipt,Label unknown);
         Receipt terminal(R8WordBuilder b,NativeContext context,Instance instance,Entry entry,Invocation invocation,Start start,Reg nativeStatus,Cause cause,PacketHeader packet,Slot actual);
         /** Actual proof of no attempted private call (or known noneligible finalizer). */
         Reg notStarted(R8WordBuilder b,NativeContext context,Instance instance,Entry entry,Invocation invocation,boolean skipped);
@@ -226,10 +232,13 @@ final class R8NativeModuleLifecycleLowering {
         put(b,row,R_TERMINAL,receipt.observation());put(b,row,R_TERMINAL_SEQUENCE,seq);put(b,row,R_STATE,b.literal(expected));put(b,ledger.header(),H_SEQUENCE,next);
         release(b,ledger.gate());b.jump(done);b.mark(locked);release(b,ledger.gate());b.jump(unknown);b.mark(done);
     }
-    private static void terminal(R8WordBuilder b,Environment environment,NativeContext context,Ledger ledger,Row row,Invocation invocation,Start start,Reg status,
+    private static void terminal(R8WordBuilder b,Environment environment,R8NativeProtectedCalls calls,R8NativeProtectedCalls.Reservation reservation,NativeContext context,Ledger ledger,Row row,Invocation invocation,Start start,Reg status,
                                  Cause cause,PacketHeader packet,Slot actual,long expected,Reg result,Label finished,Label unknown){
         Receipt receipt=environment.terminal(b,context,ledger.instance(),row.entry(),invocation,start,status,cause,packet,actual);
-        recordTerminal(b,ledger,row,start,receipt,expected,unknown);b.literal(result,expected==COMPLETED?0:cause==Cause.CALLEE_BLOCKED?3:1);b.jump(finished);
+        constant(b,receipt.state(),expected,unknown);nonzero(b,receipt.observation(),unknown);
+        if(cause==Cause.KNOWN_TRAP||cause==Cause.CALLEE_BLOCKED)calls.failedReturn(b,context,reservation,receipt.observation(),cause==Cause.KNOWN_TRAP?1:3,unknown);
+        else calls.settleReturned(b,context,reservation,receipt.observation(),unknown);
+        recordTerminal(b,ledger,row,start,receipt,expected,unknown);b.literal(result,expected==COMPLETED?0:1);b.jump(finished);
     }
     @FunctionalInterface private interface AttemptObserver {Reg observe(Invocation actual);}
     private static Reg observeAttempt(R8WordBuilder b,Reg prepared,Invocation invocation,AttemptObserver observer){
@@ -237,12 +246,12 @@ final class R8NativeModuleLifecycleLowering {
         b.branchZero(prepared,before);b.move(proof,observer.observe(invocation));b.jump(done);
         b.mark(before);b.move(proof,observer.observe(null));b.mark(done);return proof;
     }
-    private static void unstartedObservation(R8WordBuilder b,Environment environment,NativeContext context,Ledger ledger,Row selected,Reg prepared,Invocation invocation,boolean skipped,Label unknown){
+    private static Reg unstartedObservation(R8WordBuilder b,Environment environment,NativeContext context,Ledger ledger,Row selected,Reg prepared,Invocation invocation,boolean skipped,Label unknown){
         Reg proof=observeAttempt(b,prepared,invocation,actual->environment.notStarted(b,context,ledger.instance(),selected.entry(),actual,skipped));nonzero(b,proof,unknown);
         acquire(b,ledger.gate());Label bad=b.label("lifecycle-unstarted-locked-unknown"),done=b.label("lifecycle-unstarted-recorded");
         rowShape(b,ledger,selected,bad);unstarted(b,ledger,selected,bad);Reg seq=sequence(b,ledger,bad),next=checkedAdd(b,seq,b.literal(1),bad),row=at(b,ledger,selected.index());
         put(b,row,R_TERMINAL,proof);put(b,row,R_TERMINAL_SEQUENCE,seq);put(b,ledger.header(),H_SEQUENCE,next);release(b,ledger.gate());b.jump(done);
-        b.mark(bad);release(b,ledger.gate());b.jump(unknown);b.mark(done);
+        b.mark(bad);release(b,ledger.gate());b.jump(unknown);b.mark(done);return proof;
     }
     private static void unknownObservation(R8WordBuilder b,Environment environment,NativeContext context,Ledger ledger,Row selected,Reg prepared,Invocation invocation,Reg ownStart){
         Reg proof=observeAttempt(b,prepared,invocation,actual->environment.unresolved(b,context,ledger.instance(),selected.entry(),actual));acquire(b,ledger.gate());
@@ -257,8 +266,8 @@ final class R8NativeModuleLifecycleLowering {
         Reg seq=sequence(b,ledger,noSequence),next=checkedAdd(b,seq,b.literal(1),noSequence);
         put(b,row,R_TERMINAL_SEQUENCE,seq);put(b,ledger.header(),H_SEQUENCE,next);b.mark(noSequence);b.mark(preserve);release(b,ledger.gate());
     }
-    private static Reg invoke(R8WordBuilder b,Environment environment,NativeContext context,BoundPlan plan,Ledger ledger,Row selected,Supplier<String> ids){
-        FunctionCall call=plan.calls.get(selected.entry().occurrenceId());Reg result=b.fresh(),prepared=b.fresh(),ownStart=b.fresh();b.literal(prepared,0);b.literal(ownStart,0);
+    private static Reg invoke(R8WordBuilder b,Environment environment,R8NativeProtectedCalls calls,NativeContext context,BoundPlan plan,Ledger ledger,Row selected,Supplier<String> ids){
+        FunctionCall call=plan.calls.get(selected.entry().occurrenceId());Reg result=b.fresh(),prepared=b.fresh(),ownStart=b.fresh(),reserved=b.fresh();b.literal(prepared,0);b.literal(ownStart,0);b.literal(reserved,0);
         Label blocked=b.label("lifecycle-invocation-blocked"),unknown=b.label("lifecycle-invocation-unknown"),skip=b.label("lifecycle-invocation-skipped"),
                 lockBlocked=b.label("lifecycle-locked-blocked"),lockUnknown=b.label("lifecycle-locked-unknown"),lockSkip=b.label("lifecycle-locked-skip"),
                 duplicate=b.label("lifecycle-locked-duplicate"),duplicateUnknown=b.label("lifecycle-duplicate-unresolved"),finished=b.label("lifecycle-invocation-finished");
@@ -271,7 +280,10 @@ final class R8NativeModuleLifecycleLowering {
         Invocation admission=environment.prepare(b,context,ledger.instance(),selected.entry(),call,selected.index(),prior.evidence(),quiet,blocked,unknown);
         b.literal(prepared,1);
         invocation(b,ledger.instance(),selected,call,admission,unknown);
-        R8NativeCallFrames.Staging staged=R8NativeCallFrames.stage(b,call.entry().graph(),context,call.entry().args(),call.entry().result(),admission.arguments(),blocked);
+        var root=calls.root(b,context.context(),unknown);
+        var reservation=calls.reserveAdapter(b,context,root,call,admission.frames(),admission.ticket(),admission.immutablePlan(),
+                R8NativePrivateReceipts.SourceKind.ADMITTED_MODULE_LIFECYCLE,admission.admission(),admission.arguments(),unknown);
+        b.literal(reserved,1);var registered=reservation.frames();R8NativeCallFrames.Staging staged=new R8NativeCallFrames.Staging(registered.arguments(),registered.result(),registered.instance());
         acquire(b,ledger.gate());Predecessors current=predecessors(b,plan,ledger,selected,lockSkip,duplicate,lockBlocked,lockUnknown);
         equal(b,current.sequence(),prior.sequence(),lockBlocked);
         Reg seq=current.sequence(),next=checkedAdd(b,seq,b.literal(1),lockUnknown);checkedAdd(b,next,b.literal(1),lockUnknown);
@@ -279,37 +291,49 @@ final class R8NativeModuleLifecycleLowering {
         b.branchZero(start.status(),started);b.branchZero(eq(b,start.status(),b.literal(3)),lockUnknown);b.jump(startBlocked);
         b.mark(startBlocked);nonzero(b,start.observation(),lockUnknown);
         put(b,row,R_TERMINAL,start.observation());put(b,row,R_TERMINAL_SEQUENCE,seq);put(b,ledger.header(),H_SEQUENCE,next);release(b,ledger.gate());
-        nonzero(b,environment.settleUnstarted(b,context,ledger.instance(),selected.entry(),admission,start),unknown);b.literal(result,3);b.jump(finished);
+        calls.beginAdapterUnstarted(b,context,reservation,unknown);
+        Reg unused=environment.settleUnstarted(b,context,ledger.instance(),selected.entry(),admission,start);nonzero(b,unused,unknown);
+        calls.settleAdapterUnstarted(b,context,reservation,unused,unknown);b.literal(result,3);b.jump(finished);
         b.mark(started);nonzero(b,start.observation(),lockUnknown);b.move(ownStart,start.observation());put(b,row,R_START,start.observation());put(b,row,R_START_SEQUENCE,seq);put(b,row,R_STATE,b.literal(STARTED));put(b,ledger.header(),H_SEQUENCE,next);release(b,ledger.gate());
-        Reg observed=R8NativePrivateCalls.emit(b,admission.target(),new R8NativePrivateCalls.Pointers(context.context(),admission.immutablePlan(),staged.arguments().base(),staged.result().base()),ids);
+        var custody=Objects.requireNonNull(environment.transferArguments(b,context,ledger.instance(),selected.entry(),admission,start,staged,calls.argumentReceipt(b,context,reservation,unknown),unknown));
+        R8NativeValueFrame.validateRegisters(b,call.entry().graph(),call.entry().args(),custody.actual(),unknown);
+        for(int i=0;i<custody.actual().size();i++)R8NativeFunctionTransport.preserveBits(b,call.entry().graph(),admission.arguments().get(i),custody.actual().get(i),unknown);
+        calls.verifyAdapterArguments(b,reservation,custody.start(),custody.committed(),unknown);
+        R8NativeValueFrame.storeFrame(b,call.entry().graph(),staged.arguments(),custody.actual(),unknown);
+        calls.argumentPacketReady(b,context,reservation,custody.actual(),call.entry().graph(),unknown);calls.invocationIntent(b,context,reservation,unknown);
+        Reg observed=R8NativePrivateCalls.emit(b,calls.adapterTarget(b,call,admission.target(),unknown),new R8NativePrivateCalls.Pointers(context.context(),admission.immutablePlan(),staged.arguments().base(),staged.result().base()),ids);
         Label normal=b.label("lifecycle-private-return"),trap=b.label("lifecycle-private-trap"),calleeBlocked=b.label("lifecycle-private-blocked");
         R8NativePrivateCalls.dispatchStatus(b,observed,new R8NativePrivateCalls.StatusEdges(normal,trap,unknown,calleeBlocked));
-        b.mark(trap);terminal(b,environment,context,ledger,selected,admission,start,observed,Cause.KNOWN_TRAP,null,null,FAILED,result,finished,unknown);
-        b.mark(calleeBlocked);terminal(b,environment,context,ledger,selected,admission,start,observed,Cause.CALLEE_BLOCKED,null,null,FAILED,result,finished,unknown);
-        b.mark(normal);FrameAccess returned=R8NativeValueFrame.bindFrame(b,call.entry().result(),staged.result().base(),staged.instance(),"STACK","STACK",unknown);
+        b.mark(trap);calls.beginFailedReturn(b,context,reservation,observed,1,unknown);terminal(b,environment,calls,reservation,context,ledger,selected,admission,start,observed,Cause.KNOWN_TRAP,null,null,FAILED,result,finished,unknown);
+        b.mark(calleeBlocked);calls.beginFailedReturn(b,context,reservation,observed,3,unknown);terminal(b,environment,calls,reservation,context,ledger,selected,admission,start,observed,Cause.CALLEE_BLOCKED,null,null,FAILED,result,finished,unknown);
+        b.mark(normal);calls.claimReturned(b,context,reservation,observed,0,unknown);FrameAccess returned=R8NativeValueFrame.bindFrame(b,call.entry().result(),staged.result().base(),staged.instance(),staged.result().frameSpace(),staged.result().bitmapSpace(),unknown);
         equal(b,returned.bitmap(),staged.result().bitmap(),unknown);R8NativeValueFrame.disjoint(b,staged.arguments(),returned,unknown);
-        PacketHeader packet=R8NativeValueFrame.readPacketHeader(b,returned,unknown);
+        PacketHeader packet=R8NativeValueFrame.readPacketHeader(b,returned,unknown);calls.verifyClaimedPacket(b,reservation,packet.origin(),unknown);
         for(PacketChoice choice:call.entry().result().packet().choices()){
             Label other=b.label("lifecycle-other-packet");
             b.branchZero(and(b,eq(b,packet.kind(),b.literal(choice.code())),eq(b,packet.typeIndex(),b.literal(choice.typeIndex()))),other);
             Slot actual=R8NativeValueFrame.loadPacketChoice(b,call.entry().graph(),returned,packet,choice,unknown);
-            if(choice.exception())terminal(b,environment,context,ledger,selected,admission,start,observed,Cause.TYPED_EXCEPTION,packet,actual,FAILED,result,finished,unknown);
+            if(choice.exception())terminal(b,environment,calls,reservation,context,ledger,selected,admission,start,observed,Cause.TYPED_EXCEPTION,packet,actual,FAILED,result,finished,unknown);
             else{
                 Label success=b.label("lifecycle-normal-result");b.branchZero(returnError(b,call.entry().graph(),call.entry().function().signature(),actual),success);
-                terminal(b,environment,context,ledger,selected,admission,start,observed,Cause.TYPED_RETURN_ERROR,packet,actual,FAILED,result,finished,unknown);
-                b.mark(success);terminal(b,environment,context,ledger,selected,admission,start,observed,Cause.NORMAL,packet,actual,COMPLETED,result,finished,unknown);
+                terminal(b,environment,calls,reservation,context,ledger,selected,admission,start,observed,Cause.TYPED_RETURN_ERROR,packet,actual,FAILED,result,finished,unknown);
+                b.mark(success);terminal(b,environment,calls,reservation,context,ledger,selected,admission,start,observed,Cause.NORMAL,packet,actual,COMPLETED,result,finished,unknown);
             }
             b.mark(other);
         }
         b.jump(unknown);
         b.mark(lockSkip);release(b,ledger.gate());b.jump(skip);b.mark(lockBlocked);release(b,ledger.gate());b.jump(blocked);b.mark(lockUnknown);release(b,ledger.gate());b.jump(unknown);
         b.mark(duplicate);release(b,ledger.gate());
-        nonzero(b,observeAttempt(b,prepared,admission,actual->environment.cancelDuplicate(b,context,ledger.instance(),selected.entry(),actual)),duplicateUnknown);
+        Label noDuplicateReceipt=b.label("lifecycle-duplicate-no-receipt"),duplicateReady=b.label("lifecycle-duplicate-release-ready");b.branchZero(reserved,noDuplicateReceipt);calls.beginAdapterUnstarted(b,context,reservation,duplicateUnknown);b.mark(noDuplicateReceipt);
+        Reg cancelled=observeAttempt(b,prepared,admission,actual->environment.cancelDuplicate(b,context,ledger.instance(),selected.entry(),actual));nonzero(b,cancelled,duplicateUnknown);
+        b.branchZero(reserved,duplicateReady);calls.settleAdapterUnstarted(b,context,reservation,cancelled,duplicateUnknown);b.mark(duplicateReady);
         b.literal(result,3);b.jump(finished);
-        b.mark(duplicateUnknown);b.literal(result,2);b.jump(finished);
-        b.mark(skip);unstartedObservation(b,environment,context,ledger,selected,prepared,admission,true,unknown);b.literal(result,0);b.jump(finished);
-        b.mark(blocked);unstartedObservation(b,environment,context,ledger,selected,prepared,admission,false,unknown);b.literal(result,3);b.jump(finished);
-        b.mark(unknown);unknownObservation(b,environment,context,ledger,selected,prepared,admission,ownStart);b.literal(result,2);b.mark(finished);return result;
+        b.mark(duplicateUnknown);b.jump(unknown);
+        b.mark(skip);Label skipWithoutReceipt=b.label("lifecycle-skip-no-receipt"),skipReady=b.label("lifecycle-skip-release-complete");b.branchZero(reserved,skipWithoutReceipt);calls.beginAdapterUnstarted(b,context,reservation,unknown);b.mark(skipWithoutReceipt);
+        Reg skipped=unstartedObservation(b,environment,context,ledger,selected,prepared,admission,true,unknown);b.branchZero(reserved,skipReady);calls.settleAdapterUnstarted(b,context,reservation,skipped,unknown);b.mark(skipReady);b.literal(result,0);b.jump(finished);
+        b.mark(blocked);Label blockedWithoutReceipt=b.label("lifecycle-blocked-no-receipt"),blockedReady=b.label("lifecycle-blocked-release-complete");b.branchZero(reserved,blockedWithoutReceipt);calls.beginAdapterUnstarted(b,context,reservation,unknown);b.mark(blockedWithoutReceipt);
+        Reg refusal=unstartedObservation(b,environment,context,ledger,selected,prepared,admission,false,unknown);b.branchZero(reserved,blockedReady);calls.settleAdapterUnstarted(b,context,reservation,refusal,unknown);b.mark(blockedReady);b.literal(result,3);b.jump(finished);
+        b.mark(unknown);unknownObservation(b,environment,context,ledger,selected,prepared,admission,ownStart);Label unknownReady=b.label("lifecycle-unknown-retained");b.branchZero(reserved,unknownReady);calls.holdAdapter(b,context,reservation,unknownReady);b.mark(unknownReady);b.literal(result,2);b.mark(finished);return result;
     }
     private static void scratchBase(R8WordBuilder b,Reg scratch,long offset){
         String isa=R8MirForms.isa(b.target());Reg sp=new Reg(new Register("PHYSICAL",isa.equals("x86_64")?"rsp":isa.equals("aarch64")?"sp":"x2","GPR",64));
@@ -317,7 +341,7 @@ final class R8NativeModuleLifecycleLowering {
                 "imm12",new Imm(BigInteger.ZERO,12,"UNSIGNED"),"rn",sp,"rd",scratch));else b.move(scratch,sp);
         b.pointer(scratch,"STACK");if(offset!=0)b.binary("ADD",scratch,scratch,b.literal(offset));
     }
-    static R8NativeSelector.FunctionBody select(R8LegalIR.Result legal,R8SemanticValidation.Accepted accepted,R8LegalIR.Operation metadata,BoundPlan plan,Environment environment,R8SymbolJson.Checkpoint checkpoint){
+    static R8NativeSelector.FunctionBody select(R8LegalIR.Result legal,R8SemanticValidation.Accepted accepted,R8LegalIR.Operation metadata,BoundPlan plan,Environment environment,R8NativeProtectedCalls calls,R8SymbolJson.Checkpoint checkpoint){
         checkpoint.check();if(legal.graph()!=accepted.graph()||plan.graph!=legal.graph()||!legal.operations().contains(metadata)||metadata.node()!=null||
                 !metadata.route().equals("RUNTIME")||!metadata.charges().isEmpty()||!List.of("module.init","module.fini").contains(metadata.opcode()))throw invalid("Exact accepted lifecycle metadata site required");
         boolean init=metadata.opcode().equals("module.init");List<Row> selected=init?plan.init:plan.fini;
@@ -334,7 +358,7 @@ final class R8NativeModuleLifecycleLowering {
         equal(b,actor.actor(),instance.actor(),unknown);equal(b,actor.generation(),instance.actorGeneration(),unknown);equal(b,actor.scope(),instance.actorScope(),unknown);
         if(init)environment.dependencies(b,context,plan,instance,blocked,unknown);
         java.util.concurrent.atomic.AtomicLong next=new java.util.concurrent.atomic.AtomicLong();Supplier<String> ids=()->prefix+"-lifecycle-call-"+next.getAndIncrement();
-        for(Row row:selected){checkpoint.check();Reg actual=invoke(b,environment,context,plan,ledger,row,ids);Label completed=b.label("lifecycle-entry-completed");b.branchZero(actual,completed);b.move(status,actual);b.jump(epilogue);b.mark(completed);}
+        for(Row row:selected){checkpoint.check();Reg actual=invoke(b,environment,calls,context,plan,ledger,row,ids);Label completed=b.label("lifecycle-entry-completed");b.branchZero(actual,completed);b.move(status,actual);b.jump(epilogue);b.mark(completed);}
         b.status(0);b.mark(blocked);b.status(3);b.mark(unknown);b.status(2);b.mark(epilogue);b.terminate();
         R8WordBuilder.Output output=b.finish();long required=Math.max(16,output.scratchBytes());
         if(Math.addExact(scratchOffset,required)>binding.scratchBound())throw new AicException("E_LIMIT","Actual lifecycle private frame exceeds admitted extent");
