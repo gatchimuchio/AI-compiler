@@ -187,12 +187,15 @@ final class R8NativeProtectedCalls {
         return expected;
     }
     void verifyRegisteredCleanup(FunctionCall actual){
-        require(actual.entry().graph().target()==graph.target(),"Actual cleanup callback target differs");
+        verifyRegisteredCallback(actual,"CLEANUP_CALLBACK");
+    }
+    void verifyRegisteredCallback(FunctionCall actual,String kind){
+        require(List.of("CLEANUP_CALLBACK","ONCE_CALLBACK","ACTOR_CALLBACK","STARTUP").contains(kind)&&actual.entry().graph().target()==graph.target(),"Actual registered callback target or source kind differs");
         if(actual.entry().graph()==graph)producer.call(actual);
         producer.store().verifyPresent(actual.authority().source());Map<String,Object> source=producer.store().readJson(actual.authority().source());
-        require("AIC.NativeRegisteredIncoming/1".equals(source.get("schema"))&&"COMPILE_PLAN".equals(source.get("state"))&&"CLEANUP_CALLBACK".equals(source.get("kind"))
+        require("AIC.NativeRegisteredIncoming/1".equals(source.get("schema"))&&"COMPILE_PLAN".equals(source.get("state"))&&kind.equals(source.get("kind"))
                 &&actual.authority().siteId().equals(source.get("site_id"))&&actual.entry().function().id().equals(source.get("function_id"))
-                &&actual.entry().ref().wire().equals(source.get("function_entry_ref")),"Actual cleanup callback source is absent from selected typed incoming registry");
+                &&actual.entry().ref().wire().equals(source.get("function_entry_ref")),"Actual callback source is absent from selected typed incoming registry");
     }
     private Reservation reserveActual(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg planAddress,R8NativePrivateReceipts.Reservation proof,R8NativePrivateReceipts.SourceKind kind,Label refused){
         FunctionEntry entry=call.entry();

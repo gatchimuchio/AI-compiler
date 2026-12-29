@@ -46,6 +46,15 @@ final class R8NativeSyncLowering {
     record CreatedCapability(Reg status,Reg handle){CreatedCapability{Objects.requireNonNull(status);Objects.requireNonNull(handle);}}
     record WaitReturn(Reg status,Reg actualSpuriousObservation){WaitReturn{Objects.requireNonNull(status);Objects.requireNonNull(actualSpuriousObservation);}}
     record InitializerResult(Reg state,Reg completionObservation){InitializerResult{Objects.requireNonNull(state);Objects.requireNonNull(completionObservation);}}
+    record InitializerCandidate(R8NativeHelperPlans.FunctionCall call,R8NativePrivateCalls.CallTarget target,Reg codeIdentity,Reg moduleGeneration){
+        InitializerCandidate{Objects.requireNonNull(call);Objects.requireNonNull(target);Objects.requireNonNull(codeIdentity);Objects.requireNonNull(moduleGeneration);}
+    }
+    record InitializerPopulation(List<InitializerCandidate> candidates,Reg evidence){
+        InitializerPopulation{candidates=List.copyOf(candidates);Objects.requireNonNull(evidence);}
+    }
+    record InitializerPrepared(R8NativeFrameAdmission.Frames frames,R8NativeFrameAdmission.FrameTicket ticket,Reg planAddress,Reg sourceObservation){
+        InitializerPrepared{Objects.requireNonNull(frames);Objects.requireNonNull(ticket);Objects.requireNonNull(planAddress);Objects.requireNonNull(sourceObservation);}
+    }
     record ClockSource(Reg event,Reg clock){ClockSource{Objects.requireNonNull(event);Objects.requireNonNull(clock);}}
     record SelectionScratch(Reg base,Reg capacity,Reg extent,Reg charge){SelectionScratch{for(Reg value:List.of(base,capacity,extent,charge))Objects.requireNonNull(value);}}
     record PermitRelease(Reg charge,Reg observation){PermitRelease{Objects.requireNonNull(charge);Objects.requireNonNull(observation);}}
@@ -85,7 +94,15 @@ final class R8NativeSyncLowering {
         Reg prepareRetirement(R8WordBuilder b,Admission admission,ObjectBinding object,Label unavailable);
         void commitRetirement(R8WordBuilder b,Admission admission,ObjectBinding object,Reg retirement,Reg eventId);
         void releaseRetiredBacking(R8WordBuilder b,Admission admission,ObjectBinding object,Reg retirement);
-        InitializerResult invokeInitializer(R8WordBuilder b,Admission admission,Reg exactFunction,Reg claimEvent); // state 1 normal, 2 known failure, 3 unknown
+        InitializerPopulation initializerPopulation(R8WordBuilder b,Request request,Admission admission,Label denied,Label unknown);
+        /** Actual complete pre-consumption reservation outside the common monitor, before ONCE_CLAIM. */
+        InitializerPrepared reserveInitializer(R8WordBuilder b,Request request,Admission admission,InitializerCandidate selected,Label denied,Label unknown);
+        /** Reconcile only positively unused callback grants; product releases its exact admitted frame backing. */
+        Reg cancelInitializer(R8WordBuilder b,Request request,Admission admission,InitializerPrepared prepared,Label unknown);
+        void verifyInitializerClaim(R8WordBuilder b,Request request,Admission admission,InitializerPrepared prepared,Reg actualClaim,Label unknown);
+        /** Observe the actual private callback dispatch; this observer does not dispatch an initializer. */
+        InitializerResult observeInitializer(R8WordBuilder b,Admission admission,InitializerPrepared prepared,Reg claimEvent,Reg physicalStatus,
+                                             R8NativeHelperPlans.PacketChoice choice,R8NativeValueFrame.PacketHeader packet,R8NativeValueLowering.Slot payload,Label unknown);
     }
     record Result(Reg status,Reg outcome,Reg eventId,Reg capability){Result(Reg status,Reg outcome,Reg eventId){this(status,outcome,eventId,null);}}
     record CreateResult(Result result,Reg capability){}
@@ -185,11 +202,89 @@ final class R8NativeSyncLowering {
     }
 
     static boolean supportsService(String serviceId){return serviceId!=null&&Set.of("mutex.create","mutex.lock","mutex.unlock","mutex.destroy","condition.create","condition.wait","condition.notify_one","condition.notify_all","sync.condition.destroy","sync.once.create","once.run","sync.once.destroy","semaphore.create","semaphore.acquire","semaphore.release","sync.semaphore.destroy").contains(serviceId);}
-    static Result emit(R8WordBuilder b,Runtime runtime,Request request,String serviceId){
+    static Result emit(R8WordBuilder b,Runtime runtime,Request request,String serviceId,R8NativeManagedLowering.Environment environment,R8NativeProtectedCalls calls,String sourceSite){
         if(!supportsService(serviceId))throw invalid("No exact selected native synchronization transition: "+serviceId);
-        return switch(serviceId){case "mutex.lock"->mutexLock(b,runtime,request);case "mutex.unlock"->mutexUnlock(b,runtime,request);case "condition.wait"->conditionWait(b,runtime,request);case "condition.notify_one"->conditionNotify(b,runtime,request,false);case "condition.notify_all"->conditionNotify(b,runtime,request,true);case "once.run"->onceRun(b,runtime,request);case "semaphore.acquire"->semaphoreAcquire(b,runtime,request);case "semaphore.release"->semaphoreRelease(b,runtime,request);case "mutex.destroy"->destroy(b,runtime,request,Kind.MUTEX);case "sync.condition.destroy"->destroy(b,runtime,request,Kind.CONDITION);case "sync.once.destroy"->destroy(b,runtime,request,Kind.ONCE);case "sync.semaphore.destroy"->destroy(b,runtime,request,Kind.SEMAPHORE);case "mutex.create"->creationResult(create(b,runtime,request,Kind.MUTEX));case "condition.create"->creationResult(create(b,runtime,request,Kind.CONDITION));case "sync.once.create"->creationResult(create(b,runtime,request,Kind.ONCE));case "semaphore.create"->creationResult(create(b,runtime,request,Kind.SEMAPHORE));default->throw invalid("Unregistered native synchronization transition");};
+        return switch(serviceId){case "mutex.lock"->mutexLock(b,runtime,request);case "mutex.unlock"->mutexUnlock(b,runtime,request);case "condition.wait"->conditionWait(b,runtime,request);case "condition.notify_one"->conditionNotify(b,runtime,request,false);case "condition.notify_all"->conditionNotify(b,runtime,request,true);case "once.run"->onceRun(b,runtime,request,environment,calls,sourceSite);case "semaphore.acquire"->semaphoreAcquire(b,runtime,request);case "semaphore.release"->semaphoreRelease(b,runtime,request);case "mutex.destroy"->destroy(b,runtime,request,Kind.MUTEX);case "sync.condition.destroy"->destroy(b,runtime,request,Kind.CONDITION);case "sync.once.destroy"->destroy(b,runtime,request,Kind.ONCE);case "sync.semaphore.destroy"->destroy(b,runtime,request,Kind.SEMAPHORE);case "mutex.create"->creationResult(create(b,runtime,request,Kind.MUTEX));case "condition.create"->creationResult(create(b,runtime,request,Kind.CONDITION));case "sync.once.create"->creationResult(create(b,runtime,request,Kind.ONCE));case "semaphore.create"->creationResult(create(b,runtime,request,Kind.SEMAPHORE));default->throw invalid("Unregistered native synchronization transition");};
     }
     private static Result creationResult(CreateResult created){Result result=created.result();return new Result(result.status(),result.outcome(),result.eventId(),created.capability());}
+
+    private record InitializerInvocation(InitializerResult result,Reg claim){}
+    private record FunctionIdentity(Reg code,Reg generation){}
+    private static FunctionIdentity initializerIdentity(R8WordBuilder b,Request request,R8NativeManagedLowering.Environment environment,Label invalid){
+        var slots=request.sourceOperands().stream().filter(s->s.type().kind()==R8TypedCore.TypeKind.FUNCTION_REF&&s.registers().equals(List.of(request.initializer()))).toList();
+        if(slots.size()!=1||!environment.context().equals(request.context()))throw invalid("Exact protected once initializer operand unavailable");
+        Reg root=directory(b,request.context(),invalid),gate=directoryLock(b,root);Label bad=b.label("once-initializer-descriptor-invalid"),ready=b.label("once-initializer-descriptor-ready");
+        acquire(b,gate);Reg descriptor=valueDescriptor(b,root,request.initializer(),"function_ref",environment.index(b,slots.get(0).type()),bad);
+        Reg payload=fixedPayload(b,root,descriptor,"FUNCTION_REF_PAYLOAD",bad),code=field(b,payload,"FunctionRefPayload","code_identity"),generation=field(b,payload,"FunctionRefPayload","module_generation");nonzero(b,code,bad);nonzero(b,generation,bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(invalid);b.mark(ready);return new FunctionIdentity(code,generation);
+    }
+    private static InitializerInvocation invokeRegisteredInitializer(R8WordBuilder b,Flow f,R8NativeManagedLowering.Environment environment,R8NativeProtectedCalls calls,String sourceSite,Reg state,Reg waiter,Label check){
+        Runtime runtime=f.runtime;Request request=f.request;Admission admission=f.admission;
+        InitializerPopulation population=Objects.requireNonNull(runtime.initializerPopulation(b,request,admission,f.denied,f.postUnknown));nonzero(b,population.evidence(),f.postUnknown);
+        FunctionIdentity identity=initializerIdentity(b,request,environment,f.postUnknown);Reg count=b.literal(0);List<Reg> matches=new ArrayList<>();
+        Set<ContentRef> unique=new HashSet<>();
+        for(InitializerCandidate candidate:population.candidates()){
+            if(!unique.add(candidate.call().ref())||!candidate.call().authority().siteId().equals(sourceSite))throw invalid("Actual once callback caller population differs");
+            calls.verifyRegisteredCallback(candidate.call(),"ONCE_CALLBACK");var function=candidate.call().entry().function();var signature=function.signature();
+            if(!signature.parameters().isEmpty()||signature.resultType()!=null&&!signature.resultType().isVoid())throw invalid("Once initializer requires exact no-argument void signature");
+            var initializer=request.sourceOperands().stream().filter(s->s.registers().equals(List.of(request.initializer()))&&s.type().kind()==R8TypedCore.TypeKind.FUNCTION_REF).findFirst().orElseThrow(()->invalid("Exact initializer function reference missing"));
+            if(!signature.id().equals(initializer.type().field("signature"))||!signature.abi().equals(initializer.type().field("abi")))throw invalid("Actual initializer signature differs from admitted reference");
+            Reg match=and(b,eq(b,identity.code(),candidate.codeIdentity()),eq(b,identity.generation(),candidate.moduleGeneration()));matches.add(match);b.move(count,checkedAdd(b,count,match,f.postUnknown));
+        }
+        constant(b,count,1,f.denied);Reg actualState=b.fresh("once-actual-initializer-state"),actualObservation=b.fresh("once-actual-initializer-observation"),actualClaim=b.fresh("once-actual-claim");
+        Label returned=b.label("once-registered-initializer-returned");List<Label> selected=new ArrayList<>();
+        for(Reg match:matches){Label label=b.label("once-selected-initializer");selected.add(label);b.branchZero(not(b,match),label);}b.jump(f.denied);
+        for(int i=0;i<selected.size();i++){b.mark(selected.get(i));invokeSelectedInitializer(b,f,environment,calls,population.candidates().get(i),state,waiter,check,actualState,actualObservation,actualClaim,returned);}
+        b.mark(returned);return new InitializerInvocation(new InitializerResult(actualState,actualObservation),actualClaim);
+    }
+    private static void invokeSelectedInitializer(R8WordBuilder b,Flow f,R8NativeManagedLowering.Environment environment,R8NativeProtectedCalls calls,InitializerCandidate candidate,
+                                                  Reg state,Reg waiter,Label check,Reg actualState,Reg actualObservation,Reg actualClaim,Label returned){
+        Runtime runtime=f.runtime;Request request=f.request;Admission admission=f.admission;var function=candidate.call().entry();
+        InitializerPrepared prepared=Objects.requireNonNull(runtime.reserveInitializer(b,request,admission,candidate,f.denied,f.postUnknown));
+        var root=calls.root(b,request.context().context(),f.postUnknown);equal(b,root.actor(),admission.actor(),f.postUnknown);equal(b,root.actorGeneration(),admission.actorGeneration(),f.postUnknown);
+        var reservation=calls.reserveAdapter(b,request.context(),root,candidate.call(),prepared.frames(),prepared.ticket(),prepared.planAddress(),
+                R8NativePrivateReceipts.SourceKind.ADMITTED_CALLBACK,prepared.sourceObservation(),List.of(),f.postUnknown);
+        Label cancel=b.label("once-unstarted-callback-cancel"),unknownLocked=b.label("once-initializer-locked-unresolved"),unknown=b.label("once-initializer-held");
+        f.reacquire();validate(b,admission,admission.object(),Kind.ONCE,unknownLocked);
+        Reg canClaim=and(b,eq(b,read(b,state,"lifecycle"),b.literal(code("LIFECYCLE","LIVE"))),eq(b,read(b,state,"once_state"),b.literal(code("ONCE","UNINITIALIZED"))));
+        b.branchZero(canClaim,cancel);expired(b,runtime,admission,false,cancel,unknownLocked);
+        FunctionIdentity current=initializerIdentity(b,request,environment,unknownLocked);equal(b,current.code(),candidate.codeIdentity(),unknownLocked);equal(b,current.generation(),candidate.moduleGeneration(),unknownLocked);
+        constant(b,read(b,state,"owner_actor"),0,unknownLocked);constant(b,read(b,state,"once_claim_event"),0,unknownLocked);constant(b,read(b,state,"once_terminal_event"),0,unknownLocked);constant(b,read(b,state,"once_terminal_clock"),0,unknownLocked);
+        WaitRemoval removal=prepareRemoval(b,admission,state,waiter,unknownLocked);PreparedEvent begin=prepare(b,runtime,admission,request,"ONCE_CLAIM",List.of(),unknownLocked);
+        applyRemoval(b,state,removal);write(b,state,"once_state",b.literal(code("ONCE","RUNNING")));setOwner(b,admission,state);write(b,state,"once_claim_event",begin.clock().eventId());
+        commit(b,runtime,begin);runtime.releaseWaiter(b,admission);f.release();
+        Reg claim=begin.clock().eventId();runtime.verifyInitializerClaim(b,request,admission,prepared,claim,unknown);
+        calls.emptyArguments(b,request.context(),reservation,unknown);var frames=reservation.frames();R8NativeValueFrame.storeFrame(b,function.graph(),frames.arguments(),List.of(),unknown);
+        calls.argumentPacketReady(b,request.context(),reservation,List.of(),function.graph(),unknown);calls.invocationIntent(b,request.context(),reservation,unknown);
+        Reg status=R8NativePrivateCalls.emit(b,calls.adapterTarget(b,candidate.call(),candidate.target(),unknown),
+            new R8NativePrivateCalls.Pointers(reservation.context().context(),reservation.context().plan(),frames.arguments().base(),frames.result().base()),()->b.label("once-private-call-fixup").labelId());
+        Label normal=b.label("once-private-return"),trap=b.label("once-private-trap"),refusal=b.label("once-private-refused"),uncertain=b.label("once-private-unknown");
+        R8NativePrivateCalls.dispatchStatus(b,status,new R8NativePrivateCalls.StatusEdges(normal,trap,uncertain,refusal));
+        b.mark(trap);calls.beginFailedReturn(b,request.context(),reservation,status,1,unknown);observeInitializer(b,f,calls,prepared,reservation,claim,status,1,null,null,null,actualState,actualObservation,actualClaim,returned,unknown);
+        b.mark(refusal);calls.beginFailedReturn(b,request.context(),reservation,status,3,unknown);observeInitializer(b,f,calls,prepared,reservation,claim,status,3,null,null,null,actualState,actualObservation,actualClaim,returned,unknown);
+        b.mark(uncertain);calls.beginFailedReturn(b,request.context(),reservation,status,2,unknown);observeInitializer(b,f,calls,prepared,reservation,claim,status,2,null,null,null,actualState,actualObservation,actualClaim,returned,unknown);
+        b.mark(normal);calls.claimReturned(b,request.context(),reservation,status,0,unknown);
+        var result=R8NativeValueFrame.bindFrame(b,function.result(),frames.result().base(),frames.instance(),frames.result().frameSpace(),frames.result().bitmapSpace(),unknown);equal(b,result.bitmap(),frames.result().bitmap(),unknown);R8NativeValueFrame.disjoint(b,frames.arguments(),result,unknown);
+        var packet=R8NativeValueFrame.readPacketHeader(b,result,unknown);calls.verifyClaimedPacket(b,reservation,packet.origin(),unknown);
+        for(var choice:function.result().packet().choices()){
+            Label next=b.label("once-other-return-packet");b.branchZero(and(b,eq(b,packet.kind(),b.literal(choice.code())),eq(b,packet.typeIndex(),b.literal(choice.typeIndex()))),next);
+            var payload=R8NativeValueFrame.loadPacketChoice(b,function.graph(),result,packet,choice,unknown);
+            if(!choice.exception()&&payload!=null)throw invalid("Once initializer normal result must be void");
+            observeInitializer(b,f,calls,prepared,reservation,claim,status,0,choice,packet,payload,actualState,actualObservation,actualClaim,returned,unknown);b.mark(next);
+        }
+        b.jump(unknown);b.mark(cancel);f.release();calls.beginAdapterUnstarted(b,request.context(),reservation,unknown);Reg unused=runtime.cancelInitializer(b,request,admission,prepared,unknown);nonzero(b,unused,unknown);
+        calls.settleAdapterUnstarted(b,request.context(),reservation,unused,unknown);f.reacquire();b.jump(check);
+        b.mark(unknownLocked);f.release();b.jump(unknown);b.mark(unknown);calls.holdAdapter(b,request.context(),reservation,f.postUnknown);b.jump(f.postUnknown);
+    }
+    private static void observeInitializer(R8WordBuilder b,Flow f,R8NativeProtectedCalls calls,InitializerPrepared prepared,R8NativeProtectedCalls.Reservation reservation,
+                                           Reg claim,Reg physicalStatus,int classification,R8NativeHelperPlans.PacketChoice choice,R8NativeValueFrame.PacketHeader packet,
+                                           R8NativeValueLowering.Slot payload,Reg actualState,Reg actualObservation,Reg actualClaim,Label returned,Label unknown){
+        InitializerResult observed=Objects.requireNonNull(f.runtime.observeInitializer(b,f.admission,prepared,claim,physicalStatus,choice,packet,payload,unknown));nonzero(b,observed.completionObservation(),unknown);
+        int state=classification==2?3:classification!=0||choice.exception()?2:1;constant(b,observed.state(),state,unknown);
+        if(classification==0)calls.settleReturned(b,f.request.context(),reservation,observed.completionObservation(),unknown);
+        else if(classification!=2)calls.failedReturn(b,f.request.context(),reservation,observed.completionObservation(),classification,unknown);
+        b.move(actualState,observed.state());b.move(actualObservation,observed.completionObservation());b.move(actualClaim,claim);b.jump(returned);
+    }
 
     /** Nonrecursive ownership, finite exact monotonic predicate loop, observed release/acquire clock. */
     static Result mutexLock(R8WordBuilder b,Runtime runtime,Request request){
@@ -229,7 +324,7 @@ final class R8NativeSyncLowering {
     }
 
     /** One actual initializer in the admitted actor outside the common monitor; no retry and no success on unknown. */
-    static Result onceRun(R8WordBuilder b,Runtime runtime,Request request){
+    static Result onceRun(R8WordBuilder b,Runtime runtime,Request request,R8NativeManagedLowering.Environment environment,R8NativeProtectedCalls calls,String sourceSite){
         if(request.initializer()==null)throw invalid("Actual approved typed once initializer required");Flow f=new Flow(b,runtime,request,"once.run");f.enter(Kind.ONCE);Admission a=f.admission;Reg state=a.object().record(),waiter=b.fresh("once-waiter");b.literal(waiter,0);
         Label check=b.label("once-check"),closed=b.label("once-closed"),running=b.label("once-running"),notRunning=b.label("once-not-running"),claim=b.label("once-claim"),published=b.label("once-published"),knownFailed=b.label("once-failed"),reentrant=b.label("once-reentrant"),guard=b.label("once-guard"),register=b.label("once-register"),park=b.label("once-park");
         b.mark(check);live(b,state,closed,f.heldUnknown);Reg once=read(b,state,"once_state");b.branchZero(eq(b,once,b.literal(code("ONCE","RUNNING"))),notRunning);b.jump(running);
@@ -240,12 +335,13 @@ final class R8NativeSyncLowering {
         b.mark(knownFailed);unregister(b,a,state,waiter,f.heldUnknown);runtime.releaseWaiter(b,a);f.reject(Outcome.INIT_FAILED);
         b.mark(running);nonzero(b,read(b,state,"owner_actor"),f.heldUnknown);nonzero(b,read(b,state,"once_claim_event"),f.heldUnknown);b.branchZero(currentOwner(b,a,state),register);b.jump(reentrant);
         b.mark(register);expired(b,runtime,a,false,guard,f.heldUnknown);b.branchZero(waiter,park);waiterStatus(b,a,state,waiter,f.heldUnknown);Label sleeping=b.label("once-sleep");b.jump(sleeping);b.mark(park);b.move(waiter,reserveWaiter(b,a,state,b.literal(0),b.literal(0),b.literal(0),f.heldUnknown));b.mark(sleeping);waitGate(b,runtime,a,false,f.postUnknown);b.jump(check);
-        b.mark(claim);expired(b,runtime,a,false,guard,f.heldUnknown);constant(b,read(b,state,"owner_actor"),0,f.heldUnknown);constant(b,read(b,state,"once_claim_event"),0,f.heldUnknown);constant(b,read(b,state,"once_terminal_event"),0,f.heldUnknown);constant(b,read(b,state,"once_terminal_clock"),0,f.heldUnknown);WaitRemoval claimRemoval=prepareRemoval(b,a,state,waiter,f.heldUnknown);PreparedEvent begin=prepare(b,runtime,a,request,"ONCE_CLAIM",List.of(),f.heldUnknown);applyRemoval(b,state,claimRemoval);write(b,state,"once_state",b.literal(code("ONCE","RUNNING")));setOwner(b,a,state);write(b,state,"once_claim_event",begin.clock().eventId());commit(b,runtime,begin);runtime.releaseWaiter(b,a);f.release();
-        InitializerResult actual=runtime.invokeInitializer(b,a,request.initializer(),begin.clock().eventId());nonzero(b,actual.completionObservation(),f.postUnknown);f.reacquire();validate(b,a,a.object(),Kind.ONCE,f.heldUnknown);constant(b,read(b,state,"lifecycle"),code("LIFECYCLE","LIVE"),f.heldUnknown);constant(b,read(b,state,"once_state"),code("ONCE","RUNNING"),f.heldUnknown);require(b,currentOwner(b,a,state),f.heldUnknown);equal(b,read(b,state,"once_claim_event"),begin.clock().eventId(),f.heldUnknown);
+        b.mark(claim);expired(b,runtime,a,false,guard,f.heldUnknown);f.release();
+        InitializerInvocation invocation=invokeRegisteredInitializer(b,f,environment,calls,sourceSite,state,waiter,check);InitializerResult actual=invocation.result();Reg claimEvent=invocation.claim();
+        nonzero(b,actual.completionObservation(),f.postUnknown);f.reacquire();validate(b,a,a.object(),Kind.ONCE,f.heldUnknown);constant(b,read(b,state,"lifecycle"),code("LIFECYCLE","LIVE"),f.heldUnknown);constant(b,read(b,state,"once_state"),code("ONCE","RUNNING"),f.heldUnknown);require(b,currentOwner(b,a,state),f.heldUnknown);equal(b,read(b,state,"once_claim_event"),claimEvent,f.heldUnknown);
         Label initFailed=b.label("once-init-failed"),initUnknown=b.label("once-init-unknown");b.branchZero(eq(b,actual.state(),b.literal(1)),initFailed);
         PreparedEvent completed=prepare(b,runtime,a,request,"ONCE_DONE",List.of(),actual.completionObservation(),f.heldUnknown);write(b,state,"once_state",b.literal(code("ONCE","DONE")));clearOwner(b,state);write(b,state,"once_terminal_event",completed.clock().eventId());write(b,state,"once_terminal_clock",completed.clock().clockId());commit(b,runtime,completed);constant(b,runtime.broadcast(b,a),0,f.heldUnknown);f.known(Outcome.INITIALIZED,completed.clock().eventId());
         b.mark(initFailed);b.branchZero(eq(b,actual.state(),b.literal(2)),initUnknown);PreparedEvent failed=prepare(b,runtime,a,request,"ONCE_FAILED",List.of(),actual.completionObservation(),f.heldUnknown);write(b,state,"once_state",b.literal(code("ONCE","FAILED")));clearOwner(b,state);write(b,state,"once_terminal_event",failed.clock().eventId());write(b,state,"once_terminal_clock",b.literal(0));commit(b,runtime,failed);constant(b,runtime.broadcast(b,a),0,f.heldUnknown);f.known(Outcome.INIT_FAILED,failed.clock().eventId());
-        b.mark(initUnknown);runtime.unknownInitializer(b,a,actual,begin.clock().eventId());write(b,state,"once_state",b.literal(code("ONCE","UNKNOWN")));write(b,state,"lifecycle",b.literal(code("LIFECYCLE","UNKNOWN")));runtime.broadcast(b,a);b.jump(f.heldUnknown);
+        b.mark(initUnknown);runtime.unknownInitializer(b,a,actual,claimEvent);write(b,state,"once_state",b.literal(code("ONCE","UNKNOWN")));write(b,state,"lifecycle",b.literal(code("LIFECYCLE","UNKNOWN")));runtime.broadcast(b,a);b.jump(f.heldUnknown);
         b.mark(reentrant);unregister(b,a,state,waiter,f.heldUnknown);runtime.releaseWaiter(b,a);f.reject(Outcome.REENTRANT_ONCE);b.mark(closed);constant(b,read(b,state,"lifecycle"),code("LIFECYCLE","RETIRED"),f.heldUnknown);unregister(b,a,state,waiter,f.heldUnknown);runtime.releaseWaiter(b,a);f.reject(Outcome.CLOSED);b.mark(guard);unregister(b,a,state,waiter,f.heldUnknown);runtime.releaseWaiter(b,a);f.blockedWhileHeld();return f.close();
     }
 

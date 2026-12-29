@@ -1,0 +1,241 @@
+package aic;
+
+import aic.R8GuardChannel.Ref;
+import aic.R8NativeLedgerBootstrap.Allocation;
+import aic.R8NativeLedgerBootstrap.Claim;
+import aic.R8NativeLedgerBootstrap.Publication;
+import aic.R8NativeLedgerBootstrap.Region;
+import aic.R8ProtectedNativeManagedPlan.Binding;
+import java.io.IOException;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodType;
+import java.lang.invoke.VarHandle;
+import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.util.*;
+import jdk.incubator.foreign.CLinker;
+import jdk.incubator.foreign.FunctionDescriptor;
+import jdk.incubator.foreign.MemoryAccess;
+import jdk.incubator.foreign.MemoryAddress;
+import jdk.incubator.foreign.MemoryLayout;
+import jdk.incubator.foreign.MemorySegment;
+import jdk.incubator.foreign.ResourceScope;
+
+/** Actual local Darwin LP64 shared mapping, with separately authenticated SDK and dyld image identity. */
+final class R8MacProtectedMapping {
+    // Fixed SDK ABI independently bound by the installed controller; corroboration xnu-11417.121.6:
+    // https://github.com/apple-oss-distributions/xnu/blob/xnu-11417.121.6/bsd/sys/proc_info.h
+    // https://github.com/apple-oss-distributions/xnu/blob/xnu-11417.121.6/osfmk/mach/vm_region.h
+    // https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/shm_open.2.html
+    private static final int O_RDWR=2,O_CREAT=0x200,O_EXCL=0x800,F_GETFD=1,FD_CLOEXEC=1;
+    private static final int RW=3,MAP_SHARED=1,INHERIT_NONE=2,PROC_REGION_INFO=7,PROC_FD_SHM_INFO=5;
+    private static final int FD_INFO_BYTES=1192,REGION_BYTES=96,VM_BASIC_COUNT=9;
+    private static final MemoryAddress NULL=MemoryAddress.NULL;
+    private static final BigInteger MAX=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
+    private static final Set<String> SDK_HEADERS=Set.of("sys/proc_info.h","sys/mman.h","sys/fcntl.h","mach/mach_vm.h","mach/vm_region.h","mach/vm_prot.h","mach/vm_inherit.h","mach/mach_init.h","dlfcn.h","libproc.h","sys/sysctl.h");
+    private static final Map<String,Long> SDK_LAYOUTS=Map.ofEntries(Map.entry("pointer_bytes",8L),Map.entry("off_t_bytes",8L),Map.entry("pshm_fdinfo_bytes",1192L),Map.entry("pshm_status",4L),Map.entry("pshm_mode",28L),Map.entry("pshm_uid",40L),Map.entry("pshm_gid",44L),Map.entry("pshm_size",112L),Map.entry("pshm_mappaddr",160L),Map.entry("pshm_name",168L),Map.entry("proc_regioninfo_bytes",96L),Map.entry("pri_protection",0L),Map.entry("pri_max_protection",4L),Map.entry("pri_inheritance",8L),Map.entry("pri_flags",12L),Map.entry("pri_offset",16L),Map.entry("pri_share_mode",60L),Map.entry("pri_obj_id",72L),Map.entry("pri_address",80L),Map.entry("pri_size",88L),Map.entry("vm_region_basic_info_64_bytes",36L),Map.entry("vm_region_basic_count_64",9L),Map.entry("dl_info_bytes",32L));
+    private enum State { ALLOCATED, CLAIMED, LOCALLY_PUBLISHED, RETIRING, UNKNOWN, RETIRED }
+    /** Modern Darwin images may be resident in the dyld cache with no standalone library file. */
+    record Module(String installName,String imageUuid,R8HostProviders.PinnedFile file,Ref actualModuleProof,Ref actualCacheImageProof){
+        Module{text(installName);require(installName.startsWith("/usr/lib/")&&imageUuid!=null&&imageUuid.matches("[0-9a-f]{32}"),"Actual approved libSystem image identity unavailable");Objects.requireNonNull(actualModuleProof);require(file!=null||actualCacheImageProof!=null,"Actual pinned dylib or dyld cache image proof required");}
+    }
+    record Request(Binding binding,R8Policy.Action action,Path approvedRoot,R8HostProviders.HostFacts hostFacts,Path sdkRoot,
+                   R8HostProviders.PinnedFile sdkVersion,Map<String,R8HostProviders.PinnedFile> sdkHeaders,Ref actualSdkAbiProof,
+                   Map<String,Module> modules,Ref actualHostAdmission,long bytes,long maximumCharge){
+        Request{Objects.requireNonNull(binding);Objects.requireNonNull(action);Objects.requireNonNull(approvedRoot);Objects.requireNonNull(hostFacts);Objects.requireNonNull(sdkRoot);Objects.requireNonNull(sdkVersion);sdkHeaders=Map.copyOf(sdkHeaders);Objects.requireNonNull(actualSdkAbiProof);modules=Map.copyOf(modules);Objects.requireNonNull(actualHostAdmission);require(bytes>0&&maximumCharge>=bytes,"Invalid Darwin protected mapping reservation");}
+    }
+    record ModuleObservation(String installName,String imageUuid,BigInteger imageBase,Map<String,String> actualSymbols){ModuleObservation{actualSymbols=Map.copyOf(actualSymbols);}}
+    record HostObservation(int pid,String generation,String architecture,long uid,long gid,int pageBytes,String rootIdentity,
+                           boolean translationQueryObserved,String sdkVersionSha256,Map<String,String> sdkHeaderDigests,Map<String,Long> sdkAbiLayout,List<ModuleObservation> actualModules){
+        HostObservation{sdkHeaderDigests=Map.copyOf(sdkHeaderDigests);sdkAbiLayout=Map.copyOf(sdkAbiLayout);actualModules=List.copyOf(actualModules);}
+    }
+    record Reservation(Ref receipt,long chargeId,long allocationId,long generation,long maximumCharge,String exactTemporaryName){
+        Reservation{Objects.requireNonNull(receipt);text(exactTemporaryName);require(chargeId>0&&allocationId>0&&generation>0&&maximumCharge>0,"Actual Darwin mapping reservation unavailable");}
+    }
+    record Observation(HostObservation host,int descriptor,String originalUnlinkedName,int fdFlags,int ownerMode,long ownerUid,long ownerGid,
+                       long backingBytes,BigInteger address,long mappedBytes,int protection,int maximumProtection,int inheritance,int shareMode,long objectId,String sharedBackingIdentity){
+        Observation{Objects.requireNonNull(host);text(originalUnlinkedName);Objects.requireNonNull(address);require(descriptor>=0&&address.signum()>0&&backingBytes==mappedBytes&&mappedBytes>0,"Actual Darwin protected view unavailable");}
+    }
+    record Committed(Ref receipt,long chargedBytes){Committed{Objects.requireNonNull(receipt);require(chargedBytes>0,"Actual mapping charge unavailable");}}
+    record Custody(String temporaryName,int descriptor,BigInteger address,long mappedBytes,boolean nameUnlinked,boolean viewObserved,boolean viewReleased,boolean descriptorClosed){ }
+    interface Authority {
+        /** Authenticate current SDK layout/flags before any native VM record or dyld pointer is decoded. */
+        void verifySdkAbi(Request request,Map<String,String> actualHeaderDigests,Map<String,Long> expectedLayout)throws R8ExecutionGuard.GuardFailure;
+        void verifyModule(Request request,Module approved,ModuleObservation actual)throws R8ExecutionGuard.GuardFailure;
+        void verifyHostAndSdkAbi(Request request,HostObservation actual)throws R8ExecutionGuard.GuardFailure;
+        Reservation reserve(Request request,HostObservation actual,long roundedBytes,String exactTemporaryName)throws R8ExecutionGuard.GuardFailure;
+        void verifyReservation(Request request,Reservation reservation,HostObservation actual,long roundedBytes)throws R8ExecutionGuard.GuardFailure;
+        Committed commit(Request request,Reservation reservation,Observation actual)throws R8ExecutionGuard.GuardFailure;
+        void verifyCommit(Request request,Reservation reservation,Observation actual,Committed commit)throws R8ExecutionGuard.GuardFailure;
+        void verifyExclusiveStart(Request request,Reservation reservation,Observation actual,Claim claim)throws R8ExecutionGuard.GuardFailure;
+        void verifyLocalPublication(Request request,Reservation reservation,Observation actual,Claim claim,Publication publication)throws R8ExecutionGuard.GuardFailure;
+        void verifyRetirement(Request request,Reservation reservation,Observation actual,Ref allReferenceRetirement)throws R8ExecutionGuard.GuardFailure;
+        void release(Request request,Reservation reservation,Observation actual,Committed commit,Ref retirement,Custody localRelease)throws R8ExecutionGuard.GuardFailure;
+        void cancelUnstarted(Request request,Reservation reservation)throws R8ExecutionGuard.GuardFailure;
+        void holdUnknown(Request request,Reservation reservation,Custody custody)throws R8ExecutionGuard.GuardFailure;
+    }
+    private record Fd(int status,int mode,long uid,long gid,long bytes,BigInteger mappedAddress,String name){ }
+    private record Vm(int protection,int maximum,int inheritance,int flags,long offset,int shareMode,long objectId,BigInteger address,long bytes){ }
+    private record HostMaterial(HostObservation observation,int task){ }
+    private static final class Native {
+        final CLinker linker=CLinker.getInstance();final MemoryLayout I=CLinker.C_INT,L=CLinker.C_LONG,P=CLinker.C_POINTER;
+        final Map<String,MethodHandle> calls=new LinkedHashMap<>();final Map<String,MemoryAddress> addresses=new LinkedHashMap<>();
+        Native(){
+            bind("getpid",I);bind("geteuid",I);bind("getegid",I);bind("getpagesize",I);bind("__error",P);bind("sysctlbyname",I,P,P,P,P,L);
+            bind("proc_pidinfo",I,I,I,L,P,I);bind("proc_pidfdinfo",I,I,I,I,P,I);bind("dladdr",I,P,P);
+            bind("shm_open",I,P,I,CLinker.asVarArg(I));bind("shm_unlink",I,P);bind("ftruncate",I,I,L);bind("fcntl",I,I,I);
+            bind("mmap",P,P,L,I,I,I,L);bind("munmap",I,P,L);bind("close",I,I);
+            bind("mach_vm_protect",I,I,L,L,I,I);bind("mach_vm_inherit",I,I,L,L,I);bind("mach_vm_region",I,I,P,P,I,P,P,P);bind("mach_port_deallocate",I,I,I);
+            addresses.put("mach_task_self_",CLinker.systemLookup().lookup("mach_task_self_").orElseThrow(()->invalid("Actual own Mach task symbol unavailable")));
+        }
+        private Class<?> carrier(MemoryLayout layout){return layout.equals(P)?MemoryAddress.class:layout.equals(L)?long.class:int.class;}
+        private void bind(String name,MemoryLayout result,MemoryLayout... args){MemoryAddress address=CLinker.systemLookup().lookup(name).orElseThrow(()->invalid("Actual Darwin symbol unavailable: "+name));addresses.put(name,address);Class<?>[] carriers=Arrays.stream(args).map(this::carrier).toArray(Class<?>[]::new);calls.put(name,linker.downcallHandle(address,MethodType.methodType(carrier(result),carriers),FunctionDescriptor.of(result,args)));}
+        Object call(String name,Object... args)throws R8ExecutionGuard.GuardFailure{try{return calls.get(name).invokeWithArguments(args);}catch(Throwable failure){var error=unavailable("Actual Darwin mapping call outcome unavailable: "+name,true);error.addSuppressed(failure);throw error;}}
+        int i(String name,Object... args)throws R8ExecutionGuard.GuardFailure{return (int)call(name,args);}
+        MemoryAddress p(String name,Object... args)throws R8ExecutionGuard.GuardFailure{return (MemoryAddress)call(name,args);}
+        void zero(String name,Object... args)throws R8ExecutionGuard.GuardFailure{require(i(name,args)==0,"Actual Darwin protected operation unavailable: "+name);}
+    }
+    private final Request request;private final Authority authority;private final Native api;private final HostMaterial host;private final Reservation reservation;
+    private final Observation actual;private final Committed commit;private final Allocation allocation;private final ResourceScope scope;private final MemorySegment memory;
+    private State state=State.ALLOCATED;private Claim start;private boolean unmapped,closed;
+    private R8MacProtectedMapping(Request request,Authority authority,Native api,HostMaterial host,Reservation reservation,Observation actual,Committed commit,Allocation allocation,ResourceScope scope,MemorySegment memory){this.request=request;this.authority=authority;this.api=api;this.host=host;this.reservation=reservation;this.actual=actual;this.commit=commit;this.allocation=allocation;this.scope=scope;this.memory=memory;}
+
+    static R8MacProtectedMapping create(Request request,Authority authority,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(request);Objects.requireNonNull(authority);Objects.requireNonNull(check);check.check();Native api;HostMaterial host;long rounded;String name;
+        try{
+            R8Policy.Grant grant=request.binding().grant();require(grant.host()==R8Product.Host.MACOS&&(request.action()==R8Policy.Action.EXECUTE||request.action()==R8Policy.Action.VERIFY),"Actual Darwin native runtime authorization required");grant.require(request.action());grant.require(R8Policy.Action.WRITE_STAGING);
+            grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,request.approvedRoot(),true);require(request.maximumCharge()<=grant.profile().cap("native_heap"),"Actual Darwin mapping exceeds selected native heap cap");
+            require(System.getProperty("os.name","").startsWith("Mac"),"Actual Darwin host unavailable");api=new Native();host=host(request,authority,api,check);authority.verifyHostAndSdkAbi(request,host.observation());
+            rounded=round(request.bytes(),host.observation().pageBytes());require(rounded<=request.maximumCharge(),"Actual page-rounded Darwin mapping exceeds reservation ceiling");
+            byte[] nonce=new byte[13];new SecureRandom().nextBytes(nonce);name="/aic-"+HexFormat.of().formatHex(nonce); // 31 ASCII bytes, one pre-reserved exclusive name
+        }catch(IOException|RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){var error=unavailable("Actual qualified Darwin mapping preflight unavailable",false);error.addSuppressed(failure);throw error;}
+        Reservation reservation;try{reservation=Objects.requireNonNull(authority.reserve(request,host.observation(),rounded,name));}catch(RuntimeException failure){var error=unavailable("Actual Darwin mapping reservation unresolved",true);error.addSuppressed(failure);throw error;}
+        boolean attempted=false,unlinked=false,viewObserved=false;int fd=-1;MemoryAddress base=null;ResourceScope scope=null;
+        try{
+            authority.verifyReservation(request,reservation,host.observation(),rounded);require(reservation.exactTemporaryName().equals(name)&&reservation.maximumCharge()>=rounded&&reservation.maximumCharge()<=request.maximumCharge(),"Actual Darwin mapping reservation differs");
+            check.check();require(host.observation().rootIdentity().equals(R8FileIdentity.identity(request.approvedRoot())),"Actual Darwin approved root changed");
+            try(ResourceScope names=ResourceScope.newConfinedScope()){
+                MemoryAddress nativeName=CLinker.toCString(name,names).address();attempted=true;fd=api.i("shm_open",nativeName,O_RDWR|O_CREAT|O_EXCL,0600);
+                if(fd<0){attempted=false;throw unavailable("Actual exclusive POSIX shared object creation refused",false);}
+                require(fd>=3,"Actual protected shared descriptor conflicts with standard streams");verifyFd(api,host.observation(),fd,name,0,BigInteger.ZERO);
+                // The ephemeral name is removed before the first backing or mapping creation; no later name lookup or retry.
+                api.zero("shm_unlink",nativeName);unlinked=true;
+            }
+            api.zero("ftruncate",fd,rounded);verifyFd(api,host.observation(),fd,name,rounded,BigInteger.ZERO);
+            base=api.p("mmap",NULL,rounded,RW,MAP_SHARED,fd,0L);require(valid(base),"Actual Darwin shared RW view unavailable");viewObserved=true;BigInteger address=word(base);
+            require(address.mod(BigInteger.valueOf(host.observation().pageBytes())).signum()==0,"Actual Darwin mapping page alignment differs");verifyFd(api,host.observation(),fd,name,rounded,address);
+            Vm initial=region(api,host.observation().pid(),address);require(initial.address().equals(address)&&initial.bytes()==rounded&&initial.protection()==RW&&initial.offset()==0,"Actual Darwin initial shared VM extent differs");
+            // Only the newly observed local range is affected. The maximum protection and fork inheritance are narrowed.
+            api.zero("mach_vm_protect",host.task(),address.longValue(),rounded,1,RW);api.zero("mach_vm_inherit",host.task(),address.longValue(),rounded,INHERIT_NONE);
+            Vm vm=exactView(api,host.observation().pid(),address,rounded);Fd owner=verifyFd(api,host.observation(),fd,name,rounded,address);int flags=api.i("fcntl",fd,F_GETFD);
+            String identity=Archive.sha256(Json.bytes(Json.obj("actual_owner_pid",Integer.toString(host.observation().pid()),"actual_owner_generation",host.observation().generation(),"unlinked_name",name,"descriptor",fd,"actual_vm_object",Long.toString(vm.objectId()),"actual_reservation_ref",reservation.receipt().wire())));
+            Observation actual=new Observation(host.observation(),fd,name,flags,owner.mode(),owner.uid(),owner.gid(),owner.bytes(),address,rounded,vm.protection(),vm.maximum(),vm.inheritance(),vm.shareMode(),vm.objectId(),identity);
+            scope=ResourceScope.newSharedScope();MemorySegment memory=base.asSegment(rounded,scope);
+            Committed commit=Objects.requireNonNull(authority.commit(request,reservation,actual));authority.verifyCommit(request,reservation,actual,commit);require(commit.chargedBytes()>=rounded&&commit.chargedBytes()<=reservation.maximumCharge(),"Actual Darwin committed mapping charge differs");
+            Allocation allocation=new Allocation(reservation.chargeId(),reservation.allocationId(),reservation.generation(),identity,address,rounded,commit.chargedBytes(),commit.receipt());return new R8MacProtectedMapping(request,authority,api,host,reservation,actual,commit,allocation,scope,memory);
+        }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){
+            boolean uncertain=attempted;var error=unavailable(attempted?"Actual Darwin protected mapping creation unresolved":"Actual Darwin protected mapping refused before allocation",attempted);error.addSuppressed(failure);
+            if(!attempted){try{authority.cancelUnstarted(request,reservation);}catch(RuntimeException|R8ExecutionGuard.GuardFailure settlement){var lost=unavailable("Actual Darwin mapping cancellation unresolved",true);lost.addSuppressed(error);lost.addSuppressed(settlement);error=lost;uncertain=true;}}
+            if(uncertain){try{authority.holdUnknown(request,reservation,new Custody(name,fd,base==null?null:word(base),rounded,unlinked,viewObserved,false,false));}catch(RuntimeException|R8ExecutionGuard.GuardFailure hold){error.addSuppressed(hold);}}throw error;
+        }
+    }
+
+    /** Actual local controller address only; target-loader mapping evidence is indispensable. */
+    synchronized Allocation localAllocation(){require(state!=State.UNKNOWN&&state!=State.RETIRED,"Actual local Darwin protected mapping unavailable");return allocation;}
+    synchronized Region localRegion(long offset,long bytes){require((state==State.ALLOCATED||state==State.CLAIMED)&&offset>=0&&bytes>0&&offset<=allocation.mappedBytes()-bytes,"Unadmitted local Darwin mapping subregion");return new Region(allocation,allocation.base().add(BigInteger.valueOf(offset)),bytes);}
+    synchronized void verifyProtectedExtent(BigInteger address,BigInteger extent,int alignment,BigInteger charge){require((state==State.ALLOCATED||state==State.CLAIMED)&&charge.equals(BigInteger.valueOf(allocation.charge()))&&alignment>0&&(alignment&(alignment-1))==0&&address.mod(BigInteger.valueOf(alignment)).signum()==0&&extent.signum()>0&&address.compareTo(allocation.base())>=0&&address.add(extent).compareTo(end(allocation.base(),allocation.mappedBytes()))<=0,"Actual charged Darwin mapping extent differs");}
+    synchronized void begin(Claim claim,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(state==State.ALLOCATED&&claim.state()==R8NativeLedgerBootstrap.ClaimState.STARTED,"Actual exclusive single bootstrap START required");try{observe(check);authority.verifyExclusiveStart(request,reservation,actual,claim);start=claim;state=State.CLAIMED;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}}
+    synchronized byte[] read(Claim claim,Region region,long offset,int bytes)throws R8ExecutionGuard.GuardFailure{long at=access(claim,region,offset,bytes);try{return memory.asSlice(at,bytes).toByteArray();}catch(RuntimeException|LinkageError failure){throw unresolved(failure);}}
+    synchronized void write(Claim claim,Region region,long offset,byte[] bytes)throws R8ExecutionGuard.GuardFailure{Objects.requireNonNull(bytes);long at=access(claim,region,offset,bytes.length);try{memory.asSlice(at,bytes.length).copyFrom(MemorySegment.ofArray(bytes));}catch(RuntimeException|LinkageError failure){throw unresolved(failure);}}
+    synchronized void fence(Claim claim){require(state==State.CLAIMED&&start.equals(claim)&&scope.isAlive(),"Actual Darwin bootstrap claim unavailable");VarHandle.fullFence();}
+    private long access(Claim claim,Region region,long offset,int bytes){require(state==State.CLAIMED&&start.equals(claim)&&scope.isAlive()&&region.allocation().equals(allocation)&&offset>=0&&bytes>0&&offset<=region.bytes()-bytes,"Unadmitted protected bootstrap read/write");long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);require(at>=0&&at<=allocation.mappedBytes()-bytes,"Actual Darwin mapped address extent differs");return at;}
+    synchronized void finishLocal(Claim claim,Publication publication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(state==State.CLAIMED&&start.equals(claim),"Actual bootstrap publication claim differs");try{fence(claim);observe(check);authority.verifyLocalPublication(request,reservation,actual,claim,publication);state=State.LOCALLY_PUBLISHED;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}}
+    synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED)return;state=State.UNKNOWN;authority.holdUnknown(request,reservation,custody());}
+    synchronized void retire(Ref retirement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED,"Actual Darwin mapping retirement requires known state");Objects.requireNonNull(retirement);
+        try{observe(check);authority.verifyRetirement(request,reservation,actual,retirement);state=State.RETIRING;scope.close();api.zero("munmap",MemoryAddress.ofLong(actual.address().longValue()),actual.mappedBytes());unmapped=true;
+            verifyUnmapped(api,host.task(),actual.address(),actual.mappedBytes());api.zero("close",actual.descriptor());closed=true;authority.release(request,reservation,actual,commit,retirement,custody());state=State.RETIRED;
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    private Custody custody(){return new Custody(actual.originalUnlinkedName(),actual.descriptor(),actual.address(),actual.mappedBytes(),true,true,unmapped,closed);}
+    private R8ExecutionGuard.GuardFailure unresolved(Throwable cause){state=State.UNKNOWN;var error=unavailable("Actual Darwin protected mapping custody unresolved",true);error.addSuppressed(cause);try{authority.holdUnknown(request,reservation,custody());}catch(RuntimeException|R8ExecutionGuard.GuardFailure hold){error.addSuppressed(hold);}return error;}
+    private void observe(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        check.check();require(scope.isAlive()&&ProcessHandle.current().pid()==actual.host().pid()&&generation().equals(actual.host().generation())&&R8FileIdentity.identity(request.approvedRoot()).equals(actual.host().rootIdentity()),"Actual Darwin process/root identity changed");
+        Fd fd=verifyFd(api,actual.host(),actual.descriptor(),actual.originalUnlinkedName(),actual.mappedBytes(),actual.address());Vm vm=exactView(api,actual.host().pid(),actual.address(),actual.mappedBytes());require(fd.mode()==actual.ownerMode()&&fd.gid()==actual.ownerGid()&&api.i("fcntl",actual.descriptor(),F_GETFD)==actual.fdFlags()&&vm.objectId()==actual.objectId(),"Actual Darwin protected backing identity changed");
+    }
+
+    private static HostMaterial host(Request request,Authority authority,Native api,R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure{
+        String arch=System.getProperty("os.arch","").toLowerCase(Locale.ROOT);boolean x64=arch.equals("x86_64")||arch.equals("amd64"),arm=arch.equals("aarch64")||arch.equals("arm64");var expected=x64?R8HostProviders.Architecture.X86_64:R8HostProviders.Architecture.AARCH64;
+        require((x64||arm)&&request.hostFacts().controlArchitecture()==expected&&request.hostFacts().nativeArchitecture()==expected&&request.binding().grant().target()==(x64?R8Product.Target.T_MX:R8Product.Target.T_MA),"Actual approved native Darwin architecture differs");
+        int pid=api.i("getpid"),page=api.i("getpagesize");long uid=Integer.toUnsignedLong(api.i("geteuid")),gid=Integer.toUnsignedLong(api.i("getegid"));require(pid>0&&pid==ProcessHandle.current().pid()&&page>=4096&&(page&(page-1))==0,"Actual Darwin owner process/page geometry unavailable");
+        boolean translationObserved;try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment value=mem(4,s),length=mem(8,s);MemoryAccess.setLong(length,4L);int rc=api.i("sysctlbyname",CLinker.toCString("sysctl.proc_translated",s).address(),value.address(),length.address(),NULL,0L);
+            if(rc==0){require(MemoryAccess.getLong(length)==4&&MemoryAccess.getInt(value)==0,"Actual process is translated or translation observation differs");translationObserved=true;}
+            else{require(MemoryAccess.getInt(api.p("__error").asSegment(4,s))==2,"Actual Darwin native translation observation unavailable");translationObserved=false;}
+        }
+        Map<String,String> sdk=verifySdk(request,check);authority.verifySdkAbi(request,sdk,SDK_LAYOUTS);List<ModuleObservation> modules=modules(request,authority,api,pid,expected,check);
+        int task;try(ResourceScope s=ResourceScope.newConfinedScope()){MemoryAddress data=api.addresses.get("mach_task_self_");requireReadable(api,pid,word(data),4);task=MemoryAccess.getInt(data.asSegment(4,s));require(task!=0,"Actual own Mach task port unavailable");}
+        HostObservation observation=new HostObservation(pid,generation(),arch,uid,gid,page,R8FileIdentity.identity(request.approvedRoot()),translationObserved,request.sdkVersion().sha256(),sdk,SDK_LAYOUTS,modules);return new HostMaterial(observation,task);
+    }
+    private static Map<String,String> verifySdk(Request request,R8SymbolJson.Checkpoint check)throws IOException{
+        require(request.sdkHeaders().keySet().equals(SDK_HEADERS)&&request.sdkVersion().path().equals(request.sdkRoot().resolve("SDKSettings.json").toRealPath()),"Actual exact Darwin SDK header population differs");Map<String,Object> settings=Json.object(Json.parse(pinned(request,request.sdkVersion())));require("15.5".equals(settings.get("Version"))&&"macosx15.5".equals(settings.get("CanonicalName")),"Actual macOS 15.5 SDK identity differs");
+        Map<String,String> digests=new LinkedHashMap<>();for(var entry:request.sdkHeaders().entrySet()){check.check();require(entry.getValue().path().equals(request.sdkRoot().resolve("usr/include").resolve(entry.getKey()).toRealPath()),"Actual selected SDK header path differs");pinned(request,entry.getValue());digests.put(entry.getKey(),entry.getValue().sha256());}return Map.copyOf(digests);
+    }
+    private static byte[] pinned(Request request,R8HostProviders.PinnedFile pin){require(pin.sizeBytes()>0&&pin.sizeBytes()<=request.binding().grant().profile().cap("per_file_bytes"),"Actual pinned Darwin input exceeds bound");String before=R8FileIdentity.identity(pin.path());byte[] bytes=R8FileIdentity.read(pin.path(),pin.sizeBytes());require(bytes.length==pin.sizeBytes()&&Archive.sha256(bytes).equals(pin.sha256())&&before.equals(R8FileIdentity.identity(pin.path())),"Actual pinned Darwin input differs");return bytes;}
+    private static List<ModuleObservation> modules(Request request,Authority authority,Native api,int pid,R8HostProviders.Architecture arch,R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure{
+        Map<String,BigInteger> bases=new LinkedHashMap<>();Map<String,Map<String,String>> symbols=new LinkedHashMap<>();
+        for(var entry:api.addresses.entrySet()){
+            check.check();BigInteger pointer=word(entry.getValue());Vm mapping=region(api,pid,pointer);require(mapping.address().compareTo(pointer)<=0&&end(mapping.address(),mapping.bytes()).compareTo(pointer)>0,"Actual Darwin symbol address outside live mapping");
+            if(entry.getKey().equals("mach_task_self_"))require((mapping.protection()&1)!=0,"Actual Mach task data unavailable");else require((mapping.protection()&4)!=0&&(mapping.protection()&2)==0,"Actual fixed libSystem entrypoint is not in an executable read-only mapping");
+            try(ResourceScope s=ResourceScope.newConfinedScope()){
+                MemorySegment info=mem(32,s);require(api.i("dladdr",entry.getValue(),info.address())!=0,"Actual loaded Darwin symbol module unavailable");MemoryAddress namePointer=MemoryAccess.getAddress(info),basePointer=MemoryAccess.getAddressAtOffset(info,8);require(valid(namePointer)&&valid(basePointer),"Actual dyld module path/base unavailable");
+                String path=cstring(api,pid,namePointer,s);Module approved=request.modules().get(path);require(approved!=null&&approved.installName().equals(path),"Actual libSystem component lacks approved loaded image binding");
+                BigInteger base=word(basePointer),old=bases.putIfAbsent(path,base);require(old==null||old.equals(base),"Actual Darwin image base differs across symbols");symbols.computeIfAbsent(path,ignored->new LinkedHashMap<>()).put(entry.getKey(),pointer.toString());
+            }
+        }
+        List<ModuleObservation> result=new ArrayList<>();for(var entry:bases.entrySet()){
+            check.check();Module approved=request.modules().get(entry.getKey());if(approved.file()!=null){require(approved.file().path().equals(Path.of(approved.installName()).toRealPath()),"Actual dylib file pin differs from loaded install name");pinned(request,approved.file());}
+            String uuid=uuid(request,api,pid,entry.getValue(),arch);require(uuid.equals(approved.imageUuid()),"Actual loaded Darwin LC_UUID differs from approved image");ModuleObservation observed=new ModuleObservation(entry.getKey(),uuid,entry.getValue(),symbols.get(entry.getKey()));authority.verifyModule(request,approved,observed);result.add(observed);
+        }return List.copyOf(result);
+    }
+    private static String uuid(Request request,Native api,int pid,BigInteger base,R8HostProviders.Architecture arch)throws R8ExecutionGuard.GuardFailure{
+        requireReadable(api,pid,base,32);try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemoryAddress pointer=MemoryAddress.ofLong(base.longValue());ByteBuffer header=ByteBuffer.wrap(pointer.asSegment(32,s).toByteArray()).order(ByteOrder.LITTLE_ENDIAN);require(header.getInt(0)==0xfeedfacf&&header.getInt(4)==(arch==R8HostProviders.Architecture.X86_64?0x01000007:0x0100000c),"Actual libSystem Mach-O image architecture differs");int count=header.getInt(16),bytes=header.getInt(20);require(count>0&&bytes>=8&&count<=bytes/8&&32L+bytes<=request.binding().grant().profile().cap("per_file_bytes"),"Actual loaded Mach-O commands exceed approved bound");requireReadable(api,pid,base,32L+bytes);
+            byte[] raw=pointer.asSegment(32L+bytes,s).toByteArray();ByteBuffer all=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);int cursor=32;String uuid=null;for(int i=0;i<count;i++){require(cursor<=raw.length-8,"Actual Mach-O load command header truncated");int command=all.getInt(cursor),size=all.getInt(cursor+4);require(size>=8&&(size&7)==0&&size<=raw.length-cursor,"Actual Mach-O load command extent differs");if(command==0x1b){require(size==24&&uuid==null,"Actual Mach-O UUID command differs");uuid=HexFormat.of().formatHex(raw,cursor+8,cursor+24);}cursor+=size;}require(cursor==raw.length&&uuid!=null,"Actual loaded Mach-O UUID unavailable");return uuid;
+        }
+    }
+    private static String cstring(Native api,int pid,MemoryAddress pointer,ResourceScope s)throws R8ExecutionGuard.GuardFailure{BigInteger at=word(pointer);Vm vm=region(api,pid,at);require((vm.protection()&1)!=0&&vm.address().compareTo(at)<=0&&end(vm.address(),vm.bytes()).compareTo(at)>0,"Actual dyld image path pointer unavailable");int count=end(vm.address(),vm.bytes()).subtract(at).min(BigInteger.valueOf(4096)).intValueExact();return cstring(pointer.asSegment(count,s).toByteArray());}
+    private static String cstring(byte[] bytes){int end=0;while(end<bytes.length&&bytes[end]!=0)end++;require(end>0&&end<bytes.length,"Actual native string not terminated within observed extent");return new String(bytes,0,end,StandardCharsets.UTF_8);}
+    private static void requireReadable(Native api,int pid,BigInteger address,long bytes)throws R8ExecutionGuard.GuardFailure{Vm vm=region(api,pid,address);require((vm.protection()&1)!=0&&vm.address().compareTo(address)<=0&&end(vm.address(),vm.bytes()).compareTo(end(address,bytes))>=0,"Actual readable native image extent unavailable");}
+    private static Fd verifyFd(Native api,HostObservation host,int descriptor,String name,long bytes,BigInteger address)throws R8ExecutionGuard.GuardFailure{
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment value=mem(FD_INFO_BYTES,s);require(api.i("proc_pidfdinfo",host.pid(),descriptor,PROC_FD_SHM_INFO,value.address(),FD_INFO_BYTES)==FD_INFO_BYTES,"Actual Darwin shared descriptor observation unavailable");
+            ByteBuffer data=ByteBuffer.wrap(value.toByteArray()).order(ByteOrder.LITTLE_ENDIAN);Fd fd=new Fd(data.getInt(4),Short.toUnsignedInt(data.getShort(28)),Integer.toUnsignedLong(data.getInt(40)),Integer.toUnsignedLong(data.getInt(44)),data.getLong(112),unsigned(data.getLong(160)),cstring(Arrays.copyOfRange(data.array(),168,FD_INFO_BYTES)));
+            int flags=api.i("fcntl",descriptor,F_GETFD);require(fd.name().equals(name)&&fd.uid()==host.uid()&&(fd.mode()&0777)==0600&&fd.bytes()==bytes&&fd.mappedAddress().equals(address)&&flags>=0&&(flags&FD_CLOEXEC)!=0&&(fd.status()&2)!=0,"Actual private CLOEXEC POSIX shared descriptor/owner/extent differs");return fd;
+        }
+    }
+    private static Vm region(Native api,int pid,BigInteger address)throws R8ExecutionGuard.GuardFailure{try(ResourceScope s=ResourceScope.newConfinedScope()){MemorySegment value=mem(REGION_BYTES,s);require(api.i("proc_pidinfo",pid,PROC_REGION_INFO,address.longValue(),value.address(),REGION_BYTES)==REGION_BYTES,"Actual Darwin VM region observation unavailable");ByteBuffer data=ByteBuffer.wrap(value.toByteArray()).order(ByteOrder.LITTLE_ENDIAN);long bytes=data.getLong(88);require(bytes>0,"Actual Darwin VM region extent unavailable");return new Vm(data.getInt(0),data.getInt(4),data.getInt(8),data.getInt(12),data.getLong(16),data.getInt(60),Integer.toUnsignedLong(data.getInt(72)),unsigned(data.getLong(80)),bytes);}}
+    private static Vm exactView(Native api,int pid,BigInteger base,long bytes)throws R8ExecutionGuard.GuardFailure{Vm vm=region(api,pid,base);boolean shared=vm.shareMode()==4||vm.shareMode()==5||vm.shareMode()==7||vm.shareMode()==3&&(vm.flags()&2)!=0;require(vm.address().equals(base)&&vm.bytes()==bytes&&vm.protection()==RW&&vm.maximum()==RW&&vm.inheritance()==INHERIT_NONE&&vm.offset()==0&&(vm.flags()&1)==0&&shared&&vm.objectId()>0,"Actual exact shared RW-NX no-inherit Darwin mapping differs");return vm;}
+    private static void verifyUnmapped(Native api,int task,BigInteger base,long bytes)throws R8ExecutionGuard.GuardFailure{
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment address=mem(8,s),size=mem(8,s),info=mem(36,s),count=mem(4,s),object=mem(4,s);MemoryAccess.setLong(address,base.longValue());MemoryAccess.setInt(count,VM_BASIC_COUNT);
+            int rc=api.i("mach_vm_region",task,address.address(),size.address(),9,info.address(),count.address(),object.address());if(rc==1)return;require(rc==0,"Actual Darwin unmapped range observation unavailable");int objectPort=MemoryAccess.getInt(object);
+            if(objectPort!=0)api.zero("mach_port_deallocate",task,objectPort);require(MemoryAccess.getInt(count)==VM_BASIC_COUNT&&MemoryAccess.getLong(size)>0&&unsigned(MemoryAccess.getLong(address)).compareTo(end(base,bytes))>=0,"Actual local former mapping range still occupied or unresolved");
+        }
+    }
+    private static MemorySegment mem(long bytes,ResourceScope s){return MemorySegment.allocateNative(bytes,8,s).fill((byte)0);}
+    private static String generation(){return ProcessHandle.current().info().startInstant().orElseThrow(()->invalid("Actual Darwin mapping owner generation unavailable")).toString();}
+    private static boolean valid(MemoryAddress value){return value!=null&&!value.equals(NULL)&&value.toRawLongValue()!=-1L;}
+    private static BigInteger word(MemoryAddress value){return unsigned(value.toRawLongValue());}
+    private static BigInteger unsigned(long value){return new BigInteger(Long.toUnsignedString(value));}
+    private static BigInteger end(BigInteger base,long bytes){BigInteger end=base.add(BigInteger.valueOf(bytes));require(end.compareTo(MAX)<=0,"Actual Darwin address extent overflow");return end;}
+    private static long round(long bytes,int page){return Math.multiplyExact(Math.floorDiv(Math.addExact(bytes,page-1L),page),(long)page);}
+    private static void text(String value){require(value!=null&&!value.isBlank()&&value.indexOf(0)<0,"Actual Darwin identity unavailable");}
+    private static AicException invalid(String message){return new AicException("E_ENFORCEMENT_UNAVAILABLE",message);}
+    private static void require(boolean ok,String message){if(!ok)throw invalid(message);}
+    private static R8ExecutionGuard.GuardFailure unavailable(String reason,boolean uncertain){return new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE",reason,uncertain);}
+}
