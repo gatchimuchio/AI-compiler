@@ -14,7 +14,7 @@ final class R8NativeProcessClient {
     private static final String PROTOCOL="DP20_RevisedProviderProtocol.schema.json";
     record Plan(String operationId,String actorId,String attemptId,R8EffectBroker.Operation operation,ContentRef payload,
                 ContentRef target,ContentRef reservation,ContentRef permission,List<ContentRef> roots,List<String> controls,Instant expires){
-        Plan{for(Object value:List.of(operationId,actorId,operation,payload,target,reservation,permission,expires))Objects.requireNonNull(value);roots=List.copyOf(roots);controls=List.copyOf(controls);if(!Set.of(R8EffectBroker.Operation.LINK,R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(operation))throw invalid("Unsupported native process action");}
+        Plan{for(Object value:List.of(operationId,actorId,operation,payload,target,reservation,permission,expires))Objects.requireNonNull(value);roots=List.copyOf(roots);controls=List.copyOf(controls);if(!Set.of(R8EffectBroker.Operation.LINK,R8EffectBroker.Operation.SIGN,R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(operation))throw invalid("Unsupported native process action");}
     }
     record Result(ContentRef action,ContentRef reservation,ContentRef lease,ContentRef start,ContentRef terminal,ContentRef settlement,
                   ContentRef actualOutputRecord,Map<String,ContentRef> outputs,R8GuardChannel.Effect effect,List<ContentRef> commandReceipts){

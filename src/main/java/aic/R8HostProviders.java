@@ -23,8 +23,8 @@ final class R8HostProviders {
     private static final String WORKER="aic.internal.guard.GuardedWorkerMain";
     private static final String SUPPLY="DP20_RevisedProviderHostSupply.jsonl";
     enum Architecture { X86_64,AARCH64,RISCV64 }
-    enum ProgramRole { LINK_TOOL,SERVICE_CHILD }
-    enum LaunchKind { WORKER,LINK_TOOL,NATIVE_ARTIFACT,SERVICE_CHILD }
+    enum ProgramRole { LINK_TOOL,SIGN_TOOL,SERVICE_CHILD }
+    enum LaunchKind { WORKER,LINK_TOOL,SIGN_TOOL,NATIVE_ARTIFACT,SERVICE_CHILD }
     enum ProofRole { OS_BUILD,SDK_IDENTITY,PRIVILEGE_SCOPE,ISOLATION,MEASUREMENT,STOP_AUTHORITY,SERVICE_PEER }
     record Selection(R8Product.Host host,R8Product.Target target,R8Product.Operation operation,byte[] authorizationBytes){
         Selection{
@@ -398,7 +398,7 @@ final class R8HostProviders {
                 c.put("osVersion",i.facts().osVersion());require(l.macIsolation()!=null,"Actual scoped Darwin isolation unavailable");
                 c.put("macHostIsolation",l.macIsolation());
             }
-            if(grant.host()!=R8Product.Host.WINDOWS&&(!l.effects().isEmpty()||l.kind()==LaunchKind.LINK_TOOL||l.kind()==LaunchKind.NATIVE_ARTIFACT)){
+            if(grant.host()!=R8Product.Host.WINDOWS&&(!l.effects().isEmpty()||l.kind()==LaunchKind.LINK_TOOL||l.kind()==LaunchKind.SIGN_TOOL||l.kind()==LaunchKind.NATIVE_ARTIFACT)){
                 require(adapters.posixBroker()!=null,"Actual POSIX effect broker unavailable");c.put("posixBrokerBinding",adapters.posixBroker());
             }
             List<String> argv=new ArrayList<>(List.of(l.executionPath().toString()));argv.addAll(l.arguments());
@@ -421,6 +421,9 @@ final class R8HostProviders {
                 case LINK_TOOL->{
                     require(action==R8Policy.Action.LINK&&stage==R8Product.Stage.LINK&&l.domain()==R8ExecutionGuard.Domain.COMPILER,
                             "Link action/domain mismatch");program(i,l,ProgramRole.LINK_TOOL);
+                }
+                case SIGN_TOOL->{
+                    require(action==R8Policy.Action.SIGN&&stage==R8Product.Stage.LINK&&l.domain()==R8ExecutionGuard.Domain.COMPILER,"Sign action/domain mismatch");program(i,l,ProgramRole.SIGN_TOOL);
                 }
                 case NATIVE_ARTIFACT->{
                     require(l.domain()==R8ExecutionGuard.Domain.NATIVE&&(action==R8Policy.Action.EXECUTE&&stage==R8Product.Stage.EXECUTE

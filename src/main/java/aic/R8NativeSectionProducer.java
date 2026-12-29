@@ -415,7 +415,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             require(schema.equals("AIC.PrivateFunctionSignature/1")&&actual.logicalId().equals(signature.get("function_id"))&&accepted.typedRef().wire().equals(signature.get("typed_ir_ref"))&&symbolAbi(actual.symbol()).equals(signature.get("target_abi"))&&!Boolean.TRUE.equals(actual.symbol().attributes().get("native_export_wrapper")),"Actual private function body is not its retained FunctionEntry signature occurrence");
         }else if(schema.equals("AIC.NativeHelperSignature/1"))require(accepted.typedRef().wire().equals(signature.get("accepted_typed_ir"))&&symbolAbi(actual.symbol()).equals(signature.get("target_abi")),"Actual generated helper body signature does not bind accepted typed operation and target ABI");
         long outgoing=Math.max(actual.frame().outgoingBytes(),R8NativePrivateCalls.homeBytes(target));
-        require(body.scratchOffset()==align(outgoing,16)&&body.scratchBytes()>=0&&body.scratchOffset()<=actual.frame().stackBound()-body.scratchBytes(),"Actual machine scratch/outgoing frame demand differs");
+        long scratchOffset=body.cursorPlan()==null?align(outgoing,16):R8NativeCursorEntry.layout(body.cursorPlan(),outgoing).scratchOffset();
+        require(body.scratchOffset()==scratchOffset&&body.scratchBytes()>=0&&body.scratchOffset()<=actual.frame().stackBound()-body.scratchBytes(),"Actual machine scratch/outgoing frame demand differs");
     }
     R8Lowering.FrameRequirements frame(FunctionBody body){
         Body actual=bodies.get(body.function().id());if(actual==null)throw unavailable("Actual native frame authority missing for "+body.function().id());

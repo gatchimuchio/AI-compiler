@@ -23,7 +23,7 @@ import java.util.concurrent.*;
 final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGuard.IsolationVerifier {
     static final String LINUX="AIC-HOST-LINUX-CGROUP2/1",MAC="AIC-HOST-MACOS-BROKER/1",WINDOWS="AIC-HOST-WINDOWS-JOB/1";
     private static final long PREFLIGHT_NS=5_000_000_000L,CLOSE_NS=50_000_000L,SETTLE_NS=5_000_000_000L;
-    private static final Set<String> REQUIRED_CONTROLS=Set.of("ROOT_CONFINEMENT","NO_UNMEDIATED_EFFECTS","STRICT_PRE_RESERVATION","PHYSICAL_EFFECT_METER","FILE_ENTRY_METER","PROTECTED_LEDGER","ALL_ACTOR_AND_OUTPUT_WRITER_CLOSURE");
+    private static final Set<String> REQUIRED_CONTROLS=Set.of("ROOT_CONFINEMENT","NO_UNMEDIATED_EFFECTS","STRICT_PRE_RESERVATION","PHYSICAL_EFFECT_METER","FILE_ENTRY_METER","PROTECTED_LEDGER","COMMON_ACTOR_LEDGER","ALL_ACTOR_AND_OUTPUT_WRITER_CLOSURE");
     private static final LinkOption NOFOLLOW=LinkOption.NOFOLLOW_LINKS;
     /** Existing actual authenticated OS controller. This interface does not grant it permission to synthesize measurements. */
     interface Controller {
@@ -42,8 +42,10 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
         byte[] readActual(Peer peer,Ref actualRef,long maximumBytes,long deadline)throws R8ExecutionGuard.GuardFailure;
     }
     record Request(String scopeSha256,String runId,String operationId,String actionId,String leaseId,String actorId,
-                   String providerId,String rootIdentity,Path approvedRoot,Map<String,Object> exact){
-        Request{digest(scopeSha256);exact=R8ObjectModel.freezeMap(exact);}
+                   String providerId,String rootIdentity,Path approvedRoot,Map<String,Object> exact,Lease actualLease,
+                   R8ProtectedActorAuthority actualActorAuthority,R8ExecutionGuard.Spec actualSpec,R8NativeSigning.Scope actualSignScope){
+        Request{digest(scopeSha256);exact=R8ObjectModel.freezeMap(exact);Objects.requireNonNull(actualLease);Objects.requireNonNull(actualActorAuthority);Objects.requireNonNull(actualSpec);}
+        @Override public String toString(){return "NativeEffectRequest["+runId+","+operationId+","+leaseId+","+scopeSha256+"]";}
     }
     record DomainIdentity(String runId,String operationId,String providerId,String guardIdentity,Path approvedRoot,
                           String rootIdentity,Long pid,String processGeneration,String sid){
@@ -53,7 +55,7 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
     private enum Phase { PREFLIGHT,READY,ARMING,ARMED,CLOSING,CLOSED,SETTLING,SETTLED,UNKNOWN,BLOCKED }
     private record Meter(long ordinal,Map<String,Long> counters,Map<String,Long> files,Map<EffectKey,Usage> effects,
                          List<R8GuardedWriteReceipt> writes,List<String> observations,boolean complete,boolean closed,
-                         boolean quiescent,boolean unused,R8PosixBrokerBinding.SettlementState terminalState,Ref source,List<Ref> actualMeasurements,ManagedSnapshot managed,Ref nativeWitness){ }
+                         boolean quiescent,boolean unused,R8PosixBrokerBinding.SettlementState terminalState,Ref source,List<Ref> actualMeasurements,ManagedSnapshot managed,Ref nativeWitness,Ref signCopy,Ref signTrust){ }
     private record ManagedSnapshot(Ref ledger,Map<String,Long> counters,Map<String,Long> files){ }
     private record PhaseProof(Ref reference,Meter meter,List<Ref> controls,Ref actualDomainEvidence){ }
     private record ClosedProof(Ref reference,long ordinal,Ref actualDomainEvidence,Ref actualGateClosure){ }
@@ -94,7 +96,7 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
         };
         return new R8HostProviders.RuntimeAdapters(windows,posix);
     }
-    private static boolean nativeRequest(R8ExecutionGuard.Spec spec){return spec.domain()==R8ExecutionGuard.Domain.NATIVE||spec.control().containsKey("actualNativeEffectLease")||"LINK".equals(spec.control().get("action"));}
+    private static boolean nativeRequest(R8ExecutionGuard.Spec spec){return spec.domain()==R8ExecutionGuard.Domain.NATIVE||spec.control().containsKey("actualNativeEffectLease")||Set.of("LINK","SIGN").contains(spec.control().get("action"));}
     private synchronized boolean nativeOccurrence(String run,String operation){return operations.containsKey(key(run,operation));}
 
     @Override public R8PosixBrokerBinding.Admission preflight(R8ExecutionGuard.Spec spec,String providerId)throws R8ExecutionGuard.GuardFailure{
@@ -123,16 +125,18 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
     private Entry preflightEntry(R8ExecutionGuard.Spec spec,String provider,String sid)throws R8ExecutionGuard.GuardFailure{
         try{
             require(provider.equals(spec.control().get("providerId")),"Trusted host effect provider differs",false);
-            require(spec.control().get("actualNativeEffectLease") instanceof Lease&&spec.control().get("actualNativeOutputSlots") instanceof List<?>,"Trusted native lease/output reservations unavailable",false);
+            require(spec.control().get("actualNativeEffectLease") instanceof Lease&&spec.control().get("actualNativeOutputSlots") instanceof List<?> && spec.control().get("actualActorAuthority") instanceof R8ProtectedActorAuthority,"Trusted native lease, output reservations or common actor authority unavailable",false);
             Lease lease=(Lease)spec.control().get("actualNativeEffectLease");List<Output> outputs=new ArrayList<>();for(Object value:(List<?>)spec.control().get("actualNativeOutputSlots")){require(value instanceof Output,"Trusted native output slot type differs",false);outputs.add((Output)value);}outputs=List.copyOf(outputs);
+            R8ProtectedActorAuthority actorAuthority=(R8ProtectedActorAuthority)spec.control().get("actualActorAuthority");require(spec.runId().equals(actorAuthority.ledger().snapshot().runId()),"Common protected actor authority belongs to a different run",false);
             require(spec.runId().equals(lease.plan.identity().get("run_id"))&&spec.operationId().equals(lease.plan.operationId())&&lease.id.equals(spec.control().get("effectLeaseId"))&&lease.plan.ref().artifactId().equals(spec.control().get("effectActionId"))&&lease.plan.actorId().equals(spec.control().get("effectActorId")),"Actual native lease identity differs",false);
-            require(Set.of(R8EffectBroker.Operation.LINK,R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(lease.plan.operation())&&lease.reservation.permission().name().equals(spec.control().get("action"))&&lease.reservation.endpoint()==null,"Native host effect operation or delegated counter scope differs",false);
+            require(Set.of(R8EffectBroker.Operation.LINK,R8EffectBroker.Operation.SIGN,R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(lease.plan.operation())&&lease.reservation.permission().name().equals(spec.control().get("action"))&&lease.reservation.endpoint()==null,"Native host effect operation or delegated counter scope differs",false);
             require(Instant.now().isBefore(Instant.parse(lease.plan.expiresAt())),"Actual native effect lease admission has expired",false);
-            boolean runtime=lease.plan.operation()!=R8EffectBroker.Operation.LINK;
+            boolean runtime=lease.plan.operation()==R8EffectBroker.Operation.EXECUTE||lease.plan.operation()==R8EffectBroker.Operation.VERIFY;
             require(lease.reservation.managed()==null?!runtime:lease.reservation.managed().mode()==R8EffectBroker.ManagedMode.PROTECTED_NATIVE,"Native execution requires actual protected runtime ledger reservation",false);
+            boolean signing=lease.plan.operation()==R8EffectBroker.Operation.SIGN;R8NativeSigning.Scope signScope=spec.control().get("actualNativeSignScope") instanceof R8NativeSigning.Scope actual?actual:null;require(signing==(signScope!=null),"Actual SIGN scope absent or supplied for another operation",false);
             require(spec.control().get("grant") instanceof R8Policy.Grant,"Actual trusted host grant unavailable",false);R8Policy.Grant grant=(R8Policy.Grant)spec.control().get("grant");grant.require(lease.reservation.permission());
             require(grant.authorizationDigest().equals(spec.control().get("authorizationSha256"))&&grant.host()==host(provider),"Actual grant/host installation identity differs",false);
-            if(lease.reservation.managed()!=null)for(String field:lease.reservation.managed().cumulativeFields())grant.profile().cap(field);
+            if(lease.reservation.managed()!=null)for(String field:lease.reservation.managed().cumulativeFields())require(lease.reservation.bound(field)<=grant.profile().cap(field),"Actual managed lease bound exceeds approved profile",false);
             for(R8EffectBroker.RootNeed need:lease.reservation.roots())grant.requireRoot(need.access(),need.path(),need.existing());
             Map<String,FileAllowance> files=new LinkedHashMap<>();Map<String,Output> slots=new LinkedHashMap<>();
             for(FileAllowance allowance:lease.reservation.files()){
@@ -141,14 +145,17 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
             }
             long bytes=0,writes=0;for(Output output:outputs){FileAllowance file=files.get(output.slot());require(file!=null&&file.writeSlot()&&!file.existing()&&file.path().startsWith(spec.approvedRoot())&&output.entries()<=file.maximumEntries()&&slots.putIfAbsent(output.slot(),output)==null,"Native output slot outside actual rooted reservation",false);bytes=Math.addExact(bytes,output.extent());writes=Math.addExact(writes,output.writes());}
             for(FileAllowance file:files.values())require(!file.writeSlot()||slots.containsKey(file.slotId()),"Native file write scope has no exact output slot reservation",false);
-            require(bytes<=lease.reservation.counters().getOrDefault("total_artifact_bytes",0L)&&writes<=lease.reservation.counters().getOrDefault("filesystem_write_bytes",0L),"Native output reservations exceed actual common lease bounds",false);
+            require(bytes<=lease.reservation.bound("total_artifact_bytes")&&writes<=lease.reservation.bound("filesystem_write_bytes"),"Native output reservations exceed actual common lease bounds",false);
+            if(signing){require(spec.domain()==R8ExecutionGuard.Domain.COMPILER&&!provider.equals(LINUX)&&signScope.destination().equals(spec.approvedRoot().resolve(signScope.signedSlot()))&&signScope.profile().get("target_id").equals(spec.control().get("targetProfileId"))&&signScope.profile().get("tool_sha256").equals(spec.control().get("executableSha256")),"Actual SIGN host/tool/destination scope differs",false);
+                Output output=slots.get(signScope.signedSlot());FileAllowance destination=files.get(signScope.signedSlot());require(output!=null&&destination!=null&&destination.path().equals(signScope.destination())&&output.extent()>=signScope.original().sizeBytes()&&output.writes()>=signScope.original().sizeBytes()&&output.entries()>=1,"Actual SIGN fresh copy reservation is insufficient",false);
+                grant.requireRoot(R8Policy.RootAccess.READ_ONLY,signScope.sourcePath(),true);grant.require(R8Policy.Action.WRITE_STAGING);require(lease.reservation.roots().stream().anyMatch(need->need.path().equals(signScope.sourcePath())&&need.access()==R8Policy.RootAccess.READ_ONLY&&need.existing()),"Actual SIGN source is outside exact read-only root reservation",false);}
             Set<String> effects=new HashSet<>();for(EffectKey key:lease.reservation.effects().keySet()){effects.add(key.effectId());grant.requireEffect(key.effectId(),key.serviceId(),spec.operationId(),key.resourceId());}
             require(effects.equals(spec.allowedEffects()),"Native effect permission population differs",false);
             grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,spec.approvedRoot(),true);String rootIdentity=R8FileIdentity.identity(spec.approvedRoot());
-            String installation=text(spec.control().get("hostInstallationSha256"));digest(installation);Request request=request(spec,lease,provider,sid,rootIdentity,files,slots,grant.profile());
+            String installation=text(spec.control().get("hostInstallationSha256"));digest(installation);Request request=request(spec,lease,provider,sid,rootIdentity,files,slots,grant.profile(),actorAuthority,signScope);
             Entry e;
             synchronized(this){
-                Entry existing=leases.get(lease.id);if(existing!=null){require(existing.lease==lease&&existing.outputs.equals(outputs)&&existing.request.scopeSha256().equals(request.scopeSha256()),"Native preflight replay changed exact trusted request",false);e=existing;}
+                Entry existing=leases.get(lease.id);if(existing!=null){require(existing.lease==lease&&existing.request.actualActorAuthority()==actorAuthority&&existing.outputs.equals(outputs)&&existing.request.scopeSha256().equals(request.scopeSha256()),"Native preflight replay changed exact trusted request",false);e=existing;}
                 else{require(operations.putIfAbsent(key(spec.runId(),spec.operationId()),lease.id)==null,"Native operation already has another effect lease",false);
                     Peer peer=bounded(()->protectedProofs.authenticate(controller,provider,installation,deadline(PREFLIGHT_NS)),PREFLIGHT_NS,false);
                     require(peer!=null&&peer.providerId().equals(provider)&&peer.installationSha256().equals(installation),"Actual protected controller peer differs from selected host installation",false);
@@ -157,7 +164,7 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
             }
             synchronized(e){
                 if(e.phase==Phase.READY)return e;require(e.phase==Phase.PREFLIGHT,"Native preflight is not repeatable after effect admission or failure",e.phase==Phase.UNKNOWN);
-                try{Entry current=e;e.prepared=bounded(()->{long until=deadline(PREFLIGHT_NS);Ref ref=controller.preflight(current.request,until);return phase(current,ref,"PREFLIGHT",null,0,until,true);},PREFLIGHT_NS,false);
+                try{Entry current=e;e.prepared=bounded(()->{long until=deadline(PREFLIGHT_NS);if(current.request.actualSignScope()!=null)verifySignSource(current,until);Ref ref=controller.preflight(current.request,until);return phase(current,ref,"PREFLIGHT",null,0,until,true);},PREFLIGHT_NS,false);
                     require(e.prepared.meter().complete()&&zero(e.prepared.meter())&&!e.prepared.meter().closed()&&!e.prepared.meter().quiescent()&&e.prepared.meter().writes().isEmpty(),"Actual preflight protected effect ledger is not empty and ready",false);e.phase=Phase.READY;return e;}
                 catch(R8ExecutionGuard.GuardFailure failure){e.phase=failure.startedUnknown()?Phase.UNKNOWN:Phase.BLOCKED;e.failure=failure.getMessage();throw failure;}
             }
@@ -176,7 +183,7 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
             try{
                 require(R8FileIdentity.identity(domain.approvedRoot()).equals(domain.rootIdentity()),"Actual rooted native effect domain changed before arm",false);
                 if(domain.providerId().equals(LINUX))e.linuxLeafKey=linuxDomain(e,false);
-                e.armed=bounded(()->{long until=deadline(PREFLIGHT_NS);Ref ref=controller.arm(e.request,e.prepared.reference(),domain,children,until);return phase(e,ref,"ARMED",domain,e.prepared.meter().ordinal()+1,until,true);},PREFLIGHT_NS,true);
+                e.armed=bounded(()->{long until=deadline(PREFLIGHT_NS);if(e.request.actualSignScope()!=null){verifySignSource(e,until);require(absent(e.request.actualSignScope().destination()),"Actual SIGN destination existed before its metered copy START",true);}Ref ref=controller.arm(e.request,e.prepared.reference(),domain,children,until);PhaseProof proof=phase(e,ref,"ARMED",domain,e.prepared.meter().ordinal()+1,until,true);if(e.request.actualSignScope()!=null)verifySignCopy(e,proof.meter(),until);return proof;},PREFLIGHT_NS,true);
                 monotonic(e.prepared.meter(),e.armed.meter());require(e.armed.meter().complete()&&!e.armed.meter().closed()&&!e.armed.meter().quiescent()&&!overLimit(e,e.armed.meter()),"Actual native effect control not fully armed before payload",true);e.phase=Phase.ARMED;
             }catch(R8ExecutionGuard.GuardFailure failure){e.phase=Phase.UNKNOWN;e.failure=failure.getMessage();throw failure;}
             catch(RuntimeException failure){e.phase=Phase.UNKNOWN;e.failure=failure.getClass().getSimpleName();throw unavailable("Actual native domain arm observation unavailable",true);}
@@ -204,7 +211,9 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
                     if(e.domain.providerId().equals(LINUX))linuxDomain(e,true);
                     verifyFinalWrites(e,meter,until);boolean exceeded=overLimit(e,meter);boolean partial=exceeded||meter.terminalState()==R8PosixBrokerBinding.SettlementState.KNOWN_PARTIAL||meter.writes().stream().anyMatch(w->w.state()!=R8GuardedWriteReceipt.State.KNOWN_COMPLETE);
                     R8PosixBrokerBinding.SettlementState state=partial?R8PosixBrokerBinding.SettlementState.KNOWN_PARTIAL:R8PosixBrokerBinding.SettlementState.KNOWN_COMPLETE;
-                    return new Terminal(state,meter.observations(),meter.writes(),observations(e,meter,proof,exceeded));
+                    Ref nativeWitness=verifiedNativeWitness(e,meter.nativeWitness(),until);
+                    Ref signTrust=null,signCopy=null;if(e.request.actualSignScope()!=null){verifySignSource(e,until);if(Objects.equals(e.armed.meter().signCopy(),meter.signCopy())){signCopy=meter.signCopy();signTrust=verifiedSignTrust(e,meter,until);}}
+                    return new Terminal(state,meter.observations(),meter.writes(),observations(e,meter,proof,exceeded,nativeWitness,signCopy,signTrust));
                 },SETTLE_NS,true);e.phase=Phase.SETTLED;return e.terminal;
             }catch(R8ExecutionGuard.GuardFailure failure){e.phase=Phase.UNKNOWN;e.failure=failure.getMessage();return e.terminal=unknown(e,e.failure);}
             catch(RuntimeException failure){e.phase=Phase.UNKNOWN;e.failure=failure.getClass().getSimpleName();return e.terminal=unknown(e,"Actual native effect settlement proof unavailable");}
@@ -213,7 +222,7 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
     private PhaseProof phase(Entry e,Ref reference,String stage,DomainIdentity domain,long minimumOrdinal,long until,boolean requiredControls)throws R8ExecutionGuard.GuardFailure{
         Map<String,Object> raw=proof(e,reference,until);identity(e,raw,"OS_EFFECT_"+stage+"/1",domain);long ordinal=number(raw.get("ordinal"));require(ordinal>=minimumOrdinal,"Actual native effect phase ordinal regressed",domain!=null);
         List<Ref> controls=new ArrayList<>();Set<String> found=new HashSet<>();for(Object item:Json.array(raw.get("controlProofs"))){Ref ref=Ref.read(item);Map<String,Object> control=proof(e,ref,until);identity(e,control,"OS_EFFECT_CONTROL_OBSERVATION/1",domain);String id=text(control.get("controlId"));require(found.add(id)&&"OBSERVED".equals(control.get("state")),"Duplicate or unobserved actual OS control",domain!=null);nonempty(text(control.get("mechanism")));read(e,Ref.read(control.get("rawControlObservation")),until);controls.add(ref);}
-        if(requiredControls){require(found.containsAll(REQUIRED_CONTROLS),"Actual OS controller lacks required effect isolation/strict physical metering controls",domain!=null);if(e.lease.reservation.managed()!=null)require(found.contains("PROTECTED_MANAGED_RUNTIME"),"Actual native protected shared runtime ledger control unavailable",domain!=null);}
+        if(requiredControls){require(found.containsAll(REQUIRED_CONTROLS),"Actual OS controller lacks required effect isolation/strict physical metering controls",domain!=null);if(e.lease.reservation.managed()!=null)require(found.contains("PROTECTED_MANAGED_RUNTIME"),"Actual native protected shared runtime ledger control unavailable",domain!=null);if(e.request.actualSignScope()!=null)require(found.contains("SIGN_COPY_BEFORE_PAYLOAD")&&found.contains("INDEPENDENT_OS_SIGNATURE_TRUST"),"Actual protected sign copy or independent OS signature policy control unavailable",domain!=null);}
         Ref domainEvidence=raw.get("actualDomainEvidence") instanceof Map<?,?>?Ref.read(raw.get("actualDomainEvidence")):null;if(domain!=null){require(domainEvidence!=null,"Actual OS domain binding evidence missing",true);Map<String,Object> actual=proof(e,domainEvidence,until);identity(e,actual,"OS_EFFECT_DOMAIN_OBSERVATION/1",domain);require(domain.wire().equals(actual.get("domain")),"Actual effect controller bound a different OS process domain",true);}
         Ref meterRef=Ref.read(raw.get("meterRef"));Meter meter=meter(e,meterRef,domain,until);require(meter.ordinal()>=ordinal,"Actual protected metering proof predates phase",domain!=null);return new PhaseProof(reference,meter,List.copyOf(controls),domainEvidence);
     }
@@ -228,17 +237,45 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
             require(domain!=null&&actual.runId().equals(e.request.runId())&&actual.operationId().equals(e.request.operationId())&&actual.actionId().equals(e.request.actionId())&&actual.leaseId().equals(e.request.leaseId())&&actual.producerGuardIdentity().equals(domain.guardIdentity())&&slots.add(actual.slotId())&&writeIds.add(actual.observationId())&&observations.contains(actual.observationId()),"Actual cumulative write receipt identity differs from protected metering domain",true);
             FileAllowance file=e.files.get(actual.slotId());require(file!=null&&file.writeSlot()&&actual.path().equals(file.path())&&actual.cumulativeCreatedEntries()==allFiles.get(actual.slotId()),"Actual native write receipt path/creation ledger differs from reserved slot",true);writes.add(actual);}
         long physical=0,artifacts=0;for(R8GuardedWriteReceipt r:writes){physical=Math.addExact(physical,r.physicalWriteBytes());if(r.finalFileBytes()!=null)artifacts=Math.addExact(artifacts,r.finalFileBytes());}
-        long actualPhysical=managed!=null&&managed.counters().containsKey("filesystem_write_bytes")?managed.counters().get("filesystem_write_bytes"):counters.getOrDefault("filesystem_write_bytes",0L);
-        require(physical<=actualPhysical&&artifacts<=counters.getOrDefault("total_artifact_bytes",0L),"Actual write bytes or artifact extent absent from protected common counters",domain!=null);
+        long actualPhysical=actualCounter(counters,managed,"filesystem_write_bytes"),actualArtifacts=actualCounter(counters,managed,"total_artifact_bytes");
+        require(physical<=actualPhysical&&artifacts<=actualArtifacts,"Actual write bytes or artifact extent absent from protected common counters",domain!=null);
         boolean complete=flag(row,"complete"),closed=flag(row,"admissionsClosed"),quiescent=flag(row,"quiescent"),unused=flag(row,"unusedProved");
         require(!unused||complete&&closed&&quiescent,"Actual unused reservation proof lacks complete closed domain",domain!=null);
         R8PosixBrokerBinding.SettlementState terminal=row.get("terminalState")==null?null:R8PosixBrokerBinding.SettlementState.valueOf(text(row.get("terminalState")));require(terminal==null||closed&&quiescent,"Actual native effect terminal state precedes domain closure",domain!=null);
         Ref nativeWitness=null;
         if(domain!=null&&closed&&quiescent&&row.get("nativeWitnessRef")!=null){
-            try{Ref actual=Ref.read(row.get("nativeWitnessRef"));R8NativeRunWitnessProducer.verifyProtected(actual,e.request,domain,ref->read(e,ref,until));nativeWitness=actual;}
-            catch(R8ExecutionGuard.GuardFailure|RuntimeException unavailable){/* Preserve independently measured effect settlement. A missing native witness remains UNKNOWN in D15. */}
+            try{nativeWitness=Ref.read(row.get("nativeWitnessRef"));}
+            catch(RuntimeException unavailable){/* Invalid optional native witness is kept UNKNOWN; actual measured effect settlement remains separate. */}
         }
-        return new Meter(ordinal,Map.copyOf(counters),Map.copyOf(files),Map.copyOf(effects),List.copyOf(writes),List.copyOf(ids),complete,closed,quiescent,unused,terminal,reference,List.copyOf(measured),managed,nativeWitness);
+        Ref signCopy=null,signTrust=null;if(e.request.actualSignScope()!=null&&domain!=null){if(row.get("nativeSignCopyRef")!=null)signCopy=Ref.read(row.get("nativeSignCopyRef"));if(closed&&quiescent&&row.get("nativeSignTrustRef")!=null){try{signTrust=Ref.read(row.get("nativeSignTrustRef"));}catch(RuntimeException unavailable){/* OS trust remains independently UNKNOWN. */}}}
+        return new Meter(ordinal,Map.copyOf(counters),Map.copyOf(files),Map.copyOf(effects),List.copyOf(writes),List.copyOf(ids),complete,closed,quiescent,unused,terminal,reference,List.copyOf(measured),managed,nativeWitness,signCopy,signTrust);
+    }
+    private static long actualCounter(Map<String,Long> global,ManagedSnapshot managed,String field){return managed!=null&&managed.counters().containsKey(field)?managed.counters().get(field):global.getOrDefault(field,0L);}
+    private static void verifySignSource(Entry e,long until)throws R8ExecutionGuard.GuardFailure{
+        R8NativeSigning.Scope sign=e.request.actualSignScope();try{Path path=sign.sourcePath();e.grant.requireRoot(R8Policy.RootAccess.READ_ONLY,path,true);BasicFileAttributes previous=Archive.fileAttributes(path);require(sign.sourceEntryIdentity().equals(R8Policy.stableFileIdentity(path))&&previous.size()==sign.original().sizeBytes()&&previous.size()<=e.maximumProofBytes,"Actual immutable SIGN source entry or extent differs",e.domain!=null);
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");long total=0;byte[] buffer=new byte[65536];try(InputStream input=R8FileIdentity.openRead(path)){int count;while((count=input.read(buffer))!=-1){before(until,e.domain!=null);require(count>0&&count<=previous.size()-total,"Actual SIGN source extent changed",e.domain!=null);digest.update(buffer,0,count);total+=count;}}
+            BasicFileAttributes after=Archive.fileAttributes(path);require(total==previous.size()&&after.size()==total&&previous.lastModifiedTime().equals(after.lastModifiedTime())&&sign.sourceEntryIdentity().equals(R8Policy.stableFileIdentity(path))&&sign.original().sha256().equals(HexFormat.of().formatHex(digest.digest())),"Actual immutable SIGN source changed",e.domain!=null);
+        }catch(R8ExecutionGuard.GuardFailure failure){throw failure;}catch(Exception unavailable){throw unavailable("Actual immutable SIGN source observation unavailable",e.domain!=null);}
+    }
+    private void verifySignCopy(Entry e,Meter meter,long until)throws R8ExecutionGuard.GuardFailure{
+        R8NativeSigning.Scope sign=e.request.actualSignScope();require(meter.signCopy()!=null,"Actual metered SIGN copy proof absent before signer resume",true);Map<String,Object> copy=proof(e,meter.signCopy(),until);Output output=e.slots.get(sign.signedSlot());R8NativeSigning.validateCopy(copy,R8NativeSigning.identity(e.request,e.domain),sign.original(),sign.sourceEntryIdentity(),sign.signedSlot(),sign.destination(),output.writes(),output.entries());
+        Ref startRef=Ref.read(copy.get("copyStartRef")),actualRef=Ref.read(copy.get("actualObservationRef"));Map<String,Object> start=proof(e,startRef,until),actual=proof(e,actualRef,until);R8NativeSigning.validateCopySources(copy,start,actual,R8NativeSigning.identity(e.request,e.domain));
+        String startId=text(copy.get("startObservationId")),endId=text(copy.get("observationId"));int first=meter.observations().indexOf(startId),last=meter.observations().indexOf(endId);require(first>=0&&last>first,"Actual SIGN copy START/completion sequence absent from protected effect ledger",true);
+        R8GuardedWriteReceipt write=meter.writes().stream().filter(w->w.slotId().equals(sign.signedSlot())).findFirst().orElse(null);require(write!=null&&write.state()!=R8GuardedWriteReceipt.State.UNKNOWN&&write.finalFileBytes()!=null&&write.finalFileBytes()==sign.original().sizeBytes()&&sign.original().sha256().equals(write.finalFileSha256())&&write.fileEntryIdentity().equals(copy.get("initialEntryIdentity"))&&write.physicalWriteBytes()==number(copy.get("physicalWriteBytes"))&&write.physicalWriteOperations()==number(copy.get("physicalWriteOperations"))&&write.cumulativeCreatedEntries()==number(copy.get("cumulativeCreatedEntries")),"Actual SIGN copy differs from cumulative reserved signed-output receipt",true);
+        observedFile(sign.destination(),write,output.extent(),until);verifySignSource(e,until);
+    }
+    private Ref verifiedSignTrust(Entry e,Meter meter,long settlementDeadline){
+        Ref ref=meter.signTrust();if(ref==null)return null;long available=settlementDeadline-System.nanoTime()-100_000_000L;if(available<=0)return null;
+        try{return bounded(()->{long until=deadline(available);R8NativeSigning.Scope sign=e.request.actualSignScope();R8GuardedWriteReceipt write=meter.writes().stream().filter(w->w.slotId().equals(sign.signedSlot())).findFirst().orElse(null);require(write!=null&&write.state()==R8GuardedWriteReceipt.State.KNOWN_COMPLETE,"Actual sign trust has no final signed file receipt",true);Map<String,Object> trust=proof(e,ref,until);Map<String,Object> ids=R8NativeSigning.identity(e.request,e.domain);R8NativeSigning.validateTrust(trust,ids,sign.profile(),sign.signedSlot(),write.finalFileSha256(),write.fileEntryIdentity());
+                Map<String,Object> policy=proof(e,Ref.read(trust.get("actualPolicyRef")),until),actual=proof(e,Ref.read(trust.get("actualObservationRef")),until);R8NativeSigning.validateTrustSources(trust,policy,actual,ids,sign.signerProfile());return ref;},available,true);}
+        catch(R8ExecutionGuard.GuardFailure|RuntimeException unavailable){return null;}
+    }
+    private Ref verifiedNativeWitness(Entry e,Ref actual,long settlementDeadline){
+        if(actual==null)return null;
+        long available=settlementDeadline-System.nanoTime()-100_000_000L;if(available<=0)return null;
+        try{return bounded(()->{long witnessDeadline=deadline(available);Set<Ref> seen=new HashSet<>();long[] bytes={0};
+                R8NativeRunWitnessProducer.verifyProtected(actual,e.request,e.domain,ref->{if(seen.add(ref)){bytes[0]=Math.addExact(bytes[0],ref.sizeBytes());require(bytes[0]<=e.grant.profile().cap("total_artifact_bytes")&&seen.size()<=e.grant.profile().cap("record_count"),"Actual protected native witness exceeds admitted proof population",true);}return read(e,ref,witnessDeadline);});return actual;},available,true);}
+        catch(R8ExecutionGuard.GuardFailure|RuntimeException unavailable){return null;}
     }
     private ManagedSnapshot managed(Entry e,Map<String,Object> row,DomainIdentity domain,long until)throws R8ExecutionGuard.GuardFailure{
         R8EffectBroker.ManagedPlan plan=e.lease.reservation.managed();
@@ -264,7 +301,7 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
     private static boolean overLimit(Entry e,Meter m){
         for(var bound:e.lease.reservation.counters().entrySet())if(m.counters().get(bound.getKey())>bound.getValue())return true;
         Map<String,Long> files=e.lease.reservation.filesManaged()?m.managed().files():m.files();for(var bound:e.files.entrySet())if(files.get(bound.getKey())>bound.getValue().maximumEntries())return true;
-        if(m.managed()!=null)for(var used:m.managed().counters().entrySet())if(used.getValue()>e.grant.profile().cap(used.getKey()))return true;
+        if(m.managed()!=null)for(var used:m.managed().counters().entrySet())if(used.getValue()>e.lease.reservation.bound(used.getKey()))return true;
         for(var bound:e.lease.reservation.effects().entrySet()){Usage used=m.effects().get(bound.getKey());if(used.uses()>bound.getValue().uses()||used.bytes()>bound.getValue().bytes())return true;}
         for(R8GuardedWriteReceipt write:m.writes()){Output output=e.slots.get(write.slotId());if(write.physicalWriteBytes()>output.writes()||write.cumulativeCreatedEntries()>output.entries()||write.finalFileBytes()!=null&&write.finalFileBytes()>output.extent())return true;}return false;
     }
@@ -292,18 +329,19 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
             String events=Files.readString(leaf.resolve("cgroup.events"),StandardCharsets.UTF_8),members=Files.readString(leaf.resolve("cgroup.procs"),StandardCharsets.UTF_8).trim();boolean populated=events.lines().anyMatch(line->line.equals("populated 1"));boolean empty=events.lines().anyMatch(line->line.equals("populated 0"));require(stopped?empty&&members.isEmpty():populated&&!members.isEmpty(),"Linux actual effect cgroup activity/quiescence differs",true);return key;
         }catch(R8ExecutionGuard.GuardFailure error){throw error;}catch(Exception error){throw unavailable("Linux actual effect cgroup readback unavailable",true);}
     }
-    private static Map<String,Object> observations(Entry e,Meter meter,PhaseProof proof,boolean exceeded){
+    private static Map<String,Object> observations(Entry e,Meter meter,PhaseProof proof,boolean exceeded,Ref nativeWitness,Ref signCopy,Ref signTrust){
         Map<String,Object> result=Json.obj("leaseId",e.request.leaseId(),"actionId",e.request.actionId(),"actorId",e.request.actorId(),"cumulativeCounters",meter.counters(),"cumulativeFileEntries",meter.files(),"cumulativeEffects",effectRows(meter.effects()),"unusedProved",meter.unused()&&!exceeded,"known_resource_violation",exceeded,"actual_controller_identity",e.peer.actualProviderIdentity().wire(),"scopeSha256",e.request.scopeSha256(),"actual_armed_proof_ref",e.armed.reference().wire(),"actual_closed_proof_ref",e.closed.reference().wire(),"actual_terminal_proof_ref",proof.reference().wire(),"actual_meter_ref",meter.source().wire(),"actual_measurement_refs",meter.actualMeasurements().stream().map(Ref::wire).toList(),"actual_domain_evidence",proof.actualDomainEvidence().wire());
         if(meter.managed()!=null){result.put("managedLedgerRef",meter.managed().ledger().wire());result.put("managedCumulativeCounters",meter.managed().counters());result.put("managedCumulativeFileEntries",meter.managed().files());}
-        if(meter.nativeWitness()!=null)result.put("nativeWitnessRef",meter.nativeWitness().wire());return result;
+        if(nativeWitness!=null)result.put("nativeWitnessRef",nativeWitness.wire());if(signCopy!=null)result.put("nativeSignCopyRef",signCopy.wire());if(signTrust!=null)result.put("nativeSignTrustRef",signTrust.wire());return result;
     }
     private static Terminal unknown(Entry e,String reason){List<String> ids=e.armed!=null?e.armed.meter().observations():e.prepared.meter().observations();return new Terminal(R8PosixBrokerBinding.SettlementState.UNKNOWN,ids,List.of(),Json.obj("leaseId",e.request.leaseId(),"actionId",e.request.actionId(),"actorId",e.request.actorId(),"unusedProved",false,"scopeSha256",e.request.scopeSha256(),"actual_controller_identity",e.peer.actualProviderIdentity().wire(),"reason",Objects.toString(reason,"Actual complete effect settlement unavailable")));}
-    private static Request request(R8ExecutionGuard.Spec spec,Lease lease,String provider,String sid,String root,Map<String,FileAllowance> allowances,Map<String,Output> outputs,R8Budget.Profile profile){
+    private static Request request(R8ExecutionGuard.Spec spec,Lease lease,String provider,String sid,String root,Map<String,FileAllowance> allowances,Map<String,Output> outputs,R8Budget.Profile profile,R8ProtectedActorAuthority authority,R8NativeSigning.Scope signScope){
         List<Object> files=new ArrayList<>();allowances.values().stream().sorted(Comparator.comparing(FileAllowance::slotId)).forEach(file->{Output o=outputs.get(file.slotId());files.add(Json.obj("slotId",file.slotId(),"path",file.path().toString(),"access",file.access().name(),"existing",file.existing(),"coveringRoots",file.coveringRoots().stream().sorted().toList(),"maximumEntries",Long.toString(file.maximumEntries()),"writeSlot",file.writeSlot(),"outputExtent",o==null?null:Long.toString(o.extent()),"outputWrites",o==null?null:Long.toString(o.writes()),"outputEntries",o==null?null:Long.toString(o.entries()),"artifactId",o==null?null:o.artifactId(),"mediaType",o==null?null:o.mediaType()));});
         Map<String,Object> value=Json.obj("runId",spec.runId(),"operationId",spec.operationId(),"actionId",lease.plan.ref().artifactId(),"leaseId",lease.id,"actorId",lease.plan.actorId(),"providerId",provider,"reservationGuardIdentity",lease.reservation.guardIdentity(),"authorizationSha256",spec.control().get("authorizationSha256"),"hostInstallationSha256",spec.control().get("hostInstallationSha256"),"targetProfileId",spec.control().get("targetProfileId"),"executableSha256",spec.control().get("executableSha256"),"permission",lease.reservation.permission().name(),"executionDomain",spec.domain().name(),"wallMs",Long.toString(spec.wallMs()),"cpuMs",Long.toString(spec.cpuMs()),"rssBytes",Long.toString(spec.rssBytes()),"processLimit",Integer.toString(spec.processLimit()),"outputLimit",Long.toString(spec.outputLimit()),"approvedRoot",spec.approvedRoot().toString(),"rootIdentity",root,"appContainerSid",sid,"argv",spec.argv(),"workingDirectory",spec.workingDirectory().toString(),"stdin",spec.stdin()==null?null:spec.stdin().toString(),"stdout",spec.stdout().toString(),"stderr",spec.stderr().toString(),"environmentHashes",spec.environment().entrySet().stream().sorted(Map.Entry.comparingByKey()).map(x->Json.obj("key",x.getKey(),"sha256",Archive.sha256(x.getValue().getBytes(StandardCharsets.UTF_8)))).toList(),"expiresAt",lease.plan.expiresAt(),"counterBounds",lease.reservation.counters(),"fileAllowances",files,"effectBounds",effectRows(lease.reservation.effects()));
-        if(lease.reservation.managed()!=null){value.put("managedMode",lease.reservation.managed().mode().name());value.put("managedFields",lease.reservation.managed().cumulativeFields().stream().sorted().toList());value.put("managedFiles",lease.reservation.filesManaged());}
+        if(lease.reservation.managed()!=null){value.put("managedMode",lease.reservation.managed().mode().name());value.put("managedFields",lease.reservation.managed().cumulativeFields().stream().sorted().toList());value.put("managedBounds",lease.reservation.managed().bounds());value.put("managedFiles",lease.reservation.filesManaged());}
         value.put("actionPlanRef",lease.plan.ref().wire());value.put("requiredControls",lease.plan.requiredControls());value.put("rootNeeds",lease.reservation.roots().stream().map(need->Json.obj("scope",need.scope().wire(),"access",need.access().name(),"path",need.path().toString(),"existing",need.existing())).toList());
-        String digest=Archive.sha256(Json.canonicalMetadataBytes(value,profile.cap("per_file_bytes"),Math.toIntExact(profile.cap("parse_depth")),()->{}));return new Request(digest,spec.runId(),spec.operationId(),lease.plan.ref().artifactId(),lease.id,lease.plan.actorId(),provider,root,spec.approvedRoot(),value);
+        R8ActorLedger.Identity supervisor=authority.supervisor();value.put("commonActorAuthority",Json.obj("runId",spec.runId(),"supervisorPid",Long.toString(supervisor.pid()),"supervisorGeneration",supervisor.generation()));
+        if(signScope!=null)value.put("actualSignScope",signScope.scopeWire());String digest=Archive.sha256(Json.canonicalMetadataBytes(value,profile.cap("per_file_bytes"),Math.toIntExact(profile.cap("parse_depth")),()->{}));return new Request(digest,spec.runId(),spec.operationId(),lease.plan.ref().artifactId(),lease.id,lease.plan.actorId(),provider,root,spec.approvedRoot(),value,lease,authority,spec,signScope);
     }
     private static List<Map<String,Object>> effectRows(Map<EffectKey,Usage> effects){return effects.entrySet().stream().sorted(Comparator.comparing((Map.Entry<EffectKey,Usage> item)->item.getKey().effectId()).thenComparing(item->item.getKey().serviceId()).thenComparing(item->Objects.toString(item.getKey().resourceId(),""))).map(item->Json.obj("effectId",item.getKey().effectId(),"serviceId",item.getKey().serviceId(),"resourceId",item.getKey().resourceId(),"uses",Long.toString(item.getValue().uses()),"bytes",Long.toString(item.getValue().bytes()))).toList();}
     private Map<String,Object> proof(Entry e,Ref ref,long until)throws R8ExecutionGuard.GuardFailure{return Json.object(Json.parse(read(e,ref,until)));}

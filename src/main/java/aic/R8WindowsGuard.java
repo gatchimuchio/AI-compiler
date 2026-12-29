@@ -635,17 +635,19 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             }
             throw fail("Actual domain admission unavailable: "+e.getMessage(),false);
         }
-        Born born=null;ArmedIsolation armed=null;boolean counted=false;
+        Born born=null;ArmedIsolation armed=null;boolean counted=false,creationInvoked=false;R8GuardActorActivation actor=null;
         try {
             Map<String,Object> leafReadback=configure(job,spec.cpuMs(),spec.rssBytes(),spec.processLimit(),cpus);
+            actor=R8GuardActorActivation.beginCompiler(spec,prep);creationInvoked=true;
             born=spawn(spec);
+            long created=processCreation(born.process());
+            if(actor!=null)actor.born(born.pid(),Long.toUnsignedString(created),Map.of("provider",PROVIDER_ID,"pid",Long.toString(born.pid()),"creation_ticks",Long.toUnsignedString(created),"suspended_before_resume",true));
             verifyChild(spec,born.process());verifyAppContainer(api,born.process(),sid);
             api.ok("AssignProcessToJobObject",run.job,born.process());
             api.ok("AssignProcessToJobObject",group.job,born.process());
             api.ok("AssignProcessToJobObject",job,born.process());
             if(!member(born.process(),run.job)||!member(born.process(),group.job)||!member(born.process(),job))
                 throw fail("Nested Job admission not established before resume",false);
-            long created=processCreation(born.process());
             MemoryAddress duplicate=api.p("OpenProcess",0x00101010,0,(int)born.pid());
             if(!valid(duplicate))throw fail("Actual retained parent member handle unavailable",false);
             if(processCreation(duplicate)!=created){api.close(duplicate);throw fail("PID identity mismatch",false);}
@@ -661,7 +663,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             parentSample(run);
             if(run.incomplete||run.violation)throw fail("Initial suspended Job census/control proof incomplete",false);
             run.sessions++;counted=true;
-            WindowsPending pending=new WindowsPending(spec,run,group,job,born,created,armed,domain,prep.evidence(),leafReadback);
+            WindowsPending pending=new WindowsPending(spec,run,group,job,born,created,armed,domain,prep.evidence(),leafReadback,actor);
             pending.begin();
             return pending;
         }catch(Exception e){
@@ -676,25 +678,26 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             }
             api.close(job);
             if(counted)run.sessions--;
-            run.incomplete |= !stopped;
+            boolean actorKnown=actor==null||actor.terminate(stopped,creationInvoked,Map.of("provider",PROVIDER_ID,"creation_invoked",creationInvoked,"wait_for_terminated",stopped,"reason","Actual guarded arm failure"));
+            run.incomplete |= !stopped||!actorKnown;
             if(newRun&&!run.incomplete&&run.sessions==0){
                 for(MemoryAddress h:run.observed.values())api.close(h);
                 for(GroupJob g:run.groups.values())api.close(g.job);
                 api.close(run.job);runs.remove(spec.runId());
             }
-            throw fail("Windows guarded launch unavailable: "+e.getMessage(),!stopped);
+            throw fail("Windows guarded launch unavailable: "+e.getMessage(),!stopped||!actorKnown);
         }
     }
 
     private final class WindowsPending implements R8ExecutionGuard.Pending {
         final R8ExecutionGuard.Spec spec; final RunJob run; final GroupJob group;
         final MemoryAddress job; final Born born; final long creation;
-        final ArmedIsolation broker; final IsolationDomain domain; final Map<String,Object> readback;
+        final ArmedIsolation broker; final IsolationDomain domain; final Map<String,Object> readback;final R8GuardActorActivation actor;
         boolean released,closed; R8ExecutionGuard.Stop stopped;
         WindowsPending(R8ExecutionGuard.Spec spec,RunJob run,GroupJob group,MemoryAddress job,Born born,
-                       long creation,ArmedIsolation broker,IsolationDomain domain,Map<String,Object> preflight,Map<String,Object> leafReadback) {
+                       long creation,ArmedIsolation broker,IsolationDomain domain,Map<String,Object> preflight,Map<String,Object> leafReadback,R8GuardActorActivation actor) {
             this.spec=spec;this.run=run;this.group=group;this.job=job;this.born=born;
-            this.creation=creation;this.broker=broker;this.domain=domain;
+            this.creation=creation;this.broker=broker;this.domain=domain;this.actor=actor;
             readback=Map.ofEntries(Map.entry("preflight",preflight),Map.entry("domain_identity",domain.identity()),
                     Map.entry("parent_job_readback",run.controlReadback),Map.entry("domain_job_readback",group.controlReadback),
                     Map.entry("leaf_job_readback",leafReadback),Map.entry("initial_parent_sample",run.samples.get(run.samples.size()-1)),
@@ -721,7 +724,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 long startNs=timeNs();
                 if(api.i("ResumeThread",born.thread())!=1){run.incomplete=true;throw fail("Actual resume outcome not established",true);}
                 released=true;api.close(born.thread());
-                return new WindowsSession(spec,run,group,job,born.process(),new ProcessIdentity(born.pid(),creation),broker,domain,startNs,born);
+                return new WindowsSession(spec,run,group,job,born.process(),new ProcessIdentity(born.pid(),creation),broker,domain,startNs,born,actor);
             }
         }
         @Override public R8ExecutionGuard.Stop stop() throws R8ExecutionGuard.GuardFailure {
@@ -729,7 +732,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 if(stopped!=null)return stopped;
                 if(released)throw fail("Pending control transferred to actual session",true);
                 closed=true;
-                WindowsSession session=new WindowsSession(spec,run,group,job,born.process(),new ProcessIdentity(born.pid(),creation),broker,domain,timeNs(),born);
+                WindowsSession session=new WindowsSession(spec,run,group,job,born.process(),new ProcessIdentity(born.pid(),creation),broker,domain,timeNs(),born,actor);
                 try{stopped=session.stop();return stopped;}
                 finally{api.close(born.thread());session.close();}
             }
@@ -797,12 +800,13 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         private final IsolationDomain domain;
         private final long startNs;
         private final Born born;
+        private final R8GuardActorActivation actor;
         private final Map<ProcessIdentity,MemoryAddress> observed=new LinkedHashMap<>();
         private R8ExecutionGuard.Stop result;
         private boolean closed;
         WindowsSession(R8ExecutionGuard.Spec spec,RunJob run,GroupJob group,MemoryAddress job,MemoryAddress process,
-                       ProcessIdentity primary,ArmedIsolation armed,IsolationDomain domain,long startNs,Born born){
-            this.spec=spec;this.run=run;this.group=group;this.job=job;this.process=process;this.armed=armed;this.domain=domain;this.startNs=startNs;this.born=born;
+                       ProcessIdentity primary,ArmedIsolation armed,IsolationDomain domain,long startNs,Born born,R8GuardActorActivation actor){
+            this.spec=spec;this.run=run;this.group=group;this.job=job;this.process=process;this.armed=armed;this.domain=domain;this.startNs=startNs;this.born=born;this.actor=actor;
             observed.put(primary,process);
         }
         @Override public R8ExecutionGuard.WorkerPipe workerPipe(){return born.workerPipe(domain.creationTicks());}
@@ -907,6 +911,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 evidence.put("stopReturnedNs",Long.toString(returned));
                 evidence.put("quiescenceObservedNs",quiet?Long.toString(quiescenceObserved):"UNKNOWN");
                 evidence.put("stopRequestedAtUtc",requestedUtc);evidence.put("terminationObservedAtUtc",terminationUtc);
+                if(actor!=null&&!actor.terminate(quiet,true,evidence)){complete=false;evidence.put("actor_retirement","UNKNOWN");}
                 if(!complete)run.incomplete=true;
                 result=new R8ExecutionGuard.Stop(quiet,complete,evidence);
                 return result;

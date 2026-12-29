@@ -67,7 +67,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private R8PrivateStage restrictedEvidence;
     private R8Policy.Grant restrictedGrant;
     private final R8ExecutionGuard.Provider provider;
-    private final R8ExecutionGuard.Spec spec;
+    private R8ExecutionGuard.Spec spec;
     private final AdmissionControl admission;
     private final BrokerFactory brokerFactory;
     private final Map<R8GuardChannel.Ref,Entry> entries=new HashMap<>();
@@ -100,6 +100,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private R8GuardChannel.Ref providerIdentity,capability,binding,measurement,launchPlan,workerTerminal,managedLedger;
     private R8EffectBroker broker;
     private R8ActorLedger actorLedger;
+    private R8ProtectedActorAuthority actorAuthority;
     private R8ExecutionGuard.PublicationProof publicationProof;
     private R8GuardChannel.Ref finalResource;
     private R8GuardChannel.Ref actorLifecycle;
@@ -121,6 +122,12 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             throw blocked("Actual common control-plane actor history or bounded scope unavailable");
         actorLedger=ledger;
     }
+    synchronized void attachActorAuthority(R8ProtectedActorAuthority authority){
+        Objects.requireNonNull(authority);attachActorLedger(authority.ledger());actorAuthority=authority;
+        Map<String,Object> control=new LinkedHashMap<>(spec.control());control.put("actualActorAuthority",authority);
+        spec=new R8ExecutionGuard.Spec(spec.runId(),spec.operationId(),spec.domain(),spec.argv(),spec.workingDirectory(),spec.stdin(),spec.stdout(),spec.stderr(),spec.environment(),spec.approvedRoot(),spec.wallMs(),spec.cpuMs(),spec.rssBytes(),spec.processLimit(),spec.outputLimit(),spec.allowedEffects(),control);
+    }
+    synchronized R8ProtectedActorAuthority nativeActorAuthority(){if(actorAuthority==null)throw blocked("Actual protected actor authority unavailable");return actorAuthority;}
 
     R8GuardSupervisor(R8GuardChannel.Scope controller,R8Policy.Grant grant,R8Budget budget,
                       R8PrivateStage evidence,R8ExecutionGuard.Provider provider,
@@ -224,6 +231,10 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     synchronized R8GuardChannel.Ref retainMetadata(String name,Object value) {
         return retain(name,Json.boundedBytes(value,budget.profile().cap("per_file_bytes")),"application/json",true);
+    }
+    synchronized R8GuardChannel.Ref retainNativeWitnessBytes(String name,String mediaType,byte[] actual){
+        if(actual==null||actual.length>budget.profile().cap("per_file_bytes")||!Set.of("application/octet-stream","text/plain; charset=utf-8","text/plain").contains(mediaType))throw blocked("Bounded actual native witness bytes unavailable");
+        return retain(name,actual.clone(),mediaType,true);
     }
     synchronized void bindRestrictedEvidenceStage(R8PrivateStage restricted,R8Policy.Grant retention,R8Budget retentionBudget) {
         if(monitor!=null||restrictedEvidence!=null||retention==grant||retentionBudget==budget||retention.profile()!=retentionBudget.profile())

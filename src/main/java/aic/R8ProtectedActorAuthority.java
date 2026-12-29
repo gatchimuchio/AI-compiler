@@ -133,6 +133,12 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
     }
     R8ActorLedger ledger(){return ledger;}
     Identity supervisor(){return supervisor;}
+    void requireLinuxScope(R8ExecutionGuard.Spec spec){
+        Snapshot snapshot=ledger.snapshot();require(host==R8Product.Host.LINUX&&runId.equals(spec.runId())&&spec.control().get("grant")==grant
+                &&snapshot.runId().equals(runId)&&!snapshot.unresolved()&&!snapshot.knownLimitViolation()&&!snapshot.admissionsClosed()
+                &&snapshot.actors().stream().anyMatch(row->row.state()==State.LIVE&&row.actor().admission().intent().role()==Role.SUPERVISOR&&supervisor.equals(row.actor().birth().identity())),"Actual Linux actor authority differs from guard run or unavailable");
+        checkLive(supervisor);
+    }
 
     /** Capture the expected physical parent from the real host before dispatch. */
     Identity liveIdentity(long pid,String observedNativeGeneration){
@@ -314,7 +320,11 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
     private void validateIntent(LaunchIntent intent){
         require(Instant.now().isBefore(grant.expiry())&&intent.role()!=Role.SUPERVISOR&&intent.domain()!=Domain.CONTROL,"New protected actor admission is outside live authorized payload scope");
         if(intent.role()==Role.LINKER)grant.require(R8Policy.Action.LINK);
-        if(intent.domain()==Domain.NATIVE){require(intent.role()!=Role.WORKER&&intent.role()!=Role.MODEL_ADAPTER,"Native delegation contains a compiler actor");grant.require(R8Policy.Action.EXECUTE);}
+        if(intent.domain()==Domain.NATIVE){
+            require(intent.role()!=Role.WORKER&&intent.role()!=Role.MODEL_ADAPTER,"Native delegation contains a compiler actor");
+            R8Policy.Action action=intent.role()==Role.NATIVE_ROOT&&grant.operation()==R8Product.Operation.VERIFY?R8Policy.Action.VERIFY:R8Policy.Action.EXECUTE;
+            grant.require(action);
+        }
         else require(intent.role()!=Role.NATIVE_ROOT,"Compiler cannot directly reserve a native root");
     }
 

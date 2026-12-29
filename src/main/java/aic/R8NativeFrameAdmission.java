@@ -142,6 +142,9 @@ final class R8NativeFrameAdmission {
                 actual.result().space(),actual.resultBitmap()==null?actual.result().space():actual.resultBitmap().space());
     }
     /** Actual caller reservation owns these four disjoint regions until the private boundary is settled. */
+    static void verifyFreshCallerFrames(R8WordBuilder b,NativeContext context,Root root,Frames actual,FunctionEntry entry,Label refused){
+        verifyRoot(b,context,root,refused);verifyFrames(b,context,root,actual,entry.args(),entry.result(),true,refused);
+    }
     static EntryFrames initializeCallerFrames(R8WordBuilder b,NativeContext context,Root root,Frames actual,FunctionEntry entry,Label refused){
         return initializeCallerFrames(b,context,root,actual,entry.args(),entry.result(),refused);
     }
@@ -155,7 +158,7 @@ final class R8NativeFrameAdmission {
         return new EntryFrames(root.instance(),args,result);
     }
     private static Reg bitmap(R8WordBuilder b,Reg directory,Root root,Region actual,long size,boolean write,Label bad){
-        if(size==0){if(actual==null)return b.literal(0);constant(b,actual.address(),0,bad);return actual.address();}
+        if(size==0){if(actual!=null)throw invalid("An empty private raw bitmap must have the canonical absent backing, not an invented allocation");return b.literal(0);}
         if(actual==null)throw invalid("Exact independently admitted frame bitmap region required");
         region(b,directory,root,actual,size,1,write,bad);return actual.address();
     }

@@ -239,7 +239,7 @@ final class R8ExecutionGuard {
                     evidence.put("reason","Native action deadline or admission closed before actual guard arm");
                     return new Outcome(spec,Status.BLOCKED,false,null,samples,null,evidence);
                 }
-                pending=provider.arm(spec);evidence.put("armed",pending.evidence());
+                evidence.put("native_arm_attempted",true);pending=provider.arm(spec);evidence.put("armed",pending.evidence());
                 if(startDeadline-System.nanoTime()<=0||control.stopRequested()){
                     Stop actual=pending.stop();pending.close();evidence.put("reason","Native payload release prevented after guard arm");
                     return new Outcome(spec,actual.complete()&&actual.quiescent()?Status.BLOCKED:Status.UNKNOWN,false,null,samples,actual,evidence);

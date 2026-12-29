@@ -34,7 +34,7 @@ public final class R8GuardAssembly {
         R8GuardEvidence.ActualControl control(R8ControlInventory.Definition definition,R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8GuardEvidence.Retainer retain);
         R8EffectBroker.Provider effectProvider(R8Policy.Grant grant,R8Budget budget);
         default R8NativeProcessBrokerProvider.Authority nativeProcessAuthority(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){return null;}
-        R8ActorLedger actorLedger(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,Map<String,Object> actualPeerEvidence);
+        default void attachActorAuthority(R8ProtectedActorAuthority actual){ }
         String attemptId(R8GuardLauncher.VerifiedBootstrap verified);
         Map<String,Object> meterMap();
         Map<String,Object> runtime();
@@ -164,7 +164,6 @@ public final class R8GuardAssembly {
             @Override public void closeAdmissions(String reason){}
         };}
         @Override public String attemptId(R8GuardLauncher.VerifiedBootstrap verified){return null;}
-        @Override public R8ActorLedger actorLedger(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,Map<String,Object> actualPeerEvidence){return null;}
         @Override public Map<String,Object> meterMap(){return R8GuardChannel.unknown("Actual downstream meter map not constructed");}
         @Override public Map<String,Object> runtime(){return R8GuardChannel.unknown("Actual downstream managed runtime not constructed");}
         @Override public void stop(String reason){}
@@ -252,10 +251,14 @@ public final class R8GuardAssembly {
         try(supervisor){
             for(Stored s:pre)same(s.ref(),supervisor.register(stage,s.item(),s.ref().artifactId(),s.ref().mediaType(),s.metadata()),"Actual retained source registration differs");
             if(attempt!=null){
-                R8ActorLedger actors=runtime.actorLedger(verified,grant,peerEvidence);require(actors!=null,"Actual whole-run actor ledger missing");
+                R8ProtectedActorAuthority authority=R8ProtectedActorAuthority.initialize(verified,grant,peerEvidence,reservationEvidence,domainEvidence,retain,ref->{
+                    if(!ref.equals(reservationEvidence)&&!ref.equals(domainEvidence))supervisor.verifyControllerNativeProof(ref);
+                    return supervisor.readNativeAdmissionBytes(ref);
+                });
+                R8ActorLedger actors=authority.ledger();
                 R8ActorLedger.Snapshot snapshot=actors.snapshot();same(request.runId(),snapshot.runId(),"Actual actor ledger run differs");
                 same(processLimit,(long)snapshot.processLimit(),"Actual actor ledger process cap differs");same(childLimit,(long)snapshot.childLimit(),"Actual actor ledger child cap differs");
-                require(!snapshot.knownLimitViolation(),"Observed whole-run actor cap violation");supervisor.attachActorLedger(actors);
+                require(!snapshot.knownLimitViolation(),"Observed whole-run actor cap violation");supervisor.attachActorAuthority(authority);runtime.attachActorAuthority(authority);
             }
             R8GuardSupervisor.VerifiedPeer peer=new R8GuardSupervisor.VerifiedPeer(channel,actualProvider,boot.parent().pid(),boot.parent().generation(),peerEvidence);
             R8GuardLauncher.Bounds bounds=boot.bounds();long wall=Math.multiplyExact(boot.controlAdmission().wallMs(),1_000_000L);

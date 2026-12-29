@@ -125,6 +125,7 @@ final class R8Product {
     static final String DP12_DYNAMIC_CALL_HELD_PREFIX_SUPPLEMENT_SHA256 = "a2341aa8a86253ab9c507bc0d818814fc55a0415ac8b230cb1454f9351956870";
     static final String DP12_COMPLETE_PRIVATE_ARGUMENT_RESULT_SUPPLEMENT_SHA256 = "ec648fdd114613d02bd16cce67736d81f285b076bd8f644bb670887cbe888dec";
     static final String DP14_OBJECT_SYMBOL_DEFINITION_SUPPLEMENT_SHA256 = "8bd83e249e6a9a4f7eeaac8681307508d1e214271f891aad75f2d2868f7c2550";
+    static final String DP15_PRIVATE_CALL_RECEIPT_SUPPLEMENT_SHA256 = "5129be25392a911a7aad97659960b89bf738133c662ca7dfb206816482a981a7";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -924,6 +925,12 @@ final class R8Product {
         String objectSymbolHash=Json.text(objectSymbolSchema.get("sha256"));require(objectSymbolHash.matches("[0-9a-f]{64}"),"DP14 special symbol definition schema hash absent");
         require(hashes.putIfAbsent("DP14_FinalFormatRecords.r3.schema.json",objectSymbolHash)==null,"Duplicate DP14 special symbol definition schema");
         require(hashes.putIfAbsent("DP14_ObjectSymbolDefinitionSupplement.json",DP14_OBJECT_SYMBOL_DEFINITION_SUPPLEMENT_SHA256)==null,"Duplicate DP14 special symbol definition supplement");
+        byte[] privateCallReceipt=readResource("DP15_PrivateCallReceiptSupplement.json");
+        requireHash(privateCallReceipt,DP15_PRIVATE_CALL_RECEIPT_SUPPLEMENT_SHA256,"DP15 protected private-call receipt material supplement");
+        Map<String,Object> privateCallReceiptCorrection=object(Json.parse(privateCallReceipt));
+        require("AIC.DesignEvidenceSupplement/1".equals(privateCallReceiptCorrection.get("schema"))&&HANDOFF_SHA256.equals(privateCallReceiptCorrection.get("basis_handoff_sha256"))&&"ADOPTED_CONSTRUCTION_CORRECTION".equals(privateCallReceiptCorrection.get("state")),"Invalid DP15 private-call receipt supplement identity");
+        for(Object raw:Json.array(privateCallReceiptCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"DP15 private-call receipt basis mismatch");}
+        require(hashes.putIfAbsent("DP15_PrivateCallReceiptSupplement.json",DP15_PRIVATE_CALL_RECEIPT_SUPPLEMENT_SHA256)==null,"Duplicate DP15 private-call receipt supplement");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

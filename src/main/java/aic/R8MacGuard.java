@@ -232,15 +232,13 @@ final class R8MacGuard implements Provider {
     @Override public Preflight preflight(Spec spec) {
         try {
             Config c = configuration(spec);
-            return new Preflight(true, "Darwin pinned bootstrap route; actual sandbox and rlimit readback required",
-                    Map.of("provider", "AIC-HOST-MACOS-BROKER/1", "sdkIdentity", c.sdk,
-                            "machNumer", c.timebase[0], "machDenom", c.timebase[1],
-                            "isolatedRoot", c.root.toString(), "vaLimit", c.vaLimit));
+            return actualPreflight(c);
         } catch (Exception | LinkageError e) {
             return new Preflight(false, String.valueOf(e.getMessage()),
                     Map.of("provider", "AIC-HOST-MACOS-BROKER/1", "state", "BLOCKED"));
         }
     }
+    private static Preflight actualPreflight(Config c){return new Preflight(true,"Darwin pinned bootstrap route; actual sandbox and rlimit readback required",Map.of("provider","AIC-HOST-MACOS-BROKER/1","sdkIdentity",c.sdk,"machNumer",c.timebase[0],"machDenom",c.timebase[1],"isolatedRoot",c.root.toString(),"vaLimit",c.vaLimit));}
 
     @Override public Session start(Spec spec) throws GuardFailure{return arm(spec).release();}
     @Override public R8ExecutionGuard.Pending arm(Spec spec) throws GuardFailure {
@@ -329,6 +327,8 @@ final class R8MacGuard implements Provider {
         final String nonce = UUID.randomUUID().toString();
         R8MacNative.Child child;
         RunDomain.Actor actorIdentity;
+        R8GuardActorActivation compilerActor;
+        boolean creationInvoked;
         R8MacNative.Exit exit;
         Map<String,Object> armEvidence=Map.of();
         R8ExecutionGuard.WorkerPipe workerPipe;
@@ -363,11 +363,13 @@ final class R8MacGuard implements Provider {
                     "--enable-native-access=ALL-UNNAMED", "-cp", config.jar.toString(),
                     Bootstrap.class.getName());
             startedAt=R8MacNative.now(config.timebase);
+            compilerActor=R8GuardActorActivation.beginCompiler(spec,actualPreflight(config));creationInvoked=true;
             actorIdentity=run.spawn(spec,config,argv,subordinate);
             child=actorIdentity.child;
             generation=actorIdentity.generation;
             require(generation>0,"initial owned actor generation unavailable");
             R8MacNative.Observation initial=run.observe(actorIdentity);
+            if(compilerActor!=null){require(initial!=null&&initial.generation()==generation,"Actual Darwin actor birth identity unavailable");compilerActor.born(child.pid(),Long.toString(generation),Map.of("provider","AIC-HOST-MACOS-BROKER/1","pid",Long.toString(child.pid()),"generation",Long.toString(generation),"actual_owned_child_bootstrap",true,"payload_released",false));}
             require(initial!=null,"trusted bootstrap exited before initial observation");
             require(Path.of(initial.image()).toRealPath().equals(config.java.toRealPath()),"bootstrap image mismatch");
             require(!Boolean.TRUE.equals(sampleOwn().evidence().get("resource_violation")),"startup resource limit exceeded");
@@ -621,7 +623,7 @@ final class R8MacGuard implements Provider {
 
         @Override public synchronized Stop stop() throws GuardFailure {
             if (terminal != null) return terminal;
-            if (child == null) {if(!subordinate)run.finished(spec.operationId(),true,true);return terminal = new Stop(true, true, Map.of("payloadStarted", false));}
+            if (child == null) {boolean known=compilerActor==null||compilerActor.terminate(false,creationInvoked,Map.of("provider","AIC-HOST-MACOS-BROKER/1","creation_invoked",creationInvoked,"payloadStarted",false));if(!subordinate)run.finished(spec.operationId(),known,true);return terminal = new Stop(true, known, Map.of("payloadStarted", false,"actor_observation_complete",known));}
             try {
                 long request = R8MacNative.now(config.timebase);
                 if(effectBroker!=null)try{effectBroker.closeAdmissions();}catch(GuardFailure e){complete=false;}
@@ -683,12 +685,14 @@ final class R8MacGuard implements Provider {
                     if(settled!=null)evidence.put("effectBroker",settled.evidence());
                 }catch(GuardFailure e){known=false;}
                 require(R8MacNative.now(config.timebase)-request<=5_000_000_000L,"whole broker quiescence deadline exceeded");
+                if(compilerActor!=null&&!compilerActor.terminate(exit!=null,true,evidence)){known=false;evidence.put("actor_retirement","UNKNOWN");}
                 closeTransport();
                 R8MacNative.close(execWatch);execWatch=-1;
                 if(!subordinate)run.finished(spec.operationId(),known,true);
                 return terminal = new Stop(true, known,evidence);
             } catch (Exception | LinkageError e) {
                 complete = false;
+                if(compilerActor!=null)compilerActor.terminate(exit!=null,creationInvoked,Map.of("provider","AIC-HOST-MACOS-BROKER/1","actual_wait4_observed",exit!=null,"reason","Darwin terminal observation incomplete"));
                 if(!subordinate)run.finished(spec.operationId(),false,false);
                 try{forceSignal();for(MacSession a:children)a.forceSignal();}catch(Exception ignored){}
                 return terminal = new Stop(false, false, Map.of("pid", child.pid(), "error", String.valueOf(e.getMessage())));

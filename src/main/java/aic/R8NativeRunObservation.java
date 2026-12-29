@@ -84,7 +84,10 @@ final class R8NativeRunObservation {
             if(type.equals("EXCEPTION"))return Json.obj("kind","EXCEPTION","native_code",R8EvidenceStore.known(Json.text(report.get("native_code"))),"evidence_ref",witness.runtimeExit().wire());
             if(type.equals("NORMAL_EXIT")&&witness.typedResult().present()){
                 same(witness.typedResult().wire(),report.get("typed_result_ref"),"Actual native typed terminal result differs from runtime witness");
-                boolean actualNormal="NORMAL_EXIT".equals(os.get("kind"))||"UNKNOWN".equals(os.get("kind"))&&"NORMAL_EXIT".equals(report.get("os_exit_kind"))&&report.get("actual_os_exit_source_ref")!=null;
+                boolean actualNormal="NORMAL_EXIT".equals(os.get("kind"));
+                if(!actualNormal&&"UNKNOWN".equals(os.get("kind"))&&"NORMAL_EXIT".equals(report.get("os_exit_kind"))&&report.get("actual_os_exit_source_ref")!=null){
+                    ContentRef proof=ContentRef.read(report.get("actual_os_exit_source_ref"));if(proof.present()){store.verifyPresent(proof);actualNormal=true;}
+                }
                 if(actualNormal&&Boolean.TRUE.equals(report.get("normal_return_proved"))&&Objects.equals(report.get("native_code"),os.get("native_status")))return Json.obj("kind","NORMAL_EXIT","native_code",Json.text(report.get("native_code")),"typed_result_ref",witness.typedResult().wire());
             }
         }

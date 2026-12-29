@@ -2,6 +2,7 @@ package aic;
 
 import aic.R8MachineIR.Label;
 import aic.R8MachineIR.Reg;
+import aic.R8EvidenceStore.ContentRef;
 import aic.R8NativeHelperPlans.FunctionEntry;
 import aic.R8NativeHelperPlans.SlotShape;
 import aic.R8NativeManagedLowering.Environment;
@@ -12,6 +13,9 @@ import aic.R8TypedCore.TypeKind;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 import static aic.R8NativeGuardLowering.*;
 
 /** Exact tagged tail and fixed typed pack staging for an actual native entry cursor. */
@@ -22,6 +26,8 @@ final class R8NativeCursorPack {
         Pending{elements=List.copyOf(elements);actualTypeSequence=List.copyOf(actualTypeSequence);}
         boolean dynamic(){return fixed==null;}
     }
+    /** Actual dynamic allocation/custody and exact cursor-binding metadata conversion observed by the guarded wrapper provider. */
+    record Materialized(ContentRef binding,Slot dynamic,Reg dynamicObservation,Slot count,Reg countObservation,Slot sequence,Reg sequenceObservation){}
     private static AicException invalid(String detail){return new AicException("E_ABI_MISMATCH",detail);}
     private static SlotShape parameter(FunctionEntry entry,String id){
         List<SlotShape> found=entry.args().slots().stream().filter(slot->slot.logical().id().equals(id)).toList();if(found.size()!=1)throw invalid("Exact native cursor supplemental parameter absent");return found.get(0);
@@ -85,5 +91,27 @@ final class R8NativeCursorPack {
             for(int i=0;i<fields.size();i++){var field=fields.get(i);if(!field.typeId().equals(element.id()))throw invalid("Native cursor structural element TypeId differs");insert(b,fixed,tagged.get(i),new R8LegalIR.PathStep(field.kind(),field.id(),"",""),field.offset().longValueExact());}
         }else throw invalid("Native cursor pack requires its adopted typed dynamic/fixed representation");
         return new Pending(entry,decoded,target,tagged,fixed,countTarget,sequenceTarget,actual.actualCount(),actual.actualTypes());
+    }
+    private static Slot exact(Slot value,SlotShape expected){
+        if(value==null||value.type()!=expected.type())throw invalid("Actual native cursor supplemental slot TypeId differs");
+        return R8NativeValueFrame.rebind(value,expected.logical(),expected.type(),expected.pieces().stream().map(piece->piece.piece()).toList());
+    }
+    /** The actual private ValueFrame argument bank includes all fixed, pack and declared metadata slots in source order. */
+    static List<Slot> complete(R8WordBuilder b,Environment env,Pending pending,List<Slot> fixed,ContentRef binding,Materialized actual,R8EvidenceStore store,Label unknown){
+        FunctionEntry entry=pending.entry();if(entry.graph()!=env.graph()||fixed.size()!=entry.function().signature().parameters().size())throw invalid("Actual native cursor fixed parameter population differs");store.verifyPresent(binding);
+        if(pending.dynamic()||pending.countTarget()!=null||pending.sequenceTarget()!=null){if(actual==null||!binding.equals(actual.binding()))throw invalid("Actual native cursor allocation/metadata conversion belongs to another binding plan");}
+        Map<String,Slot> inputs=new LinkedHashMap<>();for(int i=0;i<fixed.size();i++){var shape=entry.args().slots().get(i);inputs.put(shape.logical().id(),exact(fixed.get(i),shape));}
+        Slot packed;if(pending.dynamic()){
+            packed=exact(actual.dynamic(),pending.target());nonzero(b,Objects.requireNonNull(actual.dynamicObservation()),unknown);
+            Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory);Label bad=b.label("native-cursor-pack-backing-unresolved"),ready=b.label("native-cursor-pack-backing-ready");
+            acquire(b,gate);var view=R8NativeDynamicLowering.view(b,packed.managed(),env,directory,bad);constant(b,view.borrowed(),0,bad);equal(b,view.length(),pending.actualCount(),bad);equal(b,view.capacity(),pending.actualCount(),bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        }else{packed=exact(pending.fixed(),pending.target());if(actual!=null&&(actual.dynamic()!=null||actual.dynamicObservation()!=null))throw invalid("Fixed structural cursor pack cannot substitute dynamic allocation");}
+        if(inputs.putIfAbsent(pending.target().logical().id(),packed)!=null)throw invalid("Native cursor pack aliases a fixed parameter identity");
+        if(pending.countTarget()!=null){Slot count=exact(actual.count(),pending.countTarget());nonzero(b,Objects.requireNonNull(actual.countObservation()),unknown);if(inputs.putIfAbsent(pending.countTarget().logical().id(),count)!=null)throw invalid("Duplicate native cursor count slot");}
+        else if(actual!=null&&(actual.count()!=null||actual.countObservation()!=null))throw invalid("Unrequested native cursor count conversion");
+        if(pending.sequenceTarget()!=null){Slot sequence=exact(actual.sequence(),pending.sequenceTarget());nonzero(b,Objects.requireNonNull(actual.sequenceObservation()),unknown);if(inputs.putIfAbsent(pending.sequenceTarget().logical().id(),sequence)!=null)throw invalid("Duplicate native cursor type sequence slot");}
+        else if(actual!=null&&(actual.sequence()!=null||actual.sequenceObservation()!=null))throw invalid("Unrequested native cursor sequence conversion");
+        List<Slot> ordered=new ArrayList<>();for(var shape:entry.args().slots()){Slot value=inputs.remove(shape.logical().id());if(value==null)throw invalid("Actual native cursor private argument slot unavailable");ordered.add(value);}
+        if(!inputs.isEmpty())throw invalid("Unexpected native cursor argument bank values");R8NativeValueFrame.validateRegisters(b,entry.graph(),entry.args(),ordered,unknown);return List.copyOf(ordered);
     }
 }

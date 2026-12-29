@@ -39,20 +39,23 @@ final class R8NativeGuardedProcess {
 
     /** The caller is the D20 provider start method, after admission/reservation. */
     static Running activate(R8GuardSupervisor supervisor,R8HostProviders.Bound host,R8EffectBroker.Lease lease,
-                            R8HostProviders.Launch launch,long startDeadline,List<R8NativeProcessBrokerProvider.Output> outputSlots,
+                            R8HostProviders.Launch launch,long startDeadline,List<R8NativeProcessBrokerProvider.Output> outputSlots,R8NativeSigning.Scope signingScope,
                             Runnable prepareOutputSlots,BooleanSupplier admissionClosed){
         Objects.requireNonNull(supervisor);Objects.requireNonNull(host);Objects.requireNonNull(lease);Objects.requireNonNull(launch);
         R8Policy.Action permission=switch(lease.plan.operation()){
-            case LINK->R8Policy.Action.LINK;case EXECUTE->R8Policy.Action.EXECUTE;case VERIFY->R8Policy.Action.VERIFY;
+            case LINK->R8Policy.Action.LINK;case SIGN->R8Policy.Action.SIGN;case EXECUTE->R8Policy.Action.EXECUTE;case VERIFY->R8Policy.Action.VERIFY;
             default->throw unknown("Effect lease does not admit a native linker or consumer process");
         };
-        R8Product.Stage stage=switch(permission){case LINK->R8Product.Stage.LINK;case EXECUTE,VERIFY->R8Product.Stage.EXECUTE;default->throw unknown("Missing native operation stage");};
-        require(launch.kind()==(permission==R8Policy.Action.LINK?R8HostProviders.LaunchKind.LINK_TOOL:R8HostProviders.LaunchKind.NATIVE_ARTIFACT),"Native launch role differs from admitted effect");
+        R8Product.Stage stage=switch(permission){case LINK,SIGN->R8Product.Stage.LINK;case EXECUTE,VERIFY->R8Product.Stage.EXECUTE;default->throw unknown("Missing native operation stage");};
+        R8HostProviders.LaunchKind launchRole=switch(permission){case LINK->R8HostProviders.LaunchKind.LINK_TOOL;case SIGN->R8HostProviders.LaunchKind.SIGN_TOOL;case EXECUTE,VERIFY->R8HostProviders.LaunchKind.NATIVE_ARTIFACT;default->throw unknown("Missing native launch role");};
+        require(launch.kind()==launchRole,"Native launch role differs from admitted effect");
         require(!admissionClosed.getAsBoolean()&&startDeadline-System.nanoTime()>0&&Instant.now().isBefore(Instant.parse(lease.plan.expiresAt())),"Actual native process admission closed or start deadline expired");
         R8ExecutionGuard.Spec selected=host.spec(permission,stage,launch);
         // The actual OS adapter receives the same lease identity, not a child-supplied assertion.
         Map<String,Object> control=new LinkedHashMap<>(selected.control());control.put("effectLeaseId",lease.id);control.put("effectActionId",lease.plan.ref().artifactId());control.put("effectActorId",lease.plan.actorId());
         control.put("actualNativeEffectLease",lease);control.put("actualNativeOutputSlots",List.copyOf(outputSlots));
+        if(signingScope!=null)control.put("actualNativeSignScope",signingScope);
+        control.put("actualActorAuthority",supervisor.nativeActorAuthority());
         R8ExecutionGuard.Spec spec=new R8ExecutionGuard.Spec(selected.runId(),selected.operationId(),selected.domain(),selected.argv(),selected.workingDirectory(),selected.stdin(),selected.stdout(),selected.stderr(),selected.environment(),selected.approvedRoot(),selected.wallMs(),selected.cpuMs(),selected.rssBytes(),selected.processLimit(),selected.outputLimit(),selected.allowedEffects(),control);
         lease.claimNativeProcessActivation(permission,spec.runId(),spec.operationId());
         Objects.requireNonNull(prepareOutputSlots).run();

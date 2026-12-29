@@ -97,6 +97,8 @@ final class R8EffectBroker {
     interface ManagedPlan {
         ManagedMode mode();
         Set<String> cumulativeFields();
+        /** Exact independently approved lease-local cumulative ceilings held by this managed authority. */
+        default Map<String,Long> bounds(){return Map.of();}
         ManagedHold reserve(Lease lease, long absoluteDeadlineNanos);
     }
     interface ManagedHold {
@@ -180,11 +182,13 @@ final class R8EffectBroker {
             if (managed != null) {
                 Set<String> overlap = new HashSet<>(managed.cumulativeFields()); overlap.retainAll(counters.keySet());
                 if (!overlap.isEmpty()) throw invalid("Duplicated native and global accounting");
+                if(managed.mode()==ManagedMode.PROTECTED_NATIVE&&!amounts(managed.bounds()).keySet().equals(managed.cumulativeFields()))throw invalid("Protected native cumulative bounds are not exact");
                 if (managed.cumulativeFields().contains("total_file_count") != managed.cumulativeFields().contains("per_path_file_count"))
                     throw invalid("Managed file count requires both total and per-root accounting");
             }
         }
         boolean filesManaged() { return managed!=null && managed.cumulativeFields().contains("total_file_count"); }
+        long bound(String field){Long global=counters.get(field);return global!=null?global:managed==null?0L:managed.bounds().getOrDefault(field,0L);}
     }
 
     /** Monotonic actual counters are cumulative within this lease (not inferred from a reply or final file size). */
@@ -286,8 +290,8 @@ final class R8EffectBroker {
                 FileAllowance allowance=reservation.files().stream().filter(file->file.slotId().equals(slot.slot())).findFirst()
                         .orElseThrow(()->invalid("Native write slot has no pre-reserved file allowance"));
                 if(!allowance.writeSlot()||allowance.existing()||!allowance.path().equals(slot.path())||slot.maximumEntries()>allowance.maximumEntries()
-                        ||slot.maximumBytes()>reservation.counters().getOrDefault("total_artifact_bytes",0L)
-                        ||slot.maximumWriteBytes()>reservation.counters().getOrDefault("filesystem_write_bytes",0L))
+                        ||slot.maximumBytes()>reservation.bound("total_artifact_bytes")
+                        ||slot.maximumWriteBytes()>reservation.bound("filesystem_write_bytes"))
                     throw invalid("Native staging slot differs from exact broker reservation");
             }
         }

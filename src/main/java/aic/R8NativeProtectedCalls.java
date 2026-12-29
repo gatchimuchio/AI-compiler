@@ -81,8 +81,9 @@ final class R8NativeProtectedCalls {
         Calling actual=Objects.requireNonNull(material.call(b,caller,root,operation,selected,prepared,admission,refused));equal(b,actual.ticket().ticket(),prepared.actualTicket(),refused);
         FunctionEntry entry=selected.plan().entry();R8NativeValueFrame.validateRegisters(b,entry.graph(),entry.args(),prepared.arguments(),refused);
         NativeContext outgoing=new NativeContext(root.context(),planAddress,actual.frames().arguments().address(),actual.frames().result().address());
-        EntryFrames frames=R8NativeFrameAdmission.initializeCallerFrames(b,outgoing,root,actual.frames(),entry,refused);
+        R8NativeFrameAdmission.verifyFreshCallerFrames(b,outgoing,root,actual.frames(),entry,refused);
         R8NativeFrameAdmission.reserveDepth(b,caller,root,actual.ticket(),refused);
+        EntryFrames frames=R8NativeFrameAdmission.initializeCallerFrames(b,outgoing,root,actual.frames(),entry,refused);
         Reservation reservation=new Reservation(root,actual.ticket(),frames,outgoing);Map<String,Reservation> current=callers.computeIfAbsent(b,ignored->new LinkedHashMap<>());
         require(current.putIfAbsent(prepared.actualTicket().register().name(),reservation)==null,"Duplicate actual outgoing private frame reservation construction");return reservation;
     }

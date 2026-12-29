@@ -352,7 +352,7 @@ public final class R8GuardLauncher {
                 "wall_ms",num(l.wallMs()),"cpu_ms",num(l.cpuMs()),"rss_bytes",num(l.rssBytes()),"process_limit",num(l.processLimit()),"output_limit",num(l.outputLimit()),"mac_isolation",mac);
     }
     static Map<String,Object> nativeLaunchProposal(R8HostProviders.Launch launch){
-        if(!Set.of(R8HostProviders.LaunchKind.LINK_TOOL,R8HostProviders.LaunchKind.NATIVE_ARTIFACT).contains(launch.kind()))throw unavailable("Native action proposal has an unsupported launch role");return worker(launch);
+        if(!Set.of(R8HostProviders.LaunchKind.LINK_TOOL,R8HostProviders.LaunchKind.SIGN_TOOL,R8HostProviders.LaunchKind.NATIVE_ARTIFACT).contains(launch.kind()))throw unavailable("Native action proposal has an unsupported launch role");return worker(launch);
     }
     private static Map<String,Object> pin(R8HostProviders.PinnedFile p){return Json.obj("path",p.path().toString(),"sha256",p.sha256(),"size_bytes",num(p.sizeBytes()));}
     private static Map<String,Object> key(R8Policy.ApprovalKey k){return Json.obj("record_id",k.recordId(),"digest",k.digest(),"authority",k.authority(),"purpose",k.purpose());}
@@ -421,7 +421,7 @@ public final class R8GuardLauncher {
                 decimal(w,"wall_ms"),decimal(w,"cpu_ms"),decimal(w,"rss_bytes"),integer(w,"process_limit"),decimal(w,"output_limit"),isolation);
     }
     static R8HostProviders.Launch decodeNativeLaunchProposal(Object value,Map<String,String> approvedEnvironment){
-        R8HostProviders.Launch launch=decodeWorker(value,approvedEnvironment);if(!Set.of(R8HostProviders.LaunchKind.LINK_TOOL,R8HostProviders.LaunchKind.NATIVE_ARTIFACT).contains(launch.kind()))throw unavailable("Native action proposal has an unsupported launch role");return launch;
+        R8HostProviders.Launch launch=decodeWorker(value,approvedEnvironment);if(!Set.of(R8HostProviders.LaunchKind.LINK_TOOL,R8HostProviders.LaunchKind.SIGN_TOOL,R8HostProviders.LaunchKind.NATIVE_ARTIFACT).contains(launch.kind()))throw unavailable("Native action proposal has an unsupported launch role");return launch;
     }
     private static Object option(Object value){
         Map<String,Object> m=Json.object(value);

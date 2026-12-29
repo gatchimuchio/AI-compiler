@@ -13,6 +13,7 @@ import aic.R8MachineIR.Register;
 import aic.R8NativeManagedLowering.Environment;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -27,14 +28,18 @@ final class R8NativeCursorEntry {
                      Reg frameStart,Reg frameExtent,Reg entryStack,Reg entryExtent,Reg frameReservation,Reg callerEvidence,Reg stackAuthority){
         Admission{Objects.requireNonNull(cursorPlan);Objects.requireNonNull(framePlan);Objects.requireNonNull(callerContract);actualTypes=List.copyOf(actualTypes);}
     }
+    /** The generated wrapper's stable frame-demand ID is bound to the actual finalized FramePlan by the runtime registry. */
+    record CapturedAdmission(Admission actual,ContentRef frameRequirements,Reg finalizedFrameIdentity,Reg finalizedFrameObservation){
+        CapturedAdmission{Objects.requireNonNull(actual);Objects.requireNonNull(frameRequirements);Objects.requireNonNull(finalizedFrameIdentity);Objects.requireNonNull(finalizedFrameObservation);}
+    }
     record CopyAdmission(R8AbiClassifier.Copy planned,Reg actualPointer,Reg regionBase,Reg regionExtent,Reg generation,Reg permission,Reg observation){}
     interface CopyAuthority {
         /** Physical region material for this exact existing admitted native copy, never a replacement argument value. */
         CopyAdmission authorize(R8WordBuilder b,Admission actual,TailArgument argument,Reg pointer,Label denied,Label unknown);
     }
     static final class Saved {
-        private final CursorPlan plan;private final R8AbiFramePlan.Plan frame;private final Admission admission;private final Reg sp,entry,scratch;private boolean consumed,decoded;private List<Image> images;
-        private Saved(CursorPlan plan,R8AbiFramePlan.Plan frame,Admission admission,Reg sp,Reg entry,Reg scratch){this.plan=plan;this.frame=frame;this.admission=admission;this.sp=sp;this.entry=entry;this.scratch=scratch;}
+        private final CursorPlan plan;private final R8AbiFramePlan.Plan frame;private final Admission admission;private final Reg sp,entry,scratch;private final Map<String,Reg> areas;private boolean consumed,decoded;private List<Image> images;
+        private Saved(CursorPlan plan,R8AbiFramePlan.Plan frame,Admission admission,Reg sp,Reg entry,Reg scratch,Map<String,Reg> areas){this.plan=plan;this.frame=frame;this.admission=admission;this.sp=sp;this.entry=entry;this.scratch=scratch;this.areas=Map.copyOf(areas);}
         CursorPlan plan(){return plan;}Admission admission(){return admission;}
         void claimImages(List<Image> actual){if(decoded||images==null||!images.equals(actual))throw invalid("Native cursor conversion requires its exact once-read image population");decoded=true;}
     }
@@ -46,6 +51,23 @@ final class R8NativeCursorEntry {
     static List<R8AbiFramePlan.SlotDemand> slots(CursorPlan plan){
         List<R8AbiFramePlan.SlotDemand> result=new ArrayList<>(plan.frameSlotDemands());
         if(plan.scratchBytes()!=0)result.add(new R8AbiFramePlan.SlotDemand(SCRATCH,R8AbiFramePlan.SlotKind.NATIVE_COPY,plan.scratchBytes(),16,null,plan.id()));return List.copyOf(result);
+    }
+    /** Deterministic prefix geometry before register allocation. The incoming-contiguous slot remains relative to actual entry SP. */
+    record Layout(CursorPlan cursor,List<R8AbiFramePlan.SlotDemand> demands,Map<String,Long> offsets,long scratchOffset){
+        Layout{demands=List.copyOf(demands);offsets=Map.copyOf(offsets);}
+        void requireFrame(R8AbiFramePlan.Plan frame){
+            cursor.requireFrame(frame);for(var demand:demands){var actual=frame.slot(demand.id());
+                if(actual.kind()!=demand.kind()||actual.size()!=demand.size()||actual.alignment()!=demand.alignment()||!actual.base().equals("FRAME_SP"))throw invalid("Actual finalized cursor slot geometry differs");
+                Long fixed=offsets.get(demand.id());if(fixed!=null&&actual.offset()!=fixed)throw invalid("Actual finalized cursor prefix offset differs");
+                if(demand.id().equals(SCRATCH)&&!cursor.id().equals(actual.ownerRef()))throw invalid("Actual cursor reconstruction slot owner differs");
+            }
+        }
+    }
+    private static long align(long value,long alignment){return Math.addExact(value,alignment-1)&-alignment;}
+    static Layout layout(CursorPlan plan,long outgoing){
+        List<R8AbiFramePlan.SlotDemand> demands=slots(plan);Map<String,Long> offsets=new LinkedHashMap<>();long next=outgoing;
+        for(var demand:demands){if(demand.id().equals("vararg-incoming-gp"))continue;next=align(next,demand.alignment());offsets.put(demand.id(),next);next=addExact(next,demand.size());}
+        return new Layout(plan,demands,offsets,align(next,16));
     }
     private static Reg physical(String id,String kind,int width){return new Reg(new Register("PHYSICAL",id,kind,width));}
     private static Imm imm(long n,int width){return new Imm(BigInteger.valueOf(n),width,"UNSIGNED");}
@@ -99,7 +121,38 @@ final class R8NativeCursorEntry {
             else if(isa.equals("aarch64"))b.direct(vector?"str.q.unsignedoff":"str.8.unsignedoff",Map.of("address",memory,"rt",source));
             else{if(vector||bytes!=8)throw invalid("RV native anonymous save must be an integer argument register");b.direct("sd",Map.of("address",memory,"rs2",source));}
         }
-        return new Saved(plan,frame,actual,sp,entry,scratch);
+        return new Saved(plan,frame,actual,sp,entry,scratch,Map.of());
+    }
+    private record Placement(Reg captured,Reg address,long bytes){}
+    /** After save-before-clobber capture, place registers into the exact admitted ABI save areas of the finalized wrapper. */
+    static Saved saveCaptured(R8WordBuilder b,Environment env,CursorPlan plan,Layout layout,R8NativeAbiTransfer.Captured capture,
+                              CapturedAdmission selected,R8NativeAbiTransfer.EntryAdmission physical,ContentRef frameRequirements,
+                              R8EvidenceStore store,Label denied,Label unknown){
+        Admission actual=selected.actual();if(plan!=layout.cursor()||capture.plan()!=plan.caller()||plan.target()!=b.target()||env.graph()!=plan.graph()||!plan.id().equals(actual.cursorPlan())||!frameRequirements.equals(selected.frameRequirements())||!frameRequirements.artifactId().equals(actual.framePlan()))throw invalid("Actual captured cursor/root frame demand differs");
+        if(!actual.callerContract().equals(physical.callerContract()))throw invalid("Actual native cursor and fixed prefix caller authority differ");store.verifyPresent(actual.callerContract());store.verifyPresent(frameRequirements);
+        var signature=env.graph().signatures().get(plan.signatureId());if(signature!=plan.signature()||!signature.abi().equals("DP09-ABI-"+plan.target().id)||!signature.callingConvention().equals(signature.abi()))throw invalid("Actual native cursor ABI signature differs");
+        equal(b,actual.actualCount(),b.literal(plan.tail().size()),denied);if(actual.actualTypes().size()!=plan.tail().size())throw invalid("Exact independently admitted cursor type sequence required");
+        for(int i=0;i<plan.tail().size();i++)equal(b,actual.actualTypes().get(i),env.index(b,env.graph().type(plan.tail().get(i).typeId())),denied);
+        for(Reg proof:List.of(actual.frameReservation(),actual.callerEvidence(),actual.stackAuthority(),selected.finalizedFrameIdentity(),selected.finalizedFrameObservation()))nonzero(b,proof,denied);
+        equal(b,actual.frameReservation(),physical.frameReservation(),unknown);equal(b,actual.stackAuthority(),physical.stackAuthority(),unknown);equal(b,actual.frameStart(),physical.frameBase(),unknown);equal(b,actual.frameExtent(),physical.frameExtent(),unknown);equal(b,actual.entryStack(),physical.entrySp(),unknown);equal(b,actual.entryExtent(),physical.entryExtent(),unknown);
+        Reg sp=capture.actualSp();equal(b,actual.frameStart(),sp,unknown);pointer(b,sp,Math.max(16,exact(plan.caller().stackAlignment())),unknown);atMost(b,b.literal(layout.scratchOffset()),actual.frameExtent(),unknown);
+        Reg entry=checkedAdd(b,sp,actual.frameExtent(),unknown);equal(b,entry,actual.entryStack(),unknown);b.pointer(entry,"STACK");
+        aligned(b,at(b,entry,exact(plan.caller().entryStackBias()),unknown),exact(plan.caller().stackAlignment()),unknown);atMost(b,b.literal(plan.stackExtent()),actual.entryExtent(),denied);checkedAdd(b,entry,actual.entryExtent(),unknown);
+        Map<String,Reg> areas=new LinkedHashMap<>();for(var area:plan.saveAreas())if(area.size()!=0){
+            Reg base=area.incomingContiguous()?checkedSubtract(b,entry,b.literal(area.size()),unknown):at(b,sp,Objects.requireNonNull(layout.offsets().get(area.id())),unknown);
+            pointer(b,base,area.alignment(),unknown);atMost(b,sp,base,unknown);atMost(b,at(b,base,area.size(),unknown),entry,unknown);b.pointer(base,"STACK");areas.put(area.id(),base);
+        }
+        Reg scratch=b.literal(0);if(plan.scratchBytes()!=0){scratch=at(b,sp,Objects.requireNonNull(layout.offsets().get(SCRATCH)),unknown);pointer(b,scratch,16,unknown);b.pointer(scratch,"STACK");atMost(b,at(b,scratch,plan.scratchBytes(),unknown),entry,unknown);for(var area:plan.saveAreas())if(area.size()!=0)distinct(b,scratch,plan.scratchBytes(),areas.get(area.id()),area.size(),unknown);}
+        if(plan.target()==R8Product.Target.T_LX||plan.target()==R8Product.Target.T_MX){Reg al=Objects.requireNonNull(capture.sysvAl());atMost(b,b.literal(plan.caller().sysvAl()),al,denied);atMost(b,al,b.literal(8),denied);}
+        List<Placement> placements=new ArrayList<>();for(Save save:plan.saves()){
+            Reg base;long available;if(save.areaId().equals("incoming-home")){base=entry;available=addExact(exact(plan.caller().entryStackBias()),exact(plan.caller().homeBytes()));if(save.byteOffset()<exact(plan.caller().entryStackBias()))throw invalid("Actual Windows native home save precedes incoming area");atMost(b,b.literal(available),actual.entryExtent(),denied);}
+            else{base=Objects.requireNonNull(areas.get(save.areaId()));available=plan.saveAreas().stream().filter(area->area.id().equals(save.areaId())).findFirst().orElseThrow(()->invalid("Actual captured cursor area missing")).size();}
+            if(addExact(save.byteOffset(),save.bytes())>available)throw invalid("Actual captured cursor register save exceeds admitted area");
+            Reg address=at(b,base,save.byteOffset(),unknown);pointer(b,address,save.bytes(),unknown);b.pointer(address,"STACK");Reg captured=R8NativeAbiTransfer.cursorSave(capture,save);
+            distinct(b,captured,save.bytes(),address,save.bytes(),unknown);placements.add(new Placement(captured,address,save.bytes()));
+        }
+        for(Placement placement:placements)R8NativeAbiTransfer.gather(b,placement.captured(),0,placement.address(),0,Math.multiplyExact(placement.bytes(),8));
+        return new Saved(plan,null,actual,sp,entry,scratch,areas);
     }
     static Reg bit(R8WordBuilder b,Reg base,long bit){if(bit<0)throw invalid("Negative bit offset");Reg value=loadByte(b,base,bit/8);return and(b,binary(b,"LSHR",value,b.literal(bit%8)),b.literal(1));}
     static Reg bits(R8WordBuilder b,Reg base,long offset,int width){
@@ -144,7 +197,8 @@ final class R8NativeCursorEntry {
             for(ReadPiece piece:argument.pieces()){
                 Reg base;long extent;
                 if(piece.area()==R8AbiVariadic.Area.ENTRY_STACK||piece.area()==R8AbiVariadic.Area.INCOMING_HOME){base=saved.entry;extent=plan.stackExtent();}
-                else{base=area(b,plan,saved.frame,saved.sp,saved.entry,piece.slotId(),unknown);extent=saved.frame.slot(piece.slotId()).size();}
+                else if(saved.frame!=null){base=area(b,plan,saved.frame,saved.sp,saved.entry,piece.slotId(),unknown);extent=saved.frame.slot(piece.slotId()).size();}
+                else{base=Objects.requireNonNull(saved.areas.get(piece.slotId()));extent=plan.saveAreas().stream().filter(area->area.id().equals(piece.slotId())).findFirst().orElseThrow(()->invalid("Actual captured cursor read area missing")).size();}
                 if(addExact(piece.offset(),piece.bytes())>extent)throw invalid("Cursor piece outside admitted source extent");Reg source=at(b,base,piece.offset(),unknown);extension(b,source,piece,denied);
                 long destination=addExact(Math.multiplyExact(exact(piece.callerPiece().byteOffset()),8),exact(piece.callerPiece().bitOffset()));
                 if(addExact(destination,piece.bitWidth())>Math.multiplyExact(incomingBytes,8))throw invalid("Cursor piece outside exact native argument image");gather(b,source,piece.bitLow(),image,destination,piece.bitWidth(),unknown);

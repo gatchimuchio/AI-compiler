@@ -20,8 +20,9 @@ final class R8NativeSelector {
     record FunctionBinding(ContentRef signature,Map<String,Object> abi,ContentRef frameRequirements,String section,String bodyId,long outgoingBytes){
         FunctionBinding{Objects.requireNonNull(signature);abi=Map.copyOf(abi);Objects.requireNonNull(frameRequirements);if(outgoingBytes<0||outgoingBytes%8!=0)throw defect("Invalid actual outgoing frame bound");}
     }
-    record FunctionBody(MachineFunction function,long scratchBytes,long scratchOffset,List<Fixup> fixups,Map<String,String> valueRegisters,String entryLabel,String returnLabel){
+    record FunctionBody(MachineFunction function,long scratchBytes,long scratchOffset,List<Fixup> fixups,Map<String,String> valueRegisters,String entryLabel,String returnLabel,R8AbiVariadic.CursorPlan cursorPlan){
         FunctionBody{fixups=List.copyOf(fixups);valueRegisters=Map.copyOf(valueRegisters);}
+        FunctionBody(MachineFunction function,long scratchBytes,long scratchOffset,List<Fixup> fixups,Map<String,String> valueRegisters,String entryLabel,String returnLabel){this(function,scratchBytes,scratchOffset,fixups,valueRegisters,entryLabel,returnLabel,null);}
     }
     record Admission(R8LegalIR.Operation operation,StepSlot slot,Reg ordinal){}
     record PendingPhi(Slot source,Slot destination,List<Reg> staged,R8LegalIR.Operation operation){PendingPhi{staged=List.copyOf(staged);}}
@@ -131,9 +132,9 @@ final class R8NativeSelector {
     private final Continuation continuation=new Continuation(){
         @Override public void terminal(int status,String outcome,String diagnostic,Reg lane){Admission saved=active;finishAdmission(outcome,diagnostic,lane);active=saved;boundary.finalizeFrame(builder,context,status,invalid);builder.status(status);}
         @Override public void observedHelperTrap(){if(active==null)throw defect("Actual helper trap lacks caller admission");boundary.verifyHelperTrap(builder,context,active,invalid);knownFailureExit(active,R8CallRuntime.Cause.TRAP_EXIT,1);boundary.finalizeFrame(builder,context,1,invalid);builder.status(1);}
-        @Override public void observedHelperBlocked(){if(active==null)throw defect("Actual helper refusal lacks caller admission");Admission saved=active;finishAdmission("BLOCKED",null,null);active=saved;knownFailureExit(saved,R8CallRuntime.Cause.BLOCKED,3);boundary.finalizeFrame(builder,context,3,invalid);builder.status(3);}
+        @Override public void observedHelperBlocked(){if(active==null)throw defect("Actual helper refusal lacks caller admission");Admission saved=active;finishAdmission("BLOCKED",null,null);active=saved;knownFailureExit(saved,R8CallRuntime.Cause.BLOCKED,1);boundary.finalizeFrame(builder,context,1,invalid);builder.status(1);}
         @Override public void observedCallTerminal(int status,Reg callerObservation,boolean unknown){
-            if(active==null||status<1||status>3||unknown!=(status==2))throw defect("Actual nested call terminal outcome differs");
+            if(active==null||status<1||status>2||unknown!=(status==2))throw defect("Actual entered caller terminal outcome differs");
             boundary.verifyCallTerminal(builder,context,active,status,callerObservation,invalid);R8NativeGuardLowering.settleOccurrence(builder,active.slot(),active.ordinal(),callerObservation,unknown,invalid);boundary.finalizeFrame(builder,context,status,invalid);builder.status(status);
         }
         @Override public void completedEdge(String target){Admission saved=active;finishAdmission("COMPLETED",null,null);active=saved;builder.jump(edge(target));}
@@ -208,9 +209,8 @@ final class R8NativeSelector {
     }
     private void failure(Label label,boolean gateClosed){
         builder.mark(label);builder.source(List.of(declaration),List.of());Reg observed=boundary.denied(builder,context,gateClosed);Label unknown=builder.label("failure-unknown");
-        if(gateClosed)observed=boundary.holdGateDenial(builder,context,observed,unknown);
-        Reg admissible=builder.binary("OR",builder.binary("EQ",observed,builder.literal(1)),builder.binary("OR",builder.binary("EQ",observed,builder.literal(2)),builder.binary("EQ",observed,builder.literal(3))));
-        builder.branchZero(admissible,unknown);builder.move(R8NativePrivateCalls.status(legal.graph().target()),observed);builder.jump(epilogue);builder.mark(unknown);builder.status(2);
+        if(gateClosed)boundary.holdGateDenial(builder,context,observed,unknown);
+        builder.jump(unknown);builder.mark(unknown);builder.status(2);
     }
     private FunctionBody select(){
         boundary.enter(builder,function,registers,context,prestart,invalid);builder.jump(blocks.get(function.entry()));

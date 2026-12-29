@@ -33,7 +33,7 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
     private static void same(Object expected,Object actual,String label){require(Objects.equals(expected,actual),"Actual native permit "+label+" differs");}
     private R8GuardSupervisor guard(){return Objects.requireNonNull(supervisor.get());}
     private static R8GuardChannel.Ref content(Object value){ContentRef ref=ContentRef.read(value);require(ref.present(),"Actual native payload content unavailable");return new R8GuardChannel.Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());}
-    private static R8Product.Stage stage(R8EffectBroker.Operation operation){return switch(operation){case LINK->R8Product.Stage.LINK;case EXECUTE,VERIFY->R8Product.Stage.EXECUTE;default->throw invalid("No admitted native launch operation");};}
+    private static R8Product.Stage stage(R8EffectBroker.Operation operation){return switch(operation){case LINK,SIGN->R8Product.Stage.LINK;case EXECUTE,VERIFY->R8Product.Stage.EXECUTE;default->throw invalid("No admitted native launch operation");};}
 
     /** Called by the actual controller's typed launch producer after actual input/actor/root preflight. */
     synchronized R8GuardChannel.Ref register(Registration entry){
@@ -41,7 +41,7 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
         same(scope.identity().get("run_id"),launch.runId(),"run");same(entry.operationId(),launch.operationId(),"operation");require(Instant.now().isBefore(entry.expiry())&&!entry.expiry().isAfter(host.grant.expiry()),"Native permit expires outside actual grant");
         R8Policy.Action action=R8Policy.Action.valueOf(entry.operation().name());same(action,reservation.permission(),"action scope");host.spec(action,stage(entry.operation()),launch);
         Set<String> requiredFields=new java.util.HashSet<>(Set.of("id","version","approval_ref","allowed_ops","filesystem_roots","authorization_expiry","process_tree_limit","child_count","aggregate_stage_budgets","per_stage_wall","per_stage_cpu","per_stage_memory","artifact_bytes","total_artifact_bytes","filesystem_write_bytes","per_path_file_count","total_file_count","stdout_bytes","stderr_bytes","io_bytes"));
-        if(action==R8Policy.Action.LINK)requiredFields.addAll(Set.of("compile_cpu_time","compile_peak_memory","compile_wall_time"));else requiredFields.addAll(Set.of("native_cpu_time","native_memory","native_wall_time","native_heap","native_stack_depth","native_steps","native_threads"));
+        if(action==R8Policy.Action.LINK||action==R8Policy.Action.SIGN)requiredFields.addAll(Set.of("compile_cpu_time","compile_peak_memory","compile_wall_time"));else requiredFields.addAll(Set.of("native_cpu_time","native_memory","native_wall_time","native_heap","native_stack_depth","native_steps","native_threads"));
         requiredFields.addAll(reservation.counters().keySet());if(reservation.managed()!=null)requiredFields.addAll(reservation.managed().cumulativeFields());
         R8ControlInventory inventory=R8ControlInventory.from(host.grant);inventory.requireScope(requiredFields,Set.of(stage(entry.operation())));
         Set<String> mandatory=inventory.definitions().stream().filter(d->requiredFields.contains(d.field())&&(!d.scope().startsWith("STAGE:")||d.scope().equals("STAGE:"+stage(entry.operation()).name()))).map(R8ControlInventory.Definition::id).collect(java.util.stream.Collectors.toUnmodifiableSet());guard.requireNativeControlIds(mandatory,entry.controls());
@@ -76,10 +76,11 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
             require(slots.add(output.slot()),"Repeated native output proposal");Path path=launch.approvedRoot().resolve(output.slot()).normalize();require(path.getParent().equals(launch.approvedRoot())&&path.getFileName().toString().equals(output.slot()),"Native output proposal escapes admitted root");Set<String> covering=grant.coveringRootIdentities(R8Policy.RootAccess.CREATE_PRIVATE,path,false);files.add(new R8EffectBroker.FileAllowance(output.slot(),path,R8Policy.RootAccess.CREATE_PRIVATE,false,covering,output.entries(),true));outputs.add(output);}
         Map<String,Long> counters=new LinkedHashMap<>();Json.object(proposal.get("counter_bounds")).forEach((field,value)->counters.put(field,R8Budget.unsigned(value)));
         Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effects=new LinkedHashMap<>();for(Object item:Json.array(proposal.get("effect_bounds"))){Map<String,Object> raw=Json.object(item);require(raw.keySet().equals(Set.of("effect_id","service_id","resource_id","uses","bytes")),"Invalid native effect proposal");R8EffectBroker.EffectKey key=new R8EffectBroker.EffectKey(Json.text(raw.get("effect_id")),Json.text(raw.get("service_id")),(String)raw.get("resource_id"));require(effects.putIfAbsent(key,new R8EffectBroker.Usage(R8Budget.unsigned(raw.get("uses")),R8Budget.unsigned(raw.get("bytes"))))==null,"Repeated native effect proposal");}
-        R8EffectBroker.ManagedPlan managed=null;if(plan.operation()!=R8EffectBroker.Operation.LINK){require(managedAuthority!=null,"Actual protected native managed authority unavailable");managed=managedAuthority.authorize(plan,launch,grant,deadline);require(managed!=null&&managed.mode()==R8EffectBroker.ManagedMode.PROTECTED_NATIVE,"Actual protected native managed plan unavailable");}
+        R8EffectBroker.ManagedPlan managed=null;if(plan.operation()==R8EffectBroker.Operation.EXECUTE||plan.operation()==R8EffectBroker.Operation.VERIFY){require(managedAuthority!=null,"Actual protected native managed authority unavailable");managed=managedAuthority.authorize(plan,launch,grant,deadline);require(managed!=null&&managed.mode()==R8EffectBroker.ManagedMode.PROTECTED_NATIVE,"Actual protected native managed plan unavailable");}
         R8EffectBroker.ReservationPlan reservation=new R8EffectBroker.ReservationPlan(identity,R8Policy.Action.valueOf(plan.operation().name()),null,roots,counters,BigDecimal.ZERO,files,effects,null,managed);
         R8GuardChannel.Ref actor=guard.retainNativeActorPermit(plan.operationId(),Json.text(proposal.get("parent_stage_operation_id")));
-        return new Registration(plan.operationId(),plan.actorId(),plan.attemptId(),plan.operation(),plan.payload(),plan.targetOrService(),plan.effectPermissionRef(),plan.rootScopes(),plan.requiredControls(),Instant.parse(plan.expiresAt()),actor,new R8NativeProcessBrokerProvider.Admission(launch,reservation,outputs));
+        R8NativeSigning.Scope sign=plan.operation()==R8EffectBroker.Operation.SIGN?signingScope(guard,guard.readNativeAdmissionMetadata(plan.payload(),null,null),launch,outputs):null;
+        return new Registration(plan.operationId(),plan.actorId(),plan.attemptId(),plan.operation(),plan.payload(),plan.targetOrService(),plan.effectPermissionRef(),plan.rootScopes(),plan.requiredControls(),Instant.parse(plan.expiresAt()),actor,new R8NativeProcessBrokerProvider.Admission(launch,reservation,outputs,sign));
     }
     private void verifyPayload(R8GuardSupervisor guard,Registration entry,R8GuardChannel.Scope scope){
         R8HostProviders.Launch launch=entry.admission().launch();List<String> argv=new ArrayList<>(List.of(launch.executionPath().toString()));argv.addAll(launch.arguments());
@@ -95,12 +96,23 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
                 same("NATIVE_TOOL_QUALIFICATION",payload.get("kind"),"link tool qualification payload");same(argv,payload.get("argv"),"qualification argv");same(launch.executable().sha256(),payload.get("program_sha256"),"qualification executable pin");
                 List<String> actual=launch.arguments();boolean allowed=switch(host.grant.target()){case T_LX,T_LA,T_LR->actual.equals(List.of("--version"))||actual.equals(List.of("--help"));case T_WX,T_WA->actual.equals(List.of("/?"));case T_MX,T_MA->actual.equals(List.of("-v","-version_details"))||actual.equals(List.of("-help","--help"));};require(allowed,"Unregistered native linker qualification action");
             }
+        }else if(entry.operation()==R8EffectBroker.Operation.SIGN){
+            same(scope.identity(),payload.get("identity"),"signing run identity");same(host.grant.target().id,payload.get("target_id"),"signing target");
+            same(signingScope(guard,payload,launch,entry.admission().outputs()),entry.admission().signingScope(),"actual signing source and fresh destination scope");
         }else{
             R8Schema.ofAsset(R8NativeLinkCommand.SCHEMA).validate("RunAdmission",payload);same(scope.identity(),payload.get("identity"),"native run admission identity");same(host.grant.target().id,Json.object(payload.get("target_profile")).get("id"),"native runner target");same(argv,payload.get("argv"),"admitted native consumer argv");
             R8GuardChannel.Ref actualExecutable=content(payload.get("executable_or_loader_ref"));guard.verifyNativeAdmissionReference(actualExecutable);same(launch.executable().sha256(),actualExecutable.sha256(),"native consumer executable bytes");
             for(String key:List.of("artifact_ref","input_ref","runner_ref","authorization_ref","guard_proof_ref","workdir_root_ref"))guard.verifyNativeAdmissionReference(content(payload.get(key)));
             for(Object input:Json.array(payload.get("dependency_refs")))guard.verifyNativeAdmissionReference(content(input));
         }
+    }
+    private R8NativeSigning.Scope signingScope(R8GuardSupervisor guard,Map<String,Object> payload,R8HostProviders.Launch launch,List<R8NativeProcessBrokerProvider.Output> outputs){
+        R8GuardChannel.Ref signer=content(payload.get("signer_profile_ref"));guard.verifyControllerNativeProof(signer);Map<String,Object> profile=guard.readNativeAdmissionMetadata(signer,null,null);
+        R8NativeSigning.validatePlan(payload,profile);same(launch.executionPath().toString(),profile.get("tool_path"),"actual signer tool path");same(launch.executable().sha256(),profile.get("tool_sha256"),"actual signer tool digest");
+        R8GuardChannel.Ref original=content(payload.get("original_artifact_ref"));Path source=guard.nativeAdmissionPath(original);Map<String,Object> structure=guard.readNativeAdmissionContent(content(payload.get("original_structure_ref")));same(original,content(structure.get("image_ref")),"unsigned image structure and exact source");
+        String signedSlot=Json.text(payload.get("signed_slot"));Path destination=launch.approvedRoot().resolve(signedSlot).normalize();require(!destination.equals(source)&&outputs.stream().anyMatch(output->output.slot().equals(signedSlot)),"Signer requires a distinct fresh reserved output slot");
+        same(R8NativeSigning.signerArguments(host.grant.target(),profile,destination),launch.arguments(),"independently reconstructed signer argv");
+        return new R8NativeSigning.Scope(original,source,R8Policy.stableFileIdentity(source),signedSlot,destination,signer,profile);
     }
 
     private void verifyLinkArguments(R8GuardSupervisor guard,Registration entry,Map<String,Object> payload,R8GuardChannel.Ref tool,R8GuardChannel.Ref executable){

@@ -17,8 +17,9 @@ final class R8NativeProcessBrokerProvider implements Provider {
     record Output(String slot,String artifactId,String mediaType,long extent,long writes,long entries){
         Output{if(slot==null||slot.isBlank()||artifactId==null||artifactId.isBlank()||mediaType==null||mediaType.isBlank()||extent<0||writes<0||entries<=0)throw invalid("Invalid reserved native output slot");}
     }
-    record Admission(R8HostProviders.Launch launch,ReservationPlan reservation,List<Output> outputs){
+    record Admission(R8HostProviders.Launch launch,ReservationPlan reservation,List<Output> outputs,R8NativeSigning.Scope signingScope){
         Admission{Objects.requireNonNull(launch);Objects.requireNonNull(reservation);outputs=List.copyOf(outputs);}
+        Admission(R8HostProviders.Launch launch,ReservationPlan reservation,List<Output> outputs){this(launch,reservation,outputs,null);}
     }
     /** Resolve only registered actual product-side launch and reservation metadata, independently of worker assertions. */
     interface Authority { Admission resolve(Plan plan,R8Policy.Grant grant,long deadline); }
@@ -37,7 +38,7 @@ final class R8NativeProcessBrokerProvider implements Provider {
     }
     private static AicException invalid(String reason){return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
     private static void require(boolean condition,String reason){if(!condition)throw invalid(reason);}
-    private static boolean supported(Operation operation){return Set.of(Operation.LINK,Operation.EXECUTE,Operation.VERIFY).contains(operation);}
+    private static boolean supported(Operation operation){return Set.of(Operation.LINK,Operation.SIGN,Operation.EXECUTE,Operation.VERIFY).contains(operation);}
     private Provider delegate(){if(other==null)throw invalid("Actual non-native effect provider unavailable");return other;}
     private R8GuardSupervisor supervisor(){return Objects.requireNonNull(supervisor.get());}
     private static void same(Object expected,Object actual,String label){require(Objects.equals(expected,actual),"Actual native "+label+" differs");}
@@ -49,6 +50,7 @@ final class R8NativeProcessBrokerProvider implements Provider {
         Admission admitted=authority.resolve(plan,grant,deadline);R8Policy.Action permission=R8Policy.Action.valueOf(plan.operation().name());
         grant.require(permission);same(permission,admitted.reservation().permission(),"permission");same(plan.identity().get("run_id"),admitted.launch().runId(),"run");same(plan.operationId(),admitted.launch().operationId(),"operation");
         ReservationPlan reservation=admitted.reservation();require(reservation.endpoint()==null&&reservation.maximumCost().signum()==0,"Native process has unsupported endpoint or cost reservation");
+        require((permission==R8Policy.Action.SIGN)==(admitted.signingScope()!=null),"Actual SIGN copy/identity scope differs from admitted operation");
         if(permission==R8Policy.Action.EXECUTE||permission==R8Policy.Action.VERIFY)require(reservation.managed()!=null&&reservation.managed().mode()==ManagedMode.PROTECTED_NATIVE,"Actual native runtime protected managed admission missing");
         long bytes=0,writes=0;Map<String,Output> outputs=new LinkedHashMap<>();
         for(Output output:admitted.outputs()){
@@ -57,29 +59,30 @@ final class R8NativeProcessBrokerProvider implements Provider {
             FileAllowance allowance=reservation.files().stream().filter(file->file.slotId().equals(output.slot())).findFirst().orElseThrow(()->invalid("Native output lacks pre-admitted file allowance"));
             same(stage.directory().resolve(output.slot()).normalize(),allowance.path(),"output path");require(allowance.writeSlot()&&!allowance.existing()&&allowance.maximumEntries()>=output.entries(),"Native output allowance differs from slot reservation");
         }
-        require(bytes<=reservation.counters().getOrDefault("total_artifact_bytes",0L)&&writes<=reservation.counters().getOrDefault("filesystem_write_bytes",0L),"Native output slot bounds exceed common effect lease");
+        require(bytes<=reservation.bound("total_artifact_bytes")&&writes<=reservation.bound("filesystem_write_bytes"),"Native output slot bounds exceed common effect lease");
         Output stdout=outputs.values().stream().filter(output->stage.directory().resolve(output.slot()).equals(admitted.launch().stdout())).findFirst().orElseThrow(()->invalid("Native stdout lacks an exact controlled output slot"));
         Output stderr=outputs.values().stream().filter(output->stage.directory().resolve(output.slot()).equals(admitted.launch().stderr())).findFirst().orElseThrow(()->invalid("Native stderr lacks an exact controlled output slot"));
-        require(stdout.extent()<=reservation.counters().getOrDefault("stdout_bytes",0L)&&stderr.extent()<=reservation.counters().getOrDefault("stderr_bytes",0L)
-                &&Math.addExact(stdout.extent(),stderr.extent())<=reservation.counters().getOrDefault("io_bytes",0L)
+        require(stdout.extent()<=reservation.bound("stdout_bytes")&&stderr.extent()<=reservation.bound("stderr_bytes")
+                &&Math.addExact(stdout.extent(),stderr.extent())<=reservation.bound("io_bytes")
                 &&Math.addExact(stdout.extent(),stderr.extent())<=admitted.launch().outputLimit(),"Native stream slots lack exact independently counted stdout/stderr/io reservations");
         for(FileAllowance file:reservation.files())if(file.writeSlot())require(outputs.containsKey(file.slotId()),"Native process write permission has no controlled output slot");
         Set<String> effects=reservation.effects().keySet().stream().map(EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());same(effects,admitted.launch().effects(),"allowed typed service effect population");
         same(host.grant,grant,"installed host grant");
-        R8Product.Stage stageKind=permission==R8Policy.Action.LINK?R8Product.Stage.LINK:R8Product.Stage.EXECUTE;host.spec(permission,stageKind,admitted.launch());
+        R8Product.Stage stageKind=permission==R8Policy.Action.LINK||permission==R8Policy.Action.SIGN?R8Product.Stage.LINK:R8Product.Stage.EXECUTE;host.spec(permission,stageKind,admitted.launch());
         require(plans.putIfAbsent(plan.ref(),new Active(admitted))==null,"Native action plan already admitted");return reservation;
     }
     @Override public Observation start(Lease lease,ReservationPlan reservation,long deadline){
         if(!supported(lease.plan.operation()))return delegate().start(lease,reservation,deadline);
         Active actual;
         synchronized(this){require(!closed,"Native effect admissions closed");actual=plans.get(lease.plan.ref());require(actual!=null&&actual.lease==null,"Repeated or unknown native activation");same(actual.admission.reservation(),reservation,"frozen reservation");actual.lease=lease;leases.put(lease.id,actual);}
-        actual.running=R8NativeGuardedProcess.activate(supervisor(),host,lease,actual.admission.launch(),deadline,actual.admission.outputs(),()->{
+        actual.running=R8NativeGuardedProcess.activate(supervisor(),host,lease,actual.admission.launch(),deadline,actual.admission.outputs(),actual.admission.signingScope(),()->{
             for(Output output:actual.admission.outputs())actual.slots.put(output.slot(),stage.reserveNativeSlot(lease,output.slot(),output.extent(),output.writes(),output.entries()));
         },()->closed);
         R8NativeGuardedProcess.Start start=actual.running.first(deadline);
         if(start.firstObservedSample()!=null){actual.firstObservedAt=start.observedAt();return observation(lease,0,R8GuardChannel.Effect.START_OBSERVED,Map.of(),Map.of(),Map.of(),List.of());}
         actual.outcome=start.terminalBeforeSample();
-        R8GuardChannel.Effect effect=actual.outcome.status()==R8ExecutionGuard.Status.BLOCKED&&!actual.outcome.started()&&actual.outcome.stop()==null?R8GuardChannel.Effect.PROVED_UNSTARTED:R8GuardChannel.Effect.UNKNOWN;
+        boolean signMayHaveCopied=lease.plan.operation()==Operation.SIGN&&Boolean.TRUE.equals(actual.outcome.evidence().get("native_arm_attempted"));
+        R8GuardChannel.Effect effect=!signMayHaveCopied&&actual.outcome.status()==R8ExecutionGuard.Status.BLOCKED&&!actual.outcome.started()&&actual.outcome.stop()==null?R8GuardChannel.Effect.PROVED_UNSTARTED:R8GuardChannel.Effect.UNKNOWN;
         actual.terminal=observation(lease,0,effect,Map.of(),Map.of(),Map.of(),List.of());actual.unusedProved=effect==R8GuardChannel.Effect.PROVED_UNSTARTED;actual.terminalRef=retainTerminal(actual);return actual.terminal;
     }
     private static Observation observation(Lease lease,long sequence,R8GuardChannel.Effect effect,Map<String,Long> counters,Map<String,Long> files,Map<EffectKey,Usage> effects,List<R8GuardedWriteReceipt> writes){

@@ -41,9 +41,9 @@ final class R8NativeAbiTransfer {
     private record Carrier(String name,boolean vector,int bytes){}
     private record SavedRegister(Carrier carrier,Reg address){}
     static final class Captured {
-        private final Plan plan;private final R8WordBuilder builder;private final Reg actualSp;private final Map<String,SavedRegister> registers;private boolean read;
-        private Captured(Plan plan,R8WordBuilder builder,Reg actualSp,Map<String,SavedRegister> registers){this.plan=plan;this.builder=builder;this.actualSp=actualSp;this.registers=Map.copyOf(registers);}
-        Plan plan(){return plan;}
+        private final Plan plan;private final R8WordBuilder builder;private final Reg actualSp,sysvAl;private final Map<String,SavedRegister> registers;private boolean read;
+        private Captured(Plan plan,R8WordBuilder builder,Reg actualSp,Reg sysvAl,Map<String,SavedRegister> registers){this.plan=plan;this.builder=builder;this.actualSp=actualSp;this.sysvAl=sysvAl;this.registers=Map.copyOf(registers);}
+        Plan plan(){return plan;}Reg actualSp(){return actualSp;}Reg sysvAl(){return sysvAl;}
     }
     private record ReadSource(Reg base,long low,long availableBits){}
     static final class Arguments {
@@ -87,18 +87,37 @@ final class R8NativeAbiTransfer {
     /** Emit first in the actual wrapper, before invoking any provider; incoming physical aliases stay live until their stores. */
     static Captured capture(R8WordBuilder b,Plan plan){
         if(plan.target()!=b.target()||plan.variadic())throw invalid("Fixed native ABI transfer requires exact nonvariadic classifier plan");
-        Reg stack=sp(b);Map<String,SavedRegister> saved=new LinkedHashMap<>();
+        return capture(b,plan,null);
+    }
+    private static Carrier cursorCarrier(Target target,R8AbiVariadic.Save save){
+        String name=save.register();if(target==Target.T_LR&&name.matches("a[0-7]"))name="x"+(10+Integer.parseInt(name.substring(1)));
+        boolean vector=name.startsWith("xmm")||name.matches("v([0-9]|[12][0-9]|3[01])");return new Carrier(name,vector,Math.toIntExact(save.bytes()));
+    }
+    static Captured captureCursor(R8WordBuilder b,R8AbiVariadic.CursorPlan cursor){
+        if(cursor.target()!=b.target()||!cursor.caller().variadic())throw invalid("Actual admitted native cursor classifier required");return capture(b,cursor.caller(),cursor);
+    }
+    private static Captured capture(R8WordBuilder b,Plan plan,R8AbiVariadic.CursorPlan cursor){
+        Reg stack=sp(b),al=null;Map<String,SavedRegister> saved=new LinkedHashMap<>();
+        if(cursor!=null&&(b.target()==Target.T_LX||b.target()==Target.T_MX))al=and(b,physical("rax",64,"GPR"),b.literal(255));
         List<Piece> input=new ArrayList<>();if(plan.hiddenReturn()!=null)input.add(plan.hiddenReturn());
         for(Placement actual:plan.arguments())input.addAll(actual.pieces());
-        for(Piece piece:input)if(piece.location() instanceof R8AbiClassifier.Register location){
-            Carrier carrier=carrier(b.target(),location);SavedRegister prior=saved.get(carrier.name());
+        List<Carrier> population=new ArrayList<>();for(Piece piece:input)if(piece.location() instanceof R8AbiClassifier.Register location)population.add(carrier(b.target(),location));
+        if(cursor!=null)for(var save:cursor.saves())population.add(cursorCarrier(b.target(),save));
+        for(Carrier carrier:population){SavedRegister prior=saved.get(carrier.name());
             if(prior!=null){if(!prior.carrier().equals(carrier))throw invalid("Conflicting native carrier views");continue;}
             Reg address=b.scratch(carrier.bytes(),carrier.bytes()).base();transfer(b,carrier,address,false);saved.put(carrier.name(),new SavedRegister(carrier,address));
         }
-        return new Captured(plan,b,stack,saved);
+        return new Captured(plan,b,stack,al,saved);
     }
+    static Reg cursorSave(Captured captured,R8AbiVariadic.Save save){Carrier expected=cursorCarrier(captured.plan().target(),save);SavedRegister actual=captured.registers.get(expected.name());if(actual==null||!actual.carrier().equals(expected))throw invalid("Actual incoming variadic save register was not captured before provider invocation");return actual.address();}
     /** Before reading the caller's stack, consume actual guarded frame/stack admission and exact caller contract. */
     static Arguments read(R8WordBuilder b,Captured captured,EntryAdmission admission,R8EvidenceStore store,CopyAuthority copies,Label denied,Label unknown){
+        if(captured.plan().variadic())throw invalid("Variadic native cursor requires its exact fixed-prefix and cursor readers");return read(b,captured,admission,store,copies,captured.plan().arguments().size(),denied,unknown);
+    }
+    static Arguments readCursorPrefix(R8WordBuilder b,Captured captured,R8AbiVariadic.CursorPlan cursor,EntryAdmission admission,R8EvidenceStore store,CopyAuthority copies,Label denied,Label unknown){
+        if(captured.plan()!=cursor.caller()||!captured.plan().variadic())throw invalid("Actual incoming cursor fixed prefix differs from captured classifier");return read(b,captured,admission,store,copies,cursor.fixedCount(),denied,unknown);
+    }
+    private static Arguments read(R8WordBuilder b,Captured captured,EntryAdmission admission,R8EvidenceStore store,CopyAuthority copies,int prefixCount,Label denied,Label unknown){
         if(captured.builder!=b||captured.read)throw invalid("Native incoming physical carriers may be consumed only once");
         captured.read=true;Plan plan=captured.plan();store.verifyPresent(admission.callerContract());store.verifyPresent(admission.physicalAdmissionPlan());
         if(!R8NativeForeignService.nativePlacement(plan).equals(store.readJson(admission.physicalAdmissionPlan())))throw invalid("Actual native caller ABI placement proof differs from privately issued classifier");
@@ -108,7 +127,7 @@ final class R8NativeAbiTransfer {
         for(Reg proof:List.of(admission.callerObservation(),admission.frameReservation(),admission.stackAuthority()))nonzero(b,proof,denied);
         long stackRequired=addExact(exact(plan.entryStackBias()),exact(plan.stackBytes()));atMost(b,b.literal(stackRequired),admission.entryExtent(),denied);checkedAdd(b,admission.entrySp(),admission.entryExtent(),unknown);
         List<Image> result=new ArrayList<>();
-        for(Placement argument:plan.arguments()){
+        for(Placement argument:plan.arguments().subList(0,prefixCount)){
             long size=exact(argument.argument().nativeType().size()),transport=argument.indirect()?8:size,extent=Math.max(transport,size);
             Reg image=extent==0?b.literal(0):b.scratch(extent,16).base();if(extent!=0)zero(b,image,extent);
             for(Piece piece:argument.pieces()){
@@ -199,10 +218,10 @@ final class R8NativeAbiTransfer {
         if(size==0||extent==0)return;Reg ae=checkedAdd(b,a,b.literal(size),unknown),ce=checkedAdd(b,c,b.literal(extent),unknown);
         constant(b,and(b,ult(b,a,ce),ult(b,c,ae)),0,unknown);
     }
-    private static void zero(R8WordBuilder b,Reg base,long bytes){
+    static void zero(R8WordBuilder b,Reg base,long bytes){
         Reg index=b.literal(0);Label loop=b.label("abi-image-zero"),done=b.label("abi-image-zeroed");b.mark(loop);b.branchZero(ult(b,index,b.literal(bytes)),done);b.storeByte(add(b,base,index),0,b.literal(0));b.binary("ADD",index,index,b.literal(1));b.jump(loop);b.mark(done);
     }
-    private static void gather(R8WordBuilder b,Reg source,long from,Reg target,long to,long width){
+    static void gather(R8WordBuilder b,Reg source,long from,Reg target,long to,long width){
         if(width%8==0&&from%8==0&&to%8==0){
             Reg i=b.literal(0),src=from==0?source:add(b,source,b.literal(from/8)),dst=to==0?target:add(b,target,b.literal(to/8));Label loop=b.label("abi-copy-bytes"),done=b.label("abi-copy-complete");
             b.mark(loop);b.branchZero(ult(b,i,b.literal(width/8)),done);b.storeByte(add(b,dst,i),0,b.loadByte(add(b,src,i),0));b.binary("ADD",i,i,b.literal(1));b.jump(loop);b.mark(done);return;
@@ -215,7 +234,7 @@ final class R8NativeAbiTransfer {
         b.storeByte(address,0,b.binary("OR",and(b,b.loadByte(address,0),b.binary("XOR",mask,b.literal(255))),b.binary("SHL",incoming,shift)));
         b.binary("ADD",cursor,cursor,b.literal(1));b.jump(loop);b.mark(done);
     }
-    private static void writeBit(R8WordBuilder b,Reg target,long position,Reg bit){
+    static void writeBit(R8WordBuilder b,Reg target,long position,Reg bit){
         long offset=position/8;int shift=(int)(position%8);Reg old=b.loadByte(target,offset),mask=b.literal(1L<<shift);
         b.storeByte(target,offset,b.binary("OR",and(b,old,b.binary("XOR",mask,b.literal(255))),b.binary("SHL",bit,b.literal(shift))));
     }
