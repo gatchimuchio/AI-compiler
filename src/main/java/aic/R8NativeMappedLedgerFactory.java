@@ -146,6 +146,9 @@ final class R8NativeMappedLedgerFactory {
                 holdFailure(unknown);throw unknown;
             }
         }
+        synchronized boolean retireKnown(Ref actualRetirement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            require(state==State.LOCAL_MAPPED||state==State.REFUSED||state==State.LOCAL_INITIALIZED,"Actual known ledger backing retirement unavailable");try{boolean retired=view.retire(actualRetirement,check);state=retired?State.RETIRED:State.LOCAL_RETIREMENT_PENDING;return retired;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){state=State.UNKNOWN;throw failure;}
+        }
 
         /** A public RV64 NIO mapped buffer does not establish retirement until its actual VMA disappears. */
         synchronized boolean observePendingRetirement(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{

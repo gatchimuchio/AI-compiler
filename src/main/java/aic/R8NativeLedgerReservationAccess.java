@@ -1,6 +1,8 @@
 package aic;
 
 import aic.R8NativeBootstrapHeap.LocalLedgerTransaction;
+import aic.R8NativeBootstrapHeap.LocalTransactionKind;
+import aic.R8GuardChannel.Ref;
 import aic.R8NativeLedgerBootstrap.Allocation;
 import aic.R8NativeLedgerBootstrap.Region;
 import java.lang.invoke.VarHandle;
@@ -9,6 +11,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Objects;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Map;
 
 /** Bounded, thread-confined byte access during a single admitted local ledger reservation transaction. */
 final class R8NativeLedgerReservationAccess {
@@ -23,6 +26,10 @@ final class R8NativeLedgerReservationAccess {
         void fence()throws R8ExecutionGuard.GuardFailure;
     }
     @FunctionalInterface interface Mutation<T>{T perform(Access actual)throws R8ExecutionGuard.GuardFailure;}
+    static boolean firstTransaction(Map<LocalTransactionKind,Ref> attempted,LocalLedgerTransaction transaction){
+        if(attempted.containsKey(transaction.kind())||attempted.containsValue(transaction.evidence()))return false;
+        return transaction.kind()==LocalTransactionKind.RESERVE?attempted.isEmpty():attempted.containsKey(LocalTransactionKind.RESERVE);
+    }
     record Result<T>(T value,String actualFullBackingSha256){
         Result{require(actualFullBackingSha256!=null&&actualFullBackingSha256.matches("[0-9a-f]{64}"),"Actual local ledger full backing digest unavailable");}
     }

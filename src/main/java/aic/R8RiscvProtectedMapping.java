@@ -100,7 +100,7 @@ final class R8RiscvProtectedMapping {
     private final Request request;private final Authority authority;private final Reservation reservation;private final PreparedHost host;private final FileKey file;
     private final Observation actual;private final MeteredWrite initial;private final Committed commit;private final Allocation allocation;
     private final SecureDirectoryStream<Path> directory;private final FileChannel channel;private final Path slot;
-    private LocalAccess access;private State state=State.ALLOCATED;private Claim start;private Ref pendingRetirement,ledgerMutation;private boolean unmapped,closed,removed;
+    private LocalAccess access;private State state=State.ALLOCATED;private Claim start;private Ref pendingRetirement;private final Map<R8NativeBootstrapHeap.LocalTransactionKind,Ref> ledgerMutations=new EnumMap<>(R8NativeBootstrapHeap.LocalTransactionKind.class);private boolean unmapped,closed,removed;
     private R8RiscvProtectedMapping(Request request,Authority authority,Reservation reservation,PreparedHost host,FileKey file,Observation actual,MeteredWrite initial,Committed commit,Allocation allocation,SecureDirectoryStream<Path> directory,FileChannel channel,LocalAccess access){this.request=request;this.authority=authority;this.reservation=reservation;this.host=host;this.file=file;this.actual=actual;this.initial=initial;this.commit=commit;this.allocation=allocation;this.directory=directory;this.channel=channel;this.access=access;slot=request.freshFile().getFileName();}
 
     static R8RiscvProtectedMapping create(Request request,Authority authority,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -149,9 +149,9 @@ final class R8RiscvProtectedMapping {
     /** Reserve exact common-ledger fields in the actual file-backed local view. */
     synchronized <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction tx,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(tx);Objects.requireNonNull(mutation);Objects.requireNonNull(check);
-        require(state==State.LOCALLY_PUBLISHED&&access!=null&&ledgerMutation==null&&allocation.equals(tx.allocation()),"Actual published local RV64 ledger mutation unavailable");
+        require(state==State.LOCALLY_PUBLISHED&&access!=null&&R8NativeLedgerReservationAccess.firstTransaction(ledgerMutations,tx)&&allocation.equals(tx.allocation()),"Actual published local RV64 ledger mutation unavailable");
         try{
-            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutation=tx.evidence();
+            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutations.put(tx.kind(),tx.evidence());
             R8NativeLedgerReservationAccess.Result<T> result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,access::read,access::write);
             observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);
             return result;

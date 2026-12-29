@@ -53,6 +53,8 @@ final class R8NativeActorWorkerThunk {
         void stop(R8WordBuilder b,Binding binding,String cause,Reg observation);
         void unexpectedStopReturn(R8WordBuilder b,Binding binding);
     }
+    static String machineId(R8LegalIR.Operation operation,Kind kind,R8NativeHelperPlans.FunctionEntry entry){return "native-worker-body-"+digest(operation,kind,entry);}
+    private static String digest(R8LegalIR.Operation operation,Kind kind,R8NativeHelperPlans.FunctionEntry entry){return Archive.sha256((entry.graph().target().id+"/"+entry.graph().moduleId()+"/"+operation.id()+"/"+entry.function().id()+"/"+kind.name()).getBytes(StandardCharsets.UTF_8));}
     static Binding register(R8NativePlanProducer producer,R8LegalIR.Operation operation,Kind kind,R8NativePlanProducer.Call call,Material material,
                             Supplier<String> ids,R8SymbolJson.Checkpoint check){
         check.check();var store=producer.store();var entry=call.actual().entry();var graph=entry.graph();Target target=graph.target();String service=kind==Kind.THREAD?"thread.spawn":"task.spawn";
@@ -61,8 +63,8 @@ final class R8NativeActorWorkerThunk {
         Map<String,Object> incoming=store.readJson(call.actual().authority().source());require("ACTOR_CALLBACK".equals(incoming.get("kind"))&&material.transportBinding().wire().equals(incoming.get("actual_transport_binding_ref")),"Actor thunk transport does not bind actual preselected source");
         Map<String,Object> physical=store.readJson(material.physicalSignature());String nativeResult=windows(target)?"U32":"NATIVE_POINTER64";
         require("NATIVE_ACTOR_WORKER_SIGNATURE".equals(physical.get("kind"))&&target.id.equals(physical.get("target"))&&kind.name().equals(physical.get("actor_kind"))&&"NATIVE_POINTER64".equals(physical.get("argument"))&&nativeResult.equals(physical.get("result"))&&("DP09-ABI-"+target.id).equals(physical.get("abi_id")),"Actual target actor thunk physical signature differs from adopted start/scheduler ABI");
-        String digest=Archive.sha256((target.id+"/"+graph.moduleId()+"/"+operation.id()+"/"+entry.function().id()+"/"+kind.name()).getBytes(StandardCharsets.UTF_8));
-        String machine="native-worker-body-"+digest,symbol="native-worker-entry-"+digest,section=producer.sections().sectionId("CODE","ORDINARY");
+        String digest=digest(operation,kind,entry);
+        String machine=machineId(operation,kind,entry),symbol="native-worker-entry-"+digest,section=producer.sections().sectionId("CODE","ORDINARY");
         ContentRef registration=retain(producer,ids.get(),Json.obj("kind","NATIVE_ACTOR_WORKER_THUNK_PLAN","state","COMPILE_PLAN","target",target.id,"actor_kind",kind.name(),"source_operation",operation.id(),"source",operation.source().wire(),"selected_entry_ref",entry.ref().wire(),"call_plan_ref",call.actual().ref().wire(),"actual_transport_binding_ref",material.transportBinding().wire(),"physical_signature_ref",material.physicalSignature().wire(),"frame_requirements_ref",material.frameRequirements().wire(),"symbol_id",symbol,"machine_body_id",machine,"runtime_start","NOT_RUN"),check);
         var abi=producer.registry().types().targetAbi();var function=new R8NativeSelector.FunctionBinding(material.physicalSignature(),abi,material.frameRequirements(),section,machine,material.frame().outgoingBytes());
         var actualSymbol=new R8NativeSectionProducer.SymbolSpec(symbol,"aic_worker_"+digest,"LOCAL","DEFAULT","FUNCTION",registration,NONE,material.physicalSignature(),true,Json.obj("native_actor_worker_thunk",kind.name(),"source_operation",operation.id(),"private_call_ref",call.actual().ref().wire()),abi);

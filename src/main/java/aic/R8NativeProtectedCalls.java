@@ -50,6 +50,8 @@ final class R8NativeProtectedCalls {
         /** Actual authorized requested artifact and the selected root module/user entry. */
         R8NativeStartupEntry.Selection startupSelection();
         R8NativeActorReaperThunk.Material runtimeReaper(R8ModuleResolver.ResolvedGraph graph);
+        List<FunctionEntry> actorWorkerEntries(R8LegalIR.Operation operation);
+        R8NativePlanProducer.Call actorWorkerCall(R8LegalIR.Operation operation,FunctionEntry entry);
         R8NativeActorWorkerThunk.Material actorWorker(R8LegalIR.Operation operation,R8NativeActorServices.Kind kind,R8NativePlanProducer.Call registered);
         /** Register the actual selected native startup producer before machine body selection. */
         void registerReceiptStartup(R8NativePrivateReceiptStartup actual);
@@ -103,11 +105,10 @@ final class R8NativeProtectedCalls {
             check.check();if(operation.node()==null)continue;String service=R8ServiceRegistry.selected(operation.node());
             if(!"thread.spawn".equals(service)&&!"task.spawn".equals(service))continue;
             var kind="thread.spawn".equals(service)?R8NativeActorServices.Kind.THREAD:R8NativeActorServices.Kind.TASK;
-            var raw=R8SymbolCodec.content(operation.node().attributes().field("signature"));String signature=raw instanceof R8SymbolCodec.RecordValue ref?R8TypedCore.text(ref,"id"):R8TypedCore.text(raw);
-            require(graph.signatures().containsKey(signature),"Actual actor callback signature absent from accepted graph");List<R8NativeActorWorkerThunk.Binding> registered=new ArrayList<>();
-            for(FunctionEntry entry:actual.values().stream().filter(candidate->candidate.function().signature().id().equals(signature)).sorted(java.util.Comparator.comparing(e->e.function().id())).toList()){
-                List<R8NativePlanProducer.Call> selected=producer.callsFor(entry).stream().filter(candidate->candidate.actual().authority().siteId().equals(operation.id())).toList();
-                require(selected.size()==1,"Actual actor source lacks exact registered callback candidate: "+entry.function().id());var call=selected.get(0);verifyRegisteredCallback(call.actual(),"ACTOR_CALLBACK");
+            List<R8NativeActorWorkerThunk.Binding> registered=new ArrayList<>();
+            for(FunctionEntry entry:material.actorWorkerEntries(operation)){
+                require(actual.get(entry.function().id())==entry,"Actual selected actor callback belongs to another accepted registry");
+                var call=Objects.requireNonNull(material.actorWorkerCall(operation,entry));require(call.actual().entry()==entry&&call.actual().authority().siteId().equals(operation.id()),"Actual actor source lacks exact registered callback candidate: "+entry.function().id());verifyRegisteredCallback(call.actual(),"ACTOR_CALLBACK");
                 registered.add(R8NativeActorWorkerThunk.register(producer,operation,kind,call,Objects.requireNonNull(material.actorWorker(operation,kind,call)),ids,check));
             }
             require(!registered.isEmpty(),"Actual actor spawn source has no registered callback body candidate");actorWorkers.put(operation,List.copyOf(registered));

@@ -30,12 +30,11 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     }
     /** DP15 supplies actual protected platform regions, immutable symbols and native external endpoints. */
     interface Platform {
-        R8NativeHelperPlans.RegistryBinding typeAndOpcodeRegistry();
-        R8NativeHelperPlans.FunctionRegistry functionRegistry();
-        R8NativeHelperPlans.NestedAuthority nestedPlans();
+        R8NativeCompilerMaterial.Installation compilerInstallation();
+        R8NativeHelperPlans.NestedAuthority nestedPlans(R8NativePlanProducer.Registry actual);
         void registerSemanticSites(ContentRef catalog,R8NativeActorLowering.Catalog actual);
-        /** Actual one-run immutable plan registry and independently admitted worker-local private root/backing. */
-        R8NativeProtectedCalls protectedCalls(R8LegalIR.Result legal,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries);
+        /** Actual installed native transport sources. Product owns preselection, immutable registry and root body construction. */
+        R8NativeCompilerMaterial.Sources privateSources(R8LegalIR.Result legal,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries,R8NativePlanProducer.Registry actual);
         R8NativeFunctionTransport.Environment functionEnvironment(R8LegalIR.Result legal,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries);
         R8NativeActorServices.CheckpointAuthority taskCheckpoint(R8LegalIR.Operation operation);
         R8NativeArenaDispatch.RuntimeBinding arena(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
@@ -55,7 +54,6 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         /** Only an independently admitted additional nominal atomic representation may select a physical specialized body. */
         Reg additionalAtomic(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled plan,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown);
         void nested(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled child,List<Reg> operands,List<Reg> results);
-        LifecycleInputs moduleLifecycle(R8LegalIR.Result legal,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries);
         void registerModuleLifecycle(R8NativeModuleLifecycleLowering.BoundPlan plan);
         void registerInlineControlPlan(Compiled compiled,ContentRef actual);
     }
@@ -63,12 +61,14 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     private final R8AtomicDomain atomicDomain;private final R8ServiceDomain serviceDomain;private final R8AbiDomain abiDomain;private final R8ForeignAuthority foreignAuthority;
     private final R8Budget.Profile budget;private final Platform platform;private final String prefix;private final R8SymbolJson.Checkpoint checkpoint;
     private final R8NativeSectionProducer sectionProducer;private final ContentRef resourceProfile,resourceLedger;
+    private final R8NativeCompilerMaterial.Installation installation;private final R8NativePlanProducer producer;
     private final R8NativeHelperPlans.RegistryBinding registry;private final R8NativeHelperPlans plans;private final AtomicLong ids=new AtomicLong();
-    private R8NativeActorLowering actors;private R8NativeFunctionTransport functionOps;private R8NativeProtectedCalls protectedCalls;private R8LegalIR.Result actualLegal;private Map<String,FunctionEntry> functionEntries;private final Map<String,ContentRef> inlineControlPlans=new LinkedHashMap<>();
+    private R8NativeActorLowering actors;private R8NativeFunctionTransport functionOps;private R8NativeProtectedCalls protectedCalls;private R8NativeCompilerMaterial compilerMaterial;private R8LegalIR.Result actualLegal;private Map<String,FunctionEntry> functionEntries;private final Map<String,ContentRef> inlineControlPlans=new LinkedHashMap<>();
     R8NativeCompilation(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8LogicalLayout.Layouts layouts,R8AtomicDomain atomicDomain,R8ServiceDomain serviceDomain,R8AbiDomain abiDomain,R8ForeignAuthority foreignAuthority,R8Budget.Profile budget,Platform platform,R8NativeSectionProducer sections,ContentRef resourceProfile,ContentRef resourceLedger,String prefix,R8SymbolJson.Checkpoint checkpoint){
         this.store=Objects.requireNonNull(store);this.accepted=Objects.requireNonNull(accepted);this.layouts=Objects.requireNonNull(layouts);this.atomicDomain=Objects.requireNonNull(atomicDomain);this.serviceDomain=Objects.requireNonNull(serviceDomain);this.abiDomain=Objects.requireNonNull(abiDomain);this.foreignAuthority=Objects.requireNonNull(foreignAuthority);this.budget=Objects.requireNonNull(budget);this.platform=Objects.requireNonNull(platform);this.prefix=prefix;this.checkpoint=checkpoint;
         sectionProducer=Objects.requireNonNull(sections);this.resourceProfile=Objects.requireNonNull(resourceProfile);this.resourceLedger=Objects.requireNonNull(resourceLedger);store.verifyPresent(resourceProfile);store.verifyPresent(resourceLedger);
-        registry=Objects.requireNonNull(platform.typeAndOpcodeRegistry());plans=new R8NativeHelperPlans(store,accepted,layouts,budget,registry,platform.nestedPlans(),prefix+"-helper-plans",checkpoint);
+        installation=Objects.requireNonNull(platform.compilerInstallation());producer=R8NativeCompilerMaterial.producer(store,accepted,sections,budget,installation,prefix+"-native-plans",checkpoint);
+        registry=producer.registry().types();plans=new R8NativeHelperPlans(store,accepted,layouts,budget,registry,platform.nestedPlans(producer.registry()),prefix+"-helper-plans",checkpoint);
     }
     private AicException defect(String message){return new AicException("E_LOWERING",message);}
     private String id(String label){return prefix+"-"+label+"-"+ids.getAndIncrement();}
@@ -76,8 +76,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     @Override public Boundary functions(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared){
         if(actualLegal!=null||prepared.legal()!=legal||legal.graph()!=accepted.graph())throw defect("Exact single accepted legalization required");actualLegal=legal;
         R8NativeActorLowering.Catalog catalog=new R8NativeActorLowering.Catalog(legal);ContentRef ref=store.putBytes(id("site-catalog"),"application/json",Json.canonicalBytes(catalog.wire(),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),checkpoint::check));actors=new R8NativeActorLowering(catalog);platform.registerSemanticSites(ref,catalog);
-        var functionRegistry=platform.functionRegistry();Map<String,FunctionEntry> entries=new LinkedHashMap<>();for(Function function:accepted.graph().functions().values())entries.put(function.id(),plans.functionEntry(legal,function,functionRegistry));
-        functionEntries=Map.copyOf(entries);protectedCalls=Objects.requireNonNull(platform.protectedCalls(legal,actors,plans,functionEntries));protectedCalls.preselect(legal,plans,functionEntries,registry);
+        var functionRegistry=producer.registry().functions();Map<String,FunctionEntry> entries=new LinkedHashMap<>();for(Function function:accepted.graph().functions().values())entries.put(function.id(),plans.functionEntry(legal,function,functionRegistry));
+        functionEntries=Map.copyOf(entries);var privateSources=Objects.requireNonNull(platform.privateSources(legal,actors,plans,functionEntries,producer.registry()));compilerMaterial=R8NativeCompilerMaterial.bind(store,accepted,legal,serviceDomain,sectionProducer,producer,functionEntries,resourceProfile,resourceLedger,installation,privateSources,prefix+"-compiler-material",()->id("private-material"),checkpoint);protectedCalls=compilerMaterial.calls();protectedCalls.preselect(legal,plans,functionEntries,registry);
         functionOps=new R8NativeFunctionTransport(accepted.graph(),layouts,entries,protectedCalls,platform.functionEnvironment(legal,actors,plans,functionEntries),this::exitCleanup,this::allocateVariadicPack,this::managed,()->id("private-call"),checkpoint);return new SourceBoundary();
     }
     private R8NativeCleanupLowering.Runtime cleanupRuntime(R8LegalIR.Operation operation,Function function){var bound=R8NativeCleanupLowering.bind(store,accepted,function,operation.node(),platform.cleanupProvider(operation,function));var runtime=Objects.requireNonNull(platform.cleanupRuntime(operation,bound));if(runtime.provider()!=bound)throw defect("Actual cleanup provider binding differs");return runtime;}
@@ -273,7 +273,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         for(R8LegalIR.Operation op:legal.operations())if(op.route().equals("RUNTIME")){
             checkpoint.check();if(op.node()==null){
                 if(!List.of("module.init","module.fini").contains(op.opcode())||op.helpers().size()!=1)throw defect("Actual runtime metadata has no adopted lifecycle route");
-                if(lifecycle==null){lifecycle=Objects.requireNonNull(platform.moduleLifecycle(legal,plans,functionEntries));modulePlan=R8NativeModuleLifecycleLowering.bind(store,lifecycle.resolution(),legal,lifecycle.calls(),checkpoint);platform.registerModuleLifecycle(modulePlan);}
+                if(lifecycle==null){lifecycle=compilerMaterial.lifecycleInputs();modulePlan=R8NativeModuleLifecycleLowering.bind(store,lifecycle.resolution(),legal,lifecycle.calls(),checkpoint);platform.registerModuleLifecycle(modulePlan);}
                 Compiled helper=plans.compiled(op.helpers().get(0));FunctionBody body=R8NativeModuleLifecycleLowering.select(legal,accepted,op,modulePlan,lifecycle.environment(),protectedCalls,checkpoint);if(!body.function().id().equals(helper.id())||!body.function().signatureRef().equals(helper.signature())||!body.function().abiProfile().equals(registry.targetAbi()))throw defect("Actual module lifecycle body differs from selected helper plan");result.add(body);continue;
             }if(op.node().terminator()){if(!inlineControlPlans.containsKey(op.id()))throw defect("Actual original runtime control plan has no product-owned inline body");continue;}
             for(ContentRef ref:op.helpers())result.add(R8NativeHelperBody.select(legal,accepted,op,plans.compiled(ref),environment,checkpoint));
@@ -281,7 +281,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         result.addAll(protectedCalls.publicWrappers(legal,functionEntries));
         result.addAll(protectedCalls.actorWorkerBodies(legal));
         if(protectedCalls.startupRequired()&&lifecycle==null){
-            lifecycle=Objects.requireNonNull(platform.moduleLifecycle(legal,plans,functionEntries));modulePlan=R8NativeModuleLifecycleLowering.bind(store,lifecycle.resolution(),legal,lifecycle.calls(),checkpoint);platform.registerModuleLifecycle(modulePlan);
+            lifecycle=compilerMaterial.lifecycleInputs();modulePlan=R8NativeModuleLifecycleLowering.bind(store,lifecycle.resolution(),legal,lifecycle.calls(),checkpoint);platform.registerModuleLifecycle(modulePlan);
         }
         if(protectedCalls.startupRequired())result.addAll(protectedCalls.startupBodies(legal,modulePlan,lifecycle.environment()));
         return List.copyOf(result);

@@ -102,7 +102,7 @@ final class R8MacProtectedMapping {
     }
     private final Request request;private final Authority authority;private final Native api;private final HostMaterial host;private final Reservation reservation;
     private final Observation actual;private final Committed commit;private final Allocation allocation;private final ResourceScope scope;private final MemorySegment memory;
-    private State state=State.ALLOCATED;private Claim start;private Ref ledgerMutation;private boolean unmapped,closed;
+    private State state=State.ALLOCATED;private Claim start;private final Map<R8NativeBootstrapHeap.LocalTransactionKind,Ref> ledgerMutations=new EnumMap<>(R8NativeBootstrapHeap.LocalTransactionKind.class);private boolean unmapped,closed;
     private R8MacProtectedMapping(Request request,Authority authority,Native api,HostMaterial host,Reservation reservation,Observation actual,Committed commit,Allocation allocation,ResourceScope scope,MemorySegment memory){this.request=request;this.authority=authority;this.api=api;this.host=host;this.reservation=reservation;this.actual=actual;this.commit=commit;this.allocation=allocation;this.scope=scope;this.memory=memory;}
 
     static R8MacProtectedMapping create(Request request,Authority authority,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -158,9 +158,9 @@ final class R8MacProtectedMapping {
     /** Reserve exact common-ledger fields while the actual view belongs only to the controller. */
     synchronized <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction tx,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(tx);Objects.requireNonNull(mutation);Objects.requireNonNull(check);
-        require(state==State.LOCALLY_PUBLISHED&&ledgerMutation==null&&allocation.equals(tx.allocation()),"Actual published local Darwin ledger mutation unavailable");
+        require(state==State.LOCALLY_PUBLISHED&&R8NativeLedgerReservationAccess.firstTransaction(ledgerMutations,tx)&&allocation.equals(tx.allocation()),"Actual published local Darwin ledger mutation unavailable");
         try{
-            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutation=tx.evidence();
+            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutations.put(tx.kind(),tx.evidence());
             R8NativeLedgerReservationAccess.Result<T> result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,
                     (offset,bytes)->memory.asSlice(offset,bytes).toByteArray(),
                     (offset,bytes)->memory.asSlice(offset,bytes.length).copyFrom(MemorySegment.ofArray(bytes)));

@@ -22,7 +22,7 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
         Prepared{Objects.requireNonNull(supervisor);Objects.requireNonNull(heap);Objects.requireNonNull(mapping);Objects.requireNonNull(ledger);Objects.requireNonNull(runtime);Objects.requireNonNull(check);}
     }
     private final Binding binding;private final Bootstrap bootstrap;
-    private Prepared prepared;private LeaseIdentity lease;private R8NativeLocalLedgerReservation.Result local;
+    private Prepared prepared;private LeaseIdentity lease;private R8NativeLocalLedgerReservation.Result local,localSettlement;
     private final Set<Ref> observedReceipts=new HashSet<>();private final Map<Ref,Receipt> verified=new LinkedHashMap<>();private boolean attempted,uncertain,settlementAttempted,unknownAttempted;
     R8NativeManagedLedgerBacking(Binding binding,Bootstrap bootstrap){this.binding=Objects.requireNonNull(binding);this.bootstrap=Objects.requireNonNull(bootstrap);}
 
@@ -38,7 +38,10 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     }
     @Override public synchronized Receipt settleKnownUnused(LeaseIdentity actual,String nativeReservation,String settlementId,Ref prior){
         own(actual);require(!uncertain&&!settlementAttempted&&verified.containsKey(prior),"Actual native settlement unavailable or already attempted");settlementAttempted=true;
-        try{Receipt settled=prepared.runtime().settleKnownUnused(actual,nativeReservation,settlementId,prior);require(settled.transition()==Transition.SETTLE&&prior.equals(settled.priorReceipt())&&settlementId.equals(settled.observationId())&&nativeReservation.equals(settled.nativeReservation()),"Actual native runtime settlement identity differs");return register(settled);}catch(RuntimeException failure){uncertain=true;throw failure;}
+        try{
+            if(prior.equals(local.receipt().evidence())&&nativeReservation.equals(local.receipt().nativeReservation())&&prepared.heap().canSettleLocal(prepared.heap().reservationFor(prepared.mapping().allocation()))){localSettlement=R8NativeLocalLedgerReservation.settleUnused(binding,actual,prepared.heap(),prepared.supervisor(),prepared.mapping(),prepared.ledger(),local,settlementId,prepared.check());Receipt settled=localSettlement.receipt();verified.put(settled.evidence(),settled);return settled;}
+            Receipt settled=prepared.runtime().settleKnownUnused(actual,nativeReservation,settlementId,prior);require(settled.transition()==Transition.SETTLE&&prior.equals(settled.priorReceipt())&&settlementId.equals(settled.observationId())&&nativeReservation.equals(settled.nativeReservation()),"Actual native runtime settlement identity differs");return register(settled);
+        }catch(R8ExecutionGuard.GuardFailure failure){uncertain=true;AicException unresolved=new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual local native unused settlement unresolved");unresolved.addSuppressed(failure);throw unresolved;}catch(RuntimeException failure){uncertain=true;throw failure;}
     }
     @Override public synchronized Receipt holdUnknown(LeaseIdentity actual,String nativeReservation,String observationId,Ref prior){
         own(actual);require(verified.containsKey(prior)&&!unknownAttempted,"Actual native unknown custody already retained or prior differs");uncertain=true;unknownAttempted=true;
@@ -46,11 +49,12 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     }
     private Receipt register(Receipt actual){prepared.supervisor().verifyControllerNativeProof(actual.evidence());prepared.runtime().verifyPhysicalTransaction(lease,binding,actual);require(verified.putIfAbsent(actual.evidence(),actual)==null,"Repeated actual native managed receipt occurrence");return actual;}
     @Override public synchronized void verifyReceipt(LeaseIdentity actual,Binding requested,Receipt receipt){
-        own(actual);require(binding.equals(requested)&&receipt.equals(verified.get(receipt.evidence())),"Actual protected native receipt not from this backend occurrence");if(receipt.transition()==Transition.RESERVE)local.verify(actual,binding,receipt,prepared.supervisor());else prepared.runtime().verifyPhysicalTransaction(actual,binding,receipt);
+        own(actual);require(binding.equals(requested)&&receipt.equals(verified.get(receipt.evidence())),"Actual protected native receipt not from this backend occurrence");if(receipt.transition()==Transition.RESERVE)local.verify(actual,binding,receipt,prepared.supervisor());else if(localSettlement!=null&&localSettlement.receipt().equals(receipt))localSettlement.verify(actual,binding,receipt,prepared.supervisor());else prepared.runtime().verifyPhysicalTransaction(actual,binding,receipt);
     }
     @Override public synchronized NativeCapture capture(LeaseIdentity actual,Ref snapshot){
-        own(actual);if(snapshot.equals(local.before().snapshotRef()))return local.before();if(snapshot.equals(local.after().snapshotRef()))return local.after();require(verified.values().stream().anyMatch(r->snapshot.equals(r.beforeSnapshot())||snapshot.equals(r.afterSnapshot())),"Actual native capture not bound to a registered protected receipt");NativeCapture captured=Objects.requireNonNull(prepared.runtime().capture(actual,snapshot));require(snapshot.equals(captured.snapshotRef()),"Actual native runtime capture identity differs");return captured;
+        own(actual);if(snapshot.equals(local.before().snapshotRef()))return local.before();if(snapshot.equals(local.after().snapshotRef()))return local.after();if(localSettlement!=null){if(snapshot.equals(localSettlement.before().snapshotRef()))return localSettlement.before();if(snapshot.equals(localSettlement.after().snapshotRef()))return localSettlement.after();}require(verified.values().stream().anyMatch(r->snapshot.equals(r.beforeSnapshot())||snapshot.equals(r.afterSnapshot())),"Actual native capture not bound to a registered protected receipt");NativeCapture captured=Objects.requireNonNull(prepared.runtime().capture(actual,snapshot));require(snapshot.equals(captured.snapshotRef()),"Actual native runtime capture identity differs");return captured;
     }
+    @Override public synchronized void acceptVerifiedSettlement(LeaseIdentity actual,Binding requested,Receipt settlement){own(actual);require(binding.equals(requested)&&settlementAttempted&&settlement.transition()==Transition.SETTLE&&settlement.equals(verified.get(settlement.evidence())),"Actual verified native settlement occurrence unavailable");prepared.heap().acceptVerifiedManagedSettlement(settlement.evidence());}
     private void own(LeaseIdentity actual){require(lease!=null&&lease.equals(actual)&&prepared!=null&&local!=null,"Actual native managed ledger lease unavailable");}
     private static void require(boolean ok,String message){if(!ok)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",message);}
 }

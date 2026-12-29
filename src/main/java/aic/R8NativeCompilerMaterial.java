@@ -1,0 +1,205 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8MachineIR.Label;
+import aic.R8MachineIR.Reg;
+import aic.R8NativeCompilerPreflight.IncomingKind;
+import aic.R8NativeFrameAdmission.Root;
+import aic.R8NativeFunctionTransport.Candidate;
+import aic.R8NativeFunctionTransport.PreparedCall;
+import aic.R8NativeGuardLowering.NativeContext;
+import aic.R8NativeHelperPlans.Compiled;
+import aic.R8NativeHelperPlans.FunctionCall;
+import aic.R8NativeHelperPlans.FunctionEntry;
+import aic.R8NativeProtectedCalls.*;
+import aic.R8NativeSelector.Admission;
+import aic.R8Product.ArtifactKind;
+import aic.R8TypedCore.*;
+import aic.R8SymbolCodec.RecordValue;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.function.Supplier;
+
+/** Product-owned normal D09/12/15 compiler registration from actual guarded target/source installation. */
+final class R8NativeCompilerMaterial implements R8NativeProtectedCalls.Material {
+    record RootSource(ContentRef installedProvider,ContentRef loaderContract,R8NativeSectionProducer.SymbolSpec resolver,
+                      R8NativeSymbolAddress.Binding tlsIndex,long liveMask,R8NativeRuntimeRoot.Authority authority){
+        RootSource{Objects.requireNonNull(installedProvider);Objects.requireNonNull(loaderContract);Objects.requireNonNull(authority);require(liveMask!=0,"Actual native root live mask unavailable");}
+    }
+    record EntryChoice(String functionId,ContentRef actualSelection){EntryChoice{Objects.requireNonNull(functionId);Objects.requireNonNull(actualSelection);}}
+    record Installation(R8Policy.Grant grant,ContentRef authorization,ContentRef guard,ContentRef target,ContentRef abi,
+                        Map<String,Object> abiProfile,ContentRef runtime,R8NativeStackProfilePublisher.Source stack,
+                        RootSource root,ContentRef installedReceiptProvider,R8IntentPlanner.Plan intent,R8ModuleResolver.ResolvedGraph resolved,EntryChoice entry){
+        Installation{for(Object p:List.of(grant,authorization,guard,target,abi,runtime,stack,root,installedReceiptProvider,intent,resolved))Objects.requireNonNull(p);abiProfile=Map.copyOf(abiProfile);}
+    }
+    record IncomingKey(IncomingKind kind,String site,String function){IncomingKey{Objects.requireNonNull(kind);Objects.requireNonNull(site);Objects.requireNonNull(function);}}
+    record AdapterFrame(ContentRef physicalSignature,ContentRef cleanup,ContentRef continuation,boolean framePointer){
+        AdapterFrame{for(ContentRef p:List.of(physicalSignature,cleanup,continuation))Objects.requireNonNull(p);}
+    }
+    sealed interface Adapter permits StartupAdapter,ExportAdapter,ActorAdapter {AdapterFrame frame();}
+    record StartupAdapter(AdapterFrame frame,boolean environmentDeclared,R8NativeStartupEntry.Provider runtime)implements Adapter{StartupAdapter{Objects.requireNonNull(frame);Objects.requireNonNull(runtime);}}
+    record ActorAdapter(AdapterFrame frame,R8NativeActorWorkerThunk.Provider runtime)implements Adapter{ActorAdapter{Objects.requireNonNull(frame);Objects.requireNonNull(runtime);}}
+    record ExportAdapter(AdapterFrame frame,ContentRef conversion,ContentRef placement,ContentRef failureContract,R8AbiClassifier.Plan abi,
+                         List<R8AbiLayout.Plan> inputConversions,R8AbiLayout.Plan resultConversion,List<R8NativePublicWrapper.ResultCase> resultCases,
+                         R8NativePublicWrapper.CursorBinding cursor,R8NativePublicWrapper.Provider runtime)implements Adapter{
+        ExportAdapter{for(Object p:List.of(frame,conversion,placement,failureContract,abi,runtime))Objects.requireNonNull(p);inputConversions=List.copyOf(inputConversions);resultCases=List.copyOf(resultCases);}
+    }
+    record TransportSource(ContentRef installedProvider,ContentRef actualTransport,ContentRef resource,ContentRef effect,ContentRef guard,Adapter adapter){
+        TransportSource{for(ContentRef p:List.of(installedProvider,actualTransport,resource,effect,guard))Objects.requireNonNull(p);}
+    }
+    record ReaperSource(ContentRef installedProvider,ContentRef actualTransport,AdapterFrame frame,R8NativeActorReaperThunk.Provider runtime){
+        ReaperSource{for(Object p:List.of(installedProvider,actualTransport,frame,runtime))Objects.requireNonNull(p);}
+    }
+    /** Actual installed target native frame/evidence producers. Compile registration is owned here; physical proof remains with these providers. */
+    interface Frames {
+        ContentRef installedProvider();
+        ReceiptMaterial receipts();
+        void registerReceiptEndpoint(R8NativePrivateReceiptStartup actual,ContentRef compileRegistration);
+        Entering entry(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,Label refused);
+        Calling call(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Admission admission,Label refused);
+        HelperEntering helperEntry(R8WordBuilder b,NativeContext received,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused);
+        HelperCalling helperCall(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused);
+        Reg observeHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg status,Label unavailable);
+        Reg releaseHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg observation,Label unavailable);
+    }
+    record Sources(Frames frames,List<R8NativeCompilerPreflight.Outgoing> outgoing,List<R8NativeCompilerPreflight.External> imported,
+                   List<R8NativeCompilerPreflight.IndirectPopulation> indirect,Map<IncomingKey,TransportSource> incoming,
+                   Map<String,FunctionCall> externalLifecycle,R8NativeModuleLifecycleLowering.Environment lifecycle,ReaperSource reaper){
+        Sources{Objects.requireNonNull(frames);Objects.requireNonNull(lifecycle);outgoing=List.copyOf(outgoing);imported=List.copyOf(imported);indirect=List.copyOf(indirect);incoming=Map.copyOf(incoming);externalLifecycle=Map.copyOf(externalLifecycle);}
+    }
+    private record Expected(IncomingKey key,FunctionEntry entry,R8LegalIR.Operation operation,R8ModuleLifecycle.Entry lifecycle,Decl export,R8ServiceDomain.Binding service){}
+    private record Registered(Expected expected,TransportSource source,R8NativeCompilerPreflight.Incoming incoming){}
+    private final Installation installation;private final R8NativeCompilerPreflight preflight;private final R8NativeCompilerPreflight.Context context;private final R8NativePlanProducer producer;
+    private final Sources sources;private final Map<String,FunctionEntry> entries;private final Map<IncomingKey,Registered> incoming;private final R8NativeRuntimeRoot.Endpoint endpoint;private final Supplier<String> ids;
+    private final Set<R8GuardChannel.Ref> pinned;private final boolean primary;private final EntryChoice selectedEntry;private R8NativePrivateReceiptStartup receiptStartup;private R8NativeStartupEntry.Selection startup;
+
+    /** Product owns the single registry before legalization and every helper/function entry uses its exact retained identity. */
+    static R8NativePlanProducer producer(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8NativeSectionProducer sections,R8Budget.Profile budget,Installation actual,String prefix,R8SymbolJson.Checkpoint check){
+        check.check();require(actual.grant().target()==accepted.graph().target()&&actual.grant().profile()==budget,"Actual target compiler installation/budget differs");
+        store.requireGuardProviderProfile(actual.stack().providerProfile());Set<R8GuardChannel.Ref> pinned=pin(store,actual.stack().providerProfile());verifyPinned(store,pinned,actual.root().installedProvider());verifyPinned(store,pinned,actual.root().loaderContract());verifyPinned(store,pinned,actual.installedReceiptProvider());
+        Map<String,Object> root=store.readJson(actual.root().installedProvider());same(root,"target_id",accepted.graph().target().id);same(root,"abi_profile_sha256",actual.abi().sha256());same(root,"runtime_profile_sha256",actual.runtime().sha256());same(root,"loader_contract_sha256",actual.root().loaderContract().sha256());same(root,"runtime_context_bytes","112");same(root,"live_mask",Long.toUnsignedString(actual.root().liveMask()));var resolver=actual.root().resolver();same(root,"resolver_native_name",resolver==null?null:resolver.name());
+        if(resolver!=null){for(ContentRef ref:List.of(resolver.source(),resolver.signature(),resolver.dependency()))store.verifyPresent(ref);same(root,"resolver_signature_sha256",resolver.signature().sha256());same(root,"resolver_dependency_sha256",resolver.dependency().sha256());}
+        if(actual.root().tlsIndex()!=null){store.verifyPresent(actual.root().tlsIndex().evidence());require(resolver!=null&&actual.root().tlsIndex().parents().stream().anyMatch(p->p.sha256().equals(resolver.source().sha256()))&&actual.root().tlsIndex().parents().stream().anyMatch(p->p.sha256().equals(actual.root().loaderContract().sha256())),"Actual module TLS index address is not bound to the installed loader/dependency");}
+        Map<String,Object> receipt=store.readJson(actual.installedReceiptProvider());same(receipt,"target_id",accepted.graph().target().id);same(receipt,"runtime_profile_sha256",actual.runtime().sha256());same(receipt,"installed_root_provider_sha256",actual.root().installedProvider().sha256());same(receipt,"adopted_private_receipt_sha256",Archive.sha256(R8Product.current().asset("DP15_PrivateCallReceiptSupplement.json")));
+        require(actual.resolved().resolution().modules().stream().anyMatch(m->m.graph()==accepted.graph())&&actual.intent().readyForAuthorization(),"Actual admitted resolved compilation graph/intent differs");
+        return new R8NativePlanProducer(store,accepted,sections,budget,actual.abiProfile(),actual.abi(),actual.runtime(),prefix,check);
+    }
+    static R8NativeCompilerMaterial bind(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8LegalIR.Result legal,R8ServiceDomain services,
+                                         R8NativeSectionProducer sections,R8NativePlanProducer producer,Map<String,FunctionEntry> actual,
+                                         ContentRef resource,ContentRef resourceLedger,Installation installation,Sources sources,String prefix,Supplier<String> ids,R8SymbolJson.Checkpoint check){
+        return new R8NativeCompilerMaterial(store,accepted,legal,services,sections,producer,actual,resource,resourceLedger,installation,sources,prefix,ids,check);
+    }
+    private R8NativeCompilerMaterial(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8LegalIR.Result legal,R8ServiceDomain services,
+                                     R8NativeSectionProducer sections,R8NativePlanProducer producer,Map<String,FunctionEntry> actual,ContentRef resource,ContentRef resourceLedger,
+                                     Installation installation,Sources sources,String prefix,Supplier<String> ids,R8SymbolJson.Checkpoint check){
+        this.installation=installation;this.sources=sources;this.producer=producer;this.entries=Map.copyOf(actual);this.ids=ids;
+        require(legal.graph()==accepted.graph()&&actual.keySet().equals(accepted.graph().functions().keySet())&&producer.sections()==sections&&producer.runtimeProfile().equals(installation.runtime())&&sources.frames().installedProvider().equals(installation.installedReceiptProvider()),"Actual compiler material and runtime provider source differ");
+        context=new R8NativeCompilerPreflight.Context(store,installation.grant(),accepted,legal,installation.authorization(),installation.guard(),resource,resourceLedger,installation.target(),installation.abi(),installation.abiProfile(),installation.runtime(),sections,prefix+"-preflight",check);
+        pinned=pin(store,installation.stack().providerProfile());primary=installation.resolved().resolution().root().graph()==accepted.graph();selectedEntry=selectStartupChoice();
+        var stack=R8NativeStackProfilePublisher.publish(context,installation.stack(),prefix+"-actual-stack");Map<IncomingKey,Expected> expected=expected(services);require(sources.incoming().keySet().equals(expected.keySet()),"Actual native incoming transport source population differs from accepted module/callback declarations");
+        Map<IncomingKey,Registered> registered=new LinkedHashMap<>();for(Expected entry:expected.values()){check.check();Registered selected=register(entry,Objects.requireNonNull(sources.incoming().get(entry.key())));registered.put(entry.key(),selected);}incoming=Map.copyOf(registered);
+        preflight=new R8NativeCompilerPreflight(context,stack.input(),stack.authority(),sources.outgoing(),installation.resolved(),sources.imported(),sources.indirect(),registered.values().stream().map(Registered::incoming).toList());
+        boolean needsReaper=primary&&installation.intent().emittedKind()==ArtifactKind.EXE&&R8NativeActorReaperThunk.required(installation.resolved());require((sources.reaper()!=null)==needsReaper,"Actual sole runtime reaper installation differs from complete executable graph");
+        String rootId="native-runtime-root-"+digest(legal.graph().target().id+"/"+legal.graph().moduleId());ContentRef rootPlan=retain("runtime-root-registration",Json.obj("kind","NATIVE_RUNTIME_ROOT_TLS_COMPILE_PLAN","state","COMPILE_PLAN","module_id",legal.graph().moduleId(),"target_profile",legal.target(),"abi_profile",installation.abiProfile(),"runtime_profile_ref",installation.runtime().wire(),"installed_root_provider_ref",installation.root().installedProvider().wire(),"loader_contract_ref",installation.root().loaderContract().wire(),"runtime_interface_sha256",Archive.sha256(R8Product.current().asset("DP15_RuntimeInterface.jsonl")),"runtime_context_bytes","112","actual_worker_tls_lookup","NOT_RUN"));
+        var root=installation.root();endpoint=R8NativeRuntimeRoot.register(store,sections,legal.graph().target(),legal.graph().moduleId(),rootId,rootPlan,installation.runtime(),root.loaderContract(),root.resolver(),root.tlsIndex(),installation.grant().profile(),prefix+"-root",root.liveMask(),check);
+    }
+    R8NativeProtectedCalls calls(){return new R8NativeProtectedCalls(producer,endpoint,installation.root().authority(),this,ids,context.checkpoint());}
+    private static Set<R8GuardChannel.Ref> pin(R8EvidenceStore store,ContentRef profile){store.requireGuardProviderProfile(profile);return Set.copyOf(Json.array(store.readJson(profile).get("source_evidence_refs")).stream().map(R8GuardChannel.Ref::read).toList());}
+    private static void verifyPinned(R8EvidenceStore store,Set<R8GuardChannel.Ref> pinned,ContentRef ref){store.verifyPresent(ref);require(pinned.contains(store.guardRef(ref)),"Native runtime transport source is outside the actual guarded installed provider population");}
+    private EntryChoice selectStartupChoice(){
+        if(!primary||installation.intent().emittedKind()!=ArtifactKind.EXE)return null;EntryChoice choice=installation.entry();List<String> declared=entrypoints();
+        if(choice==null){require(declared.size()==1&&entries.containsKey(declared.get(0)),"Actual requested executable has no unique declared or explicitly selected entrypoint");String function=declared.get(0);ContentRef selection=retain("sole-entrypoint-selection",Json.obj("kind","NATIVE_EXECUTABLE_ENTRY_SELECTION","state","COMPILE_PLAN","basis","SOLE_DECLARED_ENTRYPOINT","intent_plan_ref",installation.intent().intentPlan().wire(),"request_envelope_ref",installation.intent().requestEnvelope().wire(),"resolved_graph_ref",installation.resolved().graphRef().wire(),"authorization_ref",installation.authorization().wire(),"function_id",function,"function_entry_ref",entries.get(function).ref().wire()));return new EntryChoice(function,selection);}
+        context.store().verifyPresent(choice.actualSelection());Map<String,Object> proof=context.store().readJson(choice.actualSelection());require("NATIVE_EXECUTABLE_ENTRY_SELECTION".equals(proof.get("kind"))&&installation.intent().intentPlan().wire().equals(proof.get("intent_plan_ref"))&&installation.intent().requestEnvelope().wire().equals(proof.get("request_envelope_ref"))&&installation.resolved().graphRef().wire().equals(proof.get("resolved_graph_ref"))&&installation.authorization().wire().equals(proof.get("authorization_ref"))&&choice.functionId().equals(proof.get("function_id"))&&entries.containsKey(choice.functionId())&&declared.contains(choice.functionId()),"Actual selected executable source differs from owner-admitted entrypoint");return choice;
+    }
+    private List<String> entrypoints(){return R8TypedCore.seq(context.legal().graph().module().field("entrypoints")).stream().map(value->R8TypedCore.text(R8TypedCore.record(value),"id")).toList();}
+    private Map<IncomingKey,Expected> expected(R8ServiceDomain services){
+        var graph=context.legal().graph();Map<IncomingKey,Expected> selected=new LinkedHashMap<>();
+        for(Decl export:graph.exports().values()){var symbol=R8TypedCore.record(export.syntax().field("symbol"));if(R8TypedCore.text(symbol,"kind").equals("FUNCTION"))addExpected(selected,IncomingKind.NATIVE_EXPORT_WRAPPER,export.id(),R8TypedCore.text(symbol,"id"),null,null,export,null);}
+        for(String id:entrypoints())addExpected(selected,IncomingKind.STARTUP,id,id,null,null,null,null);
+        for(var list:List.of(installation.resolved().lifecycle().init(),installation.resolved().lifecycle().fini()))for(var e:list)if(e.module().graph()==graph)addExpected(selected,e.phase()==R8ModuleLifecycle.Phase.INIT?IncomingKind.INITIALIZER:IncomingKind.FINALIZER,e.occurrenceId(),e.function().id(),null,e,null,null);
+        for(R8LegalIR.Operation operation:context.legal().operations()){
+            context.checkpoint().check();if(operation.node()==null)continue;String service=R8ServiceRegistry.selected(operation.node()),signature;IncomingKind kind;R8ServiceDomain.Binding binding=null;
+            if("thread.spawn".equals(service)||"task.spawn".equals(service)||"once.run".equals(service)){
+                binding=services.binding(context.accepted(),operation.source().function(),operation.node().id());require(service.equals(binding.serviceId())&&!binding.argumentTypes().isEmpty()&&binding.argumentTypes().get(0).kind()==TypeKind.FUNCTION_REF,"Actual callback operand signature unavailable");signature=binding.argumentTypes().get(0).field("signature");kind="once.run".equals(service)?IncomingKind.ONCE_CALLBACK:IncomingKind.ACTOR_CALLBACK;
+            }else if(operation.opcode().equals("cleanup.register")){var raw=R8SymbolCodec.content(operation.node().attributes().field("signature"));signature=raw instanceof RecordValue ref?R8TypedCore.text(ref,"id"):R8TypedCore.text(raw);kind=IncomingKind.CLEANUP_CALLBACK;}
+            else continue;
+            require(graph.signatures().containsKey(signature),"Actual typed callback signature absent");List<FunctionEntry> targets=entries.values().stream().filter(e->e.function().signature().id().equals(signature)).sorted(Comparator.comparing(e->e.function().id())).toList();
+            require(!targets.isEmpty(),"Actual local callback function population unavailable: "+operation.id());for(FunctionEntry entry:targets)addExpected(selected,kind,operation.id(),entry.function().id(),operation,null,null,binding);
+        }
+        return selected;
+    }
+    private void addExpected(Map<IncomingKey,Expected> selected,IncomingKind kind,String site,String function,R8LegalIR.Operation op,R8ModuleLifecycle.Entry lifecycle,Decl export,R8ServiceDomain.Binding service){
+        IncomingKey key=new IncomingKey(kind,site,function);FunctionEntry entry=Objects.requireNonNull(entries.get(function),"Actual accepted incoming function entry missing");require(selected.putIfAbsent(key,new Expected(key,entry,op,lifecycle,export,service))==null,"Duplicate exact native incoming source occurrence");
+    }
+    private Registered register(Expected entry,TransportSource source){
+        verifyPinned(context.store(),pinned,source.installedProvider());for(ContentRef ref:List.of(source.actualTransport(),source.resource(),source.effect(),source.guard(),entry.entry().ref()))context.store().verifyPresent(ref);
+        IncomingKey key=entry.key();boolean selectedStartup=key.kind()==IncomingKind.STARTUP&&selectedEntry!=null&&selectedEntry.functionId().equals(key.function());
+        require(switch(key.kind()){case STARTUP->selectedStartup?source.adapter() instanceof StartupAdapter:source.adapter()==null;case NATIVE_EXPORT_WRAPPER->source.adapter() instanceof ExportAdapter;case ACTOR_CALLBACK->source.adapter() instanceof ActorAdapter;default->source.adapter()==null;},"Actual incoming native adapter material differs from selected source "+key);
+        Map<String,Object> actual=context.store().readJson(source.actualTransport());same(actual,"state","COMPILE_PLAN");same(actual,"installed_provider_ref",source.installedProvider().wire());same(actual,"typed_ir_ref",context.accepted().typedRef().wire());same(actual,"source_kind",key.kind().name());same(actual,"site_id",key.site());same(actual,"function_entry_ref",entry.entry().ref().wire());same(actual,"resource_ref",source.resource().wire());same(actual,"effect_ref",source.effect().wire());same(actual,"guard_ref",source.guard().wire());same(actual,"actual_guard_binding_ref",context.guard().wire());same(actual,"runtime_profile_ref",installation.runtime().wire());
+        if(entry.service()!=null){context.store().verifyPresent(entry.service().ref());same(actual,"actual_service_binding_ref",entry.service().ref().wire());}
+        if(entry.lifecycle()!=null){same(actual,"actual_lifecycle_occurrence",entry.lifecycle().wire());same(actual,"actual_lifecycle_plan_ref",installation.resolved().initPlan().wire());}
+        if(entry.operation()!=null)same(actual,"actual_source",entry.operation().source().wire());
+        if(source.adapter()!=null){AdapterFrame frame=source.adapter().frame();for(ContentRef ref:List.of(frame.physicalSignature(),frame.cleanup(),frame.continuation()))context.store().verifyPresent(ref);same(actual,"physical_signature_ref",frame.physicalSignature().wire());same(actual,"cleanup_ref",frame.cleanup().wire());same(actual,"continuation_ref",frame.continuation().wire());same(actual,"frame_pointer_required",frame.framePointer());}
+        if(selectedStartup)same(actual,"intent_plan_ref",installation.intent().intentPlan().wire());
+        ContentRef transport=retain("incoming-transport-binding",Json.obj("kind","NATIVE_REGISTERED_INCOMING_TRANSPORT_PLAN","state","COMPILE_PLAN","source_kind",key.kind().name(),"site_id",key.site(),"function_id",key.function(),"typed_ir_ref",context.accepted().typedRef().wire(),"function_entry_ref",entry.entry().ref().wire(),"actual_native_transport_source_ref",source.actualTransport().wire(),"installed_provider_ref",source.installedProvider().wire(),"actual_guard_binding_ref",context.guard().wire(),"actual_resource_profile_ref",context.resourceProfile().wire(),"actual_resource_ledger_ref",context.resourceLedger().wire(),"resource_ref",source.resource().wire(),"effect_ref",source.effect().wire(),"guard_ref",source.guard().wire(),"runtime_profile_ref",installation.runtime().wire(),"runtime_admission","NOT_RUN"));
+        Map<String,Object> proof=new LinkedHashMap<>(Json.obj("schema","AIC.NativeRegisteredIncoming/1","state","COMPILE_PLAN","kind",key.kind().name(),"site_id",key.site(),"function_id",key.function(),"typed_ir_ref",context.accepted().typedRef().wire(),"function_entry_ref",entry.entry().ref().wire(),"signature_sha256",R8ForeignBinding.signatureHash(entry.entry().function().signature(),context.checkpoint()),"actual_transport_binding_ref",transport.wire(),"resource_ref",source.resource().wire(),"effect_ref",source.effect().wire(),"guard_ref",source.guard().wire()));
+        if(entry.operation()!=null)proof.put("actual_source",entry.operation().source().wire());if(entry.service()!=null)proof.put("actual_service_binding_ref",entry.service().ref().wire());if(entry.lifecycle()!=null){proof.put("actual_lifecycle_occurrence",entry.lifecycle().wire());proof.put("actual_lifecycle_plan_ref",installation.resolved().initPlan().wire());}if(entry.export()!=null)proof.put("actual_export_declaration",R8ForeignBinding.wire(entry.export().syntax()));if(selectedStartup)proof.put("actual_entry_selection_ref",selectedEntry.actualSelection().wire());
+        ContentRef sourceBinding=retain("incoming-source-binding",proof);var registered=new R8NativeCompilerPreflight.Incoming(key.kind(),key.site(),key.function(),sourceBinding,transport,source.resource(),source.effect(),source.guard());return new Registered(entry,source,registered);
+    }
+    private Registered selected(IncomingKey key){Registered result=incoming.get(key);if(result==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native incoming source not registered: "+key);return result;}
+    private R8NativePlanProducer.Call call(Registered registered){
+        List<R8NativePlanProducer.Call> candidates=producer.callsFor(registered.expected().entry()).stream().filter(call->call.actual().authority().siteId().equals(registered.expected().key().site())&&call.actual().authority().source().equals(registered.incoming().sourceBinding())).toList();require(candidates.size()==1,"Actual immutable registered incoming CallPlan differs");return candidates.get(0);
+    }
+    static String startupMachineId(Graph graph,String entry){return "native-startup-body-"+digest(graph.target().id+"/"+graph.moduleId()+"/"+entry);}
+    static String exportMachineId(Graph graph,String export){return "native-export-body-"+digest(graph.target().id+"/"+graph.moduleId()+"/"+export);}
+    @Override public R8NativeCompilerPreflight compilerPreflight(){return preflight;}
+    @Override public ReceiptMaterial receipts(){return Objects.requireNonNull(sources.frames().receipts());}
+    @Override public void registerReceiptStartup(R8NativePrivateReceiptStartup actual){
+        require(receiptStartup==null&&actual.endpoint().target()==context.legal().graph().target()&&actual.endpoint().profile().equals(installation.runtime())&&actual.endpoint().loaderContract().equals(installation.root().loaderContract()),"Actual private receipt startup endpoint belongs to another native runtime");
+        ContentRef registration=retain("private-receipt-endpoint",Json.obj("kind","NATIVE_PRIVATE_CALL_COMPANION_TLS_COMPILE_PLAN","state","COMPILE_PLAN","module_id",context.legal().graph().moduleId(),"target_profile",context.legal().target(),"runtime_profile_ref",installation.runtime().wire(),"installed_receipt_provider_ref",installation.installedReceiptProvider().wire(),"root_contract_ref",endpoint.rootContract().wire(),"companion_contract_ref",actual.endpoint().rootContract().wire(),"companion_address_symbol",actual.endpoint().storage().addressSymbol(),"companion_template_symbol",actual.endpoint().storage().templateSymbol(),"adopted_private_receipt_sha256",Archive.sha256(R8Product.current().asset("DP15_PrivateCallReceiptSupplement.json")),"runtime_initialization","NOT_RUN"));
+        sources.frames().registerReceiptEndpoint(actual,registration);receiptStartup=actual;
+    }
+    @Override public R8NativeStartupEntry.Selection startupSelection(){
+        require(receiptStartup!=null,"Actual guarded compiler root and receipt companion registration required");if(startup!=null)return startup;
+        if(!primary||installation.intent().emittedKind()!=ArtifactKind.EXE)return startup=new R8NativeStartupEntry.Selection(installation.intent(),primary,null,null);
+        var graph=context.legal().graph();Registered registration=selected(new IncomingKey(IncomingKind.STARTUP,selectedEntry.functionId(),selectedEntry.functionId()));var call=call(registration);StartupAdapter adapter=(StartupAdapter)registration.source().adapter();AdapterFrame frame=adapter.frame();Map<String,Object> physical=context.store().readJson(frame.physicalSignature());same(physical,"kind","NATIVE_EXECUTABLE_STARTUP_SIGNATURE");same(physical,"target",graph.target().id);same(physical,"abi_id","DP09-ABI-"+graph.target().id);same(physical,"arguments",adapter.environmentDeclared()?List.of("I32","NATIVE_POINTER64","NATIVE_POINTER64"):List.of("I32","NATIVE_POINTER64"));same(physical,"result","I32");String machine=startupMachineId(graph,registration.expected().key().function()),id="startup-symbol-"+digest(machine);var actual=preflight.adapter(machine,"STARTUP",frame.physicalSignature(),registration.incoming().transportBinding(),frame.cleanup(),frame.continuation(),frame.framePointer());
+        String nativeName=graph.target()==R8Product.Target.T_MX||graph.target()==R8Product.Target.T_MA?"_main":"main";var spec=new R8NativeSectionProducer.SymbolSpec(id,nativeName,"GLOBAL","DEFAULT","FUNCTION",registration.incoming().sourceBinding(),ContentRef.notCreated("Generated executable C main"),frame.physicalSignature(),true,Json.obj("native_executable_main",true),installation.abiProfile());
+        var function=new R8NativeSelector.FunctionBinding(frame.physicalSignature(),installation.abiProfile(),actual.frameRequirements(),producer.sections().sectionId("CODE","ORDINARY"),machine,actual.frame().outgoingBytes());
+        var binding=new R8NativeStartupEntry.Binding(machine,call,function,spec,actual.frame(),registration.incoming().sourceBinding(),frame.physicalSignature(),adapter.environmentDeclared(),actual.frame().stackBound());return startup=new R8NativeStartupEntry.Selection(installation.intent(),primary,binding,adapter.runtime());
+    }
+    @Override public List<FunctionEntry> actorWorkerEntries(R8LegalIR.Operation operation){return incoming.values().stream().filter(r->r.expected().key().kind()==IncomingKind.ACTOR_CALLBACK&&r.expected().operation()==operation).map(r->r.expected().entry()).sorted(Comparator.comparing(e->e.function().id())).toList();}
+    @Override public R8NativePlanProducer.Call actorWorkerCall(R8LegalIR.Operation operation,FunctionEntry entry){Registered registered=selected(new IncomingKey(IncomingKind.ACTOR_CALLBACK,operation.id(),entry.function().id()));require(registered.expected().operation()==operation&&registered.expected().entry()==entry,"Actual actor callback selection belongs to another source");return call(registered);}
+    @Override public R8NativeActorWorkerThunk.Material actorWorker(R8LegalIR.Operation operation,R8NativeActorServices.Kind kind,R8NativePlanProducer.Call actual){
+        Registered registration=selected(new IncomingKey(IncomingKind.ACTOR_CALLBACK,operation.id(),actual.actual().entry().function().id()));require(registration.expected().operation()==operation&&call(registration)==actual,"Actual actor native body source differs");ActorAdapter adapter=(ActorAdapter)registration.source().adapter();AdapterFrame frame=adapter.frame();String machine=R8NativeActorWorkerThunk.machineId(operation,kind,actual.actual().entry());var body=preflight.adapter(machine,"ACTOR_CALLBACK",frame.physicalSignature(),registration.incoming().transportBinding(),frame.cleanup(),frame.continuation(),frame.framePointer());return new R8NativeActorWorkerThunk.Material(registration.incoming().transportBinding(),frame.physicalSignature(),body.frameRequirements(),body.frame(),body.frame().stackBound(),adapter.runtime());
+    }
+    @Override public R8NativeActorReaperThunk.Material runtimeReaper(R8ModuleResolver.ResolvedGraph graph){
+        require(primary&&graph==installation.resolved()&&sources.reaper()!=null&&R8NativeActorReaperThunk.required(graph),"Actual generated sole reaper source differs");ReaperSource reaper=sources.reaper();verifyPinned(context.store(),pinned,reaper.installedProvider());AdapterFrame frame=reaper.frame();for(ContentRef ref:List.of(reaper.actualTransport(),frame.physicalSignature(),frame.cleanup(),frame.continuation()))context.store().verifyPresent(ref);
+        Map<String,Object> source=context.store().readJson(reaper.actualTransport());same(source,"state","COMPILE_PLAN");same(source,"installed_provider_ref",reaper.installedProvider().wire());same(source,"resolved_graph_ref",graph.graphRef().wire());same(source,"runtime_profile_ref",installation.runtime().wire());same(source,"actual_guard_binding_ref",context.guard().wire());same(source,"physical_signature_ref",frame.physicalSignature().wire());same(source,"cleanup_ref",frame.cleanup().wire());same(source,"continuation_ref",frame.continuation().wire());same(source,"frame_pointer_required",frame.framePointer());
+        ContentRef plan=retain("runtime-reaper",Json.obj("kind","NATIVE_ACTOR_REAPER_PLAN","state","COMPILE_PLAN","target",context.legal().graph().target().id,"resolved_graph_ref",graph.graphRef().wire(),"runtime_profile_ref",installation.runtime().wire(),"installed_provider_ref",reaper.installedProvider().wire(),"actual_native_transport_source_ref",reaper.actualTransport().wire(),"runtime_start","NOT_RUN"));var body=preflight.adapter(R8NativeActorReaperThunk.machineId(graph),"RUNTIME_REAPER",frame.physicalSignature(),plan,frame.cleanup(),frame.continuation(),frame.framePointer());return new R8NativeActorReaperThunk.Material(plan,frame.physicalSignature(),body.frameRequirements(),body.frame(),body.frame().stackBound(),reaper.runtime());
+    }
+    @Override public PublicEntry publicEntry(Decl declaration,FunctionEntry entry,R8NativePlanProducer.Call actual){
+        Registered registration=selected(new IncomingKey(IncomingKind.NATIVE_EXPORT_WRAPPER,declaration.id(),entry.function().id()));require(registration.expected().entry()==entry&&registration.expected().export()==declaration&&call(registration)==actual,"Actual public native wrapper belongs to another declaration/callsite");ExportAdapter adapter=(ExportAdapter)registration.source().adapter();AdapterFrame frame=adapter.frame();var graph=context.legal().graph();String machine=exportMachineId(graph,declaration.id()),symbol="native-export-symbol-"+digest(machine),name=R8TypedCore.text(declaration.syntax(),"name"),visibility=R8TypedCore.text(declaration.syntax(),"visibility"),linkage=R8TypedCore.text(R8TypedCore.record(entry.function().syntax().field("attributes")),"linkage").equals("WEAK")?"WEAK":"GLOBAL";
+        for(ContentRef ref:List.of(adapter.conversion(),adapter.placement(),adapter.failureContract()))context.store().verifyPresent(ref);require(adapter.abi().target()==graph.target()&&R8NativeForeignService.nativePlacement(adapter.abi()).equals(context.store().readJson(adapter.placement())),"Actual public native placement differs");
+        Map<String,Object> source=context.store().readJson(registration.source().actualTransport());same(source,"actual_native_placement_ref",adapter.placement().wire());same(source,"native_conversion_ref",adapter.conversion().wire());same(source,"native_failure_contract_ref",adapter.failureContract().wire());
+        var body=preflight.adapter(machine,"NATIVE_EXPORT_WRAPPER",frame.physicalSignature(),registration.incoming().transportBinding(),frame.cleanup(),frame.continuation(),frame.framePointer());String nativeName=graph.target()==R8Product.Target.T_MX||graph.target()==R8Product.Target.T_MA?"_"+name:name;
+        var spec=new R8NativeSectionProducer.SymbolSpec(symbol,nativeName,linkage,visibility,"FUNCTION",registration.incoming().sourceBinding(),ContentRef.notCreated("Generated local native export adapter"),frame.physicalSignature(),true,Json.obj("native_export_wrapper",true,"logical_function_id",entry.function().id()),installation.abiProfile());var function=new R8NativeSelector.FunctionBinding(frame.physicalSignature(),installation.abiProfile(),body.frameRequirements(),producer.sections().sectionId("CODE","ORDINARY"),machine,body.frame().outgoingBytes());
+        var binding=new R8NativePublicWrapper.Binding(declaration.id(),machine,spec,function,body.frame(),registration.incoming().sourceBinding(),adapter.conversion(),adapter.placement(),adapter.failureContract(),adapter.abi(),adapter.inputConversions(),adapter.resultConversion(),adapter.resultCases(),adapter.cursor(),actual,body.frame().stackBound());return new PublicEntry(binding,adapter.runtime());
+    }
+    R8NativeCompilation.LifecycleInputs lifecycleInputs(){
+        var graph=installation.resolved();Map<String,FunctionCall> calls=new LinkedHashMap<>();Set<String> external=new LinkedHashSet<>();
+        boolean all=primary&&installation.intent().emittedKind()==ArtifactKind.EXE;for(var list:List.of(graph.lifecycle().init(),graph.lifecycle().fini()))for(var e:list){if(e.module().graph()==context.legal().graph()){
+            IncomingKey key=new IncomingKey(e.phase()==R8ModuleLifecycle.Phase.INIT?IncomingKind.INITIALIZER:IncomingKind.FINALIZER,e.occurrenceId(),e.function().id());calls.put(e.occurrenceId(),call(selected(key)).actual());
+        }else if(all){external.add(e.occurrenceId());FunctionCall actual=Objects.requireNonNull(sources.externalLifecycle().get(e.occurrenceId()),"Actual resolved dependency lifecycle CallPlan absent");require(actual.entry().graph()==e.module().graph()&&actual.entry().function()==e.function()&&actual.authority().siteId().equals(e.occurrenceId()),"Actual dependency lifecycle CallPlan belongs to another declaration");calls.put(e.occurrenceId(),actual);}}
+        require(sources.externalLifecycle().keySet().equals(external),"Actual external lifecycle callable population differs from resolved requested scope");return new R8NativeCompilation.LifecycleInputs(graph,calls,sources.lifecycle());
+    }
+    @Override public Entering entry(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,Label refused){require(entries.get(entry.function().id())==entry,"Actual entered native FunctionEntry belongs to another producer");return sources.frames().entry(b,received,root,entry,refused);}
+    @Override public Calling call(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Admission admission,Label refused){require(admission.operation()==operation,"Actual private invocation belongs to another source admission");return sources.frames().call(b,caller,root,operation,selected,prepared,admission,refused);}
+    @Override public HelperEntering helperEntry(R8WordBuilder b,NativeContext received,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused){producer.registeredHelper(plan);return sources.frames().helperEntry(b,received,root,operation,plan,refused);}
+    @Override public HelperCalling helperCall(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused){producer.registeredHelper(plan);return sources.frames().helperCall(b,caller,root,operation,plan,refused);}
+    @Override public Reg observeHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg status,Label unavailable){return sources.frames().observeHelper(b,caller,operation,plan,actual,status,unavailable);}
+    @Override public Reg releaseHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg observation,Label unavailable){return sources.frames().releaseHelper(b,caller,operation,plan,actual,observation,unavailable);}
+    private ContentRef retain(String role,Object document){context.checkpoint().check();return context.store().putBytes(ids.get()+"-"+role,"application/json",Json.canonicalBytes(document,installation.grant().profile().cap("per_file_bytes"),Math.toIntExact(installation.grant().profile().cap("parse_depth")),context.checkpoint()::check));}
+    private static String digest(String value){return Archive.sha256(value.getBytes(StandardCharsets.UTF_8));}
+    private static void same(Map<String,Object> actual,String key,Object expected){require(Objects.equals(actual.get(key),expected),"Actual installed native transport source differs: "+key);}
+    private static void require(boolean evidence,String detail){if(!evidence)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",detail);}
+}

@@ -45,7 +45,8 @@ final class R8NativeMappingAuthorities {
     }
     private record Verified(Object request,Ref observation,Map<String,Object> host){}
     private static final class Entry {
-        final Verified verified;final R8NativeBootstrapHeap.Reservation reservation;Physical physical;Allocation allocation;FileAccounting.Slot file;Ref macNameProof,localLedgerTransaction;String macName;boolean unknown,fileSettled;
+        final Verified verified;final R8NativeBootstrapHeap.Reservation reservation;Physical physical;Allocation allocation;FileAccounting.Slot file;Ref macNameProof;String macName;boolean unknown,fileSettled;
+        final Map<R8NativeBootstrapHeap.LocalTransactionKind,Ref> localLedgerTransactions=new EnumMap<>(R8NativeBootstrapHeap.LocalTransactionKind.class);
         Publication windowsLocal;R8ProtectedActorAuthority.NativeGate windowsGate;Ref windowsAdmission,windowsObserved,windowsRetirement;
         Ref windowsFresh,windowsRole,windowsGatedPublication,windowsInitializedTarget,windowsLedgerCompletion;String windowsFreshHash,windowsGatedHash,windowsLedgerHash;
         R8WindowsProtectedMapping.TargetObservation windowsTarget;
@@ -74,8 +75,9 @@ final class R8NativeMappingAuthorities {
         void start(Entry e,Claim claim){heap.verifyExclusiveStart(e.reservation,e.physical,claim);}
         void publish(Entry e,Claim claim,Publication publication){heap.verifyLocalPublication(e.reservation,e.physical,claim,publication);}
         synchronized void verifyLedgerTransaction(Entry e,R8NativeBootstrapHeap.LocalLedgerTransaction transaction){
-            require(e.localLedgerTransaction==null||e.localLedgerTransaction.equals(transaction.evidence()),"Actual local ledger reservation transaction differs");
-            heap.verifyLocalLedgerTransaction(e.reservation,e.physical,transaction);e.localLedgerTransaction=transaction.evidence();
+            Ref prior=e.localLedgerTransactions.get(transaction.kind());
+            require(prior==null?!e.localLedgerTransactions.containsValue(transaction.evidence()):prior.equals(transaction.evidence()),"Actual local ledger transaction occurrence differs");
+            heap.verifyLocalLedgerTransaction(e.reservation,e.physical,transaction);e.localLedgerTransactions.put(transaction.kind(),transaction.evidence());
         }
         void retirement(Entry e,Ref proof){heap.verifyRetirement(e.reservation,e.physical,proof);}
         void release(Entry e,Ref proof,Ref receipt,long charge,Map<String,Object> local){verifiedCommit(e,receipt,charge);heap.release(e.reservation,e.physical,e.allocation,proof,local);}
@@ -83,7 +85,10 @@ final class R8NativeMappingAuthorities {
         synchronized void hold(Entry e,Map<String,Object> custody){
             if(e.unknown)return;e.unknown=true;
             Map<String,Object> evidence=new LinkedHashMap<>(custody);
-            if(e.localLedgerTransaction!=null)evidence.put("actual_local_ledger_reservation_transaction_ref",e.localLedgerTransaction.wire());
+            Ref reserve=e.localLedgerTransactions.get(R8NativeBootstrapHeap.LocalTransactionKind.RESERVE);
+            Ref settle=e.localLedgerTransactions.get(R8NativeBootstrapHeap.LocalTransactionKind.SETTLE);
+            if(reserve!=null)evidence.put("actual_local_ledger_reservation_transaction_ref",reserve.wire());
+            if(settle!=null)evidence.put("actual_local_ledger_settlement_transaction_ref",settle.wire());
             heap.holdUnknown(e.reservation,evidence);
         }
     }
@@ -122,11 +127,13 @@ final class R8NativeMappingAuthorities {
             c.heap.verifyBootstrapRole(e.reservation,e.windowsRole);
             Map<String,Object> role=c.supervisor.readNativeAdmissionContent(e.windowsRole);
             if("COMMON_LEDGER".equals(role.get("role"))){
+                Ref reserve=e.localLedgerTransactions.get(R8NativeBootstrapHeap.LocalTransactionKind.RESERVE);
+                require(!e.localLedgerTransactions.containsKey(R8NativeBootstrapHeap.LocalTransactionKind.SETTLE),"Actual common ledger local unused settlement has already been attempted");
                 Ref completion=c.heap.localLedgerTransactionCompletion(e.reservation);
                 Map<String,Object> observed=c.supervisor.readNativeAdmissionContent(completion);
                 require("ACTUAL_NATIVE_LEDGER_PREPAYLOAD_RESERVATION_COMPLETE".equals(observed.get("kind"))&&c.binding.plan().identity().equals(observed.get("identity"))
                         &&c.lease.leaseId().equals(observed.get("lease_id"))&&e.allocation.receipt().wire().equals(observed.get("allocation_ref"))
-                        &&e.localLedgerTransaction!=null&&e.localLedgerTransaction.wire().equals(observed.get("transaction_ref"))
+                        &&reserve!=null&&reserve.wire().equals(observed.get("transaction_ref"))
                         &&observed.get("actual_full_backing_sha256") instanceof String digest&&digest.matches("[0-9a-f]{64}"),
                         "Actual reserved common ledger completion and full backing digest unavailable");
                 e.windowsLedgerCompletion=completion;e.windowsLedgerHash=Json.text(observed.get("actual_full_backing_sha256"));

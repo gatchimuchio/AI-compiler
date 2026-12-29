@@ -53,6 +53,8 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
         void verifyReceipt(LeaseIdentity lease,Binding binding,Receipt receipt);
         /** Access the actual captured stable native memory view, not a Java reference-meter snapshot. */
         NativeCapture capture(LeaseIdentity lease,Ref actualSnapshot);
+        /** Called only after the independent managed-plan verification has accepted the final release. */
+        void acceptVerifiedSettlement(LeaseIdentity lease,Binding binding,Receipt settlement);
     }
     interface NativeCapture extends R8NativeSidecars.Authority {
         Ref snapshotRef();
@@ -150,7 +152,7 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
                 verifyReceipt(lease,terminal,Transition.SETTLE,previous,settlementId,previous.nativeReservation());
                 Snapshot before=snapshot(lease,terminal.beforeSnapshot()),after=snapshot(lease,terminal.afterSnapshot());
                 verifyContinuation(latest,before);verifyRelease(terminal,before,after,previous);verifyFiles(files,terminal);
-                previous=terminal;latest=after;settled=true;
+                previous=terminal;latest=after;settled=true;backing.acceptVerifiedSettlement(lease,binding,terminal);
             }catch(RuntimeException failure){uncertain=true;throw failure;}
         }
 

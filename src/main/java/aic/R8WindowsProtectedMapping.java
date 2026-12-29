@@ -134,7 +134,7 @@ final class R8WindowsProtectedMapping {
     }
     private final Request request;private final Authority authority;private final Native api;private final HostMaterial host;private final Reservation reservation;
     private final Observation actual;private final Committed commit;private final Allocation allocation;private final ResourceScope scope;private final MemorySegment memory;
-    private State state=State.ALLOCATED;private Claim start;private Publication localPublication;private Ref ledgerMutation;private boolean unmapped,closed,proofClosed;
+    private State state=State.ALLOCATED;private Claim start;private Publication localPublication;private final Map<R8NativeBootstrapHeap.LocalTransactionKind,Ref> ledgerMutations=new EnumMap<>(R8NativeBootstrapHeap.LocalTransactionKind.class);private boolean unmapped,closed,proofClosed;
     private PeerState peer=PeerState.NONE;private R8ActorLedger.Identity peerRoot;private Ref peerGate,peerAdmission,peerObserved,peerRetirement;
     private BigInteger peerAddress;private TargetView peerView;private boolean peerMappingInvoked,peerUnmappingInvoked;
     private Ref freshRole,gatedPublication;private String freshHash,gatedHash;private Thread gatedInitializationThread;
@@ -205,9 +205,9 @@ final class R8WindowsProtectedMapping {
     /** Reserve exact common-ledger fields before any target mapping or delegation. */
     synchronized <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction tx,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(tx);Objects.requireNonNull(mutation);Objects.requireNonNull(check);
-        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.NONE&&localPublication!=null&&ledgerMutation==null&&allocation.equals(tx.allocation()),"Actual published local Windows ledger mutation unavailable");
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.NONE&&localPublication!=null&&R8NativeLedgerReservationAccess.firstTransaction(ledgerMutations,tx)&&allocation.equals(tx.allocation()),"Actual published local Windows ledger mutation unavailable");
         try{
-            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutation=tx.evidence();
+            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutations.put(tx.kind(),tx.evidence());
             R8NativeLedgerReservationAccess.Result<T> result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,
                     (offset,bytes)->memory.asSlice(offset,bytes).toByteArray(),
                     (offset,bytes)->memory.asSlice(offset,bytes.length).copyFrom(MemorySegment.ofArray(bytes)));
@@ -350,6 +350,8 @@ final class R8WindowsProtectedMapping {
         require((peer==PeerState.NEVER_MAPPED||peer==PeerState.RETIRED)&&peerRetirement!=null,"Actual target reference retirement unavailable");
         return peerRetirement;
     }
+    synchronized boolean targetMappingUnattempted(){return peer==PeerState.NONE;}
+    synchronized boolean targetRetirementObserved(){return (peer==PeerState.NEVER_MAPPED||peer==PeerState.RETIRED)&&peerRetirement!=null;}
     /** A live mapped peer may retire through the complete independently reconciled actor history. */
     synchronized Ref retireTargetAfterExit(Ref actualNativeTerminalHistory)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(actualNativeTerminalHistory);
