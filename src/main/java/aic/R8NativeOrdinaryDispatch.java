@@ -42,6 +42,8 @@ final class R8NativeOrdinaryDispatch {
                                                    Label capacity,Label unavailable,Label denied,Label invalid);
         R8NativeStorageCustody.GateGrant storageAtomicGate(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label invalid);
         R8NativeStorageCustody.SharedLeafGrant storageSharedLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
+        R8NativeRawStorageCustody.Grant storageRawLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
+        R8NativeOrdinaryStorageView.Grant storageViewLeaf(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant custody,R8NativeStorageCustody.Leaf leaf,Label unavailable,Label denied,Label invalid);
         R8NativeStorageCustody.Start storageCustodyStarted(R8WordBuilder b,R8NativeStorageCustody.Context context,R8NativeStorageCustody.Grant grant,Reg outerStart,Label unknown);
         /** Actual protected raw storage scope/escape policy, selected before effects and checked under the directory gate. */
         RawStorageGrant rawStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg bits,boolean read,boolean move,Label unavailable,Label denied,Label invalid);
@@ -112,7 +114,7 @@ final class R8NativeOrdinaryDispatch {
                                  Binding binding,RegisteredGlobal registered,Label unknown){
         Environment env=binding.managed();boolean write=!read||move;
         boolean projectedGlobalMove=move&&ref!=null&&"NONOWNING".equals(ref.type().field("ownership"));
-        boolean scopedShared=R8NativeStorageCustody.needsAtomicGate(env.graph(),referent),qualifiedCopy=referent.copyable()&&scopedShared;
+        boolean scopedShared=R8NativeStorageCustody.needsAtomicGate(env.graph(),referent),qualifiedCopy=referent.copyable()&&R8NativeAggregateMemory.scopeBound(env.graph(),referent);
         boolean projectedGlobalStore=ref!=null&&"NONOWNING".equals(ref.type().field("ownership"))&&(!read&&referent.linear()||qualifiedCopy&&!move);
         boolean custodyOperation=(referent.linear()&&write||qualifiedCopy)&&(registered!=null||projectedGlobalMove||projectedGlobalStore);
         boolean protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(referent),aggregate=R8NativeAggregateMemory.supports(env.graph(),referent),

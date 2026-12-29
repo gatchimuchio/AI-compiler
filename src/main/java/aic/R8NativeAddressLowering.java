@@ -97,9 +97,7 @@ final class R8NativeAddressLowering {
                 equal(builder,binding.actorGeneration(),ordinary.actorGeneration(),invalid);equal(builder,binding.sourceSite(),ordinary.sourceSite(),invalid);
                 Reference ref=selectGlobal(builder,directory,node,decl,binding,unavailable,denied,invalid).reference();
                 if(R8NativeManagedLowering.supportsProtectedLeaf(decl.type())||R8NativeAggregateMemory.supports(graph,decl.type())){
-                    // COPY of a scope-bound reference still requires an exact same-scope retained view.
-                    if(R8NativeAggregateMemory.scopeBound(graph,decl.type())&&(read||!decl.type().linear())&&!R8NativeStorageCustody.needsAtomicGate(graph,decl.type()))
-                        equal(builder,field(builder,ref.allocation(),"AllocationHeader","scope_id"),binding.runtime().scope(),unavailable);
+                    // Scope-bound copies and moves use the registered storage custody preflight.
                     binding.authority().globalValue(builder,binding.runtime(),directory,current(builder,binding,invalid),decl,ref,read,read?null:operands.get(0),unavailable,denied,invalid);
                 }
                 return ref;

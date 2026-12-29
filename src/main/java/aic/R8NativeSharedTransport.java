@@ -8,6 +8,7 @@ import aic.R8NativeArenaAllocator.SharedViewTransition;
 import aic.R8NativeManagedLowering.Environment;
 import aic.R8NativeManagedLowering.ValueShape;
 import aic.R8TypedCore.Type;
+import java.util.List;
 import java.util.Objects;
 import static aic.R8NativeGuardLowering.*;
 
@@ -27,12 +28,13 @@ final class R8NativeSharedTransport {
     record SpawnReservation(Runtime runtime,SharedTransportGrant grant,Reg spawnReservation,Reg reservationEvidence){}
     record SpawnArgument(int ordinal,R8NativeValueLowering.Slot source,R8TypedCore.ParamSpec parameter,R8NativeSharedBoundary.Leaf leaf){
         SpawnArgument(int ordinal,R8NativeValueLowering.Slot source,R8TypedCore.ParamSpec parameter){this(ordinal,source,parameter,null);}
-        SpawnArgument{if(ordinal<0||!source.type().equals(parameter.type())||!java.util.Set.of("BORROW","SHARE_SYNC","MOVE").contains(parameter.passMode())||leaf!=null&&leaf.argumentOrdinal()!=ordinal||parameter.passMode().equals("MOVE")&&(leaf==null||!leaf.controlMove()))
+        SpawnArgument{if(ordinal<0||!source.type().equals(parameter.type())||!java.util.Set.of("BORROW","SHARE_SYNC","MOVE").contains(parameter.passMode())||leaf!=null&&leaf.argumentOrdinal()!=ordinal||parameter.passMode().equals("MOVE")&&(leaf==null||!leaf.controlMove()&&!leaf.viewMove()))
             throw invalid("Spawn shared argument must preserve the exact scoped parameter and explicit unique MOVE policy");}
         Type target(){return leaf==null?parameter.type():leaf.type();}
         ValueShape value(){return leaf==null?source.managed():leaf.source();}
         java.util.List<R8LegalIR.PathStep> path(){return leaf==null?java.util.List.of():leaf.path();}
         boolean controlMove(){return leaf!=null&&leaf.controlMove();}
+        boolean viewMove(){return leaf!=null&&leaf.viewMove();}
     }
     record PendingStart(SpawnArgument argument,SpawnReservation reservation,R8NativeArenaAllocator.IdentityRange identities){}
     record PublishedStart(PendingStart pending,SharedViewTransition actual){}
@@ -55,6 +57,7 @@ final class R8NativeSharedTransport {
         Label refused=b.label("shared-spawn-stage-refused"),invalid=b.label("shared-spawn-stage-unknown"),done=b.label("shared-spawn-stage-ready");
         acquire(b,atomic);acquire(b,gate);
         if(argument.controlMove())R8NativeArenaAllocator.stageSharedControlMoveLocked(b,runtime,directory,env,argument.value(),argument.target(),grant,null,refused,refused,invalid);
+        else if(argument.viewMove())R8NativeArenaAllocator.stageSharedSpawnViewMoveLocked(b,runtime,directory,env,argument.value(),argument.target(),grant,refused,refused,invalid);
         else R8NativeArenaAllocator.stageSharedSpawnLocked(b,runtime,directory,env,argument.value(),argument.target(),grant,refused,refused,invalid);
         release(b,gate);release(b,atomic);b.jump(done);
         b.mark(refused);release(b,gate);release(b,atomic);b.jump(denied);
@@ -71,6 +74,7 @@ final class R8NativeSharedTransport {
         acquire(b,atomic);acquire(b,gate);
         SharedViewTransition view;
         if(pending.argument().controlMove())view=R8NativeArenaAllocator.sharedSpawnControlMoveLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,start,pending.identities(),heldUnknown,heldUnknown,heldUnknown,heldUnknown);
+        else if(pending.argument().viewMove())view=R8NativeArenaAllocator.sharedSpawnViewMoveLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,start,pending.identities(),heldUnknown,heldUnknown,heldUnknown,heldUnknown);
         else view=R8NativeArenaAllocator.sharedSpawnLocked(b,runtime,directory,env,pending.argument().value(),pending.argument().target(),grant,start,pending.identities(),heldUnknown,heldUnknown,heldUnknown,heldUnknown);
         release(b,gate);release(b,atomic);b.jump(done);
         // Physical birth already occurred. Never retry a partially finished batch or publish an ordinary handle.
@@ -167,8 +171,10 @@ final class R8NativeSharedTransport {
         expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);
         equal(b,field(b,lease,"LeaseRecord","shared_scope"),reservation.pending().sourceUse().sharedScopeId(),denied);
     }
-    record FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation,boolean controlMove){
-        FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation){this(frameTicket,sourceDescriptor,recipientDescriptor,observation,false);}
+    record FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation,boolean controlMove,boolean viewMove){
+        FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation){this(frameTicket,sourceDescriptor,recipientDescriptor,observation,false,false);}
+        FrameReceipt(Reg frameTicket,Reg sourceDescriptor,Reg recipientDescriptor,Reg observation,boolean controlMove){this(frameTicket,sourceDescriptor,recipientDescriptor,observation,controlMove,false);}
+        FrameReceipt{if(controlMove&&viewMove)throw invalid("Shared receipt cannot denote two transfer kinds");}
     }
     interface FrameAuthority {
         FrameReservation admit(R8WordBuilder b,Environment env,FrameAdmission frame,R8NativeSharedBoundary.Leaf leaf,Label unavailable,Label unknown);
@@ -192,6 +198,7 @@ final class R8NativeSharedTransport {
         acquire(b,atomic);acquire(b,gate);
         verifyReturnSource(b,env,directory,leaf,reservation,refused,unresolved);
         if(leaf.controlMove())R8NativeArenaAllocator.stageSharedControlMoveLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,refused,refused,unresolved);
+        else if(leaf.viewMove()){for(Reg absent:List.of(grant.sourceClock(),grant.recipientClock(),grant.handoffEvent()))constant(b,absent,0,unresolved);R8NativeArenaAllocator.stageSharedRegisteredLocked(b,runtime,directory,env,leaf.source(),grant,frame,b.literal(0),refused,refused,unresolved);}
         else R8NativeArenaAllocator.stageSharedFrameLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,refused,refused,unresolved);
         release(b,gate);release(b,atomic);b.jump(done);
         b.mark(refused);release(b,gate);release(b,atomic);nonzero(b,authority.notStarted(b,frame,leaf,reservation,unknown),unknown);b.jump(denied);
@@ -210,10 +217,11 @@ final class R8NativeSharedTransport {
         verifyReturnSource(b,env,directory,leaf,reservation,refused,unresolved);
         SharedViewTransition actual;
         if(leaf.controlMove())actual=R8NativeArenaAllocator.sharedFrameControlMoveLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,pending.identities(),growth,refused,stale,unresolved);
+        else if(leaf.viewMove()){for(Reg absent:List.of(grant.sourceClock(),grant.recipientClock(),grant.handoffEvent()))constant(b,absent,0,unresolved);actual=R8NativeArenaAllocator.sharedRegisteredLocked(b,runtime,directory,env,leaf.source(),grant,frame,b.literal(0),pending.identities(),growth,refused,stale,unresolved);}
         else actual=R8NativeArenaAllocator.sharedFrameLocked(b,runtime,directory,env,leaf.source(),leaf.type(),grant,frame,pending.identities(),growth,refused,stale,unresolved);
         release(b,gate);release(b,atomic);
         FrameReceipt receipt=Objects.requireNonNull(authority.committed(b,frame,leaf,reservation,actual,unknown),"Exact private frame handoff receipt required");
-        if(receipt.controlMove()!=leaf.controlMove()||actual.controlMove()!=leaf.controlMove())throw invalid("Actual shared control MOVE receipt differs from selected policy");
+        if(receipt.controlMove()!=leaf.controlMove()||actual.controlMove()!=leaf.controlMove()||receipt.viewMove()!=leaf.viewMove()||actual.viewMove()!=leaf.viewMove())throw invalid("Actual shared MOVE receipt differs from selected policy");
         equal(b,receipt.frameTicket(),frame.frameTicket(),unknown);equal(b,receipt.sourceDescriptor(),leaf.source().single(),unknown);
         equal(b,receipt.recipientDescriptor(),actual.descriptorId(),unknown);nonzero(b,receipt.observation(),unknown);b.jump(done);
         // The exact bounded pre-reservation became unavailable. Do not retry a partially committed frame or recreate a view.

@@ -257,7 +257,7 @@ final class R8NativeAggregateMemory {
         }
         Label inactive=b.label("aggregate-node-inactive");b.branchZero(active,inactive);
         boolean protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(type),functionRef=type.kind()==TypeKind.FUNCTION_REF,rawPointer=type.kind()==TypeKind.RAW_PTR,special=specialCarrier(type),tagged=type.kind()==TypeKind.UNION||type.kind()==TypeKind.VARIANT;
-        if(c.crossScope()!=null&&(rawPointer||type.kind()==TypeKind.REFERENCE&&!"OWNER".equals(type.field("ownership"))&&!R8NativeStorageCustody.qualifiedShared(type)))constant(b,c.crossScope(),0,c.unavailable());
+        if(c.crossScope()!=null&&type.kind()==TypeKind.REFERENCE&&!"OWNER".equals(type.field("ownership"))&&!R8NativeStorageCustody.qualifiedShared(type)&&!protectedLeaf)constant(b,c.crossScope(),0,c.unavailable());
         if(c.read()&&(tagged||protectedLeaf||functionRef||special&&(!rawPointer||c.dynamic()!=null)||c.move()&&(suffix.isEmpty()||type.linear())))b.move(selected,cell(c,node,true));
         if(protectedLeaf){
             if(c.read())readPieces(c,value,offset);var actual=R8NativeManagedLowering.protectedValue(b,c.env(),c.directory(),value,c.ownership(),c.invalid());b.move(descriptor,actual.id());b.move(owner,actual.ownerScope());

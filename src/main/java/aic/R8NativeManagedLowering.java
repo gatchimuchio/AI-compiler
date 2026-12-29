@@ -267,23 +267,10 @@ final class R8NativeManagedLowering {
             Label empty=b.label("protected-null-reference"),finish=b.label("protected-reference-valid");
             b.branchZero(id,empty);
             Reference ref=reference(b,directory,id,e.index(b,type),denied,invalid);
-            equal(b,field(b,ref.descriptor(),"DescriptorHeader","owner_actor_id"),e.actor(),denied);
-            equal(b,field(b,ref.descriptor(),"DescriptorHeader","scope_id"),e.scope(),denied);
-            equal(b,field(b,ref.payload(),"ReferencePayload","owner_actor_id"),e.actor(),denied);
-            constant(b,ref.rights(),type.field("rights").equals("RO")?1:3,denied);
-            Reg owner=lookup(b,table(b,directory,"OwnerScopeRecord",invalid),field(b,ref.allocation(),"AllocationHeader","scope_id"),invalid);
-            equal(b,field(b,owner,"OwnerScopeRecord","actor_id"),field(b,ref.allocation(),"AllocationHeader","owner_actor_id"),invalid);
-            equal(b,field(b,owner,"OwnerScopeRecord","lifetime_id"),ref.life(),invalid);
-            Label leased=b.label("protected-reference-leased"),authority=b.label("protected-reference-authorized");
-            b.branchZero(eq(b,ref.leaseId(),b.literal(0)),leased);
-            equal(b,field(b,ref.allocation(),"AllocationHeader","owner_actor_id"),e.actor(),denied);b.jump(authority);
-            b.mark(leased);Reg lease=lookup(b,table(b,directory,"LeaseRecord",invalid),ref.leaseId(),invalid);
-            expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);
-            equal(b,field(b,lease,"LeaseRecord","allocation_id"),ref.allocationId(),invalid);equal(b,field(b,lease,"LeaseRecord","generation"),ref.generation(),invalid);
-            equal(b,field(b,lease,"LeaseRecord","holder_scope"),e.scope(),denied);b.mark(authority);
+            liveIdentity(b,ref,type,e,directory,denied,invalid);
             if(type.linear()){
-                if(type.field("ownership").equals("OWNER"))constant(b,ref.leaseId(),0,denied);else nonzero(b,ref.leaseId(),denied);
-                guardLinearRegion(b,directory,ref.allocation(),ref.allocationId(),ref.generation(),ref.leaseId(),type.field("ownership").equals("OWNER"),denied,invalid);
+                if(type.field("ownership").equals("OWNER"))guardLinearRegion(b,directory,ref.allocation(),ref.allocationId(),ref.generation(),ref.leaseId(),true,denied,invalid);
+                else if(!type.field("ownership").equals("NONOWNING"))guardLinearRegion(b,directory,ref.allocation(),ref.allocationId(),ref.generation(),ref.leaseId(),false,denied,invalid);
                 b.move(ownerScope,e.scope());
             }
             b.jump(finish);b.mark(empty);if(!R8TypedCore.bool(type.definition(),"nullable"))b.jump(denied);b.mark(finish);

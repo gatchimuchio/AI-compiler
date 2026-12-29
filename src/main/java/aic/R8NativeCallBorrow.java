@@ -19,20 +19,24 @@ import static aic.R8NativeGuardLowering.*;
 final class R8NativeCallBorrow {
     private R8NativeCallBorrow(){}
     record Leaf(int argumentOrdinal,int pieceOrdinal,List<R8LegalIR.PathStep> path,ParamSpec parameter,Type type,Reg source,Reg active,boolean write){
-        Leaf{path=List.copyOf(path);} boolean copying(){return parameter.passMode().equals("COPY");}
+        Leaf{path=List.copyOf(path);} boolean copying(){return parameter.passMode().equals("COPY");} boolean moving(){return parameter.passMode().equals("MOVE");}
     }
     record Plan(int ordinal,ParamSpec parameter,Slot original,Slot snapshot,List<Leaf> leaves){
         Plan{leaves=List.copyOf(leaves);}
     }
     private static boolean ordinary(Type type){return type.kind()==TypeKind.REFERENCE&&"ORDINARY".equals(type.field("access_mode"));}
+    private static boolean movingView(Type type){
+        return ordinary(type)&&type.linear()&&type.movable()&&type.field("ownership").equals("NONOWNING")&&type.field("rights").equals("RW");
+    }
     static boolean needsTransport(ParamSpec parameter,Slot source){
         return source.pieces().stream().anyMatch(p->ordinary(p.type())&&(parameter.passMode().equals("BORROW")||
-                parameter.passMode().equals("COPY")&&p.type().copyable()&&p.type().field("ownership").equals("NONOWNING")));
+                parameter.passMode().equals("COPY")&&p.type().copyable()&&p.type().field("ownership").equals("NONOWNING")||parameter.passMode().equals("MOVE")&&movingView(p.type())));
     }
     static Plan plan(R8WordBuilder b,Environment env,int ordinal,ParamSpec parameter,Slot source,Label invalid){
         if(ordinal<0||!needsTransport(parameter,source)||!parameter.type().equals(source.type()))throw invalid("Exact ordinary reference loan parameter required");
-        boolean copying=parameter.passMode().equals("COPY");String kind="NONE";
+        boolean copying=parameter.passMode().equals("COPY"),moving=parameter.passMode().equals("MOVE");String kind="NONE";
         if(copying){if(!source.type().copyable())throw invalid("Private reference COPY requires exact recursively copyable parameter");}
+        else if(moving){if(!source.type().movable())throw invalid("Private nonowner MOVE requires an exact movable parameter");}
         else{
             var policy=parameter.borrowPolicy();kind=R8TypedCore.text(policy,"kind");
             String lifetime=R8TypedCore.text(policy,"lifetime"),escape=R8TypedCore.text(policy,"escape");
@@ -45,7 +49,7 @@ final class R8NativeCallBorrow {
         Slot snapshot=new Slot(source.id(),source.type(),source.pieces(),R8NativeValueLowering.snapshotActive(b,env.graph(),source,invalid));
         List<Leaf> leaves=new ArrayList<>();
         for(int i=0;i<source.pieces().size();i++){
-            var piece=source.pieces().get(i);if(!ordinary(piece.type())||copying&&(!piece.type().copyable()||!piece.type().field("ownership").equals("NONOWNING")))continue;
+            var piece=source.pieces().get(i);if(!ordinary(piece.type())||copying&&(!piece.type().copyable()||!piece.type().field("ownership").equals("NONOWNING"))||moving&&!movingView(piece.type()))continue;
             if(piece.bitWidth()!=64)throw invalid("Exact ordinary reference descriptor word required");
             Reg active=R8NativeSharedBoundary.activePath(b,env.graph(),snapshot,piece.path(),piece.type());
             leaves.add(new Leaf(ordinal,i,piece.path(),parameter,piece.type(),snapshot.registers().get(i),active,kind.equals("WRITE")));
@@ -105,6 +109,7 @@ final class R8NativeCallBorrow {
     }
     private static void preflightPair(R8WordBuilder b,Candidate first,Candidate second,Label conflict){
         Label skip=b.label("frame-borrow-inactive-pair");b.branchZero(first.live(),skip);b.branchZero(second.live(),skip);
+        if(first.leaf().moving()||second.leaf().moving())constant(b,eq(b,first.actual().sourceId(),second.actual().sourceId()),0,conflict);
         b.branchZero(first.actual().access(),skip);b.branchZero(second.actual().access(),skip);
         Reg write=binary(b,"OR",eq(b,first.actual().access(),b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"))),
                 eq(b,second.actual().access(),b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"))));b.branchZero(write,skip);
@@ -175,9 +180,11 @@ final class R8NativeCallBorrow {
             Label alias=b.label("frame-copy-unleased"),ready=b.label("frame-loan-publication-ready");b.branchZero(actual.access(),alias);
             var prepared=R8NativeArenaAllocator.prepareCallBorrowLocked(b,rt,directory,actual,reserved.identities(),postStart,postStart);
             bindPublished(b,receipt,R8NativeArenaAllocator.commitCallBorrowLocked(b,prepared));b.jump(ready);
-            b.mark(alias);if(!leaf.copying())b.jump(postStart);
+            b.mark(alias);if(!leaf.copying()&&!leaf.moving())b.jump(postStart);
             var view=R8NativeArenaAllocator.prepareCallCopyViewLocked(b,rt,directory,actual,reserved.identities(),postStart,postStart);
-            bindPublished(b,receipt,R8NativeArenaAllocator.commitCallCopyViewLocked(b,view));b.mark(ready);b.mark(skip);
+            bindPublished(b,receipt,R8NativeArenaAllocator.commitCallCopyViewLocked(b,view));b.mark(ready);
+            if(leaf.moving())R8NativeArenaAllocator.commitScopedAliasMoveLocked(b,rt,directory,leaf.source(),env.index(b,leaf.type()),postStart);
+            b.mark(skip);
         }
         PreparedReceipt actual=Objects.requireNonNull(authority.prepareReceiptLocked(b,frame,reserved,loans,start.evidence(),postStart));
         nonzero(b,actual.identity(),postStart);pointer(b,actual.row(),8,postStart);authority.commitReceiptLocked(b,actual);
@@ -191,8 +198,10 @@ final class R8NativeCallBorrow {
     }
 
     private static CallBorrowCandidate preflightLeaf(R8WordBuilder b,Runtime rt,Environment env,Reg directory,Frame frame,Leaf leaf,Label refused,Label invalid){
-        return leaf.copying()?R8NativeArenaAllocator.preflightCallCopyLocked(b,rt,directory,leaf.source(),env.index(b,leaf.type()),frame.recipientScope(),refused,invalid):
+        CallBorrowCandidate actual=leaf.copying()||leaf.moving()?R8NativeArenaAllocator.preflightCallCopyLocked(b,rt,directory,leaf.source(),env.index(b,leaf.type()),frame.recipientScope(),refused,invalid):
                 R8NativeArenaAllocator.preflightCallBorrowLocked(b,rt,directory,leaf.source(),env.index(b,leaf.type()),frame.recipientScope(),leaf.write(),leaf.type().linear(),refused,invalid);
+        if(leaf.moving())R8NativeArenaAllocator.stageOrdinaryViewMoveLocked(b,rt,directory,actual.source(),leaf.source(),b.literal(0),refused,invalid);
+        return actual;
     }
     private static void bindPublished(R8WordBuilder b,LoanReceipt receipt,R8NativeArenaAllocator.LeaseTransition published){
         b.move(receipt.descriptor(),published.descriptorId());b.move(receipt.lease(),published.leaseId());b.move(receipt.allocation(),published.allocationId());b.move(receipt.generation(),published.generation());
@@ -337,26 +346,29 @@ final class R8NativeCallBorrow {
     record CopyReturnLeaf(int pieceOrdinal,List<R8LegalIR.PathStep> path,Type type,Reg source,Reg active){
         CopyReturnLeaf{path=List.copyOf(path);}
     }
-    record CopyReturnPlan(R8TypedCore.Function function,Slot original,Slot snapshot,List<CopyReturnLeaf> leaves){
+    record CopyReturnPlan(R8TypedCore.Function function,Slot original,Slot snapshot,List<CopyReturnLeaf> leaves,boolean moving){
         CopyReturnPlan{leaves=List.copyOf(leaves);}
     }
     static boolean needsCopyReturn(Slot source){
         return source.type().copyable()&&source.pieces().stream().anyMatch(p->ordinary(p.type())&&p.type().copyable()&&p.type().field("ownership").equals("NONOWNING"));
     }
-    static CopyReturnPlan planCopyReturn(R8WordBuilder b,Environment env,R8TypedCore.Function function,Slot original,Label invalid){
-        if(env.graph().functions().get(function.id())!=function||!original.type().equals(function.signature().resultType())||!needsCopyReturn(original))
-            throw invalid("Exact copyable ordinary nonowner return required");
+    static boolean needsMoveReturn(Slot source){return source.type().movable()&&source.pieces().stream().anyMatch(p->movingView(p.type()));}
+    static CopyReturnPlan planCopyReturn(R8WordBuilder b,Environment env,R8TypedCore.Function function,Slot original,Label invalid){return planScopedReturn(b,env,function,original,false,invalid);}
+    static CopyReturnPlan planMoveReturn(R8WordBuilder b,Environment env,R8TypedCore.Function function,Slot original,Label invalid){return planScopedReturn(b,env,function,original,true,invalid);}
+    private static CopyReturnPlan planScopedReturn(R8WordBuilder b,Environment env,R8TypedCore.Function function,Slot original,boolean moving,Label invalid){
+        if(env.graph().functions().get(function.id())!=function||!original.type().equals(function.signature().resultType())||!(moving?needsMoveReturn(original):needsCopyReturn(original)))
+            throw invalid("Exact scoped ordinary nonowner return required");
         var policy=R8TypedCore.record(R8TypedCore.record(function.syntax().field("attributes")).field("result_policy"));
-        if(!R8TypedCore.text(policy,"kind").equals("COPY"))throw invalid("Declared COPY result required");
+        if(!R8TypedCore.text(policy,"kind").equals(moving?"MOVE":"COPY"))throw invalid("Exact declared scoped result transfer required");
         Slot snapshot=new Slot(original.id(),original.type(),original.pieces(),R8NativeValueLowering.snapshotActive(b,env.graph(),original,invalid));
         List<CopyReturnLeaf> leaves=new ArrayList<>();
         for(int i=0;i<original.pieces().size();i++){
-            var piece=original.pieces().get(i);if(!ordinary(piece.type())||!piece.type().copyable()||!piece.type().field("ownership").equals("NONOWNING"))continue;
+            var piece=original.pieces().get(i);if(moving?!movingView(piece.type()):!ordinary(piece.type())||!piece.type().copyable()||!piece.type().field("ownership").equals("NONOWNING"))continue;
             if(piece.bitWidth()!=64)throw invalid("Exact ordinary nonowner descriptor word required");
             leaves.add(new CopyReturnLeaf(i,piece.path(),piece.type(),snapshot.registers().get(i),
                     R8NativeSharedBoundary.activePath(b,env.graph(),snapshot,piece.path(),piece.type())));
         }
-        return new CopyReturnPlan(function,original,snapshot,leaves);
+        return new CopyReturnPlan(function,original,snapshot,leaves,moving);
     }
     record CopyReturnReservation(Runtime runtime,Reg ticket,Reg atomicGate,Reg reservationEvidence,IdentityRange identities,CopyReturnAuthority authority){}
     /** Actual surviving original lifetime and actual recipient view/ancestor authority for one active COPY result path. */
@@ -402,6 +414,14 @@ final class R8NativeCallBorrow {
     /** Preserve all active nonowner source carriers; only actual recipient views replace the copied result's private words. */
     static CopyReturnResult emitCopyReturn(R8WordBuilder b,Environment env,Frame frame,CopyReturnReservation reserved,CopyReturnPlan plan,
                                             Slot preparedValue,Label invalid){
+        if(plan.moving())throw invalid("Actual COPY return plan required");return emitScopedReturn(b,env,frame,reserved,plan,preparedValue,invalid);
+    }
+    static CopyReturnResult emitMoveReturn(R8WordBuilder b,Environment env,Frame frame,CopyReturnReservation reserved,CopyReturnPlan plan,
+                                            Slot preparedValue,Label invalid){
+        if(!plan.moving())throw invalid("Actual nonowner MOVE return plan required");return emitScopedReturn(b,env,frame,reserved,plan,preparedValue,invalid);
+    }
+    private static CopyReturnResult emitScopedReturn(R8WordBuilder b,Environment env,Frame frame,CopyReturnReservation reserved,CopyReturnPlan plan,
+                                            Slot preparedValue,Label invalid){
         Runtime rt=reserved.runtime();CopyReturnAuthority authority=Objects.requireNonNull(reserved.authority());
         if(!rt.context().equals(env.context())||!rt.actor().equals(env.actor())||!rt.scope().equals(env.scope())||
                 !preparedValue.type().equals(plan.original().type())||!preparedValue.pieces().equals(plan.original().pieces()))throw invalid("Actual ordinary COPY return context/shape differs");
@@ -429,9 +449,14 @@ final class R8NativeCallBorrow {
             CopyReturnGrant grant=Objects.requireNonNull(authority.grantLocked(b,frame,reserved,plan,leaf,denied,denied,uncertain));
             var actual=R8NativeArenaAllocator.preflightCopyReturnLocked(b,rt,directory,leaf.source(),env.index(b,leaf.type()),frame.recipientScope(),grant.recipientLease(),denied,uncertain);
             verifyCopyReturnGrant(b,env,frame,reserved,leaf,grant,actual,denied,uncertain);
+            if(plan.moving())R8NativeArenaAllocator.stageOrdinaryViewMoveLocked(b,rt,directory,actual.source(),leaf.source(),b.literal(0),denied,uncertain);
             b.move(parent,grant.recipientLease());b.move(receipt.rights(),actual.source().rights());b.literal(live,1);b.move(count,checkedAdd(b,count,b.literal(1),uncertain));b.jump(skip);
             b.mark(nullValue);if(!R8TypedCore.bool(leaf.type().definition(),"nullable"))b.jump(denied);b.mark(skip);
             staged.add(new CopyReturnStaged(receipt,live,parent));
+        }
+        if(plan.moving())for(int i=0;i<copies.size();i++)for(int j=0;j<i;j++){
+            var a=copies.get(i);var c=copies.get(j);Label skip=b.label("move-return-inactive-pair");b.branchZero(a.present(),skip);b.branchZero(c.present(),skip);
+            constant(b,eq(b,a.leaf().source(),c.leaf().source()),0,denied);b.mark(skip);
         }
         R8NativeArenaAllocator.preflightCallBorrowCapacity(b,directory,count,b.literal(0),denied,uncertain);
         Start start=Objects.requireNonNull(authority.startLocked(b,frame,reserved,plan,count,uncertain));b.move(startEvidence,start.evidence());
@@ -440,10 +465,13 @@ final class R8NativeCallBorrow {
             Label skip=b.label("copy-return-no-view");b.branchZero(item.live(),skip);var receipt=item.receipt();var leaf=receipt.leaf();
             var actual=R8NativeArenaAllocator.preflightCopyReturnLocked(b,rt,directory,leaf.source(),env.index(b,leaf.type()),frame.recipientScope(),item.recipientLease(),postStart,postStart);
             equal(b,actual.source().rights(),receipt.rights(),postStart);
+            if(plan.moving())R8NativeArenaAllocator.stageOrdinaryViewMoveLocked(b,rt,directory,actual.source(),leaf.source(),b.literal(0),postStart,postStart);
             var prepared=R8NativeArenaAllocator.prepareCopyReturnLocked(b,rt,directory,actual,reserved.identities(),postStart,postStart);
             var published=R8NativeArenaAllocator.commitCopyReturnLocked(b,prepared);
             b.move(receipt.descriptor(),published.descriptorId());b.move(receipt.recipientLease(),published.leaseId());
-            b.move(receipt.allocation(),published.allocationId());b.move(receipt.generation(),published.generation());b.mark(skip);
+            b.move(receipt.allocation(),published.allocationId());b.move(receipt.generation(),published.generation());
+            if(plan.moving())R8NativeArenaAllocator.commitScopedAliasMoveLocked(b,rt,directory,leaf.source(),env.index(b,leaf.type()),postStart);
+            b.mark(skip);
         }
         PreparedReceipt receipt=Objects.requireNonNull(authority.prepareReceiptLocked(b,frame,reserved,plan,copies,start.evidence(),postStart));
         nonzero(b,receipt.identity(),postStart);pointer(b,receipt.row(),8,postStart);authority.commitReceiptLocked(b,receipt);
@@ -453,5 +481,76 @@ final class R8NativeCallBorrow {
         b.mark(uncertain);b.mark(unlockUnknown);release(b,gate);release(b,atomic);b.jump(held);
         b.mark(held);b.move(observation,authority.unresolved(b,frame,reserved,plan,copies,startEvidence));b.literal(status,2);b.jump(done);
         b.mark(done);return new CopyReturnResult(status,observation,result,copies);
+    }
+
+    /** Actual retained call lease, independent of whether its original view remains LIVE. */
+    record CloseLoan(Reg present,Reg lease,Reg allocation,Reg generation,Reg access,Reg originalReceipt,Reg authorization,
+                     Reg disposition,Reg settlementEvidence,Reg returnedDescriptor,Reg returnedType,Reg recipientScope){}
+    record CloseReservation(Runtime runtime,R8NativeScopeRetirement.Closure closure,Reg ticket,Reg atomicGate,Reg reservationEvidence,CloseAuthority authority){}
+    record CloseResult(Reg status,Reg observation){}
+    interface CloseAuthority{
+        Start startLocked(R8WordBuilder b,CloseReservation reserved,List<CloseLoan> loans,Reg retireCount,Label unknown);
+        PreparedReceipt prepareReceiptLocked(R8WordBuilder b,CloseReservation reserved,List<CloseLoan> loans,Reg start,Label unknown);
+        void commitReceiptLocked(R8WordBuilder b,PreparedReceipt receipt);
+        Reg refused(R8WordBuilder b,CloseReservation reserved,Reg knownStartObservation);
+        Reg unresolved(R8WordBuilder b,CloseReservation reserved,List<CloseLoan> loans,Reg startObservation);
+    }
+    private record ClosingLoan(CloseLoan loan,Reg retire,R8NativeArenaAllocator.LeaseOnlyRetirement prepared){}
+    /** Disposition 0 actual live lease retire; 1 independently observed RELEASED; 2 actual RETURN_BORROW holder rebind. */
+    static CloseResult close(R8WordBuilder b,Environment env,CloseReservation reserved,List<CloseLoan> loans,Label invalid){
+        Runtime rt=reserved.runtime();CloseAuthority authority=Objects.requireNonNull(reserved.authority());
+        if(!rt.context().equals(env.context())||!rt.actor().equals(env.actor())||!rt.scope().equals(env.scope()))throw invalid("Actual private frame loan closure context required");
+        Reg count=b.fresh(),status=b.fresh(),observation=b.fresh(),startEvidence=b.fresh();for(Reg r:List.of(count,status,observation,startEvidence))b.literal(r,0);
+        List<ClosingLoan> prepared=new ArrayList<>();Reg directory=directory(b,rt.context(),invalid),gate=directoryLock(b,directory),atomic=reserved.atomicGate();
+        pointer(b,atomic,4,invalid);constant(b,eq(b,gate,atomic),0,invalid);
+        Label denied=b.label("frame-lease-close-refused"),uncertain=b.label("frame-lease-close-preflight-unknown"),postStart=b.label("frame-lease-close-started-unknown"),
+                unlock=b.label("frame-lease-close-unlock"),held=b.label("frame-lease-close-held"),done=b.label("frame-lease-close-result");
+        acquire(b,atomic);acquire(b,gate);R8NativeScopeRetirement.verifyFrameClosureLocked(b,rt,directory,reserved.closure(),denied,uncertain);
+        nonzero(b,reserved.ticket(),uncertain);nonzero(b,reserved.reservationEvidence(),uncertain);
+        for(CloseLoan loan:loans){
+            Reg retire=b.fresh();b.literal(retire,0);Label skip=b.label("frame-lease-close-absent"),settled=b.label("frame-lease-close-already-settled"),
+                    returned=b.label("frame-lease-close-returned");
+            b.branchZero(loan.present(),skip);nonzero(b,loan.originalReceipt(),uncertain);nonzero(b,loan.authorization(),uncertain);
+            b.branchZero(eq(b,loan.disposition(),b.literal(0)),settled);
+            var actual=R8NativeScopeRetirement.prepareFrameLeaseLocked(b,rt,directory,reserved.closure(),loan.allocation(),loan.generation(),loan.lease(),loan.access(),loan.authorization(),denied,uncertain);
+            b.literal(retire,1);b.move(count,checkedAdd(b,count,b.literal(1),uncertain));b.jump(skip);
+            b.mark(settled);nonzero(b,loan.settlementEvidence(),uncertain);
+            Reg lease=lookup(b,table(b,directory,"LeaseRecord",uncertain),loan.lease(),uncertain);
+            equal(b,field(b,lease,"LeaseRecord","allocation_id"),loan.allocation(),uncertain);equal(b,field(b,lease,"LeaseRecord","generation"),loan.generation(),uncertain);
+            Reg access=field(b,lease,"LeaseRecord","access");
+            b.branchZero(eq(b,loan.disposition(),b.literal(1)),returned);
+            expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED"),denied);
+            equal(b,field(b,lease,"LeaseRecord","holder_scope"),rt.scope(),denied);equal(b,access,loan.access(),denied);b.jump(skip);
+            b.mark(returned);constant(b,loan.disposition(),2,denied);expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);
+            equal(b,field(b,lease,"LeaseRecord","holder_scope"),loan.recipientScope(),denied);require(b,not(b,eq(b,loan.recipientScope(),rt.scope())),denied);
+            require(b,binary(b,"OR",eq(b,access,loan.access()),and(b,eq(b,loan.access(),b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"))),
+                    eq(b,access,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ"))))),denied);
+            Reference replacement=reference(b,directory,loan.returnedDescriptor(),loan.returnedType(),denied,uncertain);
+            equal(b,replacement.leaseId(),loan.lease(),denied);equal(b,replacement.allocationId(),loan.allocation(),denied);equal(b,replacement.generation(),loan.generation(),denied);
+            equal(b,field(b,replacement.descriptor(),"DescriptorHeader","scope_id"),loan.recipientScope(),denied);
+            equal(b,field(b,replacement.descriptor(),"DescriptorHeader","owner_actor_id"),rt.actor(),denied);equal(b,field(b,replacement.payload(),"ReferencePayload","owner_actor_id"),rt.actor(),denied);
+            Reg recipient=lookup(b,table(b,directory,"OwnerScopeRecord",uncertain),loan.recipientScope(),uncertain);
+            expectedField(b,recipient,"OwnerScopeRecord","scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),denied);
+            equal(b,field(b,recipient,"OwnerScopeRecord","actor_id"),rt.actor(),denied);
+            b.mark(skip);prepared.add(new ClosingLoan(loan,retire,actual));
+        }
+        for(int i=0;i<loans.size();i++)for(int j=0;j<i;j++){
+            CloseLoan a=loans.get(i),c=loans.get(j);Label skip=b.label("frame-lease-close-duplicate-check");b.branchZero(a.present(),skip);b.branchZero(c.present(),skip);
+            constant(b,eq(b,a.lease(),c.lease()),0,denied);b.mark(skip);
+        }
+        Start start=Objects.requireNonNull(authority.startLocked(b,reserved,loans,count,uncertain));b.move(startEvidence,start.evidence());
+        Label started=b.label("frame-lease-close-started");b.branchZero(start.status(),started);constant(b,start.status(),1,postStart);nonzero(b,start.evidence(),postStart);b.jump(denied);b.mark(started);nonzero(b,start.evidence(),postStart);
+        for(ClosingLoan item:prepared){Label skip=b.label("frame-lease-close-no-retirement");b.branchZero(item.retire(),skip);R8NativeScopeRetirement.commitFrameLeaseLocked(b,rt,directory,item.prepared(),postStart);b.mark(skip);}
+        PreparedReceipt receipt=Objects.requireNonNull(authority.prepareReceiptLocked(b,reserved,loans,startEvidence,postStart));
+        nonzero(b,receipt.identity(),postStart);pointer(b,receipt.row(),8,postStart);authority.commitReceiptLocked(b,receipt);
+        release(b,gate);release(b,atomic);b.move(observation,receipt.identity());b.literal(status,0);b.jump(done);
+        b.mark(denied);release(b,gate);release(b,atomic);b.move(observation,authority.refused(b,reserved,startEvidence));nonzero(b,observation,held);b.literal(status,3);b.jump(done);
+        b.mark(postStart);
+        for(ClosingLoan item:prepared){Label skip=b.label("frame-lease-close-hold-unused");b.branchZero(item.retire(),skip);var actual=item.prepared();
+            setField(b,actual.lease(),"LeaseRecord","state",b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_STATE","UNKNOWN")));
+            setField(b,actual.allocation(),"AllocationHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","UNKNOWN")));b.mark(skip);}
+        b.jump(unlock);b.mark(uncertain);b.mark(unlock);release(b,gate);release(b,atomic);b.jump(held);
+        b.mark(held);b.move(observation,authority.unresolved(b,reserved,loans,startEvidence));b.literal(status,2);b.jump(done);
+        b.mark(done);return new CloseResult(status,observation);
     }
 }

@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import static aic.R8NativeGuardLowering.*;
 
 /** Product-owned native first-fit storage and protected metadata publication. */
@@ -1873,9 +1874,12 @@ final class R8NativeArenaAllocator {
     record ShareTransition(Reg descriptorId,Reg leaseId,Reg sharedScopeId,Reg allocationId,Reg generation,Reg mode,Reg syncBindingId,
                            Reg atomicLocationId,Reg initializationEvent){}
     record SharedViewTransition(Reg descriptorId,Reg leaseId,Reg sharedScopeId,Reg allocationId,Reg generation,
-                                Reg atomicLocationId,Reg initializationEvent,boolean controlMove){
+                                Reg atomicLocationId,Reg initializationEvent,boolean controlMove,boolean viewMove){
+        SharedViewTransition{if(controlMove&&viewMove)throw invalid("Distinct shared control and dependent view movement required");}
+        SharedViewTransition(Reg descriptorId,Reg leaseId,Reg sharedScopeId,Reg allocationId,Reg generation,Reg atomicLocationId,Reg initializationEvent,boolean controlMove){
+            this(descriptorId,leaseId,sharedScopeId,allocationId,generation,atomicLocationId,initializationEvent,controlMove,false);}
         SharedViewTransition(Reg descriptorId,Reg leaseId,Reg sharedScopeId,Reg allocationId,Reg generation,Reg atomicLocationId,Reg initializationEvent){
-            this(descriptorId,leaseId,sharedScopeId,allocationId,generation,atomicLocationId,initializationEvent,false);}
+            this(descriptorId,leaseId,sharedScopeId,allocationId,generation,atomicLocationId,initializationEvent,false,false);}
     }
     private record AtomicRegistration(Reg locationId,Reg scopeId,Reg offset,Reg end,AtomicInitial initial,
                                       R8NativeAtomicLowering.WordBits bits,R8NativeAtomicWitness.InitialObservation witness){}
@@ -2226,6 +2230,31 @@ final class R8NativeArenaAllocator {
         return publishSharedView(b,rt,directory,actual.current(),actual.plan(),actual.targetPointee(),pending.sourceUse(),rangeIds(b,range,invalid),range,null,
                 retainedLogicalAccess(b,directory,actual.plan(),invalid),grow,denied,invalid);
     }
+    /** A linear qualified dependent view moves only after an actual gated actor birth. */
+    static void stageSharedSpawnViewMoveLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
+                                               R8NativeManagedLowering.ValueShape source,R8TypedCore.Type target,SharedTransportGrant pending,
+                                               Label denied,Label stale,Label invalid){
+        var type=source.type();if(type.kind()!=R8TypedCore.TypeKind.REFERENCE||!"NONOWNING".equals(type.field("ownership"))||!"RW".equals(type.field("rights"))||!type.linear()||!type.movable()||!type.equals(target))
+            throw invalid("Exact linear shared dependent view MOVE requires its original type");
+        for(Reg absent:List.of(pending.sourceClock(),pending.recipientClock(),pending.handoffEvent()))constant(b,absent,0,invalid);
+        SharedTransportPlan plan=transportPlan(b,rt,directory,env,source,target,pending,true,denied,stale,invalid);
+        preflightStoredLinearReference(b,rt,directory,source,env.index(b,type),b.literal(0),denied,invalid);
+        stageScopedAliasLocked(b,rt,directory,plan.current().ref(),source.single(),denied,invalid);
+        preflightSliceRange(b,arenaDirectory(b,rt,invalid),plan.plan().oldPath(),invalid);retainedLogicalAccess(b,directory,plan.plan(),invalid);
+    }
+    static SharedViewTransition sharedSpawnViewMoveLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
+                                                          R8NativeManagedLowering.ValueShape source,R8TypedCore.Type target,SharedTransportGrant pending,
+                                                          R8NativeActorServices.StartProof start,IdentityRange range,Label grow,Label denied,Label stale,Label invalid){
+        start.verify(b,rt,directory,pending,invalid);stageSharedSpawnViewMoveLocked(b,rt,directory,env,source,target,pending,denied,stale,invalid);
+        SharedTransportPlan plan=transportPlan(b,rt,directory,env,source,target,pending,true,denied,stale,invalid);
+        SharedViewTransition successor=publishSharedView(b,rt,directory,plan.current(),plan.plan(),plan.targetPointee(),pending.sourceUse(),rangeIds(b,range,invalid),range,null,
+                retainedLogicalAccess(b,directory,plan.plan(),invalid),grow,denied,invalid);
+        commitScopedAliasMoveLocked(b,rt,directory,source.single(),env.index(b,source.type()),invalid);
+        return viewMove(successor);
+    }
+    private static SharedViewTransition viewMove(SharedViewTransition actual){
+        return new SharedViewTransition(actual.descriptorId(),actual.leaseId(),actual.sharedScopeId(),actual.allocationId(),actual.generation(),actual.atomicLocationId(),actual.initializationEvent(),false,true);
+    }
     /** Preflight the exact local frame loan without creating a view or changing the dependent lists. */
     static void stageSharedFrameLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
                                        R8NativeManagedLowering.ValueShape source,R8TypedCore.Type target,SharedTransportGrant pending,
@@ -2265,7 +2294,7 @@ final class R8NativeArenaAllocator {
         SharedTransportPlan plan=transportPlan(b,rt,directory,env,source,source.type(),grant,true,denied,stale,invalid);
         preflightSliceRange(b,arenaDirectory(b,rt,invalid),plan.plan().oldPath(),invalid);retainedLogicalAccess(b,directory,plan.plan(),invalid);
         if(source.type().linear()){
-            preflightStoredLinearReference(b,rt,directory,source.single(),env.index(b,source.type()),sourceCell,denied,invalid);
+            preflightStoredLinearReference(b,rt,directory,source,env.index(b,source.type()),sourceCell,denied,invalid);
             stageScopedAliasLocked(b,rt,directory,plan.current().ref(),source.single(),denied,invalid);
         }
     }
@@ -2278,16 +2307,93 @@ final class R8NativeArenaAllocator {
         SharedViewTransition actual=publishSharedView(b,rt,directory,plan.current(),plan.plan(),plan.targetPointee(),grant.sourceUse(),rangeIds(b,range,invalid),range,null,
                 retainedLogicalAccess(b,directory,plan.plan(),invalid),grow,denied,invalid);
         // A linear dependent view moves; the controlling shared lease remains unchanged and its old dependent identity is retired.
-        if(source.type().linear())commitScopedAliasMoveLocked(b,rt,directory,source.single(),env.index(b,source.type()),invalid);
+        if(source.type().linear()){commitScopedAliasMoveLocked(b,rt,directory,source.single(),env.index(b,source.type()),invalid);return viewMove(actual);}
         return actual;
+    }
+    private record RegisteredOrdinary(Reference reference,Reg descriptor,Reg type,Reg actor,Reg scope,Reg lease,boolean borrowed,boolean move){}
+    private static RegisteredOrdinary registeredOrdinary(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
+                                                         R8NativeManagedLowering.ValueShape source,Reg actor,Reg scope,Reg lease,Reg sourceCell,Label denied,Label invalid){
+        var type=source.type();String qualifier=type.field("ownership"),a="AllocationHeader",l="LeaseRecord";
+        if(!"ORDINARY".equals(type.field("access_mode"))||!Set.of("NONOWNING","BORROW_READ","BORROW_WRITE").contains(qualifier))throw invalid("Exact ordinary view or unique borrow control required");
+        Reg typeIndex=env.index(b,type),id=source.single();Reference ref=reference(b,directory,id,typeIndex,denied,invalid);R8NativeManagedLowering.liveIdentity(b,ref,type,env,directory,denied,invalid);
+        Reg allocationKind=field(b,ref.allocation(),a,"kind"),allocationScope=field(b,ref.allocation(),a,"scope_id"),allocationActor=field(b,ref.allocation(),a,"owner_actor_id");
+        constant(b,eq(b,allocationKind,code(b,"ENUM_ALLOCATION_KIND","EXTERN_REGION")),0,denied);
+        expectedField(b,ref.allocation(),a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),denied);
+        Label notStack=b.label("registered-view-not-stack");b.branchZero(eq(b,allocationKind,code(b,"ENUM_ALLOCATION_KIND","STACK")),notStack);equal(b,allocationScope,scope,denied);equal(b,allocationActor,actor,denied);b.mark(notStack);
+        Table scopes=table(b,directory,"OwnerScopeRecord",invalid);Reg original=lookup(b,scopes,rt.scope(),invalid),owner=lookup(b,scopes,scope,invalid);
+        equal(b,field(b,owner,"OwnerScopeRecord","actor_id"),actor,denied);nonzero(b,field(b,owner,"OwnerScopeRecord","lifetime_id"),invalid);
+        Reg sourceFrame=eq(b,field(b,original,"OwnerScopeRecord","scope_kind"),code(b,"ENUM_SCOPE_KIND","FUNCTION_FRAME"));
+        constant(b,and(b,sourceFrame,eq(b,allocationScope,rt.scope())),0,denied);
+        boolean borrowed=!"NONOWNING".equals(qualifier),move=type.linear();
+        if(borrowed){
+            nonzero(b,lease,denied);equal(b,source.single(),id,invalid);equal(b,lease,ref.leaseId(),denied);
+            Reg access=code(b,"ENUM_LEASE_ACCESS","BORROW_READ".equals(qualifier)?"READ":"WRITE");BorrowRetirement prior=prepareBorrowReleaseLocked(b,rt,directory,id,typeIndex,access,denied,denied,invalid);
+            equal(b,prior.lower(),ref.lower(),denied);equal(b,prior.upper(),ref.upper(),denied);preflightStoredLinearReference(b,rt,directory,id,typeIndex,sourceCell,denied,invalid);
+            // Transfer of the unique lease control requires a closed dependent population before changing holder scope.
+            Table descriptors=table(b,directory,"DescriptorHeader",invalid);Reg i=b.fresh();b.literal(i,0);Label scan=b.label("registered-borrow-alias-scan"),next=b.label("registered-borrow-alias-next"),done=b.label("registered-borrow-alias-clear");
+            b.mark(scan);b.branchZero(ult(b,i,descriptors.used()),done);Reg row=row(b,descriptors,i,invalid),state=field(b,row,"DescriptorHeader","state");
+            b.branchZero(eq(b,field(b,row,"DescriptorHeader","value_kind"),code(b,"TYPE_KIND_CODE","reference")),next);
+            b.branchZero(binary(b,"OR",eq(b,state,code(b,"ENUM_VALUE_STATE","LIVE")),eq(b,state,code(b,"ENUM_VALUE_STATE","UNKNOWN"))),next);
+            Reg payload=fixedPayload(b,directory,row,"REFERENCE_PAYLOAD",invalid);b.branchZero(eq(b,field(b,payload,"ReferencePayload","lease_id"),lease),next);
+            equal(b,field(b,row,"DescriptorHeader","descriptor_id"),id,denied);constant(b,state,R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"),invalid);b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
+            stageAliasBacking(b,directory,ref,id,arenaDirectory(b,rt,invalid),invalid);
+            Table leases=table(b,directory,l,invalid);Reg parent=b.fresh(),visited=b.fresh();b.move(parent,field(b,prior.lease(),l,"parent_lease"));b.literal(visited,0);
+            Label parents=b.label("registered-borrow-parent-check"),ready=b.label("registered-borrow-parents-live");b.mark(parents);b.branchZero(parent,ready);require(b,ult(b,visited,leases.used()),invalid);Reg rowParent=lookup(b,leases,parent,invalid);
+            expectedField(b,rowParent,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);equal(b,field(b,rowParent,l,"allocation_id"),ref.allocationId(),invalid);equal(b,field(b,rowParent,l,"generation"),ref.generation(),invalid);
+            constant(b,eq(b,field(b,rowParent,l,"holder_scope"),rt.scope()),0,denied);b.move(parent,field(b,rowParent,l,"parent_lease"));b.move(visited,add(b,visited,b.literal(1)));b.jump(parents);b.mark(ready);
+        }else{
+            Label unleased=b.label("registered-view-target-unleased"),ready=b.label("registered-view-target-authorized");b.branchZero(lease,unleased);
+            Reg recipientLease=lookup(b,table(b,directory,l,invalid),lease,denied);expectedField(b,recipientLease,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);
+            equal(b,field(b,recipientLease,l,"allocation_id"),ref.allocationId(),invalid);equal(b,field(b,recipientLease,l,"generation"),ref.generation(),invalid);equal(b,field(b,recipientLease,l,"holder_scope"),scope,denied);
+            constant(b,field(b,recipientLease,l,"shared_scope"),0,denied);nonzero(b,sharedListContains(b,directory,field(b,ref.allocation(),a,"lease_table_ref"),lease,invalid),invalid);
+            atMost(b,field(b,recipientLease,l,"lower"),ref.lower(),denied);atMost(b,ref.upper(),field(b,recipientLease,l,"upper"),denied);
+            Reg access=field(b,recipientLease,l,"access");if("RW".equals(type.field("rights")))constant(b,access,R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"),denied);
+            else require(b,binary(b,"OR",eq(b,access,code(b,"ENUM_LEASE_ACCESS","READ")),eq(b,access,code(b,"ENUM_LEASE_ACCESS","WRITE"))),denied);b.jump(ready);
+            b.mark(unleased);equal(b,allocationActor,actor,denied);b.mark(ready);
+            if(move)stageOrdinaryViewMoveLocked(b,rt,directory,ref,id,sourceCell,denied,invalid);
+        }
+        return new RegisteredOrdinary(ref,id,typeIndex,actor,scope,lease,borrowed,move);
+    }
+    private record RegisteredProjection(Derived derived,PreparedInsertion view,Reg viewId){}
+    private static RegisteredProjection prepareRegisteredOrdinary(R8WordBuilder b,Runtime rt,Reg directory,RegisteredOrdinary actual,IdentityRange identities,Label capacity,Label invalid){
+        Reference ref=actual.reference();Ids ids=rangeIds(b,identities,invalid);Reg reservedView=identities.next(b,invalid),prior=field(b,ref.payload(),"ReferencePayload","logical_view_id"),view=b.fresh();b.literal(view,0);
+        Label noView=b.label("registered-view-no-logical-index"),owner=b.label("registered-view-allocation-owner"),ready=b.label("registered-view-owner-ready");b.branchZero(prior,noView);
+        Table views=table(b,directory,"LogicalViewRecord",invalid);String k=views.kind();Reg old=lookup(b,views,prior,invalid),ownerKind=b.fresh(),ownerId=b.fresh();
+        b.branchZero(actual.lease(),owner);b.move(ownerKind,code(b,"ENUM_OWNER_KIND","LEASE"));b.move(ownerId,actual.lease());b.jump(ready);
+        b.mark(owner);b.move(ownerKind,code(b,"ENUM_OWNER_KIND","OWNER_SCOPE"));b.move(ownerId,field(b,ref.allocation(),"AllocationHeader","scope_id"));b.mark(ready);
+        capacity(b,views,1,capacity,invalid);NewRecord successor=record(k,"view_id",reservedView,"element_type",field(b,old,k,"element_type"),"count",field(b,old,k,"count"),"index",field(b,old,k,"index"),"stride_bytes",field(b,old,k,"stride_bytes"),
+                "allocation_id",ref.allocationId(),"generation",ref.generation(),"owner_kind",ownerKind,"owner_or_lease_id",ownerId,"charge_id",field(b,views.descriptor(),"TableDescriptor","charge_id"));
+        PreparedInsertion insertion=insert(b,views,"view_id",List.of(successor),invalid);b.move(view,reservedView);b.mark(noView);
+        RefPlan plan=new RefPlan(ref,actual.type(),ref.offset(),ref.lower(),ref.upper(),ref.rights(),actual.actor(),actual.scope(),actual.lease(),view,ref.life(),referencePath(b,directory,ref,invalid),null);
+        Derived derived=prepareDerived(b,rt,directory,arenaDirectory(b,rt,invalid),plan,ids,null,capacity,invalid);return new RegisteredProjection(derived,insertion,view);
+    }
+    static Reg stageOrdinaryRegisteredLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,R8NativeManagedLowering.ValueShape source,
+                                             Reg actor,Reg scope,Reg lease,Reg sourceCell,IdentityRange identities,Label capacity,Label denied,Label invalid){
+        RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,source,actor,scope,lease,sourceCell,denied,invalid);
+        Reg cursor=b.fresh();b.move(cursor,identities.cursor());IdentityRange shadow=new IdentityRange(cursor,identities.end());
+        return prepareRegisteredOrdinary(b,rt,directory,actual,shadow,capacity,invalid).derived().ids().descriptor();
+    }
+    static Reg publishOrdinaryRegisteredLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,R8NativeManagedLowering.ValueShape source,
+                                                Reg actor,Reg scope,Reg lease,Reg sourceCell,IdentityRange identities,Label unknown){
+        RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,source,actor,scope,lease,sourceCell,unknown,unknown);
+        RegisteredProjection staged=prepareRegisteredOrdinary(b,rt,directory,actual,identities,unknown,unknown);publishDerived(b,staged.derived());
+        Label noView=b.label("registered-view-publish-no-logical-index");b.branchZero(staged.viewId(),noView);R8NativeMemoryTransaction.applyInsertion(b,staged.view());b.mark(noView);
+        if(actual.move())commitScopedAliasMoveLocked(b,rt,directory,actual.descriptor(),actual.type(),unknown);
+        if(actual.borrowed()){
+            Reg holder=lookup(b,table(b,directory,"LeaseRecord",unknown),actual.lease(),unknown);setField(b,holder,"LeaseRecord","holder_scope",actual.scope());
+        }
+        return staged.derived().ids().descriptor();
     }
     private record ControlMovePlan(SharedCurrent current,Reg lease,Reg targetType){}
     /** Exact live stored carrier or SSA ownership for a linear reference boundary. */
-    private static void preflightStoredLinearReference(R8WordBuilder b,Runtime rt,Reg directory,Reg sourceDescriptor,Reg typeIndex,Reg sourceCell,Label denied,Label invalid){
+    private static void preflightStoredLinearReference(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.ValueShape source,Reg typeIndex,Reg sourceCell,Label denied,Label invalid){
+        preflightStoredLinearReference(b,rt,directory,source.single(),typeIndex,sourceCell,denied,invalid);
+    }
+    private static void preflightStoredLinearReference(R8WordBuilder b,Runtime rt,Reg directory,Reg descriptorId,Reg typeIndex,Reg sourceCell,Label denied,Label invalid){
         Reg sourceCellId=b.fresh();b.literal(sourceCellId,0);Label ssa=b.label("linear-reference-move-source-ssa");b.branchZero(sourceCell,ssa);
         String c="TypedCellRecord",a="AllocationHeader";b.move(sourceCellId,field(b,sourceCell,c,"cell_id"));
         Reg actualCell=lookup(b,table(b,directory,c,invalid),sourceCellId,denied);equal(b,actualCell,sourceCell,denied);
-        expectedField(b,sourceCell,c,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),denied);equal(b,field(b,sourceCell,c,"descriptor_id"),sourceDescriptor,denied);
+        expectedField(b,sourceCell,c,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),denied);equal(b,field(b,sourceCell,c,"descriptor_id"),descriptorId,denied);
         equal(b,field(b,sourceCell,c,"type_index"),typeIndex,denied);equal(b,field(b,sourceCell,c,"owner_scope"),rt.scope(),denied);
         Reg backing=lookup(b,table(b,directory,a,invalid),field(b,sourceCell,c,"allocation_id"),denied);expectedField(b,backing,a,"state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),denied);
         equal(b,field(b,backing,a,"generation"),field(b,sourceCell,c,"generation"),invalid);equal(b,field(b,backing,a,"owner_actor_id"),rt.actor(),denied);equal(b,field(b,backing,a,"scope_id"),rt.scope(),denied);
@@ -2295,9 +2401,9 @@ final class R8NativeArenaAllocator {
         Reg from=field(b,sourceCell,c,"lower"),upper=field(b,sourceCell,c,"upper"),size=b.literal(8);atMost(b,checkedAdd(b,from,size,invalid),upper,invalid);atMost(b,upper,field(b,backing,a,"size_bytes"),invalid);
         Reg base=field(b,backing,a,"physical_base"),address=checkedAdd(b,base,from,invalid);pointer(b,base,1,invalid);checkedAdd(b,address,size,invalid);
         Reg init=lookup(b,table(b,directory,"InitMapRecord",invalid),field(b,backing,a,"init_bitmap_ref"),invalid);initialized(b,directory,new R8NativeGuardLowering.Access(address,from,size,backing,init),invalid);
-        Reg stored=b.fresh();b.literal(stored,0);for(int i=0;i<8;i++){Reg octet=loadByte(b,address,i);if(i!=0)octet=binary(b,"SHL",octet,b.literal(i*8));b.move(stored,binary(b,"OR",stored,octet));}equal(b,stored,sourceDescriptor,denied);b.mark(ssa);
-        R8NativeManagedLowering.guardStoredOwner(b,directory,sourceDescriptor,sourceCell,denied,invalid);
-        R8NativeManagedLowering.guardCleanup(b,directory,sourceDescriptor,sourceCellId,denied,invalid);
+        Reg stored=b.fresh();b.literal(stored,0);for(int i=0;i<8;i++){Reg octet=loadByte(b,address,i);if(i!=0)octet=binary(b,"SHL",octet,b.literal(i*8));b.move(stored,binary(b,"OR",stored,octet));}equal(b,stored,descriptorId,denied);b.mark(ssa);
+        R8NativeManagedLowering.guardStoredOwner(b,directory,descriptorId,sourceCell,denied,invalid);
+        R8NativeManagedLowering.guardCleanup(b,directory,descriptorId,sourceCellId,denied,invalid);
     }
     /** Separate from a nonowner view. No descriptor creation or holder change during complete preflight. */
     private static ControlMovePlan controlMovePlan(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
@@ -2321,7 +2427,7 @@ final class R8NativeArenaAllocator {
         SharedCurrent current=sharedCurrent(b,rt,directory,source.single(),typeIndex,true,grant.sourceUse(),denied,stale,invalid);Reference ref=current.ref();
         Reg lease=lookup(b,table(b,directory,"LeaseRecord",invalid),ref.leaseId(),invalid),payloadId=field(b,ref.descriptor(),"DescriptorHeader","payload_ref");
         constant(b,field(b,lease,"LeaseRecord","pin_count"),0,denied);constant(b,field(b,ref.allocation(),"AllocationHeader","pin_count"),0,denied);
-        preflightStoredLinearReference(b,rt,directory,source.single(),typeIndex,sourceCell,denied,invalid);
+        preflightStoredLinearReference(b,rt,directory,source,typeIndex,sourceCell,denied,invalid);
         // Exactly this live descriptor is the nondependent control. Inspect unresolved references as well: their ownership cannot be guessed.
         Table all=table(b,directory,"DescriptorHeader",invalid);Reg index=b.literal(0),present=b.literal(0);
         Label scan=b.label("control-move-identity-scan"),next=b.label("control-move-identity-next"),done=b.label("control-move-identity-unique");
@@ -3297,6 +3403,48 @@ final class R8NativeArenaAllocator {
     static BorrowRetirement prepareBorrowReleaseLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg descriptorId,Reg typeIndex,Reg expectedAccess,
                                                        Label denied,Label busy,Label bad){
         return prepareBorrowReleaseLocked(b,rt,directory,descriptorId,typeIndex,expectedAccess,false,denied,busy,bad);
+    }
+    /** Retained frame lease survives a MOVED final view. Exact lease identity, not a stale reference, authorizes closure. */
+    record LeaseOnlyRetirement(Reg allocation,Reg allocationId,Reg generation,Reg lease,Reg leaseId,Reg access){}
+    static LeaseOnlyRetirement prepareBorrowLeaseOnlyLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg allocationId,Reg generation,
+                                                            Reg leaseId,Reg access,Label denied,Label invalid){
+        String a="AllocationHeader",l="LeaseRecord";Reg allocation=lookup(b,table(b,directory,a,invalid),allocationId,invalid);
+        equal(b,field(b,allocation,a,"generation"),generation,invalid);expectedField(b,allocation,a,"state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),denied);
+        constant(b,field(b,allocation,a,"pin_count"),0,denied);Table leases=table(b,directory,l,invalid);Reg lease=lookup(b,leases,leaseId,invalid);
+        equal(b,field(b,lease,l,"allocation_id"),allocationId,invalid);equal(b,field(b,lease,l,"generation"),generation,invalid);
+        equal(b,field(b,lease,l,"holder_scope"),rt.scope(),denied);expectedField(b,lease,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);
+        equal(b,field(b,lease,l,"access"),access,denied);require(b,binary(b,"OR",eq(b,access,code(b,"ENUM_LEASE_ACCESS","READ")),eq(b,access,code(b,"ENUM_LEASE_ACCESS","WRITE"))),denied);
+        constant(b,field(b,lease,l,"shared_scope"),0,denied);constant(b,field(b,lease,l,"pin_count"),0,denied);
+        atMost(b,field(b,lease,l,"lower"),field(b,lease,l,"upper"),invalid);atMost(b,field(b,lease,l,"upper"),field(b,allocation,a,"size_bytes"),invalid);
+        Table ids=R8NativeGuardLowering.slice(b,directory,field(b,allocation,a,"lease_table_ref"),"ID_WORD",invalid);
+        Reg index=b.fresh(),found=b.fresh();b.literal(index,0);b.literal(found,0);
+        Label scan=b.label("frame-lease-only-children"),next=b.label("frame-lease-only-child-next"),done=b.label("frame-lease-only-clear");
+        b.mark(scan);b.branchZero(ult(b,index,ids.used()),done);Reg id=loadWord(b,row(b,ids,index,invalid),0),actual=lookup(b,leases,id,invalid);
+        equal(b,field(b,actual,l,"allocation_id"),allocationId,invalid);equal(b,field(b,actual,l,"generation"),generation,invalid);
+        b.move(found,binary(b,"OR",found,eq(b,id,leaseId)));b.branchZero(eq(b,field(b,actual,l,"parent_lease"),leaseId),next);
+        expectedField(b,actual,l,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED"),denied);b.mark(next);b.move(index,add(b,index,b.literal(1)));b.jump(scan);b.mark(done);constant(b,found,1,invalid);
+        Table descriptors=table(b,directory,"DescriptorHeader",invalid);b.literal(index,0);
+        Label dynamicScan=b.label("frame-lease-only-dynamic-kind"),dynamicNext=b.label("frame-lease-only-other-kind"),dynamicDone=b.label("frame-lease-only-dynamic-clear");
+        b.mark(dynamicScan);b.branchZero(ult(b,index,descriptors.used()),dynamicDone);Reg dynamic=row(b,descriptors,index,invalid);
+        b.branchZero(and(b,eq(b,field(b,dynamic,"DescriptorHeader","value_kind"),code(b,"TYPE_KIND_CODE","dynamic_array")),
+                eq(b,field(b,dynamic,"DescriptorHeader","state"),code(b,"ENUM_VALUE_STATE","LIVE"))),dynamicNext);
+        Reg dynamicPayload=fixedPayload(b,directory,dynamic,"DYNAMIC_ARRAY_PAYLOAD",invalid);
+        constant(b,eq(b,field(b,dynamicPayload,"DynamicArrayPayload","owner_lease"),leaseId),0,denied);
+        b.mark(dynamicNext);b.move(index,add(b,index,b.literal(1)));b.jump(dynamicScan);b.mark(dynamicDone);
+        Directory arenas=arenaDirectory(b,rt,invalid);
+        matchingReferences(b,directory,new AllocationIdentity(allocation,allocationId,generation),(descriptor,payload,payloadSlice,path)->{
+            Label other=b.label("frame-lease-only-other-reference");b.branchZero(eq(b,field(b,payload,"ReferencePayload","lease_id"),leaseId),other);
+            equal(b,field(b,descriptor,"DescriptorHeader","scope_id"),rt.scope(),denied);preflightSliceRange(b,arenas,payloadSlice,invalid);preflightSliceRange(b,arenas,path,invalid);
+            ownedSliceRetirementState(b,allocation,payloadSlice,arenas,invalid);ownedSliceRetirementState(b,allocation,path,arenas,invalid);noCleanupForDescriptor(b,directory,descriptor,denied,invalid);
+            Table cells=table(b,directory,"TypedCellRecord",invalid);Reg c=b.fresh();b.literal(c,0);
+            Label cellScan=b.label("frame-lease-only-stored-owner"),cellNext=b.label("frame-lease-only-cell-next"),cellDone=b.label("frame-lease-only-cells-clear");
+            b.mark(cellScan);b.branchZero(ult(b,c,cells.used()),cellDone);Reg cell=row(b,cells,c,invalid);
+            b.branchZero(eq(b,field(b,cell,"TypedCellRecord","descriptor_id"),field(b,descriptor,"DescriptorHeader","descriptor_id")),cellNext);
+            Reg state=field(b,cell,"TypedCellRecord","value_state");constant(b,eq(b,state,code(b,"ENUM_VALUE_STATE","UNKNOWN")),0,invalid);
+            b.branchZero(eq(b,state,code(b,"ENUM_VALUE_STATE","VALID")),cellNext);constant(b,field(b,cell,"TypedCellRecord","owner_scope"),0,denied);
+            b.mark(cellNext);b.move(c,add(b,c,b.literal(1)));b.jump(cellScan);b.mark(cellDone);b.mark(other);
+        },invalid);
+        return new LeaseOnlyRetirement(allocation,allocationId,generation,lease,leaseId,access);
     }
     /** Group staging defers active child validation until every exact member and its commit order are available. */
     static BorrowRetirement prepareBorrowReleaseLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg descriptorId,Reg typeIndex,Reg expectedAccess,

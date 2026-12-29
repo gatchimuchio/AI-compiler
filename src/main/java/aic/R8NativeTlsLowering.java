@@ -222,7 +222,7 @@ final class R8NativeTlsLowering {
         var ordinary=Objects.requireNonNull(binding.ordinary(),"Actual TLS ordinary memory admission required");Environment env=request.environment();
         ValueShape source=request.actualOperands().get(0),value=write?request.actualOperands().get(1):request.payload();var layout=env.layouts().get(value.type().id());long size=layout.size().longValueExact(),alignment=layout.alignment().longValueExact();
         boolean leaf=R8NativeManagedLowering.supportsProtectedLeaf(value.type()),aggregate=R8NativeAggregateMemory.supports(env.graph(),value.type()),aggregateStore=aggregate&&write,plain=!leaf&&!aggregate;
-        boolean linearStore=write&&value.type().linear(),shared=R8NativeStorageCustody.needsAtomicGate(env.graph(),value.type()),custodyOperation=linearStore||value.type().copyable()&&shared;
+        boolean linearStore=write&&value.type().linear(),shared=R8NativeStorageCustody.needsAtomicGate(env.graph(),value.type()),custodyOperation=linearStore||value.type().copyable()&&R8NativeAggregateMemory.scopeBound(env.graph(),value.type());
         if(!write&&!value.type().copyable()||write&&!value.type().copyable()&&(!value.type().linear()||!value.type().movable()))throw invalid("Exact TLS copy or designated linear store required");
         Label attempt=b.label("tls-memory-attempt"),outsideCapacity=b.label("tls-memory-stage-capacity"),lockedCapacity=b.label("tls-memory-capacity"),postCapacity=b.label("tls-memory-staged-capacity"),lockedUnavailable=b.label("tls-memory-unavailable"),lockedUnknown=b.label("tls-memory-unknown"),
                 denied=b.label("tls-memory-denied"),uninit=b.label("tls-memory-uninitialized"),postDenied=b.label("tls-memory-staged-denied"),postUnknown=b.label("tls-memory-staged-unknown"),postUnavailable=b.label("tls-memory-value-unavailable"),postUninit=b.label("tls-memory-value-uninitialized"),postLimit=b.label("tls-memory-value-limit"),conflict=b.label("tls-memory-race"),startRefused=b.label("tls-memory-start-refused"),startUnknown=b.label("tls-memory-start-unknown"),started=b.label("tls-memory-started");
@@ -264,9 +264,11 @@ final class R8NativeTlsLowering {
             }
         }else if(leaf){
             var mutation=new R8NativeManagedLowering.MutationBinding(directory,access,event.reservationId(),event.observationId(),List.of(),List.of());
-            if(linearStore){
-                var prepared=R8NativeStorageCustody.prepareLeafStore(b,storage,value,mutation,postCapacity,postUnavailable,postDenied,postUnknown);
-                custody=prepared.custody();protectedTransaction=prepared.transaction();
+            if(custodyOperation){
+                if(write){var prepared=R8NativeStorageCustody.prepareLeafStore(b,storage,value,mutation,postCapacity,postUnavailable,postDenied,postUnknown);custody=prepared.custody();protectedTransaction=prepared.transaction();}
+                else{protectedTransaction=R8NativeManagedLowering.prepareProtectedLoad(b,storage.sourceEnvironment(),value,mutation,false,postDenied,postUnknown);
+                    lifetime(b,runtime,request,admission,worker,slot,directory,access,value,false,postUnavailable,postDenied,postUnknown);
+                    custody=R8NativeStorageCustody.prepareObservedLeafLoad(b,storage,value,mutation,postCapacity,postUnavailable,postDenied,postUnknown);}
             }else{
                 protectedTransaction=write?R8NativeManagedLowering.prepareProtectedStore(b,env,value,mutation,postDenied,postUnknown):R8NativeManagedLowering.prepareProtectedLoad(b,env,value,mutation,false,postDenied,postUnknown);
                 lifetime(b,runtime,request,admission,worker,slot,directory,access,value,write,postUnavailable,postDenied,postUnknown);

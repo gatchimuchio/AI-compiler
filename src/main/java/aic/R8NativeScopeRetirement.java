@@ -165,6 +165,21 @@ final class R8NativeScopeRetirement {
         R8NativeArenaAllocator.commitBorrowReleaseLocked(b,rt,directory,ref.allocation(),ref.allocationId(),ref.generation(),prepared.lease(),prepared.leaseId(),failed);b.jump(done);
         b.mark(failed);setField(b,prepared.lease(),L,"state",code(b,"ENUM_LEASE_STATE","UNKNOWN"));setField(b,ref.descriptor(),D,"state",code(b,"ENUM_VALUE_STATE","UNKNOWN"));setField(b,ref.allocation(),A,"state",code(b,"ENUM_ALLOC_STATE","UNKNOWN"));b.jump(unknown);b.mark(done);
     }
+    /** An actual retained call lease may have no remaining live descriptor after a scoped MOVE. */
+    static R8NativeArenaAllocator.LeaseOnlyRetirement prepareFrameLeaseLocked(R8WordBuilder b,Runtime rt,Reg directory,Closure closure,
+                                                                            Reg allocation,Reg generation,Reg lease,Reg access,Reg authorization,Label denied,Label invalid){
+        common(b,rt,directory,closure,true,denied,invalid);nonzero(b,authorization,denied);
+        return R8NativeArenaAllocator.prepareBorrowLeaseOnlyLocked(b,rt,directory,allocation,generation,lease,access,denied,invalid);
+    }
+    static void commitFrameLeaseLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeArenaAllocator.LeaseOnlyRetirement prepared,Label unknown){
+        Label failed=b.label("scope-lease-only-unresolved"),done=b.label("scope-lease-only-retired");
+        R8NativeArenaAllocator.commitBorrowReleaseLocked(b,rt,directory,prepared.allocation(),prepared.allocationId(),prepared.generation(),prepared.lease(),prepared.leaseId(),failed);
+        b.jump(done);b.mark(failed);setField(b,prepared.lease(),L,"state",code(b,"ENUM_LEASE_STATE","UNKNOWN"));
+        setField(b,prepared.allocation(),A,"state",code(b,"ENUM_ALLOC_STATE","UNKNOWN"));b.jump(unknown);b.mark(done);
+    }
+    static void verifyFrameClosureLocked(R8WordBuilder b,Runtime rt,Reg directory,Closure closure,Label denied,Label invalid){
+        common(b,rt,directory,closure,true,denied,invalid);
+    }
     /** Actual prepared worklist publishes under unchanged gates. Failure freezes exactly the staged rows and never publishes free backing. */
     private static Committed commitLocked(R8WordBuilder b,Runtime rt,Reg directory,Prepared prepared,Reg actualStart,Observer observer,Label unknown){
         if(prepared.runtime!=rt)throw invalid("Scope retirement prepared by another runtime");nonzero(b,actualStart,unknown);

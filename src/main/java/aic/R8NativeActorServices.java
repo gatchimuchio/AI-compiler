@@ -55,7 +55,10 @@ final class R8NativeActorServices {
     /** Actual start result: 0 known gated worker, 1 proved unstarted, other unknown. */
     record Birth(Reg status,Reg workerId,Reg workerGeneration,Reg nativeIdentity,Reg membership,Reg gateClosedProof,Reg observation,Reg error){}
     record Handoff(Reg argsPlan,Reg tokenPlan,Reg prepared,List<R8NativeValueLowering.Slot> arguments){Handoff{arguments=List.copyOf(arguments);}}
-    record SharedArgumentReceipt(int ordinal,List<R8LegalIR.PathStep> path,Reg active,Reg sourceDescriptor,Reg recipientDescriptor,Reg argsEnvelope,Reg evidence,boolean controlMove){SharedArgumentReceipt{path=List.copyOf(path);}}
+    record SharedArgumentReceipt(int ordinal,List<R8LegalIR.PathStep> path,Reg active,Reg sourceDescriptor,Reg recipientDescriptor,Reg argsEnvelope,Reg evidence,boolean controlMove,boolean viewMove){
+        SharedArgumentReceipt(int ordinal,List<R8LegalIR.PathStep> path,Reg active,Reg sourceDescriptor,Reg recipientDescriptor,Reg argsEnvelope,Reg evidence,boolean controlMove){this(ordinal,path,active,sourceDescriptor,recipientDescriptor,argsEnvelope,evidence,controlMove,false);}
+        SharedArgumentReceipt{path=List.copyOf(path);if(controlMove&&viewMove)throw invalid("Exact unique control or view MOVE receipt required");}}
+
     record OwnerArgumentReceipt(int ordinal,List<R8LegalIR.PathStep> path,Reg active,Reg sourceDescriptor,Reg recipientDescriptor,Reg argsEnvelope,Reg evidence){OwnerArgumentReceipt{path=List.copyOf(path);}}
     record HandoffReceipt(Reg argsReceipt,Reg tokenReceipt,Reg observation,List<SharedArgumentReceipt> shared,List<OwnerArgumentReceipt> owners){HandoffReceipt{shared=List.copyOf(shared);owners=List.copyOf(owners);}}
     record Activation(Reg state,Reg observation){}
@@ -278,6 +281,7 @@ final class R8NativeActorServices {
             var published=shared.get(i);var actual=handed.shared().get(i);var pending=published.pending();var leaf=pending.argument().leaf();
             same(pending.argument().ordinal(),actual.ordinal(),"Actual shared actor argument ordinal");same(leaf.path(),actual.path(),"Actual shared actor argument path");
             same(leaf.controlMove(),actual.controlMove(),"Actual shared actor control MOVE policy");same(leaf.controlMove(),published.actual().controlMove(),"Actual native control transition kind");
+            same(leaf.viewMove(),actual.viewMove(),"Actual shared actor view MOVE policy");same(leaf.viewMove(),published.actual().viewMove(),"Actual native view transition kind");
             equal(b,actual.active(),leaf.active(),unknown);equal(b,actual.argsEnvelope(),spawn.argsEnvelope(),unknown);
             Label inactive=b.label("actor-share-receipt-inactive"),done=b.label("actor-share-receipt-path-bound");b.branchZero(leaf.active(),inactive);
             equal(b,actual.sourceDescriptor(),pending.reservation().grant().sourceDescriptor(),unknown);

@@ -24,10 +24,11 @@ import static aic.R8NativeGuardLowering.*;
 final class R8NativeSharedBoundary {
     private R8NativeSharedBoundary(){}
     record ReturnSpec(Function function,RecordValue policy,String sourceKind,String sourceId,RecordValue lifetimePolicy,RecordValue syncPolicy){}
-    record Leaf(int argumentOrdinal,int pieceOrdinal,List<R8LegalIR.PathStep> path,Type type,ValueShape source,Reg active,ReturnSpec returned,boolean controlMove){
-        Leaf(int argumentOrdinal,int pieceOrdinal,List<R8LegalIR.PathStep> path,Type type,ValueShape source,Reg active){this(argumentOrdinal,pieceOrdinal,path,type,source,active,null,false);}
-        Leaf{path=List.copyOf(path);if(argumentOrdinal<0||pieceOrdinal<0||source.type()!=type||source.pieces().size()!=1)
-            throw invalid("Exact shared carrier path required");if(controlMove&&(!control(type)||!type.linear()||!type.movable()||returned!=null))throw invalid("Exact movable linear shared control required");}
+    record Leaf(int argumentOrdinal,int pieceOrdinal,List<R8LegalIR.PathStep> path,Type type,ValueShape source,Reg active,ReturnSpec returned,boolean controlMove,boolean viewMove){
+        Leaf(int argumentOrdinal,int pieceOrdinal,List<R8LegalIR.PathStep> path,Type type,ValueShape source,Reg active){this(argumentOrdinal,pieceOrdinal,path,type,source,active,null,false,false);}
+        Leaf(int argumentOrdinal,int pieceOrdinal,List<R8LegalIR.PathStep> path,Type type,ValueShape source,Reg active,ReturnSpec returned,boolean controlMove){this(argumentOrdinal,pieceOrdinal,path,type,source,active,returned,controlMove,false);}
+        Leaf{path=List.copyOf(path);if(argumentOrdinal<0||pieceOrdinal<0||source.type()!=type||source.pieces().size()!=1)throw invalid("Exact shared carrier path required");
+            if(controlMove&&(!control(type)||!type.linear()||!type.movable()||returned!=null)||viewMove&&(!movableView(type)||returned!=null)||controlMove&&viewMove)throw invalid("Exact unique shared control or dependent view MOVE required");}
     }
     record Plan(int ordinal,ParamSpec parameter,Slot original,Slot snapshot,List<Leaf> leaves,ReturnSpec returned,boolean movedReturn){
         Plan(int ordinal,ParamSpec parameter,Slot original,Slot snapshot,List<Leaf> leaves){this(ordinal,parameter,original,snapshot,leaves,null,false);}
@@ -38,6 +39,7 @@ final class R8NativeSharedBoundary {
     record Replacement(Leaf leaf,Reg descriptor,Reg observation){}
     private static boolean qualified(Type type){return type.kind()==TypeKind.REFERENCE&&Set.of("ATOMIC","MUTEX_PROTECTED").contains(type.field("access_mode"));}
     private static boolean control(Type type){return type.kind()==TypeKind.REFERENCE&&type.field("ownership").equals("SHARED_SYNC");}
+    private static boolean movableView(Type type){return qualified(type)&&type.field("ownership").equals("NONOWNING")&&type.field("rights").equals("RW")&&type.linear()&&type.movable();}
     static boolean needsTransport(Slot source){return source.pieces().stream().anyMatch(piece->qualified(piece.type())||control(piece.type()));}
     static boolean containsControl(Slot source){return source.pieces().stream().anyMatch(piece->control(piece.type()));}
     private static int member(Type type,String id){
@@ -105,7 +107,11 @@ final class R8NativeSharedBoundary {
                 ValueShape value=new ValueShape(type,List.of(new Piece(snapshot.registers().get(i),0,64,List.of())));
                 leaves.add(new Leaf(ordinal,i,piece.path(),type,value,active,null,true));continue;
             }
-            if(parameter.passMode().equals("MOVE")){constant(b,active,0,invalid);continue;}
+            if(parameter.passMode().equals("MOVE")){
+                if(!movableView(type)){constant(b,active,0,invalid);continue;}
+                if(piece.bitWidth()!=64)throw invalid("Exact linear shared view word required");
+                ValueShape value=new ValueShape(type,List.of(new Piece(snapshot.registers().get(i),0,64,List.of())));leaves.add(new Leaf(ordinal,i,piece.path(),type,value,active,null,false,true));continue;
+            }
             if(!type.field("ownership").equals("NONOWNING")||piece.bitWidth()!=64)throw invalid("Shared argument must carry an exact nonowner descriptor word");
             if(parameter.passMode().equals("BORROW")&&R8TypedCore.text(parameter.borrowPolicy(),"kind").equals("READ")&&!type.field("rights").equals("RO"))
                 throw invalid("Read loan cannot widen the recipient's shared reference rights");
@@ -143,9 +149,9 @@ final class R8NativeSharedBoundary {
             var piece=source.pieces().get(i);Type type=piece.type();if(!control(type)&&!qualified(type))continue;
             Reg active=activePath(b,env.graph(),snapshot,piece.path(),type);Reg descriptor=snapshot.registers().get(i);
             if(R8TypedCore.bool(type.definition(),"nullable"))active=and(b,active,not(b,eq(b,descriptor,b.literal(0))));
-            if(!control(type)){constant(b,active,0,invalid);continue;}
-            if(!type.linear()||!type.movable()||piece.bitWidth()!=64)throw invalid("Exact movable unique shared control word required");
-            ValueShape value=new ValueShape(type,List.of(new Piece(descriptor,0,64,List.of())));leaves.add(new Leaf(0,i,piece.path(),type,value,active,null,true));
+            if(!control(type)&&!movableView(type)){constant(b,active,0,invalid);continue;}
+            if(!type.linear()||!type.movable()||piece.bitWidth()!=64)throw invalid("Exact movable unique shared control or view word required");
+            ValueShape value=new ValueShape(type,List.of(new Piece(descriptor,0,64,List.of())));leaves.add(new Leaf(0,i,piece.path(),type,value,active,null,control(type),movableView(type)));
         }
         return new Plan(0,null,source,snapshot,leaves,null,true);
     }
@@ -158,10 +164,10 @@ final class R8NativeSharedBoundary {
         }
     }
     /** Each explicit active control MOVE consumes one distinct original SSA carrier. Never reserve the same control twice. */
-    private static void uniqueControlMoves(R8WordBuilder b,List<Plan> arguments,Label denied,Label invalid){
-        int bound=arguments.stream().flatMap(plan->plan.leaves().stream()).filter(Leaf::controlMove).mapToInt(leaf->1).sum();if(bound==0)return;
+    private static void uniqueSharedMoves(R8WordBuilder b,List<Plan> arguments,Label denied,Label invalid){
+        int bound=arguments.stream().flatMap(plan->plan.leaves().stream()).filter(leaf->leaf.controlMove()||leaf.viewMove()).mapToInt(leaf->1).sum();if(bound==0)return;
         Reg scratch=b.scratch(Math.multiplyExact(8L,bound),8).base(),used=b.literal(0);
-        for(Plan argument:arguments)for(Leaf leaf:argument.leaves())if(leaf.controlMove()){
+        for(Plan argument:arguments)for(Leaf leaf:argument.leaves())if(leaf.controlMove()||leaf.viewMove()){
             Label inactive=b.label("control-move-inactive"),scan=b.label("control-move-unique"),insert=b.label("control-move-record");
             b.branchZero(leaf.active(),inactive);Reg descriptor=leaf.source().single(),index=b.literal(0);nonzero(b,descriptor,denied);
             b.mark(scan);b.branchZero(ult(b,index,used),insert);Reg prior=loadWord(b,checkedAdd(b,scratch,checkedMultiply(b,index,8,invalid),invalid),0);
@@ -174,7 +180,7 @@ final class R8NativeSharedBoundary {
     /** The actual current frame ticket owns settlement of every retained reservation if the batch cannot complete. */
     static FrameBatch stageFrame(R8WordBuilder b,Environment env,R8NativeSharedTransport.FrameAdmission frame,List<Plan> arguments,
                                  R8NativeSharedTransport.FrameAuthority authority,Label unavailable,Label denied,Label unknown){
-        uniqueControlMoves(b,arguments,denied,unknown);List<R8NativeSharedTransport.PendingFrame> pending=new ArrayList<>();
+        uniqueSharedMoves(b,arguments,denied,unknown);List<R8NativeSharedTransport.PendingFrame> pending=new ArrayList<>();
         for(Plan argument:arguments)for(Leaf leaf:argument.leaves()){
             Label inactive=b.label("frame-share-inactive-preflight");b.branchZero(leaf.active(),inactive);
             pending.add(R8NativeSharedTransport.stageFrame(b,env,frame,leaf,authority,unavailable,denied,unknown));b.mark(inactive);
@@ -207,7 +213,7 @@ final class R8NativeSharedBoundary {
     record SpawnBatch(List<Plan> arguments,List<R8NativeSharedTransport.PendingStart> pending){SpawnBatch{arguments=List.copyOf(arguments);pending=List.copyOf(pending);}}
     static SpawnBatch stageSpawn(R8WordBuilder b,Environment env,R8NativeActorServices.Runtime authority,R8NativeActorServices.Spawn spawn,
                                  List<Plan> arguments,Label denied,Label unknown){
-        uniqueControlMoves(b,arguments,denied,unknown);List<R8NativeSharedTransport.PendingStart> pending=new ArrayList<>();
+        uniqueSharedMoves(b,arguments,denied,unknown);List<R8NativeSharedTransport.PendingStart> pending=new ArrayList<>();
         for(Plan argument:arguments)for(Leaf leaf:argument.leaves()){
             Label inactive=b.label("actor-share-inactive-preflight");b.branchZero(leaf.active(),inactive);
             var selected=new R8NativeSharedTransport.SpawnArgument(argument.ordinal(),argument.original(),argument.parameter(),leaf);
@@ -227,8 +233,8 @@ final class R8NativeSharedBoundary {
             var actual=R8NativeSharedTransport.completeSpawn(b,env,spawn,pending,start,unknown).actual();
             List<Reg> values=List.of(actual.descriptorId(),actual.leaseId(),actual.sharedScopeId(),actual.allocationId(),actual.generation(),actual.atomicLocationId(),actual.initializationEvent());
             for(int i=0;i<fields.size();i++)b.move(fields.get(i),values.get(i));b.mark(inactive);
-            if(actual.controlMove()!=leaf.controlMove())throw invalid("Actual gated share transition differs from explicit control MOVE policy");
-            var observed=new R8NativeArenaAllocator.SharedViewTransition(fields.get(0),fields.get(1),fields.get(2),fields.get(3),fields.get(4),fields.get(5),fields.get(6),leaf.controlMove());
+            if(actual.controlMove()!=leaf.controlMove()||actual.viewMove()!=leaf.viewMove())throw invalid("Actual gated shared transition differs from explicit MOVE policy");
+            var observed=new R8NativeArenaAllocator.SharedViewTransition(fields.get(0),fields.get(1),fields.get(2),fields.get(3),fields.get(4),fields.get(5),fields.get(6),leaf.controlMove(),leaf.viewMove());
             shared.add(new R8NativeSharedTransport.PublishedStart(pending,observed));
         }
         if(prior!=batch.pending().size())throw invalid("Unused actor share preflight record");return List.copyOf(shared);
