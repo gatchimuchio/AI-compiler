@@ -288,6 +288,15 @@ final class R8PrivateStage {
     synchronized Prepared write(String slot, byte[] bytes) {
         if (bytes == null) throw new AicException("E_SCHEMA", "Missing artifact bytes");
         Reservation reservation = reserve(slot, bytes.length);
+        return writeReserved(reservation,bytes);
+    }
+
+    /** One controller-owned sequential write consumes the original actual slot reservation. */
+    synchronized Prepared writeReserved(Reservation reservation,byte[] bytes) {
+        if(reservation==null||pending.get(reservation.slot)!=reservation||!reservations.containsKey(reservation.slot)||nativeReservations.containsKey(reservation.slot)||bytes==null)
+            throw new AicException("E_SCHEMA","Actual controller-controlled slot reservation unavailable");
+        if(bytes.length>reservation.maximumBytes||bytes.length>reservation.maximumWriteBytes||reservation.maximumEntries<1)
+            throw new AicException("E_LIMIT","Actual controller artifact exceeds its pre-reserved limits");
         FileAttribute<?>[] attrs = controllerFileAttributes();
         try {
             requireWorkerOpen();

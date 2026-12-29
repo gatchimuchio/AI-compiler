@@ -33,30 +33,35 @@ final class R8NativeMappedLedgerFactory {
     sealed interface LocalView permits LinuxView,WindowsView,DarwinView,RiscvView {
         Allocation allocation();
         R8NativeLocalLedgerController controller(Binding binding,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Sources sources,R8SymbolJson.Checkpoint check);
+        <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction transaction,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         void hold()throws R8ExecutionGuard.GuardFailure;
         boolean retire(Ref proof,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
     }
     record LinuxView(R8LinuxProtectedMapping actual) implements LocalView {
         public Allocation allocation(){return actual.localAllocation();}
         public R8NativeLocalLedgerController controller(Binding b,R8NativeBootstrapHeap h,R8GuardSupervisor s,Sources sources,R8SymbolJson.Checkpoint k){return R8NativeLocalLedgerController.linux(b,h,s,actual,sources,k);}
+        public <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction t,R8NativeLedgerReservationAccess.Mutation<T> m,R8SymbolJson.Checkpoint k)throws R8ExecutionGuard.GuardFailure{return actual.mutateLedger(t,m,k);}
         public void hold()throws R8ExecutionGuard.GuardFailure{actual.hold();}
         public boolean retire(Ref proof,R8SymbolJson.Checkpoint k)throws R8ExecutionGuard.GuardFailure{actual.retire(proof,k);return true;}
     }
     record WindowsView(R8WindowsProtectedMapping actual) implements LocalView {
         public Allocation allocation(){return actual.localAllocation();}
         public R8NativeLocalLedgerController controller(Binding b,R8NativeBootstrapHeap h,R8GuardSupervisor s,Sources sources,R8SymbolJson.Checkpoint k){return R8NativeLocalLedgerController.windows(b,h,s,actual,sources,k);}
+        public <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction t,R8NativeLedgerReservationAccess.Mutation<T> m,R8SymbolJson.Checkpoint k)throws R8ExecutionGuard.GuardFailure{return actual.mutateLedger(t,m,k);}
         public void hold()throws R8ExecutionGuard.GuardFailure{actual.hold();}
         public boolean retire(Ref proof,R8SymbolJson.Checkpoint k)throws R8ExecutionGuard.GuardFailure{actual.retire(proof,k);return true;}
     }
     record DarwinView(R8MacProtectedMapping actual) implements LocalView {
         public Allocation allocation(){return actual.localAllocation();}
         public R8NativeLocalLedgerController controller(Binding b,R8NativeBootstrapHeap h,R8GuardSupervisor s,Sources sources,R8SymbolJson.Checkpoint k){return R8NativeLocalLedgerController.darwin(b,h,s,actual,sources,k);}
+        public <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction t,R8NativeLedgerReservationAccess.Mutation<T> m,R8SymbolJson.Checkpoint k)throws R8ExecutionGuard.GuardFailure{return actual.mutateLedger(t,m,k);}
         public void hold()throws R8ExecutionGuard.GuardFailure{actual.hold();}
         public boolean retire(Ref proof,R8SymbolJson.Checkpoint k)throws R8ExecutionGuard.GuardFailure{actual.retire(proof,k);return true;}
     }
     record RiscvView(R8RiscvProtectedMapping actual) implements LocalView {
         public Allocation allocation(){return actual.localAllocation();}
         public R8NativeLocalLedgerController controller(Binding b,R8NativeBootstrapHeap h,R8GuardSupervisor s,Sources sources,R8SymbolJson.Checkpoint k){return R8NativeLocalLedgerController.riscv(b,h,s,actual,sources,k);}
+        public <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction t,R8NativeLedgerReservationAccess.Mutation<T> m,R8SymbolJson.Checkpoint k)throws R8ExecutionGuard.GuardFailure{return actual.mutateLedger(t,m,k);}
         public void hold()throws R8ExecutionGuard.GuardFailure{actual.hold();}
         public boolean retire(Ref proof,R8SymbolJson.Checkpoint k)throws R8ExecutionGuard.GuardFailure{return actual.retire(proof,k)==R8RiscvProtectedMapping.Retirement.RETIRED;}
     }
@@ -84,6 +89,10 @@ final class R8NativeMappedLedgerFactory {
         LocalView localView(){return view;}
         Allocation allocation(){return allocation;}
         synchronized State state(){return state;}
+        synchronized <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction transaction,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            require(state==State.LOCAL_INITIALIZED&&allocation.equals(transaction.allocation()),"Actual initialized local common ledger mutation unavailable");try{return view.mutateLedger(transaction,mutation,check);}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){state=State.UNKNOWN;throw failure;}
+        }
+        synchronized void holdReservationUnknown()throws R8ExecutionGuard.GuardFailure{if(state==State.UNKNOWN)return;require(state==State.LOCAL_INITIALIZED,"Actual local native ledger reservation custody unavailable");state=State.UNKNOWN;view.hold();}
 
         /** Invoke after the other startup allocations and identity reservations, before native payload access.
          *  The actual current quota includes observed named-file mapping effects on RV64. */

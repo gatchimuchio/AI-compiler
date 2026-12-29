@@ -59,6 +59,8 @@ final class R8NativeSyncLowering {
     record SelectionScratch(Reg base,Reg capacity,Reg extent,Reg charge){SelectionScratch{for(Reg value:List.of(base,capacity,extent,charge))Objects.requireNonNull(value);}}
     record PermitRelease(Reg charge,Reg observation){PermitRelease{Objects.requireNonNull(charge);Objects.requireNonNull(observation);}}
     record EventReservation(R8NativeClockLowering.Storage clock,Reg nextTick,Reg observation){EventReservation{Objects.requireNonNull(clock);Objects.requireNonNull(nextTick);Objects.requireNonNull(observation);}}
+    /** Exact retained interruption settlement. 2 UNKNOWN, 3 NOT_STARTED, 4 known PARTIAL. */
+    record InterruptedSettlement(Reg status,Reg observation){InterruptedSettlement{Objects.requireNonNull(status);Objects.requireNonNull(observation);}}
     interface PreparedObservation {}
     /** Actual DI15 compiler-owned construction. No semantic state transition is delegated to these physical/authority operations. */
     interface Runtime {
@@ -77,10 +79,11 @@ final class R8NativeSyncLowering {
                                                List<ClockSource> sources,R8NativeClockLowering.Prepared clock,Reg actualCauseObservation,Label unavailable);
         void commitObservation(R8WordBuilder b,PreparedObservation observation);
         /* Reservations are still held across unknown and must be quarantined; no speculative native release or retry. */
-        void prestartFailure(R8WordBuilder b,Request request,boolean uncertain);
-        void unknown(R8WordBuilder b,Admission admission);
+        Reg prestartFailure(R8WordBuilder b,Request request,boolean uncertain);
+        Reg unknown(R8WordBuilder b,Admission admission);
         void unknownInitializer(R8WordBuilder b,Admission admission,InitializerResult actual,Reg claim);
-        void guardStoppedAfterWait(R8WordBuilder b,Admission admission);
+        /** A nonzero committed event identifies the known effect already performed before the guard stop. */
+        InterruptedSettlement guardStoppedAfterWait(R8WordBuilder b,Admission admission,Reg committedEvent);
         SelectionScratch selectionScratch(R8WordBuilder b,Admission admission,Reg requiredCapacity,Label unavailable);
         Reg prepareWaiterSelection(R8WordBuilder b,Admission admission,SelectionScratch actual,Reg selectedCount,Label unavailable);
         void releaseSelectionScratch(R8WordBuilder b,Admission admission,SelectionScratch actual,Reg eventId);
@@ -122,6 +125,7 @@ final class R8NativeSyncLowering {
     private static long offset(String record,String name){return integer(Json.object(layout(record).get("fields")).get(name));}
     private static long bytes(String name){return integer(layout(name).get("stride_bytes"));}
     private static long code(String kind,String name){return integer(Json.object(Json.object(geometry().get("enums")).get(kind)).get(name));}
+    static long outcomeCode(Outcome actual){return code("OUTCOME",actual.name());}
     private static Reg read(R8WordBuilder b,Reg object,String name){return loadWord(b,object,offset(STATE,name));}
     private static void write(R8WordBuilder b,Reg object,String field,Reg value){b.storeWord(object,offset(STATE,field),value);}
     private static Reg waiterField(R8WordBuilder b,Reg row,String name){return loadWord(b,row,offset(WAITER,name));}
@@ -196,9 +200,15 @@ final class R8NativeSyncLowering {
         void release(){constant(b,runtime.unlock(b,admission),0,postUnknown);}
         void known(Outcome actual,Reg actualEvent){nonzero(b,actualEvent,heldUnknown);release();result(0,actual,actualEvent);}
         void reject(Outcome actual){Reg obs=runtime.observedRejection(b,admission,actual);known(actual,obs);}
-        void blockedWhileHeld(){release();runtime.guardStoppedAfterWait(b,admission);result(3,null,b.literal(0));}
+        void blockedWhileHeld(){blockedWhileHeld(null);}
+        void blockedWhileHeld(Reg committedEvent){
+            release();InterruptedSettlement actual=Objects.requireNonNull(runtime.guardStoppedAfterWait(b,admission,committedEvent==null?b.literal(0):committedEvent));nonzero(b,actual.observation(),postUnknown);
+            Reg allowed=boolOr(b,eq(b,actual.status(),b.literal(2)),eq(b,actual.status(),b.literal(4)));
+            if(committedEvent==null)allowed=boolOr(b,allowed,eq(b,actual.status(),b.literal(3)));
+            require(b,allowed,postUnknown);b.move(status,actual.status());b.literal(outcome,0);b.move(event,actual.observation());b.jump(done);
+        }
         void result(int code,Outcome actual,Reg observation){b.literal(status,code);b.literal(outcome,actual==null?0:code("OUTCOME",actual.name()));b.move(event,observation);b.jump(done);}
-        Result close(){b.mark(heldUnknown);runtime.unlock(b,admission);b.jump(postUnknown);b.mark(postUnknown);runtime.unknown(b,admission);result(2,null,b.literal(0));b.mark(denied);runtime.prestartFailure(b,request,false);result(3,null,b.literal(0));b.mark(preUnknown);runtime.prestartFailure(b,request,true);result(2,null,b.literal(0));b.mark(done);return new Result(status,outcome,event);}
+        Result close(){b.mark(heldUnknown);runtime.unlock(b,admission);b.jump(postUnknown);b.mark(postUnknown);result(2,null,runtime.unknown(b,admission));b.mark(denied);result(3,null,runtime.prestartFailure(b,request,false));b.mark(preUnknown);result(2,null,runtime.prestartFailure(b,request,true));b.mark(done);return new Result(status,outcome,event);}
     }
 
     static boolean supportsService(String serviceId){return serviceId!=null&&Set.of("mutex.create","mutex.lock","mutex.unlock","mutex.destroy","condition.create","condition.wait","condition.notify_one","condition.notify_all","sync.condition.destroy","sync.once.create","once.run","sync.once.destroy","semaphore.create","semaphore.acquire","semaphore.release","sync.semaphore.destroy").contains(serviceId);}
@@ -362,7 +372,7 @@ final class R8NativeSyncLowering {
         b.mark(reacquirePark);waitGate(b,runtime,a,false,f.postUnknown);b.jump(reacquire);
         b.mark(claimed);Reg wakeProof=runtime.prepareConditionWake(b,a,waiter,woke,spuriousProof,released.clock().eventId(),f.heldUnknown);nonzero(b,wakeProof,f.heldUnknown);WaitRemoval removal=prepareRemoval(b,a,condition,waiter,f.heldUnknown);PreparedEvent acquired=prepare(b,runtime,a,request,"CONDITION_REACQUIRE_MUTEX",List.of(prior(b,state)),wakeProof,f.heldUnknown);applyRemoval(b,condition,removal);setOwner(b,a,state);commit(b,runtime,acquired);runtime.releaseWaiter(b,a);
         b.branchZero(woke,timeoutResult);b.branchZero(eq(b,woke,b.literal(1)),wakeResult);f.known(Outcome.WOKE,acquired.clock().eventId());b.mark(wakeResult);f.known(Outcome.SPURIOUS,acquired.clock().eventId());b.mark(timeoutResult);f.known(Outcome.TIMEOUT,acquired.clock().eventId());
-        b.mark(guardAfter);b.jump(f.heldUnknown);
+        b.mark(guardAfter);f.blockedWhileHeld(released.clock().eventId());
         b.mark(notOwner);f.reject(Outcome.NON_OWNER);b.mark(closed);Reg either=boolOr(b,eq(b,read(b,condition,"lifecycle"),b.literal(code("LIFECYCLE","RETIRED"))),eq(b,read(b,state,"lifecycle"),b.literal(code("LIFECYCLE","RETIRED"))));require(b,either,f.heldUnknown);f.reject(Outcome.CLOSED);
         b.mark(guardBefore);f.blockedWhileHeld();return f.close();
     }

@@ -63,6 +63,7 @@ final class R8RiscvProtectedMapping {
         void verifyCommit(Request request,Reservation reservation,Observation actual,MeteredWrite initial,Committed commit)throws R8ExecutionGuard.GuardFailure;
         void verifyExclusiveStart(Request request,Reservation reservation,Observation actual,Claim claim)throws R8ExecutionGuard.GuardFailure;
         void verifyLocalPublication(Request request,Reservation reservation,Observation actual,Claim claim,Publication publication)throws R8ExecutionGuard.GuardFailure;
+        void verifyLocalLedgerTransaction(Request request,Reservation reservation,Observation actual,R8NativeBootstrapHeap.LocalLedgerTransaction actualTransaction)throws R8ExecutionGuard.GuardFailure;
         void verifyRetirement(Request request,Reservation reservation,Observation actual,Ref allReferenceRetirement)throws R8ExecutionGuard.GuardFailure;
         /** Actual final cumulative file/IO accounting and exact final content observation, before removing the owned file. */
         MeteredWrite finalWrite(Request request,Reservation reservation,Observation actual,Ref retirement,String observedSha256)throws R8ExecutionGuard.GuardFailure;
@@ -99,7 +100,7 @@ final class R8RiscvProtectedMapping {
     private final Request request;private final Authority authority;private final Reservation reservation;private final PreparedHost host;private final FileKey file;
     private final Observation actual;private final MeteredWrite initial;private final Committed commit;private final Allocation allocation;
     private final SecureDirectoryStream<Path> directory;private final FileChannel channel;private final Path slot;
-    private LocalAccess access;private State state=State.ALLOCATED;private Claim start;private Ref pendingRetirement;private boolean unmapped,closed,removed;
+    private LocalAccess access;private State state=State.ALLOCATED;private Claim start;private Ref pendingRetirement,ledgerMutation;private boolean unmapped,closed,removed;
     private R8RiscvProtectedMapping(Request request,Authority authority,Reservation reservation,PreparedHost host,FileKey file,Observation actual,MeteredWrite initial,Committed commit,Allocation allocation,SecureDirectoryStream<Path> directory,FileChannel channel,LocalAccess access){this.request=request;this.authority=authority;this.reservation=reservation;this.host=host;this.file=file;this.actual=actual;this.initial=initial;this.commit=commit;this.allocation=allocation;this.directory=directory;this.channel=channel;this.access=access;slot=request.freshFile().getFileName();}
 
     static R8RiscvProtectedMapping create(Request request,Authority authority,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -145,6 +146,17 @@ final class R8RiscvProtectedMapping {
     synchronized void fence(Claim claim){require(state==State.CLAIMED&&start.equals(claim)&&access!=null,"Actual RV64 protected bootstrap claim unavailable");VarHandle.fullFence();}
     private long extent(Claim claim,Region region,long offset,int bytes){require(state==State.CLAIMED&&start.equals(claim)&&access!=null&&region.allocation().equals(allocation)&&offset>=0&&bytes>0&&offset<=region.bytes()-bytes,"Unadmitted protected mapping read/write");long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);require(at>=0&&at<=allocation.mappedBytes()-bytes,"Actual RV64 mapping address extent differs");return at;}
     synchronized void finishLocal(Claim claim,Publication publication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(state==State.CLAIMED&&start.equals(claim),"Actual RV64 publication claim differs");try{fence(claim);observe(check);authority.verifyLocalPublication(request,reservation,actual,claim,publication);state=State.LOCALLY_PUBLISHED;}catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}}
+    /** Reserve exact common-ledger fields in the actual file-backed local view. */
+    synchronized <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction tx,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(tx);Objects.requireNonNull(mutation);Objects.requireNonNull(check);
+        require(state==State.LOCALLY_PUBLISHED&&access!=null&&ledgerMutation==null&&allocation.equals(tx.allocation()),"Actual published local RV64 ledger mutation unavailable");
+        try{
+            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutation=tx.evidence();
+            R8NativeLedgerReservationAccess.Result<T> result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,access::read,access::write);
+            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);
+            return result;
+        }catch(IOException|RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
     synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED||state==State.UNKNOWN)return;state=State.UNKNOWN;authority.holdUnknown(request,reservation,custody());}
 
     /** Deterministic scoped close or NIO reference relinquishment only after actual all-peer retirement. */

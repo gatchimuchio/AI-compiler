@@ -236,6 +236,49 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         if(actual==null||actual.length>budget.profile().cap("per_file_bytes")||!Set.of("application/octet-stream","text/plain; charset=utf-8","text/plain").contains(mediaType))throw blocked("Bounded actual native witness bytes unavailable");
         return retain(name,actual.clone(),mediaType,true);
     }
+    /** Actual controller-only evidence slots held before native receipt effects are admitted. */
+    static final class NativeReceiptSlot {
+        private enum State { RESERVED, WRITING, WRITTEN, CANCELLED, UNKNOWN }
+        private final R8PrivateStage.Reservation reservation;private final String artifact;private State state=State.RESERVED;
+        private NativeReceiptSlot(R8PrivateStage.Reservation reservation,String artifact){this.reservation=reservation;this.artifact=artifact;}
+        String artifact(){return artifact;}
+        long maximumBytes(){return reservation.maximumBytes();}
+        long maximumWriteBytes(){return reservation.maximumWriteBytes();}
+    }
+    private final Map<String,NativeReceiptSlot> nativeReceiptSlots=new LinkedHashMap<>();
+    private final Set<R8GuardChannel.Ref> nativeReceiptRetentions=new HashSet<>();
+    synchronized void registerNativeReceiptRetention(R8GuardChannel.Ref reservation){
+        verifyControllerNativeProof(reservation);Map<String,Object> source=readNativeAdmissionContent(reservation);if(!"ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_RESERVATION".equals(source.get("kind"))||!nativeReceiptRetentions.add(reservation))throw blocked("Actual private-call retention reservation unavailable or already registered");
+    }
+    synchronized void settleNativeReceiptRetention(R8GuardChannel.Ref reservation,R8GuardChannel.Ref closure){
+        verifyControllerNativeProof(closure);Map<String,Object> source=readNativeAdmissionContent(closure);if(!Set.of("ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_CLOSURE","ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_PROVED_UNUSED").contains(source.get("kind"))||!reservation.wire().equals(source.get("retention_reservation_ref"))||!nativeReceiptRetentions.remove(reservation))throw blocked("Actual private-call retention closure unavailable");
+    }
+    synchronized void holdNativeReceiptRetention(R8GuardChannel.Ref reservation){if(!nativeReceiptRetentions.contains(reservation))throw blocked("Actual private-call retention custody unavailable");stopRequested=true;}
+    synchronized NativeReceiptSlot reserveNativeReceiptSlot(long maximumBytes,long maximumWriteBytes){
+        nativeAdmissionScope();if(closed||maximumBytes<=0||maximumBytes>budget.profile().cap("per_file_bytes")||maximumWriteBytes<maximumBytes)throw blocked("Actual native receipt evidence quota unavailable");
+        String name="native-private-call-retention-"+(++serial)+"-"+id();var reservation=evidence.reserve(name+".data",maximumBytes,maximumWriteBytes,1);NativeReceiptSlot slot=new NativeReceiptSlot(reservation,name);nativeReceiptSlots.put(name,slot);return slot;
+    }
+    private void verifyNativeReceiptSlot(NativeReceiptSlot slot){if(slot==null||nativeReceiptSlots.get(slot.artifact())!=slot)throw rejected("Actual native receipt evidence slot belongs to another controller");}
+    synchronized R8GuardChannel.Ref writeNativeReceiptSlot(NativeReceiptSlot slot,byte[] actual){
+        verifyNativeReceiptSlot(slot);if(slot.state!=NativeReceiptSlot.State.RESERVED||actual==null||actual.length>slot.maximumBytes()||actual.length>slot.maximumWriteBytes())throw blocked("Actual native receipt evidence write unavailable or already attempted");
+        byte[] immutable=actual.clone();slot.state=NativeReceiptSlot.State.WRITING;
+        try{
+            R8PrivateStage.Prepared prepared=evidence.writeReserved(slot.reservation,immutable);R8GuardChannel.Ref ref=register(evidence,prepared,slot.artifact(),"application/json",true);controllerProducedMetadata.add(ref);
+            if(!Arrays.equals(readNativeAdmissionBytes(ref),immutable))throw rejected("Actual retained native receipt bytes differ on independent readback");slot.state=NativeReceiptSlot.State.WRITTEN;return ref;
+        }catch(RuntimeException failure){slot.state=NativeReceiptSlot.State.UNKNOWN;evidence.retainUnresolvedWorkerSlot(slot.reservation);throw failure;}
+    }
+    synchronized void cancelUnusedNativeReceiptSlot(NativeReceiptSlot slot){
+        verifyNativeReceiptSlot(slot);if(slot.state!=NativeReceiptSlot.State.RESERVED)throw blocked("Native receipt evidence slot cannot be cancelled after a possible write");
+        if(!evidence.cancelUncreatedWorkerSlot(slot.reservation)){slot.state=NativeReceiptSlot.State.UNKNOWN;throw blocked("Actual unused receipt evidence slot absence unresolved");}slot.state=NativeReceiptSlot.State.CANCELLED;
+    }
+    synchronized void holdNativeReceiptSlot(NativeReceiptSlot slot){
+        verifyNativeReceiptSlot(slot);if(slot.state==NativeReceiptSlot.State.WRITTEN||slot.state==NativeReceiptSlot.State.CANCELLED||slot.state==NativeReceiptSlot.State.UNKNOWN)return;
+        slot.state=NativeReceiptSlot.State.UNKNOWN;evidence.retainUnresolvedWorkerSlot(slot.reservation);
+    }
+    private void holdOutstandingNativeReceiptSlots(){
+        for(NativeReceiptSlot slot:nativeReceiptSlots.values())if(slot.state==NativeReceiptSlot.State.RESERVED||slot.state==NativeReceiptSlot.State.WRITING){holdNativeReceiptSlot(slot);stopRequested=true;}
+        if(!nativeReceiptRetentions.isEmpty())stopRequested=true;
+    }
     synchronized void bindRestrictedEvidenceStage(R8PrivateStage restricted,R8Policy.Grant retention,R8Budget retentionBudget) {
         if(monitor!=null||restrictedEvidence!=null||retention==grant||retentionBudget==budget||retention.profile()!=retentionBudget.profile())
             throw rejected("Actual separate restricted evidence stage required before work");
@@ -1076,6 +1119,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             for(WorkerSlot unused:workerSlots.values())evidence.retainUnresolvedWorkerSlot(unused.reservation());
             workerPayloadSlots.clear();workerSlots.clear();stopRequested=true;
         }
+        holdOutstandingNativeReceiptSlots();
         R8GuardChannel.Ref declared=optionalRef(q.body().get("worker_terminal_payload_ref"));
         if(workerTerminal!=null)same(workerTerminal,declared,"terminal worker payload");
         if(managedLedger!=null)same(managedLedger,optionalRef(q.body().get("managed_ledger_ref")),"managed ledger");
@@ -1256,6 +1300,6 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     @Override public void close(){
         if(monitor!=null&&!terminal.isDone()||pending!=null&&monitor==null)protectiveStop("Supervisor closed");
         if(importRelay!=null)importRelay.stop();
-        synchronized(this){closed=true;}
+        synchronized(this){holdOutstandingNativeReceiptSlots();closed=true;}
     }
 }

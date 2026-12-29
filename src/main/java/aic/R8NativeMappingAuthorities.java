@@ -45,9 +45,9 @@ final class R8NativeMappingAuthorities {
     }
     private record Verified(Object request,Ref observation,Map<String,Object> host){}
     private static final class Entry {
-        final Verified verified;final R8NativeBootstrapHeap.Reservation reservation;Physical physical;Allocation allocation;FileAccounting.Slot file;Ref macNameProof;String macName;boolean unknown,fileSettled;
+        final Verified verified;final R8NativeBootstrapHeap.Reservation reservation;Physical physical;Allocation allocation;FileAccounting.Slot file;Ref macNameProof,localLedgerTransaction;String macName;boolean unknown,fileSettled;
         Publication windowsLocal;R8ProtectedActorAuthority.NativeGate windowsGate;Ref windowsAdmission,windowsObserved,windowsRetirement;
-        Ref windowsFresh,windowsRole,windowsGatedPublication,windowsInitializedTarget;String windowsFreshHash,windowsGatedHash;
+        Ref windowsFresh,windowsRole,windowsGatedPublication,windowsInitializedTarget,windowsLedgerCompletion;String windowsFreshHash,windowsGatedHash,windowsLedgerHash;
         R8WindowsProtectedMapping.TargetObservation windowsTarget;
         Entry(Verified verified,R8NativeBootstrapHeap.Reservation reservation){this.verified=verified;this.reservation=reservation;}
     }
@@ -73,10 +73,19 @@ final class R8NativeMappingAuthorities {
         void verifiedCommit(Entry e,Ref receipt,long charge){require(receipt.equals(e.allocation.receipt())&&charge==e.allocation.chargedBytes(),"Actual allocation commit receipt differs");heap.verifyCommit(e.reservation,e.physical,e.allocation);}
         void start(Entry e,Claim claim){heap.verifyExclusiveStart(e.reservation,e.physical,claim);}
         void publish(Entry e,Claim claim,Publication publication){heap.verifyLocalPublication(e.reservation,e.physical,claim,publication);}
+        synchronized void verifyLedgerTransaction(Entry e,R8NativeBootstrapHeap.LocalLedgerTransaction transaction){
+            require(e.localLedgerTransaction==null||e.localLedgerTransaction.equals(transaction.evidence()),"Actual local ledger reservation transaction differs");
+            heap.verifyLocalLedgerTransaction(e.reservation,e.physical,transaction);e.localLedgerTransaction=transaction.evidence();
+        }
         void retirement(Entry e,Ref proof){heap.verifyRetirement(e.reservation,e.physical,proof);}
         void release(Entry e,Ref proof,Ref receipt,long charge,Map<String,Object> local){verifiedCommit(e,receipt,charge);heap.release(e.reservation,e.physical,e.allocation,proof,local);}
         void cancel(Entry e){heap.cancelUnstarted(e.reservation);}
-        synchronized void hold(Entry e,Map<String,Object> custody){if(e.unknown)return;e.unknown=true;heap.holdUnknown(e.reservation,custody);}
+        synchronized void hold(Entry e,Map<String,Object> custody){
+            if(e.unknown)return;e.unknown=true;
+            Map<String,Object> evidence=new LinkedHashMap<>(custody);
+            if(e.localLedgerTransaction!=null)evidence.put("actual_local_ledger_reservation_transaction_ref",e.localLedgerTransaction.wire());
+            heap.holdUnknown(e.reservation,evidence);
+        }
     }
     private static final class Linux implements R8LinuxProtectedMapping.Authority {
         private final Core c;Linux(Core c){this.c=c;}
@@ -88,6 +97,7 @@ final class R8NativeMappingAuthorities {
         @Override public void verifyCommit(R8LinuxProtectedMapping.Request r,R8LinuxProtectedMapping.Reservation p,R8LinuxProtectedMapping.Observation a,R8LinuxProtectedMapping.Committed k){c.verifiedCommit(e(r,p,a),k.receipt(),k.chargedBytes());}
         @Override public void verifyExclusiveStart(R8LinuxProtectedMapping.Request r,R8LinuxProtectedMapping.Reservation p,R8LinuxProtectedMapping.Observation a,Claim claim){c.start(e(r,p,a),claim);}
         @Override public void verifyLocalPublication(R8LinuxProtectedMapping.Request r,R8LinuxProtectedMapping.Reservation p,R8LinuxProtectedMapping.Observation a,Claim claim,Publication publication){c.publish(e(r,p,a),claim,publication);}
+        @Override public void verifyLocalLedgerTransaction(R8LinuxProtectedMapping.Request r,R8LinuxProtectedMapping.Reservation p,R8LinuxProtectedMapping.Observation a,R8NativeBootstrapHeap.LocalLedgerTransaction tx){c.verifyLedgerTransaction(e(r,p,a),tx);}
         @Override public void verifyRetirement(R8LinuxProtectedMapping.Request r,R8LinuxProtectedMapping.Reservation p,R8LinuxProtectedMapping.Observation a,Ref retirement){c.retirement(e(r,p,a),retirement);}
         @Override public void release(R8LinuxProtectedMapping.Request r,R8LinuxProtectedMapping.Reservation p,R8LinuxProtectedMapping.Observation a,R8LinuxProtectedMapping.Committed k,Ref retirement,R8LinuxProtectedMapping.Custody u){require(u.localViewReleased()&&u.localHandleClosed()&&u.viewObserved()&&u.descriptor()==a.descriptor()&&a.address().equals(u.address())&&u.mappedBytes()==a.mappedBytes(),"Actual Linux local mapping release incomplete");Map<String,Object> local=linux(u);local.put("all_local_views_and_handles_released",true);c.release(e(r,p,a),retirement,k.receipt(),k.chargedBytes(),local);}
         @Override public void cancelUnstarted(R8LinuxProtectedMapping.Request r,R8LinuxProtectedMapping.Reservation p){c.cancel(c.entry(r,p.receipt()));}
@@ -103,10 +113,24 @@ final class R8NativeMappingAuthorities {
         @Override public void verifyCommit(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,R8WindowsProtectedMapping.Committed k){c.verifiedCommit(e(r,p,a),k.receipt(),k.chargedBytes());}
         @Override public void verifyExclusiveStart(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Claim claim){c.start(e(r,p,a),claim);}
         @Override public synchronized void verifyLocalPublication(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Claim claim,Publication publication){Entry e=e(r,p,a);require(e.windowsLocal==null,"Actual Windows mapping publication already retained");c.publish(e,claim,publication);e.windowsLocal=publication;}
+        @Override public void verifyLocalLedgerTransaction(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,R8NativeBootstrapHeap.LocalLedgerTransaction tx){c.verifyLedgerTransaction(e(r,p,a),tx);}
         @Override public synchronized Ref beginTargetDelegation(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Publication local,R8WindowsGuard.NativeRootGate guard,R8ActorLedger.ActorRecord root,Ref gateProof){
             Entry e=e(r,p,a);c.requireScope();require(guard!=null&&e.windowsLocal!=null&&e.windowsLocal.equals(local)&&e.windowsAdmission==null&&e.windowsGate==null,"Actual Windows local publication or one-shot target delegation differs");
             R8ProtectedActorAuthority.NativeGate gate=currentGate(guard,root,gateProof);
             c.supervisor.verifyControllerNativeProof(local.observed());
+            e.windowsRole=c.heap.bootstrapRoleAssignment(e.reservation);
+            c.heap.verifyBootstrapRole(e.reservation,e.windowsRole);
+            Map<String,Object> role=c.supervisor.readNativeAdmissionContent(e.windowsRole);
+            if("COMMON_LEDGER".equals(role.get("role"))){
+                Ref completion=c.heap.localLedgerTransactionCompletion(e.reservation);
+                Map<String,Object> observed=c.supervisor.readNativeAdmissionContent(completion);
+                require("ACTUAL_NATIVE_LEDGER_PREPAYLOAD_RESERVATION_COMPLETE".equals(observed.get("kind"))&&c.binding.plan().identity().equals(observed.get("identity"))
+                        &&c.lease.leaseId().equals(observed.get("lease_id"))&&e.allocation.receipt().wire().equals(observed.get("allocation_ref"))
+                        &&e.localLedgerTransaction!=null&&e.localLedgerTransaction.wire().equals(observed.get("transaction_ref"))
+                        &&observed.get("actual_full_backing_sha256") instanceof String digest&&digest.matches("[0-9a-f]{64}"),
+                        "Actual reserved common ledger completion and full backing digest unavailable");
+                e.windowsLedgerCompletion=completion;e.windowsLedgerHash=Json.text(observed.get("actual_full_backing_sha256"));
+            }
             return delegate(e,a,gate);
         }
         @Override public synchronized Ref beginFreshTargetDelegation(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Ref exactRoleAssignment,String actualZeroSha256,R8WindowsGuard.NativeRootGate guard,R8ActorLedger.ActorRecord root,Ref gateProof){
@@ -114,6 +138,8 @@ final class R8NativeMappingAuthorities {
             require(e.windowsLocal==null&&e.windowsFresh==null&&e.windowsAdmission==null&&e.windowsGate==null&&actualZeroSha256.equals(zeroSha256(a.mappedBytes())),"Actual freshly observed Windows local backing differs");
             R8ProtectedActorAuthority.NativeGate gate=currentGate(guard,root,gateProof);
             c.heap.verifyFreshBootstrapRole(e.reservation,exactRoleAssignment);
+            Map<String,Object> role=c.supervisor.readNativeAdmissionContent(exactRoleAssignment);
+            require(!"COMMON_LEDGER".equals(role.get("role")),"Actual common ledger must complete its local pre-payload reservation before target delegation");
             Map<String,Object> fresh=c.scope("ACTUAL_NATIVE_BOOTSTRAP_FRESH_LOCAL_VIEW");
             fresh.putAll(Json.obj("allocation_ref",e.allocation.receipt().wire(),"actual_role_assignment_ref",exactRoleAssignment.wire(),
                     "actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),
@@ -138,6 +164,7 @@ final class R8NativeMappingAuthorities {
                     "local_publication_ref",e.windowsLocal==null?null:e.windowsLocal.observed().wire(),"actual_fresh_local_view_ref",e.windowsFresh==null?null:e.windowsFresh.wire(),
                     "actual_role_assignment_ref",e.windowsRole==null?null:e.windowsRole.wire(),"source_content",e.windowsFresh==null?"LOCALLY_INITIALIZED":"FRESH_ZERO",
                     "local_mapping_identity",a.sharedBackingIdentity(),"selected_target_address",a.address().toString(),"selected_target_extent",Long.toString(a.mappedBytes()),"target_protection","PAGE_READWRITE"));
+            if(e.windowsLedgerCompletion!=null)admission.put("actual_ledger_reservation_completion_ref",e.windowsLedgerCompletion.wire());
             e.windowsGate=gate;e.windowsAdmission=c.supervisor.retainMetadata("native-bootstrap-windows-target-admission",admission);
             c.heap.beginGatedDelegation(e.reservation,e.windowsAdmission,gate);
             return e.windowsAdmission;
@@ -146,12 +173,14 @@ final class R8NativeMappingAuthorities {
             require(e.windowsGate!=null&&e.windowsAdmission!=null&&e.windowsAdmission.equals(admission)&&e.windowsGate.root().birth().identity().equals(root)&&e.windowsGate.evidence().equals(gateProof),"Actual Windows target mapping delegation occurrence differs");
             c.supervisor.nativeActorAuthority().verifyNativeGate(c.binding.plan().operationId(),e.windowsGate);
             c.heap.verifyBootstrapDelegation(e.reservation,admission);
+            if(e.windowsLedgerCompletion!=null)require(e.windowsLedgerCompletion.equals(c.heap.localLedgerTransactionCompletion(e.reservation)),"Actual reserved common ledger completion changed");
         }
         private Map<String,Object> targetScope(String kind,Entry e){
             var root=e.windowsGate.root();Map<String,Object> result=c.scope(kind);
             result.putAll(Json.obj("allocation_ref",e.allocation.receipt().wire(),"mapping_admission_ref",e.windowsAdmission.wire(),"actual_gate_ref",e.windowsGate.evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_root_prior_ref",root.priorAdmission().wire(),"root_pid",Long.toString(root.birth().identity().pid()),"root_generation",root.birth().identity().generation(),
                     "local_publication_ref",e.windowsLocal==null?null:e.windowsLocal.observed().wire(),"actual_fresh_local_view_ref",e.windowsFresh==null?null:e.windowsFresh.wire(),
                     "actual_role_assignment_ref",e.windowsRole==null?null:e.windowsRole.wire(),"source_content",e.windowsFresh==null?"LOCALLY_INITIALIZED":"FRESH_ZERO"));
+            if(e.windowsLedgerCompletion!=null)result.put("actual_ledger_reservation_completion_ref",e.windowsLedgerCompletion.wire());
             return result;
         }
         private static void targetGeometry(R8WindowsProtectedMapping.Observation a,R8WindowsProtectedMapping.TargetObservation target){
@@ -166,7 +195,9 @@ final class R8NativeMappingAuthorities {
         @Override public synchronized Ref observeTarget(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Ref admission,R8WindowsProtectedMapping.TargetObservation target){
             Entry e=e(r,p,a);activeTarget(e,admission,target.root(),target.gateProof());
             require(e.windowsObserved==null&&e.windowsRetirement==null,"Actual Windows target view already observed or retired");
-            targetGeometry(a,target);if(e.windowsFresh!=null)require(e.windowsFreshHash.equals(target.localAndTargetSha256()),"Actual Windows fresh target byte readback differs");
+            targetGeometry(a,target);
+            if(e.windowsFresh!=null)require(e.windowsFreshHash.equals(target.localAndTargetSha256()),"Actual Windows fresh target byte readback differs");
+            if(e.windowsLedgerCompletion!=null)require(e.windowsLedgerHash.equals(target.localAndTargetSha256()),"Actual common ledger target readback differs from the completed local reservation");
             Map<String,Object> result=targetScope("ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW",e);
             result.putAll(targetFacts(target));result.put("actual_complete_target_zero_readback",e.windowsFresh!=null);
             e.windowsTarget=target;e.windowsObserved=c.supervisor.retainMetadata("native-bootstrap-windows-target-view",result);
@@ -252,6 +283,7 @@ final class R8NativeMappingAuthorities {
         @Override public void verifyCommit(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,R8MacProtectedMapping.Committed k){c.verifiedCommit(e(r,p,a),k.receipt(),k.chargedBytes());}
         @Override public void verifyExclusiveStart(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,Claim claim){c.start(e(r,p,a),claim);}
         @Override public void verifyLocalPublication(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,Claim claim,Publication publication){c.publish(e(r,p,a),claim,publication);}
+        @Override public void verifyLocalLedgerTransaction(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,R8NativeBootstrapHeap.LocalLedgerTransaction tx){c.verifyLedgerTransaction(e(r,p,a),tx);}
         @Override public void verifyRetirement(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,Ref retirement){c.retirement(e(r,p,a),retirement);}
         @Override public void release(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,R8MacProtectedMapping.Committed k,Ref retirement,R8MacProtectedMapping.Custody u){require(u.viewReleased()&&u.descriptorClosed()&&u.nameUnlinked()&&u.viewObserved()&&u.descriptor()==a.descriptor()&&a.originalUnlinkedName().equals(u.temporaryName())&&a.address().equals(u.address())&&u.mappedBytes()==a.mappedBytes(),"Actual Darwin local mapping release incomplete");Map<String,Object> local=mac(u);local.put("all_local_views_and_handles_released",true);c.release(e(r,p,a),retirement,k.receipt(),k.chargedBytes(),local);}
         @Override public void cancelUnstarted(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p){c.cancel(c.entry(r,p.receipt()));}
@@ -272,6 +304,7 @@ final class R8NativeMappingAuthorities {
         @Override public void verifyCommit(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a,R8RiscvProtectedMapping.MeteredWrite initial,R8RiscvProtectedMapping.Committed k)throws R8ExecutionGuard.GuardFailure{Entry e=e(r,p,a);file.verifyInitial(c.binding,c.lease,e.file,a,initial);require(initial.proof().wire().equals(e.physical.actual().get("actual_initial_write_ref")),"Actual RV64 initial file accounting occurrence differs");c.verifiedCommit(e,k.receipt(),k.chargedBytes());}
         @Override public void verifyExclusiveStart(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a,Claim claim){c.start(e(r,p,a),claim);}
         @Override public void verifyLocalPublication(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a,Claim claim,Publication publication){c.publish(e(r,p,a),claim,publication);}
+        @Override public void verifyLocalLedgerTransaction(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a,R8NativeBootstrapHeap.LocalLedgerTransaction tx){c.verifyLedgerTransaction(e(r,p,a),tx);}
         @Override public void verifyRetirement(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a,Ref retirement){c.retirement(e(r,p,a),retirement);}
         @Override public R8RiscvProtectedMapping.MeteredWrite finalWrite(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a,Ref retirement,String sha)throws R8ExecutionGuard.GuardFailure{Entry e=e(r,p,a);c.retirement(e,retirement);var actual=Objects.requireNonNull(file.terminal(c.binding,c.lease,e.file,a,retirement,sha));c.supervisor.verifyControllerNativeProof(actual.proof());return actual;}
         @Override public void verifyFinalWrite(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a,R8RiscvProtectedMapping.MeteredWrite initial,R8RiscvProtectedMapping.MeteredWrite terminal,Ref retirement)throws R8ExecutionGuard.GuardFailure{Entry e=e(r,p,a);require(initial.proof().wire().equals(e.physical.actual().get("actual_initial_write_ref")),"Actual RV64 initial file receipt differs");c.supervisor.verifyControllerNativeProof(terminal.proof());file.verifyTerminal(c.binding,c.lease,e.file,a,initial,terminal,retirement);}

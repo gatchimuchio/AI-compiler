@@ -73,6 +73,7 @@ final class R8MacProtectedMapping {
         void verifyCommit(Request request,Reservation reservation,Observation actual,Committed commit)throws R8ExecutionGuard.GuardFailure;
         void verifyExclusiveStart(Request request,Reservation reservation,Observation actual,Claim claim)throws R8ExecutionGuard.GuardFailure;
         void verifyLocalPublication(Request request,Reservation reservation,Observation actual,Claim claim,Publication publication)throws R8ExecutionGuard.GuardFailure;
+        void verifyLocalLedgerTransaction(Request request,Reservation reservation,Observation actual,R8NativeBootstrapHeap.LocalLedgerTransaction actualTransaction)throws R8ExecutionGuard.GuardFailure;
         void verifyRetirement(Request request,Reservation reservation,Observation actual,Ref allReferenceRetirement)throws R8ExecutionGuard.GuardFailure;
         void release(Request request,Reservation reservation,Observation actual,Committed commit,Ref retirement,Custody localRelease)throws R8ExecutionGuard.GuardFailure;
         void cancelUnstarted(Request request,Reservation reservation)throws R8ExecutionGuard.GuardFailure;
@@ -101,7 +102,7 @@ final class R8MacProtectedMapping {
     }
     private final Request request;private final Authority authority;private final Native api;private final HostMaterial host;private final Reservation reservation;
     private final Observation actual;private final Committed commit;private final Allocation allocation;private final ResourceScope scope;private final MemorySegment memory;
-    private State state=State.ALLOCATED;private Claim start;private boolean unmapped,closed;
+    private State state=State.ALLOCATED;private Claim start;private Ref ledgerMutation;private boolean unmapped,closed;
     private R8MacProtectedMapping(Request request,Authority authority,Native api,HostMaterial host,Reservation reservation,Observation actual,Committed commit,Allocation allocation,ResourceScope scope,MemorySegment memory){this.request=request;this.authority=authority;this.api=api;this.host=host;this.reservation=reservation;this.actual=actual;this.commit=commit;this.allocation=allocation;this.scope=scope;this.memory=memory;}
 
     static R8MacProtectedMapping create(Request request,Authority authority,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -154,6 +155,19 @@ final class R8MacProtectedMapping {
     synchronized void fence(Claim claim){require(state==State.CLAIMED&&start.equals(claim)&&scope.isAlive(),"Actual Darwin bootstrap claim unavailable");VarHandle.fullFence();}
     private long access(Claim claim,Region region,long offset,int bytes){require(state==State.CLAIMED&&start.equals(claim)&&scope.isAlive()&&region.allocation().equals(allocation)&&offset>=0&&bytes>0&&offset<=region.bytes()-bytes,"Unadmitted protected bootstrap read/write");long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);require(at>=0&&at<=allocation.mappedBytes()-bytes,"Actual Darwin mapped address extent differs");return at;}
     synchronized void finishLocal(Claim claim,Publication publication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(state==State.CLAIMED&&start.equals(claim),"Actual bootstrap publication claim differs");try{fence(claim);observe(check);authority.verifyLocalPublication(request,reservation,actual,claim,publication);state=State.LOCALLY_PUBLISHED;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}}
+    /** Reserve exact common-ledger fields while the actual view belongs only to the controller. */
+    synchronized <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction tx,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(tx);Objects.requireNonNull(mutation);Objects.requireNonNull(check);
+        require(state==State.LOCALLY_PUBLISHED&&ledgerMutation==null&&allocation.equals(tx.allocation()),"Actual published local Darwin ledger mutation unavailable");
+        try{
+            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutation=tx.evidence();
+            R8NativeLedgerReservationAccess.Result<T> result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,
+                    (offset,bytes)->memory.asSlice(offset,bytes).toByteArray(),
+                    (offset,bytes)->memory.asSlice(offset,bytes.length).copyFrom(MemorySegment.ofArray(bytes)));
+            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);
+            return result;
+        }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
     synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED||state==State.UNKNOWN)return;state=State.UNKNOWN;authority.holdUnknown(request,reservation,custody());}
     synchronized void retire(Ref retirement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED,"Actual Darwin mapping retirement requires known state");Objects.requireNonNull(retirement);

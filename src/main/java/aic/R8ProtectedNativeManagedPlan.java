@@ -45,7 +45,7 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
 
     /** The installed native controller owns the actual serialized reservation and lease-local receipt provenance. */
     interface NativeBacking {
-        Receipt reserve(LeaseIdentity lease,Binding binding,R8NativeBudgetBridge.Prior actualCommonPrior,long deadlineNanos);
+        Receipt reserve(LeaseIdentity lease,Binding binding,R8NativeBudgetBridge.Prior actualCommonPrior,List<R8EffectBroker.FileAllowance> actualFiles,long deadlineNanos);
         Receipt observation(LeaseIdentity lease,Ref actualReceipt,String observationId);
         Receipt settleKnownUnused(LeaseIdentity lease,String nativeReservation,String settlementId,Ref previousReceipt);
         Receipt holdUnknown(LeaseIdentity lease,String nativeReservation,String observationId,Ref previousReceipt);
@@ -113,7 +113,7 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
         verifyAdmission();verifyFileAllowance(lease);require(attempted.compareAndSet(false,true),"Protected native reservation already attempted");
         LeaseIdentity identity=new LeaseIdentity(Json.text(lease.plan.identity().get("run_id")),lease.plan.sessionId(),lease.plan.operationId(),lease.plan.actorId(),lease.id,binding.guardIdentity(),lease.plan.ref(),lease.plan.binding(),lease.plan.authorization(),lease.plan.resourceProfile());
         // This is the only reservation effect. If its receipt is lost, the effect broker retains UNKNOWN and never retries.
-        Receipt actual=Objects.requireNonNull(backing.reserve(identity,binding,lease.nativeBudgetPrior(),deadline));
+        Receipt actual=Objects.requireNonNull(backing.reserve(identity,binding,lease.nativeBudgetPrior(),lease.reservation.files(),deadline));
         verifyReceipt(identity,actual,Transition.RESERVE,null,null,null);
         Snapshot before=snapshot(identity,actual.beforeSnapshot()),after=snapshot(identity,actual.afterSnapshot());
         verifyReservation(actual,before,after);verifyFiles(lease.reservation.files(),actual);return new Hold(identity,lease.reservation.files(),actual,after);

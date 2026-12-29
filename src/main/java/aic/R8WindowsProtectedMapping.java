@@ -78,6 +78,7 @@ final class R8WindowsProtectedMapping {
         void verifyCommit(Request request,Reservation reservation,Observation actual,Committed commit)throws R8ExecutionGuard.GuardFailure;
         void verifyExclusiveStart(Request request,Reservation reservation,Observation actual,Claim claim)throws R8ExecutionGuard.GuardFailure;
         void verifyLocalPublication(Request request,Reservation reservation,Observation actual,Claim claim,Publication publication)throws R8ExecutionGuard.GuardFailure;
+        void verifyLocalLedgerTransaction(Request request,Reservation reservation,Observation actual,R8NativeBootstrapHeap.LocalLedgerTransaction actualTransaction)throws R8ExecutionGuard.GuardFailure;
         Ref beginTargetDelegation(Request request,Reservation reservation,Observation actual,Publication local,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref gateProof)throws R8ExecutionGuard.GuardFailure;
         Ref beginFreshTargetDelegation(Request request,Reservation reservation,Observation actual,Ref exactRoleAssignment,String actualZeroSha256,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref gateProof)throws R8ExecutionGuard.GuardFailure;
         Ref observeTarget(Request request,Reservation reservation,Observation actual,Ref admission,TargetObservation target)throws R8ExecutionGuard.GuardFailure;
@@ -133,7 +134,7 @@ final class R8WindowsProtectedMapping {
     }
     private final Request request;private final Authority authority;private final Native api;private final HostMaterial host;private final Reservation reservation;
     private final Observation actual;private final Committed commit;private final Allocation allocation;private final ResourceScope scope;private final MemorySegment memory;
-    private State state=State.ALLOCATED;private Claim start;private Publication localPublication;private boolean unmapped,closed,proofClosed;
+    private State state=State.ALLOCATED;private Claim start;private Publication localPublication;private Ref ledgerMutation;private boolean unmapped,closed,proofClosed;
     private PeerState peer=PeerState.NONE;private R8ActorLedger.Identity peerRoot;private Ref peerGate,peerAdmission,peerObserved,peerRetirement;
     private BigInteger peerAddress;private TargetView peerView;private boolean peerMappingInvoked,peerUnmappingInvoked;
     private Ref freshRole,gatedPublication;private String freshHash,gatedHash;private Thread gatedInitializationThread;
@@ -200,6 +201,19 @@ final class R8WindowsProtectedMapping {
     private long access(Claim claim,Region region,long offset,int bytes){require(state==State.CLAIMED&&start.equals(claim)&&scope.isAlive()&&localAccessAllowed()&&region.allocation().equals(allocation)&&offset>=0&&bytes>0&&offset<=region.bytes()-bytes,"Unadmitted protected bootstrap read/write");long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);require(at>=0&&at<=allocation.mappedBytes()-bytes,"Actual Windows mapped address extent differs");return at;}
     synchronized void finishLocal(Claim claim,Publication publication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(peer==PeerState.NONE&&state==State.CLAIMED&&start.equals(claim),"Actual bootstrap publication claim differs");try{fence(claim);observe(check);authority.verifyLocalPublication(request,reservation,actual,claim,publication);localPublication=publication;state=State.LOCALLY_PUBLISHED;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    /** Reserve exact common-ledger fields before any target mapping or delegation. */
+    synchronized <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction tx,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(tx);Objects.requireNonNull(mutation);Objects.requireNonNull(check);
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.NONE&&localPublication!=null&&ledgerMutation==null&&allocation.equals(tx.allocation()),"Actual published local Windows ledger mutation unavailable");
+        try{
+            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutation=tx.evidence();
+            R8NativeLedgerReservationAccess.Result<T> result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,
+                    (offset,bytes)->memory.asSlice(offset,bytes).toByteArray(),
+                    (offset,bytes)->memory.asSlice(offset,bytes.length).copyFrom(MemorySegment.ofArray(bytes)));
+            observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);
+            return result;
+        }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
     /** Share this exact initialized section at its existing local VA with the guarded native root.
      *  The gate supplies its owned process handle, and no other peer or requested address is accepted. */
