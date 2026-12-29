@@ -60,7 +60,7 @@ final class R8NativeBoundaryScalar {
         Terminal noncanonical(R8WordBuilder b,Request request,Admission admission,List<Reg> observedBits);
     }
     private R8NativeBoundaryScalar(){}
-    private static Reg load(R8WordBuilder b,Reg address,int width,String space){
+    static Reg load(R8WordBuilder b,Reg address,int width,String space){
         Reg value=b.fresh("external-scalar-read");Mem memory=memory(address,width,space);
         if(x86(b)){
             if(width==8||width==16)b.direct(width==8?"movzx.b/8->64":"movzx.w/16->64",Map.of("dest",value,"src",memory));
@@ -69,7 +69,7 @@ final class R8NativeBoundaryScalar {
         else b.direct(switch(width){case 8->"lbu";case 16->"lhu";case 32->"lwu";case 64->"ld";default->throw invalid("Unknown exact scalar read width");},Map.of("rd",value,"address",memory));
         return value;
     }
-    private static void store(R8WordBuilder b,Reg address,int width,String space,Reg value){
+    static void store(R8WordBuilder b,Reg address,int width,String space,Reg value){
         Mem memory=memory(address,width,space);
         if(x86(b))b.direct("mov.r_rm/"+width+"/MR",Map.of("dest",memory,"src",b.view(value,width)));
         else if(arm(b))b.direct("str."+(width/8)+".unsignedoff",Map.of("address",memory,"rt",b.view(value,width==64?64:32)));
@@ -82,8 +82,11 @@ final class R8NativeBoundaryScalar {
         else if(arm(b))b.direct(load?"ldr.q.unsignedoff":"str.q.unsignedoff",Map.of("address",mem,"rt",vector));
         else throw invalid("No adopted single 128-bit physical form on selected target");
     }
-    private static List<Reg> wide(R8WordBuilder b,boolean writing,Reg address,String space,int alignment,List<Reg> input){
-        Reg scratch=b.scratch(16,16).base(),carrier=vector(b);
+    static List<Reg> wide(R8WordBuilder b,boolean writing,Reg address,String space,int alignment,List<Reg> input){
+        return wide(b,writing,address,space,alignment,input,b.scratch(16,16).base());
+    }
+    static List<Reg> wide(R8WordBuilder b,boolean writing,Reg address,String space,int alignment,List<Reg> input,Reg scratch){
+        Reg carrier=vector(b);
         if(writing){b.storeWord(scratch,0,input.get(0));b.storeWord(scratch,8,input.get(1));wideTransfer(b,true,carrier,scratch,"STACK",16);wideTransfer(b,false,carrier,address,space,alignment);return List.copyOf(input);}
         wideTransfer(b,true,carrier,address,space,alignment);wideTransfer(b,false,carrier,scratch,"STACK",16);return List.of(b.loadWord(scratch,0),b.loadWord(scratch,8));
     }
@@ -117,7 +120,7 @@ final class R8NativeBoundaryScalar {
             int width=provider.pieces.get(i);Reg address=offset==0?admitted.address():add(b,admitted.address(),b.literal(offset));List<Reg> value;
             if(width==128)value=wide(b,writing,address,space,Math.toIntExact(Math.min(16,provider.alignment)),request.input());
             else if(writing){Reg word=request.input().get(i);store(b,address,width,space,word);value=List.of(word);}else value=List.of(load(b,address,width,space));
-            actual.addAll(value);constant(b,runtime.piece(b,request,admitted,i,width,value),0,nativeUnknown);offset+=width/8;
+            physicalFence(b);actual.addAll(value);constant(b,runtime.piece(b,request,admitted,i,width,value),0,nativeUnknown);offset+=width/8;
         }
         physicalFence(b);if(!writing&&provider.type.kind()==TypeKind.BOOL)atMost(b,actual.get(0),b.literal(1),invalidBits);
         Terminal terminal=runtime.complete(b,request,admitted,actual);copy(b,status,outcome,observation,completed,terminal);atMost(b,completed,b.literal(1),nativeUnknown);atMost(b,status,b.literal(3),nativeUnknown);

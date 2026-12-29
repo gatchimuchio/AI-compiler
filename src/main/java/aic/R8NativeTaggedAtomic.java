@@ -24,6 +24,12 @@ final class R8NativeTaggedAtomic {
     }
     record Observed(Reg priorCarrier,Reg priorRaw,Reg priorTag,Reg priorModification,Reg publishedTag,
                     Reg newRaw,Reg success,Reg modified,Reg ownSlot) {}
+    /** Actual charged carrier and immutable tag index retained until independently observed scope retirement. */
+    record RetirementStorage(Reg carrier,Reg base,Reg extent,Reg charge,Reg actors,Reg slotsPerActor,Reg location,Reg generation,
+                             Reg initialEvent,Reg nativeCarrierPlan){
+        RetirementStorage{for(Reg value:List.of(carrier,base,extent,charge,actors,slotsPerActor,location,generation,initialEvent,nativeCarrierPlan))Objects.requireNonNull(value);}
+    }
+    record RetirementValue(Reg raw,Reg event){}
 
     /** The guard and complete observation authority must themselves satisfy the admitted progress proof. */
     interface Relations {
@@ -99,6 +105,25 @@ final class R8NativeTaggedAtomic {
         Reg state=field(b,row,SLOT,"observed_state");require(b,binary(b,"OR",eq(b,state,b.literal(STARTED)),eq(b,state,b.literal(KNOWN))),unresolved);
         Reg event=field(b,row,SLOT,"semantic_event_id");nonzero(b,event,unresolved);b.move(result,event);b.jump(done);
         b.mark(initial);b.move(result,s.initialEvent());b.mark(done);return result;
+    }
+
+    /** Actual final tag determines the modification identity; caller has already stopped admitted users and holds the atomic gate. */
+    static RetirementValue retirementValue(R8WordBuilder b,RetirementStorage s,Reg width,Reg location,Reg generation,Label invalid){
+        pointer(b,s.carrier(),8,invalid);pointer(b,s.base(),8,invalid);nonzero(b,s.charge(),invalid);nonzero(b,s.nativeCarrierPlan(),invalid);
+        nonzero(b,s.actors(),invalid);nonzero(b,s.slotsPerActor(),invalid);nonzero(b,s.initialEvent(),invalid);
+        equal(b,s.location(),location,invalid);equal(b,s.generation(),generation,invalid);
+        require(b,binary(b,"OR",eq(b,width,b.literal(8)),binary(b,"OR",eq(b,width,b.literal(16)),eq(b,width,b.literal(32)))),invalid);
+        Reg count=multiplyExact(b,s.actors(),s.slotsPerActor(),invalid);
+        equal(b,s.extent(),checkedMultiply(b,count,R8NativeSidecars.stride(SLOT),invalid),invalid);checkedAdd(b,s.base(),s.extent(),invalid);
+        Reg carrier=loadCarrier(b,s.carrier()),mask=sub(b,binary(b,"SHL",b.literal(1),width),b.literal(1)),raw=and(b,carrier,mask),
+                tag=binary(b,"LSHR",carrier,width),event=b.fresh();
+        Label initial=b.label("tagged-retire-initial"),done=b.label("tagged-retire-final-event");b.branchZero(tag,initial);
+        atMost(b,tag,count,invalid);Reg offset=checkedMultiply(b,checkedSubtract(b,tag,b.literal(1),invalid),R8NativeSidecars.stride(SLOT),invalid),row=checkedAdd(b,s.base(),offset,invalid);
+        atMost(b,b.literal(R8NativeSidecars.stride(SLOT)),checkedSubtract(b,s.extent(),offset,invalid),invalid);
+        equal(b,field(b,row,SLOT,"tag"),tag,invalid);equal(b,field(b,row,SLOT,"location_id"),location,invalid);equal(b,field(b,row,SLOT,"location_generation"),generation,invalid);
+        expectedField(b,row,SLOT,"observed_state",KNOWN,invalid);equal(b,field(b,row,SLOT,"new_raw"),raw,invalid);
+        b.move(event,field(b,row,SLOT,"semantic_event_id"));nonzero(b,event,invalid);b.jump(done);
+        b.mark(initial);b.move(event,s.initialEvent());b.mark(done);return new RetirementValue(raw,event);
     }
 
     static R8NativeAtomicLowering.Result emit(R8WordBuilder b,R8AtomicDomain.Binding admitted,Binding binding,Reg descriptor,WordBits operand,WordBits expected,Label unresolved){

@@ -26,6 +26,9 @@ final class R8Product {
     static final String DP12_ATOMIC_OBSERVATION_SUPPLEMENT_SHA256 = "f53e74c4c1053b79c99187b6a5bcc9c99b3a0d5973b412623fbf4c02ba23c104";
     static final String DP12_RAW_BINDING_SUPPLEMENT_SHA256 = "81fcb2b2c467a5a3eeb55084c5972bc2e607eda0bee91c203c0d81cd30aa425e";
     static final String DP12_SYNC_SUPPLEMENT_SHA256 = "cad4c937b8aba63a148fecc95c7b969b254afaffcc24b38910f1ae7829b69925";
+    static final String DP12_OWNER_FOREST_SUPPLEMENT_SHA256 = "6ed5cca057898868126c27f0e91ecfec7b5e3c01cd86e22307512d3265ea48ac";
+    static final String DP12_ACTOR_SERVICES_SUPPLEMENT_SHA256 = "a82292a40605ae97347395710286cf675a1c26eaa2d6ab86bcad5edc523cf6e0";
+    static final String DP12_EXTERNAL_REGION_SUPPLEMENT_SHA256 = "913c185853ceb42d5442890c05f837f26c53a996871fb86e85acf5820e9accb9";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -221,6 +224,27 @@ final class R8Product {
         for(Object raw:Json.array(syncCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
             require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental native synchronization basis mismatch");}
         require(hashes.putIfAbsent("DP12_NativeSynchronizationSupplement.json",DP12_SYNC_SUPPLEMENT_SHA256)==null,"Duplicate supplemental native synchronization geometry");
+        byte[] regionSupplement=readResource("DP12_NativeExternalRegionSupplement.json");
+        requireHash(regionSupplement,DP12_EXTERNAL_REGION_SUPPLEMENT_SHA256,"DP12 native external region supplement");
+        Map<String,Object> regionCorrection=object(Json.parse(regionSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(regionCorrection.get("schema"))&&HANDOFF_SHA256.equals(regionCorrection.get("basis_handoff_sha256")),"Invalid supplemental native external region identity");
+        for(Object raw:Json.array(regionCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental native external region basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeExternalRegionSupplement.json",DP12_EXTERNAL_REGION_SUPPLEMENT_SHA256)==null,"Duplicate supplemental native external region registry");
+        byte[] actorServicesSupplement=readResource("DP12_NativeActorServicesSupplement.json");
+        requireHash(actorServicesSupplement,DP12_ACTOR_SERVICES_SUPPLEMENT_SHA256,"DP12 native actor services supplement");
+        Map<String,Object> actorServicesCorrection=object(Json.parse(actorServicesSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(actorServicesCorrection.get("schema"))&&HANDOFF_SHA256.equals(actorServicesCorrection.get("basis_handoff_sha256")),"Invalid supplemental native actor services identity");
+        for(Object raw:Json.array(actorServicesCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental native actor services basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeActorServicesSupplement.json",DP12_ACTOR_SERVICES_SUPPLEMENT_SHA256)==null,"Duplicate supplemental native actor service registry");
+        byte[] ownerForestSupplement=readResource("DP12_NativeOwnershipForestAndShareSupplement.json");
+        requireHash(ownerForestSupplement,DP12_OWNER_FOREST_SUPPLEMENT_SHA256,"DP12 native ownership forest and share supplement");
+        Map<String,Object> ownerForestCorrection=object(Json.parse(ownerForestSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(ownerForestCorrection.get("schema"))&&HANDOFF_SHA256.equals(ownerForestCorrection.get("basis_handoff_sha256")),"Invalid supplemental native ownership forest identity");
+        for(Object raw:Json.array(ownerForestCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental native ownership forest basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeOwnershipForestAndShareSupplement.json",DP12_OWNER_FOREST_SUPPLEMENT_SHA256)==null,"Duplicate supplemental native ownership forest registry");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

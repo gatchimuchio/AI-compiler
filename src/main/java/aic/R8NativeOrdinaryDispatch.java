@@ -70,6 +70,7 @@ final class R8NativeOrdinaryDispatch {
         if(R8NativeManagedLowering.supportsProtectedLeaf(type))return read?type.copyable():type.copyable()||type.linear()&&type.movable();
         return type.copyable()&&plain(graph,type,new HashSet<>());
     }
+    static boolean supportsPlain(Graph graph,Type type){return type.copyable()&&plain(graph,type,new HashSet<>());}
     @FunctionalInterface interface RegisteredGlobal {Reference resolve(R8WordBuilder b,Reg directory,Label unavailable,Label denied,Label invalid);}
     static Reg emitGlobal(R8WordBuilder b,Node node,ValueShape value,Type type,boolean read,Binding binding,RegisteredGlobal selected,Label unknown){
         if(!supportsGlobal(binding.managed().graph(),type,read)||value==null||!value.type().equals(type))throw invalid("Exact global typed memory operation required");

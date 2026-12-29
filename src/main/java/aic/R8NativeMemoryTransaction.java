@@ -542,6 +542,42 @@ final class R8NativeMemoryTransaction {
         for(String name:List.of("active_member","tag_present","tag_type","tag_lo","tag_hi","owner_scope","descriptor_id"))setField(b,cell,k,name,b.literal(0));
         b.mark(next);advanceIndex(b,i);b.jump(scan);b.mark(done);
     }
+    /** A plain TLS service uses this exact staged transaction so no fallible memory guard follows DP10 effect start. */
+    record PlainTransaction(AccessPlan access,R8NativeManagedLowering.ValueShape value,Prepared mutation,BitmapPlan bitmap,PlainStoreCells storeCells,boolean write){}
+    static PlainTransaction preparePlainTransaction(R8WordBuilder b,Reg directory,AccessPlan access,R8NativeManagedLowering.Environment env,
+                                                    R8NativeManagedLowering.ValueShape value,Reg reservation,Reg observation,R8NativeRaceLowering.Region scratch,
+                                                    boolean write,Label unavailable,Label ownership,Label invalid){
+        if(!R8NativeOrdinaryDispatch.supportsPlain(env.graph(),value.type()))throw invalid("Actual plain value layout required");
+        var layout=env.layouts().get(value.type().id());long size=layout.size().longValueExact();constant(b,access.access().size(),size,invalid);
+        List<RecordEdit> edits=new ArrayList<>();List<ByteEdit> bytes=new ArrayList<>();BitmapPlan bitmap=null;PlainStoreCells cells=null;
+        if(write){
+            cells=preparePlainStoreCells(b,directory,access,env,value.type(),scratch,unavailable,ownership,invalid);
+            if(size!=0){
+                Reg staging=b.scratch(size,layout.alignment().longValueExact()).base(),i=b.fresh();b.literal(i,0);Label clear=b.label("plain-transaction-padding"),ready=b.label("plain-transaction-padding-ready");
+                b.mark(clear);b.branchZero(ult(b,i,b.literal(size)),ready);b.storeByte(add(b,staging,i),0,b.literal(0));advanceIndex(b,i);b.jump(clear);b.mark(ready);
+                for(var piece:value.pieces()){
+                    if((piece.bitOffset()&7)!=0||(piece.bitWidth()&7)!=0)throw invalid("Exact plain transaction piece geometry required");
+                    for(int at=0;at<piece.bitWidth()/8;at++){Reg word=at==0?piece.register():binary(b,"LSHR",piece.register(),b.literal(at*8L));b.storeByte(staging,piece.bitOffset()/8+at,word);}
+                }
+                bytes.add(new ByteEdit(access.access().address(),b.literal(size),staging,b.literal(size),b.literal(size),false));
+            }
+            edits.add(fieldEdit(b,access.cell(),"TypedCellRecord",Map.of("initialized",b.literal(R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED")),"value_state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID")))));
+            bitmap=bitmapPlan(b,directory,access.access(),invalid);
+        }
+        Prepared mutation=prepare(b,new Staged(edits,bytes,reservation,observation),invalid);
+        return new PlainTransaction(access,value,mutation,bitmap,cells,write);
+    }
+    static void commitPlainTransaction(R8WordBuilder b,PlainTransaction plan){
+        if(!plan.write()){
+            for(var piece:plan.value().pieces()){
+                if((piece.bitOffset()&7)!=0||(piece.bitWidth()&7)!=0)throw invalid("Exact plain read piece geometry required");
+                Reg word=b.fresh();b.literal(word,0);for(int at=0;at<piece.bitWidth()/8;at++){
+                    Reg value=loadByte(b,plan.access().access().address(),piece.bitOffset()/8+at);if(at!=0)value=binary(b,"SHL",value,b.literal(8L*at));b.move(word,binary(b,"OR",word,value));
+                }b.move(piece.register(),word);
+            }
+        }
+        apply(b,plan.mutation());if(plan.write()){markBytes(b,plan.bitmap(),true);applyPlainStoreCells(b,plan.storeCells());}
+    }
     /** Each old source byte and the corresponding old initialization bit are consumed before writing that destination index. */
     static void applyRawCopy(R8WordBuilder b,RawCopy copy){
         Label forward=b.label("raw-copy-forward"),done=b.label("raw-copy-done");b.branchZero(copy.reverse(),forward);

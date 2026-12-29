@@ -1,0 +1,454 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8MachineIR.Label;
+import aic.R8MachineIR.Reg;
+import aic.R8NativeGuardLowering.NativeContext;
+import aic.R8NativeManagedLowering.Environment;
+import aic.R8NativeManagedLowering.ValueShape;
+import aic.R8TypedCore.TypeKind;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import static aic.R8NativeGuardLowering.*;
+
+/** Actual protected actor/handle lifecycle and common-monitor scheduler/reaper transitions. */
+final class R8NativeActorServices {
+    static final String ASSET="DP12_NativeActorServicesSupplement.json";
+    private static final String ROOT="NativeActorServiceRegistry",ACTOR="NativeActorServiceRecord",QUEUE="NativeActorQueueEntry";
+    private static final class Geometry{static final Map<String,Object> VALUE=Json.object(Json.object(Json.parse(R8Product.current().asset(ASSET))).get("correction"));}
+    private static Map<String,Object> layout(String kind){return Json.object(Json.object(Geometry.VALUE.get("records")).get(kind));}
+    private static long stride(String kind){return Long.parseLong(layout(kind).get("stride_bytes").toString());}
+    private static long offset(String kind,String name){return Long.parseLong(Json.object(layout(kind).get("fields")).get(name).toString());}
+    private static long code(String kind,String member){return Long.parseLong(Json.object(Json.object(Geometry.VALUE.get("enums")).get(kind)).get(member).toString());}
+    private static Reg get(R8WordBuilder b,Reg row,String kind,String name){return loadWord(b,row,offset(kind,name));}
+    private static void set(R8WordBuilder b,Reg row,String kind,String name,Reg value){b.storeWord(row,offset(kind,name),value);}
+    private static Reg actor(R8WordBuilder b,Reg row,String name){return get(b,row,ACTOR,name);}
+    private static void actor(R8WordBuilder b,Reg row,String name,Reg value){set(b,row,ACTOR,name,value);}
+    private static Reg is(R8WordBuilder b,Reg actual,String kind,String value){return eq(b,actual,b.literal(code(kind,value)));}
+    private static void expect(R8WordBuilder b,Reg actual,String kind,String value,Label unknown){constant(b,actual,code(kind,value),unknown);}
+    private static Reg or(R8WordBuilder b,Reg a,Reg c){return binary(b,"OR",a,c);}
+    private static void same(Object actual,Object expected,String label){if(!Objects.equals(actual,expected))throw invalid(label+" differs");}
+    private R8NativeActorServices(){}
+    enum Kind {THREAD,TASK}
+    enum Outcome {SPAWNED,JOINED,READY,TIMEOUT,DETACHED,REQUESTED,CANCELLED,ALREADY_TERMINAL}
+    enum Failure {STALE_HANDLE,ACTIVE_JOIN,DETACHED_OR_RETIRED,RECURSIVE_JOIN,INVALID_ACTOR_STATE,START_PROVED_UNSTARTED}
+    static boolean supportsService(String id){return id!=null&&Set.of("thread.spawn","thread.join","thread.detach","task.spawn","task.await","task.cancel").contains(id);}
+    static final class BoundProvider {
+        final R8NativeServiceLowering.SelectedRecipe recipe;final R8ServiceDomain.Binding binding;final ContentRef actual;final Map<String,Object> proof;
+        private BoundProvider(R8NativeServiceLowering.SelectedRecipe recipe,R8ServiceDomain.Binding binding,ContentRef actual,Map<String,Object> proof){this.recipe=recipe;this.binding=binding;this.actual=actual;this.proof=Map.copyOf(proof);}
+    }
+    static BoundProvider bind(R8EvidenceStore store,R8Budget.Profile budget,R8NativeServiceLowering.SelectedRecipe recipe,R8ServiceDomain.Binding binding,ContentRef provider){
+        if(!supportsService(recipe.serviceId()))throw invalid("Exact actor service route required");same(recipe.serviceId(),binding.serviceId(),"Actor service binding");store.verifyPresent(provider);store.verifyPresent(binding.ref());
+        R8StandardServiceRoute.Descriptor selected=R8StandardServiceRoute.verify(store,budget,binding,recipe.target());same(recipe.recipeRef(),selected.reference(),"Selected actor route");
+        Map<String,Object> source=Json.object(Json.parse(R8Product.current().exactRowAsset("DP15_FinalStandardServicePlanBindingsRecipes.jsonl","service_id",recipe.serviceId()))),row=store.readJson(provider);
+        same("NativeActorServiceProvider/1",row.get("kind"),"Actor provider kind");same(recipe.serviceId(),row.get("service_id"),"Actor provider service");same(recipe.target().id,row.get("target"),"Actor target");same(recipe.route(),row.get("route_kind"),"Actor native route");same(binding.ref().sha256(),row.get("service_binding_sha256"),"Exact actor service binding digest");same(selected.reference().sha256(),row.get("selected_route_sha256"),"Exact actor route digest");same(Archive.sha256(R8Product.current().exactRowAsset("DP15_FinalStandardServicePlanBindingsContract.jsonl","id","STD-THREAD-TASK-SYNC")),row.get("sync_contract_sha256"),"Exact shared monitor contract");same(Archive.sha256(R8Product.current().asset(ASSET)),row.get("geometry_sha256"),"Exact actor services geometry");same(source.get("gate_actions"),row.get("gate_actions"),"Approved shared monitor gate actions");
+        for(String key:List.of("runtime_profile_ref","gate_identity_ref","gate_layout_ref","guard_binding_ref","actor_registry_plan_ref","worker_registry_plan_ref","scheduler_plan_ref","native_reaper_plan_ref","typed_entry_plan_ref","ownership_handoff_plan_ref","token_plan_ref","tls_lifecycle_plan_ref","result_plan_ref","observation_plan_ref","deadline_plan_ref","provider_artifact_ref"))store.verifyPresent(ContentRef.read(row.get(key)));
+        Map<String,Object> nativeSymbols=Json.object(source.get("native_symbols"));boolean windows=recipe.target().id.startsWith("T-W"),darwin=recipe.target().id.startsWith("T-M");Set<String> expected=new HashSet<>(Json.array(nativeSymbols.get(windows?"WINDOWS":"POSIX")).stream().map(Json::text).toList());if(!windows)expected.addAll(Json.array(nativeSymbols.get(darwin?"DARWIN_EXTRA":"LINUX_EXTRA")).stream().map(Json::text).toList());Set<String> actual=new HashSet<>();for(Object raw:Json.array(selected.document().get("selected_endpoints"))){Map<String,Object> endpoint=Json.object(raw);if("APPROVED_NATIVE_API".equals(endpoint.get("kind")))actual.add(Json.text(endpoint.get("native_symbol_or_protocol_id")));}same(expected,actual,"Exact actor native endpoint population");
+        return new BoundProvider(recipe,binding,provider,row);
+    }
+    record Request(Environment environment,ValueShape handle,ValueShape entry,List<R8NativeValueLowering.Slot> arguments,ValueShape capability,ValueShape effect,ValueShape deadline,ValueShape reason){Request{Objects.requireNonNull(environment);Objects.requireNonNull(effect);arguments=List.copyOf(arguments);}}
+    record Handle(Reg descriptor,Reg id,Reg generation,Reg holderActor,Reg holderScope,Reg registeredOwner){}
+    record Admission(Reg registry,Reg realm,Reg realmId,Reg realmGeneration,Reg actor,Reg actorGeneration,Reg actorScope,Reg occurrence,Reg reservation,Reg authorization,Reg waiterReservation,R8NativeSyncLowering.Deadline deadline){Admission{for(Object item:List.of(registry,realm,realmId,realmGeneration,actor,actorGeneration,actorScope,occurrence,reservation,authorization,waiterReservation,deadline))Objects.requireNonNull(item);}}
+    record Spawn(Admission admission,Reg actorId,Reg actorGeneration,Reg actorScope,Reg actorLifetime,Reg handleId,Reg handleGeneration,Reg handleDescriptor,Reg workerId,Reg workerGeneration,Reg workerReservation,Reg entryPlan,Reg argsEnvelope,Reg childToken,Reg parentStartIntent,Reg resourceReservation){Spawn{for(Object item:List.of(admission,actorId,actorGeneration,actorScope,actorLifetime,handleId,handleGeneration,handleDescriptor,workerId,workerGeneration,workerReservation,entryPlan,argsEnvelope,childToken,parentStartIntent,resourceReservation))Objects.requireNonNull(item);}}
+    /** Actual start result: 0 known gated worker, 1 proved unstarted, other unknown. */
+    record Birth(Reg status,Reg workerId,Reg workerGeneration,Reg nativeIdentity,Reg membership,Reg gateClosedProof,Reg observation,Reg error){}
+    record Handoff(Reg argsReceipt,Reg tokenReceipt,Reg prepared){}
+    record Activation(Reg state,Reg observation){}
+    /** A prepared actual event/capability/typed ownership transaction. */
+    record PreparedResult(Reg preparation,Reg resultPacket,Reg observation){}
+    record TerminalProof(Reg kind,Reg packet,Reg cleanup,Reg tls,Reg quiescence,Reg proof){}
+    record ReapReceipt(Reg status,Reg nativeIdentity,Reg workerId,Reg workerGeneration,Reg quiescence,Reg cleanup,Reg tls,Reg handleClosed,Reg observation){}
+    interface Runtime {
+        BoundProvider provider();
+        Admission admit(R8WordBuilder b,Request request,Handle handle,Kind kind,Label denied,Label unknown);
+        Spawn admitSpawn(R8WordBuilder b,Request request,Kind kind,Label denied,Label unknown);
+        /** Concrete shared native monitor from the same approved gate_identity_ref; no actor-local native mutex. */
+        Reg lock(R8WordBuilder b,Admission a);Reg unlock(R8WordBuilder b,Admission a);Reg broadcast(R8WordBuilder b,Admission a);
+        R8NativeSyncLowering.WaitReturn waitUntil(R8WordBuilder b,Admission a,Reg absoluteDeadline);R8NativeSyncLowering.Sample monotonic(R8WordBuilder b,Admission a);
+        R8NativeSyncLowering.EventReservation reserveEvent(R8WordBuilder b,Admission a,String transition,Label unavailable);
+        R8NativeSyncLowering.PreparedObservation prepareEvent(R8WordBuilder b,Admission a,String transition,R8NativeSyncLowering.EventReservation reserved,List<R8NativeSyncLowering.ClockSource> sources,R8NativeClockLowering.Prepared clock,Reg proof,Label unavailable);
+        void commitEvent(R8WordBuilder b,R8NativeSyncLowering.PreparedObservation actual);
+        /** Actual native gated creation or actual managed task worker admission. Must authenticate exact worker membership. */
+        Birth createGated(R8WordBuilder b,Spawn spawn,Kind kind);
+        Handoff prepareHandoff(R8WordBuilder b,Spawn spawn,Birth actual,Label unavailable);
+        void commitHandoff(R8WordBuilder b,Spawn spawn,Handoff actual,Reg startEvent);
+        /** Thread activation dispatch once outside the shared monitor, actual pthread gate or exact Windows resume. */
+        Activation activateNative(R8WordBuilder b,Spawn spawn,Birth actual,Handoff handed);
+        Reg preparePublishHandle(R8WordBuilder b,Spawn spawn,Label unavailable);
+        void publishHandle(R8WordBuilder b,Spawn spawn,Reg prepared,Reg event);
+        Reg abandonSpawn(R8WordBuilder b,Spawn spawn,Birth actual);
+        PreparedResult prepareJoinResult(R8WordBuilder b,Admission a,Reg row,Handle handle,Reg terminalPacket,Label unavailable);
+        void consumeJoinResult(R8WordBuilder b,Admission a,Handle handle,PreparedResult actual,Reg event);
+        Reg prepareDetach(R8WordBuilder b,Admission a,Reg row,Handle handle,Reg reaperActor,Reg reaperGeneration,Label unavailable);
+        void consumeDetach(R8WordBuilder b,Admission a,Handle handle,Reg detached,Reg event);
+        Reg prepareCancellation(R8WordBuilder b,Admission a,Reg row,ValueShape reason,Label unavailable);
+        void publishCancellation(R8WordBuilder b,Admission a,Reg actual,Reg event);
+        KnownFailure knownFailure(R8WordBuilder b,Admission a,Failure reason);Reg notStarted(R8WordBuilder b,Request request);Reg unknownBefore(R8WordBuilder b,Request request);Reg unknown(R8WordBuilder b,Admission a,Reg actualObservation);Reg guardStopped(R8WordBuilder b,Admission a);
+        /** Logical result retirement and physical worker resource settlement are distinct actual observations. */
+        void retireJoinedMetadata(R8WordBuilder b,Admission a,Reg row,Reg event);
+    }
+    /** completion 0 known typed outcome, 1 known typed error, 2 UNKNOWN, 3 NOT_STARTED. packet/handle only in successful respective alternatives. */
+    record Result(Reg completion,Reg outcome,Reg observation,Reg error,Reg handle,Reg packet){}
+    private record Registry(Reg root,Reg base,Reg used,Reg capacity,Reg extent){}
+    private record Queue(Reg base,Reg head,Reg used,Reg capacity,Reg extent,Reg reserved,String prefix){}
+    private record QueueAppend(Reg row,Reg nextUsed){}
+    private record PreparedEvent(Reg directoryGate,R8NativeClockLowering.Prepared clock,R8NativeSyncLowering.PreparedObservation observation,Reg evidence){}
+    private static Registry registry(R8WordBuilder b,Request request,Admission a,Label unknown){Reg root=a.registry();pointer(b,root,8,unknown);constant(b,get(b,root,ROOT,"magic"),ByteBuffer.wrap("AICSVT1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong(),unknown);constant(b,get(b,root,ROOT,"version"),1,unknown);constant(b,get(b,root,ROOT,"header_bytes"),stride(ROOT),unknown);Reg directory=directory(b,request.environment().context(),unknown),ledger=field(b,directory,"MemoryDirectoryPrefix","shared_ledger_ptr");pointer(b,ledger,8,unknown);for(String name:List.of("runtime_instance","domain_generation","process_scope"))equal(b,get(b,root,ROOT,name),field(b,directory,"MemoryDirectoryPrefix",name),unknown);for(String name:List.of("run_ledger_identity","ledger_generation","authority_id"))equal(b,get(b,root,ROOT,name),field(b,ledger,"LedgerDirectoryPrefix",name),unknown);equal(b,get(b,root,ROOT,"realm_id"),a.realmId(),unknown);equal(b,get(b,root,ROOT,"realm_generation"),a.realmGeneration(),unknown);Reg base=get(b,root,ROOT,"base"),used=get(b,root,ROOT,"used"),capacity=get(b,root,ROOT,"capacity"),extent=get(b,root,ROOT,"extent");pointer(b,base,8,unknown);nonzero(b,capacity,unknown);atMost(b,used,capacity,unknown);equal(b,extent,checkedMultiply(b,capacity,stride(ACTOR),unknown),unknown);checkedAdd(b,base,extent,unknown);disjoint(b,base,extent,root,b.literal(stride(ROOT)),unknown);nonzero(b,get(b,root,ROOT,"charge_id"),unknown);return new Registry(root,base,used,capacity,extent);}
+    private static void disjoint(R8WordBuilder b,Reg base,Reg extent,Reg other,Reg otherExtent,Label unknown){Reg end=checkedAdd(b,base,extent,unknown),otherEnd=checkedAdd(b,other,otherExtent,unknown);require(b,or(b,not(b,ult(b,base,otherEnd)),not(b,ult(b,other,end))),unknown);}
+    private static Reg row(R8WordBuilder b,Registry r,Reg index,Label unknown){require(b,ult(b,index,r.capacity()),unknown);return checkedAdd(b,r.base(),checkedMultiply(b,index,stride(ACTOR),unknown),unknown);}
+    private static Reg actorLookup(R8WordBuilder b,Registry r,Reg id,Reg gen,boolean handle,Label unknown){Reg i=b.fresh("actor-registry-index"),found=b.fresh("actor-registry-found-row");b.literal(i,0);b.literal(found,0);Label scan=b.label("actor-registry-scan"),next=b.label("actor-registry-next"),done=b.label("actor-registry-done");b.mark(scan);b.branchZero(ult(b,i,r.used()),done);Reg row=row(b,r,i,unknown);b.branchZero(eq(b,actor(b,row,handle?"handle_id":"actor_id"),id),next);b.branchZero(eq(b,actor(b,row,handle?"handle_generation":"actor_generation"),gen),next);constant(b,found,0,unknown);b.move(found,row);b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);nonzero(b,found,unknown);return found;}
+    private static Queue queue(R8WordBuilder b,Registry r,String prefix,Label unknown){Reg base=get(b,r.root(),ROOT,prefix+"_base"),head=get(b,r.root(),ROOT,prefix+"_head"),used=get(b,r.root(),ROOT,prefix+"_used"),capacity=get(b,r.root(),ROOT,prefix+"_capacity"),extent=get(b,r.root(),ROOT,prefix+"_extent");pointer(b,base,8,unknown);nonzero(b,capacity,unknown);require(b,ult(b,head,capacity),unknown);atMost(b,used,capacity,unknown);equal(b,extent,checkedMultiply(b,capacity,stride(QUEUE),unknown),unknown);checkedAdd(b,base,extent,unknown);disjoint(b,base,extent,r.base(),r.extent(),unknown);disjoint(b,base,extent,r.root(),b.literal(stride(ROOT)),unknown);String other=prefix.equals("ready")?"reaper":"ready";Reg otherBase=get(b,r.root(),ROOT,other+"_base"),otherExtent=get(b,r.root(),ROOT,other+"_extent"),otherCapacity=get(b,r.root(),ROOT,other+"_capacity");pointer(b,otherBase,8,unknown);nonzero(b,otherCapacity,unknown);equal(b,otherExtent,checkedMultiply(b,otherCapacity,stride(QUEUE),unknown),unknown);disjoint(b,base,extent,otherBase,otherExtent,unknown);nonzero(b,get(b,r.root(),ROOT,prefix+"_charge"),unknown);Reg reserved=get(b,r.root(),ROOT,prefix+"_reserved");atMost(b,checkedAdd(b,used,reserved,unknown),capacity,unknown);return new Queue(base,head,used,capacity,extent,reserved,prefix);}
+    private static Reg ringIndex(R8WordBuilder b,Queue queue,Reg index){Reg actual=add(b,queue.head(),index);Label ready=b.label("actor-queue-index");b.branchZero(not(b,ult(b,actual,queue.capacity())),ready);b.move(actual,sub(b,actual,queue.capacity()));b.mark(ready);return actual;}
+    private static Reg queueRow(R8WordBuilder b,Queue q,Reg index){return add(b,q.base(),binary(b,"MULLO",index,b.literal(stride(QUEUE))));}
+    private static QueueAppend prepareAppend(R8WordBuilder b,Queue q,Label unavailable,Label unknown){require(b,ult(b,checkedAdd(b,q.used(),q.reserved(),unknown),q.capacity()),unavailable);Reg row=queueRow(b,q,ringIndex(b,q,q.used()));constant(b,get(b,row,QUEUE,"state"),code("QUEUE","EMPTY"),unknown);return new QueueAppend(row,checkedAdd(b,q.used(),b.literal(1),unknown));}
+    private static void append(R8WordBuilder b,Registry r,Queue q,QueueAppend item,Reg actor,Reg generation,Reg worker,Reg workerGeneration,Reg proof){set(b,item.row(),QUEUE,"actor_id",actor);set(b,item.row(),QUEUE,"actor_generation",generation);set(b,item.row(),QUEUE,"worker_id",worker);set(b,item.row(),QUEUE,"worker_generation",workerGeneration);set(b,item.row(),QUEUE,"proof",proof);set(b,item.row(),QUEUE,"state",b.literal(code("QUEUE","READY")));set(b,r.root(),ROOT,q.prefix()+"_used",item.nextUsed());}
+    private static void pop(R8WordBuilder b,Registry r,Queue q,Reg item){for(String name:List.of("actor_id","actor_generation","worker_id","worker_generation","proof","state"))set(b,item,QUEUE,name,b.literal(0));set(b,r.root(),ROOT,q.prefix()+"_head",ringIndex(b,q,b.literal(1)));set(b,r.root(),ROOT,q.prefix()+"_used",sub(b,q.used(),b.literal(1)));}
+    private static Handle readHandle(R8WordBuilder b,Request request,Kind kind,Label rejected,Label unknown){
+        ValueShape handle=Objects.requireNonNull(request.handle(),"Actual actor handle operand required");same(kind==Kind.THREAD?TypeKind.THREAD:TypeKind.TASK,handle.type().kind(),"Exact actor handle kind");Environment env=request.environment();Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory);acquire(b,gate);Label unknownLocked=b.label("actor-handle-unresolved"),done=b.label("actor-handle-read");
+        Reg id=handle.word(0,64),d=valueDescriptor(b,directory,id,handle.type().kind().wire(),env.index(b,handle.type()),unknownLocked),payload=fixedPayload(b,directory,d,"ACTOR_HANDLE_PAYLOAD",unknownLocked);Reg owner=field(b,payload,"ActorHandlePayload","owner_actor"),holder=field(b,d,"DescriptorHeader","owner_actor_id"),scope=field(b,d,"DescriptorHeader","scope_id"),handleId=field(b,payload,"ActorHandlePayload","handle"),gen=field(b,payload,"ActorHandlePayload","generation");
+        for(Reg value:List.of(owner,holder,scope,handleId,gen))nonzero(b,value,unknownLocked);release(b,gate);b.jump(done);b.mark(unknownLocked);release(b,gate);b.jump(unknown);b.mark(done);return new Handle(id,handleId,gen,holder,scope,owner);
+    }
+    private static void admission(R8WordBuilder b,Request request,Admission actual,Label unknown){equal(b,actual.actor(),request.environment().actor(),unknown);for(Reg value:List.of(actual.registry(),actual.realm(),actual.realmId(),actual.realmGeneration(),actual.actor(),actual.actorGeneration(),actual.actorScope(),actual.occurrence(),actual.reservation(),actual.authorization()))nonzero(b,value,unknown);}
+    private static void owner(R8WordBuilder b,Admission a,Reg row,Handle handle,Kind kind,Label rejected,Label unknown){
+        expect(b,actor(b,row,"kind"),"KIND",kind.name(),unknown);equal(b,actor(b,row,"handle_id"),handle.id(),unknown);equal(b,actor(b,row,"handle_generation"),handle.generation(),unknown);equal(b,actor(b,row,"handle_descriptor"),handle.descriptor(),rejected);equal(b,actor(b,row,"holder_actor"),a.actor(),rejected);equal(b,actor(b,row,"holder_generation"),a.actorGeneration(),rejected);equal(b,actor(b,row,"holder_scope"),a.actorScope(),rejected);equal(b,handle.holderActor(),actor(b,row,"holder_actor"),rejected);equal(b,handle.holderScope(),actor(b,row,"holder_scope"),rejected);equal(b,handle.registeredOwner(),actor(b,row,"holder_actor"),rejected);
+        Reg state=actor(b,row,"handle_state");require(b,not(b,is(b,state,"HANDLE","UNKNOWN")),unknown);expect(b,state,"HANDLE","JOINABLE",rejected);Reg life=actor(b,row,"actor_state");require(b,not(b,is(b,life,"ACTOR","UNKNOWN")),unknown);require(b,or(b,is(b,life,"ACTOR","STARTED"),or(b,is(b,life,"ACTOR","RUNNING"),is(b,life,"ACTOR","TERMINAL"))),unknown);
+    }
+    private static PreparedEvent prepare(R8WordBuilder b,Runtime runtime,Request request,Admission a,String transition,List<R8NativeSyncLowering.ClockSource> sources,Reg cause,Label unknown){
+        R8NativeSyncLowering.EventReservation actual=runtime.reserveEvent(b,a,transition,unknown);nonzero(b,actual.observation(),unknown);Reg directory=directory(b,request.environment().context(),unknown),gate=directoryLock(b,directory);acquire(b,gate);Label bad=b.label("actor-event-preflight-unresolved"),ready=b.label("actor-event-prepared");
+        for(var source:sources){nonzero(b,source.event(),bad);nonzero(b,source.clock(),bad);}var clock=R8NativeClockLowering.prepare(b,directory,actual.clock(),a.actor(),a.actorGeneration(),actual.nextTick(),sources.stream().map(R8NativeSyncLowering.ClockSource::clock).toList(),bad);var observation=runtime.prepareEvent(b,a,transition,actual,sources,clock,cause,bad);Objects.requireNonNull(observation,"Actual actor observation required");b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return new PreparedEvent(gate,clock,observation,actual.observation());
+    }
+    private static void commit(R8WordBuilder b,Runtime runtime,PreparedEvent prepared){R8NativeClockLowering.commit(b,prepared.clock());runtime.commitEvent(b,prepared.observation());release(b,prepared.directoryGate());}
+    private static Reg min(R8WordBuilder b,Reg a,Reg c){Reg result=b.fresh("actor-wait-deadline");b.move(result,c);Label done=b.label("actor-min-deadline");b.branchZero(ult(b,a,c),done);b.move(result,a);b.mark(done);return result;}
+    private static Reg expired(R8WordBuilder b,Runtime runtime,Admission a,boolean user,Label guard,Label unknown){R8NativeSyncLowering.Sample sample=runtime.monotonic(b,a);constant(b,sample.status(),0,unknown);equal(b,sample.origin(),a.deadline().origin(),unknown);nonzero(b,sample.origin(),unknown);require(b,ult(b,sample.nanoseconds(),a.deadline().guardEnd()),guard);atMost(b,a.deadline().immediate(),b.literal(1),unknown);return user?or(b,a.deadline().immediate(),not(b,ult(b,sample.nanoseconds(),a.deadline().userEnd()))):b.literal(0);}
+    private static void waitGate(R8WordBuilder b,Runtime runtime,Admission a,boolean user,Label unknown){Reg end=user?min(b,a.deadline().userEnd(),a.deadline().guardEnd()):a.deadline().guardEnd();R8NativeSyncLowering.WaitReturn actual=runtime.waitUntil(b,a,end);atMost(b,actual.status(),b.literal(1),unknown);}
+    private static Reg quiescent(R8WordBuilder b,Reg row,Kind kind,Label unknown){Reg terminal=is(b,actor(b,row,"actor_state"),"ACTOR","TERMINAL"),proof=actor(b,row,"quiescence_observation");Reg ready=and(b,terminal,not(b,eq(b,proof,b.literal(0))));Label noReady=b.label("actor-not-physically-terminal"),done=b.label("actor-terminal-evidence-checked");b.branchZero(ready,noReady);for(String name:List.of("terminal_event","terminal_clock","result_packet","cleanup_observation"))nonzero(b,actor(b,row,name),unknown);expect(b,actor(b,row,"result_state"),"RESULT","AVAILABLE",unknown);if(kind==Kind.THREAD){expect(b,actor(b,row,"reaper_state"),"REAPER","OBSERVED",unknown);nonzero(b,actor(b,row,"tls_observation"),unknown);}else expect(b,actor(b,row,"reaper_state"),"REAPER","NONE",unknown);b.jump(done);b.mark(noReady);b.mark(done);return ready;}
+    private static void clearWaiter(R8WordBuilder b,Reg row){for(String name:List.of("join_waiter_actor","join_waiter_generation","join_waiter_reservation"))actor(b,row,name,b.literal(0));}
+    private static void requireWaiter(R8WordBuilder b,Reg row,Admission a,Label unknown){equal(b,actor(b,row,"join_waiter_actor"),a.actor(),unknown);equal(b,actor(b,row,"join_waiter_generation"),a.actorGeneration(),unknown);equal(b,actor(b,row,"join_waiter_reservation"),a.waiterReservation(),unknown);}
+    private static final class Flow {
+        final R8WordBuilder b;final Runtime runtime;final Request request;final Label denied,preUnknown,heldUnknown,gateUnknown,done;final Reg completion,outcome,observation,error,handle,packet,unknownActor,unknownGeneration;Admission a;
+        Flow(R8WordBuilder b,Runtime runtime,Request request,String service){this.b=b;this.runtime=runtime;this.request=request;BoundProvider binding=Objects.requireNonNull(runtime.provider(),"Actual selected actor provider required");same(service,binding.recipe.serviceId(),"Actor native service id");if(binding.recipe.target()!=b.target())throw invalid("Actual actor machine target differs");denied=b.label("actor-not-started");preUnknown=b.label("actor-prestart-unknown");heldUnknown=b.label("actor-monitor-held-unknown");gateUnknown=b.label("actor-gate-unknown");done=b.label("actor-service-result");completion=b.fresh("actor-completion");outcome=b.fresh("actor-outcome");observation=b.fresh("actor-observation");error=b.fresh("actor-error");handle=b.fresh("actor-returned-handle");packet=b.fresh("actor-result-packet");unknownActor=b.fresh("actor-uncertain-id");unknownGeneration=b.fresh("actor-uncertain-generation");for(Reg value:List.of(completion,outcome,observation,error,handle,packet,unknownActor,unknownGeneration))b.literal(value,0);}
+        void remember(Reg row){b.move(unknownActor,actor(b,row,"actor_id"));b.move(unknownGeneration,actor(b,row,"actor_generation"));}
+        void acquire(){Reg status=runtime.lock(b,a);Label held=b.label("actor-common-monitor-held");b.branchZero(status,held);b.branchZero(eq(b,status,b.literal(1)),gateUnknown);b.jump(denied);b.mark(held);}
+        void reacquire(){constant(b,runtime.lock(b,a),0,gateUnknown);}
+        void release(){constant(b,runtime.unlock(b,a),0,gateUnknown);}
+        void broadcast(){constant(b,runtime.broadcast(b,a),0,heldUnknown);}
+        void publish(int state,Outcome result,Reg actual,Reg diagnostic,Reg created,Reg returned){b.literal(completion,state);b.literal(outcome,result==null?0:code("OUTCOME",result.name()));b.move(observation,actual);b.move(error,diagnostic);b.move(handle,created);b.move(packet,returned);b.jump(done);}
+        void known(Outcome result,Reg actual,Reg created,Reg returned){nonzero(b,actual,heldUnknown);b.move(observation,actual);release();publish(0,result,actual,b.literal(0),created,returned);}
+        void reject(Failure reason){KnownFailure actual=runtime.knownFailure(b,a,reason);nonzero(b,actual.observation(),heldUnknown);nonzero(b,actual.errorCode(),heldUnknown);b.move(observation,actual.observation());release();publish(1,null,actual.observation(),actual.errorCode(),b.literal(0),b.literal(0));}
+        void guard(){release();Reg actual=runtime.guardStopped(b,a);nonzero(b,actual,gateUnknown);publish(3,null,actual,b.literal(0),b.literal(0),b.literal(0));}
+        Result finish(){b.mark(heldUnknown);Label abandon=b.label("actor-quarantine-unlocated"),terminal=b.label("actor-quarantine-terminal-known"),settled=b.label("actor-quarantine-handle-retired");b.branchZero(unknownActor,abandon);Registry actual=registry(b,request,a,abandon);Reg target=actorLookup(b,actual,unknownActor,unknownGeneration,false,abandon);b.branchZero(not(b,is(b,actor(b,target,"actor_state"),"ACTOR","TERMINAL")),terminal);actor(b,target,"actor_state",b.literal(code("ACTOR","UNKNOWN")));b.mark(terminal);b.branchZero(not(b,is(b,actor(b,target,"handle_state"),"HANDLE","RETIRED")),settled);actor(b,target,"handle_state",b.literal(code("HANDLE","UNKNOWN")));b.mark(settled);Label noLatest=b.label("actor-quarantine-no-new-observation");b.branchZero(observation,noLatest);actor(b,target,"latest_observation",observation);b.mark(noLatest);b.mark(abandon);runtime.unlock(b,a);b.jump(gateUnknown);b.mark(gateUnknown);publish(2,null,runtime.unknown(b,a,observation),b.literal(0),b.literal(0),b.literal(0));b.mark(denied);Reg proof=runtime.notStarted(b,request);nonzero(b,proof,preUnknown);publish(3,null,proof,b.literal(0),b.literal(0),b.literal(0));b.mark(preUnknown);publish(2,null,runtime.unknownBefore(b,request),b.literal(0),b.literal(0),b.literal(0));b.mark(done);return new Result(completion,outcome,observation,error,handle,packet);}
+    }
+    record KnownFailure(Reg observation,Reg errorCode){}
+
+    /** Join/await consumes the original live owner exactly once, never impersonates the native reaper or treats logical completion as physical quiescence. */
+    static Result await(R8WordBuilder b,Runtime runtime,Request request,Kind kind){
+        String service=kind==Kind.THREAD?"thread.join":"task.await";Flow f=new Flow(b,runtime,request,service);Handle handle=readHandle(b,request,kind,f.denied,f.preUnknown);Admission a=runtime.admit(b,request,handle,kind,f.denied,f.preUnknown);f.a=a;admission(b,request,a,f.preUnknown);nonzero(b,a.waiterReservation(),f.preUnknown);f.acquire();Registry reg=registry(b,request,a,f.heldUnknown);Reg row=actorLookup(b,reg,handle.id(),handle.generation(),true,f.heldUnknown);Label rejected=b.label("actor-join-rejected"),busy=b.label("actor-join-active-consumer"),self=b.label("actor-join-self"),check=b.label("actor-join-predicate"),park=b.label("actor-join-wait"),timeout=b.label("actor-join-timeout"),guard=b.label("actor-join-guard"),consume=b.label("actor-join-consume");
+        owner(b,a,row,handle,kind,rejected,f.heldUnknown);f.remember(row);constant(b,actor(b,row,"join_waiter_reservation"),0,busy);b.branchZero(eq(b,actor(b,row,"actor_id"),a.actor()),check);b.jump(self);
+        b.mark(check);actor(b,row,"join_waiter_actor",a.actor());actor(b,row,"join_waiter_generation",a.actorGeneration());actor(b,row,"join_waiter_reservation",a.waiterReservation());Reg waited=b.fresh("actor-join-waited");b.literal(waited,0);Reg actualRow=b.fresh("actor-join-current-row");b.move(actualRow,row);Label predicate=b.label("actor-join-recheck");b.mark(predicate);
+        Registry current=registry(b,request,a,f.heldUnknown);b.move(actualRow,actorLookup(b,current,handle.id(),handle.generation(),true,f.heldUnknown));owner(b,a,actualRow,handle,kind,f.heldUnknown,f.heldUnknown);requireWaiter(b,actualRow,a,f.heldUnknown);Reg elapsed=expired(b,runtime,a,true,guard,f.heldUnknown);
+        Label first=b.label("actor-join-first-predicate");b.branchZero(waited,first);b.branchZero(elapsed,first);b.jump(timeout);b.mark(first);b.branchZero(quiescent(b,actualRow,kind,f.heldUnknown),park);b.jump(consume);b.mark(park);Label sleep=b.label("actor-join-sleep");b.branchZero(elapsed,sleep);b.jump(timeout);b.mark(sleep);waitGate(b,runtime,a,true,f.gateUnknown);b.literal(waited,1);b.jump(predicate);
+        b.mark(consume);Reg packet=actor(b,actualRow,"result_packet");PreparedResult selected=runtime.prepareJoinResult(b,a,actualRow,handle,packet,f.heldUnknown);equal(b,selected.resultPacket(),packet,f.heldUnknown);nonzero(b,selected.preparation(),f.heldUnknown);nonzero(b,selected.observation(),f.heldUnknown);
+        Registry settledRegistry=kind==Kind.THREAD?registry(b,request,a,f.heldUnknown):null;Queue heldReaper=kind==Kind.THREAD?queue(b,settledRegistry,"reaper",f.heldUnknown):null;if(kind==Kind.THREAD){constant(b,actor(b,actualRow,"queue_reservation"),2,f.heldUnknown);nonzero(b,heldReaper.reserved(),f.heldUnknown);}PreparedEvent joined=prepare(b,runtime,request,a,"TERMINAL_JOIN",List.of(new R8NativeSyncLowering.ClockSource(actor(b,actualRow,"terminal_event"),actor(b,actualRow,"terminal_clock"))),selected.observation(),f.heldUnknown);
+        if(kind==Kind.THREAD)settleQueueReservation(b,settledRegistry,heldReaper,actualRow);actor(b,actualRow,"handle_state",b.literal(code("HANDLE","RETIRED")));actor(b,actualRow,"result_state",b.literal(code("RESULT","CONSUMED")));clearWaiter(b,actualRow);actor(b,actualRow,"latest_observation",joined.evidence());runtime.consumeJoinResult(b,a,handle,selected,joined.clock().eventId());commit(b,runtime,joined);runtime.retireJoinedMetadata(b,a,actualRow,joined.clock().eventId());f.known(kind==Kind.THREAD?Outcome.JOINED:Outcome.READY,joined.evidence(),b.literal(0),packet);
+        b.mark(timeout);PreparedEvent elapsedEvent=prepare(b,runtime,request,a,"ACTOR_WAIT_TIMEOUT",List.of(),b.literal(0),f.heldUnknown);clearWaiter(b,actualRow);actor(b,actualRow,"latest_observation",elapsedEvent.evidence());commit(b,runtime,elapsedEvent);f.known(Outcome.TIMEOUT,elapsedEvent.evidence(),b.literal(0),b.literal(0));
+        b.mark(guard);clearWaiter(b,actualRow);f.guard();b.mark(rejected);f.reject(Failure.STALE_HANDLE);b.mark(busy);f.reject(Failure.ACTIVE_JOIN);b.mark(self);f.reject(Failure.RECURSIVE_JOIN);return f.finish();
+    }
+    static Result detach(R8WordBuilder b,Runtime runtime,Request request){
+        Flow f=new Flow(b,runtime,request,"thread.detach");Handle handle=readHandle(b,request,Kind.THREAD,f.denied,f.preUnknown);Admission a=runtime.admit(b,request,handle,Kind.THREAD,f.denied,f.preUnknown);f.a=a;admission(b,request,a,f.preUnknown);f.acquire();Registry reg=registry(b,request,a,f.heldUnknown);Reg row=actorLookup(b,reg,handle.id(),handle.generation(),true,f.heldUnknown);Label rejected=b.label("detach-rejected"),busy=b.label("detach-active-join"),guard=b.label("detach-guard"),prepare=b.label("detach-transition");
+        owner(b,a,row,handle,Kind.THREAD,rejected,f.heldUnknown);f.remember(row);constant(b,actor(b,row,"join_waiter_reservation"),0,busy);expired(b,runtime,a,false,guard,f.heldUnknown);Reg reaper=get(b,reg.root(),ROOT,"reaper_actor"),generation=get(b,reg.root(),ROOT,"reaper_generation");nonzero(b,reaper,f.heldUnknown);nonzero(b,generation,f.heldUnknown);
+        // If already physically reaped, enqueue actual detached cleanup once; an outstanding physical reaper claim is never duplicated.
+        Reg enqueue=quiescent(b,row,Kind.THREAD,f.heldUnknown);Queue q=queue(b,reg,"reaper",f.heldUnknown);Reg appendRow=b.fresh("detach-cleanup-row"),appendUsed=b.fresh("detach-cleanup-used");b.literal(appendRow,0);b.literal(appendUsed,0);b.branchZero(enqueue,prepare);constant(b,actor(b,row,"queue_reservation"),2,f.heldUnknown);QueueAppend reserved=reservedAppend(b,q,f.heldUnknown);b.move(appendRow,reserved.row());b.move(appendUsed,reserved.nextUsed());b.mark(prepare);
+        Reg detached=runtime.prepareDetach(b,a,row,handle,reaper,generation,f.heldUnknown);nonzero(b,detached,f.heldUnknown);PreparedEvent event=prepare(b,runtime,request,a,"THREAD_DETACH",List.of(),detached,f.heldUnknown);actor(b,row,"handle_state",b.literal(code("HANDLE","DETACHED")));actor(b,row,"latest_observation",event.evidence());runtime.consumeDetach(b,a,handle,detached,event.clock().eventId());Label noQueue=b.label("detach-no-extra-cleanup-queue");b.branchZero(enqueue,noQueue);append(b,reg,q,new QueueAppend(appendRow,appendUsed),actor(b,row,"actor_id"),actor(b,row,"actor_generation"),actor(b,row,"worker_id"),actor(b,row,"worker_generation"),detached);settleQueueReservation(b,reg,q,row);b.mark(noQueue);commit(b,runtime,event);f.broadcast();f.known(Outcome.DETACHED,event.evidence(),b.literal(0),b.literal(0));
+        b.mark(busy);f.reject(Failure.ACTIVE_JOIN);b.mark(rejected);f.reject(Failure.STALE_HANDLE);b.mark(guard);f.guard();return f.finish();
+    }
+    static Result cancel(R8WordBuilder b,Runtime runtime,Request request){
+        if(request.reason()==null)throw invalid("Actual task cancellation reason required");Flow f=new Flow(b,runtime,request,"task.cancel");Handle handle=readHandle(b,request,Kind.TASK,f.denied,f.preUnknown);Admission a=runtime.admit(b,request,handle,Kind.TASK,f.denied,f.preUnknown);f.a=a;admission(b,request,a,f.preUnknown);f.acquire();Registry reg=registry(b,request,a,f.heldUnknown);Reg row=actorLookup(b,reg,handle.id(),handle.generation(),true,f.heldUnknown);Label rejected=b.label("cancel-rejected"),guard=b.label("cancel-guard"),notTerminal=b.label("cancel-actor-live"),existingRequest=b.label("cancel-request-already-present"),alreadyTerminal=b.label("cancel-already-terminal");
+        owner(b,a,row,handle,Kind.TASK,rejected,f.heldUnknown);f.remember(row);expired(b,runtime,a,false,guard,f.heldUnknown);b.branchZero(is(b,actor(b,row,"actor_state"),"ACTOR","TERMINAL"),notTerminal);nonzero(b,actor(b,row,"terminal_event"),f.heldUnknown);nonzero(b,actor(b,row,"cleanup_observation"),f.heldUnknown);Reg cancelled=is(b,actor(b,row,"terminal_kind"),"TERMINAL","CANCELLED");PreparedEvent terminal=prepare(b,runtime,request,a,"CANCEL_OBSERVE_TERMINAL",List.of(),actor(b,row,"terminal_event"),f.heldUnknown);commit(b,runtime,terminal);b.branchZero(cancelled,alreadyTerminal);f.known(Outcome.CANCELLED,terminal.evidence(),b.literal(0),b.literal(0));b.mark(alreadyTerminal);f.known(Outcome.ALREADY_TERMINAL,terminal.evidence(),b.literal(0),b.literal(0));
+        b.mark(notTerminal);Reg state=actor(b,row,"cancel_state");b.branchZero(is(b,state,"CANCEL","NONE"),existingRequest);Label newRequest=b.label("cancel-new-request");b.jump(newRequest);
+        // The branch target above is existing state; request only when NONE.
+        b.mark(existingRequest);require(b,or(b,is(b,state,"CANCEL","REQUESTED"),is(b,state,"CANCEL","ACKNOWLEDGED")),f.heldUnknown);nonzero(b,actor(b,row,"cancel_observation"),f.heldUnknown);PreparedEvent existing=prepare(b,runtime,request,a,"CANCEL_OBSERVE_REQUEST",List.of(),actor(b,row,"cancel_observation"),f.heldUnknown);commit(b,runtime,existing);f.known(Outcome.REQUESTED,existing.evidence(),b.literal(0),b.literal(0));
+        b.mark(newRequest);Reg requestProof=runtime.prepareCancellation(b,a,row,request.reason(),f.heldUnknown);nonzero(b,requestProof,f.heldUnknown);PreparedEvent event=prepare(b,runtime,request,a,"CANCEL_REQUEST",List.of(),requestProof,f.heldUnknown);actor(b,row,"cancel_state",b.literal(code("CANCEL","REQUESTED")));actor(b,row,"cancel_observation",event.evidence());actor(b,row,"latest_observation",event.evidence());runtime.publishCancellation(b,a,requestProof,event.clock().eventId());commit(b,runtime,event);f.broadcast();f.known(Outcome.REQUESTED,event.evidence(),b.literal(0),b.literal(0));
+        b.mark(rejected);f.reject(Failure.STALE_HANDLE);b.mark(guard);f.guard();return f.finish();
+    }
+    private static void uniqueSpawnIdentities(R8WordBuilder b,Registry registry,Spawn spawn,Label unknown){
+        Reg index=b.fresh("actor-spawn-identity-index");b.literal(index,0);
+        Label loop=b.label("actor-spawn-identities"),done=b.label("actor-spawn-identities-checked");
+        b.mark(loop);b.branchZero(ult(b,index,registry.used()),done);Reg item=row(b,registry,index,unknown);
+        // Actor/handle identity itself is never silently recycled from a retained historical row.
+        require(b,not(b,eq(b,actor(b,item,"actor_id"),spawn.actorId())),unknown);
+        require(b,not(b,eq(b,actor(b,item,"handle_id"),spawn.handleId())),unknown);
+        b.move(index,add(b,index,b.literal(1)));b.jump(loop);b.mark(done);
+    }
+    private static QueueAppend reservedAppend(R8WordBuilder b,Queue queue,Label unknown){
+        nonzero(b,queue.reserved(),unknown);require(b,ult(b,queue.used(),queue.capacity()),unknown);
+        Reg item=queueRow(b,queue,ringIndex(b,queue,queue.used()));constant(b,get(b,item,QUEUE,"state"),code("QUEUE","EMPTY"),unknown);
+        return new QueueAppend(item,checkedAdd(b,queue.used(),b.literal(1),unknown));
+    }
+    private static void settleQueueReservation(R8WordBuilder b,Registry registry,Queue queue,Reg row){
+        set(b,registry.root(),ROOT,queue.prefix()+"_reserved",sub(b,queue.reserved(),b.literal(1)));actor(b,row,"queue_reservation",b.literal(0));
+    }
+    private static Reg reservedActor(R8WordBuilder b,Registry registry,Spawn spawn,Kind kind,String lifecycle,String activation,Label unknown){
+        Reg row=actorLookup(b,registry,spawn.actorId(),spawn.actorGeneration(),false,unknown);
+        expect(b,actor(b,row,"kind"),"KIND",kind.name(),unknown);expect(b,actor(b,row,"actor_state"),"ACTOR",lifecycle,unknown);
+        expect(b,actor(b,row,"activation"),"ACTIVATION",activation,unknown);expect(b,actor(b,row,"handle_state"),"HANDLE","RESERVED",unknown);
+        equal(b,actor(b,row,"handle_id"),spawn.handleId(),unknown);equal(b,actor(b,row,"handle_generation"),spawn.handleGeneration(),unknown);
+        equal(b,actor(b,row,"worker_id"),spawn.workerId(),unknown);equal(b,actor(b,row,"worker_generation"),spawn.workerGeneration(),unknown);
+        equal(b,actor(b,row,"entry_plan"),spawn.entryPlan(),unknown);equal(b,actor(b,row,"args_envelope"),spawn.argsEnvelope(),unknown);
+        equal(b,actor(b,row,"child_token"),spawn.childToken(),unknown);equal(b,actor(b,row,"resource_reservation"),spawn.resourceReservation(),unknown);
+        return row;
+    }
+
+    /** Publish only an observed gated start with completed ownership/token transfer. */
+    static Result spawn(R8WordBuilder b,Runtime runtime,Request request,Kind kind){
+        if(request.entry()==null||request.capability()==null)throw invalid("Actual typed spawn entry/capability operands required");
+        same(TypeKind.FUNCTION_REF,request.entry().type().kind(),"Spawn entry kind");same(TypeKind.CAPABILITY_HANDLE,request.capability().type().kind(),"Spawn capability kind");
+        String service=kind==Kind.THREAD?"thread.spawn":"task.spawn";Flow f=new Flow(b,runtime,request,service);
+        Spawn spawn=runtime.admitSpawn(b,request,kind,f.denied,f.preUnknown);Admission a=spawn.admission();f.a=a;admission(b,request,a,f.preUnknown);
+        for(Reg field:List.of(spawn.actorId(),spawn.actorGeneration(),spawn.actorScope(),spawn.actorLifetime(),spawn.handleId(),spawn.handleGeneration(),spawn.handleDescriptor(),spawn.workerId(),spawn.workerGeneration(),spawn.workerReservation(),spawn.entryPlan(),spawn.argsEnvelope(),spawn.childToken(),spawn.parentStartIntent(),spawn.resourceReservation()))nonzero(b,field,f.preUnknown);
+        require(b,not(b,eq(b,spawn.actorId(),a.actor())),f.preUnknown);
+        f.acquire();Label guard=b.label("actor-spawn-guard"),notStarted=b.label("actor-spawn-proved-unstarted"),knownBirth=b.label("actor-spawn-proved-gated");
+        expired(b,runtime,a,false,guard,f.heldUnknown);
+        Registry reg=registry(b,request,a,f.heldUnknown);uniqueSpawnIdentities(b,reg,spawn,f.heldUnknown);
+        require(b,ult(b,reg.used(),reg.capacity()),f.heldUnknown);Reg newRow=row(b,reg,reg.used(),f.heldUnknown),next=checkedAdd(b,reg.used(),b.literal(1),f.heldUnknown);
+        String queueName=kind==Kind.THREAD?"reaper":"ready";long queueCode=kind==Kind.THREAD?2:1;
+        Queue reservedQueue=queue(b,reg,queueName,f.heldUnknown);
+        require(b,ult(b,checkedAdd(b,reservedQueue.used(),reservedQueue.reserved(),f.heldUnknown),reservedQueue.capacity()),f.heldUnknown);
+        Reg nextReservation=checkedAdd(b,reservedQueue.reserved(),b.literal(1),f.heldUnknown);
+        Reg handleReservation=runtime.preparePublishHandle(b,spawn,f.heldUnknown);nonzero(b,handleReservation,f.heldUnknown);
+        // The actual protected reservation is recorded before a potentially effectful external start.
+        for(long offset=0;offset<stride(ACTOR);offset+=8)b.storeWord(newRow,offset,b.literal(0));
+        Map<String,Reg> fields=new LinkedHashMap<>();
+        fields.put("actor_id",spawn.actorId());fields.put("actor_generation",spawn.actorGeneration());fields.put("kind",b.literal(code("KIND",kind.name())));
+        fields.put("actor_state",b.literal(code("ACTOR","RESERVED")));fields.put("actor_scope",spawn.actorScope());fields.put("actor_lifetime",spawn.actorLifetime());
+        fields.put("worker_id",spawn.workerId());fields.put("worker_generation",spawn.workerGeneration());fields.put("handle_id",spawn.handleId());
+        fields.put("handle_generation",spawn.handleGeneration());fields.put("handle_descriptor",spawn.handleDescriptor());fields.put("handle_state",b.literal(code("HANDLE","RESERVED")));
+        fields.put("holder_actor",a.actor());fields.put("holder_generation",a.actorGeneration());fields.put("holder_scope",a.actorScope());
+        fields.put("activation",b.literal(code("ACTIVATION","CLOSED")));fields.put("start_intent",spawn.parentStartIntent());fields.put("entry_plan",spawn.entryPlan());
+        fields.put("args_envelope",spawn.argsEnvelope());fields.put("child_token",spawn.childToken());fields.put("resource_reservation",spawn.resourceReservation());
+        fields.put("queue_reservation",b.literal(queueCode));fields.put("handle_publication_reservation",handleReservation);fields.put("latest_observation",spawn.parentStartIntent());
+        for(var field:fields.entrySet())actor(b,newRow,field.getKey(),field.getValue());
+        set(b,reg.root(),ROOT,queueName+"_reserved",nextReservation);set(b,reg.root(),ROOT,"used",next);f.remember(newRow);f.release();
+        Birth birth=runtime.createGated(b,spawn,kind);nonzero(b,birth.observation(),f.gateUnknown);b.move(f.observation,birth.observation());
+        b.branchZero(birth.status(),knownBirth);b.branchZero(eq(b,birth.status(),b.literal(1)),f.gateUnknown);b.jump(notStarted);
+        b.mark(notStarted);f.reacquire();Registry stoppedRegistry=registry(b,request,a,f.heldUnknown);
+        Reg stopped=reservedActor(b,stoppedRegistry,spawn,kind,"RESERVED","CLOSED",f.heldUnknown);Queue stoppedQueue=queue(b,stoppedRegistry,queueName,f.heldUnknown);
+        constant(b,actor(b,stopped,"queue_reservation"),queueCode,f.heldUnknown);nonzero(b,stoppedQueue.reserved(),f.heldUnknown);
+        Reg abandoned=runtime.abandonSpawn(b,spawn,birth);nonzero(b,abandoned,f.heldUnknown);
+        settleQueueReservation(b,stoppedRegistry,stoppedQueue,stopped);actor(b,stopped,"handle_state",b.literal(code("HANDLE","RETIRED")));
+        actor(b,stopped,"birth_observation",birth.observation());actor(b,stopped,"resource_release_observation",abandoned);actor(b,stopped,"latest_observation",abandoned);
+        b.move(f.observation,abandoned);f.release();Label noError=b.label("actor-unstarted-no-error");b.branchZero(birth.error(),noError);
+        f.publish(1,null,abandoned,birth.error(),b.literal(0),b.literal(0));b.mark(noError);f.publish(3,null,abandoned,b.literal(0),b.literal(0),b.literal(0));
+        b.mark(knownBirth);equal(b,birth.workerId(),spawn.workerId(),f.gateUnknown);equal(b,birth.workerGeneration(),spawn.workerGeneration(),f.gateUnknown);
+        for(Reg proof:List.of(birth.nativeIdentity(),birth.membership(),birth.gateClosedProof()))nonzero(b,proof,f.gateUnknown);
+        f.reacquire();Registry bornRegistry=registry(b,request,a,f.heldUnknown);Reg born=reservedActor(b,bornRegistry,spawn,kind,"RESERVED","CLOSED",f.heldUnknown);
+        equal(b,actor(b,born,"handle_publication_reservation"),handleReservation,f.heldUnknown);constant(b,actor(b,born,"queue_reservation"),queueCode,f.heldUnknown);
+        Queue bornQueue=queue(b,bornRegistry,queueName,f.heldUnknown);nonzero(b,bornQueue.reserved(),f.heldUnknown);
+        QueueAppend ready=kind==Kind.TASK?reservedAppend(b,bornQueue,f.heldUnknown):null;
+        Handoff handed=runtime.prepareHandoff(b,spawn,birth,f.heldUnknown);
+        for(Reg proof:List.of(handed.argsReceipt(),handed.tokenReceipt(),handed.prepared()))nonzero(b,proof,f.heldUnknown);
+        PreparedEvent started=prepare(b,runtime,request,a,"ACTOR_START",List.of(),birth.observation(),f.heldUnknown);
+        actor(b,born,"native_identity",birth.nativeIdentity());actor(b,born,"worker_membership",birth.membership());actor(b,born,"birth_observation",birth.observation());
+        actor(b,born,"args_handoff",handed.argsReceipt());actor(b,born,"child_token_observation",handed.tokenReceipt());
+        actor(b,born,"start_event",started.clock().eventId());actor(b,born,"start_clock",started.clock().clockId());
+        actor(b,born,"actor_state",b.literal(code("ACTOR","STARTED")));actor(b,born,"latest_observation",started.evidence());
+        runtime.commitHandoff(b,spawn,handed,started.clock().eventId());
+        if(kind==Kind.TASK){
+            append(b,bornRegistry,bornQueue,Objects.requireNonNull(ready),spawn.actorId(),spawn.actorGeneration(),spawn.workerId(),spawn.workerGeneration(),started.evidence());
+            settleQueueReservation(b,bornRegistry,bornQueue,born);actor(b,born,"activation",b.literal(code("ACTIVATION","OPEN")));
+            actor(b,born,"handle_state",b.literal(code("HANDLE","JOINABLE")));runtime.publishHandle(b,spawn,handleReservation,started.clock().eventId());
+            commit(b,runtime,started);f.broadcast();f.known(Outcome.SPAWNED,started.evidence(),spawn.handleDescriptor(),b.literal(0));
+        }else{
+            actor(b,born,"activation",b.literal(code("ACTIVATION","ARMED")));commit(b,runtime,started);b.move(f.observation,started.evidence());f.release();
+            Activation activation=runtime.activateNative(b,spawn,birth,handed);nonzero(b,activation.observation(),f.gateUnknown);b.move(f.observation,activation.observation());
+            constant(b,activation.state(),0,f.gateUnknown);
+            f.reacquire();Registry activatedRegistry=registry(b,request,a,f.heldUnknown);Reg activated=reservedActor(b,activatedRegistry,spawn,kind,"STARTED","ARMED",f.heldUnknown);
+            equal(b,actor(b,activated,"native_identity"),birth.nativeIdentity(),f.heldUnknown);equal(b,actor(b,activated,"worker_membership"),birth.membership(),f.heldUnknown);
+            equal(b,actor(b,activated,"start_event"),started.clock().eventId(),f.heldUnknown);equal(b,actor(b,activated,"handle_publication_reservation"),handleReservation,f.heldUnknown);
+            PreparedEvent opened=prepare(b,runtime,request,a,"ACTOR_ACTIVATED",List.of(),activation.observation(),f.heldUnknown);
+            actor(b,activated,"activation",b.literal(code("ACTIVATION","OPEN")));actor(b,activated,"handle_state",b.literal(code("HANDLE","JOINABLE")));actor(b,activated,"latest_observation",opened.evidence());
+            runtime.publishHandle(b,spawn,handleReservation,opened.clock().eventId());commit(b,runtime,opened);f.broadcast();
+            f.known(Outcome.SPAWNED,opened.evidence(),spawn.handleDescriptor(),b.literal(0));
+        }
+        b.mark(guard);f.guard();return f.finish();
+    }
+    static Result emit(R8WordBuilder b,Runtime runtime,Request request,String service){
+        return switch(service){
+            case "thread.spawn"->spawn(b,runtime,request,Kind.THREAD);
+            case "task.spawn"->spawn(b,runtime,request,Kind.TASK);
+            case "thread.join"->await(b,runtime,request,Kind.THREAD);
+            case "task.await"->await(b,runtime,request,Kind.TASK);
+            case "thread.detach"->detach(b,runtime,request);
+            case "task.cancel"->cancel(b,runtime,request);
+            default->throw invalid("No registered native actor service kernel: "+service);
+        };
+    }
+
+    /** Trusted private thunk/scheduler/reaper entry; these interfaces require actual selected DI15 providers. */
+    record WorkerIdentity(Admission admission,Reg workerId,Reg workerGeneration,Reg nativeIdentity,Reg membership,
+                          Reg actorLifetime,Reg identityObservation){}
+    record WorkerEntry(Reg preparation,Reg evidence){}
+    record DetachedReceipt(Reg status,Reg observation,Reg cleanup){}
+    interface InternalRuntime extends Runtime {
+        WorkerIdentity admitWorker(R8WordBuilder b,Request request,Kind kind,Label unavailable,Label unknown);
+        WorkerEntry prepareEntry(R8WordBuilder b,WorkerIdentity worker,Reg row,Label unavailable);
+        void commitEntry(R8WordBuilder b,WorkerIdentity worker,WorkerEntry entry,Reg event);
+        /** Perform actual DP09 callback plus typed terminal cleanup and applicable TLS lifecycle outside gate. */
+        TerminalProof executeEntry(R8WordBuilder b,WorkerIdentity worker,WorkerEntry entry,Kind kind);
+        Admission admitReaper(R8WordBuilder b,Request request,Label unavailable,Label unknown);
+        Reg prepareReaperClaim(R8WordBuilder b,Admission reaper,Reg row,Reg queuedProof,boolean detachedCleanup,Label unavailable);
+        /** Exactly one sole reaper native join/wait/exit-code/close; no inferred physical completion. */
+        ReapReceipt reapNative(R8WordBuilder b,Admission reaper,Reg identity,Reg worker,Reg generation,Reg claim);
+        void settleReapedNative(R8WordBuilder b,Admission reaper,Reg row,ReapReceipt actual,Reg event);
+        DetachedReceipt discardDetachedResult(R8WordBuilder b,Admission reaper,Reg packet,Reg claim);
+        void settleDetachedResult(R8WordBuilder b,Admission reaper,Reg row,DetachedReceipt actual,Reg event);
+        Reg prepareCancellationCheckpoint(R8WordBuilder b,WorkerIdentity worker,Reg row,Reg requestObservation,Label unavailable);
+    }
+    private static void matchWorkerCandidate(R8WordBuilder b,WorkerIdentity worker,Reg row,Kind kind,Label unknown){
+        Admission a=worker.admission();
+        expect(b,actor(b,row,"kind"),"KIND",kind.name(),unknown);
+        equal(b,actor(b,row,"actor_scope"),a.actorScope(),unknown);equal(b,actor(b,row,"actor_lifetime"),worker.actorLifetime(),unknown);
+        equal(b,actor(b,row,"worker_id"),worker.workerId(),unknown);equal(b,actor(b,row,"worker_generation"),worker.workerGeneration(),unknown);
+    }
+    private static void matchWorker(R8WordBuilder b,WorkerIdentity worker,Reg row,Kind kind,Label unknown){
+        matchWorkerCandidate(b,worker,row,kind,unknown);equal(b,actor(b,row,"native_identity"),worker.nativeIdentity(),unknown);equal(b,actor(b,row,"worker_membership"),worker.membership(),unknown);
+    }
+    /** The protected gate and FIFO permit user entry only after the actual birth and parent handoff. */
+    static Result executeWorker(R8WordBuilder b,InternalRuntime runtime,Request request,Kind kind){
+        Flow f=new Flow(b,runtime,request,kind==Kind.THREAD?"thread.spawn":"task.spawn");
+        WorkerIdentity worker=runtime.admitWorker(b,request,kind,f.denied,f.preUnknown);Admission a=worker.admission();f.a=a;admission(b,request,a,f.preUnknown);
+        for(Reg field:List.of(worker.workerId(),worker.workerGeneration(),worker.nativeIdentity(),worker.membership(),worker.actorLifetime(),worker.identityObservation()))nonzero(b,field,f.preUnknown);
+        f.acquire();Label loop=b.label("actor-worker-gate-predicate"),guard=b.label("actor-worker-guard"),park=b.label("actor-worker-gate-wait"),entered=b.label("actor-worker-approved-entry");b.mark(loop);
+        Registry reg=registry(b,request,a,f.heldUnknown);Reg row=actorLookup(b,reg,a.actor(),a.actorGeneration(),false,f.heldUnknown);
+        matchWorkerCandidate(b,worker,row,kind,f.heldUnknown);f.remember(row);
+        expired(b,runtime,a,false,guard,f.heldUnknown);
+        Reg lifetime=actor(b,row,"actor_state"),gate=actor(b,row,"activation");
+        require(b,or(b,is(b,lifetime,"ACTOR","RESERVED"),is(b,lifetime,"ACTOR","STARTED")),f.heldUnknown);
+        require(b,or(b,is(b,gate,"ACTIVATION","CLOSED"),or(b,is(b,gate,"ACTIVATION","ARMED"),is(b,gate,"ACTIVATION","OPEN"))),f.heldUnknown);
+        Reg open=and(b,is(b,lifetime,"ACTOR","STARTED"),is(b,gate,"ACTIVATION","OPEN"));b.branchZero(open,park);matchWorker(b,worker,row,kind,f.heldUnknown);
+        for(String name:List.of("start_event","start_clock","args_handoff","child_token_observation","entry_plan","args_envelope","child_token"))nonzero(b,actor(b,row,name),f.heldUnknown);
+        Queue readyQueue=kind==Kind.TASK?queue(b,reg,"ready",f.heldUnknown):null;Reg head=kind==Kind.TASK?queueRow(b,readyQueue,readyQueue.head()):null;
+        if(kind==Kind.TASK){
+            b.branchZero(readyQueue.used(),park);expect(b,get(b,head,QUEUE,"state"),"QUEUE","READY",f.heldUnknown);
+            b.branchZero(eq(b,get(b,head,QUEUE,"actor_id"),a.actor()),park);
+            equal(b,get(b,head,QUEUE,"actor_generation"),a.actorGeneration(),f.heldUnknown);equal(b,get(b,head,QUEUE,"worker_id"),worker.workerId(),f.heldUnknown);
+            equal(b,get(b,head,QUEUE,"worker_generation"),worker.workerGeneration(),f.heldUnknown);nonzero(b,get(b,head,QUEUE,"proof"),f.heldUnknown);
+        }
+        b.jump(entered);b.mark(park);waitGate(b,runtime,a,false,f.gateUnknown);b.jump(loop);b.mark(entered);
+        WorkerEntry entry=runtime.prepareEntry(b,worker,row,f.heldUnknown);nonzero(b,entry.preparation(),f.heldUnknown);nonzero(b,entry.evidence(),f.heldUnknown);
+        PreparedEvent enteredEvent=prepare(b,runtime,request,a,"ACTOR_ENTER",List.of(new R8NativeSyncLowering.ClockSource(actor(b,row,"start_event"),actor(b,row,"start_clock"))),entry.evidence(),f.heldUnknown);
+        if(kind==Kind.TASK)pop(b,reg,readyQueue,head);
+        actor(b,row,"actor_state",b.literal(code("ACTOR","RUNNING")));actor(b,row,"latest_observation",enteredEvent.evidence());
+        runtime.commitEntry(b,worker,entry,enteredEvent.clock().eventId());commit(b,runtime,enteredEvent);f.broadcast();b.move(f.observation,enteredEvent.evidence());f.release();
+        // Any physical user entry/callback is outside the shared monitor and occurs exactly once.
+        TerminalProof actual=runtime.executeEntry(b,worker,entry,kind);nonzero(b,actual.proof(),f.gateUnknown);b.move(f.observation,actual.proof());
+        require(b,not(b,ult(b,actual.kind(),b.literal(code("TERMINAL","RETURNED")))),f.gateUnknown);atMost(b,actual.kind(),b.literal(code("TERMINAL","LIMIT")),f.gateUnknown);
+        nonzero(b,actual.packet(),f.gateUnknown);nonzero(b,actual.cleanup(),f.gateUnknown);
+        if(kind==Kind.THREAD){nonzero(b,actual.tls(),f.gateUnknown);constant(b,actual.quiescence(),0,f.gateUnknown);}else nonzero(b,actual.quiescence(),f.gateUnknown);
+        f.reacquire();Registry terminalRegistry=registry(b,request,a,f.heldUnknown);Reg terminalRow=actorLookup(b,terminalRegistry,a.actor(),a.actorGeneration(),false,f.heldUnknown);
+        matchWorker(b,worker,terminalRow,kind,f.heldUnknown);expect(b,actor(b,terminalRow,"actor_state"),"ACTOR","RUNNING",f.heldUnknown);expect(b,actor(b,terminalRow,"result_state"),"RESULT","NONE",f.heldUnknown);
+        Label nonCancellation=b.label("actor-terminal-not-cancelled");b.branchZero(is(b,actual.kind(),"TERMINAL","CANCELLED"),nonCancellation);
+        if(kind==Kind.TASK){expect(b,actor(b,terminalRow,"cancel_state"),"CANCEL","ACKNOWLEDGED",f.heldUnknown);}else b.jump(f.heldUnknown);
+        b.mark(nonCancellation);
+        Queue reapQueue=kind==Kind.THREAD?queue(b,terminalRegistry,"reaper",f.heldUnknown):null;
+        QueueAppend reap=kind==Kind.THREAD?reservedAppend(b,reapQueue,f.heldUnknown):null;
+        if(kind==Kind.THREAD){constant(b,actor(b,terminalRow,"queue_reservation"),2,f.heldUnknown);expect(b,actor(b,terminalRow,"reaper_state"),"REAPER","NONE",f.heldUnknown);}
+        PreparedEvent finished=prepare(b,runtime,request,a,"ACTOR_TERMINAL",List.of(),actual.proof(),f.heldUnknown);
+        actor(b,terminalRow,"terminal_kind",actual.kind());actor(b,terminalRow,"terminal_event",finished.clock().eventId());actor(b,terminalRow,"terminal_clock",finished.clock().clockId());
+        actor(b,terminalRow,"result_packet",actual.packet());actor(b,terminalRow,"result_state",b.literal(code("RESULT","AVAILABLE")));actor(b,terminalRow,"cleanup_observation",actual.cleanup());
+        actor(b,terminalRow,"tls_observation",actual.tls());actor(b,terminalRow,"quiescence_observation",actual.quiescence());actor(b,terminalRow,"actor_state",b.literal(code("ACTOR","TERMINAL")));
+        actor(b,terminalRow,"latest_observation",finished.evidence());
+        if(kind==Kind.THREAD){append(b,terminalRegistry,reapQueue,reap,a.actor(),a.actorGeneration(),worker.workerId(),worker.workerGeneration(),finished.evidence());
+            settleQueueReservation(b,terminalRegistry,reapQueue,terminalRow);actor(b,terminalRow,"reaper_state",b.literal(code("REAPER","READY")));}
+        commit(b,runtime,finished);f.broadcast();f.known(null,finished.evidence(),b.literal(0),b.literal(0));
+        b.mark(guard);f.guard();return f.finish();
+    }
+
+    /** Sole actual reaper, never called as the user join consumer. */
+    static Result reapOne(R8WordBuilder b,InternalRuntime runtime,Request request){
+        Flow f=new Flow(b,runtime,request,"thread.join");Admission a=runtime.admitReaper(b,request,f.denied,f.preUnknown);f.a=a;admission(b,request,a,f.preUnknown);f.acquire();
+        Label check=b.label("actor-reaper-predicate"),park=b.label("actor-reaper-wait"),guard=b.label("actor-reaper-guard"),detachedQueue=b.label("actor-reaper-detached-cleanup"),claimed=b.label("actor-reaper-claim");
+        b.mark(check);Registry r=registry(b,request,a,f.heldUnknown);
+        equal(b,get(b,r.root(),ROOT,"reaper_actor"),a.actor(),f.heldUnknown);equal(b,get(b,r.root(),ROOT,"reaper_generation"),a.actorGeneration(),f.heldUnknown);
+        expired(b,runtime,a,false,guard,f.heldUnknown);Queue q=queue(b,r,"reaper",f.heldUnknown);b.branchZero(q.used(),park);
+        Reg head=queueRow(b,q,q.head());expect(b,get(b,head,QUEUE,"state"),"QUEUE","READY",f.heldUnknown);
+        Reg targetId=get(b,head,QUEUE,"actor_id"),targetGen=get(b,head,QUEUE,"actor_generation"),queuedProof=get(b,head,QUEUE,"proof");
+        nonzero(b,queuedProof,f.heldUnknown);Reg target=actorLookup(b,r,targetId,targetGen,false,f.heldUnknown);f.remember(target);
+        expect(b,actor(b,target,"kind"),"KIND","THREAD",f.heldUnknown);expect(b,actor(b,target,"actor_state"),"ACTOR","TERMINAL",f.heldUnknown);
+        equal(b,actor(b,target,"worker_id"),get(b,head,QUEUE,"worker_id"),f.heldUnknown);equal(b,actor(b,target,"worker_generation"),get(b,head,QUEUE,"worker_generation"),f.heldUnknown);
+        nonzero(b,actor(b,target,"terminal_event"),f.heldUnknown);nonzero(b,actor(b,target,"tls_observation"),f.heldUnknown);
+        expect(b,actor(b,target,"result_state"),"RESULT","AVAILABLE",f.heldUnknown);constant(b,actor(b,target,"queue_reservation"),0,f.heldUnknown);
+        Reg mode=b.fresh("actor-reaper-cleanup-only"),claim=b.fresh("actor-reaper-claim-proof");b.literal(mode,0);b.literal(claim,0);
+        Reg state=actor(b,target,"reaper_state");b.branchZero(is(b,state,"REAPER","READY"),detachedQueue);
+        Reg physicalClaim=runtime.prepareReaperClaim(b,a,target,queuedProof,false,f.heldUnknown);nonzero(b,physicalClaim,f.heldUnknown);b.move(claim,physicalClaim);b.jump(claimed);
+        b.mark(detachedQueue);expect(b,state,"REAPER","OBSERVED",f.heldUnknown);expect(b,actor(b,target,"handle_state"),"HANDLE","DETACHED",f.heldUnknown);
+        nonzero(b,actor(b,target,"quiescence_observation"),f.heldUnknown);Reg cleanupClaim=runtime.prepareReaperClaim(b,a,target,queuedProof,true,f.heldUnknown);
+        nonzero(b,cleanupClaim,f.heldUnknown);b.move(claim,cleanupClaim);b.literal(mode,1);b.jump(claimed);
+        b.mark(park);waitGate(b,runtime,a,false,f.gateUnknown);b.jump(check);b.mark(claimed);
+        Reg reservation=checkedAdd(b,q.reserved(),b.literal(1),f.heldUnknown);
+        Reg identity=actor(b,target,"native_identity"),worker=actor(b,target,"worker_id"),workerGen=actor(b,target,"worker_generation");
+        for(Reg field:List.of(identity,worker,workerGen))nonzero(b,field,f.heldUnknown);
+        PreparedEvent taken=prepare(b,runtime,request,a,"REAPER_CLAIM",List.of(new R8NativeSyncLowering.ClockSource(actor(b,target,"terminal_event"),actor(b,target,"terminal_clock"))),claim,f.heldUnknown);
+        pop(b,r,q,head);set(b,r.root(),ROOT,"reaper_reserved",reservation);actor(b,target,"queue_reservation",b.literal(2));
+        actor(b,target,"reaper_claim",claim);actor(b,target,"latest_observation",taken.evidence());Label skipPhysicalState=b.label("actor-cleanup-preserve-reap-state");
+        b.branchZero(mode,skipPhysicalState);Label claimStateDone=b.label("actor-reaper-claim-state-done");b.jump(claimStateDone);
+        b.mark(skipPhysicalState);actor(b,target,"reaper_state",b.literal(code("REAPER","CLAIMED")));b.mark(claimStateDone);
+        commit(b,runtime,taken);b.move(f.observation,taken.evidence());f.release();
+
+        Label cleanup=b.label("actor-reaper-discard-detached"),readyCleanup=b.label("actor-reaper-result-transfer");
+        b.branchZero(mode,readyCleanup);b.jump(cleanup);b.mark(readyCleanup);
+        // The native physical action is dispatched once outside the monitor. Its exact retained OS identity is the authority.
+        ReapReceipt actual=runtime.reapNative(b,a,identity,worker,workerGen,claim);nonzero(b,actual.observation(),f.gateUnknown);b.move(f.observation,actual.observation());
+        constant(b,actual.status(),0,f.gateUnknown);equal(b,actual.nativeIdentity(),identity,f.gateUnknown);equal(b,actual.workerId(),worker,f.gateUnknown);
+        equal(b,actual.workerGeneration(),workerGen,f.gateUnknown);for(Reg proof:List.of(actual.quiescence(),actual.cleanup(),actual.tls(),actual.handleClosed()))nonzero(b,proof,f.gateUnknown);
+        f.reacquire();Registry after=registry(b,request,a,f.heldUnknown);Reg reaped=actorLookup(b,after,targetId,targetGen,false,f.heldUnknown);
+        expect(b,actor(b,reaped,"reaper_state"),"REAPER","CLAIMED",f.heldUnknown);equal(b,actor(b,reaped,"reaper_claim"),claim,f.heldUnknown);
+        equal(b,actor(b,reaped,"tls_observation"),actual.tls(),f.heldUnknown);constant(b,actor(b,reaped,"queue_reservation"),2,f.heldUnknown);
+        Queue afterQueue=queue(b,after,"reaper",f.heldUnknown);nonzero(b,afterQueue.reserved(),f.heldUnknown);
+        Reg owner=actor(b,reaped,"handle_state");require(b,or(b,is(b,owner,"HANDLE","JOINABLE"),is(b,owner,"HANDLE","DETACHED")),f.heldUnknown);
+        Reg detached=is(b,owner,"HANDLE","DETACHED");
+        PreparedEvent observed=prepare(b,runtime,request,a,"NATIVE_REAP_OBSERVED",List.of(),actual.observation(),f.heldUnknown);
+        actor(b,reaped,"reaper_state",b.literal(code("REAPER","OBSERVED")));actor(b,reaped,"quiescence_observation",actual.quiescence());
+        actor(b,reaped,"resource_release_observation",actual.cleanup());actor(b,reaped,"latest_observation",observed.evidence());
+        runtime.settleReapedNative(b,a,reaped,actual,observed.clock().eventId());commit(b,runtime,observed);f.broadcast();b.move(f.observation,observed.evidence());
+        // Retain the precharged reaper slot for a possible future detach. Join or actual detached cleanup settles it.
+        Label retained=b.label("actor-reaper-join-owner-remains");b.branchZero(detached,retained);f.release();b.jump(cleanup);
+        b.mark(retained);f.known(null,observed.evidence(),b.literal(0),b.literal(0));
+
+        b.mark(cleanup);f.reacquire();Registry detachedRegistry=registry(b,request,a,f.heldUnknown);Reg detachedRow=actorLookup(b,detachedRegistry,targetId,targetGen,false,f.heldUnknown);
+        expect(b,actor(b,detachedRow,"handle_state"),"HANDLE","DETACHED",f.heldUnknown);expect(b,actor(b,detachedRow,"reaper_state"),"REAPER","OBSERVED",f.heldUnknown);
+        expect(b,actor(b,detachedRow,"result_state"),"RESULT","AVAILABLE",f.heldUnknown);equal(b,actor(b,detachedRow,"reaper_claim"),claim,f.heldUnknown);
+        nonzero(b,actor(b,detachedRow,"quiescence_observation"),f.heldUnknown);Reg packet=actor(b,detachedRow,"result_packet");nonzero(b,packet,f.heldUnknown);f.release();
+        DetachedReceipt disposal=runtime.discardDetachedResult(b,a,packet,claim);nonzero(b,disposal.observation(),f.gateUnknown);b.move(f.observation,disposal.observation());
+        constant(b,disposal.status(),0,f.gateUnknown);nonzero(b,disposal.cleanup(),f.gateUnknown);
+        f.reacquire();Registry disposedRegistry=registry(b,request,a,f.heldUnknown);Reg disposed=actorLookup(b,disposedRegistry,targetId,targetGen,false,f.heldUnknown);
+        expect(b,actor(b,disposed,"handle_state"),"HANDLE","DETACHED",f.heldUnknown);expect(b,actor(b,disposed,"result_state"),"RESULT","AVAILABLE",f.heldUnknown);
+        equal(b,actor(b,disposed,"result_packet"),packet,f.heldUnknown);equal(b,actor(b,disposed,"reaper_claim"),claim,f.heldUnknown);constant(b,actor(b,disposed,"queue_reservation"),2,f.heldUnknown);
+        Queue disposedQueue=queue(b,disposedRegistry,"reaper",f.heldUnknown);nonzero(b,disposedQueue.reserved(),f.heldUnknown);
+        PreparedEvent disposedEvent=prepare(b,runtime,request,a,"DETACHED_RESULT_DISPOSED",List.of(),disposal.observation(),f.heldUnknown);
+        actor(b,disposed,"handle_state",b.literal(code("HANDLE","RETIRED")));actor(b,disposed,"result_state",b.literal(code("RESULT","CONSUMED")));
+        actor(b,disposed,"latest_observation",disposedEvent.evidence());settleQueueReservation(b,disposedRegistry,disposedQueue,disposed);
+        runtime.settleDetachedResult(b,a,disposed,disposal,disposedEvent.clock().eventId());commit(b,runtime,disposedEvent);f.broadcast();f.known(null,disposedEvent.evidence(),b.literal(0),b.literal(0));
+        b.mark(guard);f.guard();return f.finish();
+    }
+
+    /** Actual cooperative task checkpoint. Acknowledgment is only a recorded request observation, not terminal success. */
+    static Result cancellationCheckpoint(R8WordBuilder b,InternalRuntime runtime,Request request){
+        Flow f=new Flow(b,runtime,request,"task.spawn");WorkerIdentity worker=runtime.admitWorker(b,request,Kind.TASK,f.denied,f.preUnknown);
+        Admission a=worker.admission();f.a=a;admission(b,request,a,f.preUnknown);f.acquire();
+        Registry r=registry(b,request,a,f.heldUnknown);Reg row=actorLookup(b,r,a.actor(),a.actorGeneration(),false,f.heldUnknown);matchWorker(b,worker,row,Kind.TASK,f.heldUnknown);f.remember(row);
+        expect(b,actor(b,row,"actor_state"),"ACTOR","RUNNING",f.heldUnknown);Label guard=b.label("task-checkpoint-guard"),existing=b.label("task-checkpoint-existing-request"),newAck=b.label("task-checkpoint-new-acknowledgment"),noRequest=b.label("task-checkpoint-no-request");
+        expired(b,runtime,a,false,guard,f.heldUnknown);Reg state=actor(b,row,"cancel_state"),requested=actor(b,row,"cancel_observation");
+        b.branchZero(is(b,state,"CANCEL","NONE"),existing);constant(b,requested,0,f.heldUnknown);b.jump(noRequest);
+        b.mark(existing);nonzero(b,requested,f.heldUnknown);require(b,or(b,is(b,state,"CANCEL","REQUESTED"),is(b,state,"CANCEL","ACKNOWLEDGED")),f.heldUnknown);
+        b.branchZero(is(b,state,"CANCEL","ACKNOWLEDGED"),newAck);
+        Reg observed=runtime.prepareCancellationCheckpoint(b,worker,row,requested,f.heldUnknown);nonzero(b,observed,f.heldUnknown);
+        PreparedEvent already=prepare(b,runtime,request,a,"TASK_CHECKPOINT_REOBSERVE_REQUEST",List.of(),observed,f.heldUnknown);commit(b,runtime,already);f.known(Outcome.REQUESTED,already.evidence(),b.literal(0),b.literal(0));
+        b.mark(newAck);Reg acknowledged=runtime.prepareCancellationCheckpoint(b,worker,row,requested,f.heldUnknown);nonzero(b,acknowledged,f.heldUnknown);
+        PreparedEvent ack=prepare(b,runtime,request,a,"TASK_CHECKPOINT_ACKNOWLEDGE",List.of(),acknowledged,f.heldUnknown);actor(b,row,"cancel_state",b.literal(code("CANCEL","ACKNOWLEDGED")));actor(b,row,"latest_observation",ack.evidence());commit(b,runtime,ack);f.known(Outcome.REQUESTED,ack.evidence(),b.literal(0),b.literal(0));
+        b.mark(noRequest);Reg continued=runtime.prepareCancellationCheckpoint(b,worker,row,b.literal(0),f.heldUnknown);nonzero(b,continued,f.heldUnknown);
+        PreparedEvent noCancel=prepare(b,runtime,request,a,"TASK_CHECKPOINT_CONTINUE",List.of(),continued,f.heldUnknown);commit(b,runtime,noCancel);f.known(null,noCancel.evidence(),b.literal(0),b.literal(0));
+        b.mark(guard);f.guard();return f.finish();
+    }
+}

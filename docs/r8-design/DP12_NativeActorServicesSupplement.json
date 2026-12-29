@@ -1,0 +1,234 @@
+{
+  "schema": "AIC.DesignEvidenceSupplement/1",
+  "id": "DP12-NativeActorServices-Supplement",
+  "subject": "AICompiler",
+  "basis_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
+  "original_refs": [
+    {
+      "path": "docs/r8-design/DP11_FinalConcurrencyContract.jsonl",
+      "sha256": "f481aaebeacb779fac092ea9eb69cf8fbd14a9334d2e023439d99efb2eeb592c"
+    },
+    {
+      "path": "docs/r8-design/DP11_FinalConcurrencyArtifacts.schema.json",
+      "sha256": "cfee96f398ce26d79b553bff619b7b6f5a4a1c3ef31b8fb24ab243787787ed00"
+    },
+    {
+      "path": "docs/r8-design/DP11_FinalOperationBindings.jsonl",
+      "sha256": "3c03920e8e04785b6ab5fbcef17341b13321791618a30c3a2541bd86a7a91acb"
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceRegistry.jsonl",
+      "sha256": "67dddee33bc415bc0e54690b2045c0b899da3209a9f45c5395fb1a49bfd7df2e"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl",
+      "sha256": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsRecipes.jsonl",
+      "sha256": "71ef27317b80b9bc80b0b3a2f28178b8efee876601d97d7ba730bc82a9acdbea"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl",
+      "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1"
+    },
+    {
+      "path": "docs/r8-design/DP12_FinalDesignClosure.json",
+      "sha256": "b2ad50dfd94525fd056405b2b184191c0cbe87ba291fe1b1393d994e05f96510"
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarLayout.jsonl",
+      "sha256": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce"
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeActorOutcomeBindingsSupplement.json",
+      "sha256": "8c692afd88739906563809e2d8d7d2c2c0941d7c07703cb6fab6851c98fbe7c5"
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeAtomicObservationSupplement.json",
+      "sha256": "f53e74c4c1053b79c99187b6a5bcc9c99b3a0d5973b412623fbf4c02ba23c104"
+    },
+    {
+      "path": "docs/r8-design/DP12_NativeSynchronizationSupplement.json",
+      "sha256": "cad4c937b8aba63a148fecc95c7b969b254afaffcc24b38910f1ae7829b69925"
+    }
+  ],
+  "correction": {
+    "kind": "NativeActorServiceRegistry",
+    "magic": "AICSVT1\\0",
+    "records": {
+      "NativeActorServiceRegistry": {
+        "stride_bytes": 256,
+        "alignment_bytes": 8,
+        "fields": {
+          "magic": 0,
+          "version": 8,
+          "header_bytes": 16,
+          "runtime_instance": 24,
+          "domain_generation": 32,
+          "run_ledger_identity": 40,
+          "ledger_generation": 48,
+          "authority_id": 56,
+          "process_scope": 64,
+          "realm_id": 72,
+          "realm_generation": 80,
+          "base": 88,
+          "used": 96,
+          "capacity": 104,
+          "extent": 112,
+          "charge_id": 120,
+          "ready_base": 128,
+          "ready_head": 136,
+          "ready_used": 144,
+          "ready_capacity": 152,
+          "ready_extent": 160,
+          "ready_charge": 168,
+          "reaper_base": 176,
+          "reaper_head": 184,
+          "reaper_used": 192,
+          "reaper_capacity": 200,
+          "reaper_extent": 208,
+          "reaper_charge": 216,
+          "reaper_actor": 224,
+          "reaper_generation": 232,
+          "ready_reserved": 240,
+          "reaper_reserved": 248
+        }
+      },
+      "NativeActorServiceRecord": {
+        "stride_bytes": 376,
+        "alignment_bytes": 8,
+        "fields": {
+          "actor_id": 0,
+          "actor_generation": 8,
+          "kind": 16,
+          "actor_state": 24,
+          "actor_scope": 32,
+          "actor_lifetime": 40,
+          "worker_id": 48,
+          "worker_generation": 56,
+          "worker_membership": 64,
+          "handle_id": 72,
+          "handle_generation": 80,
+          "handle_descriptor": 88,
+          "handle_state": 96,
+          "holder_actor": 104,
+          "holder_generation": 112,
+          "holder_scope": 120,
+          "join_waiter_actor": 128,
+          "join_waiter_generation": 136,
+          "join_waiter_reservation": 144,
+          "activation": 152,
+          "native_identity": 160,
+          "birth_observation": 168,
+          "start_intent": 176,
+          "start_event": 184,
+          "start_clock": 192,
+          "entry_plan": 200,
+          "args_envelope": 208,
+          "args_handoff": 216,
+          "child_token": 224,
+          "child_token_observation": 232,
+          "cancel_state": 240,
+          "cancel_observation": 248,
+          "terminal_kind": 256,
+          "terminal_event": 264,
+          "terminal_clock": 272,
+          "result_packet": 280,
+          "cleanup_observation": 288,
+          "tls_observation": 296,
+          "quiescence_observation": 304,
+          "reaper_state": 312,
+          "reaper_claim": 320,
+          "result_state": 328,
+          "resource_reservation": 336,
+          "resource_release_observation": 344,
+          "latest_observation": 352,
+          "queue_reservation": 360,
+          "handle_publication_reservation": 368
+        }
+      },
+      "NativeActorQueueEntry": {
+        "stride_bytes": 48,
+        "alignment_bytes": 8,
+        "fields": {
+          "actor_id": 0,
+          "actor_generation": 8,
+          "worker_id": 16,
+          "worker_generation": 24,
+          "proof": 32,
+          "state": 40
+        }
+      }
+    },
+    "enums": {
+      "KIND": {
+        "THREAD": 1,
+        "TASK": 2
+      },
+      "ACTOR": {
+        "RESERVED": 1,
+        "STARTED": 2,
+        "RUNNING": 3,
+        "TERMINAL": 4,
+        "UNKNOWN": 5
+      },
+      "HANDLE": {
+        "RESERVED": 1,
+        "JOINABLE": 2,
+        "DETACHED": 3,
+        "RETIRED": 4,
+        "UNKNOWN": 5
+      },
+      "ACTIVATION": {
+        "CLOSED": 1,
+        "ARMED": 2,
+        "OPEN": 3,
+        "UNKNOWN": 4
+      },
+      "CANCEL": {
+        "NONE": 0,
+        "REQUESTED": 1,
+        "ACKNOWLEDGED": 2,
+        "UNKNOWN": 3
+      },
+      "TERMINAL": {
+        "RETURNED": 1,
+        "FAILED": 2,
+        "CANCELLED": 3,
+        "TRAPPED": 4,
+        "TIMEOUT": 5,
+        "LIMIT": 6
+      },
+      "REAPER": {
+        "NONE": 0,
+        "READY": 1,
+        "CLAIMED": 2,
+        "OBSERVED": 3,
+        "UNKNOWN": 4
+      },
+      "RESULT": {
+        "NONE": 0,
+        "AVAILABLE": 1,
+        "CONSUMED": 2,
+        "UNKNOWN": 3
+      },
+      "QUEUE": {
+        "EMPTY": 0,
+        "READY": 1
+      },
+      "OUTCOME": {
+        "SPAWNED": 1,
+        "JOINED": 2,
+        "READY": 3,
+        "TIMEOUT": 4,
+        "DETACHED": 5,
+        "REQUESTED": 6,
+        "CANCELLED": 7,
+        "ALREADY_TERMINAL": 8
+      }
+    },
+    "provider_contract": "Exact approved D10 service binding, DP15 recipe/target native endpoint population, actual same common native monitor and run/realm identity. Bootstrap reserves bounded protected registry and ready/reaper ring backing, worker and actor identities, stack/heap/args/TLS/typed entry/result/effect and observation capacity before dispatch. User thread handle is not native OS authority. Thread actual creation gated before user entry, guarded membership and argument ownership + child token transfer committed before single observed activation. No retry after unknown native birth/resume/worker wait. Task physical workers are separately admitted in actual resource budget; logical task enqueue is actual protected FIFO under common gate. Worker dequeues one actual ready record, validates exact membership and observed typed entry, runs only approved entry. Terminal state requires actual typed result or exact terminal cause, cleanup/TLS proof; thread physical quiescence only from sole actual reaper, task actual scheduler quiescence distinct. User wait finite real monotonic deadline and one active consumer; timeout unchanged joinable handle, terminal result transfer/consumption once only after actual terminal+quiescence; detach transfers cleanup to sole reaper and consumes join right without unproved physical detach. Cancellation publishes request once, checkpoint acknowledgement/terminal actual, no force. Unknown preserves resources/owner and observed transition, closes dependent gate. All protected registry and clock state under common monitor; directory gate only for prepared actual observation and clock publication; no native wait/callback inside gate except atomically-releasing condition wait. Ready and native reaper FIFO capacities include still-reserved actor slots; reserve queue slot under common monitor before physical birth, consume on actual enqueue, release only proved unstarted. Unknown retains reserved capacity."
+  },
+  "quality": "NOT_RUN"
+}

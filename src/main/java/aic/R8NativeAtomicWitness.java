@@ -51,11 +51,12 @@ final class R8NativeAtomicWitness implements R8NativeAtomicLowering.Trace {
     private static Reg read(R8WordBuilder b,Reg record,String kind,String field){return loadWord(b,record,offset(kind,field));}
     private static void write(R8WordBuilder b,Reg record,String kind,String field,Reg value){b.storeWord(record,offset(kind,field),value);}
     private static void expected(R8WordBuilder b,Reg record,String kind,String field,long value,Label failed){constant(b,read(b,record,kind,field),value,failed);}
-    private Directory directory(R8WordBuilder b,Binding binding,Label failed){
-        Reg root=reserved.directory();pointer(b,root,8,failed);expected(b,root,DIRECTORY,"magic",MAGIC,failed);expected(b,root,DIRECTORY,"version",1,failed);expected(b,root,DIRECTORY,"header_bytes",stride(DIRECTORY),failed);
-        Reg ledger=ledger(b,binding.context(),failed);equal(b,read(b,root,DIRECTORY,"runtime_instance"),loadWord(b,binding.context().context(),48),failed);
+    private Directory directory(R8WordBuilder b,Binding binding,Label failed){return directory(b,binding.context(),binding.gate(),reserved.directory(),failed);}
+    private static Directory directory(R8WordBuilder b,R8NativeGuardLowering.NativeContext context,Reg gate,Reg root,Label failed){
+        pointer(b,root,8,failed);expected(b,root,DIRECTORY,"magic",MAGIC,failed);expected(b,root,DIRECTORY,"version",1,failed);expected(b,root,DIRECTORY,"header_bytes",stride(DIRECTORY),failed);
+        Reg ledger=ledger(b,context,failed);equal(b,read(b,root,DIRECTORY,"runtime_instance"),loadWord(b,context.context(),48),failed);
         for(String name:List.of("run_ledger_identity","ledger_generation","authority_id"))equal(b,read(b,root,DIRECTORY,name),field(b,ledger,"LedgerDirectoryPrefix",name),failed);
-        equal(b,read(b,root,DIRECTORY,"managed_gate"),binding.gate(),failed);Reg base=read(b,root,DIRECTORY,"base"),used=read(b,root,DIRECTORY,"used_count"),capacity=read(b,root,DIRECTORY,"capacity_count"),extent=read(b,root,DIRECTORY,"backing_extent");
+        equal(b,read(b,root,DIRECTORY,"managed_gate"),gate,failed);Reg base=read(b,root,DIRECTORY,"base"),used=read(b,root,DIRECTORY,"used_count"),capacity=read(b,root,DIRECTORY,"capacity_count"),extent=read(b,root,DIRECTORY,"backing_extent");
         pointer(b,base,8,failed);nonzero(b,capacity,failed);nonzero(b,read(b,root,DIRECTORY,"charge_id"),failed);atMost(b,used,capacity,failed);equal(b,extent,checkedMultiply(b,capacity,stride(EVENT),failed),failed);checkedAdd(b,base,extent,failed);
         return new Directory(root,base,used,capacity,extent);
     }
@@ -65,13 +66,46 @@ final class R8NativeAtomicWitness implements R8NativeAtomicLowering.Trace {
         Label loop=b.label("atomic-event-search"),upper=b.label("atomic-event-upper"),done=b.label("atomic-event-found");b.mark(loop);b.branchZero(ult(b,low,high),done);Reg mid=add(b,low,binary(b,"LSHR",sub(b,high,low),b.literal(1)));Reg found=row(b,d,mid,failed);
         b.branchZero(ult(b,read(b,found,EVENT,"event_id"),id),upper);b.move(low,add(b,mid,b.literal(1)));b.jump(loop);b.mark(upper);b.move(high,mid);b.jump(loop);b.mark(done);Reg actual=row(b,d,low,failed);equal(b,read(b,actual,EVENT,"event_id"),id,failed);return actual;
     }
-    private Reg own(R8WordBuilder b,Binding binding,Directory directory,String opcode,Label invalid){
+    private Reg own(R8WordBuilder b,Binding binding,Directory directory,String opcode,Label invalid){return own(b,binding,directory,opcode,1,invalid);}
+    private Reg own(R8WordBuilder b,Binding binding,Directory directory,String opcode,long carrierMode,Label invalid){
         Reg current=lookup(b,directory,reserved.eventId(),invalid);equal(b,current,reserved.eventRow(),invalid);expected(b,current,EVENT,"state",PREPARED,invalid);
         equal(b,read(b,current,EVENT,"runtime_instance"),read(b,directory.root(),DIRECTORY,"runtime_instance"),invalid);equal(b,read(b,current,EVENT,"ledger_generation"),read(b,directory.root(),DIRECTORY,"ledger_generation"),invalid);
         for(var item:List.of(Map.entry("semantic_site",reserved.sourceSite()),Map.entry("actor_id",binding.actor()),Map.entry("actor_generation",reserved.actorGeneration()),Map.entry("semantic_sequence",reserved.semanticSequence()),Map.entry("step_ordinal",reserved.stepOrdinal()),Map.entry("charge_id",reserved.charge()),Map.entry("reservation_id",reserved.reservation()))){
             nonzero(b,item.getValue(),invalid);equal(b,read(b,current,EVENT,item.getKey()),item.getValue(),invalid);
         }
-        expected(b,current,EVENT,"operation_code",operation(opcode),invalid);expected(b,current,EVENT,"carrier_mode",1,invalid);return current;
+        expected(b,current,EVENT,"operation_code",operation(opcode),invalid);expected(b,current,EVENT,"carrier_mode",carrierMode,invalid);return current;
+    }
+    record InitialObservation(R8NativeAtomicWitness witness,Prepared prepared,Reg eventId){}
+    /** A previously reserved location initialization row, bound to the original admitted occurrence and actual read bits. */
+    static InitialObservation prepareInitial(R8WordBuilder b,Binding binding,Reservation reservation,Reg locationId,Reg allocationId,
+                                            Reg allocationGeneration,Reg lower,WordBits initial,long carrierMode,Label unresolved){
+        if(carrierMode!=1&&carrierMode!=2||initial.width()!=binding.width())throw invalid("Exact managed or admitted tagged initialization carrier required");
+        R8NativeAtomicWitness witness=new R8NativeAtomicWitness(reservation);Directory directory=witness.directory(b,binding,unresolved);
+        Reg row=witness.own(b,binding,directory,"INITIALIZE",carrierMode,unresolved),zero=b.literal(0);
+        nonzero(b,locationId,unresolved);nonzero(b,allocationId,unresolved);nonzero(b,allocationGeneration,unresolved);
+        equal(b,reservation.clock().eventId(),reservation.eventId(),unresolved);equal(b,reservation.clock().priorEvent(),reservation.actorPrior(),unresolved);
+        Reg memory=R8NativeGuardLowering.directory(b,binding.context(),unresolved);
+        var clock=R8NativeClockLowering.prepare(b,memory,reservation.clock(),binding.actor(),reservation.actorGeneration(),reservation.clockTick(),List.of(),unresolved);
+        write(b,row,EVENT,"order_code",b.literal(order("NONE")));write(b,row,EVENT,"location_id",locationId);write(b,row,EVENT,"allocation_id",allocationId);
+        write(b,row,EVENT,"allocation_generation",allocationGeneration);write(b,row,EVENT,"lower",lower);write(b,row,EVENT,"width_bits",b.literal(initial.width()));
+        write(b,row,EVENT,"type_index",binding.pointeeTypeIndex());write(b,row,EVENT,"write_present",b.literal(1));
+        write(b,row,EVENT,"write_low",initial.low());write(b,row,EVENT,"write_high",initial.high()==null?zero:initial.high());
+        for(String name:List.of("read_present","read_low","read_high","cas_result","rf_id","mo_id","sc_predecessor","observed_tag","published_tag"))write(b,row,EVENT,name,zero);
+        write(b,row,EVENT,"actor_prior",reservation.actorPrior());write(b,row,EVENT,"clock_id",clock.clockId());
+        write(b,row,EVENT,"tag_observed",b.literal(carrierMode==2?1:0));
+        // The actor clock is still unchanged; the independently charged private row is retained if later publication is refused.
+        return new InitialObservation(witness,new Prepared(reservation,clock,false),reservation.eventId());
+    }
+    static void commitInitial(R8WordBuilder b,InitialObservation actual){actual.witness().commit(b,actual.prepared());}
+    /** Authenticate the exact final modification used to retire a live location. Raw bits or event ID order alone are insufficient. */
+    static void verifyFinal(R8WordBuilder b,R8NativeGuardLowering.NativeContext context,Reg memory,Reg gate,Reg observationDirectory,
+                            Reg location,Reg finalEvent,Reg widthBits,Reg rawLow,Reg rawHigh,Reg releaseClock,Reg carrierMode,Label missingHb,Label invalid){
+        Directory actual=directory(b,context,gate,observationDirectory,invalid);Reg event=lookup(b,actual,finalEvent,invalid);
+        expected(b,event,EVENT,"state",KNOWN,invalid);expected(b,event,EVENT,"write_present",1,invalid);
+        for(var entry:LOCATION_FIELDS)equal(b,read(b,event,EVENT,entry.getKey()),field(b,location,LOCATION,entry.getValue()),invalid);
+        equal(b,read(b,event,EVENT,"width_bits"),widthBits,invalid);equal(b,read(b,event,EVENT,"write_low"),rawLow,invalid);
+        equal(b,read(b,event,EVENT,"write_high"),rawHigh,invalid);equal(b,read(b,event,EVENT,"carrier_mode"),carrierMode,invalid);
+        Reg clock=read(b,event,EVENT,"clock_id");nonzero(b,clock,invalid);clockBefore(b,memory,clock,releaseClock,missingHb,invalid);
     }
     @Override public Receipt reserve(R8WordBuilder b,Binding binding,String opcode,Label rejected,Label invalid){
         // The runtime has already actually reserved and charged this exclusive observation row.

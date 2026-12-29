@@ -31,6 +31,18 @@ final class R8NativeArenaDispatch {
                                                               Node node,ValueShape source,ValueShape recipient,Label unavailable,Label unknown);
         void ownerTransferred(R8WordBuilder builder,Node node,R8NativeArenaAllocator.OwnerGrant grant,R8NativeArenaAllocator.OwnerHandoff actual,Label unknown);
         void ownerTransferNotStarted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.OwnerGrant grant,Label unknown);
+        R8NativeArenaAllocator.ShareGrant prepareShare(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,Node node,
+                                                      ValueShape source,ValueShape capability,ValueShape result,Label unavailable,Label unknown);
+        void shareCommitted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.ShareGrant grant,R8NativeArenaAllocator.ShareTransition actual,Label unknown);
+        void shareNotStarted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.ShareGrant grant,Label unknown);
+        R8NativeArenaAllocator.SharedUseGrant prepareSharedUse(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,Node node,List<ValueShape> values,
+                                                               ValueShape result,Label unavailable,Label unknown);
+        void sharedViewCommitted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.SharedUseGrant grant,R8NativeArenaAllocator.SharedViewTransition actual,Label unknown);
+        void sharedViewNotStarted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.SharedUseGrant grant,Label unknown);
+        R8NativeArenaAllocator.SharedRetirementGrant prepareSharedRelease(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,Node node,
+                                                                          ValueShape control,Label unavailable,Label unknown);
+        void sharedReleaseCommitted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.SharedRetirementGrant grant,R8NativeArenaAllocator.ShareRetirement actual,Label unknown);
+        void sharedReleaseNotStarted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.SharedRetirementGrant grant,Label unknown);
     }
     record RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership){
         RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth){this(runtime,managed,observation,growth,null);}
@@ -46,9 +58,8 @@ final class R8NativeArenaDispatch {
             "string.from_c_bytes","string.from_bytes","string.to_bytes","string.utf8_refresh");
     static boolean supports(Node node,List<Type> operands){
         if(IMMUTABLE.contains(node.opId()))return true;
-        if(Set.of("alloc","free","ref.offset","ref.index","ref.addr.field","ref.borrow.read","ref.borrow.write","ref.owner.transfer").contains(node.opId()))return true;
-        if(node.opId().equals("ref.borrow.release"))return !operands.isEmpty()&&Set.of("BORROW_READ","BORROW_WRITE").contains(operands.get(0).field("ownership"));
-        return node.opId().equals("ref.subobject")&&!operands.isEmpty()&&!"SHARED_SYNC".equals(operands.get(0).field("ownership"));
+        if(Set.of("alloc","free","ref.offset","ref.index","ref.addr.field","ref.subobject","ref.borrow.read","ref.borrow.write","ref.owner.transfer","ref.share.sync").contains(node.opId()))return true;
+        return node.opId().equals("ref.borrow.release")&&!operands.isEmpty()&&Set.of("BORROW_READ","BORROW_WRITE","SHARED_SYNC").contains(operands.get(0).field("ownership"));
     }
     static boolean supports(Graph graph,Node node,List<Type> operands){
         return supports(node,operands)||R8NativeDynamicLowering.supports(graph,node,operands);
@@ -61,9 +72,12 @@ final class R8NativeArenaDispatch {
         return switch(node.opId()){
             case "alloc"->allocation(b,node,operands,result,actual,unknown);
             case "free"->retirement(b,node,operands,actual,unknown);
-            case "ref.borrow.read","ref.borrow.write","ref.borrow.release"->lease(b,node,operands,result,actual,unknown);
+            case "ref.borrow.read","ref.borrow.write"->lease(b,node,operands,result,actual,unknown);
+            case "ref.borrow.release"->operands.get(0).type().field("ownership").equals("SHARED_SYNC")?sharedRelease(b,node,operands.get(0),actual,unknown):lease(b,node,operands,result,actual,unknown);
             case "ref.owner.transfer"->ownerTransfer(b,node,operands,result,actual,unknown);
-            default->derive(b,node,operands,result,actual,unknown);
+            case "ref.share.sync"->share(b,node,operands,result,actual,unknown);
+            default->Set.of("ATOMIC","MUTEX_PROTECTED").contains(operands.get(0).type().field("access_mode"))?
+                    sharedUse(b,node,operands,result,actual,unknown):derive(b,node,operands,result,actual,unknown);
         };
     }
     private static AicException invalid(String reason){return R8NativeGuardLowering.invalid(reason);}
@@ -261,7 +275,8 @@ final class R8NativeArenaDispatch {
                 complex=b.label("owner-handoff-forest-unavailable"),unresolved=b.label("owner-handoff-unresolved"),done=b.label("owner-handoff-result");
         Reg status=b.fresh();b.mark(attempt);
         var grant=binding.ownership().prepareOwnerTransfer(b,binding.runtime(),node,values.get(0),values.get(1),unavailable,unknown);
-        var ids=R8NativeArenaAllocator.reserveIdentityRange(b,binding.runtime(),b.literal(11),unknown);
+        Reg identityCount=grant.forest()==null?b.literal(11):grant.forest().owners().capacity();
+        var ids=R8NativeArenaAllocator.reserveIdentityRange(b,binding.runtime(),identityCount,unknown);
         Reg directory=R8NativeGuardLowering.directory(b,binding.runtime().context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory);
         R8NativeGuardLowering.acquire(b,gate);
         var actual=R8NativeArenaAllocator.transferOwnerLocked(b,binding.runtime(),directory,values.get(0).single(),binding.managed().index(b,result.type()),
@@ -290,7 +305,7 @@ final class R8NativeArenaDispatch {
         b.mark(owner);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);b.mark(borrow);b.trap("REFERENCE_BORROW_CONFLICT",null);
         b.mark(done);return b.literal(0);
     }
-    private static Reg derive(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
+    private static R8NativeArenaAllocator.DeriveRequest deriveRequest(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding){
         Type source=values.get(0).type(),target=result.type();Graph graph=binding.managed().graph();
         if(source.kind()!=TypeKind.REFERENCE||target.kind()!=TypeKind.REFERENCE)throw invalid("Exact derived reference operands/result required");
         R8NativeArenaAllocator.DeriveKind kind=switch(node.opId()){
@@ -303,9 +318,12 @@ final class R8NativeArenaDispatch {
         Reg amount=kind==R8NativeArenaAllocator.DeriveKind.FIELD?null:values.get(1).single(),count=kind==R8NativeArenaAllocator.DeriveKind.SUBOBJECT?values.get(2).single():null;
         String field=kind==R8NativeArenaAllocator.DeriveKind.FIELD?attr(node,"field_id"):null;
         long stride=binding.managed().layouts().get(sourcePointee.id()).stride().longValueExact();
-        R8NativeArenaAllocator.DeriveRequest request=new R8NativeArenaAllocator.DeriveRequest(kind,values.get(0).single(),
+        return new R8NativeArenaAllocator.DeriveRequest(kind,values.get(0).single(),
                 binding.managed().index(b,source),binding.managed().index(b,sourcePointee),binding.managed().index(b,target),binding.managed().index(b,targetPointee),
                 rights,amount,count,null,field,stride);
+    }
+    private static Reg derive(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
+        R8NativeArenaAllocator.DeriveRequest request=deriveRequest(b,node,values,result,binding);var kind=request.kind();
         Label attempt=b.label("derive-attempt"),grow=b.label("derive-capacity-growth"),range=b.label("derive-range"),overflow=b.label("derive-overflow"),stale=b.label("derive-stale"),nonnull=b.label("derive-nonnull"),done=b.label("derive-complete");
         b.mark(attempt);b.branchZero(R8NativeGuardLowering.eq(b,values.get(0).single(),b.literal(0)),nonnull);b.trap("NULL_REFERENCE",null);b.mark(nonnull);
         Reg actual=R8NativeArenaAllocator.derive(b,binding.runtime(),request,grow,range,overflow,stale,unknown);
@@ -315,5 +333,65 @@ final class R8NativeArenaDispatch {
         b.mark(overflow);b.trap(kind==R8NativeArenaAllocator.DeriveKind.FIELD?"STALE_OR_OUT_OF_BOUNDS_REFERENCE":"OFFSET_OVERFLOW",null);
         b.mark(stale);b.trap(kind==R8NativeArenaAllocator.DeriveKind.FIELD?"STALE_OR_OUT_OF_BOUNDS_REFERENCE":"STALE_REFERENCE",null);
         b.mark(done);return b.literal(0);
+    }
+    private static void releaseSharedGates(R8WordBuilder b,Reg directoryGate,Reg atomicGate){
+        R8NativeGuardLowering.release(b,directoryGate);R8NativeGuardLowering.release(b,atomicGate);
+    }
+    private static Reg share(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
+        if(binding.ownership()==null)return b.literal(3);
+        if(values.size()!=2||!values.get(0).type().field("ownership").equals("OWNER")||!result.type().field("ownership").equals("SHARED_SYNC"))throw invalid("Exact accepted owner and shared control required");
+        ValueShape source=values.get(0),capability=values.get(1);Type pointee=binding.managed().graph().types().get(source.type().referentTypeId());
+        long rights=result.type().field("rights").equals("RO")?1:3;
+        Label attempt=b.label("share-attempt"),unavailable=b.label("share-authority-unavailable"),grow=b.label("share-growth"),denied=b.label("share-owner-denied"),
+                conflict=b.label("share-borrow-conflict"),invalid=b.label("share-evidence-unresolved"),done=b.label("share-result");
+        Reg status=b.fresh();b.mark(attempt);
+        var grant=binding.ownership().prepareShare(b,binding.runtime(),node,source,capability,result,unavailable,unknown);
+        var ids=R8NativeArenaAllocator.reserveIdentityRange(b,binding.runtime(),b.literal(13),unknown);
+        Reg directory=R8NativeGuardLowering.directory(b,binding.runtime().context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory),atomicGate=grant.atomicGate();
+        R8NativeGuardLowering.pointer(b,atomicGate,4,unknown);R8NativeGuardLowering.acquire(b,atomicGate);R8NativeGuardLowering.acquire(b,gate);
+        var actual=R8NativeArenaAllocator.shareLocked(b,binding.runtime(),directory,source.single(),binding.managed().index(b,source.type()),binding.managed().index(b,result.type()),
+                binding.managed().index(b,pointee),capability.single(),binding.managed().index(b,capability.type()),attr(node,"mode"),rights,grant,ids,grow,denied,conflict,invalid);
+        releaseSharedGates(b,gate,atomicGate);binding.ownership().shareCommitted(b,node,grant,actual,unknown);b.move(result.single(),actual.descriptorId());b.literal(status,0);b.jump(done);
+        b.mark(grow);releaseSharedGates(b,gate,atomicGate);binding.ownership().shareNotStarted(b,node,grant,unknown);growth(b,node,binding,attempt,unknown);
+        b.mark(denied);releaseSharedGates(b,gate,atomicGate);binding.ownership().shareNotStarted(b,node,grant,unknown);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);
+        b.mark(conflict);releaseSharedGates(b,gate,atomicGate);binding.ownership().shareNotStarted(b,node,grant,unknown);b.trap("REFERENCE_BORROW_CONFLICT",null);
+        b.mark(invalid);releaseSharedGates(b,gate,atomicGate);b.jump(unknown);b.mark(unavailable);b.literal(status,3);b.mark(done);return status;
+    }
+    private static Reg sharedUse(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
+        if(binding.ownership()==null)return b.literal(3);R8NativeArenaAllocator.DeriveRequest request=deriveRequest(b,node,values,result,binding);var kind=request.kind();
+        Label attempt=b.label("shared-view-attempt"),unavailable=b.label("shared-view-unavailable"),grow=b.label("shared-view-growth"),denied=b.label("shared-view-authority"),
+                stale=b.label("shared-view-stale"),bounds=b.label("shared-view-bounds"),overflow=b.label("shared-view-overflow"),invalid=b.label("shared-view-unknown"),nonnull=b.label("shared-view-nonnull"),done=b.label("shared-view-result");
+        Reg status=b.fresh();b.mark(attempt);b.branchZero(R8NativeGuardLowering.eq(b,request.descriptorId(),b.literal(0)),nonnull);b.trap("NULL_REFERENCE",null);b.mark(nonnull);
+        var grant=binding.ownership().prepareSharedUse(b,binding.runtime(),node,values,result,unavailable,unknown);
+        var ids=R8NativeArenaAllocator.reserveIdentityRange(b,binding.runtime(),b.literal(15),unknown);
+        Reg directory=R8NativeGuardLowering.directory(b,binding.runtime().context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory),atomicGate=grant.atomicGate();
+        R8NativeGuardLowering.pointer(b,atomicGate,4,unknown);R8NativeGuardLowering.acquire(b,atomicGate);R8NativeGuardLowering.acquire(b,gate);
+        var actual=R8NativeArenaAllocator.sharedViewLocked(b,binding.runtime(),directory,request,grant,ids,result.type().field("access_mode"),grow,denied,stale,bounds,overflow,invalid);
+        releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedViewCommitted(b,node,grant,actual,unknown);b.move(result.single(),actual.descriptorId());b.literal(status,0);b.jump(done);
+        b.mark(grow);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedViewNotStarted(b,node,grant,unknown);growth(b,node,binding,attempt,unknown);
+        b.mark(denied);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedViewNotStarted(b,node,grant,unknown);b.literal(status,3);b.jump(done);
+        b.mark(stale);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedViewNotStarted(b,node,grant,unknown);b.trap(kind==R8NativeArenaAllocator.DeriveKind.FIELD?"STALE_OR_OUT_OF_BOUNDS_REFERENCE":"STALE_REFERENCE",null);
+        b.mark(bounds);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedViewNotStarted(b,node,grant,unknown);
+        b.trap(switch(kind){case FIELD->"STALE_OR_OUT_OF_BOUNDS_REFERENCE";case INDEX->"INDEX_RANGE";default->"MEMORY_RANGE_FAILURE";},null);
+        b.mark(overflow);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedViewNotStarted(b,node,grant,unknown);b.trap(kind==R8NativeArenaAllocator.DeriveKind.FIELD?"STALE_OR_OUT_OF_BOUNDS_REFERENCE":"OFFSET_OVERFLOW",null);
+        b.mark(invalid);releaseSharedGates(b,gate,atomicGate);b.jump(unknown);b.mark(unavailable);b.literal(status,3);b.mark(done);return status;
+    }
+    private static Reg sharedRelease(R8WordBuilder b,Node node,ValueShape control,RuntimeBinding binding,Label unknown){
+        if(binding.ownership()==null)return b.literal(3);
+        Label attempt=b.label("shared-retirement-attempt"),unavailable=b.label("shared-retirement-unavailable"),grow=b.label("shared-retirement-growth"),token=b.label("shared-retirement-token"),
+                busy=b.label("shared-retirement-busy"),hb=b.label("shared-retirement-missing-hb"),route=b.label("shared-retirement-route-unavailable"),invalid=b.label("shared-retirement-unresolved"),done=b.label("shared-retirement-result");
+        Reg status=b.fresh();b.mark(attempt);
+        var grant=binding.ownership().prepareSharedRelease(b,binding.runtime(),node,control,unavailable,unknown);
+        var ids=R8NativeArenaAllocator.reserveIdentityRange(b,binding.runtime(),b.literal(2),unknown);
+        Reg directory=R8NativeGuardLowering.directory(b,binding.runtime().context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory),atomicGate=grant.atomicGate();
+        R8NativeGuardLowering.pointer(b,atomicGate,4,unknown);R8NativeGuardLowering.acquire(b,atomicGate);R8NativeGuardLowering.acquire(b,gate);
+        var actual=R8NativeArenaAllocator.sharedReleaseLocked(b,binding.runtime(),directory,control.single(),binding.managed().index(b,control.type()),grant,ids,grow,token,busy,hb,route,invalid);
+        releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedReleaseCommitted(b,node,grant,actual,unknown);b.literal(status,0);b.jump(done);
+        b.mark(grow);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedReleaseNotStarted(b,node,grant,unknown);growth(b,node,binding,attempt,unknown);
+        b.mark(token);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedReleaseNotStarted(b,node,grant,unknown);b.trap("INVALID_TOKEN",null);
+        b.mark(busy);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedReleaseNotStarted(b,node,grant,unknown);b.trap("REFERENCE_BORROW_CONFLICT",null);
+        b.mark(hb);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedReleaseNotStarted(b,node,grant,unknown);b.trap("RACE_GUARD_FAILURE",null);
+        b.mark(route);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedReleaseNotStarted(b,node,grant,unknown);b.literal(status,3);b.jump(done);
+        b.mark(invalid);releaseSharedGates(b,gate,atomicGate);b.jump(unknown);b.mark(unavailable);b.literal(status,3);b.mark(done);return status;
     }
 }

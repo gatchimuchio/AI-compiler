@@ -279,6 +279,21 @@ final class R8NativeGuardLowering {
         equal(b,field(b,lease,"LeaseRecord","allocation_id"),reference.allocationId(),unknown);
         equal(b,field(b,lease,"LeaseRecord","generation"),reference.generation(),owner);
         equal(b,field(b,lease,"LeaseRecord","holder_scope"),scope,owner);
+        if(!direct){
+            equal(b,field(b,reference.descriptor(),"DescriptorHeader","owner_actor_id"),actor,owner);
+            equal(b,field(b,reference.descriptor(),"DescriptorHeader","scope_id"),scope,owner);
+            equal(b,field(b,reference.payload(),"ReferencePayload","owner_actor_id"),actor,owner);
+        }
+        Reg share=field(b,lease,"LeaseRecord","shared_scope"),accessKind=field(b,lease,"LeaseRecord","access");
+        Label ordinaryLease=b.label("ref-ordinary-lease"),shareReady=b.label("ref-shared-scope-admitted");
+        b.branchZero(eq(b,accessKind,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","SHARED_SYNC"))),ordinaryLease);
+        nonzero(b,share,unknown);Reg shared=lookup(b,table(b,directory,"SharedScopeRecord",unknown),share,unknown);
+        equal(b,field(b,shared,"SharedScopeRecord","mode"),field(b,reference.allocation(),a,"shared_mode"),unknown);
+        equal(b,field(b,shared,"SharedScopeRecord","original_owner"),field(b,reference.allocation(),a,"scope_id"),unknown);
+        Reg quiescence=field(b,shared,"SharedScopeRecord","quiescence");
+        require(b,not(b,eq(b,quiescence,b.literal(R8NativeSidecars.enumCode("ENUM_QUIESCENCE","UNKNOWN")))),unknown);
+        constant(b,quiescence,R8NativeSidecars.enumCode("ENUM_QUIESCENCE","ACTIVE"),owner);b.jump(shareReady);
+        b.mark(ordinaryLease);constant(b,share,0,unknown);b.mark(shareReady);
         atMost(b,field(b,lease,"LeaseRecord","lower"),reference.offset(),range);
         Reg end=checkedAdd(b,reference.offset(),size,overflow);atMost(b,end,field(b,lease,"LeaseRecord","upper"),range);
         if(atomic){

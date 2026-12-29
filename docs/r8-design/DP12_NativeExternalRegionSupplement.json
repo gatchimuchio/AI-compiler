@@ -1,0 +1,131 @@
+{
+  "schema": "AIC.DesignEvidenceSupplement/1",
+  "id": "DP12-NativeExternalRegion-Supplement",
+  "subject": "AICompiler",
+  "basis_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
+  "original_refs": [
+    {
+      "path": "docs/r8-design/DP08_FinalMemoryContract.jsonl",
+      "sha256": "15ef7df0c0ecbab9b99e5f67b5e4b19f69307e808766bd7299e572470686ece3"
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeRuntimeContract.jsonl",
+      "sha256": "564103c6500b218a7d1ae51d1c129d9b76e395853fa3f77bec4f370e995cb3bf"
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarLayout.jsonl",
+      "sha256": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce"
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarEncodings.jsonl",
+      "sha256": "b844ac818fa09727a7ee200682895c7c1bbd1e801598b702a6b4cf74db68a450"
+    },
+    {
+      "path": "docs/r8-design/DP10_RegionBoundaryAuthorityDesign.jsonl",
+      "sha256": "8a1e39912f9d77f2569b882e5138c33fc31efc03b7f72311846f206c99900400"
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceRegistry.jsonl",
+      "sha256": "67dddee33bc415bc0e54690b2045c0b899da3209a9f45c5395fb1a49bfd7df2e"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl",
+      "sha256": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsRecipes.jsonl",
+      "sha256": "71ef27317b80b9bc80b0b3a2f28178b8efee876601d97d7ba730bc82a9acdbea"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl",
+      "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1"
+    },
+    {
+      "path": "docs/r8-design/DP12_FinalDesignClosure.json",
+      "sha256": "b2ad50dfd94525fd056405b2b184191c0cbe87ba291fe1b1393d994e05f96510"
+    }
+  ],
+  "correction": {
+    "id": "ExternalRegionNativeRegistry",
+    "magic": "AICEXT1\\0",
+    "records": {
+      "NativeExternalRegionRegistry": {
+        "stride_bytes": 112,
+        "alignment_bytes": 8,
+        "fields": {
+          "magic": 0,
+          "version": 8,
+          "header_bytes": 16,
+          "runtime_instance": 24,
+          "domain_generation": 32,
+          "run_ledger_identity": 40,
+          "ledger_generation": 48,
+          "authority_id": 56,
+          "process_scope": 64,
+          "base": 72,
+          "used": 80,
+          "capacity": 88,
+          "extent": 96,
+          "charge_id": 104
+        }
+      },
+      "NativeExternalRegionRecord": {
+        "stride_bytes": 232,
+        "alignment_bytes": 8,
+        "fields": {
+          "region_id": 0,
+          "region_generation": 8,
+          "allocation_id": 16,
+          "allocation_generation": 24,
+          "base_descriptor": 32,
+          "address": 40,
+          "extent": 48,
+          "alignment": 56,
+          "target_profile": 64,
+          "contract_id": 72,
+          "rights": 80,
+          "ownership": 88,
+          "owner_actor": 96,
+          "owner_scope": 104,
+          "lifetime": 112,
+          "deallocator_id": 120,
+          "resource_charge": 128,
+          "charged_extent": 136,
+          "reservation_id": 144,
+          "registration_pin": 152,
+          "registration_proof": 160,
+          "init_observation": 168,
+          "terminal_observation": 176,
+          "state": 184,
+          "metadata_base": 192,
+          "metadata_extent": 200,
+          "metadata_arena": 208,
+          "metadata_charge": 216,
+          "pending_observation": 224
+        }
+      }
+    },
+    "enums": {
+      "STATE": {
+        "REGISTERING": 1,
+        "LIVE": 2,
+        "RELEASE_PENDING": 3,
+        "UNKNOWN": 4,
+        "RETIRED": 5
+      },
+      "OWNERSHIP": {
+        "BORROWED": 1,
+        "TRANSFERRED": 2
+      },
+      "TERMINAL": {
+        "COMPLETED": 0,
+        "NOT_STARTED": 1,
+        "KNOWN_NO_EFFECT": 2,
+        "PARTIAL": 3,
+        "UNKNOWN": 4
+      }
+    },
+    "provider_contract": "Actual protected append registry bound immutable runtime instance/run ledger/domain generation/authority and exact admitted external region identity/extent/address/alignment/type/right/ownership/lifetime/deallocator. Reserve actual bounded metadata backing and table records under existing protected directory gate before external dispatch. Publish unusable UNKNOWN allocation/descriptor and REGISTERING record before start; every overlapping pending/unknown/live region or managed allocated/reserved arena is denied. Exact actual effect start and native authority/registration pin required. No physical allocation is inferred or performed for external memory. UNKNOWN preserves charge/physical exclusion and metadata, no retry. Confirmed registration publishes LIVE only after actual initialized and knownness bitmaps validated/copied into pre-reserved protected metadata. Actual known-not-started/no-effect retires metadata only and releases confirmed unused holds. Release exact whole original registration descriptor under current owner/gen, no active leases/pins/cleanup/atomic/live-owner conflicts; mark allocation and registry RELEASE_PENDING before action. BORROWED retires registration pin only; TRANSFERRED exactly declared actual deallocator once with confirmed terminal evidence. Known no-effect restores LIVE; uncertain holds UNKNOWN; confirmed retirement retires aliases/protected metadata; compiler arena return covers only originally reserved metadata and independently derived slice drain, never external physical range. Registry address comparisons are within the same actual runtime instance, process scope and run/domain/ledger generation. Receipt must bind the exact pending observation, allocation/base descriptor or registration pin. Any failed post-observation metadata/charge closure yields UNKNOWN evidence without repeating the already observed external operation. Actual target ProfileRecord digest is compared to the selected adopted target profile bytes. External range also checked against complete reserved memory table backing, registry and arena directory backing, runtime context and ledger prefix; actual provider additionally excludes all other protected process ranges before physical action."
+  },
+  "quality": "NOT_RUN"
+}

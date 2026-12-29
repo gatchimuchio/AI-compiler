@@ -33,6 +33,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         R8NativeCallFrames.Invocation invocation(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled plan,Label invalid);
         R8NativeArenaDispatch.RuntimeBinding arena(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
         R8NativeOrdinaryDispatch.Binding ordinary(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
+        R8NativeAddressLowering.Binding address(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,Label unknown);
         R8NativeUnsafeLowering.Binding unsafe(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8NativeManagedLowering.Environment managed,List<Slot> operands,Label unknown);
         AtomicMachine atomic(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown);
         R8NativeTaggedAtomic.Binding taggedAtomic(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown);
@@ -156,6 +157,12 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             var node=operation.node();var types=operands.stream().map(Slot::type).toList();if(R8NativeArenaDispatch.supports(accepted.graph(),node,types)){
                 var env=R8NativeCompilation.this.managed(b,ctx,unknown);var binding=platform.arena(b,ctx,operation,env,unknown);return R8NativeArenaDispatch.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),binding,unknown);
             }
+            Function function=accepted.graph().functions().get(operation.source().function());if(R8NativeAddressLowering.supports(accepted.graph(),function,node,types)){
+                var env=R8NativeCompilation.this.managed(b,ctx,unknown);var binding=platform.address(b,ctx,operation,env,unknown);var current=actors.scope(b,ctx,unknown);
+                R8NativeGuardLowering.equal(b,binding.actorGeneration(),current.generation(),unknown);R8NativeGuardLowering.constant(b,binding.sourceSite(),actors.catalog().site(operation),unknown);
+                if(binding.ordinary()!=null){R8NativeGuardLowering.equal(b,binding.ordinary().actorGeneration(),current.generation(),unknown);R8NativeGuardLowering.constant(b,binding.ordinary().sourceSite(),actors.catalog().site(operation),unknown);}
+                return R8NativeAddressLowering.emit(b,accepted.graph(),function,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),binding,unknown);
+            }
             if(R8NativeOrdinaryDispatch.supports(accepted.graph(),node,types)){
                 var env=R8NativeCompilation.this.managed(b,ctx,unknown);var binding=platform.ordinary(b,ctx,operation,env,unknown);var current=actors.scope(b,ctx,unknown);
                 R8NativeGuardLowering.equal(b,binding.actorGeneration(),current.generation(),unknown);R8NativeGuardLowering.constant(b,binding.sourceSite(),actors.catalog().site(operation),unknown);
@@ -178,7 +185,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             if(service!=null&&!R8ServiceRegistry.managedVector(node)){
                 var actual=serviceDomain.binding(accepted,operation.source().function(),node.id());if(!actual.serviceId().equals(service))throw defect("Actual typed service route differs");
                 var bound=R8NativeServiceLowering.construct(store,budget,id("service-plan"),actual,accepted.graph().target(),compiled,registry,layouts,platform.serviceConstruction(operation,actual,compiled));platform.registerServicePlan(compiled,bound.reference());
-                var bank=platform.serviceValues(b,ctx,bound,operands,result,unknown);if(!bank.result().equals(result==null?List.of():result.registers()))throw defect("Native service result register population differs");var actor=actors.scope(b,ctx,unknown);var env=new R8NativeManagedLowering.Environment(accepted.graph(),layouts,registry.typeIndices(),ctx,actor.actor(),actor.scope());return R8NativeServiceLowering.emit(b,ctx,actor,env,operands,bound,bank);
+                var bank=platform.serviceValues(b,ctx,bound,operands,result,unknown);if(!bank.result().equals(result==null?List.of():result.registers()))throw defect("Native service result register population differs");var actor=actors.scope(b,ctx,unknown);var env=new R8NativeManagedLowering.Environment(accepted.graph(),layouts,registry.typeIndices(),ctx,actor.actor(),actor.scope());var arena=(R8NativeExternalRegionLowering.supportsService(service)||R8NativeMemoryService.supportsService(service))?platform.arena(b,ctx,operation,env,unknown).runtime():null;return R8NativeServiceLowering.emit(b,ctx,actor,env,arena,operands,bound,bank);
             }
             return platform.emitSpecialized(b,ctx,operation,compiled,operands,result,unknown);
         }
