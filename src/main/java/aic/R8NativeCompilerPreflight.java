@@ -232,7 +232,8 @@ final class R8NativeCompilerPreflight implements R8NativePlanProducer.PreflightS
 
     @Override public List<FunctionCall> external(R8LegalIR.Operation operation,Signature signature){
         Node node=actualCall(operation);require(calledSignature(node)==signature,"Actual external call expected signature differs");RecordValue callee=R8TypedCore.record(node.operands().get(0));String kind=R8TypedCore.text(callee,"kind");
-        if(kind.equals("IMPORT")){
+        String declarationId=R8TypedCore.text(callee,"id");
+        if(kind.equals("IMPORT")||kind.equals("FUNCTION")&&!graph.functions().containsKey(declarationId)&&R8ForeignBinding.internalImport(graph.imports(),graph.dependencies(),declarationId)){
             List<External> entries=imported.getOrDefault(operation.id(),List.of());require(entries.size()==1&&resolved!=null,"Actual imported private definition registration unavailable");External actual=entries.get(0);String importId=R8TypedCore.text(callee,"id");require(importId.equals(actual.importId()),"Actual imported private call declaration differs");
             verifyExternal(actual,operation,signature,R8AbiEvidence.CalleeKind.AIC_IMPORT);return List.of(actual.call());
         }

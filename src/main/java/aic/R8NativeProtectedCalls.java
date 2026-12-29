@@ -33,9 +33,7 @@ final class R8NativeProtectedCalls {
         PhaseEvidence{Objects.requireNonNull(observation);fields=Map.copyOf(fields);}
     }
     /** DI15 actual guard material, with independent protected grant and event verification. */
-    interface ReceiptMaterial extends R8NativePrivateReceipts.DirectorySource,R8NativePrivateReceipts.Authority {
-        R8NativeRuntimeRoot.Endpoint companion();
-        R8NativeRuntimeRoot.Authority companionAuthority();
+    interface ReceiptMaterial extends R8NativePrivateReceiptStartup.Provider,R8NativePrivateReceipts.Authority {
         R8NativePrivateReceipts.Reservation outgoing(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Calling actual,Reg plan,Admission admission,Label refused);
         R8NativePrivateReceipts.Reservation adapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg plan,R8NativePrivateReceipts.SourceKind sourceKind,Reg sourceObservation,Label refused);
         R8NativePrivateReceipts.EntryProof incoming(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,EntryMaterial actual,Label refused);
@@ -45,8 +43,11 @@ final class R8NativeProtectedCalls {
         Reg releaseRole(R8WordBuilder b,NativeContext context,Root root,Ticket ticket,R8NativePrivateReceipts.RoleBacking role,Label unknown);
     }
     /** Existing DP12/15 native providers supply actual backing, owner scope, grants and receipt material. No inferred receipt records. */
-    interface Material extends R8NativePlanProducer.PreflightSource {
+    interface Material {
+        R8NativeCompilerPreflight compilerPreflight();
         ReceiptMaterial receipts();
+        /** Register the actual selected native startup producer before machine body selection. */
+        void registerReceiptStartup(R8NativePrivateReceiptStartup actual);
         Entering entry(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,Label refused);
         Calling call(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Admission admission,Label refused);
         HelperEntering helperEntry(R8WordBuilder b,NativeContext received,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused);
@@ -64,13 +65,16 @@ final class R8NativeProtectedCalls {
     private final Map<FunctionEntry,R8NativeFrameAdmission.EntryAuthority> entries=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Map<String,Reservation>> callers=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Receipt> enteredReceipts=new IdentityHashMap<>();
+    private R8NativePrivateReceiptStartup receiptStartup;
     private aic.R8TypedCore.Graph graph;private boolean preselected;
     R8NativeProtectedCalls(R8NativePlanProducer producer,R8NativeRuntimeRoot.Endpoint endpoint,R8NativeRuntimeRoot.Authority rootAuthority,Material material,Supplier<String> ids,R8SymbolJson.Checkpoint check){
         this.producer=Objects.requireNonNull(producer);this.endpoint=Objects.requireNonNull(endpoint);this.rootAuthority=Objects.requireNonNull(rootAuthority);this.material=Objects.requireNonNull(material);this.ids=Objects.requireNonNull(ids);this.check=Objects.requireNonNull(check);
     }
     void preselect(R8LegalIR.Result legal,R8NativeHelperPlans plans,Map<String,FunctionEntry> actual,R8NativeHelperPlans.RegistryBinding types){
         require(!preselected&&producer.registry().types().equals(types)&&legal.graph().target()==endpoint.target()&&producer.runtimeProfile().equals(endpoint.profile()),"Actual native plan/root registry or target differs");
-        producer.preflight(legal,plans,actual,material);graph=legal.graph();
+        producer.preflight(legal,plans,actual,Objects.requireNonNull(material.compilerPreflight()));graph=legal.graph();
+        receiptStartup=R8NativePrivateReceiptStartup.register(producer,endpoint,graph.moduleId(),receipts(),ids,check);
+        material.registerReceiptStartup(receiptStartup);
         for(FunctionEntry entry:actual.values()){
             check.check();var authority=new R8NativeFrameAdmission.EntryAuthority(entry,producer.callsFor(entry),(b,received,target,refused)->{
                 Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,received.context(),refused);
@@ -89,8 +93,7 @@ final class R8NativeProtectedCalls {
     private static void require(boolean actual,String text){if(!actual)throw new AicException("E_LOWERING",text);}
     private ReceiptMaterial receipts(){return Objects.requireNonNull(material.receipts(),"Actual protected receipt provider required");}
     private R8NativePrivateReceipts.Handle directory(R8WordBuilder b,Root root,Label unknown){
-        ReceiptMaterial provider=receipts();
-        return R8NativePrivateReceipts.current(b,root,provider.companion(),provider.companionAuthority(),provider,ids,unknown);
+        return Objects.requireNonNull(receiptStartup,"Actual registered receipt startup producer required").current(b,root,unknown);
     }
     private PhaseEvidence evidenceLocked(R8WordBuilder b,R8NativePrivateReceipts.Handle handle,NativeContext context,Ticket ticket,Phase from,Phase to,Map<String,Reg> facts,Label unknown){
         R8NativePrivateReceipts.validateLocked(b,handle,unknown);
@@ -137,16 +140,23 @@ final class R8NativeProtectedCalls {
     void entryReady(R8WordBuilder b,NativeContext context,Label unknown){
         phase(b,Objects.requireNonNull(enteredReceipts.get(b)),context,Phase.ENTERED,Phase.USER_ENTRY_READY,Map.of(),unknown);
     }
+    boolean importedFunctionAlias(R8LegalIR.Operation operation){
+        return producer.sourceCalls(operation).isEmpty()&&producer.externalCalls(operation).size()==1;
+    }
     Resolution resolve(R8WordBuilder b,R8LegalIR.Operation operation,String kind,Resolution observed,Label unknown){
         List<R8NativePlanProducer.Call> local=producer.sourceCalls(operation);List<FunctionCall> external=producer.externalCalls(operation);
-        if(kind.equals("FUNCTION")){
+        if(kind.equals("FUNCTION")&&!local.isEmpty()){
             require(observed==null&&local.size()==1&&external.isEmpty(),"Actual direct private source preselection differs");return new Resolution(List.of(producer.candidate(local.get(0))),null);
         }
+        if(kind.equals("FUNCTION"))require(local.isEmpty()&&external.size()==1&&external.get(0).authority().calleeKind()==R8AbiEvidence.CalleeKind.AIC_IMPORT,"Actual D10 FUNCTION alias lacks exact registered internal import");
         Objects.requireNonNull(observed);List<Candidate> candidates=new ArrayList<>();
         for(var call:local){long count=observed.candidates().stream().filter(c->c.plan()==call.actual()).count();require(count==1,"Actual selected local private callee absent from complete source registry");candidates.add(producer.candidate(call));}
         for(FunctionCall call:external){List<Candidate> matching=observed.candidates().stream().filter(c->c.plan()==call).toList();require(matching.size()==1,"Actual selected imported private callee absent from complete source registry");candidates.add(matching.get(0));}
         require(candidates.size()==observed.candidates().size(),"Actual observed callee population exceeds immutable admitted module registry");
-        if(kind.equals("VALUE")){require(observed.selectedIndex()!=null,"Actual protected function-ref selection missing");nonzero(b,observed.selectedIndex(),unknown);}return new Resolution(candidates,observed.selectedIndex());
+        if(kind.equals("VALUE")){require(observed.selectedIndex()!=null,"Actual protected function-ref selection missing");nonzero(b,observed.selectedIndex(),unknown);return new Resolution(candidates,observed.selectedIndex());}
+        require(candidates.size()==1,"Actual fixed imported private target population differs");
+        if(observed.selectedIndex()!=null)constant(b,observed.selectedIndex(),candidates.get(0).plan().entry().functionIndex(),unknown);
+        return new Resolution(candidates,null);
     }
     Reservation reserve(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Reg planAddress,Admission admission,Label refused){
         Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,caller.context(),refused);

@@ -136,7 +136,7 @@ final class R8NativeRuntimeRoot {
         byte[] digest=java.util.HexFormat.of().parseHex(endpoint.profile().sha256());for(int off=0;off<32;off+=8)constant(b,loadWord(b,root.context(),16+off),word(digest,off),refused);
         constant(b,and(b,loadWord(b,root.context(),56),b.literal(endpoint.liveMask())),endpoint.liveMask(),refused);
     }
-    private static void worker(R8WordBuilder b,WorkerSlot slot,Root root,Label refused){
+    static void worker(R8WordBuilder b,WorkerSlot slot,Root root,Label refused){
         equal(b,slot.nativeGrant().worker(),root.worker(),refused);equal(b,slot.nativeGrant().generation(),root.workerGeneration(),refused);
         var current=R8NativeActorLowering.closingIdentity(b,context(b,root),false,refused);equal(b,slot.nativeGrant().nativeIdentity(),current.nativeIdentity(),refused);equal(b,root.worker(),current.worker(),refused);equal(b,root.workerGeneration(),current.workerGeneration(),refused);
     }

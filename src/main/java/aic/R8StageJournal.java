@@ -428,6 +428,15 @@ final class R8StageJournal {
         usable();State s=state(operation);if(isExternal(operation.stage()))throw invalid("External stage needs actual observed start evidence");
         start(s,null,resource);
     }
+    /** D15's direct static archive writer is the bounded local LINK realization. */
+    synchronized void startInternalArchive(Operation operation,ContentRef linkPlan,ContentRef resource){
+        usable();State s=state(operation);same(R8Product.Stage.LINK,operation.stage(),"Internal archive LINK stage");
+        requireOpen(s);same(Status.READY,s.status,"Internal archive prestart state");present(linkPlan);
+        if(!s.inputs.contains(linkPlan))throw invalid("Actual internal archive plan is absent from admitted LINK inputs");
+        Map<String,Object> plan=store.readJson(linkPlan);R8Schema.ofAsset(R8NativeLinkCommand.SCHEMA).validate("LinkPlan",plan);same(identity.wire(),plan.get("identity"),"Internal archive run identity");
+        if(!"INTERNAL_STATIC_ARCHIVE".equals(plan.get("mode"))||!"STATIC_LIBRARY".equals(plan.get("artifact_kind"))||!Json.array(plan.get("argv")).isEmpty()||!Json.array(plan.get("sdk_and_loader_refs")).isEmpty()||ContentRef.read(plan.get("linker_tool_ref")).availability()!=R8EvidenceStore.Availability.NOT_CREATED)throw invalid("Internal archive plan has an external linker effect or different artifact mode");
+        start(s,null,resource);
+    }
     synchronized void startExternal(Operation operation,ContentRef actualStart,ContentRef resource){
         startExternal(operation,actualStart,null,resource);
     }

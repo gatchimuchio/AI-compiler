@@ -81,9 +81,23 @@ final class R8NativePrivateReceipts {
     }
     record Handle(Root root,DirectoryGrant grant,Reg gate){Handle{Objects.requireNonNull(root);Objects.requireNonNull(grant);Objects.requireNonNull(gate);}}
     @FunctionalInterface interface DirectorySource {DirectoryGrant actual(R8WordBuilder b,Root root,R8NativeRuntimeRoot.WorkerSlot slot,Label refused);}
+    record Publication(Handle handle,Reg observation){}
+    /** Actual process-owned physical backing reservation, independently observed starts and publication.
+     * Methods with Locked suffix inspect already-admitted local metadata only; the directory gate is held. */
+    interface BootstrapAuthority {
+        Reg claimInitializationLocked(R8WordBuilder b,Handle handle,Label unknown);
+        Reg publishInitializationLocked(R8WordBuilder b,Handle handle,Reg start,Label unknown);
+        Reg claimAttachmentLocked(R8WordBuilder b,Handle handle,R8NativeRuntimeRoot.WorkerSlot slot,Label unknown);
+        void publishAttachmentLocked(R8WordBuilder b,Handle handle,R8NativeRuntimeRoot.WorkerSlot slot,Reg start,Label unknown);
+        Reg claimGrowthLocked(R8WordBuilder b,Handle previous,Handle next,Label unknown);
+        Reg publishGrowthLocked(R8WordBuilder b,Handle previous,Handle next,Reg start,Label unknown);
+        Reg releasePreviousTable(R8WordBuilder b,Handle previous,Handle next,Reg actualPublication,Label unknown);
+        Reg claimDetachmentLocked(R8WordBuilder b,Handle handle,R8NativeRuntimeRoot.WorkerSlot slot,Reg retirementObservation,Label unknown);
+        void publishDetachmentLocked(R8WordBuilder b,Handle handle,R8NativeRuntimeRoot.WorkerSlot slot,Reg start,Label unknown);
+    }
     /** Independently establish the actual worker-local companion pointer, without adding a RuntimeContext offset. */
     static Handle current(R8WordBuilder b,Root root,R8NativeRuntimeRoot.Endpoint companion,R8NativeRuntimeRoot.Authority slotAuthority,DirectorySource source,Supplier<String> ids,Label refused){
-        var slot=R8NativeRuntimeRoot.slot(b,companion,slotAuthority,ids,refused);equal(b,slot.nativeGrant().worker(),root.worker(),refused);equal(b,slot.nativeGrant().generation(),root.workerGeneration(),refused);
+        var slot=R8NativeRuntimeRoot.slot(b,companion,slotAuthority,ids,refused);R8NativeRuntimeRoot.worker(b,slot,root,refused);
         DirectoryGrant grant=Objects.requireNonNull(source.actual(b,root,slot,refused));equal(b,loadWord(b,slot.address(),0),grant.address(),refused);return handle(b,root,grant,refused);
     }
     private static Handle handle(R8WordBuilder b,Root root,DirectoryGrant grant,Label refused){
@@ -103,25 +117,39 @@ final class R8NativePrivateReceipts {
         for(var field:header(root,expected,handle.gate()).entrySet())equal(b,dir(b,address,field.getKey()),field.getValue(),unknown);
         constant(b,dir(b,address,"record_stride"),contract().record.stride(),unknown);equal(b,expected.memoryGeneration(),field(b,root.directory(),MEMORY,"domain_generation"),unknown);
     }
+    private static void verifyZero(R8WordBuilder b,Reg base,Reg extent,Label unknown){
+        Reg cursor=b.literal(0);Label loop=b.label("private-receipt-zero-readback"),done=b.label("private-receipt-zero-verified");b.mark(loop);b.branchZero(ult(b,cursor,extent),done);constant(b,loadWord(b,add(b,base,cursor),0),0,unknown);b.binary("ADD",cursor,cursor,b.literal(8));b.jump(loop);b.mark(done);
+    }
     /** Fresh protected directory/table backing supplied only after complete DP20 charge reservation. Publish magic last. */
-    static Handle initialize(R8WordBuilder b,Root root,DirectoryGrant grant,Reg actualFreshBackingObservation,Label unknown){
-        nonzero(b,actualFreshBackingObservation,unknown);Handle handle=handle(b,root,grant,unknown);Reg gate=handle.gate();Label bad=b.label("private-receipt-init-invalid"),ready=b.label("private-receipt-initialized");
-        acquire(b,gate);Reg address=grant.address();zero(b,grant.records(),grant.recordsExtent());zero(b,address,b.literal(contract().directory.stride()));b.storeWord(address,8,b.literal(contract().directory.stride()<<32|1));
+    static Publication initialize(R8WordBuilder b,Root root,DirectoryGrant grant,BootstrapAuthority authority,Label unknown){
+        Handle handle=handle(b,root,grant,unknown);Reg gate=handle.gate();Label bad=b.label("private-receipt-init-invalid"),ready=b.label("private-receipt-initialized");Reg published=b.fresh("private-receipt-directory-publication");
+        acquire(b,gate);Reg start=Objects.requireNonNull(authority.claimInitializationLocked(b,handle,bad));nonzero(b,start,bad);
+        Reg address=grant.address();verifyZero(b,address,b.literal(contract().directory.stride()),bad);verifyZero(b,grant.records(),grant.recordsExtent(),bad);
+        zero(b,grant.records(),grant.recordsExtent());zero(b,address,b.literal(contract().directory.stride()));b.storeWord(address,8,b.literal(contract().directory.stride()<<32|1));
         for(var field:header(root,grant,gate).entrySet())write(b,address,contract().directory,field.getKey(),field.getValue());write(b,address,contract().directory,"record_stride",b.literal(contract().record.stride()));physicalFence(b);write(b,address,contract().directory,"magic",b.literal(MAGIC));physicalFence(b);validateLocked(b,handle,bad);
-        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return handle;
+        verifyZero(b,grant.records(),grant.recordsExtent(),bad);Reg observed=Objects.requireNonNull(authority.publishInitializationLocked(b,handle,start,bad));nonzero(b,observed,bad);b.move(published,observed);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return new Publication(handle,published);
     }
-    static void attachWorker(R8WordBuilder b,Handle handle,R8NativeRuntimeRoot.WorkerSlot slot,Reg actualAttachmentObservation,Label unknown){
-        nonzero(b,actualAttachmentObservation,unknown);equal(b,slot.nativeGrant().worker(),handle.root().worker(),unknown);equal(b,slot.nativeGrant().generation(),handle.root().workerGeneration(),unknown);constant(b,loadWord(b,slot.address(),0),0,unknown);
-        Reg gate=handle.gate();Label bad=b.label("private-receipt-attach-invalid"),ready=b.label("private-receipt-attached");acquire(b,gate);validateLocked(b,handle,bad);b.storeWord(slot.address(),0,handle.grant().address());physicalFence(b);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+    static void attachWorker(R8WordBuilder b,Handle handle,R8NativeRuntimeRoot.WorkerSlot slot,BootstrapAuthority authority,Label unknown){
+        R8NativeRuntimeRoot.worker(b,slot,handle.root(),unknown);constant(b,loadWord(b,slot.address(),0),0,unknown);
+        Reg gate=handle.gate();Label bad=b.label("private-receipt-attach-invalid"),ready=b.label("private-receipt-attached");acquire(b,gate);validateLocked(b,handle,bad);
+        constant(b,loadWord(b,slot.address(),0),0,bad);Reg start=Objects.requireNonNull(authority.claimAttachmentLocked(b,handle,slot,bad));nonzero(b,start,bad);
+        b.storeWord(slot.address(),0,handle.grant().address());physicalFence(b);equal(b,loadWord(b,slot.address(),0),handle.grant().address(),bad);authority.publishAttachmentLocked(b,handle,slot,start,bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
+    static Handle admittedDirectory(R8WordBuilder b,Root root,DirectoryGrant grant,Label unknown){return handle(b,root,grant,unknown);}
     /** Old and new physical table charges coexist before the exact table-generation switch. */
-    static Handle grow(R8WordBuilder b,Handle prior,DirectoryGrant next,Reg actualGrowthReservation,Label unknown){
-        nonzero(b,actualGrowthReservation,unknown);Handle selected=handle(b,prior.root(),next,unknown);DirectoryGrant old=prior.grant();
+    static Publication grow(R8WordBuilder b,Handle prior,DirectoryGrant next,BootstrapAuthority authority,Label unknown){
+        Handle selected=handle(b,prior.root(),next,unknown);DirectoryGrant old=prior.grant();Reg published=b.fresh("private-receipt-table-publication");
         equal(b,old.address(),next.address(),unknown);equal(b,old.identity(),next.identity(),unknown);equal(b,old.generation(),next.generation(),unknown);equal(b,old.charge(),next.charge(),unknown);equal(b,old.memoryGeneration(),next.memoryGeneration(),unknown);equal(b,old.retentionAuthority(),next.retentionAuthority(),unknown);equal(b,old.retentionCharge(),next.retentionCharge(),unknown);
+        equal(b,old.extent(),next.extent(),unknown);
         require(b,ult(b,old.capacity(),next.capacity()),unknown);require(b,ult(b,old.tableGeneration(),next.tableGeneration()),unknown);require(b,not(b,eq(b,old.recordsCharge(),next.recordsCharge())),unknown);disjoint(b,old.records(),old.recordsExtent(),next.records(),next.recordsExtent(),unknown);
-        Reg gate=prior.gate();Label bad=b.label("private-receipt-growth-invalid"),ready=b.label("private-receipt-growth-ready");acquire(b,gate);validateLocked(b,prior,bad);zero(b,next.records(),next.recordsExtent());Reg position=b.literal(0);Label loop=b.label("private-receipt-copy-table"),done=b.label("private-receipt-table-copied");b.mark(loop);b.branchZero(ult(b,position,old.recordsExtent()),done);b.storeWord(add(b,next.records(),position),0,loadWord(b,add(b,old.records(),position),0));b.binary("ADD",position,position,b.literal(8));b.jump(loop);b.mark(done);
+        Reg gate=prior.gate();Label bad=b.label("private-receipt-growth-invalid"),ready=b.label("private-receipt-growth-ready");acquire(b,gate);validateLocked(b,prior,bad);
+        Reg start=Objects.requireNonNull(authority.claimGrowthLocked(b,prior,selected,bad));nonzero(b,start,bad);verifyZero(b,next.records(),next.recordsExtent(),bad);
+        zero(b,next.records(),next.recordsExtent());Reg position=b.literal(0);Label loop=b.label("private-receipt-copy-table"),done=b.label("private-receipt-table-copied");b.mark(loop);b.branchZero(ult(b,position,old.recordsExtent()),done);Reg word=loadWord(b,add(b,old.records(),position),0);Reg destination=add(b,next.records(),position);b.storeWord(destination,0,word);equal(b,loadWord(b,destination,0),word,bad);b.binary("ADD",position,position,b.literal(8));b.jump(loop);b.mark(done);
         Map<String,Reg> changed=Map.of("record_table_identity",next.tableIdentity(),"record_table_generation",next.tableGeneration(),"records_base",next.records(),"records_capacity",next.capacity(),"records_extent",next.recordsExtent(),"records_charge",next.recordsCharge());
-        for(var field:changed.entrySet())write(b,next.address(),contract().directory,field.getKey(),field.getValue());physicalFence(b);validateLocked(b,selected,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return selected;
+        for(var field:changed.entrySet())write(b,next.address(),contract().directory,field.getKey(),field.getValue());physicalFence(b);validateLocked(b,selected,bad);
+        Reg observed=Objects.requireNonNull(authority.publishGrowthLocked(b,prior,selected,start,bad));nonzero(b,observed,bad);b.move(published,observed);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        Reg retired=Objects.requireNonNull(authority.releasePreviousTable(b,prior,selected,published,unknown));nonzero(b,retired,unknown);return new Publication(selected,published);
     }
     record Ticket(Reg id,Reg generation){Ticket{Objects.requireNonNull(id);Objects.requireNonNull(generation);}}
     record Source(SourceKind kind,Reg authority,Reg site,Reg slot,Reg semanticSequence,Reg admissionOrdinal,Reg observation,Reg parentTicket,Reg parentScopeIdentity,Reg parentLifetime){
@@ -467,5 +495,16 @@ final class R8NativePrivateReceipts {
         require(b,is(b,row,from),bad);nonzero(b,durableAck,bad);Reg prior=cell(b,row,"retained_evidence");require(b,binary(b,"OR",eq(b,prior,b.literal(0)),eq(b,prior,durableAck)),bad);
         if(from==Phase.CALLER_SETTLED){nonzero(b,cell(b,row,"backing_release"),bad);requireReleased(b,row,bad);}
         authority.transitionLocked(b,handle,ticket,from,Phase.FREE,durableAck,Map.of("retained_evidence",durableAck),bad);put(b,row,"retained_evidence",durableAck);physicalFence(b);zero(b,row,b.literal(contract().record.stride()));physicalFence(b);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+    }
+    /** Detach this actual worker's TLS pointer only after known retirement. Known rows remain process-owned; unresolved rows prohibit detach. */
+    static void detachWorker(R8WordBuilder b,Handle handle,R8NativeRuntimeRoot.WorkerSlot slot,Reg actualRetirement,BootstrapAuthority authority,Label unknown){
+        nonzero(b,actualRetirement,unknown);Root root=handle.root();R8NativeRuntimeRoot.worker(b,slot,root,unknown);
+        Reg gate=handle.gate();Label bad=b.label("private-receipt-detachment-invalid"),ready=b.label("private-receipt-detached");acquire(b,gate);validateLocked(b,handle,bad);
+        equal(b,loadWord(b,slot.address(),0),handle.grant().address(),bad);
+        Reg cursor=b.literal(0);Label loop=b.label("private-receipt-detach-scan"),done=b.label("private-receipt-detach-scanned"),next=b.label("private-receipt-detach-next");
+        b.mark(loop);b.branchZero(ult(b,cursor,handle.grant().capacity()),done);Reg row=rowAt(b,handle,cursor,bad);b.branchZero(active(b,row),next);
+        Reg same=and(b,eq(b,cell(b,row,"worker_id"),root.worker()),eq(b,cell(b,row,"worker_generation"),root.workerGeneration()));constant(b,same,0,bad);b.mark(next);b.binary("ADD",cursor,cursor,b.literal(1));b.jump(loop);b.mark(done);
+        Reg start=Objects.requireNonNull(authority.claimDetachmentLocked(b,handle,slot,actualRetirement,bad));nonzero(b,start,bad);b.storeWord(slot.address(),0,b.literal(0));physicalFence(b);constant(b,loadWord(b,slot.address(),0),0,bad);authority.publishDetachmentLocked(b,handle,slot,start,bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
 }

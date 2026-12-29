@@ -30,7 +30,7 @@ final class R8NativeFrameAdmission {
     record Region(String space,String scopeKind,Reg address,Reg allocation,Reg generation,Reg scope,Reg scopeIdentity,
                   Reg lifetime,Reg charge,Reg regionContract,Reg receipt){
         Region{
-            if(!List.of("STACK","HEAP").contains(space)||!List.of("FUNCTION_FRAME","THREAD","HEAP_OWNER").contains(scopeKind))throw invalid("Unadmitted native private frame region or scope kind");
+            if(!List.of("STACK","HEAP").contains(space)||!List.of("FUNCTION_FRAME","THREAD","MODULE","HEAP_OWNER").contains(scopeKind))throw invalid("Unadmitted native private frame region or scope kind");
             for(Reg r:List.of(address,allocation,generation,scope,scopeIdentity,lifetime,charge,regionContract,receipt))Objects.requireNonNull(r);
         }
     }

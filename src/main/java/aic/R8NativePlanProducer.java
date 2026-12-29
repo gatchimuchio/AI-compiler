@@ -63,6 +63,7 @@ final class R8NativePlanProducer {
     }
     private static Map<String,Object> decimal(Map<String,Long> values){Map<String,Object> out=new LinkedHashMap<>();values.forEach((key,value)->out.put(key,Long.toString(value)));return out;}
     Registry registry(){return registry;}
+    R8Budget.Profile budget(){return budget;}
     R8EvidenceStore store(){return store;}
     R8NativeSectionProducer sections(){return sections;}
     ContentRef runtimeProfile(){return runtimeProfile;}
@@ -130,7 +131,13 @@ final class R8NativePlanProducer {
             List<FunctionEntry> targets;
             R8AbiEvidence.CalleeKind mode;
             switch(kind){
-                case "FUNCTION"->{FunctionEntry target=entries.get(R8TypedCore.text(callee,"id"));if(target==null)throw unavailable("Actual direct function entry unavailable");targets=List.of(target);mode=R8AbiEvidence.CalleeKind.AIC_DIRECT;}
+                case "FUNCTION"->{
+                    String id=R8TypedCore.text(callee,"id");FunctionEntry target=entries.get(id);
+                    if(target!=null){targets=List.of(target);mode=R8AbiEvidence.CalleeKind.AIC_DIRECT;}
+                    else if(R8ForeignBinding.internalImport(accepted.graph().imports(),accepted.graph().dependencies(),id)){
+                        targets=List.of();mode=R8AbiEvidence.CalleeKind.AIC_IMPORT;
+                    }else throw unavailable("Actual direct function entry or declared AIC module import unavailable");
+                }
                 case "VALUE"->{targets=entries.values().stream().filter(entry->entry.function().signature().id().equals(signature.id())).sorted(java.util.Comparator.comparing(entry->entry.function().id())).toList();mode=R8AbiEvidence.CalleeKind.AIC_INDIRECT;}
                 case "IMPORT"->{targets=List.of();mode=R8AbiEvidence.CalleeKind.AIC_IMPORT;}
                 default->throw unavailable("Unknown actual private callee kind");
