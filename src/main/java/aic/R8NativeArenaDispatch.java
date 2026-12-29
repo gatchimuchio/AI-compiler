@@ -51,9 +51,10 @@ final class R8NativeArenaDispatch {
         void notStarted(R8WordBuilder builder,Node node,R8NativeContainedRetirement.Reservation reservation,Label unknown);
         void unresolved(R8WordBuilder builder,Node node,R8NativeContainedRetirement.Reservation reservation,Label unknown);
     }
-    record RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership,RetirementAuthority retirement){
-        RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth){this(runtime,managed,observation,growth,null,null);}
-        RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership){this(runtime,managed,observation,growth,ownership,null);}
+    record RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership,RetirementAuthority retirement,R8NativeAggregateMemory.DynamicAuthority dynamicCarriers){
+        RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth){this(runtime,managed,observation,growth,null,null,null);}
+        RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership){this(runtime,managed,observation,growth,ownership,null,null);}
+        RuntimeBinding(R8NativeArenaAllocator.Runtime runtime,Environment managed,Observation observation,Growth growth,OwnershipAuthority ownership,RetirementAuthority retirement){this(runtime,managed,observation,growth,ownership,retirement,null);}
         RuntimeBinding {
             Objects.requireNonNull(runtime);Objects.requireNonNull(managed);Objects.requireNonNull(observation);
             if(!runtime.context().equals(managed.context())||!runtime.actor().equals(managed.actor())||!runtime.scope().equals(managed.scope()))
@@ -200,7 +201,7 @@ final class R8NativeArenaDispatch {
                 overflow=b.label("array-size-overflow"),conflict=b.label("array-lease-conflict"),
                 bad=b.label("array-invalid-descriptor"),badInput=b.label("array-invalid-input"),done=b.label("array-result"),
                 cleanupBlocked=b.label("array-managed-cleanup-unavailable"),reserveOverflow=b.label("array-reserved-size-overflow"),
-                retirementUnavailable=b.label("array-retirement-scratch-unavailable");
+                retirementUnavailable=b.label("array-retirement-scratch-unavailable"),carrierBlocked=b.label("array-carrier-scope-unavailable");
         Reg status=b.fresh();b.literal(status,0);
         b.mark(attempt);var runtime=binding.runtime();boolean create=node.opId().equals("dynamic_array.new"),
                 mutate=Set.of("dynamic_array.set","dynamic_array.pop").contains(node.opId()),lengthChange=Set.of("dynamic_array.push","dynamic_array.resize").contains(node.opId()),
@@ -208,6 +209,7 @@ final class R8NativeArenaDispatch {
         Type element=binding.managed().graph().type((create?result.type():values.get(0).type()).elementTypeId());
         boolean protectedElement=R8NativeManagedLowering.supportsProtectedLeaf(element);
         boolean aggregateElement=R8NativeAggregateDynamic.supports(binding.managed().graph(),element);
+        var carriers=new R8NativeAggregateMemory.DynamicBinding(binding.dynamicCarriers(),node,carrierBlocked);
         boolean retirementSelected=(protectedElement||aggregateElement)&&element.linear()&&binding.retirement()!=null&&
                 (node.opId().equals("dynamic_array.set")||node.opId().equals("dynamic_array.resize")&&values.size()==2);
         var elementLayout=binding.managed().layouts().get(element.id());
@@ -247,7 +249,7 @@ final class R8NativeArenaDispatch {
             var layout=binding.managed().layouts().get(result.type().elementTypeId());
             var actual=aggregateElement?R8NativeArenaAllocator.aggregateDynamicNewLocked(b,runtime,directory,binding.managed().index(b,result.type()),length,capacity,
                     layout.stride().longValueExact(),layout.alignment().longValueExact(),layout.size().longValueExact(),binding.managed().index(b,element),
-                    values.subList(1,values.size()),binding.managed(),ids,grow,overflow,conflict,bad):
+                    values.subList(1,values.size()),binding.managed(),ids,carriers,grow,overflow,conflict,bad):
                     protectedElement?R8NativeArenaAllocator.protectedDynamicNewLocked(b,runtime,directory,binding.managed().index(b,result.type()),length,capacity,
                     layout.stride().longValueExact(),layout.alignment().longValueExact(),layout.size().longValueExact(),binding.managed().index(b,element),
                     values.subList(1,values.size()),binding.managed(),ids,grow,overflow,conflict,bad):
@@ -271,7 +273,7 @@ final class R8NativeArenaDispatch {
             else{
                 var layout=binding.managed().layouts().get(result.type().elementTypeId());
                 var relocation=R8NativeArenaAllocator.dynamicRelocateLocked(b,runtime,directory,plan.source(),binding.managed().index(b,result.type()),
-                        plan.newLength(),layout.stride().longValueExact(),layout.alignment().longValueExact(),plan.fill(),binding.managed(),ids,grow,overflow,conflict,bad);
+                        plan.newLength(),layout.stride().longValueExact(),layout.alignment().longValueExact(),plan.fill(),binding.managed(),ids,carriers,grow,overflow,conflict,bad);
                 R8NativeGuardLowering.release(b,gate);
                 binding.observation().allocation(b,node,relocation.replacement(),unknown);binding.observation().retirement(b,node,relocation.retired(),unknown);
                 binding.observation().dynamicOwnerTransition(b,node,relocation.owner(),unknown);
@@ -279,21 +281,21 @@ final class R8NativeArenaDispatch {
                 b.jump(done);
             }
             b.mark(inPlace);
-            var actual=aggregateElement?R8NativeAggregateDynamic.renewLength(b,plan,values.get(0),result,binding.managed(),runtime,directory,ids,retirement,grow,overflow,conflict,cleanupBlocked,bad):
+            var actual=aggregateElement?R8NativeAggregateDynamic.renewLength(b,plan,values.get(0),result,binding.managed(),runtime,directory,ids,retirement,carriers,grow,overflow,conflict,cleanupBlocked,bad):
                     protectedElement?R8NativeProtectedDynamicLowering.renewLength(b,plan,values.get(0),result,binding.managed(),runtime,directory,ids.next(b,bad),retirement,grow,conflict,cleanupBlocked,bad):
                     R8NativeDynamicLowering.renewLength(b,plan,values.get(0),result,binding.managed(),runtime,directory,ids.next(b,bad),grow,conflict,bad);
             R8NativeGuardLowering.release(b,gate);
             if(retirementSelected)binding.retirement().committed(b,node,reservation,retirement.count(),actual,unknown);
             binding.observation().dynamicOwnerTransition(b,node,actual,unknown);
         }else if(mutate){
-            var actual=aggregateElement?R8NativeAggregateDynamic.mutate(b,node,values,result,binding.managed(),runtime,directory,ids,retirement,grow,range,overflow,conflict,cleanupBlocked,bad):
+            var actual=aggregateElement?R8NativeAggregateDynamic.mutate(b,node,values,result,binding.managed(),runtime,directory,ids,retirement,carriers,grow,range,overflow,conflict,cleanupBlocked,bad):
                     protectedElement?R8NativeProtectedDynamicLowering.mutate(b,node,values,result,binding.managed(),runtime,directory,ids.next(b,bad),retirement,grow,range,conflict,cleanupBlocked,bad):
                     R8NativeDynamicLowering.mutate(b,node,values,result,binding.managed(),runtime,directory,ids.next(b,bad),grow,range,conflict,bad);
             R8NativeGuardLowering.release(b,gate);
             if(retirementSelected)binding.retirement().committed(b,node,reservation,retirement.count(),actual,unknown);
             binding.observation().dynamicOwnerTransition(b,node,actual,unknown);
         }else{
-            if(aggregateElement)R8NativeAggregateDynamic.get(b,values.get(0),values.get(1).single(),result,binding.managed(),directory,range,conflict,bad);
+            if(aggregateElement)R8NativeAggregateDynamic.get(b,values.get(0),values.get(1).single(),result,binding.managed(),directory,carriers,range,conflict,bad);
             else if(protectedElement)R8NativeProtectedDynamicLowering.get(b,values.get(0),values.get(1).single(),result,binding.managed(),directory,range,conflict,bad);
             else R8NativeDynamicLowering.get(b,values.get(0),values.get(1).single(),result,binding.managed(),directory,range,conflict,bad);
             R8NativeGuardLowering.release(b,gate);
@@ -304,6 +306,7 @@ final class R8NativeArenaDispatch {
         b.mark(overflow);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.trap("SIZE_OVERFLOW",null);
         b.mark(conflict);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.trap("REFERENCE_RIGHTS_FAILURE",null);
         if((protectedElement||aggregateElement)&&(mutate||lengthChange)){b.mark(cleanupBlocked);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.literal(status,3);b.jump(done);}
+        if(aggregateElement&&R8NativeAggregateMemory.requiresDynamicCarrier(binding.managed().graph(),element)){b.mark(carrierBlocked);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.literal(status,3);b.jump(done);}
         if((protectedElement&&(create||lengthChange))||aggregateElement&&(create||lengthChange||node.opId().equals("dynamic_array.set"))){b.mark(reserveOverflow);b.trap("SIZE_OVERFLOW",null);}
         if(lengthChange){b.mark(badInput);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().notStarted(b,node,reservation,unknown);b.trap("INVALID_DESCRIPTOR",null);}
         b.mark(bad);R8NativeGuardLowering.release(b,gate);if(retirementSelected)binding.retirement().unresolved(b,node,reservation,unknown);b.jump(unknown);
@@ -430,7 +433,8 @@ final class R8NativeArenaDispatch {
         var ids=R8NativeArenaAllocator.reserveIdentityRange(b,binding.runtime(),b.literal(15),unknown);
         Reg directory=R8NativeGuardLowering.directory(b,binding.runtime().context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory),atomicGate=grant.atomicGate();
         R8NativeGuardLowering.pointer(b,atomicGate,4,unknown);R8NativeGuardLowering.acquire(b,atomicGate);R8NativeGuardLowering.acquire(b,gate);
-        var actual=R8NativeArenaAllocator.sharedViewLocked(b,binding.runtime(),directory,request,grant,ids,result.type().field("access_mode"),grow,denied,stale,bounds,overflow,invalid);
+        var actual=R8NativeArenaAllocator.sharedViewLocked(b,binding.runtime(),directory,request,grant,ids,
+                values.get(0).type().field("ownership").equals("SHARED_SYNC"),result.type().field("access_mode"),grow,denied,stale,bounds,overflow,invalid);
         releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedViewCommitted(b,node,grant,actual,unknown);b.move(result.single(),actual.descriptorId());b.literal(status,0);b.jump(done);
         b.mark(grow);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedViewNotStarted(b,node,grant,unknown);growth(b,node,binding,attempt,unknown);
         b.mark(denied);releaseSharedGates(b,gate,atomicGate);binding.ownership().sharedViewNotStarted(b,node,grant,unknown);b.literal(status,3);b.jump(done);

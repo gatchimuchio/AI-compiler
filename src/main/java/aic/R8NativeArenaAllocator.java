@@ -565,15 +565,20 @@ final class R8NativeArenaAllocator {
     private static void sealAggregateRows(R8WordBuilder b,DynamicBacking backing){
         R8NativeCellLowering.sealBlock(b,backing.cells().cellBlock());R8NativeCellLowering.sealBlock(b,backing.cells().pathBlock());
     }
+    private static R8NativeAggregateMemory.DynamicBacking aggregateBacking(R8WordBuilder b,Runtime rt,Reg directory,DynamicBacking prepared,long stride,Label invalid){
+        Allocation actual=prepared.allocation();Reg scope=lookup(b,table(b,directory,"OwnerScopeRecord",invalid),rt.scope(),invalid);equal(b,field(b,scope,"OwnerScopeRecord","actor_id"),rt.actor(),invalid);Reg lifetime=field(b,scope,"OwnerScopeRecord","lifetime_id");nonzero(b,lifetime,invalid);
+        return new R8NativeAggregateMemory.DynamicBacking(actual.allocationId(),b.literal(1),actual.descriptorId(),rt.actor(),rt.scope(),lifetime,actual.address(),actual.size(),prepared.length(),prepared.capacity(),actual.arenaCharge(),stride,true);
+    }
     /** Actual aggregate initial values, active sidecars and array owner are published together on the new backing. */
     static Allocation aggregateDynamicNewLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg resultType,Reg length,Reg capacity,long stride,long alignment,
                                                 long size,Reg elementType,List<R8NativeManagedLowering.ValueShape> initial,R8NativeManagedLowering.Environment env,
-                                                IdentityRange ids,Label grow,Label overflow,Label conflict,Label invalid){
+                                                IdentityRange ids,R8NativeAggregateMemory.DynamicBinding carriers,Label grow,Label overflow,Label conflict,Label invalid){
         equal(b,length,b.literal(initial.size()),invalid);
         if(initial.isEmpty())return dynamicNewLocked(b,rt,directory,resultType,length,capacity,stride,alignment,List.of(),ids,grow,overflow,invalid);
-        var prepared=R8NativeAggregateDynamic.prepareInitial(b,env,directory,initial,conflict,overflow,invalid);
+        var prepared=R8NativeAggregateDynamic.prepareInitial(b,env,directory,initial,carriers,conflict,overflow,invalid);
         DynamicBacking backing=prepareDynamicBacking(b,rt,directory,resultType,length,capacity,stride,alignment,elementType,size,
                 prepared.cells(),prepared.paths(),ids,grow,overflow,invalid);
+        var destination=aggregateBacking(b,rt,directory,backing,stride,invalid);for(var element:prepared.elements())R8NativeAggregateMemory.admitArrayDestination(b,directory,element,carriers,destination,conflict,invalid);
         initializeDynamicBacking(b,backing);
         for(int i=0;i<prepared.elements().size();i++)R8NativeAggregateMemory.writeArrayElementBytes(b,prepared.elements().get(i),add(b,backing.allocation().address(),b.literal(Math.multiplyExact(i,stride))));
         publishDynamicBacking(b,backing);var rows=startAggregateRows(b,backing);
@@ -720,7 +725,7 @@ final class R8NativeArenaAllocator {
     static DynamicRelocation dynamicRelocateLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeDynamicLowering.View view,
                                                     Reg resultType,Reg newLength,long stride,long alignment,
                                                     R8NativeManagedLowering.ValueShape fillValue,R8NativeManagedLowering.Environment env,
-                                                    IdentityRange ids,Label grow,Label overflow,Label conflict,Label invalid){
+                                                    IdentityRange ids,R8NativeAggregateMemory.DynamicBinding carriers,Label grow,Label overflow,Label conflict,Label invalid){
         boolean protectedElement=R8NativeManagedLowering.supportsProtectedLeaf(fillValue.type());
         boolean aggregateElement=R8NativeAggregateDynamic.supports(env.graph(),fillValue.type());
         require(b,ult(b,view.capacity(),newLength),invalid);
@@ -732,7 +737,7 @@ final class R8NativeArenaAllocator {
         R8NativeProtectedDynamicLowering.Relocation protectedPlan=null;
         R8NativeAggregateDynamic.Relocation aggregatePlan=null;
         if(protectedElement)protectedPlan=R8NativeProtectedDynamicLowering.prepareRelocation(b,env,directory,view,newLength,fillValue,conflict,invalid);
-        else if(aggregateElement)aggregatePlan=R8NativeAggregateDynamic.prepareRelocation(b,env,directory,view,newLength,fillValue,conflict,overflow,invalid);
+        else if(aggregateElement)aggregatePlan=R8NativeAggregateDynamic.prepareRelocation(b,env,directory,view,newLength,fillValue,carriers,conflict,overflow,invalid);
         else noStoredOwners(b,directory,old,conflict,invalid);
         Directory arenas=arenaDirectory(b,rt,invalid);
         Arena original=arena(b,arenas,field(b,oldRecord,a,"region_contract_id"),invalid);
@@ -760,7 +765,7 @@ final class R8NativeArenaAllocator {
         constant(b,and(b,ult(b,nextBase,oldEnd),ult(b,view.base(),nextEnd)),0,invalid);
         preflightReturnAfterFit(b,next.fit(),original,oldLo,oldHi,grow,invalid);
         initializeDynamicBacking(b,next);
-        if(aggregateElement)R8NativeAggregateDynamic.writeRelocationBytes(b,env,directory,aggregatePlan,nextBase,newLength,stride,conflict,overflow,invalid);
+        if(aggregateElement)R8NativeAggregateDynamic.writeRelocationBytes(b,env,directory,aggregatePlan,aggregateBacking(b,rt,directory,next,stride,invalid),newLength,stride,conflict,overflow,invalid);
         else{
             R8NativeDynamicLowering.copyElements(b,view.base(),nextBase,view.length(),stride,fillValue,env.graph(),invalid);
             R8NativeDynamicLowering.fillElements(b,nextBase,view.length(),newLength,stride,fillValue);
@@ -1741,6 +1746,11 @@ final class R8NativeArenaAllocator {
     record ShareGrant(Reg atomicGate,Reg actorGeneration,Reg scopeIdentity,Reg syncBindingId,Reg mode,Reg rights,Reg permission,
                       Reg capabilityHandle,Reg capabilityGeneration,Reg capabilityScope,Reg capabilityOwner,Reg capabilityOwnerScope,Reg capabilityLifetime,AtomicInitial initial){}
     record SharedUseGrant(Reg atomicGate,Reg actorGeneration,Reg sharedScopeId,Reg syncBindingId,Reg authorityEvidence,AtomicInitial initial){}
+    /** Actual D09/D11 private transport authority; observed handoff precedes recipient publication. */
+    record SharedTransportGrant(SharedUseGrant sourceUse,Reg sourceDescriptor,Reg sourceType,Reg targetType,
+                                Reg recipientActor,Reg recipientActorGeneration,Reg recipientScope,Reg recipientScopeKind,
+                                Reg recipientScopeIdentity,Reg recipientLifetime,Reg sourceClock,Reg recipientClock,
+                                Reg handoffEvent,Reg boundaryIdentity,Reg authorityEvidence){}
     record ShareTransition(Reg descriptorId,Reg leaseId,Reg sharedScopeId,Reg allocationId,Reg generation,Reg mode,Reg syncBindingId,
                            Reg atomicLocationId,Reg initializationEvent){}
     record SharedViewTransition(Reg descriptorId,Reg leaseId,Reg sharedScopeId,Reg allocationId,Reg generation,
@@ -1821,12 +1831,12 @@ final class R8NativeArenaAllocator {
     }
     private record ShareIds(Reg descriptor,Reg payload,Reg path,Reg lease,Reg leaseList,Reg shared,Reg views,Reg actors,
                             Reg atomicLocations,Reg hbEvents,Reg location,Reg logicalView,Reg interval){}
-    private static void writeSharedReference(R8WordBuilder b,Runtime rt,Reference source,Reg payload,Reg pathId,Reg leaseId,Reg offset,
+    private static void writeSharedReference(R8WordBuilder b,Reg holderActor,Reference source,Reg payload,Reg pathId,Reg leaseId,Reg offset,
                                               Reg lower,Reg upper,Reg rights,Reg logicalView){
         Map<String,Reg> fields=Map.ofEntries(Map.entry("allocation_id",source.allocationId()),Map.entry("generation",source.generation()),
                 Map.entry("offset",offset),Map.entry("lower_bound",lower),Map.entry("upper_bound",upper),Map.entry("logical_view_id",logicalView),
                 Map.entry("lease_id",leaseId),Map.entry("reference_identity",pathId),Map.entry("rights_mask",rights),
-                Map.entry("lifetime_id",source.life()),Map.entry("owner_actor_id",rt.actor()));
+                Map.entry("lifetime_id",source.life()),Map.entry("owner_actor_id",holderActor));
         for(var field:fields.entrySet())setField(b,payload,"ReferencePayload",field.getKey(),field.getValue());
     }
     /** Create one actual shared control; exclusive ownership stays suspended until authenticated final retirement. */
@@ -1895,7 +1905,7 @@ final class R8NativeArenaAllocator {
         IntervalChange interval=prepareInterval(b,fit,ids.interval(),grow,invalid);
         copy(b,path,oldPath.base(),pathBytes);copy(b,leaseList,old.base(),priorBytes);b.storeWord(add(b,leaseList,priorBytes),0,ids.lease());
         if(atomic!=null)b.storeWord(atomicList,0,ids.location());
-        writeSharedReference(b,rt,ref,payload,ids.path(),ids.lease(),ref.offset(),ref.lower(),ref.upper(),b.literal(rights),controlView);
+        writeSharedReference(b,rt.actor(),ref,payload,ids.path(),ids.lease(),ref.offset(),ref.lower(),ref.upper(),b.literal(rights),controlView);
         applyInterval(b,fit,interval);R8NativeMemoryTransaction.applyInsertion(b,sliceInsertion);R8NativeMemoryTransaction.applyInsertion(b,scopeInsertion);
         R8NativeMemoryTransaction.applyInsertion(b,leaseInsertion);R8NativeMemoryTransaction.applyInsertion(b,descriptorInsertion);
         b.branchZero(priorView,publishView);R8NativeMemoryTransaction.applyInsertion(b,viewInsertion);b.mark(publishView);
@@ -1906,18 +1916,28 @@ final class R8NativeArenaAllocator {
                 atomic==null?zero:ids.location(),atomic==null?zero:atomic.witness().eventId());
     }
     private record SharedCurrent(Reference ref,Reg scope,Reg id,Reg mode,Reg syncBinding){}
-    private static SharedCurrent sharedCurrent(R8WordBuilder b,Runtime rt,Reg directory,Reg descriptor,Reg sourceType,SharedUseGrant grant,Label denied,Label stale,Label invalid){
-        Reference ref=reference(b,directory,descriptor,sourceType,stale,invalid);holder(b,directory,rt,ref,denied);
+    private static SharedCurrent sharedCurrent(R8WordBuilder b,Runtime rt,Reg directory,Reg descriptor,Reg sourceType,boolean control,SharedUseGrant grant,Label denied,Label stale,Label invalid){
+        Reference ref=reference(b,directory,descriptor,sourceType,stale,invalid);
+        equal(b,field(b,ref.descriptor(),"DescriptorHeader","owner_actor_id"),rt.actor(),denied);equal(b,field(b,ref.descriptor(),"DescriptorHeader","scope_id"),rt.scope(),denied);
+        equal(b,field(b,ref.payload(),"ReferencePayload","owner_actor_id"),rt.actor(),denied);
         nonzero(b,ref.leaseId(),denied);nonzero(b,grant.authorityEvidence(),denied);nonzero(b,grant.actorGeneration(),denied);
         Reg lease=lookup(b,table(b,directory,"LeaseRecord",invalid),ref.leaseId(),invalid);
+        Reg state=field(b,lease,"LeaseRecord","state");constant(b,eq(b,state,code(b,"ENUM_LEASE_STATE","UNKNOWN")),0,invalid);
+        constant(b,state,R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),denied);
+        equal(b,field(b,lease,"LeaseRecord","allocation_id"),ref.allocationId(),invalid);equal(b,field(b,lease,"LeaseRecord","generation"),ref.generation(),denied);
         expectedField(b,lease,"LeaseRecord","access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","SHARED_SYNC"),denied);
-        equal(b,field(b,lease,"LeaseRecord","holder_scope"),rt.scope(),denied);
         Reg id=field(b,lease,"LeaseRecord","shared_scope");equal(b,id,grant.sharedScopeId(),denied);
         Reg scope=lookup(b,table(b,directory,"SharedScopeRecord",invalid),id,invalid),mode=field(b,scope,"SharedScopeRecord","mode"),
-                sync=field(b,ref.allocation(),"AllocationHeader","sync_binding_id");equal(b,sync,grant.syncBindingId(),denied);
+                sync=field(b,ref.allocation(),"AllocationHeader","sync_binding_id");equal(b,sync,grant.syncBindingId(),denied);nonzero(b,sync,invalid);
         equal(b,field(b,ref.allocation(),"AllocationHeader","shared_mode"),mode,denied);
+        constant(b,eq(b,field(b,scope,"SharedScopeRecord","quiescence"),code(b,"ENUM_QUIESCENCE","UNKNOWN")),0,invalid);
         expectedField(b,scope,"SharedScopeRecord","quiescence",R8NativeSidecars.enumCode("ENUM_QUIESCENCE","ACTIVE"),denied);
         equal(b,field(b,ref.allocation(),"AllocationHeader","scope_id"),field(b,scope,"SharedScopeRecord","original_owner"),invalid);
+        equal(b,field(b,lease,"LeaseRecord","holder_scope"),field(b,scope,"SharedScopeRecord","original_owner"),invalid);
+        if(control){
+            equal(b,field(b,lease,"LeaseRecord","holder_scope"),rt.scope(),denied);constant(b,field(b,lease,"LeaseRecord","parent_lease"),0,invalid);
+            constant(b,sharedListContains(b,directory,field(b,scope,"SharedScopeRecord","dependent_views"),descriptor,invalid),0,invalid);
+        }else sharedMember(b,directory,ref,scope,rt.actor(),rt.scope(),denied,invalid);
         atMost(b,field(b,lease,"LeaseRecord","lower"),ref.lower(),denied);atMost(b,ref.upper(),field(b,lease,"LeaseRecord","upper"),denied);
         return new SharedCurrent(ref,scope,id,mode,sync);
     }
@@ -1961,7 +1981,7 @@ final class R8NativeArenaAllocator {
         Table oldViews=R8NativeGuardLowering.slice(b,directory,field(b,current.scope(),s,"dependent_views"),"ID_WORD",invalid),
                 oldActors=R8NativeGuardLowering.slice(b,directory,field(b,current.scope(),s,"dependent_actors"),"ID_WORD",invalid),
                 oldLocations=R8NativeGuardLowering.slice(b,directory,field(b,current.scope(),s,"atomic_locations"),"ID_WORD",invalid);
-        IdList views=mergeList(b,oldViews,ids.descriptor(),true,invalid),actors=mergeList(b,oldActors,rt.actor(),false,invalid),
+        IdList views=mergeList(b,oldViews,ids.descriptor(),true,invalid),actors=mergeList(b,oldActors,plan.holderActor(),false,invalid),
                 locations=mergeList(b,oldLocations,atomic==null?zero:locationId,true,invalid);
         Reg oldCount=plan.oldPath().used(),pathCount=oldCount;
         if(plan.append()!=null){if(plan.append().replacesLast())oldCount=checkedSubtract(b,oldCount,one,invalid);else pathCount=checkedAdd(b,pathCount,one,invalid);}
@@ -1982,7 +2002,7 @@ final class R8NativeArenaAllocator {
                 slice(b,ids.path(),"PATH_STEP",pathCount,path,pathBytes,charge),slice(b,viewListId,"ID_WORD",views.count(),viewList,views.bytes(),charge),
                 slice(b,actorListId,"ID_WORD",actors.count(),actorList,actors.bytes(),charge),slice(b,atomicListId,"ID_WORD",locations.count(),atomicList,locations.bytes(),charge)),invalid);
         NewRecord descriptor=record(h,"descriptor_id",ids.descriptor(),"value_kind",code(b,"TYPE_KIND_CODE","reference"),"type_registry_index",plan.targetType(),
-                "state",code(b,"ENUM_VALUE_STATE","LIVE"),"owner_actor_id",rt.actor(),"scope_id",rt.scope(),"payload_ref",ids.payload(),
+                "state",code(b,"ENUM_VALUE_STATE","LIVE"),"owner_actor_id",plan.holderActor(),"scope_id",plan.holderScope(),"payload_ref",ids.payload(),
                 "charge_id",field(b,descriptors.descriptor(),"TableDescriptor","charge_id"));
         PreparedInsertion descriptorInsertion=insert(b,descriptors,"descriptor_id",List.of(descriptor),invalid),locationInsertion=atomicInsertion(b,directory,ref,atomic,grow,invalid);
         IntervalChange interval=prepareInterval(b,fit,ids.remainder(),grow,invalid);
@@ -1990,7 +2010,7 @@ final class R8NativeArenaAllocator {
         if(plan.append()!=null){Reg step=add(b,path,oldPathBytes);String k="PathStepRecord";setField(b,step,k,"step_kind",plan.append().kind());
             setField(b,step,k,"value_lo",plan.append().low());setField(b,step,k,"value_hi",plan.append().high());setField(b,step,k,"tag_type_index",plan.append().tagType());}
         writeMergedList(b,views,viewList);writeMergedList(b,actors,actorList);writeMergedList(b,locations,atomicList);
-        writeSharedReference(b,rt,ref,payload,ids.path(),ref.leaseId(),plan.offset(),plan.lower(),plan.upper(),plan.rights(),plan.view());
+        writeSharedReference(b,plan.holderActor(),ref,payload,ids.path(),ref.leaseId(),plan.offset(),plan.lower(),plan.upper(),plan.rights(),plan.view());
         applyInterval(b,fit,interval);R8NativeMemoryTransaction.applyInsertion(b,sliceInsertion);R8NativeMemoryTransaction.applyInsertion(b,descriptorInsertion);
         if(logicalView!=null)R8NativeMemoryTransaction.applyInsertion(b,logicalView);commitAtomicRegistration(b,atomic,locationInsertion);
         setField(b,current.scope(),s,"dependent_views",viewListId);setField(b,current.scope(),s,"dependent_actors",actorListId);setField(b,current.scope(),s,"atomic_locations",atomicListId);
@@ -1999,8 +2019,8 @@ final class R8NativeArenaAllocator {
     }
     /** Every derived shared reference gets an actual dependent-view entry, preserving the original scoped authority. */
     static SharedViewTransition sharedViewLocked(R8WordBuilder b,Runtime rt,Reg directory,DeriveRequest request,SharedUseGrant grant,IdentityRange range,
-                                                 String targetMode,Label growth,Label denied,Label stale,Label bounds,Label overflow,Label invalid){
-        SharedCurrent current=sharedCurrent(b,rt,directory,request.descriptorId(),request.sourceType(),grant,denied,stale,invalid);Reference ref=current.ref();
+                                                 boolean sourceControl,String targetMode,Label growth,Label denied,Label stale,Label bounds,Label overflow,Label invalid){
+        SharedCurrent current=sharedCurrent(b,rt,directory,request.descriptorId(),request.sourceType(),sourceControl,grant,denied,stale,invalid);Reference ref=current.ref();
         String expected=targetMode.equals("ATOMIC")?"ATOMIC_ONLY":targetMode.equals("MUTEX_PROTECTED")?"MUTEX_PROTECTED":null;
         if(expected==null)throw invalid("Shared view cannot widen its admitted access mode");equal(b,current.mode(),code(b,"ENUM_SHARED_MODE",expected),denied);
         if(expected.equals("MUTEX_PROTECTED")&&grant.initial()!=null)throw invalid("Mutex-protected view cannot register an atomic location");
@@ -2017,6 +2037,44 @@ final class R8NativeArenaAllocator {
         SharedViewTransition actual=publishSharedView(b,rt,directory,current,plan,request.targetPointee(),grant,ids,range,null,allowable,growth,denied,invalid);
         b.move(atomicLocation,actual.atomicLocationId());b.move(event,actual.initializationEvent());b.mark(done);
         return new SharedViewTransition(ids.descriptor(),ref.leaseId(),current.id(),ref.allocationId(),ref.generation(),atomicLocation,event);
+    }
+    /** Transport a nonowner view under independently admitted D09/D11 authority, without moving the control or issuing another AIC step. */
+    static SharedViewTransition sharedTransportLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
+                                                       R8NativeManagedLowering.ValueShape source,R8TypedCore.Type target,
+                                                       SharedTransportGrant grant,IdentityRange range,Label grow,Label denied,Label stale,Label invalid){
+        var from=source.type();if(from.kind()!=R8TypedCore.TypeKind.REFERENCE||target.kind()!=R8TypedCore.TypeKind.REFERENCE)
+            throw invalid("Exact reference transport types required");
+        boolean control=from.field("ownership").equals("SHARED_SYNC");
+        if(!control&&!from.field("ownership").equals("NONOWNING")||!target.field("ownership").equals("NONOWNING")
+                ||!from.referentTypeId().equals(target.referentTypeId())||!control&&!from.field("access_mode").equals(target.field("access_mode"))
+                ||control&&R8TypedCore.bool(target.definition(),"nullable"))throw invalid("Exact nonowner shared transport type required");
+        String mode=switch(target.field("access_mode")){case "ATOMIC"->"ATOMIC_ONLY";case "MUTEX_PROTECTED"->"MUTEX_PROTECTED";default->throw invalid("Shared transport requires the admitted synchronization mode");};
+        if(grant.sourceUse().initial()!=null)throw invalid("Transport cannot initialize or duplicate an atomic location");
+        Reg fromType=env.index(b,from),targetType=env.index(b,target),pointee=env.index(b,env.graph().types().get(target.referentTypeId()));
+        equal(b,source.single(),grant.sourceDescriptor(),denied);equal(b,fromType,grant.sourceType(),denied);equal(b,targetType,grant.targetType(),denied);
+        nonzero(b,grant.authorityEvidence(),denied);nonzero(b,grant.recipientActorGeneration(),denied);nonzero(b,grant.recipientLifetime(),denied);
+        nonzero(b,grant.handoffEvent(),denied);nonzero(b,grant.sourceClock(),denied);nonzero(b,grant.recipientClock(),denied);
+        Reg recipient=lookup(b,table(b,directory,"OwnerScopeRecord",invalid),grant.recipientScope(),denied);
+        equal(b,field(b,recipient,"OwnerScopeRecord","actor_id"),grant.recipientActor(),denied);
+        equal(b,field(b,recipient,"OwnerScopeRecord","scope_kind"),grant.recipientScopeKind(),denied);
+        equal(b,field(b,recipient,"OwnerScopeRecord","scope_identity"),grant.recipientScopeIdentity(),denied);
+        equal(b,field(b,recipient,"OwnerScopeRecord","lifetime_id"),grant.recipientLifetime(),denied);
+        Table identities=table(b,directory,"IdentityRecord",invalid);lookup(b,identities,grant.recipientScopeIdentity(),invalid);lookup(b,identities,grant.boundaryIdentity(),invalid);
+        clockHasActor(b,directory,grant.sourceClock(),rt.actor(),grant.sourceUse().actorGeneration(),denied,invalid);
+        clockHasActor(b,directory,grant.recipientClock(),grant.recipientActor(),grant.recipientActorGeneration(),denied,invalid);
+        clockBefore(b,directory,grant.sourceClock(),grant.recipientClock(),denied,invalid);
+        SharedCurrent current=sharedCurrent(b,rt,directory,source.single(),fromType,control,grant.sourceUse(),denied,stale,invalid);Reference ref=current.ref();
+        equal(b,current.mode(),code(b,"ENUM_SHARED_MODE",mode),denied);
+        Reg rights=b.literal(target.field("rights").equals("RW")?3:1);equal(b,and(b,ref.rights(),rights),rights,denied);
+        Reg view=field(b,ref.payload(),"ReferencePayload","logical_view_id");Label noView=b.label("shared-transport-no-logical-view");
+        b.branchZero(view,noView);Reg logical=lookup(b,table(b,directory,"LogicalViewRecord",invalid),view,invalid);
+        equal(b,field(b,logical,"LogicalViewRecord","allocation_id"),ref.allocationId(),invalid);equal(b,field(b,logical,"LogicalViewRecord","generation"),ref.generation(),invalid);
+        expectedField(b,logical,"LogicalViewRecord","owner_kind",R8NativeSidecars.enumCode("ENUM_OWNER_KIND","LEASE"),invalid);
+        equal(b,field(b,logical,"LogicalViewRecord","owner_or_lease_id"),ref.leaseId(),invalid);
+        atMost(b,field(b,logical,"LogicalViewRecord","index"),field(b,logical,"LogicalViewRecord","count"),denied);b.mark(noView);
+        Ids ids=rangeIds(b,range,invalid);Table path=referencePath(b,directory,ref,invalid);
+        RefPlan plan=new RefPlan(ref,targetType,ref.offset(),ref.lower(),ref.upper(),rights,grant.recipientActor(),grant.recipientScope(),ref.leaseId(),view,ref.life(),path,null);
+        return publishSharedView(b,rt,directory,current,plan,pointee,grant.sourceUse(),ids,range,null,retainedLogicalAccess(b,directory,plan,invalid),grow,denied,invalid);
     }
     /** Actual provider emits checked lookup of the independently admitted tagged storage for this exact location. */
     interface TaggedRetirementAuthority {
@@ -2169,6 +2227,7 @@ final class R8NativeArenaAllocator {
                 locations=R8NativeGuardLowering.slice(b,directory,field(b,scope,s,"atomic_locations"),"ID_WORD",invalid),
                 priorHb=R8NativeGuardLowering.slice(b,directory,field(b,scope,s,"hb_events"),"ID_WORD",invalid);
         equal(b,views.used(),grant.expectedViews(),busy);equal(b,actors.used(),grant.expectedActors(),busy);equal(b,locations.used(),grant.expectedLocations(),busy);
+        constant(b,listContains(b,views,descriptorId,invalid),0,token);
         Directory arenas=arenaDirectory(b,rt,invalid);verifyShareDependencies(b,directory,arenas,ref,leaseId,grant.sharedScopeId(),views,actors,locations,busy,invalid);
         retireActorClocks(b,rt,directory,actors,grant,missingHb,invalid);
         RetirementStage staged=stageSharedLocations(b,rt,directory,ref,grant.sharedScopeId(),locations,grant,grow,busy,missingHb,unavailable,invalid);

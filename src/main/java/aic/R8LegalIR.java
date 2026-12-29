@@ -179,7 +179,7 @@ final class R8LegalIR {
         }
         ContentRef attributes=evidence("source-attributes",Json.obj("source",site.wire(),"logical_scope",valueScope,"source_syntax",R8NumericDomain.wireValue(syntax),"route_ref",routeRef.wire(),"selected_algorithm_ref",algorithm.wire()));
         List<Charge> charges=new ArrayList<>();
-        if(!metadata)charges.add(new Charge(id+"-step",site,"ORIGINAL_AIC_STEP",row(SIDECARS,"id","SIDECAR-MANAGED-LEDGER",null),"PER_REACHED_ORIGINAL_NODE"));
+        if(!metadata&&node!=null)charges.add(new Charge(id+"-step",site,"ORIGINAL_AIC_STEP",row(SIDECARS,"id","SIDECAR-MANAGED-LEDGER",null),"PER_REACHED_ORIGINAL_NODE"));
         List<Map<String,Object>> guards=new ArrayList<>();
         for(Map<String,Object> guard:obligations){Map<String,Object> entity=Json.object(guard.get("node"));if(!original.equals(entity.get("id"))||!Objects.equals(function,optionalId(entity.get("function_id")))||!Objects.equals(block,optionalId(entity.get("block_id"))))continue;
             ContentRef contract=ContentRef.read(guard.get("contract_ref"));store.verifyPresent(contract);ContentRef predicate=evidence("guard",guard);

@@ -640,17 +640,18 @@ final class R8EvidenceManifest {
         return new Gate(store,writer,gate,whole,body,decision,violation,failureStatus,request.grant().authorizationDigest(),proof);
     }
     record ManifestInputs(ContentRef request,ContentRef stagedResult,ContentRef origin,
-                          List<ContentRef> builds,List<ContentRef> profiles,Path destination){
+                          List<ContentRef> builds,List<ContentRef> profiles,Path destination,ContentRef selectedRevision){
+        ManifestInputs(ContentRef request,ContentRef stagedResult,ContentRef origin,List<ContentRef> builds,List<ContentRef> profiles,Path destination){this(request,stagedResult,origin,builds,profiles,destination,ContentRef.notCreated("No selected candidate revision"));}
         ManifestInputs{Objects.requireNonNull(request);Objects.requireNonNull(stagedResult);Objects.requireNonNull(origin);
-            builds=List.copyOf(builds);profiles=List.copyOf(profiles);Objects.requireNonNull(destination);}
+            builds=List.copyOf(builds);profiles=List.copyOf(profiles);Objects.requireNonNull(destination);Objects.requireNonNull(selectedRevision);}
     }
     static final class PreparedManifest {
-        private final R8EvidenceStore store;private final Gate gate;private final ContentRef manifest,stagedResult,origin;
+        private final R8EvidenceStore store;private final Gate gate;private final ContentRef manifest,stagedResult,origin,selectedRevision;
         private final R8PrivateStage.Prepared item;private final Path destination;
         private final R8StageJournal.Operation commit;private final R8StageJournal.JournalSnapshot prefix;
         private PreparedManifest(R8EvidenceStore store,Gate gate,ContentRef manifest,ManifestInputs input,
                                  R8PrivateStage.Prepared item,R8StageJournal.Operation commit,R8StageJournal.JournalSnapshot prefix){
-            this.store=store;this.gate=gate;this.manifest=manifest;this.stagedResult=input.stagedResult();this.origin=input.origin();
+            this.store=store;this.gate=gate;this.manifest=manifest;this.stagedResult=input.stagedResult();this.origin=input.origin();this.selectedRevision=input.selectedRevision();
             this.item=item;this.destination=input.destination();this.commit=commit;this.prefix=prefix;
         }
         ContentRef manifestRef(){return manifest;} ContentRef gateRef(){return gate.ref();}
@@ -683,6 +684,7 @@ final class R8EvidenceManifest {
         if(type.asset().equals("DP08_FinalMemoryArtifacts.schema.json"))return Set.of("MemoryState","MemoryTransition").contains(type.def());
         if(type.asset().equals(R8ServiceEvidence.ASSET))return Set.of("ServiceBinding","ModuleGraph","ServiceObservation","InitObservation").contains(type.def());
         if(type.asset().equals(R8ConcurrencyEvidence.ASSET))return type.def().equals("ConcurrencyWitness");
+        if(type.asset().equals("DP17_FinalRevisionArtifacts.schema.json"))return type.def().equals("RevisionState");
         if(type.asset().equals(D19))return Set.of("ArtifactBinding","StageRecord","EventRecord","BuildRecord","CacheRecord",
                 "ObservationRecord","ToolInvocation","Manifest").contains(type.def());
         return type.asset().equals(RESOURCE)&&type.def().equals("Gate")||type.asset().equals(PUBLIC)
@@ -807,6 +809,43 @@ final class R8EvidenceManifest {
         same(1,gates,"Manifest must include one actual positive publication gate");
         return List.copyOf(profiles);
     }
+    private static List<ContentRef> revisionParents(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Attempt attempt,ManifestInputs input){
+        String revisionAsset="DP17_FinalRevisionArtifacts.schema.json";
+        verify(store,input.selectedRevision());Map<String,Object> revision=read(store,input.selectedRevision(),revisionAsset,"RevisionState");
+        same(store.identity().wire(),revision.get("identity"),"Selected revision run differs");same(attempt.id(),revision.get("attempt_id"),"Selected revision attempt differs");same("READY_FOR_AUTHORIZED_DOWNSTREAM",revision.get("actual_revision_state"),"Selected revision readiness differs");
+        ContentRef original=ref(revision.get("original_request_ref")),envelopeRef=ref(revision.get("request_envelope_ref")),planRef=ref(revision.get("intent_plan_ref")),authority=ref(revision.get("authorization_ref"));
+        ContentRef raw=ref(revision.get("candidate_raw_ref")),semantic=ref(revision.get("candidate_semantic_ref"));
+        for(ContentRef r:List.of(original,envelopeRef,planRef,authority,raw,semantic))verify(store,r);
+        require(input.request().equals(original)||input.request().equals(envelopeRef),"Selected revision belongs to another request");
+        Map<String,Object> envelope=read(store,envelopeRef,R8RequestScope.REQUEST_SCHEMA,"RequestEnvelope"),plan=read(store,planRef,R8RequestScope.REQUEST_SCHEMA,"IntentPlan");
+        same(original,ref(envelope.get("original_request")),"Selected revision original request differs");same(authority,ref(envelope.get("authorization")),"Selected revision original authority differs");
+        same(envelopeRef,ref(plan.get("request_ref")),"Selected revision intention request differs");same(authority,ref(plan.get("authorization_ref")),"Selected revision intention authority differs");
+        for(String field:List.of("format_profile","semantic_profile","target_profile"))same(envelope.get(field),revision.get(field+"_ref"),"Selected revision profile differs: "+field);
+        var observed=new R8ModelAttemptRecord.Observed(store,journal,attempt.id());observed.requirePass(R8Product.Stage.PARSE_VALIDATE);
+        same(semantic,observed.presentSlot(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.VALIDATION,"SEMANTIC_REPORT"),"Actual selected validation receipt differs");
+        Map<String,Object> validation=read(store,semantic,"DP05_FinalValidationArtifacts.schema.json","ValidationRecord");same("PASS",validation.get("status"),"Actual selected validation status differs");same(attempt.id(),validation.get("attempt_id"),"Actual selected validator attempt differs");same(store.identity().wire(),validation.get("identity"),"Actual selected validator run differs");same(raw,ref(validation.get("raw_ref")),"Actual selected raw candidate differs");
+        ContentRef canonical=observed.presentSlot(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.SYMBOL,"CANONICAL_CANDIDATE"),typed=observed.presentSlot(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.IR,"TYPED_IR");
+        same(canonical,ref(validation.get("canonical_ref")),"Actual selected canonical candidate differs");
+        LinkedHashSet<ContentRef> parents=new LinkedHashSet<>(List.of(original,envelopeRef,planRef,authority,raw,semantic,canonical,typed));
+        var parse=observed.stage(R8Product.Stage.PARSE_VALIDATE);require(Json.array(revision.get("stages")).contains(store.readJson(parse.latestStageRef())),"Selected revision lacks actual terminal validation occurrence");parents.add(parse.latestStageRef());
+        boolean editing=Set.of("EDIT","REPAIR").contains(envelope.get("operation"));ContentRef observation=ref(revision.get("edit_observation_ref"));
+        if(editing){
+            observed.requirePass(R8Product.Stage.EDIT_CHECK);same("PASS",revision.get("structure_verdict"),"Selected revision preservation status differs");
+            same(observation,observed.presentSlot(R8Product.Stage.EDIT_CHECK,R8StageJournal.Role.VALIDATION,"PRESERVATION_REPORT"),"Actual selected preservation report differs");
+            Map<String,Object> preservation=read(store,observation,"DP17_EditContract.candidate.schema.json","EditObservation");
+            same(store.identity().wire(),preservation.get("identity"),"Selected preservation run differs");same(attempt.id(),preservation.get("attempt_id"),"Selected preservation attempt differs");same("PASS",preservation.get("status"),"Actual selected preservation status differs");same(raw,ref(preservation.get("candidate_ref")),"Selected preservation candidate differs");
+            same(ref(revision.get("original_base_raw_ref")),ref(preservation.get("base_ref")),"Selected preservation baseline differs");same(ref(revision.get("edit_contract_ref")),ref(preservation.get("contract_ref")),"Selected preservation authority differs");
+            same(R8ModelAttemptRecord.taggedRef(envelope.get("base_symbol")),ref(preservation.get("base_ref")),"Selected original baseline differs");same(R8ModelAttemptRecord.taggedRef(envelope.get("edit_contract")),ref(preservation.get("contract_ref")),"Selected original edit authority differs");
+            var edit=observed.stage(R8Product.Stage.EDIT_CHECK);require(Json.array(revision.get("stages")).contains(store.readJson(edit.latestStageRef())),"Selected revision lacks actual terminal preservation occurrence");
+            parents.add(observation);parents.add(edit.latestStageRef());parents.add(observed.presentSlot(R8Product.Stage.EDIT_CHECK,R8StageJournal.Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF"));
+        }else require(observation.availability()==R8EvidenceStore.Availability.NOT_CREATED,"No-base revision unexpectedly contains preservation evidence");
+        if(attempt.kind()!=R8StageJournal.AttemptKind.DIRECT){
+            ContentRef generation=observed.presentSlot(editing?R8Product.Stage.EDIT_CHECK:R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.RESULT,"ATTEMPT_GENERATION_RECORD");
+            Map<String,Object> record=read(store,generation,R8ModelAttemptRecord.MODEL,"GenerationRecord");same("COMPLETE",record.get("status"),"Actual selected generation status differs");same(semantic,ref(record.get("validator_result_ref")),"Actual selected generation validation differs");
+            parents.add(generation);parents.add(observed.presentSlot(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT"));
+        }
+        return List.copyOf(parents);
+    }
     static PreparedManifest prepare(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation commit,Gate gate,ManifestInputs input){
         gate.requireAllow(store);verify(store,input.request());verify(store,input.stagedResult());verify(store,input.origin());
         R8EvidenceStore.Origin origin=R8EvidenceStore.Origin.read(store.readJson(input.origin()));
@@ -828,6 +867,23 @@ final class R8EvidenceManifest {
         List<ContentRef> profileParents=new ArrayList<>(unique(input.profiles()));
         ContentRef exactProfile=ref(gate.wire().get("resource_profile_ref")),protocol=ref(gate.wire().get("host_guard_protocol_ref"));
         for(ContentRef p:List.of(exactProfile,protocol))if(!profileParents.contains(p))profileParents.add(p);
+        List<R8StageJournal.Attempt> selected=journal.selectedAttempts(commit).stream().filter(a->a.kind()!=R8StageJournal.AttemptKind.INTAKE&&a.kind()!=R8StageJournal.AttemptKind.VERIFY).toList();
+        List<R8StageJournal.Attempt> candidates=new ArrayList<>();
+        for(R8StageJournal.Attempt attempt:selected){
+            var observed=new R8ModelAttemptRecord.Observed(store,journal,attempt.id());
+            if(!observed.hasStage(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Status.PASS))continue;
+            boolean edit=observed.hasStage(R8Product.Stage.EDIT_CHECK,R8StageJournal.Status.PASS);
+            if(attempt.kind()==R8StageJournal.AttemptKind.DIRECT){if(edit)candidates.add(attempt);continue;}
+            if(attempt.kind()==R8StageJournal.AttemptKind.EDIT&&!edit)continue;
+            if(attempt.kind()==R8StageJournal.AttemptKind.REPAIR&&ref(store.readJson(attempt.cause()).get("original_base_ref")).present()&&!edit)continue;
+            candidates.add(attempt);
+        }
+        if(candidates.size()>1)throw invalid("Ambiguous actual selected candidate revision for publication");
+        if(input.selectedRevision().present()){
+            if(candidates.size()!=1)throw invalid("Selected revision lacks an actual accepted candidate occurrence");
+            List<ContentRef> revisionParents=revisionParents(store,journal,candidates.get(0),input);
+            journal.bind(commit,R8StageJournal.Role.RESULT,"SELECTED_REVISION",input.selectedRevision(),revisionParents,List.of());
+        }else if(!candidates.isEmpty())throw invalid("Actual accepted candidate requires its retained exact RevisionState");
         journal.bind(commit,R8StageJournal.Role.RESOURCE_LEDGER,"PUBLICATION_GATE",gate.ref(),
                 List.of(input.origin(),gate.whole(),origin.commitGrantRef()),profileParents);
         same(gate.ref(),journal.authorizeCommitStart(commit),"Actual journal gate differs");
@@ -865,7 +921,7 @@ final class R8EvidenceManifest {
         return prepared.stage().publish(prepared.item,prepared.destination,prepared.gate.actualProof);
     }
     record ObservedPublication(boolean committed,ContentRef manifest,ContentRef observation,R8PrivateStage.Publication actual,
-                               boolean postEvidenceComplete,String diagnostic) {}
+                               boolean postEvidenceComplete,String diagnostic,ContentRef selectedRevision,ContentRef preparedManifest) {}
     /** Record the actual publisher fact without requiring any subsequent file action. */
     static ObservedPublication observePublication(PreparedManifest prepared,R8PrivateStage.Publication actual){
         Objects.requireNonNull(actual);same(prepared.destination,actual.destination(),"Observed marker path differs");
@@ -879,7 +935,7 @@ final class R8EvidenceManifest {
             String relative=prepared.store.bundleRoot().relativize(actual.destination()).toString().replace((char)92,'/');
             published=ContentRef.present("committed-manifest",prepared.manifest.mediaType(),prepared.manifest.sizeBytes(),actual.sha256(),relative);
         }
-        return new ObservedPublication(committed,published,absent("Actual separate commit observation not stored"),actual,false,actual.diagnostic());
+        return new ObservedPublication(committed,published,absent("Actual separate commit observation not stored"),actual,false,actual.diagnostic(),prepared.selectedRevision,prepared.manifest);
     }
     /** Actual publisher effect has already occurred. This append never changes Manifest. */
     static ObservedPublication observeCommit(PreparedManifest prepared,R8PrivateStage.Publication actual,
@@ -917,9 +973,9 @@ final class R8EvidenceManifest {
                         actual.state()==R8PrivateStage.PublicationState.UNKNOWN?R8StageJournal.Status.UNKNOWN:R8StageJournal.Status.FAIL;
                 postJournal.refuse(prepared.commit,terminal,List.of(commitDiagnostic(actual,observation,false)),prepared.gate.ref());
             }
-            return new ObservedPublication(committed,published,observation,actual,true,actual.diagnostic());
+            return new ObservedPublication(committed,published,observation,actual,true,actual.diagnostic(),prepared.selectedRevision,prepared.manifest);
         }catch(RuntimeException e){
-            return new ObservedPublication(committed,published,observation,actual,false,"Separate publication observation incomplete");
+            return new ObservedPublication(committed,published,observation,actual,false,"Separate publication observation incomplete",prepared.selectedRevision,prepared.manifest);
         }
     }
     private static R8StageJournal.Diagnostic commitDiagnostic(R8PrivateStage.Publication actual,ContentRef ref,boolean started){

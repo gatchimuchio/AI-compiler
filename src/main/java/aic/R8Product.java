@@ -26,8 +26,10 @@ final class R8Product {
     static final String DP12_ATOMIC_OBSERVATION_SUPPLEMENT_SHA256 = "f53e74c4c1053b79c99187b6a5bcc9c99b3a0d5973b412623fbf4c02ba23c104";
     static final String DP12_RAW_BINDING_SUPPLEMENT_SHA256 = "81fcb2b2c467a5a3eeb55084c5972bc2e607eda0bee91c203c0d81cd30aa425e";
     static final String DP12_SYNC_SUPPLEMENT_SHA256 = "cad4c937b8aba63a148fecc95c7b969b254afaffcc24b38910f1ae7829b69925";
+    static final String DP12_PARTIAL_DYNAMIC_DISCARD_SUPPLEMENT_SHA256 = "ab2e47bce543bb7812c630369e60f97c266ddb5e40397827180ba5ab9837beaf";
+    static final String DP12_MODULE_LIFECYCLE_SUPPLEMENT_SHA256 = "9498c5d5da38450ccf6098f9f954a43ac1169a02b20e55bd0ca3fb5f00023080";
     static final String DP12_CONTAINED_RETIREMENT_SUPPLEMENT_SHA256 = "bce8a545f687580f9fa19e59f299dea6988996abadb3c374785c78b0f7c037ea";
-    static final String DP12_OWNER_FOREST_SUPPLEMENT_SHA256 = "6ed5cca057898868126c27f0e91ecfec7b5e3c01cd86e22307512d3265ea48ac";
+    static final String DP12_OWNER_FOREST_SUPPLEMENT_SHA256 = "7cdee1a0e5e3649c13e7aeac8153f51347aa75dca22162f4cd97bcf39a5ca4c7";
     static final String DP12_ACTOR_SERVICES_SUPPLEMENT_SHA256 = "a82292a40605ae97347395710286cf675a1c26eaa2d6ab86bcad5edc523cf6e0";
     static final String DP12_EXTERNAL_REGION_SUPPLEMENT_SHA256 = "913c185853ceb42d5442890c05f837f26c53a996871fb86e85acf5820e9accb9";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
@@ -253,6 +255,20 @@ final class R8Product {
         for(Object raw:Json.array(containedRetirementCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
             require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental contained retirement basis mismatch");}
         require(hashes.putIfAbsent("DP12_NativeContainedRetirementSupplement.json",DP12_CONTAINED_RETIREMENT_SUPPLEMENT_SHA256)==null,"Duplicate supplemental contained retirement geometry");
+        byte[] moduleLifecycleSupplement=readResource("DP12_NativeModuleLifecycleSupplement.json");
+        requireHash(moduleLifecycleSupplement,DP12_MODULE_LIFECYCLE_SUPPLEMENT_SHA256,"DP12 native module lifecycle supplement");
+        Map<String,Object> moduleLifecycleCorrection=object(Json.parse(moduleLifecycleSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(moduleLifecycleCorrection.get("schema"))&&HANDOFF_SHA256.equals(moduleLifecycleCorrection.get("basis_handoff_sha256")),"Invalid supplemental module lifecycle identity");
+        for(Object raw:Json.array(moduleLifecycleCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental module lifecycle basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativeModuleLifecycleSupplement.json",DP12_MODULE_LIFECYCLE_SUPPLEMENT_SHA256)==null,"Duplicate supplemental module lifecycle registry");
+        byte[] partialDiscardSupplement=readResource("DP12_NativePartialDynamicDiscardSupplement.json");
+        requireHash(partialDiscardSupplement,DP12_PARTIAL_DYNAMIC_DISCARD_SUPPLEMENT_SHA256,"DP12 native partial dynamic discard supplement");
+        Map<String,Object> partialDiscardCorrection=object(Json.parse(partialDiscardSupplement));
+        require("AIC.DesignEvidenceSupplement/1".equals(partialDiscardCorrection.get("schema"))&&HANDOFF_SHA256.equals(partialDiscardCorrection.get("basis_handoff_sha256")),"Invalid supplemental partial dynamic discard identity");
+        for(Object raw:Json.array(partialDiscardCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));
+            require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental partial dynamic discard basis mismatch");}
+        require(hashes.putIfAbsent("DP12_NativePartialDynamicDiscardSupplement.json",DP12_PARTIAL_DYNAMIC_DISCARD_SUPPLEMENT_SHA256)==null,"Duplicate supplemental partial dynamic discard geometry");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");

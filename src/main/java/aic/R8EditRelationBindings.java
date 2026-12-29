@@ -10,19 +10,24 @@ final class R8EditRelationBindings {
     private R8EditRelationBindings(){}
     static List<Relation> fromValidation(R8EvidenceStore store,R8StageJournal journal,R8RequestScope.Matched scope,
                                          ContentRef source,ContentRef validationRef,R8EditGraph graph){
+        return fromValidation(store,journal,scope,source,validationRef,graph,null);
+    }
+    static List<Relation> fromValidation(R8EvidenceStore store,R8StageJournal journal,R8RequestScope.Matched scope,
+                                         ContentRef source,ContentRef validationRef,R8EditGraph graph,R8StageJournal.Operation running){
         store.verifyPresent(validationRef);Map<String,Object> report=store.readJson(validationRef);R8Schema.ofAsset("DP05_FinalValidationArtifacts.schema.json").validate("ValidationRecord",report);
         if(!source.equals(ContentRef.read(report.get("raw_ref")))&&!source.equals(ContentRef.read(report.get("canonical_ref"))))throw invalid("Typed relation binding belongs to another source graph");
         if(!store.identity().wire().equals(report.get("identity")))throw invalid("Typed relation binding belongs to another run");
         String attempt=Json.text(report.get("attempt_id")),operation=Json.text(report.get("operation_id"));
         JournalSnapshot snapshot=journal.snapshot();
-        List<StageView> actual=snapshot.stages().stream().filter(s->s.operation().stage()==R8Product.Stage.PARSE_VALIDATE&&operation.equals(s.operation().id())&&attempt.equals(s.operation().attemptId())&&(s.status()==Status.PASS||s.status()==Status.FAIL&&"PASS".equals(report.get("status"))&&s.diagnostics().stream().anyMatch(d->d.category().equals("SCOPE_CLOSURE_MISS")))&&s.outputRefs().contains(validationRef)).toList();
+        boolean runningReceipt=running!=null&&running.stage()==R8Product.Stage.PARSE_VALIDATE&&operation.equals(running.id())&&attempt.equals(running.attemptId())&&journal.view(running).status()==Status.RUNNING&&"PASS".equals(report.get("status"))&&validationRef.equals(journal.actualBoundOutput(running,Role.VALIDATION,"SEMANTIC_REPORT"));
+        List<StageView> actual=snapshot.stages().stream().filter(s->s.operation().stage()==R8Product.Stage.PARSE_VALIDATE&&operation.equals(s.operation().id())&&attempt.equals(s.operation().attemptId())&&(runningReceipt&&s.operation()==running||((s.status()==Status.PASS||s.status()==Status.FAIL&&"PASS".equals(report.get("status"))&&s.diagnostics().stream().anyMatch(d->d.category().equals("SCOPE_CLOSURE_MISS")))&&s.outputRefs().contains(validationRef)))).toList();
         if(actual.size()!=1)return List.of();
         List<Relation> result=new ArrayList<>();Set<String> slots=new HashSet<>();
         for(ContentRef bindingRef:snapshot.bindingRefs()){
             store.checkpointGuarded();Map<String,Object> binding=store.readJson(bindingRef);R8Schema.ofAsset("DP19_Evidence.draft.schema.json").validate("ArtifactBinding",binding);
             if(!operation.equals(binding.get("operation_id")))continue;
             String slot=Json.text(binding.get("slot_id")),role=Json.text(binding.get("role"));ContentRef content=ContentRef.read(binding.get("content"));
-            if(!content.present()||!actual.get(0).outputRefs().contains(content))continue;
+            if(!content.present()||!(runningReceipt?journal.observesOutput(running,Role.valueOf(role),content):actual.get(0).outputRefs().contains(content)))continue;
             if(!slots.add(role+":"+slot))throw invalid("Duplicate actual typed relation producer slot");
             List<ContentRef> parents=Json.array(binding.get("parent_refs")).stream().map(ContentRef::read).toList();
             if(role.equals("CLAUSES")&&slot.equals("REALIZATION_TRACE"))clauseRelations(store,scope,source,report,graph,content,attempt,operation,result);

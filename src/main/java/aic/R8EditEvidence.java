@@ -25,6 +25,11 @@ final class R8EditEvidence {
     /** Normal edit-check start is owned by the orchestration consumer. It must supply the actual successful D05 receipt. */
     Comparison check(Operation operation,Baseline base,Applied patch,ContentRef candidate,
                      R8SemanticValidation.Accepted accepted,ContentRef resourceLedger,String prefix){
+        if(journal.actualAttempt(operation.attemptId()).kind()!=AttemptKind.DIRECT)throw invalid("Model edit terminal requires actual generation record coordinator");Comparison result=prepare(operation,base,patch,candidate,accepted,resourceLedger,prefix);journal.finishWithBindings(operation,result.status(),List.of(),result.diagnostics(),resourceLedger);return result;
+    }
+    /** Publish exact comparison artifacts while EDIT_CHECK remains RUNNING for the terminal generation record. */
+    Comparison prepare(Operation operation,Baseline base,Applied patch,ContentRef candidate,
+                     R8SemanticValidation.Accepted accepted,ContentRef resourceLedger,String prefix){
         if(operation.stage()!=R8Product.Stage.EDIT_CHECK||operation.attemptId()==null||journal.view(operation).status()!=Status.RUNNING)
             throw invalid("Actual running EDIT_CHECK attempt required");
         if(base.store!=store)throw invalid("Original base belongs to a different store");
@@ -44,7 +49,12 @@ final class R8EditEvidence {
         // Raw input and its source positions are authoritative; candidate canonical output may use another representation.
         ContentRef patchRef=patch==null?none("Authorized full-symbol response"):patch.patch();Comparison result;
         try {result=compare(base,operation.attemptId(),raw,patchRef,accepted.reportRef(),prefix);}catch(AicException failure){result=retainComparisonFailure(base,operation.attemptId(),raw,patchRef,failure,prefix+"-failure");}
-        List<ContentRef> parents=list(base.base(),base.contractRef(),base.structureRef(),base.validationRef(),accepted.reportRef(),accepted.typedRef(),raw,canonical,patch==null?null:patch.patch());
+        bindComparison(operation,base,result,raw,patchRef,list(accepted.reportRef(),accepted.typedRef(),canonical),prefix);
+        return result;
+    }
+    void bindComparison(Operation operation,Baseline base,Comparison result,ContentRef raw,ContentRef patch,List<ContentRef> additionalParents,String prefix){
+        if(operation.stage()!=R8Product.Stage.EDIT_CHECK||journal.view(operation).status()!=Status.RUNNING)throw invalid("Actual running preservation occurrence required");
+        List<ContentRef> parents=new ArrayList<>(list(base.base(),base.contractRef(),base.structureRef(),base.validationRef(),raw,patch));for(ContentRef parent:additionalParents)if(parent.present()&&!parents.contains(parent))parents.add(parent);
         List<ContentRef> profiles=list(base.selection.formatRef,base.selection.semanticRef,base.scope.profiles().target(),base.scope.profiles().resource());
         List<ArtifactOutput> outputs=new ArrayList<>();
         outputs.add(new ArtifactOutput(Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF",result.fullDiff(),list(result.structure(),result.observation(),base.base(),raw,base.contractRef()),profiles));
@@ -54,16 +64,48 @@ final class R8EditEvidence {
             ContentRef ref=store.putJson(prefix+"-diagnostic-"+ordinal,"DP19_Evidence.draft.schema.json","Diagnostic",diagnostic.wire());
             outputs.add(new ArtifactOutput(Role.DIAGNOSTIC,ordinal==0?"EDIT_CHECK":"EDIT_CHECK/"+ordinal,ref,list(result.observation(),result.structure()),profiles));ordinal++;
         }
-        journal.finishWithBindings(operation,result.status(),outputs,result.diagnostics(),resourceLedger);
-        return result;
+        for(ArtifactOutput output:outputs)journal.bind(operation,output.role(),output.slotId(),output.content(),output.parents(),output.profiles());
+    }
+
+    /** A failed private Patch has no complete candidate. Preserve only independently observed private deltas and denied permissions. */
+    Comparison rejectedPatch(Baseline base,String attempt,ContentRef patch,PatchResult rejection,Diagnostic diagnostic,String prefix){
+        if(rejection.success()||rejection.failure()==null||!"E_PRESERVATION_MISMATCH".equals(rejection.failure().code()))throw invalid("Actual private Patch preservation rejection required");
+        List<Map<String,Object>> differences=new ArrayList<>(),required=new ArrayList<>();ContentRef latestDelta=none("No private delta was applied");
+        for(Map<String,Object> trace:rejection.operationTrace()){
+            ContentRef delta=ContentRef.read(trace.get("related_difference_ref"));if(delta.present())latestDelta=delta;
+            if(!"FAIL".equals(trace.get("permission_state")))continue;
+            ContentRef operation=ContentRef.read(trace.get("patch_operation_ref"));store.verifyPresent(operation);Map<String,Object> op=store.readJson(operation);
+            Selector selector=Selector.read(trace.get("original_selector"));String kind=switch(Json.text(op.get("op"))){case "ADD","DELETE","MOVE","RENAME"->Json.text(op.get("op"));case "REWIRE"->"REFERENCE_CLOSURE";default->"FIELD_EXACT";};
+            required.add(permission(selector,kind,rejection.failure().getMessage(),none("No individual relation difference established"),base.contractRef()));
+        }
+        if(latestDelta.present())for(Object raw:Json.array(store.readJson(latestDelta).get("differences"))){
+            Map<String,Object> difference=Json.object(raw);R8Schema.ofAsset(EDIT).validate("Difference",difference);differences.add(difference);
+            if("FORBIDDEN".equals(difference.get("permission"))){
+                Selector selector=Selector.exact(EntityRef.read(difference.get("entity")),steps(difference.get("field_path")));
+                String kind=switch(Json.text(difference.get("kind"))){case "ADDED"->"ADD";case "DELETED"->"DELETE";case "MOVED"->"MOVE";case "RENAMED"->"RENAME";case "REWIRED"->"REFERENCE_CLOSURE";default->"FIELD_EXACT";};
+                Map<String,Object> needed=permission(selector,kind,Json.text(difference.get("reason")),none("No individual relation difference established"),base.contractRef());if(!required.contains(needed))required.add(needed);
+            }
+        }
+        ContentRef candidate=none("Private Patch rejected before a complete candidate was emitted");
+        ContentRef structure=store.putJson(prefix+"-structure",REVISION,"StructureMap",Json.obj("schema","AIC.StructureMap/1","identity",store.identity().wire(),"attempt_id",attempt,"original_base_ref",base.base().wire(),"candidate_ref",candidate.wire(),"descriptor_sha256",descriptorHash(),"identity_entries",List.of(),"original_relation_graph_ref",base.structureRef().wire(),"candidate_relation_graph_ref",none("No complete candidate relation graph").wire(),"original_to_candidate_relation_differences",List.of(),"required_permissions",required,"structural_comparison_state","FAIL"));
+        ContentRef observation=store.putJson(prefix+"-observation",EDIT,"EditObservation",Json.obj("schema","AIC.EditObservation/2","identity",store.identity().wire(),"attempt_id",attempt,"base_ref",base.base().wire(),"candidate_ref",candidate.wire(),"contract_ref",base.contractRef().wire(),"patch_ref",patch.wire(),"differences",differences,"status","FAIL","diagnostics",List.of(diagnostic.wire())));
+        ContentRef full=retain(base,prefix+"-full-semantic-diff",Json.obj("schema","AIC.R8.FullSemanticDiff/1","identity",store.identity().wire(),"attempt_id",attempt,"structure_map_ref",structure.wire(),"edit_observation_ref",observation.wire(),"required_permissions",required));
+        return new Comparison(Status.FAIL,observation,structure,full,List.of(diagnostic));
     }
 
     /** Independent read-only eligibility comparison (including a failed scope-closure candidate). Never advances a stage. */
     Comparison compare(Baseline base,String attempt,ContentRef candidate,ContentRef patch,String prefix){return compare(base,attempt,candidate,patch,null,prefix);}
     Comparison compare(Baseline base,String attempt,ContentRef candidate,ContentRef patch,ContentRef candidateValidation,String prefix){
+        return compare(base,attempt,candidate,patch,candidateValidation,null,prefix);
+    }
+    Comparison compareScopeFailure(Baseline base,String attempt,ContentRef candidate,ContentRef patch,ContentRef candidateValidation,Operation runningParse,String prefix){
+        try{return compare(base,attempt,candidate,patch,candidateValidation,runningParse,prefix);}
+        catch(AicException failure){return retainComparisonFailure(base,attempt,candidate,patch,failure,prefix+"-unresolved");}
+    }
+    Comparison compare(Baseline base,String attempt,ContentRef candidate,ContentRef patch,ContentRef candidateValidation,Operation runningParse,String prefix){
         store.verifyPresent(base.base());store.verifyPresent(base.contractRef());store.verifyPresent(candidate);
         R8EditGraph graph=decode(store,base.limits,base.selection,candidate);
-        if(candidateValidation!=null)graph.attachTrustedRelations(R8EditRelationBindings.fromValidation(store,journal,base.scope,candidate,candidateValidation,graph));
+        if(candidateValidation!=null)graph.attachTrustedRelations(R8EditRelationBindings.fromValidation(store,journal,base.scope,candidate,candidateValidation,graph,runningParse));
         List<R8EditDiff.Change> differences=R8EditDiff.changes(base,graph);
         List<Diagnostic> diagnostics=new ArrayList<>();
         ContentRef descriptor=store.putBytes(prefix+"-edit-descriptor","application/json",R8Product.current().asset(R8CodecRegistry.DESCRIPTORS));

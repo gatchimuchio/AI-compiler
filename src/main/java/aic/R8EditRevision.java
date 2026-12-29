@@ -37,6 +37,11 @@ final class R8EditRevision {
         PriorFailure failed=null;
         if(declared.kind()==AttemptKind.REPAIR){if(cause.present())same(declared.cause(),cause,"Actual editing repair cause");cause=declared.cause();failed=verifyRepairCause(base.scope,envelope,declared,cause,base);}
         else if(cause.present()&&!cause.equals(declared.cause()))throw invalid("Editing revision cause differs from declared attempt");
+        if(failed!=null&&!parent.present()){
+            var terminal=R8ModelAttemptRecord.read(store,failed.generation().terminalStageRef(),R8ModelAttemptRecord.EVIDENCE,"StageRecord");
+            if(!"EXTRACT".equals(terminal.get("stage")))throw blocked("Actual previous private candidate revision is required for a repair continuation");
+            parent=retain(base,failed.attempt().id(),null,failed.attempt().cause(),null,null,null,null,null,prefix+"-prior-extraction");
+        }
         if(parent.present()){if(failed!=null&&failed.attempt().id().equals(store.readJson(parent).get("attempt_id")))verifyEditableRepairParent(parent,base,failed);else verifyParent(parent,base);}
         if(cause.present())store.verifyPresent(cause);
         if(candidate.present())store.verifyPresent(candidate);
@@ -50,8 +55,12 @@ final class R8EditRevision {
         if(actualSemantic.present()){if(accepted!=null)same(accepted.reportRef(),actualSemantic,"Actual accepted semantic report");Map<String,Object> validation=validation(actualSemantic,attempt,envelope);semantic=actualSemantic;ContentRef raw=ContentRef.read(validation.get("raw_ref"));if(raw.present()&&!(patchRef.present()&&patch==null)){if(candidate.present()&&!candidate.equals(raw)&&!candidate.equals(ContentRef.read(validation.get("canonical_ref"))))throw invalid("Editing revision candidate diverges from validated raw symbol");store.verifyPresent(raw);candidate=raw;}}
         else if(accepted!=null)throw invalid("Accepted semantic evidence is not bound to the actual stage");
         if(comparison!=null&&(edit==null||edit.status()!=comparison.status()||!edit.outputRefs().containsAll(List.of(observation,comparison.fullDiff()))))throw invalid("Revision comparison lacks actual applicable EDIT_CHECK terminal observation");
+        if(comparison==null){ContentRef actualRejection=observed.slot(R8Product.Stage.EDIT_CHECK,Role.VALIDATION,"PRESERVATION_REPORT");if(actualRejection.present()){
+            if(edit==null||edit.status()!=Status.FAIL||candidate.present()||!patchRef.present()||!journal.failureOnlyEdit(edit.operation()))throw invalid("Private rejection observation has no actual failed pre-candidate edit");var report=R8ModelAttemptRecord.read(store,actualRejection,"DP17_EditContract.candidate.schema.json","EditObservation");same(store.identity().wire(),report.get("identity"),"Actual rejected edit run");same(attempt,report.get("attempt_id"),"Actual rejected edit attempt");same(base.base().wire(),report.get("base_ref"),"Rejected original base");same(base.contractRef().wire(),report.get("contract_ref"),"Rejected edit authority");same(patchRef.wire(),report.get("patch_ref"),"Rejected private Patch");same("FAIL",report.get("status"),"Actual rejected edit classification");same(R8EvidenceStore.Availability.NOT_CREATED,ContentRef.read(report.get("candidate_ref")).availability(),"Rejected candidate absence");observation=actualRejection;
+            ContentRef full=observed.presentSlot(R8Product.Stage.EDIT_CHECK,Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF");Map<String,Object> diff=store.readJson(full);same(observation,ContentRef.read(diff.get("edit_observation_ref")),"Actual private rejection diff observation");structure=ContentRef.read(diff.get("structure_map_ref"));Map<String,Object> map=R8ModelAttemptRecord.read(store,structure,REVISION,"StructureMap");same(attempt,map.get("attempt_id"),"Actual private rejection structure attempt");same(base.base().wire(),map.get("original_base_ref"),"Actual private rejection structure base");same("FAIL",map.get("structural_comparison_state"),"Actual private rejection structure verdict");same(R8EvidenceStore.Availability.NOT_CREATED,ContentRef.read(map.get("candidate_ref")).availability(),"Private rejection structure candidate absence");
+        }}
         independentVerification=verifiedIndependent(actual,independentVerification);
-        String state=state(candidate,parse,edit,actual);if(patchRef.present()&&patch==null&&!candidate.present())state="FAILED";
+        String state=state(candidate,parse,edit,actual);if(patchRef.present()&&patch==null&&!candidate.present()&&(edit==null||!edit.status().terminal())&&(parse==null||!parse.status().terminal()))state="FAILED";
         String verdict=edit==null||!edit.status().terminal()?"NOT_RUN":switch(edit.status()){case PASS->"PASS";case FAIL->"FAIL";case BLOCKED->"BLOCKED";case REJECTED->"REJECTED";default->"UNKNOWN";};
         if("READY_FOR_AUTHORIZED_DOWNSTREAM".equals(state)&&(accepted==null||!semantic.present()||comparison==null||comparison.status()!=Status.PASS))throw blocked("Applicable editing revision readiness requires actual accepted validation and preservation evidence");
         List<Map<String,Object>> stages=stageRows(actual);
@@ -289,6 +298,9 @@ final class R8EditRevision {
         R8Schema.ofAsset(REVISION).validate("RevisionState",previous);
         same(priorStore.identity(),postStore.identity(),"Postpublication revision run");same(priorStore.identity().wire(),previous.get("identity"),"Actual revision identity");
         if(!"READY_FOR_AUTHORIZED_DOWNSTREAM".equals(previous.get("actual_revision_state")))throw invalid("Publication revision must derive from an accepted original revision");
+        same(prior,observed.selectedRevision(),"Actual selected revision for publication");priorStore.verifyPresent(observed.preparedManifest());same(observed.preparedManifest().sha256(),observed.actual().sha256(),"Exact observed publication manifest digest");Map<String,Object> prepared=priorStore.readJson(observed.preparedManifest());R8Schema.ofAsset("DP19_Evidence.draft.schema.json").validate("Manifest",prepared);same(priorStore.identity().wire(),prepared.get("identity"),"Prepared manifest run");
+        boolean selected=false;for(Object value:Json.array(prepared.get("binding_refs"))){ContentRef ref=ContentRef.read(value);priorStore.verifyPresent(ref);Map<String,Object> binding=priorStore.readJson(ref);if("RESULT".equals(binding.get("role"))&&"SELECTED_REVISION".equals(binding.get("slot_id"))&&prior.equals(ContentRef.read(binding.get("content"))))selected=true;}if(!selected)throw invalid("Prepared manifest lacks actual selected revision binding");
+        if(observed.committed()){if(!observed.manifest().present())throw invalid("Actual committed revision lacks published manifest reference");same(observed.preparedManifest().sha256(),observed.manifest().sha256(),"Published selected manifest digest");}if(observed.observation().present())postStore.verifyPresent(observed.observation());
         Map<String,Object> next=new LinkedHashMap<>(previous);next.put("parent_revision_ref",prior.wire());
         next.put("result_manifest_ref",observed.manifest().wire());next.put("commit_observation_ref",observed.observation().wire());
         String status=observed.committed()?"COMMITTED":observed.actual().state()==R8PrivateStage.PublicationState.UNKNOWN?"COMMIT_UNKNOWN":"FAILED";
@@ -319,6 +331,7 @@ final class R8EditRevision {
         Map<String,Object> terminal=R8ModelAttemptRecord.read(store,failed.generation().terminalStageRef(),R8ModelAttemptRecord.EVIDENCE,"StageRecord");
         if(!array(record.get("stages")).contains(terminal))throw invalid("Editing repair predecessor omits actual causal failed stage");
         ContentRef candidate=ContentRef.read(record.get("candidate_raw_ref"));if(candidate.present())same(failed.candidate(),candidate,"Actual invalid editing candidate lineage");
+        else{ContentRef patch=ContentRef.read(record.get("patch_ref"));if(patch.present())same(failed.candidate(),patch,"Actual rejected Patch lineage");}
     }    private void verifyParent(ContentRef parent,Baseline base){store.verifyPresent(parent);Map<String,Object> record=store.readJson(parent);R8Schema.ofAsset(REVISION).validate("RevisionState",record);
         if(!"COMMITTED".equals(record.get("actual_revision_state")))throw invalid("A failed or uncommitted private candidate cannot be a new original");
         if(!base.base().equals(ContentRef.read(record.get("candidate_raw_ref")))&&!base.base().equals(ContentRef.read(record.get("original_base_raw_ref"))))throw invalid("Revision parent has no exact original-base identity");
@@ -330,6 +343,7 @@ final class R8EditRevision {
         if(parse!=null&&parse.status().terminal()&&parse.status()!=Status.PASS)return "VALIDATION_FAILED";
         if(stages.stream().anyMatch(s->s.status()==Status.REJECTED))return "REJECTED";
         if(stages.stream().anyMatch(s->s.status()==Status.BLOCKED))return "BLOCKED";
+        if(stages.stream().anyMatch(s->Set.of(Status.FAIL,Status.UNKNOWN,Status.TIMEOUT,Status.INCONCLUSIVE).contains(s.status())))return "FAILED";
         return candidate.present()?"PRIVATE_CANDIDATE":"ADMITTED";
     }
 }

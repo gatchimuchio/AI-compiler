@@ -255,6 +255,25 @@ final class R8NativeGuardLowering {
     static Access ordinaryAccess(R8WordBuilder b,Reg directory,Reference reference,Reg actor,Reg scope,Reg size,long alignment,boolean write,Label fail){
         return access(b,directory,reference,actor,scope,size,alignment,write,false,new AccessFailures(fail,fail,fail,fail,fail,fail),true,reference.registeredPath()!=null);
     }
+    static Reg sharedListContains(R8WordBuilder b,Reg directory,Reg list,Reg wanted,Label unknown){
+        Table ids=slice(b,directory,list,"ID_WORD",unknown);Reg i=b.fresh(),prior=b.fresh(),found=b.fresh();
+        for(Reg r:List.of(i,prior,found))b.literal(r,0);
+        Label loop=b.label("shared-use-membership"),done=b.label("shared-use-membership-ready");
+        b.mark(loop);b.branchZero(ult(b,i,ids.used()),done);Reg id=loadWord(b,row(b,ids,i,unknown),0);
+        require(b,ult(b,prior,id),unknown);b.move(prior,id);b.move(found,binary(b,"OR",found,eq(b,id,wanted)));
+        b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);return found;
+    }
+    /** The control lease belongs to the original scope. Dereference authority belongs to an admitted dependent descriptor. */
+    static void sharedMember(R8WordBuilder b,Reg directory,Reference ref,Reg shared,Reg actor,Reg scope,Label denied,Label unknown){
+        String h="DescriptorHeader",s="SharedScopeRecord";
+        equal(b,field(b,ref.descriptor(),h,"owner_actor_id"),actor,denied);
+        equal(b,field(b,ref.descriptor(),h,"scope_id"),scope,denied);
+        equal(b,field(b,ref.payload(),"ReferencePayload","owner_actor_id"),actor,denied);
+        Reg owner=lookup(b,table(b,directory,"OwnerScopeRecord",unknown),scope,unknown);
+        equal(b,field(b,owner,"OwnerScopeRecord","actor_id"),actor,denied);
+        nonzero(b,sharedListContains(b,directory,field(b,shared,s,"dependent_views"),field(b,ref.descriptor(),h,"descriptor_id"),unknown),denied);
+        nonzero(b,sharedListContains(b,directory,field(b,shared,s,"dependent_actors"),actor,unknown),denied);
+    }
     private static Access access(R8WordBuilder b,Reg directory,Reference reference,Reg actor,Reg scope,Reg size,long alignment,boolean write,boolean atomic,AccessFailures failures,boolean registeredScope,boolean direct){
         Label owner=failures.ownership(),rights=failures.rights(),range=failures.range(),overflow=failures.overflow(),align=failures.alignment(),unknown=failures.unknown();
         long right=write?3:1;constant(b,and(b,reference.rights(),b.literal(right)),right,rights);
@@ -278,7 +297,6 @@ final class R8NativeGuardLowering {
         constant(b,leaseState,R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),owner);
         equal(b,field(b,lease,"LeaseRecord","allocation_id"),reference.allocationId(),unknown);
         equal(b,field(b,lease,"LeaseRecord","generation"),reference.generation(),owner);
-        equal(b,field(b,lease,"LeaseRecord","holder_scope"),scope,owner);
         if(!direct){
             equal(b,field(b,reference.descriptor(),"DescriptorHeader","owner_actor_id"),actor,owner);
             equal(b,field(b,reference.descriptor(),"DescriptorHeader","scope_id"),scope,owner);
@@ -292,8 +310,12 @@ final class R8NativeGuardLowering {
         equal(b,field(b,shared,"SharedScopeRecord","original_owner"),field(b,reference.allocation(),a,"scope_id"),unknown);
         Reg quiescence=field(b,shared,"SharedScopeRecord","quiescence");
         require(b,not(b,eq(b,quiescence,b.literal(R8NativeSidecars.enumCode("ENUM_QUIESCENCE","UNKNOWN")))),unknown);
-        constant(b,quiescence,R8NativeSidecars.enumCode("ENUM_QUIESCENCE","ACTIVE"),owner);b.jump(shareReady);
-        b.mark(ordinaryLease);constant(b,share,0,unknown);b.mark(shareReady);
+        constant(b,quiescence,R8NativeSidecars.enumCode("ENUM_QUIESCENCE","ACTIVE"),owner);
+        equal(b,field(b,lease,"LeaseRecord","holder_scope"),field(b,shared,"SharedScopeRecord","original_owner"),unknown);
+        nonzero(b,field(b,reference.allocation(),a,"sync_binding_id"),unknown);
+        if(direct)b.jump(owner);else sharedMember(b,directory,reference,shared,actor,scope,owner,unknown);
+        b.jump(shareReady);
+        b.mark(ordinaryLease);constant(b,share,0,unknown);equal(b,field(b,lease,"LeaseRecord","holder_scope"),scope,owner);b.mark(shareReady);
         atMost(b,field(b,lease,"LeaseRecord","lower"),reference.offset(),range);
         Reg end=checkedAdd(b,reference.offset(),size,overflow);atMost(b,end,field(b,lease,"LeaseRecord","upper"),range);
         if(atomic){

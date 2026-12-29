@@ -114,7 +114,13 @@ final class R8RepairAdmission {
             same(prior.recordRef(),observed.presentSlot(stage,Role.RESULT,"ATTEMPT_GENERATION_RECORD"),"Actual failed attempt result binding");
             observed.requirePass(R8Product.Stage.MODEL_INVOKE);
             if(stage!=R8Product.Stage.EXTRACT)observed.requirePass(R8Product.Stage.EXTRACT);
-            if(stage==R8Product.Stage.EDIT_CHECK)observed.requirePass(R8Product.Stage.PARSE_VALIDATE);
+            if(stage==R8Product.Stage.EDIT_CHECK&&!observed.hasStage(R8Product.Stage.PARSE_VALIDATE,Status.PASS)){
+                if(mode!=Mode.EXPLICIT_USER_ACTION||!journal.failureOnlyEdit(terminal.operation()))throw blocked("Nonpassing validation cannot authorize ordinary repair of EDIT_CHECK");
+                ContentRef preservation=observed.presentSlot(stage,Role.VALIDATION,"PRESERVATION_REPORT");Map<String,Object> rejected=read(preservation,EDIT,"EditObservation");
+                same(store.identity().wire(),rejected.get("identity"),"Actual rejected preservation run");same(failedId,rejected.get("attempt_id"),"Actual rejected preservation attempt");same("FAIL",rejected.get("status"),"Actual preservation rejection");
+                same(R8ModelAttemptRecord.taggedRef(envelope.get("base_symbol")).wire(),rejected.get("base_ref"),"Actual rejected original base");same(R8ModelAttemptRecord.taggedRef(envelope.get("edit_contract")).wire(),rejected.get("contract_ref"),"Actual rejected original edit authority");
+                observed.presentSlot(stage,Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF");
+            }
             Map<String,Object> invocation=read(ContentRef.read(generation.get("invocation_ref")),MODEL,"Invocation");
             same("PASS",invocation.get("state"),"Prior actual model invocation completion");
             same(identity,invocation.get("identity"),"Prior invocation identity");

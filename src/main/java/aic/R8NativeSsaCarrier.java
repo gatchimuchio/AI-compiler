@@ -55,6 +55,10 @@ final class R8NativeSsaCarrier {
     private static Reg code(R8WordBuilder b,String type,String selected){return b.literal(R8NativeSidecars.enumCode(type,selected));}
     private static void equal(R8WordBuilder b,Reg left,Reg right,Label invalid){R8NativeGuardLowering.equal(b,left,right,invalid);}
     static Reg validate(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,Authority authority,Label unavailable,Label denied,Label unknown){
+        return validateStored(b,env,directory,source,value,moving,authority,null,unavailable,denied,unknown);
+    }
+    /** The caller has observed the exact current typed cell under access/ownership guards; a MOVE may consume only this stored owner. */
+    static Reg validateStored(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,Authority authority,Reg storedCell,Label unavailable,Label denied,Label unknown){
         if(!supports(value.type())||moving&&!value.type().movable())throw invalid("Exact nonordinary SSA carrier lifecycle required");
         env.actualContext();if(authority==null){b.jump(unavailable);return b.literal(0);}
         IdentityCurrent current=R8NativeActorLowering.currentIdentity(b,env.context(),unknown);equal(b,current.actorId(),env.actor(),unknown);equal(b,current.actorScope(),env.scope(),unknown);
@@ -68,7 +72,9 @@ final class R8NativeSsaCarrier {
             default->throw invalid("Invalid SSA carrier kind");
         };
         if(moving&&value.type().linear()){
-            R8NativeManagedLowering.guardStoredOwner(b,directory,result,b.literal(0),denied,unknown);R8NativeManagedLowering.guardCleanup(b,directory,result,b.literal(0),denied,unknown);
+            Reg permitted=storedCell==null?b.literal(0):storedCell,cellId=storedCell==null?b.literal(0):field(b,storedCell,"TypedCellRecord","cell_id");
+            if(storedCell!=null){equal(b,field(b,storedCell,"TypedCellRecord","descriptor_id"),result,unknown);expectedField(b,storedCell,"TypedCellRecord","value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),denied);}
+            R8NativeManagedLowering.guardStoredOwner(b,directory,result,permitted,denied,unknown);R8NativeManagedLowering.guardCleanup(b,directory,result,cellId,denied,unknown);
         }
         return result;
     }
@@ -141,21 +147,21 @@ final class R8NativeSsaCarrier {
         Reg handleState=ActorGeometry.get(b,actor,record,"handle_state"),actorState=ActorGeometry.get(b,actor,record,"actor_state");require(b,not(b,eq(b,handleState,b.literal(ActorGeometry.code("HANDLE","UNKNOWN")))),c.unknown());constant(b,handleState,ActorGeometry.code("HANDLE","JOINABLE"),c.denied());require(b,not(b,eq(b,actorState,b.literal(ActorGeometry.code("ACTOR","UNKNOWN")))),c.unknown());
         Reg admitted=b.literal(0);for(String state:List.of("STARTED","RUNNING","TERMINAL"))admitted=binary(b,"OR",admitted,eq(b,actorState,b.literal(ActorGeometry.code("ACTOR",state))));nonzero(b,admitted,c.denied());equal(b,actual.resultTypeIndex(),c.env().index(b,c.env().graph().type(c.value().type().field("result_type"))),c.unknown());return c.value().single();
     }
-    private static Reg contains(Context c,Table table,Reg wanted){
-        R8WordBuilder b=c.b();Reg i=b.fresh(),result=b.fresh(),prior=b.fresh();for(Reg r:List.of(i,result,prior))b.literal(r,0);Label loop=b.label("ssa-shared-membership"),done=b.label("ssa-shared-membership-ready");b.mark(loop);b.branchZero(ult(b,i,table.used()),done);Reg item=loadWord(b,row(b,table,i,c.unknown()),0);require(b,ult(b,prior,item),c.unknown());b.move(prior,item);b.move(result,binary(b,"OR",result,eq(b,item,wanted)));b.move(i,add(b,i,b.literal(1)));b.jump(loop);b.mark(done);return result;
-    }
     private static Reg reference(Context c,ReferenceGrant actual){
         grant(c,actual.grant());R8WordBuilder b=c.b();Type type=c.value().type();Reg id=c.value().single();Label nullRef=b.label("ssa-qualified-null"),done=b.label("ssa-qualified-reference-ready");b.branchZero(id,nullRef);
         Reference ref=R8NativeGuardLowering.reference(b,c.directory(),id,c.env().index(b,type),c.denied(),c.unknown());currentHolder(c,ref.descriptor());equal(b,field(b,ref.payload(),"ReferencePayload","owner_actor_id"),c.current().actorId(),c.denied());
         List<Reg> found=List.of(actual.allocation(),actual.generation(),actual.offset(),actual.lower(),actual.upper(),actual.rights(),actual.lifetime(),actual.lease(),actual.logicalView());List<Reg> expected=List.of(ref.allocationId(),ref.generation(),ref.offset(),ref.lower(),ref.upper(),ref.rights(),ref.life(),ref.leaseId(),field(b,ref.payload(),"ReferencePayload","logical_view_id"));for(int i=0;i<found.size();i++)equal(b,found.get(i),expected.get(i),c.unknown());
         nonzero(b,actual.scopeEvidence(),c.unavailable());nonzero(b,actual.membershipEvidence(),c.unavailable());constant(b,ref.rights(),type.field("rights").equals("RW")?3:1,c.denied());nonzero(b,ref.leaseId(),c.denied());
-        Reg lease=lookup(b,table(b,c.directory(),LEASE,c.unknown()),ref.leaseId(),c.unknown());leaseLive(c,lease);equal(b,field(b,lease,LEASE,"allocation_id"),ref.allocationId(),c.unknown());equal(b,field(b,lease,LEASE,"generation"),ref.generation(),c.unknown());equal(b,field(b,lease,LEASE,"holder_scope"),actual.leaseHolder(),c.denied());equal(b,actual.leaseHolder(),c.current().actorScope(),c.denied());atMost(b,field(b,lease,LEASE,"lower"),ref.lower(),c.denied());atMost(b,ref.upper(),field(b,lease,LEASE,"upper"),c.denied());expectedField(b,lease,LEASE,"access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","SHARED_SYNC"),c.denied());
+        Reg lease=lookup(b,table(b,c.directory(),LEASE,c.unknown()),ref.leaseId(),c.unknown());leaseLive(c,lease);equal(b,field(b,lease,LEASE,"allocation_id"),ref.allocationId(),c.unknown());equal(b,field(b,lease,LEASE,"generation"),ref.generation(),c.unknown());equal(b,field(b,lease,LEASE,"holder_scope"),actual.leaseHolder(),c.denied());atMost(b,field(b,lease,LEASE,"lower"),ref.lower(),c.denied());atMost(b,ref.upper(),field(b,lease,LEASE,"upper"),c.denied());expectedField(b,lease,LEASE,"access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","SHARED_SYNC"),c.denied());
         nonzero(b,actual.share(),c.denied());equal(b,field(b,lease,LEASE,"shared_scope"),actual.share(),c.unknown());Reg shared=lookup(b,table(b,c.directory(),SHARED,c.unknown()),actual.share(),c.unknown()),mode=field(b,shared,SHARED,"mode"),quiescence=field(b,shared,SHARED,"quiescence");require(b,not(b,eq(b,quiescence,code(b,"ENUM_QUIESCENCE","UNKNOWN"))),c.unknown());constant(b,quiescence,R8NativeSidecars.enumCode("ENUM_QUIESCENCE","ACTIVE"),c.denied());
         String access=type.field("access_mode");if(access.equals("ATOMIC"))constant(b,mode,R8NativeSidecars.enumCode("ENUM_SHARED_MODE","ATOMIC_ONLY"),c.denied());else if(access.equals("MUTEX_PROTECTED"))constant(b,mode,R8NativeSidecars.enumCode("ENUM_SHARED_MODE","MUTEX_PROTECTED"),c.denied());else require(b,binary(b,"OR",eq(b,mode,code(b,"ENUM_SHARED_MODE","ATOMIC_ONLY")),eq(b,mode,code(b,"ENUM_SHARED_MODE","MUTEX_PROTECTED"))),c.denied());
         equal(b,field(b,ref.allocation(),ALLOCATION,"shared_mode"),mode,c.unknown());equal(b,field(b,shared,SHARED,"original_owner"),field(b,ref.allocation(),ALLOCATION,"scope_id"),c.unknown());equal(b,field(b,ref.allocation(),ALLOCATION,"sync_binding_id"),actual.syncBinding(),c.unknown());nonzero(b,actual.syncBinding(),c.denied());
-        Reg scope=lookup(b,table(b,c.directory(),"OwnerScopeRecord",c.unknown()),actual.leaseHolder(),c.unknown());equal(b,field(b,scope,"OwnerScopeRecord","actor_id"),c.current().actorId(),c.denied());
-        if(type.field("ownership").equals("SHARED_SYNC")){equal(b,field(b,shared,SHARED,"original_owner"),actual.leaseHolder(),c.denied());constant(b,field(b,lease,LEASE,"parent_lease"),0,c.unknown());}
-        else{Table views=slice(b,c.directory(),field(b,shared,SHARED,"dependent_views"),"ID_WORD",c.unknown()),actors=slice(b,c.directory(),field(b,shared,SHARED,"dependent_actors"),"ID_WORD",c.unknown());nonzero(b,contains(c,views,id),c.denied());nonzero(b,contains(c,actors,c.current().actorId()),c.denied());}
+        equal(b,field(b,shared,SHARED,"original_owner"),actual.leaseHolder(),c.unknown());
+        if(type.field("ownership").equals("SHARED_SYNC")){
+            equal(b,actual.leaseHolder(),c.current().actorScope(),c.denied());Reg scope=lookup(b,table(b,c.directory(),"OwnerScopeRecord",c.unknown()),actual.leaseHolder(),c.unknown());
+            equal(b,field(b,scope,"OwnerScopeRecord","actor_id"),c.current().actorId(),c.denied());constant(b,field(b,lease,LEASE,"parent_lease"),0,c.unknown());
+            constant(b,sharedListContains(b,c.directory(),field(b,shared,SHARED,"dependent_views"),id,c.unknown()),0,c.unknown());
+        }else{sharedMember(b,c.directory(),ref,shared,c.current().actorId(),c.current().actorScope(),c.denied(),c.unknown());}
         Label noView=b.label("ssa-qualified-no-view");b.branchZero(actual.logicalView(),noView);Reg view=lookup(b,table(b,c.directory(),"LogicalViewRecord",c.unknown()),actual.logicalView(),c.unknown());equal(b,field(b,view,"LogicalViewRecord","allocation_id"),ref.allocationId(),c.unknown());equal(b,field(b,view,"LogicalViewRecord","generation"),ref.generation(),c.unknown());atMost(b,field(b,view,"LogicalViewRecord","index"),field(b,view,"LogicalViewRecord","count"),c.denied());expectedField(b,view,"LogicalViewRecord","owner_kind",R8NativeSidecars.enumCode("ENUM_OWNER_KIND","LEASE"),c.unknown());equal(b,field(b,view,"LogicalViewRecord","owner_or_lease_id"),ref.leaseId(),c.unknown());b.mark(noView);b.jump(done);
         b.mark(nullRef);if(!R8TypedCore.bool(type.definition(),"nullable"))b.jump(c.denied());for(Reg r:List.of(actual.allocation(),actual.generation(),actual.offset(),actual.lower(),actual.upper(),actual.rights(),actual.lifetime(),actual.lease(),actual.leaseHolder(),actual.share(),actual.syncBinding(),actual.logicalView()))constant(b,r,0,c.unknown());b.mark(done);return id;
     }

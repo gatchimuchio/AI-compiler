@@ -78,7 +78,7 @@ final class R8StageJournal {
         final LinkedHashSet<ContentRef> outputs=new LinkedHashSet<>();
         Status status=Status.NOT_RUN;ContentRef latest,resource=ContentRef.notCreated("No resource ledger observed");
         List<ContentRef> inputs;List<Diagnostic> diagnostics=List.of();Instant started,completed;
-        boolean closed,externalStart,commitObserved;StageView persisted;
+        boolean closed,externalStart,commitObserved,rejectedPrivatePatch;Operation failedContainment;StageView persisted;
         State(Operation op,List<ContentRef> inputs,List<Dependency> predecessors){operation=op;this.inputs=List.copyOf(inputs);dependencies=List.copyOf(predecessors);}
     }
     private final R8EvidenceStore store;private final RunIdentity identity;
@@ -142,7 +142,22 @@ final class R8StageJournal {
         usable();return state(operation).bindings.values().stream().anyMatch(b->b.output().role()==role&&b.output().content().equals(content));
     }
     synchronized boolean selectsAttempt(Operation operation,String attempt){
-        usable();return state(operation).dependencies.stream().anyMatch(d->d.use()==DependencyUse.SELECTED_ATTEMPT&&Objects.equals(attempt,d.predecessor().attemptId()));
+        return selectedAttempts(operation).stream().anyMatch(a->a.id().equals(attempt));
+    }
+    synchronized List<Attempt> selectedAttempts(Operation operation){
+        usable();Set<String> ids=new LinkedHashSet<>();Set<Operation> visited=new HashSet<>();List<Operation> remaining=new ArrayList<>(List.of(operation));
+        while(!remaining.isEmpty()){
+            Operation current=remaining.remove(remaining.size()-1);if(!visited.add(current))continue;
+            for(Dependency d:state(current).dependencies){
+                if(d.use()==DependencyUse.SELECTED_ATTEMPT&&d.predecessor().attemptId()!=null)ids.add(d.predecessor().attemptId());
+                if(d.use()==DependencyUse.SELECTED_ATTEMPT||d.use()==DependencyUse.PRIOR_STAGE)remaining.add(d.predecessor());
+            }
+        }
+        return ids.stream().map(this::actualAttempt).toList();
+    }
+    synchronized boolean failureOnlyEdit(Operation operation){State s=state(operation);return s.rejectedPrivatePatch||s.failedContainment!=null;}
+    synchronized ContentRef actualBoundOutput(Operation operation,Role role,String slot){
+        usable();State s=state(operation);Binding b=s.bindings.get(new Slot(role,slot));if(b==null)throw invalid("Actual producer role/slot missing");present(b.output.content());return b.output.content();
     }
     private Map<String,Object> repairPlan(Attempt attempt){
         present(attempt.cause());Map<String,Object> plan=store.readJson(attempt.cause());R8Schema.ofAsset("DP03_FinalModelContracts.schema.json").validate("RepairPlan",plan);
@@ -170,6 +185,31 @@ final class R8StageJournal {
         List<ContentRef> admitted=checkedInputs(operation,dependencies,inputs,false);
         State s=new State(operation,withPredecessors(admitted,dependencies),dependencies);operations.put(operation.id(),s);
         persistTransition(s,ContentRef.notCreated("Initial occurrence declaration"));return operation;
+    }
+    /** A private Patch rejected before a Symbol exists has an EDIT_CHECK failure occurrence, never a successful parse. */
+    synchronized Operation openRejectedPrivatePatch(String operationId,Operation extracted,R8EditTransaction.Baseline base,ContentRef patch,
+                                                     R8EditTransaction.PatchResult rejected,ContentRef observation,List<ContentRef> inputs,List<Dependency> originalDependencies){
+        usable();if(rejected.success()||rejected.failure()==null||!"E_PRESERVATION_MISMATCH".equals(rejected.failure().code())||base.store!=store)throw invalid("Actual private preservation rejection required");base.scope.requireCurrent(store);
+        Attempt attempt=actualAttempt(extracted.attemptId());if(extracted.stage()!=R8Product.Stage.EXTRACT||!requiresOriginalEditCheck(attempt)||!requireOutput(extracted,Role.EXTRACTED,"SYMBOL_OR_PATCH_BYTES").equals(patch))throw invalid("Exact actual extracted original edit Patch required");
+        present(observation);Map<String,Object> proof=store.readJson(observation);R8Schema.ofAsset("DP17_EditContract.candidate.schema.json").validate("EditObservation",proof);same(identity.wire(),proof.get("identity"),"Private rejection run");same(attempt.id(),proof.get("attempt_id"),"Private rejection attempt");same(base.base(),ContentRef.read(proof.get("base_ref")),"Private rejection original base");same(base.contractRef(),ContentRef.read(proof.get("contract_ref")),"Private rejection authority");same(patch,ContentRef.read(proof.get("patch_ref")),"Private rejection patch");same("FAIL",proof.get("status"),"Private rejection state");same(R8EvidenceStore.Availability.NOT_CREATED,ContentRef.read(proof.get("candidate_ref")).availability(),"Private rejection candidate absence");
+        if(Json.array(proof.get("diagnostics")).stream().map(Json::object).noneMatch(d->"E_PRESERVATION_MISMATCH".equals(d.get("code"))&&"EDIT_CHECK".equals(d.get("stage"))&&"NO_EFFECT".equals(d.get("effects_state"))))throw invalid("Private rejection lacks exact no-effect preservation diagnostic");
+        Set<ContentRef> actualInputs=new LinkedHashSet<>(inputs);actualInputs.add(patch);actualInputs.add(observation);List<Dependency> dependencies=new ArrayList<>(List.of(dependency(extracted,DependencyUse.PRIOR_STAGE,ContentRef.notCreated("Direct private rejection source"))));for(Dependency d:originalDependencies){if(d.use()!=DependencyUse.ORIGINAL_BASE)throw invalid("Private rejection predecessor must preserve original base");dependencies.add(d);}Operation operation=open(R8Product.Stage.EDIT_CHECK,attempt.id(),operationId,List.copyOf(actualInputs),dependencies);state(operation).rejectedPrivatePatch=true;return operation;
+    }
+    /** Record the independently observed forbidden preservation difference of an otherwise typed candidate.
+     * The failed containment remains a failed parse; this occurrence can only end in FAIL. */
+    synchronized Operation openObservedPreservationFailure(String operationId,Operation extracted,Operation parse,
+            R8EditTransaction.Baseline base,ContentRef raw,R8EditEvidence.Comparison comparison,List<ContentRef> inputs,List<Dependency> originals){
+        usable();base.scope.requireCurrent(store);Attempt attempt=actualAttempt(extracted.attemptId());State parsed=state(parse);
+        if(base.store!=store||!requiresOriginalEditCheck(attempt)||parse.stage()!=R8Product.Stage.PARSE_VALIDATE||!extracted.attemptId().equals(parse.attemptId())||parsed.status!=Status.FAIL||comparison.status()!=Status.FAIL)throw invalid("Actual failed containment and forbidden comparison required");
+        if(parsed.diagnostics.stream().noneMatch(d->"SCOPE_CLOSURE_MISS".equals(d.category())&&"E_MODEL_RESPONSE".equals(d.code())))throw invalid("Actual scope containment failure required");
+        Map<String,Object> validation=store.readJson(actualBoundOutput(parse,Role.VALIDATION,"SEMANTIC_REPORT"));same("PASS",validation.get("status"),"Actual full validation status");same(raw,ContentRef.read(validation.get("raw_ref")),"Actual full validated candidate");
+        ContentRef containment=actualBoundOutput(parse,Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT");same("FAIL",store.readJson(containment).get("status"),"Actual containment status");
+        present(comparison.observation());present(comparison.structure());present(comparison.fullDiff());Map<String,Object> proof=store.readJson(comparison.observation());R8Schema.ofAsset("DP17_EditContract.candidate.schema.json").validate("EditObservation",proof);
+        same(identity.wire(),proof.get("identity"),"Observed preservation run");same(attempt.id(),proof.get("attempt_id"),"Observed preservation attempt");same(base.base(),ContentRef.read(proof.get("base_ref")),"Observed preservation original base");same(base.contractRef(),ContentRef.read(proof.get("contract_ref")),"Observed preservation authority");same(raw,ContentRef.read(proof.get("candidate_ref")),"Observed preservation candidate");same("FAIL",proof.get("status"),"Observed preservation failure");
+        if(comparison.diagnostics().stream().noneMatch(d->d.stage()==R8Product.Stage.EDIT_CHECK&&"E_PRESERVATION_MISMATCH".equals(d.code())))throw invalid("Actual forbidden preservation diagnostic required");
+        List<Dependency> dependencies=new ArrayList<>(List.of(dependency(extracted,DependencyUse.PRIOR_STAGE,ContentRef.notCreated("Actual extraction source")),dependency(parse,DependencyUse.PRIOR_STAGE,ContentRef.notCreated("Actual failed containment with full validation"))));
+        for(Dependency d:originals){if(d.use()!=DependencyUse.ORIGINAL_BASE)throw invalid("Preservation failure predecessor must retain original base");dependencies.add(d);}Set<ContentRef> actualInputs=new LinkedHashSet<>(inputs);actualInputs.add(raw);actualInputs.add(comparison.observation());actualInputs.add(comparison.structure());actualInputs.add(comparison.fullDiff());actualInputs.add(containment);
+        Operation operation=open(R8Product.Stage.EDIT_CHECK,attempt.id(),operationId,List.copyOf(actualInputs),dependencies);state(operation).failedContainment=parse;return operation;
     }
     synchronized void ready(Operation operation,List<ContentRef> inputs,ContentRef resource){
         usable();State s=state(operation);same(Status.NOT_RUN,s.status,"READY predecessor state");requireOpen(s);checked(resource);
@@ -214,7 +254,9 @@ final class R8StageJournal {
             case SELECTED_ATTEMPT->{present(d.justification());if(op.stage()!=R8Product.Stage.VERIFY&&op.stage()!=R8Product.Stage.RESULT_COMMIT||prior.stage().ordinal()>=op.stage().ordinal())throw invalid("Invalid selected attempt predecessor");}
             case TERMINAL_RESULT->{present(d.justification());if(op.stage()!=R8Product.Stage.RESULT_COMMIT||prior.stage()==R8Product.Stage.RESULT_COMMIT)throw invalid("Invalid terminal result predecessor");if(ready&&!p.closed)throw invalid("Result has unresolved predecessor");return;}
         }
-        if(ready&&p.status!=Status.PASS&&p.status!=Status.NOT_APPLICABLE)throw invalid("Required predecessor has no successful actual result");
+        if(ready&&p.status!=Status.PASS&&p.status!=Status.NOT_APPLICABLE){
+            State consumer=state(op);if(consumer.failedContainment!=prior||d.use()!=DependencyUse.PRIOR_STAGE||p.status!=Status.FAIL)throw invalid("Required predecessor has no successful actual result");
+        }
     }
     private void requireStageChain(State s){
         Set<R8Product.Stage> direct=new HashSet<>();for(Dependency d:s.dependencies)if(state(d.predecessor()).status==Status.PASS)direct.add(d.predecessor().stage());
@@ -223,7 +265,7 @@ final class R8StageJournal {
             case REQUEST_CHECK,RESULT_COMMIT->Set.of();case AUTHORIZATION->Set.of(R8Product.Stage.REQUEST_CHECK);
             case MODEL_PREPARE->Set.of(R8Product.Stage.AUTHORIZATION);case MODEL_INVOKE->Set.of(R8Product.Stage.MODEL_PREPARE);case EXTRACT->Set.of(R8Product.Stage.MODEL_INVOKE);
             case PARSE_VALIDATE->attempt!=null&&attempt.kind()!=AttemptKind.DIRECT&&attempt.kind()!=AttemptKind.VERIFY?Set.of(R8Product.Stage.EXTRACT):Set.of(R8Product.Stage.AUTHORIZATION);
-            case EDIT_CHECK->Set.of(R8Product.Stage.PARSE_VALIDATE);
+            case EDIT_CHECK->s.rejectedPrivatePatch||s.failedContainment!=null?Set.of(R8Product.Stage.EXTRACT):Set.of(R8Product.Stage.PARSE_VALIDATE);
             case LOWER->requiresOriginalEditCheck(attempt)?Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK):Set.of(R8Product.Stage.PARSE_VALIDATE);
             case ENCODE->Set.of(R8Product.Stage.LOWER);case OBJECT_WRITE->Set.of(R8Product.Stage.ENCODE);
             case LINK->attempt!=null&&attempt.kind()==AttemptKind.VERIFY?Set.of(R8Product.Stage.AUTHORIZATION):Set.of(R8Product.Stage.OBJECT_WRITE);
@@ -425,6 +467,7 @@ final class R8StageJournal {
                 case "CLAUSES:REALIZATION_TRACE"->"ClauseRealizationTrace";default->null;
             };
         }
+        if(def==null&&out.role()==Role.RESULT&&slot.equals("SELECTED_REVISION")){asset="DP17_FinalRevisionArtifacts.schema.json";def="RevisionState";}
         if(def==null&&out.role()==Role.IR&&slot.equals("TYPED_IR")){asset="DP05_FinalValidationArtifacts.schema.json";def="TypedIR";}
         if(def==null&&out.role()==Role.VALIDATION&&slot.equals("SEMANTIC_REPORT")){asset="DP05_FinalValidationArtifacts.schema.json";def="ValidationRecord";}
         if(def==null&&out.role()==Role.VALIDATION&&slot.matches("LAYOUT_RECORD/(0|[1-9][0-9]*)")){asset="DP07_FinalLayoutArtifacts.schema.json";def="LayoutRecord";}
@@ -506,7 +549,7 @@ final class R8StageJournal {
     }
     synchronized ContentRef finish(Operation operation,Status status,List<ContentRef> outputs,List<Diagnostic> diagnostics,ContentRef resource){
         usable();State s=state(operation);requireOpen(s);same(Status.RUNNING,s.status,"Terminal predecessor state");
-        if(!status.terminal()||status==Status.NOT_APPLICABLE)throw invalid("Invalid started-stage terminal state");
+        if(!status.terminal()||status==Status.NOT_APPLICABLE||(s.rejectedPrivatePatch||s.failedContainment!=null)&&status!=Status.FAIL)throw invalid("Invalid started-stage terminal state");
         List<ContentRef> listed=List.copyOf(outputs);Set<ContentRef> unique=new LinkedHashSet<>(listed);if(unique.size()!=listed.size()||!unique.equals(s.outputs))throw invalid("Terminal outputs must be actual role-bound content");
         checked(resource);validateDiagnostics(s,status,diagnostics,true);
         if(status==Status.PASS){requirePassOutputs(s);if(operation.stage()==R8Product.Stage.RESULT_COMMIT&&!s.commitObserved)throw invalid("Commit PASS requires actual distinct commit observation");}
@@ -539,7 +582,7 @@ final class R8StageJournal {
         if(status==Status.UNKNOWN&&s.externalStart&&diagnostics.stream().noneMatch(d->d.effects()==Effects.UNKNOWN||d.effects()==Effects.PARTIAL))throw invalid("Unknown actual external outcome lacks unresolved effect diagnostic");
     }
     private static final Set<Slot> READY_COMMIT=Set.of(new Slot(Role.RESOURCE_LEDGER,"PUBLICATION_GATE"),new Slot(Role.RESOURCE_LEDGER,"DEADLINE_CHECK"),new Slot(Role.RESOURCE_LEDGER,"FINAL_RESOURCE_EVIDENCE"),
-            new Slot(Role.RESULT,"STAGED_RUN_RESULT"),new Slot(Role.BUILD_RECORD,"ACTUAL_PROVENANCE"),new Slot(Role.AUTHORIZATION,"COMMIT_GRANT"),new Slot(Role.RESULT,"RUN_RESULT"));
+            new Slot(Role.RESULT,"STAGED_RUN_RESULT"),new Slot(Role.RESULT,"SELECTED_REVISION"),new Slot(Role.BUILD_RECORD,"ACTUAL_PROVENANCE"),new Slot(Role.AUTHORIZATION,"COMMIT_GRANT"),new Slot(Role.RESULT,"RUN_RESULT"));
     private static final Map<R8Product.Stage,Set<String>> SLOTS=Map.ofEntries(
             Map.entry(R8Product.Stage.REQUEST_CHECK,Set.of("RAW_REQUEST:STORED_ORIGINAL","RAW_REQUEST:SOURCE_ACQUISITION","CLAUSES:INTAKE_CANDIDATE","CLAUSES:CONFIRMED_CLAUSE_MAP","CLAUSES:REQUEST_ENVELOPE","CLAUSES:INTENT_PLAN","CLAUSES:INTAKE_CONFIRMATION","CLAUSES:INTAKE_DECISION","CLAUSES:INTENT_OPERATION_GRAPH","ORACLE:ORIGIN_RECORDS","ORACLE:FIXED_INPUT_BANK","ORACLE:SCOPE_BINDING_RECORD")),
             Map.entry(R8Product.Stage.AUTHORIZATION,Set.of("AUTHORIZATION:ACCEPTED_GRANT","RESOURCE_LEDGER:ADMISSION_SNAPSHOT","RESOURCE_LEDGER:GUARD_BINDING_AND_MEASUREMENT_PLAN")),

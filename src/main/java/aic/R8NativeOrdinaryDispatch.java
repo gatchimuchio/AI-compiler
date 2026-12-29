@@ -29,6 +29,7 @@ final class R8NativeOrdinaryDispatch {
     /** Raw carriers may contain unproved address bits. An optional exact pin is retained separately, never reconstructed from bits. */
     record RawStorageGrant(StorageGrant storage,Reg targetProfile,Reg unsafeScope,Reg scopeAuthority,Reg proofId,Reg proofGeneration,Reg proofAuthority,Reg pinLease,Reg pinHolderScope){}
     record FunctionStorageGrant(StorageGrant storage,Reg codeIdentity,Reg moduleIdentity,Reg moduleGeneration,Reg functionIdentity,Reg signatureIdentity,Reg abiIdentity,Reg codeEvidence,Reg moduleLiveness){}
+    record ReferenceStorageGrant(StorageGrant storage,R8NativeSsaCarrier.Authority carrierAuthority){}
     interface Authority {
         /** Actual exclusively reserved race scratch, obtained before acquiring the directory gate. */
         R8NativeRaceLowering.Staging stage(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label invalid);
@@ -38,6 +39,8 @@ final class R8NativeOrdinaryDispatch {
         RawStorageGrant rawStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg bits,boolean read,boolean move,Label unavailable,Label denied,Label invalid);
         /** Actual current function/ABI/signature/module registry proof; raw descriptor bits alone confer no callable authority. */
         FunctionStorageGrant functionStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg descriptor,boolean read,boolean move,Label unavailable,Label denied,Label invalid);
+        /** Actual destination lifetime/lease scope and the separate qualified reference carrier authority. */
+        ReferenceStorageGrant qualifiedReferenceStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg descriptor,boolean read,boolean move,Label unavailable,Label denied,Label invalid);
         /** Actual protected source occurrence; prepublish private clock storage but do not advance the actor clock. */
         Occurrence prepare(R8WordBuilder b,Runtime runtime,Reg directory,Node node,boolean nonempty,Label unavailable,Label invalid);
         /** Retain actual observed effect before normal continuation. No external provider call while a metadata gate is held. */

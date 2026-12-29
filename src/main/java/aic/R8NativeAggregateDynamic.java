@@ -20,7 +20,7 @@ final class R8NativeAggregateDynamic {
     private static final String C="TypedCellRecord",A="AllocationHeader",S="SliceDescriptor";
     private R8NativeAggregateDynamic(){}
     static boolean supports(Graph graph,Type element){
-        return R8NativeAggregateMemory.supports(graph,element)&&R8NativeAggregateMemory.supportsArrayElement(graph,element);
+        return R8NativeAggregateMemory.supportsArrayElement(graph,element)&&(R8NativeAggregateMemory.supports(graph,element)||R8NativeAggregateMemory.requiresDynamicCarrier(graph,element));
     }
     private static BigInteger maximum(Graph graph,Type type){
         return switch(type.kind()){
@@ -36,10 +36,10 @@ final class R8NativeAggregateDynamic {
         return checkedMultiply(b,length,words.longValueExact(),overflow);
     }
     record Initial(List<ArrayElement> elements,Reg cells,Reg paths){Initial{elements=List.copyOf(elements);}}
-    static Initial prepareInitial(R8WordBuilder b,Environment env,Reg directory,List<ValueShape> values,Label conflict,Label limit,Label invalid){
+    static Initial prepareInitial(R8WordBuilder b,Environment env,Reg directory,List<ValueShape> values,R8NativeAggregateMemory.DynamicBinding carriers,Label conflict,Label limit,Label invalid){
         List<ArrayElement> result=new ArrayList<>();Reg count=b.fresh(),paths=b.fresh();b.literal(count,0);b.literal(paths,0);
         for(int i=0;i<values.size();i++){
-            ArrayElement next=R8NativeAggregateMemory.prepareArrayElement(b,env,directory,values.get(i),b.literal(i),conflict,invalid,limit,invalid);
+            ArrayElement next=R8NativeAggregateMemory.prepareArrayElement(b,env,directory,values.get(i),b.literal(i),carriers,conflict,invalid,limit,invalid);
             R8NativeAggregateMemory.forEachArrayOwner(b,next,descriptor->{for(ArrayElement prior:result)
                 R8NativeAggregateMemory.forEachArrayOwner(b,prior,other->constant(b,eq(b,descriptor,other),0,conflict));});
             b.move(count,checkedAdd(b,count,next.cellCount(),limit));b.move(paths,checkedAdd(b,paths,next.pathBytes(),limit));result.add(next);
@@ -75,17 +75,20 @@ final class R8NativeAggregateDynamic {
                 field(b,view.allocation(),A,"lifetime_id"),actual.rootPath());
         return new R8NativeMemoryTransaction.AccessPlan(ref,new Access(address,actual.lower(),b.literal(actual.size()),view.allocation(),view.initMap()),actual.root(),zero,read,write);
     }
+    private static R8NativeAggregateMemory.DynamicBacking currentBacking(R8WordBuilder b,View view,Reg length,long stride){
+        return new R8NativeAggregateMemory.DynamicBacking(view.allocationId(),view.generation(),field(b,view.descriptor(),"DescriptorHeader","descriptor_id"),field(b,view.allocation(),A,"owner_actor_id"),field(b,view.allocation(),A,"scope_id"),field(b,view.allocation(),A,"lifetime_id"),view.base(),field(b,view.allocation(),A,"size_bytes"),length,view.capacity(),field(b,view.allocation(),A,"charge_id"),stride,false);
+    }
     private static void outer(R8WordBuilder b,Reg directory,ValueShape array,Label conflict,Label invalid){
         R8NativeManagedLowering.guardStoredOwner(b,directory,array.word(0,64),b.literal(0),conflict,invalid);
     }
-    static Values preparedRead(R8WordBuilder b,Environment env,Reg directory,Indexed actual,ValueShape value,boolean move,Label conflict,Label limit,Label invalid){
+    static Values preparedRead(R8WordBuilder b,Environment env,Reg directory,Indexed actual,ValueShape value,boolean move,R8NativeAggregateMemory.DynamicBinding carriers,Label conflict,Label limit,Label invalid){
         long stride=env.layouts().get(value.type().id()).stride().longValueExact();
         R8NativeDynamicLowering.leaseAccess(b,actual.view(),directory,actual.lower(),b.literal(actual.size()),actual.index(),checkedAdd(b,actual.index(),b.literal(1),invalid),stride,move,conflict,invalid);
-        return R8NativeAggregateMemory.prepareValues(b,env,directory,access(b,actual,true,move,invalid),value,true,move,null,null,invalid,limit,conflict,invalid,invalid);
+        return R8NativeAggregateMemory.prepareDynamicValues(b,env,directory,access(b,actual,true,move,invalid),value,move,carriers,currentBacking(b,actual.view(),actual.view().length(),stride),actual.index(),conflict,limit,invalid);
     }
-    static void get(R8WordBuilder b,ValueShape input,Reg index,ValueShape result,Environment env,Reg directory,Label range,Label conflict,Label invalid){
+    static void get(R8WordBuilder b,ValueShape input,Reg index,ValueShape result,Environment env,Reg directory,R8NativeAggregateMemory.DynamicBinding carriers,Label range,Label conflict,Label invalid){
         View view=R8NativeDynamicLowering.view(b,input,env,directory,invalid);outer(b,directory,input,conflict,invalid);require(b,ult(b,index,view.length()),range);
-        preparedRead(b,env,directory,indexed(b,env,directory,view,result.type(),index,invalid),result,false,conflict,invalid,invalid);
+        preparedRead(b,env,directory,indexed(b,env,directory,view,result.type(),index,invalid),result,false,carriers,conflict,invalid,invalid);
     }
     private static Reg trusted(R8WordBuilder b,Table table,Reg identity){
         Reg lo=b.fresh(),hi=b.fresh(),mid=b.fresh();b.literal(lo,0);b.move(hi,table.used());
@@ -106,14 +109,18 @@ final class R8NativeAggregateDynamic {
         b.branchZero(eq(b,field(b,first,"PathStepRecord","value_lo"),actual.index()),next);
         atMost(b,actual.lower(),field(b,cell,C,"lower"),invalid);atMost(b,field(b,cell,C,"upper"),actual.upper(),invalid);
         Reg state=field(b,cell,C,"value_state");constant(b,eq(b,state,code(b,"ENUM_VALUE_STATE","UNKNOWN")),0,invalid);
-        b.branchZero(eq(b,state,code(b,"ENUM_VALUE_STATE","VALID")),next);
+        Label inactive=b.label("aggregate-array-historical-cell");b.branchZero(eq(b,state,code(b,"ENUM_VALUE_STATE","VALID")),inactive);
         Reg descriptor=field(b,cell,C,"descriptor_id"),kind=lookup(b,types,field(b,cell,C,"type_index"),invalid);
         Reg linear=and(b,field(b,kind,"TypeLayoutRecord","lifecycle_flags"),b.literal(128));
         R8NativeManagedLowering.guardCleanup(b,directory,descriptor,field(b,cell,C,"cell_id"),conflict,invalid);
         Label notOwner=b.label("aggregate-array-nonowner");b.branchZero(descriptor,notOwner);b.branchZero(linear,notOwner);
         Reg matched=b.fresh();b.literal(matched,0);
         R8NativeAggregateMemory.forEachOwnedLeaf(b,values,(t,owned,id)->{Label different=b.label("aggregate-array-other-owner");b.branchZero(eq(b,owned,cell),different);equal(b,id,descriptor,invalid);b.literal(matched,1);b.mark(different);});
-        nonzero(b,matched,conflict);b.mark(notOwner);b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
+        nonzero(b,matched,conflict);b.mark(notOwner);b.jump(next);
+        b.mark(inactive);require(b,binary(b,"OR",eq(b,state,code(b,"ENUM_VALUE_STATE","MOVED")),binary(b,"OR",eq(b,state,code(b,"ENUM_VALUE_STATE","INVALIDATED")),eq(b,state,code(b,"ENUM_VALUE_STATE","UNINITIALIZED")))),invalid);
+        expectedField(b,cell,C,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","UNINITIALIZED"),invalid);
+        constant(b,field(b,cell,C,"descriptor_id"),0,invalid);constant(b,field(b,cell,C,"owner_scope"),0,invalid);
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
     }
     private static void clearCells(R8WordBuilder b,Indexed actual,boolean move){
         Reg i=b.fresh();b.literal(i,0);Label scan=b.label("aggregate-array-clear"),next=b.label("aggregate-array-clear-next"),done=b.label("aggregate-array-cleared");
@@ -121,39 +128,34 @@ final class R8NativeAggregateDynamic {
         Reg cell=trusted(b,actual.cells(),loadWord(b,add(b,actual.ids().base(),binary(b,"SHL",i,b.literal(3))),0));
         Reg path=trusted(b,actual.slices(),field(b,cell,C,"path_slice")),first=field(b,path,S,"base");
         b.branchZero(eq(b,loadWord(b,first,R8NativeSidecars.fieldOffset("PathStepRecord","value_lo")),actual.index()),next);
-        b.branchZero(eq(b,field(b,cell,C,"value_state"),code(b,"ENUM_VALUE_STATE","VALID")),next);
+        Label inactive=b.label("aggregate-array-clear-retained-tag");b.branchZero(eq(b,field(b,cell,C,"value_state"),code(b,"ENUM_VALUE_STATE","VALID")),inactive);
         setField(b,cell,C,"value_state",code(b,"ENUM_VALUE_STATE",move?"MOVED":"INVALIDATED"));
-        setField(b,cell,C,"initialized",code(b,"ENUM_INIT_STATE","UNINITIALIZED"));
+        setField(b,cell,C,"initialized",code(b,"ENUM_INIT_STATE","UNINITIALIZED"));b.mark(inactive);
         for(String f:List.of("active_member","tag_present","tag_type","tag_lo","tag_hi","owner_scope","descriptor_id"))setField(b,cell,C,f,b.literal(0));
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
     }
     private static void uniqueInput(R8WordBuilder b,ArrayElement element,ValueShape outer,Label conflict){
         R8NativeAggregateMemory.forEachArrayOwner(b,element,descriptor->constant(b,eq(b,descriptor,outer.word(0,64)),0,conflict));
     }
-    private static void retirementRoots(R8WordBuilder b,Environment env,R8NativeArenaAllocator.Runtime runtime,Reg directory,Indexed actual,Values read,
-                                        R8NativeContainedRetirement.Work retirement,Label growth,Label conflict,Label cleanup,Label invalid){
-        R8NativeAggregateMemory.forEachOwnedLeaf(b,read,(t,cell,id)->{
-            if(retirement==null)b.jump(cleanup);
-            else R8NativeContainedRetirement.root(b,runtime,env,directory,retirement,cell,actual.view().allocation(),growth,conflict,cleanup,invalid);
-        });
-    }
     static R8NativeDynamicLowering.OwnerTransition mutate(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,Environment env,
                                                         R8NativeArenaAllocator.Runtime rt,Reg directory,R8NativeArenaAllocator.IdentityRange ids,
-                                                        R8NativeContainedRetirement.Work retirement,Label growth,Label range,Label overflow,Label conflict,Label cleanup,Label invalid){
+                                                        R8NativeContainedRetirement.Work retirement,R8NativeAggregateMemory.DynamicBinding carriers,Label growth,Label range,Label overflow,Label conflict,Label cleanup,Label invalid){
         ValueShape input=values.get(0);View view=R8NativeDynamicLowering.view(b,input,env,directory,invalid);outer(b,directory,input,conflict,invalid);
         boolean pop=node.opId().equals("dynamic_array.pop");ValueShape selected=pop?R8NativeDynamicLowering.tupleComponent(env,result,"value"):values.get(2);
         Reg index,newLength;if(pop){nonzero(b,view.length(),range);newLength=sub(b,view.length(),b.literal(1));index=newLength;}
         else{index=values.get(1).single();newLength=view.length();require(b,ult(b,index,newLength),range);}
         Indexed actual=indexed(b,env,directory,view,selected.type(),index,invalid);
-        Values old=preparedRead(b,env,directory,actual,pop?selected:R8NativeAggregateMemory.scratchShape(b,env,selected.type()),true,conflict,overflow,invalid);
-        checkCells(b,env,directory,actual,old,conflict,invalid);
-        if(!pop&&selected.type().linear())retirementRoots(b,env,rt,directory,actual,old,retirement,growth,conflict,cleanup,invalid);
+        if(pop){
+            Values old=preparedRead(b,env,directory,actual,selected,true,carriers,conflict,overflow,invalid);
+            checkCells(b,env,directory,actual,old,conflict,invalid);
+        }else R8NativeDynamicDiscard.prepare(b,env,rt,directory,actual,selected.type(),retirement,growth,conflict,cleanup,invalid);
         Reg successor=ids.next(b,invalid);var renew=R8NativeArenaAllocator.prepareDynamicRenew(b,rt,directory,view,newLength,successor,growth,conflict,invalid);
-        var bitmap=R8NativeMemoryTransaction.bitmapPlan(b,directory,access(b,actual,false,true,invalid).access(),invalid);
+        var bitmap=R8NativeMemoryTransaction.bitmapPlan(b,directory,new Access(checkedAdd(b,view.base(),actual.lower(),invalid),actual.lower(),b.literal(actual.size()),view.allocation(),view.initMap()),invalid);
         ArrayElement replacement=null;R8NativeArenaAllocator.AggregateAppend append=null;
         if(!pop){
-            replacement=R8NativeAggregateMemory.prepareArrayElement(b,env,directory,selected,index,conflict,invalid,overflow,invalid);uniqueInput(b,replacement,input,conflict);
+            replacement=R8NativeAggregateMemory.prepareArrayElement(b,env,directory,selected,index,carriers,conflict,invalid,overflow,invalid);uniqueInput(b,replacement,input,conflict);
             append=R8NativeArenaAllocator.prepareAggregateAppend(b,rt,directory,view,replacement.cellCount(),replacement.pathBytes(),ids,retirement==null?null:retirement.shadow(),growth,overflow,invalid);
+            R8NativeAggregateMemory.admitArrayDestination(b,directory,replacement,carriers,currentBacking(b,view,newLength,env.layouts().get(selected.type().id()).stride().longValueExact()),conflict,invalid);
         }
         if(retirement!=null){var prepared=R8NativeContainedRetirement.prepare(b,rt,directory,retirement,growth,conflict,invalid);
             R8NativeContainedRetirement.commit(b,rt,directory,retirement,prepared,view.allocation(),view.descriptor(),invalid);}
@@ -190,14 +192,15 @@ final class R8NativeAggregateDynamic {
         Reg cell=trusted(b,population.cells(),loadWord(b,add(b,population.ids().base(),binary(b,"SHL",i,b.literal(3))),0));
         Reg path=trusted(b,population.slices(),field(b,cell,C,"path_slice")),first=field(b,path,S,"base");
         Reg index=loadWord(b,first,R8NativeSidecars.fieldOffset("PathStepRecord","value_lo"));
-        b.branchZero(and(b,not(b,ult(b,index,from)),ult(b,index,to)),next);b.branchZero(eq(b,field(b,cell,C,"value_state"),code(b,"ENUM_VALUE_STATE","VALID")),next);
-        setField(b,cell,C,"value_state",code(b,"ENUM_VALUE_STATE","INVALIDATED"));setField(b,cell,C,"initialized",code(b,"ENUM_INIT_STATE","UNINITIALIZED"));
+        b.branchZero(and(b,not(b,ult(b,index,from)),ult(b,index,to)),next);
+        Label inactive=b.label("aggregate-array-clear-range-retained-tag");b.branchZero(eq(b,field(b,cell,C,"value_state"),code(b,"ENUM_VALUE_STATE","VALID")),inactive);
+        setField(b,cell,C,"value_state",code(b,"ENUM_VALUE_STATE","INVALIDATED"));setField(b,cell,C,"initialized",code(b,"ENUM_INIT_STATE","UNINITIALIZED"));b.mark(inactive);
         for(String field:List.of("active_member","tag_present","tag_type","tag_lo","tag_hi","owner_scope","descriptor_id"))setField(b,cell,C,field,b.literal(0));
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
     }
     static R8NativeDynamicLowering.OwnerTransition renewLength(R8WordBuilder b,R8NativeDynamicLowering.LengthPlan plan,ValueShape input,ValueShape output,
                                                              Environment env,R8NativeArenaAllocator.Runtime runtime,Reg directory,R8NativeArenaAllocator.IdentityRange ids,
-                                                             R8NativeContainedRetirement.Work retirement,Label growth,Label overflow,Label conflict,Label cleanup,Label invalid){
+                                                             R8NativeContainedRetirement.Work retirement,R8NativeAggregateMemory.DynamicBinding carriers,Label growth,Label overflow,Label conflict,Label cleanup,Label invalid){
         View view=plan.source();outer(b,directory,input,conflict,invalid);Reg length=plan.newLength();boolean growing=plan.fill()!=null;
         Type element=env.graph().type(input.type().elementTypeId());long stride=env.layouts().get(element.id()).stride().longValueExact();
         Reg from=growing?view.length():length,to=growing?length:view.length(),lo=checkedMultiply(b,from,stride,overflow),bytes=checkedMultiply(b,checkedSubtract(b,to,from,invalid),stride,overflow);
@@ -208,10 +211,14 @@ final class R8NativeAggregateDynamic {
         if(growing){
             Reg delta=checkedSubtract(b,to,from,invalid);nonzero(b,delta,invalid);if(element.linear())constant(b,delta,1,conflict);
             Reg index=b.fresh();b.move(index,from);
-            ArrayElement fill=R8NativeAggregateMemory.prepareArrayElement(b,env,directory,plan.fill(),index,conflict,invalid,overflow,invalid);uniqueInput(b,fill,input,conflict);
+            ArrayElement fill=R8NativeAggregateMemory.prepareArrayElement(b,env,directory,plan.fill(),index,carriers,conflict,invalid,overflow,invalid);uniqueInput(b,fill,input,conflict);
             verifyUnused(b,directory,view,population,from,to,conflict,invalid);
             Reg count=multiply(b,delta,fill.cellCount(),overflow),paths=multiply(b,delta,fill.pathBytes(),overflow);
             var append=R8NativeArenaAllocator.prepareAggregateAppend(b,runtime,directory,view,count,paths,ids,null,growth,overflow,invalid);
+            if(R8NativeAggregateMemory.requiresDynamicCarrier(env.graph(),element)){
+                var backing=currentBacking(b,view,length,stride);Label admit=b.label("aggregate-array-destination-admit"),admitted=b.label("aggregate-array-destinations-ready");b.mark(admit);b.branchZero(ult(b,index,to),admitted);
+                R8NativeAggregateMemory.admitArrayDestination(b,directory,fill,carriers,backing,conflict,invalid);b.move(index,add(b,index,b.literal(1)));b.jump(admit);b.mark(admitted);b.move(index,from);
+            }
             var rows=R8NativeArenaAllocator.publishAggregateAppend(b,append);
             Label loop=b.label("aggregate-array-growing-rows"),done=b.label("aggregate-array-grown");
             b.mark(loop);b.branchZero(ult(b,index,to),done);Reg offset=binary(b,"MULLO",index,b.literal(stride));
@@ -220,12 +227,11 @@ final class R8NativeAggregateDynamic {
             b.move(index,add(b,index,b.literal(1)));b.jump(loop);b.mark(done);
             R8NativeArenaAllocator.sealAggregateAppend(b,view,append);R8NativeMemoryTransaction.markBytes(b,bitmap,true);
         }else{
-            Reg index=b.fresh();b.move(index,to);ValueShape scratch=R8NativeAggregateMemory.scratchShape(b,env,element);
+            Reg index=b.fresh();b.move(index,to);
             Label scan=b.label("aggregate-array-shrink-preflight"),done=b.label("aggregate-array-shrink-ready");
             b.mark(scan);b.branchZero(ult(b,from,index),done);b.move(index,sub(b,index,b.literal(1)));
-            Indexed actual=indexed(b,env,directory,view,element,index,invalid);Values read=preparedRead(b,env,directory,actual,scratch,true,conflict,overflow,invalid);
-            checkCells(b,env,directory,actual,read,conflict,invalid);
-            if(element.linear())retirementRoots(b,env,runtime,directory,actual,read,retirement,growth,conflict,cleanup,invalid);
+            Indexed actual=indexed(b,env,directory,view,element,index,invalid);
+            R8NativeDynamicDiscard.prepare(b,env,runtime,directory,actual,element,retirement,growth,conflict,cleanup,invalid);
             b.jump(scan);b.mark(done);
             if(retirement!=null){var prepared=R8NativeContainedRetirement.prepare(b,runtime,directory,retirement,growth,conflict,invalid);
                 R8NativeContainedRetirement.commit(b,runtime,directory,retirement,prepared,view.allocation(),view.descriptor(),invalid);}
@@ -240,17 +246,17 @@ final class R8NativeAggregateDynamic {
         constant(b,binary(b,"MULLO",a1,b1),0,invalid);Reg low=binary(b,"MULLO",a0,b0),cross=checkedAdd(b,binary(b,"MULLO",a0,b1),binary(b,"MULLO",a1,b0),invalid);
         atMost(b,checkedAdd(b,cross,binary(b,"LSHR",low,b.literal(32)),invalid),mask,invalid);return binary(b,"MULLO",first,second);
     }
-    record Relocation(View source,Population population,ArrayElement fill,Reg cells,Reg paths,Type element){}
-    static Relocation prepareRelocation(R8WordBuilder b,Environment env,Reg directory,View view,Reg length,ValueShape fillValue,Label conflict,Label overflow,Label invalid){
+    record Relocation(View source,Population population,ArrayElement fill,Reg cells,Reg paths,Type element,R8NativeAggregateMemory.DynamicBinding carriers){}
+    static Relocation prepareRelocation(R8WordBuilder b,Environment env,Reg directory,View view,Reg length,ValueShape fillValue,R8NativeAggregateMemory.DynamicBinding carriers,Label conflict,Label overflow,Label invalid){
         Type element=fillValue.type();Reg outer=field(b,view.descriptor(),"DescriptorHeader","descriptor_id");
         R8NativeManagedLowering.guardStoredOwner(b,directory,outer,b.literal(0),conflict,invalid);
         Reg delta=checkedSubtract(b,length,view.length(),invalid);nonzero(b,delta,invalid);if(element.linear())constant(b,delta,1,conflict);
-        Reg index=b.fresh();b.move(index,view.length());ArrayElement fill=R8NativeAggregateMemory.prepareArrayElement(b,env,directory,fillValue,index,conflict,invalid,overflow,invalid);
+        Reg index=b.fresh();b.move(index,view.length());ArrayElement fill=R8NativeAggregateMemory.prepareArrayElement(b,env,directory,fillValue,index,carriers,conflict,invalid,overflow,invalid);
         R8NativeAggregateMemory.forEachArrayOwner(b,fill,descriptor->constant(b,eq(b,descriptor,outer),0,conflict));
         ValueShape scratch=R8NativeAggregateMemory.scratchShape(b,env,element);Reg i=b.fresh();b.literal(i,0);
         Label scan=b.label("aggregate-array-relocation-values"),ready=b.label("aggregate-array-relocation-validated");
         b.mark(scan);b.branchZero(ult(b,i,view.length()),ready);Indexed actual=indexed(b,env,directory,view,element,i,invalid);
-        Values old=preparedRead(b,env,directory,actual,scratch,true,conflict,overflow,invalid);checkCells(b,env,directory,actual,old,conflict,invalid);
+        Values old=preparedRead(b,env,directory,actual,scratch,true,carriers,conflict,overflow,invalid);checkCells(b,env,directory,actual,old,conflict,invalid);
         b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(ready);
         Population population=population(b,directory,view,invalid);verifyUnused(b,directory,view,population,view.length(),view.capacity(),conflict,invalid);
         Reg count=b.fresh(),paths=b.fresh();b.move(count,multiply(b,delta,fill.cellCount(),overflow));b.move(paths,multiply(b,delta,fill.pathBytes(),overflow));b.literal(i,0);
@@ -262,19 +268,21 @@ final class R8NativeAggregateDynamic {
         expectedField(b,step,"PathStepRecord","step_kind",R8NativeSidecars.enumCode("ENUM_PATH_KIND","INDEX"),invalid);require(b,ult(b,field(b,step,"PathStepRecord","value_lo"),view.length()),invalid);
         equal(b,path.extent(),checkedMultiply(b,path.used(),R8NativeSidecars.stride("PathStepRecord"),invalid),invalid);
         b.move(count,checkedAdd(b,count,b.literal(1),overflow));b.move(paths,checkedAdd(b,paths,path.extent(),overflow));
-        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(cells);b.mark(done);return new Relocation(view,population,fill,count,paths,element);
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(cells);b.mark(done);return new Relocation(view,population,fill,count,paths,element,carriers);
     }
     /** A private target is filled by reading the exact active logical source, not copying inactive bytes or padding. */
-    static void writeRelocationBytes(R8WordBuilder b,Environment env,Reg directory,Relocation plan,Reg destination,Reg length,long stride,Label conflict,Label overflow,Label invalid){
+    static void writeRelocationBytes(R8WordBuilder b,Environment env,Reg directory,Relocation plan,R8NativeAggregateMemory.DynamicBacking backing,Reg length,long stride,Label conflict,Label overflow,Label invalid){
+        Reg destination=backing.base();
         ValueShape scratch=R8NativeAggregateMemory.scratchShape(b,env,plan.element());Reg i=b.fresh();b.literal(i,0);
         Label scan=b.label("aggregate-array-relocation-private-copy"),ready=b.label("aggregate-array-relocation-copied");
         b.mark(scan);b.branchZero(ult(b,i,plan.source().length()),ready);Indexed actual=indexed(b,env,directory,plan.source(),plan.element(),i,invalid);
-        Values read=preparedRead(b,env,directory,actual,scratch,true,conflict,overflow,invalid);
+        Values read=preparedRead(b,env,directory,actual,scratch,true,plan.carriers(),conflict,overflow,invalid);
         ArrayElement moved=R8NativeAggregateMemory.relocateArrayElement(b,read,i,overflow);
+        R8NativeAggregateMemory.admitArrayDestination(b,directory,moved,plan.carriers(),backing,conflict,invalid);
         R8NativeAggregateMemory.writeArrayElementBytes(b,moved,add(b,destination,binary(b,"MULLO",i,b.literal(stride))));
         b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(ready);b.move(plan.fill().index(),plan.source().length());
         Label fill=b.label("aggregate-array-relocation-private-fill"),done=b.label("aggregate-array-relocation-filled");b.mark(fill);
-        b.branchZero(ult(b,plan.fill().index(),length),done);R8NativeAggregateMemory.writeArrayElementBytes(b,plan.fill(),add(b,destination,binary(b,"MULLO",plan.fill().index(),b.literal(stride))));
+        b.branchZero(ult(b,plan.fill().index(),length),done);R8NativeAggregateMemory.admitArrayDestination(b,directory,plan.fill(),plan.carriers(),backing,conflict,invalid);R8NativeAggregateMemory.writeArrayElementBytes(b,plan.fill(),add(b,destination,binary(b,"MULLO",plan.fill().index(),b.literal(stride))));
         b.move(plan.fill().index(),add(b,plan.fill().index(),b.literal(1)));b.jump(fill);b.mark(done);
     }
     /** Existing active cells were checked with complete logical reads. Carry their exact path and ownership, under fresh cell/allocation identities. */
