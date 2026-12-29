@@ -140,6 +140,12 @@ final class R8NativeProtectedCalls {
     List<R8NativeActorWorkerThunk.Binding> actorWorkers(R8LegalIR.Operation source,R8NativeActorServices.Kind kind){
         require(preselected,"Actual actor worker registry is not frozen");List<R8NativeActorWorkerThunk.Binding> selected=actorWorkers.get(source);require(selected!=null&&!selected.isEmpty()&&selected.stream().allMatch(x->x.operation()==source&&x.kind()==kind),"Actual actor worker registration differs from source");return selected;
     }
+    List<R8NativeActorWorkerThunk.Binding> terminalSources(R8LegalIR.Result legal){
+        require(preselected&&legal.graph()==graph,"Actual actor terminal sources require frozen owning accepted preselection");List<R8NativeActorWorkerThunk.Binding> result=new ArrayList<>();for(var operation:legal.operations())result.addAll(actorWorkers.getOrDefault(operation,List.of()));return List.copyOf(result);
+    }
+    R8NativeActorTerminalCatalog terminalCatalog(R8NativeActorTerminalCatalog actual){
+        Objects.requireNonNull(actual);require(preselected&&actual.resolved()==producer.resolvedGraph(),"Actual terminal catalog belongs to another accepted resolved program");producer.store().verifyPresent(actual.proof());for(var bindings:actorWorkers.values())for(var b:bindings)require(actual.contains(b.terminalSource()),"Actual complete terminal catalog omits this owning actor source");return actual;
+    }
     List<R8NativeSelector.FunctionBody> actorWorkerBodies(R8LegalIR.Result legal){
         require(preselected&&legal.graph()==graph,"Actual worker thunk body graph differs");List<R8NativeSelector.FunctionBody> result=new ArrayList<>();
         for(R8LegalIR.Operation operation:legal.operations())for(var binding:actorWorkers.getOrDefault(operation,List.of()))result.add(R8NativeActorWorkerThunk.select(binding,this,ids,check));return List.copyOf(result);

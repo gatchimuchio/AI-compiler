@@ -73,6 +73,7 @@ final class R8NativePlanProducer {
     }
     private static Map<String,Object> decimal(Map<String,Long> values){Map<String,Object> out=new LinkedHashMap<>();values.forEach((key,value)->out.put(key,Long.toString(value)));return out;}
     Registry registry(){return registry;}
+    R8ModuleResolver.ResolvedGraph resolvedGraph(){return resolved;}
     R8Budget.Profile budget(){return budget;}
     R8EvidenceStore store(){return store;}
     R8NativeSectionProducer sections(){return sections;}

@@ -255,8 +255,21 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     synchronized void holdNativeReceiptRetention(R8GuardChannel.Ref reservation){if(!nativeReceiptRetentions.contains(reservation))throw blocked("Actual private-call retention custody unavailable");stopRequested=true;}
     synchronized NativeReceiptSlot reserveNativeReceiptSlot(long maximumBytes,long maximumWriteBytes){
-        nativeAdmissionScope();if(closed||maximumBytes<=0||maximumBytes>budget.profile().cap("per_file_bytes")||maximumWriteBytes<maximumBytes)throw blocked("Actual native receipt evidence quota unavailable");
-        String name="native-private-call-retention-"+(++serial)+"-"+id();var reservation=evidence.reserve(name+".data",maximumBytes,maximumWriteBytes,1);NativeReceiptSlot slot=new NativeReceiptSlot(reservation,name);nativeReceiptSlots.put(name,slot);return slot;
+        String name="native-private-call-retention-"+(++serial)+"-"+id();
+        return reserveNativeEvidenceSlot(name,maximumBytes,maximumWriteBytes);
+    }
+    synchronized NativeReceiptSlot reserveNativeServiceObservationSlot(long admissionOrdinal,long maximumBytes,long maximumWriteBytes){
+        if(admissionOrdinal<=0)throw blocked("Actual native service observation requires a positive admitted ordinal");
+        return reserveNativeEvidenceSlot("service-observation-"+admissionOrdinal,maximumBytes,maximumWriteBytes);
+    }
+    private NativeReceiptSlot reserveNativeEvidenceSlot(String name,long maximumBytes,long maximumWriteBytes){
+        nativeAdmissionScope();
+        if(closed||maximumBytes<=0||maximumBytes>budget.profile().cap("per_file_bytes")||maximumWriteBytes<maximumBytes)throw blocked("Actual native receipt evidence quota unavailable");
+        requireWorkerArtifactIdAvailable(name);
+        var reservation=evidence.reserve(name+".data",maximumBytes,maximumWriteBytes,1);
+        NativeReceiptSlot slot=new NativeReceiptSlot(reservation,name);
+        nativeReceiptSlots.put(name,slot);
+        return slot;
     }
     private void verifyNativeReceiptSlot(NativeReceiptSlot slot){if(slot==null||nativeReceiptSlots.get(slot.artifact())!=slot)throw rejected("Actual native receipt evidence slot belongs to another controller");}
     synchronized R8GuardChannel.Ref writeNativeReceiptSlot(NativeReceiptSlot slot,byte[] actual){
@@ -328,7 +341,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         }catch(RuntimeException failure){try{evidence.cancelNotCreated(payload);}catch(RuntimeException cancelFailure){failure.addSuppressed(cancelFailure);}throw failure;}
     }
     private void requireWorkerArtifactIdAvailable(String id){
-        if(entries.keySet().stream().anyMatch(r->r.artifactId().equals(id))||workerSlots.values().stream().anyMatch(s->s.metadata().artifactId().equals(id))
+        if(nativeReceiptSlots.containsKey(id)||entries.keySet().stream().anyMatch(r->r.artifactId().equals(id))||workerSlots.values().stream().anyMatch(s->s.metadata().artifactId().equals(id))
                 ||workerPayloadSlots.values().stream().anyMatch(s->s.permit().artifactId().equals(id)||s.permit().receiptArtifactId().equals(id)))throw rejected("Worker artifact identity already registered or reserved");
     }
     private synchronized R8GuardChannel.Ref acceptProducedWorkerPayload(WorkerPayloadSlot slot,R8GuardChannel.Ref expected){

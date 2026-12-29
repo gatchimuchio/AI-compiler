@@ -103,7 +103,10 @@ final class R8NativeActorServices {
         Reg abandonSpawn(R8WordBuilder b,Spawn spawn,Birth actual,R8NativeSharedBoundary.SpawnBatch shared,R8NativeActorOwnerTransport.Pending owners,R8NativeActorCarrierTransport.Pending carriers,R8NativeCapabilityLoan.Group loans,R8NativeActorValueTransport.Pending values,R8NativeActorLoanTransport.Pending references,R8NativeActorSpawnMetadata.Prepared metadata);
         PreparedResult prepareJoinResult(R8WordBuilder b,Admission a,Reg row,Handle handle,Reg terminalPacket,Label unavailable);
         Reg joinTransferGate(R8WordBuilder b,Admission a,Reg terminalPacket,R8NativeHelperPlans.FrameShape shape,Label unknown);
-        R8NativeActorResultTransport.Material reserveJoinTransfer(R8WordBuilder b,Request request,JoinProof join,PreparedResult selected,Reg atomicGate,Label unavailable,Label unknown);
+        R8NativeActorTerminalCatalog terminalCatalog();
+        /** Read the existing protected terminal packet registration and backing while the monitor and directory gates are held. No reservation or external action. */
+        R8NativeActorTerminalCatalog.ObservedBacking observeTerminalBacking(R8WordBuilder b,Request request,R8NativeActorTerminalCatalog.Snapshot actual,Label unknown);
+        R8NativeActorResultTransport.Material reserveJoinTransfer(R8WordBuilder b,Request request,JoinProof join,PreparedResult selected,R8NativeActorTerminalCatalog.Candidate candidate,Reg atomicGate,Label unavailable,Label unknown);
         Reg abandonJoinTransfer(R8WordBuilder b,Admission a,PreparedResult selected,Reg event,Label unknown);
         JoinConsumption consumeJoinResult(R8WordBuilder b,Admission a,Handle handle,PreparedResult actual,R8NativeActorResultTransport.Publication publication,Reg event,Label unknown);
         Reg prepareDetach(R8WordBuilder b,Admission a,Reg row,Handle handle,Reg reaperActor,Reg reaperGeneration,Label unavailable);
@@ -263,20 +266,29 @@ final class R8NativeActorServices {
     record KnownFailure(Reg observation,Reg errorCode){}
 
     /** Join/await consumes the original live owner exactly once, never impersonates the native reaper or treats logical completion as physical quiescence. */
-    static Result await(R8WordBuilder b,Runtime runtime,Request request,Kind kind){
+    static Result await(R8WordBuilder b,Runtime runtime,Request request,Kind kind,R8NativeProtectedCalls calls){
         String service=kind==Kind.THREAD?"thread.join":"task.await";Flow f=new Flow(b,runtime,request,service);Handle handle=readHandle(b,request,kind,f.denied,f.preUnknown);Admission a=runtime.admit(b,request,handle,kind,f.denied,f.preUnknown);f.a=a;admission(b,request,a,f.preUnknown);nonzero(b,a.waiterReservation(),f.preUnknown);f.acquire();Registry reg=registry(b,request,a,f.heldUnknown);Reg row=actorLookup(b,reg,handle.id(),handle.generation(),true,f.heldUnknown);Label rejected=b.label("actor-join-rejected"),busy=b.label("actor-join-active-consumer"),self=b.label("actor-join-self"),check=b.label("actor-join-predicate"),park=b.label("actor-join-wait"),timeout=b.label("actor-join-timeout"),guard=b.label("actor-join-guard"),consume=b.label("actor-join-consume");
         owner(b,a,row,handle,kind,rejected,f.heldUnknown);f.remember(row);constant(b,actor(b,row,"join_waiter_reservation"),0,busy);b.branchZero(eq(b,actor(b,row,"actor_id"),a.actor()),check);b.jump(self);
         b.mark(check);actor(b,row,"join_waiter_actor",a.actor());actor(b,row,"join_waiter_generation",a.actorGeneration());actor(b,row,"join_waiter_reservation",a.waiterReservation());Reg waited=b.fresh("actor-join-waited");b.literal(waited,0);Reg actualRow=b.fresh("actor-join-current-row");b.move(actualRow,row);Label predicate=b.label("actor-join-recheck");b.mark(predicate);
         Registry current=registry(b,request,a,f.heldUnknown);b.move(actualRow,actorLookup(b,current,handle.id(),handle.generation(),true,f.heldUnknown));owner(b,a,actualRow,handle,kind,f.heldUnknown,f.heldUnknown);requireWaiter(b,actualRow,a,f.heldUnknown);Reg elapsed=expired(b,runtime,a,true,guard,f.heldUnknown);
         Label first=b.label("actor-join-first-predicate");b.branchZero(waited,first);b.branchZero(elapsed,first);b.jump(timeout);b.mark(first);b.branchZero(quiescent(b,actualRow,kind,f.heldUnknown),park);b.jump(consume);b.mark(park);Label sleep=b.label("actor-join-sleep");b.branchZero(elapsed,sleep);b.jump(timeout);b.mark(sleep);waitGate(b,runtime,a,true,f.gateUnknown);b.literal(waited,1);b.jump(predicate);
-        b.mark(consume);Reg packet=actor(b,actualRow,"result_packet");PreparedResult selected=runtime.prepareJoinResult(b,a,actualRow,handle,packet,f.heldUnknown);equal(b,selected.resultPacket(),packet,f.heldUnknown);nonzero(b,selected.preparation(),f.heldUnknown);nonzero(b,selected.observation(),f.heldUnknown);
+        b.mark(consume);Reg packet=actor(b,actualRow,"result_packet");var catalog=calls.terminalCatalog(runtime.terminalCatalog());Reg directory=directory(b,request.environment().context(),f.heldUnknown),directoryGate=directoryLock(b,directory);Label selectionUnknown=b.label("actor-join-terminal-selection-unknown");acquire(b,directoryGate);
+        var snapshot=terminalSnapshot(b,actualRow,packet);var backing=Objects.requireNonNull(runtime.observeTerminalBacking(b,request,snapshot,selectionUnknown));var population=R8NativeActorTerminalCatalog.dispatch(b,directory,snapshot,backing,catalog.eligible(kind,request.environment(),request.handle().type().field("result_type")),selectionUnknown);
+        for(var dispatch:population){b.mark(dispatch.label());release(b,directoryGate);awaitSelected(b,f,runtime,request,a,handle,kind,actualRow,packet,dispatch.candidate(),backing);}
+        b.mark(selectionUnknown);release(b,directoryGate);b.jump(f.heldUnknown);
+        b.mark(timeout);PreparedEvent elapsedEvent=prepare(b,runtime,request,a,"ACTOR_WAIT_TIMEOUT",List.of(),b.literal(0),f.heldUnknown);clearWaiter(b,actualRow);actor(b,actualRow,"latest_observation",elapsedEvent.evidence());commit(b,runtime,elapsedEvent);f.known(Outcome.TIMEOUT,elapsedEvent.evidence(),b.literal(0),b.literal(0));
+        b.mark(guard);clearWaiter(b,actualRow);f.guard();b.mark(rejected);f.reject(Failure.STALE_HANDLE);b.mark(busy);f.reject(Failure.ACTIVE_JOIN);b.mark(self);f.reject(Failure.RECURSIVE_JOIN);return f.finish();
+    }
+    private static R8NativeActorTerminalCatalog.Snapshot terminalSnapshot(R8WordBuilder b,Reg row,Reg packet){return new R8NativeActorTerminalCatalog.Snapshot(packet,actor(b,row,"entry_plan"),actor(b,row,"result_registration"),actor(b,row,"result_storage"),actor(b,row,"result_function_index"),terminalLayoutDigest(b,row),actor(b,row,"terminal_kind"));}
+    private static void awaitSelected(R8WordBuilder b,Flow f,Runtime runtime,Request request,Admission a,Handle handle,Kind kind,Reg actualRow,Reg packet,R8NativeActorTerminalCatalog.Candidate candidate,R8NativeActorTerminalCatalog.ObservedBacking backing){
+        PreparedResult selected=runtime.prepareJoinResult(b,a,actualRow,handle,packet,f.heldUnknown);equal(b,selected.resultPacket(),packet,f.heldUnknown);nonzero(b,selected.preparation(),f.heldUnknown);nonzero(b,selected.observation(),f.heldUnknown);
         Registry settledRegistry=kind==Kind.THREAD?registry(b,request,a,f.heldUnknown):null;Queue heldReaper=kind==Kind.THREAD?queue(b,settledRegistry,"reaper",f.heldUnknown):null;if(kind==Kind.THREAD){constant(b,actor(b,actualRow,"queue_reservation"),2,f.heldUnknown);nonzero(b,heldReaper.reserved(),f.heldUnknown);}
         var terminalLayout=Objects.requireNonNull(request.terminalLayout(),"Exact selected actor terminal frame required");
         Reg atomic=runtime.joinTransferGate(b,a,packet,terminalLayout,f.heldUnknown);pointer(b,atomic,4,f.heldUnknown);acquire(b,atomic);
         Label prepareUnknown=b.label("actor-join-event-unknown"),stageUnknown=b.label("actor-join-transfer-stage-unknown"),stageDenied=b.label("actor-join-transfer-not-started"),commitUnknown=b.label("actor-join-transfer-commit-unknown"),consumptionUnknown=b.label("actor-join-consumption-unknown"),holdUnknown=b.label("actor-join-custody-held");
         PreparedEvent joined=prepare(b,runtime,request,a,"TERMINAL_JOIN",List.of(new R8NativeSyncLowering.ClockSource(actor(b,actualRow,"terminal_event"),actor(b,actualRow,"terminal_clock"))),selected.observation(),prepareUnknown);
         JoinProof proof=new JoinProof(a,actualRow,handle,packet,kind,joined);Reg directory=directory(b,request.environment().context(),stageUnknown);
-        var material=Objects.requireNonNull(runtime.reserveJoinTransfer(b,request,proof,selected,atomic,stageDenied,stageUnknown));equal(b,atomic,material.atomicGate(),stageUnknown);
+        var material=Objects.requireNonNull(runtime.reserveJoinTransfer(b,request,proof,selected,candidate,atomic,stageDenied,stageUnknown));if(!candidate.acceptsProjection(material.projection()))throw invalid("Actual join source projection differs from selected registered function/layout/packet choice");equal(b,atomic,material.atomicGate(),stageUnknown);R8NativeActorTerminalCatalog.preserveBacking(b,backing,material.escrow().source(),stageUnknown);
         var pending=R8NativeActorResultTransport.stageLocked(b,request.environment(),directory,proof,request.handle().type(),terminalLayout,material,stageDenied,stageDenied,stageDenied,stageUnknown);
         // The already-prepared actual terminal event commits under the same directory gate as the physical prefix preflight.
         // Keep that gate and the atomic gate through nonblocking result publication/consumption; no unrelated allocation can consume the prefix.
@@ -298,8 +310,6 @@ final class R8NativeActorServices {
         b.mark(stageUnknown);release(b,joined.directoryGate());release(b,atomic);b.jump(f.heldUnknown);
         b.mark(consumptionUnknown);actor(b,actualRow,"result_recipient_packet",publication.packet());b.move(f.observation,publication.observation());b.jump(commitUnknown);
         b.mark(commitUnknown);actor(b,actualRow,"result_state",b.literal(code("RESULT","UNKNOWN")));R8NativeActorResultTransport.holdTerminalGroupsLocked(b,pending,directory,holdUnknown);b.mark(holdUnknown);release(b,gate);release(b,atomic);b.jump(f.heldUnknown);
-        b.mark(timeout);PreparedEvent elapsedEvent=prepare(b,runtime,request,a,"ACTOR_WAIT_TIMEOUT",List.of(),b.literal(0),f.heldUnknown);clearWaiter(b,actualRow);actor(b,actualRow,"latest_observation",elapsedEvent.evidence());commit(b,runtime,elapsedEvent);f.known(Outcome.TIMEOUT,elapsedEvent.evidence(),b.literal(0),b.literal(0));
-        b.mark(guard);clearWaiter(b,actualRow);f.guard();b.mark(rejected);f.reject(Failure.STALE_HANDLE);b.mark(busy);f.reject(Failure.ACTIVE_JOIN);b.mark(self);f.reject(Failure.RECURSIVE_JOIN);return f.finish();
     }
     static Result detach(R8WordBuilder b,Runtime runtime,Request request){
         Flow f=new Flow(b,runtime,request,"thread.detach");Handle handle=readHandle(b,request,Kind.THREAD,f.denied,f.preUnknown);Admission a=runtime.admit(b,request,handle,Kind.THREAD,f.denied,f.preUnknown);f.a=a;admission(b,request,a,f.preUnknown);f.acquire();Registry reg=registry(b,request,a,f.heldUnknown);Reg row=actorLookup(b,reg,handle.id(),handle.generation(),true,f.heldUnknown);Label rejected=b.label("detach-rejected"),busy=b.label("detach-active-join"),guard=b.label("detach-guard"),prepare=b.label("detach-transition");
@@ -677,8 +687,8 @@ final class R8NativeActorServices {
         return switch(service){
             case "thread.spawn"->spawn(b,runtime,request,Kind.THREAD,calls);
             case "task.spawn"->spawn(b,runtime,request,Kind.TASK,calls);
-            case "thread.join"->await(b,runtime,request,Kind.THREAD);
-            case "task.await"->await(b,runtime,request,Kind.TASK);
+            case "thread.join"->await(b,runtime,request,Kind.THREAD,calls);
+            case "task.await"->await(b,runtime,request,Kind.TASK,calls);
             case "thread.detach"->detach(b,runtime,request);
             case "task.cancel"->cancel(b,runtime,request);
             default->throw invalid("No registered native actor service kernel: "+service);
@@ -745,7 +755,7 @@ final class R8NativeActorServices {
         /** Exactly one sole reaper native join/wait/exit-code/close and actual physical TLS release. No repeated fini. */
         ReapReceipt reapNative(R8WordBuilder b,Admission reaper,Reg identity,Reg worker,Reg generation,Reg claim,Reg logicalTlsRetirement);
         void settleReapedNative(R8WordBuilder b,Admission reaper,Reg row,ReapReceipt actual,Reg event);
-        R8NativeDetachedResultSettlement.Material reserveDetachedResult(R8WordBuilder b,Request request,DetachedProof proof,Label unknown);
+        R8NativeDetachedResultSettlement.Material reserveDetachedResult(R8WordBuilder b,Request request,DetachedProof proof,R8NativeActorTerminalCatalog.Candidate candidate,Label unknown);
         R8NativeDetachedResultSettlement.Settlement settlePreservedDetached(R8WordBuilder b,Admission reaper,R8NativeDetachedResultSettlement.Preserved preserved);
         void settleDetachedResult(R8WordBuilder b,Admission reaper,Reg row,R8NativeDetachedResultSettlement.Preserved preserved,R8NativeDetachedResultSettlement.Settlement actual,Reg event);
         Reg prepareCancellationCheckpoint(R8WordBuilder b,WorkerIdentity worker,Reg row,Reg requestObservation,Label unavailable);
@@ -961,7 +971,7 @@ final class R8NativeActorServices {
         Reg ready=Objects.requireNonNull(runtime.publishReaperReadyLocked(b,admitted,root.worker(),root.workerGeneration(),startup,bad));nonzero(b,ready,bad);b.move(observed,ready);constant(b,runtime.broadcast(b,admitted),0,bad);constant(b,runtime.unlock(b,admitted),0,unknown);b.jump(done);
         b.mark(bad);runtime.unlock(b,admitted);b.jump(unknown);b.mark(done);return observed;
     }
-    static ReaperIteration reapOne(R8WordBuilder b,InternalRuntime runtime,Request request){
+    static ReaperIteration reapOne(R8WordBuilder b,InternalRuntime runtime,Request request,R8NativeProtectedCalls calls){
         Flow f=new Flow(b,runtime,request,"thread.join");Reg retirement=b.literal(0);Admission a=runtime.admitReaper(b,request,f.denied,f.preUnknown);f.a=a;admission(b,request,a,f.preUnknown);f.acquire();
         Label check=b.label("actor-reaper-predicate"),park=b.label("actor-reaper-wait"),guard=b.label("actor-reaper-guard"),detachedQueue=b.label("actor-reaper-detached-cleanup"),claimed=b.label("actor-reaper-claim");
         b.mark(check);Registry r=registry(b,request,a,f.heldUnknown);
@@ -1020,9 +1030,16 @@ final class R8NativeActorServices {
         expect(b,actor(b,detachedRow,"result_state"),"RESULT","AVAILABLE",f.heldUnknown);equal(b,actor(b,detachedRow,"reaper_claim"),claim,f.heldUnknown);
         nonzero(b,actor(b,detachedRow,"quiescence_observation"),f.heldUnknown);Reg packet=actor(b,detachedRow,"result_packet");nonzero(b,packet,f.heldUnknown);
         DetachedProof detachedProof=new DetachedProof(a,detachedRegistry.root(),detachedRow,claim,packet,taken);
-        var material=Objects.requireNonNull(runtime.reserveDetachedResult(b,request,detachedProof,f.heldUnknown));Reg atomic=material.transfer().atomicGate();pointer(b,atomic,4,f.heldUnknown);
+        var catalog=calls.terminalCatalog(runtime.terminalCatalog());Reg selectionDirectory=directory(b,request.environment().context(),f.heldUnknown),selectionGate=directoryLock(b,selectionDirectory);Label selectionUnknown=b.label("actor-detached-terminal-selection-unknown");acquire(b,selectionGate);
+        var snapshot=terminalSnapshot(b,detachedRow,packet);var backing=Objects.requireNonNull(runtime.observeTerminalBacking(b,request,snapshot,selectionUnknown));var dispatch=R8NativeActorTerminalCatalog.dispatch(b,selectionDirectory,snapshot,backing,catalog.eligible(Kind.THREAD,request.environment(),null),selectionUnknown);
+        for(var choice:dispatch){b.mark(choice.label());release(b,selectionGate);settleSelectedDetached(b,f,runtime,request,a,targetId,targetGen,claim,packet,taken,detachedRow,detachedProof,choice.candidate(),backing);}
+        b.mark(selectionUnknown);release(b,selectionGate);b.jump(f.heldUnknown);
+        b.mark(guard);f.guard();return new ReaperIteration(f.finish(),retirement);
+    }
+    private static void settleSelectedDetached(R8WordBuilder b,Flow f,InternalRuntime runtime,Request request,Admission a,Reg targetId,Reg targetGen,Reg claim,Reg packet,PreparedEvent taken,Reg detachedRow,DetachedProof detachedProof,R8NativeActorTerminalCatalog.Candidate candidate,R8NativeActorTerminalCatalog.ObservedBacking backing){
+        var material=Objects.requireNonNull(runtime.reserveDetachedResult(b,request,detachedProof,candidate,f.heldUnknown));if(material.function()!=candidate.function()||!candidate.shape(material.terminalLayout())||(candidate.canonical()?material.canonical()==null||!candidate.accepts(material.canonical()):material.canonical()!=null))throw invalid("Actual detached result differs from selected registered actor terminal candidate");Reg atomic=material.transfer().atomicGate();pointer(b,atomic,4,f.heldUnknown);
         Reg directory=directory(b,request.environment().context(),f.heldUnknown),gate=directoryLock(b,directory);Label transferUnknown=b.label("actor-detached-preservation-unresolved"),settlementUnknown=b.label("actor-detached-settlement-unresolved"),disposalUnknown=b.label("actor-detached-external-disposal-unresolved"),closureUnknown=b.label("actor-detached-closure-unresolved"),holdUnknown=b.label("actor-detached-custody-held");
-        acquire(b,atomic);acquire(b,gate);var preserved=R8NativeDetachedResultSettlement.preserveLocked(b,request.environment(),directory,detachedProof,material,transferUnknown,transferUnknown,transferUnknown,transferUnknown);
+        acquire(b,atomic);acquire(b,gate);R8NativeActorTerminalCatalog.preserveBacking(b,backing,material.transfer().escrow().source(),transferUnknown);var preserved=R8NativeDetachedResultSettlement.preserveLocked(b,request.environment(),directory,detachedProof,material,candidate.choice(),transferUnknown,transferUnknown,transferUnknown,transferUnknown);
         nonzero(b,preserved.recipientPacket(),transferUnknown);nonzero(b,preserved.observation(),transferUnknown);b.move(f.observation,preserved.observation());release(b,gate);release(b,atomic);f.release();
         var disposal=runtime.settlePreservedDetached(b,a,preserved);nonzero(b,disposal.observation(),disposalUnknown);b.move(f.observation,disposal.observation());
         constant(b,disposal.status(),0,disposalUnknown);nonzero(b,disposal.cleanup(),disposalUnknown);
@@ -1048,7 +1065,6 @@ final class R8NativeActorServices {
         acquire(b,atomic);acquire(b,gate);b.jump(holdUnknown);
         b.mark(settlementUnknown);actor(b,disposed,"result_recipient_packet",preserved.recipientPacket());actor(b,disposed,"result_state",b.literal(code("RESULT","UNKNOWN")));actor(b,disposed,"reaper_state",b.literal(code("REAPER","UNKNOWN")));
         b.mark(holdUnknown);Label releaseUnknown=b.label("actor-detached-release-held-custody");R8NativeDetachedResultSettlement.holdPreservedGroupsLocked(b,directory,preserved,releaseUnknown);b.mark(releaseUnknown);release(b,gate);release(b,atomic);b.jump(f.heldUnknown);
-        b.mark(guard);f.guard();return new ReaperIteration(f.finish(),retirement);
     }
 
     private static void verifyReaperQuiescence(R8WordBuilder b,Registry r,Queue reaper,Label unknown){
