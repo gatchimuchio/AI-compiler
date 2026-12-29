@@ -215,7 +215,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             }if(R8NativeAggregateValueLowering.supports(accepted.graph(),node,types)){
                 var env=R8NativeCompilation.this.managed(b,ctx,unknown);return R8NativeAggregateValueLowering.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),env,platform.aggregateValueAuthority(operation,env));
             }if(R8NativeArenaDispatch.supports(accepted.graph(),node,types)){
-                var env=R8NativeCompilation.this.managed(b,ctx,unknown);var binding=platform.arena(b,ctx,operation,env,unknown);return R8NativeArenaDispatch.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),binding,unknown);
+                var env=R8NativeCompilation.this.managed(b,ctx,unknown);var binding=platform.arena(b,ctx,operation,env,unknown);return R8NativeArenaDispatch.emit(b,node,operands.stream().map(Slot::managed).toList(),result==null?null:result.managed(),binding,actors.catalog().site(operation),unknown);
             }
             Function function=accepted.graph().functions().get(operation.source().function());if(R8NativeAddressLowering.supports(accepted.graph(),function,node,types)){
                 var env=R8NativeCompilation.this.managed(b,ctx,unknown);var binding=platform.address(b,ctx,operation,env,unknown);var current=actors.scope(b,ctx,unknown);

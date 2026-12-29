@@ -49,8 +49,12 @@ final class R8NativeScopedForestShares {
     }
     static Pending stageLocked(R8WordBuilder b,Environment env,Runtime source,Reg directory,List<R8NativeOwnerForest.Root> roots,OwnerGrant grant,IdentityRange identities,
                                Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,List<ActiveRange> excluded,Label grow,Label denied,Label unavailable,Label invalid){
+        return stageLocked(b,env,source,directory,roots,grant,identities,atomicGate,material,admission,excluded,false,grow,denied,unavailable,invalid);
+    }
+    static Pending stageLocked(R8WordBuilder b,Environment env,Runtime source,Reg directory,List<R8NativeOwnerForest.Root> roots,OwnerGrant grant,IdentityRange identities,
+                               Reg atomicGate,Material material,R8NativeSharedTransport.ScopeAdmission admission,List<ActiveRange> excluded,boolean explicitOwnerTransfer,Label grow,Label denied,Label unavailable,Label invalid){
         if(atomicGate!=null)pointer(b,atomicGate,4,invalid);
-        equal(b,source.actor(),env.actor(),invalid);equal(b,source.scope(),env.scope(),invalid);R8NativeOwnerForest.boundaryScope(b,source,directory,grant,denied,invalid);
+        equal(b,source.actor(),env.actor(),invalid);equal(b,source.scope(),env.scope(),invalid);R8NativeOwnerForest.boundaryScope(b,source,directory,grant,explicitOwnerTransfer,denied,invalid);
         if(material!=null)R8NativeOwnerForest.externalScratchGeometry(b,directory,grant.forest(),material.receipts(),CELL_STRIDE,invalid);
         R8NativeNestedLinearViews.geometry(b,directory,grant,material==null?null:material.receipts(),invalid);
         Reg cells=b.fresh(),linearCells=b.fresh();b.literal(cells,0);b.literal(linearCells,0);

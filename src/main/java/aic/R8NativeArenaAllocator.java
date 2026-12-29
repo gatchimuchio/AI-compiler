@@ -2697,7 +2697,8 @@ final class R8NativeArenaAllocator {
         return new R8NativeManagedLowering.ValueShape(env.graph().types().get(field.typeId()),pieces);
     }
     private static void ownerRecipient(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,
-                                       R8NativeManagedLowering.ValueShape recipient,OwnerGrant grant,Label denied,Label invalid){
+                                       R8NativeManagedLowering.ValueShape recipient,R8NativeDirectOwnerTransfer.Reservation reservation,Label denied,Label invalid){
+        OwnerGrant grant=reservation.grant();
         if(!recipient.type().id().equals("r8.h.68ffb7bcb7c3015a1c9e7909d88a1c20e617c4db51e61ab3e95d4454c8f89e01"))throw invalid("Adopted nominal OwnerRecipient required");
         var run=recipientField(env,recipient,"run_id");var scope=recipientField(env,recipient,"scope_id");
         var kind=recipientField(env,recipient,"scope_kind");var generation=recipientField(env,recipient,"generation");
@@ -2714,6 +2715,7 @@ final class R8NativeArenaAllocator {
         equal(b,field(b,owner,o,"scope_identity"),grant.recipientScopeIdentity(),denied);equal(b,field(b,owner,o,"lifetime_id"),grant.recipientLifetime(),denied);
         nonzero(b,grant.recipientLifetime(),denied);
         Table identities=table(b,directory,"IdentityRecord",invalid);lookup(b,identities,grant.recipientScopeIdentity(),invalid);lookup(b,identities,grant.boundaryIdentity(),invalid);
+        R8NativeDirectOwnerTransfer.verifyNominal(b,env,directory,reservation,runView,scopeView,denied,invalid);
         Label sameActor=b.label("owner-handoff-same-actor");b.branchZero(not(b,eq(b,grant.recipientActor(),rt.actor())),sameActor);
         nonzero(b,grant.handoffEvent(),denied);nonzero(b,grant.sourceClock(),denied);nonzero(b,grant.recipientClock(),denied);
         clockHasActor(b,directory,grant.sourceClock(),rt.actor(),grant.sourceActorGeneration(),denied,invalid);
@@ -2749,11 +2751,16 @@ final class R8NativeArenaAllocator {
         if(commit)setField(b,cell,c,"owner_scope",newScope);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
     }
-    /** Actual single-allocation owner handoff. Contained forests are retained, not discarded or partially transferred. */
-    static OwnerHandoff transferOwnerLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg descriptorId,Reg sourceType,
+    /** Explicit owner transfer: all known checks precede the actual start, and grouped contained custody uses that same observation. */
+    static R8NativeDirectOwnerTransfer.Outcome transferOwnerLocked(R8WordBuilder b,Runtime rt,Reg directory,Reg descriptorId,Reg sourceType,
                                              R8NativeManagedLowering.Environment env,R8NativeManagedLowering.ValueShape recipient,
-                                             OwnerGrant grant,IdentityRange range,Label growth,Label denied,Label stale,Label conflict,Label complex,Label invalid){
-        ownerRecipient(b,rt,directory,env,recipient,grant,denied,invalid);
+                                             R8NativeDirectOwnerTransfer.Reservation reservation,long sourceSite,IdentityRange range,R8NativeDirectOwnerTransfer.Begin begin,
+                                             Label growth,Label denied,Label stale,Label conflict,Label complex,Label invalid){
+        OwnerGrant grant=reservation.grant();
+        R8NativeDirectOwnerTransfer.verify(b,rt,sourceSite,descriptorId,sourceType,reservation,complex,invalid);
+        ownerRecipient(b,rt,directory,env,recipient,reservation,denied,invalid);
+        Label actorReady=b.label("direct-owner-recipient-actor-ready");
+        b.branchZero(eq(b,rt.actor(),grant.recipientActor()),actorReady);equal(b,grant.sourceActorGeneration(),grant.recipientActorGeneration(),denied);b.mark(actorReady);
         Reference ref=reference(b,directory,descriptorId,sourceType,stale,invalid);holder(b,directory,rt,ref,denied);
         String a="AllocationHeader",h="DescriptorHeader";Reg allocation=ref.allocation(),kind=field(b,allocation,a,"kind");
         constant(b,ref.offset(),0,denied);constant(b,ref.lower(),0,denied);constant(b,ref.leaseId(),0,denied);
@@ -2764,7 +2771,20 @@ final class R8NativeArenaAllocator {
         require(b,binary(b,"OR",heap,stack),complex);Label heapOrSame=b.label("owner-handoff-heap-or-same-actor");
         b.branchZero(not(b,heap),heapOrSame);equal(b,grant.recipientActor(),rt.actor(),denied);b.mark(heapOrSame);
         noLeases(b,directory,ref,conflict,invalid);noLiveAtomic(b,directory,allocationOf(ref),conflict,invalid);noCleanup(b,directory,ref,denied,invalid);
-        if(grant.forest()!=null)return R8NativeOwnerForest.transferLocked(b,env,rt,directory,ref,descriptorId,sourceType,grant,range,growth,denied,conflict,complex,invalid);
+        if(grant.forest()!=null){
+            List<R8NativeOwnerForest.Root> roots=List.of(new R8NativeOwnerForest.Root(descriptorId,sourceType,b.literal(1),null));
+            var scope=new R8NativeDirectOwnerTransfer.ScopeAdmission(sourceSite,descriptorId,sourceType,reservation);
+            var pending=R8NativeScopedForestShares.stageLocked(b,env,rt,directory,roots,grant,range,reservation.atomicGate(),reservation.sharedCells(),scope,List.of(),true,growth,denied,complex,invalid);
+            var start=begin.start(complex,invalid);
+            var rebound=R8NativeScopedForestShares.publishLocked(b,pending,start.observation(),invalid);
+            var prepared=R8NativeOwnerForest.stageLocked(b,env,rt,directory,roots,rebound,range,true,invalid,invalid,invalid,invalid,invalid);
+            equal(b,prepared.observation().owners(),pending.owners(),invalid);
+            equal(b,prepared.replacements().get(0),pending.replacements().get(0),invalid);
+            R8NativeOwnerForest.commitLocked(b,prepared);
+            var handoff=new OwnerHandoff(descriptorId,prepared.replacements().get(0),ref.allocationId(),ref.generation(),rt.actor(),rt.scope(),grant.recipientActor(),
+                    grant.recipientActorGeneration(),grant.recipientScope(),grant.recipientLifetime(),grant.handoffEvent(),prepared.observation());
+            return new R8NativeDirectOwnerTransfer.Outcome(handoff,start);
+        }
         ownerCellHandoff(b,directory,ref,rt.scope(),grant.recipientScope(),false,complex,invalid);
         Directory arenas=arenaDirectory(b,rt,invalid);Arena original=arena(b,arenas,field(b,allocation,a,"region_contract_id"),invalid);
         Reg lower=checkedSubtract(b,field(b,allocation,a,"physical_base"),original.base(),invalid),
@@ -2780,6 +2800,7 @@ final class R8NativeArenaAllocator {
         Ids ids=rangeIds(b,range,invalid);Table path=referencePath(b,directory,ref,invalid);
         RefPlan plan=new RefPlan(ref,sourceType,ref.offset(),ref.lower(),ref.upper(),ref.rights(),grant.recipientActor(),grant.recipientScope(),b.literal(0),viewId,grant.recipientLifetime(),path,null);
         Derived prepared=prepareDerived(b,rt,directory,arenas,plan,ids,null,growth,invalid);
+        var start=begin.start(complex,invalid);
         // Retire every old descriptor and its authority. All old path storage stays charged and physically retained under the gate until publication.
         Label unknown=b.label("owner-handoff-quarantine"),done=b.label("owner-handoff-published");
         matchingReferences(b,directory,allocationOf(ref),(descriptor,payload,payloadSlice,aliasPath)->{
@@ -2791,7 +2812,8 @@ final class R8NativeArenaAllocator {
         setField(b,view,"LogicalViewRecord","owner_or_lease_id",grant.recipientScope());b.mark(viewDone);
         publishDerived(b,prepared);b.jump(done);b.mark(unknown);setField(b,allocation,a,"state",code(b,"ENUM_ALLOC_STATE","UNKNOWN"));
         setField(b,ref.descriptor(),h,"state",code(b,"ENUM_VALUE_STATE","UNKNOWN"));b.jump(invalid);b.mark(done);
-        return new OwnerHandoff(descriptorId,ids.descriptor(),ref.allocationId(),ref.generation(),rt.actor(),rt.scope(),grant.recipientActor(),grant.recipientActorGeneration(),grant.recipientScope(),grant.recipientLifetime(),grant.handoffEvent());
+        var handoff=new OwnerHandoff(descriptorId,ids.descriptor(),ref.allocationId(),ref.generation(),rt.actor(),rt.scope(),grant.recipientActor(),grant.recipientActorGeneration(),grant.recipientScope(),grant.recipientLifetime(),grant.handoffEvent());
+        return new R8NativeDirectOwnerTransfer.Outcome(handoff,start);
     }
     private static Ids rangeIds(R8WordBuilder b,IdentityRange range,Label invalid){
         return new Ids(range.next(b,invalid),range.next(b,invalid),range.next(b,invalid),range.next(b,invalid),range.next(b,invalid),range.next(b,invalid),

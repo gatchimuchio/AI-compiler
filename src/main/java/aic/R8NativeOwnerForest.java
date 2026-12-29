@@ -523,12 +523,16 @@ final class R8NativeOwnerForest {
         b.move(i,add(b,i,b.literal(1)));b.jump(publish);b.mark(done);R8NativeCellLowering.sealBlock(b,block);
     }
     static void boundaryScope(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant grant,Label denied,Label invalid){
+        boundaryScope(b,rt,directory,grant,false,denied,invalid);
+    }
+    static void boundaryScope(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant grant,boolean explicitOwnerTransfer,Label denied,Label invalid){
         Table scopes=table(b,directory,"OwnerScopeRecord",invalid);String o=scopes.kind();Reg source=lookup(b,scopes,rt.scope(),denied),recipient=lookup(b,scopes,grant.recipientScope(),denied);
         equal(b,field(b,source,o,"actor_id"),rt.actor(),denied);equal(b,field(b,recipient,o,"actor_id"),grant.recipientActor(),denied);
         equal(b,field(b,recipient,o,"scope_kind"),grant.recipientScopeKind(),denied);equal(b,field(b,recipient,o,"scope_identity"),grant.recipientScopeIdentity(),denied);
         equal(b,field(b,recipient,o,"lifetime_id"),grant.recipientLifetime(),denied);
         for(Reg identity:List.of(grant.authorityEvidence(),grant.sourceActorGeneration(),grant.recipientActorGeneration(),grant.recipientLifetime(),grant.boundaryIdentity()))nonzero(b,identity,denied);
-        constant(b,eq(b,rt.scope(),grant.recipientScope()),0,denied);
+        if(!explicitOwnerTransfer)constant(b,eq(b,rt.scope(),grant.recipientScope()),0,denied);
+        else{Label different=b.label("explicit-owner-transfer-distinct-scope");b.branchZero(eq(b,rt.scope(),grant.recipientScope()),different);equal(b,grant.recipientActor(),rt.actor(),denied);equal(b,grant.recipientActorGeneration(),grant.sourceActorGeneration(),denied);b.mark(different);}
         Table identities=table(b,directory,"IdentityRecord",invalid);lookup(b,identities,grant.recipientScopeIdentity(),invalid);lookup(b,identities,grant.boundaryIdentity(),invalid);
     }
     private static Reg rootSourceCell(R8WordBuilder b,Runtime rt,Reg directory,Root root,Label denied,Label invalid){
@@ -611,7 +615,11 @@ final class R8NativeOwnerForest {
     /** Stage the complete active root population and independently traversed descendants before consuming an owner. */
     static Prepared stageLocked(R8WordBuilder b,Environment env,Runtime rt,Reg directory,List<Root> roots,OwnerGrant grant,
                                 IdentityRange identities,Label grow,Label denied,Label conflict,Label unavailable,Label invalid){
-        boundaryScope(b,rt,directory,grant,denied,invalid);
+        return stageLocked(b,env,rt,directory,roots,grant,identities,false,grow,denied,conflict,unavailable,invalid);
+    }
+    static Prepared stageLocked(R8WordBuilder b,Environment env,Runtime rt,Reg directory,List<Root> roots,OwnerGrant grant,
+                                IdentityRange identities,boolean explicitOwnerTransfer,Label grow,Label denied,Label conflict,Label unavailable,Label invalid){
+        boundaryScope(b,rt,directory,grant,explicitOwnerTransfer,denied,invalid);
         Discovery discovery=discoverRootsLocked(b,env,rt,directory,roots,grant,identities,false,grow,denied,conflict,unavailable,invalid);
         Work work=discovery.work();Reg ownerCount=work.ownerCount(),rebindCount=work.rebindCount();
         stageRewrites(b,rt,directory,grant,work,false,grow,denied,unavailable,invalid);stageAliases(b,rt,directory,work,grow,denied,invalid);

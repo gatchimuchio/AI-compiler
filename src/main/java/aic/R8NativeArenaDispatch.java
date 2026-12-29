@@ -25,12 +25,14 @@ final class R8NativeArenaDispatch {
     interface Growth {
         Reg grow(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,Node original,Label unknown);
     }
-    /** Actual actor, nominal recipient and D11 synchronization producer. Preflight and observation are outside directory gate. */
+    /** Actual actor, nominal recipient and D11 synchronization producer. Direct owner start is retained under the unchanged gates. */
     interface OwnershipAuthority {
-        R8NativeArenaAllocator.OwnerGrant prepareOwnerTransfer(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,
-                                                              Node node,ValueShape source,ValueShape recipient,Label unavailable,Label unknown);
-        void ownerTransferred(R8WordBuilder builder,Node node,R8NativeArenaAllocator.OwnerGrant grant,R8NativeArenaAllocator.OwnerHandoff actual,Label unknown);
-        void ownerTransferNotStarted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.OwnerGrant grant,Label unknown);
+        R8NativeDirectOwnerTransfer.Reservation prepareOwnerTransfer(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,
+                                                              Node node,ValueShape source,ValueShape recipient,long sourceSite,Label unavailable,Label unknown);
+        R8NativeDirectOwnerTransfer.Started ownerTransferStarted(R8WordBuilder builder,Node node,R8NativeDirectOwnerTransfer.Reservation reservation,Label notStarted,Label unknown);
+        R8NativeDirectOwnerTransfer.Completed ownerTransferred(R8WordBuilder builder,Node node,R8NativeDirectOwnerTransfer.Reservation reservation,R8NativeDirectOwnerTransfer.Outcome actual,Label unknown);
+        R8NativeDirectOwnerTransfer.NotStarted ownerTransferNotStarted(R8WordBuilder builder,Node node,R8NativeDirectOwnerTransfer.Reservation reservation,Label unknown);
+        void ownerTransferUnresolved(R8WordBuilder builder,Node node,R8NativeDirectOwnerTransfer.Reservation reservation);
         R8NativeArenaAllocator.ShareGrant prepareShare(R8WordBuilder builder,R8NativeArenaAllocator.Runtime runtime,Node node,
                                                       ValueShape source,ValueShape capability,ValueShape result,Label unavailable,Label unknown);
         void shareCommitted(R8WordBuilder builder,Node node,R8NativeArenaAllocator.ShareGrant grant,R8NativeArenaAllocator.ShareTransition actual,Label unknown);
@@ -73,7 +75,7 @@ final class R8NativeArenaDispatch {
     static boolean supports(Graph graph,Node node,List<Type> operands){
         return supports(node,operands)||R8NativeDynamicLowering.supports(graph,node,operands);
     }
-    static Reg emit(R8WordBuilder b,Node node,List<ValueShape> operands,ValueShape result,RuntimeBinding actual,Label unknown){
+    static Reg emit(R8WordBuilder b,Node node,List<ValueShape> operands,ValueShape result,RuntimeBinding actual,long sourceSite,Label unknown){
         if(!supports(actual.managed().graph(),node,operands.stream().map(ValueShape::type).toList()))throw invalid("Native arena operation instance requires a different exact domain");
         if(IMMUTABLE.contains(node.opId()))return immutable(b,node,operands,result,actual,unknown);
         if(R8NativeDynamicLowering.supports(actual.managed().graph(),node,operands.stream().map(ValueShape::type).toList()))
@@ -83,7 +85,7 @@ final class R8NativeArenaDispatch {
             case "free"->retirement(b,node,operands,actual,unknown);
             case "ref.borrow.read","ref.borrow.write"->lease(b,node,operands,result,actual,unknown);
             case "ref.borrow.release"->operands.get(0).type().field("ownership").equals("SHARED_SYNC")?sharedRelease(b,node,operands.get(0),actual,unknown):lease(b,node,operands,result,actual,unknown);
-            case "ref.owner.transfer"->ownerTransfer(b,node,operands,result,actual,unknown);
+            case "ref.owner.transfer"->ownerTransfer(b,node,operands,result,actual,sourceSite,unknown);
             case "ref.share.sync"->share(b,node,operands,result,actual,unknown);
             default->Set.of("ATOMIC","MUTEX_PROTECTED").contains(operands.get(0).type().field("access_mode"))?
                     sharedUse(b,node,operands,result,actual,unknown):derive(b,node,operands,result,actual,unknown);
@@ -348,29 +350,44 @@ final class R8NativeArenaDispatch {
         b.mark(conflict);b.trap("REFERENCE_BORROW_CONFLICT",null);
         b.mark(done);return b.literal(0);
     }
-    private static Reg ownerTransfer(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,Label unknown){
+    private static Reg ownerTransfer(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,long sourceSite,Label unknown){
         if(values.size()!=2||result==null||!values.get(0).type().equals(result.type())||!"OWNER".equals(result.type().field("ownership")))throw invalid("Exact whole owner transfer operands required");
         if(binding.ownership()==null)return b.literal(3);
         Label attempt=b.label("owner-handoff-attempt"),unavailable=b.label("owner-handoff-authority-unavailable"),capacity=b.label("owner-handoff-capacity"),
                 denied=b.label("owner-handoff-denied"),stale=b.label("owner-handoff-stale"),conflict=b.label("owner-handoff-borrow-conflict"),
-                complex=b.label("owner-handoff-forest-unavailable"),unresolved=b.label("owner-handoff-unresolved"),done=b.label("owner-handoff-result");
+                complex=b.label("owner-handoff-forest-unavailable"),unresolved=b.label("owner-handoff-unresolved"),unavailableOutside=b.label("owner-handoff-reservation-unavailable"),
+                unresolvedOutside=b.label("owner-handoff-reservation-unresolved"),done=b.label("owner-handoff-result");
         Reg status=b.fresh();b.mark(attempt);
-        var grant=binding.ownership().prepareOwnerTransfer(b,binding.runtime(),node,values.get(0),values.get(1),unavailable,unknown);
+        var reservation=binding.ownership().prepareOwnerTransfer(b,binding.runtime(),node,values.get(0),values.get(1),sourceSite,unavailable,unknown);var grant=reservation.grant();
+        Reg descriptor=values.get(0).single(),type=binding.managed().index(b,result.type());
+        R8NativeDirectOwnerTransfer.verify(b,binding.runtime(),sourceSite,descriptor,type,reservation,unresolvedOutside,unresolvedOutside);
+        if(R8NativeStorageCustody.needsAtomicGate(binding.managed().graph(),result.type())&&reservation.atomicGate()==null)b.jump(unavailableOutside);
+        if(reservation.atomicGate()!=null)R8NativeGuardLowering.pointer(b,reservation.atomicGate(),4,unresolvedOutside);
         Reg identityCount=grant.forest()==null?b.literal(11):grant.forest().owners().capacity();
-        var ids=R8NativeArenaAllocator.reserveIdentityRange(b,binding.runtime(),identityCount,unknown);
-        Reg directory=R8NativeGuardLowering.directory(b,binding.runtime().context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory);
+        var ids=R8NativeArenaAllocator.reserveIdentityRange(b,binding.runtime(),identityCount,unresolvedOutside);
+        Reg directory=R8NativeGuardLowering.directory(b,binding.runtime().context(),unresolvedOutside),gate=R8NativeGuardLowering.directoryLock(b,directory);
+        if(reservation.atomicGate()!=null)R8NativeGuardLowering.acquire(b,reservation.atomicGate());
         R8NativeGuardLowering.acquire(b,gate);
-        var actual=R8NativeArenaAllocator.transferOwnerLocked(b,binding.runtime(),directory,values.get(0).single(),binding.managed().index(b,result.type()),
-                binding.managed(),values.get(1),grant,ids,capacity,denied,stale,conflict,complex,unresolved);
-        R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferred(b,node,grant,actual,unknown);
-        b.move(result.single(),actual.descriptor());b.literal(status,0);b.jump(done);
-        b.mark(capacity);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);growth(b,node,binding,attempt,unknown);
-        b.mark(denied);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);
-        b.mark(stale);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);b.trap("STALE_REFERENCE",null);
-        b.mark(conflict);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);b.trap("REFERENCE_BORROW_CONFLICT",null);
-        b.mark(complex);R8NativeGuardLowering.release(b,gate);binding.ownership().ownerTransferNotStarted(b,node,grant,unknown);b.literal(status,3);b.jump(done);
-        b.mark(unresolved);R8NativeGuardLowering.release(b,gate);b.jump(unknown);
+        R8NativeDirectOwnerTransfer.Begin begin=(notStarted,failed)->R8NativeDirectOwnerTransfer.verifyStart(b,binding.runtime(),sourceSite,descriptor,type,reservation,
+                binding.ownership().ownerTransferStarted(b,node,reservation,notStarted,failed),failed);
+        var actual=R8NativeArenaAllocator.transferOwnerLocked(b,binding.runtime(),directory,descriptor,type,binding.managed(),values.get(1),reservation,sourceSite,ids,begin,capacity,denied,stale,conflict,complex,unresolved);
+        releaseOwnerGates(b,gate,reservation.atomicGate());
+        R8NativeDirectOwnerTransfer.verifyCompletion(b,binding.runtime(),sourceSite,descriptor,type,reservation,actual,binding.ownership().ownerTransferred(b,node,reservation,actual,unresolvedOutside),unresolvedOutside);
+        b.move(result.single(),actual.handoff().descriptor());b.literal(status,0);b.jump(done);
+        b.mark(capacity);releaseOwnerGates(b,gate,reservation.atomicGate());ownerNotStarted(b,binding,node,sourceSite,descriptor,type,reservation,unresolvedOutside);growth(b,node,binding,attempt,unknown);
+        b.mark(denied);releaseOwnerGates(b,gate,reservation.atomicGate());ownerNotStarted(b,binding,node,sourceSite,descriptor,type,reservation,unresolvedOutside);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);
+        b.mark(stale);releaseOwnerGates(b,gate,reservation.atomicGate());ownerNotStarted(b,binding,node,sourceSite,descriptor,type,reservation,unresolvedOutside);b.trap("STALE_REFERENCE",null);
+        b.mark(conflict);releaseOwnerGates(b,gate,reservation.atomicGate());ownerNotStarted(b,binding,node,sourceSite,descriptor,type,reservation,unresolvedOutside);b.trap("REFERENCE_BORROW_CONFLICT",null);
+        b.mark(complex);releaseOwnerGates(b,gate,reservation.atomicGate());b.jump(unavailableOutside);
+        b.mark(unresolved);releaseOwnerGates(b,gate,reservation.atomicGate());b.mark(unresolvedOutside);binding.ownership().ownerTransferUnresolved(b,node,reservation);b.jump(unknown);
+        b.mark(unavailableOutside);ownerNotStarted(b,binding,node,sourceSite,descriptor,type,reservation,unresolvedOutside);b.literal(status,3);b.jump(done);
         b.mark(unavailable);b.literal(status,3);b.mark(done);return status;
+    }
+    private static void releaseOwnerGates(R8WordBuilder b,Reg directoryGate,Reg atomicGate){
+        R8NativeGuardLowering.release(b,directoryGate);if(atomicGate!=null)R8NativeGuardLowering.release(b,atomicGate);
+    }
+    private static void ownerNotStarted(R8WordBuilder b,RuntimeBinding binding,Node node,long sourceSite,Reg descriptor,Reg type,R8NativeDirectOwnerTransfer.Reservation reservation,Label unknown){
+        R8NativeDirectOwnerTransfer.verifyNotStarted(b,binding.runtime(),sourceSite,descriptor,type,reservation,binding.ownership().ownerTransferNotStarted(b,node,reservation,unknown),unknown);
     }
     private static Reg retirement(R8WordBuilder b,Node node,List<ValueShape> values,RuntimeBinding binding,Label unknown){
         if(values.size()!=1||values.get(0).type().kind()!=TypeKind.REFERENCE||!"OWNER".equals(values.get(0).type().field("ownership")))throw invalid("Accepted whole owner free required");

@@ -34,7 +34,13 @@ final class R8NativePrivateCarrierTransfer {
         private final ContentRef evidence;private final TypeKind type;private final long bytes,live,unknown;private final Long partialKnown;private final Map<String,Long> offsets;
         private RegistryLayout(ContentRef evidence,TypeKind type,long bytes,long live,long unknown,Long partialKnown,Map<String,Long> offsets){this.evidence=evidence;this.type=type;this.bytes=bytes;this.live=live;this.unknown=unknown;this.partialKnown=partialKnown;this.offsets=Map.copyOf(offsets);}
         ContentRef evidence(){return evidence;}
-        private long offset(String name){Long offset=offsets.get(name);if(offset==null)throw invalid("Actual private carrier registry field absent");return offset;}
+        long offset(String name){Long offset=offsets.get(name);if(offset==null)throw invalid("Actual private carrier registry field absent");return offset;}
+        long bytes(){return bytes;}
+        TypeKind type(){return type;}
+        long liveCode(){return live;}
+        long unknownCode(){return unknown;}
+        Long partialKnownCode(){return partialKnown;}
+        Set<Long> occupiedOffsets(){return Set.copyOf(offsets.values());}
     }
     static RegistryLayout bindLayout(R8EvidenceStore store,ContentRef selected,TypeKind type){
         if(type!=TypeKind.CAPABILITY_HANDLE&&type!=TypeKind.EFFECT_TOKEN)throw invalid("Externally selected registry layout only applies to capability and token");
@@ -75,6 +81,12 @@ final class R8NativePrivateCarrierTransfer {
         List<Receipt> receipts(){return stages.stream().map(stage->new Receipt(stage.leaf().ordinal(),stage.leaf().path(),stage.leaf().mode(),stage.leaf().parameter(),stage.leaf().active(),stage.raw()==null?stage.leaf().value().word(0,64):stage.descriptor(),stage.raw()==null?stage.replacement():stage.descriptor(),stage.registryEvidence(),stage.sourceLifetime(),stage.lifetimeEvidence(),stage.loanEvidence(),stage.raw())).toList();}
         Reg moved(){return count;}
     }
+    static final class Combined {
+        private final List<Plan> genericPlans;private final Prepared generic;private final R8NativeCapabilityLoan.Group loans;private final Reg borrowed;
+        private Combined(List<Plan> genericPlans,Prepared generic,R8NativeCapabilityLoan.Group loans,Reg borrowed){this.genericPlans=List.copyOf(genericPlans);this.generic=generic;this.loans=loans;this.borrowed=borrowed;}
+        Prepared generic(){return generic;}R8NativeCapabilityLoan.Group loans(){return loans;}Reg moved(){return generic.moved();}Reg borrowed(){return borrowed;}
+        List<Receipt> receipts(){return generic.receipts();}List<R8NativeCapabilityLoan.Receipt> loanReceipts(){return loans==null?List.of():loans.receipts();}
+    }
     private static AicException invalid(String detail){return new AicException("E_ABI_MISMATCH",detail);}
     private static boolean carrier(Type type){return Set.of(TypeKind.BYTES,TypeKind.STRING,TypeKind.FUNCTION_REF,TypeKind.RAW_PTR,TypeKind.CAPABILITY_HANDLE,TypeKind.TASK,TypeKind.THREAD,TypeKind.EFFECT_TOKEN).contains(type.kind());}
     static boolean needsTransport(Slot source){return source.pieces().stream().anyMatch(piece->carrier(piece.type()));}
@@ -97,7 +109,7 @@ final class R8NativePrivateCarrierTransfer {
             Reg active=R8NativeSharedBoundary.activePath(b,env.graph(),snapshot,piece.path(),type);leaves.add(new Leaf(ordinal,i,immutable?indices.get(1):-1,piece.path(),type,new ValueShape(type,shape),active,mode,parameter));
         }return new Plan(ordinal,snapshot,leaves);
     }
-    private static R8NativeActorLowering.IdentityCurrent frame(R8WordBuilder b,Environment env,Reg directory,R8NativeSharedTransport.FrameAdmission actual,Label denied,Label unknown){
+    static R8NativeActorLowering.IdentityCurrent frame(R8WordBuilder b,Environment env,Reg directory,R8NativeSharedTransport.FrameAdmission actual,Label denied,Label unknown){
         var now=R8NativeActorLowering.currentIdentity(b,env.context(),unknown);var occurrence=actual.occurrence();var admitted=occurrence.slot();
         equal(b,now.actorId(),env.actor(),unknown);equal(b,now.actorScope(),env.scope(),unknown);equal(b,now.actorId(),admitted.actorId(),unknown);equal(b,now.actorGeneration(),admitted.actorGeneration(),unknown);
         equal(b,now.workerId(),admitted.workerId(),unknown);equal(b,now.workerGeneration(),admitted.workerGeneration(),unknown);equal(b,now.admissionOrdinal(),occurrence.ordinal(),unknown);equal(b,now.occurrenceSequence(),admitted.eventSequence(),unknown);
@@ -111,7 +123,7 @@ final class R8NativePrivateCarrierTransfer {
         Label empty=b.label("private-carrier-empty-range");b.branchZero(length,empty);Reg end=checkedAdd(b,base,bytes,unknown),otherEnd=checkedAdd(b,other,length,unknown);
         constant(b,and(b,ult(b,base,otherEnd),ult(b,other,end)),0,unknown);b.mark(empty);
     }
-    private static void registryExtent(R8WordBuilder b,Reg directory,Reg base,Reg extent,Reg row,long bytes,Reg charge,Label unknown){
+    static void registryExtent(R8WordBuilder b,Reg directory,Reg base,Reg extent,Reg row,long bytes,Reg charge,Label unknown){
         pointer(b,base,8,unknown);pointer(b,row,8,unknown);nonzero(b,charge,unknown);atMost(b,base,row,unknown);atMost(b,checkedAdd(b,row,b.literal(bytes),unknown),checkedAdd(b,base,extent,unknown),unknown);
         Reg directoryBytes=checkedAdd(b,b.literal(R8NativeSidecars.stride("MemoryDirectoryPrefix")),checkedMultiply(b,field(b,directory,"MemoryDirectoryPrefix","table_count"),R8NativeSidecars.stride("TableDescriptor"),unknown),unknown);
         disjoint(b,base,extent,directory,directoryBytes,unknown);Reg ledger=field(b,directory,"MemoryDirectoryPrefix","shared_ledger_ptr");disjoint(b,base,extent,ledger,b.literal(R8NativeSidecars.stride("LedgerDirectoryPrefix")),unknown);
@@ -263,5 +275,32 @@ final class R8NativePrivateCarrierTransfer {
             Label inactive=b.label("private-carrier-registry-live-inactive");b.branchZero(stage.leaf().active(),inactive);b.storeWord(stage.stateAddress(),0,stage.live());b.mark(inactive);
         }
         b.move(actual.identities.cursor(),add(b,actual.identities.cursor(),actual.count));b.mark(done);return observation;
+    }
+    /** Preflight all private nonmemory leaves against the same actual protected frame and directory. */
+    static Combined stageCombinedLocked(R8WordBuilder b,Environment env,Node original,Reg directory,List<Plan> plans,R8NativeSharedTransport.FrameAdmission frame,
+                                        Material genericMaterial,R8NativeCapabilityLoan.Material loanMaterial,Label grow,Label denied,Label unavailable,Label unknown){
+        List<Plan> genericPlans=new ArrayList<>();List<Leaf> borrowed=new ArrayList<>();
+        for(Plan plan:plans){List<Leaf> generic=new ArrayList<>();for(Leaf leaf:plan.leaves()){if(R8NativeCapabilityLoan.supports(leaf))borrowed.add(leaf);else generic.add(leaf);}if(!generic.isEmpty())genericPlans.add(new Plan(plan.ordinal(),plan.snapshot(),generic));}
+        Prepared normal=stageLocked(b,env,original,directory,genericPlans,frame,genericMaterial,grow,denied,unavailable,unknown);if(borrowed.isEmpty())return new Combined(genericPlans,normal,null,b.literal(0));
+        if(loanMaterial==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual dependent capability frame material unavailable");equal(b,genericMaterial.monitorEvidence(),loanMaterial.monitorEvidence(),unknown);
+        if(genericMaterial.identities()!=null&&loanMaterial.identities()!=null){var a=genericMaterial.identities();var c=loanMaterial.identities();constant(b,and(b,ult(b,a.cursor(),c.end()),ult(b,c.cursor(),a.end())),0,denied);}
+        var loans=R8NativeCapabilityLoan.stageLocked(b,env,original,directory,borrowed,frame,loanMaterial,grow,denied,unavailable,unknown);Table descriptors=table(b,directory,H,unknown);Reg count=checkedAdd(b,normal.moved(),loans.count(),unknown);atMost(b,checkedAdd(b,descriptors.used(),count,unknown),descriptors.capacity(),grow);
+        for(Stage stage:normal.stages)if(stage.leaf().type().linear()&&stage.leaf().mode().equals("MOVE")){
+            Label inactive=b.label("private-combined-move-inactive");b.branchZero(stage.leaf().active(),inactive);
+            for(var loan:loans.stages()){
+                Label skip=b.label("private-combined-loan-inactive");b.branchZero(loan.leaf().active(),skip);
+                if(stage.leaf().type().kind()==TypeKind.CAPABILITY_HANDLE){Reg payload=fixedPayload(b,directory,stage.descriptor(),"CAPABILITY_PAYLOAD",unknown);constant(b,and(b,eq(b,field(b,payload,"CapabilityPayload","handle"),loan.receipt().handle()),eq(b,field(b,payload,"CapabilityPayload","generation"),loan.receipt().generation())),0,denied);}
+                for(Reg edit:registryEdits(stage))for(RegistryRow row:List.of(loan.rows().source(),loan.rows().owner(),loan.rows().dependent())){
+                    Reg end=checkedAdd(b,row.row(),b.literal(row.layout().bytes()),unknown);constant(b,and(b,not(b,eq(b,edit,b.literal(0))),and(b,not(b,ult(b,edit,row.row())),ult(b,edit,end))),0,denied);
+                }b.mark(skip);
+            }b.mark(inactive);
+        }return new Combined(genericPlans,normal,loans,loans.count());
+    }
+    /** Same actual started frame; semantic preflight has already completed for both disjoint groups. */
+    static Reg commitCombinedLocked(R8WordBuilder b,Reg directory,Combined actual,Reg observation,Label unknown){
+        Reg committed=commitLocked(b,actual.generic(),observation,unknown);if(actual.loans()!=null){R8NativeCapabilityLoan.rebaseBlockLocked(b,directory,actual.loans(),unknown);equal(b,committed,R8NativeCapabilityLoan.commitLocked(b,actual.loans(),observation,unknown),unknown);}return committed;
+    }
+    static List<Slot> replaceCombined(R8WordBuilder b,Graph graph,List<Slot> handed,Combined actual,Label unknown){
+        List<Slot> replaced=replace(b,graph,actual.genericPlans,handed,actual.generic(),unknown);return actual.loans()==null?replaced:R8NativeCapabilityLoan.replace(b,graph,replaced,actual.loans(),unknown);
     }
 }

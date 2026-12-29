@@ -61,6 +61,11 @@ final class R8Product {
     static final String DP12_PRIVATE_RAW_BOUNDARY_SUPPLEMENT_SHA256 = "f716b3da2de6e48ff6236a80d1fe591212fb0e089fe69c89cb303f1b506466f0";
     static final String DP12_OWNER_FOREST_R5_SUPPLEMENT_SHA256 = "a1d604170a9429043e5fa2cb395ac1bdaceca4c383df7a9d64ab1cb70cd52e27";
     static final String DP12_AGGREGATE_SOURCE_ESCAPE_SUPPLEMENT_SHA256 = "0cdcc6d4dfb46430b147f6b392f7ff80fafce61513e00f487b1fa5869eb7136f";
+    static final String DP12_DYNAMIC_LOAN_ENTRY_SUPPLEMENT_SHA256 = "b09ac8f2a6027f5d9f52faa88dda60af40ea4abd6714b44c56f53f487d0856a1";
+    static final String DP12_OWNER_FOREST_R6_SUPPLEMENT_SHA256 = "90b582da7746612a0b1db6dd6691a5a0e044e29702ef472ed800694f80d8690a";
+    static final String DP12_CAPABILITY_LOAN_SUPPLEMENT_SHA256 = "7bf831c1de85881e30d000705749f36e9cab1ebd31d26e90915b3ba03696ee90";
+    static final String DP12_CAPABILITY_LOAN_GROUP_SUPPLEMENT_SHA256 = "45cd046d1f819f9ff4c5d810d4fc16b89f146e23d22a696bca5354f4803008c8";
+    static final String DP12_OWNER_FOREST_R7_SUPPLEMENT_SHA256 = "2dba7cc290fbd0e833cfcb1bcd0d225ede6309b48f85a13b98dfb9b60062de7d";
     private static final String RESOURCE_PREFIX = "/aic/r8/";
     private static final int MAX_RESOURCE_BYTES = 134_217_728;
 
@@ -472,6 +477,36 @@ final class R8Product {
         require("AIC.DesignEvidenceSupplement/1".equals(aggregateSourceEscapeCorrection.get("schema"))&&HANDOFF_SHA256.equals(aggregateSourceEscapeCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json");
         for(Object raw:Json.array(aggregateSourceEscapeCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json");}
         require(hashes.putIfAbsent("DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json",DP12_AGGREGATE_SOURCE_ESCAPE_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeAggregateSourceAndNestedElementEscapeSupplement.json");
+        byte[] dynamicLoanEntry=readResource("DP12_NativeDynamicLoanEntryReceiptSupplement.json");
+        requireHash(dynamicLoanEntry,DP12_DYNAMIC_LOAN_ENTRY_SUPPLEMENT_SHA256,"DP12_NativeDynamicLoanEntryReceiptSupplement.json");
+        Map<String,Object> dynamicLoanEntryCorrection=object(Json.parse(dynamicLoanEntry));
+        require("AIC.DesignEvidenceSupplement/1".equals(dynamicLoanEntryCorrection.get("schema"))&&HANDOFF_SHA256.equals(dynamicLoanEntryCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeDynamicLoanEntryReceiptSupplement.json");
+        for(Object raw:Json.array(dynamicLoanEntryCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeDynamicLoanEntryReceiptSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeDynamicLoanEntryReceiptSupplement.json",DP12_DYNAMIC_LOAN_ENTRY_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeDynamicLoanEntryReceiptSupplement.json");
+        byte[] forestR6=readResource("DP12_NativeOwnershipForestAndShareSupplement_r6.json");
+        requireHash(forestR6,DP12_OWNER_FOREST_R6_SUPPLEMENT_SHA256,"DP12_NativeOwnershipForestAndShareSupplement_r6.json");
+        Map<String,Object> forestR6Correction=object(Json.parse(forestR6));
+        require("AIC.DesignEvidenceSupplement/1".equals(forestR6Correction.get("schema"))&&HANDOFF_SHA256.equals(forestR6Correction.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeOwnershipForestAndShareSupplement_r6.json");
+        for(Object raw:Json.array(forestR6Correction.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeOwnershipForestAndShareSupplement_r6.json");}
+        require(hashes.putIfAbsent("DP12_NativeOwnershipForestAndShareSupplement_r6.json",DP12_OWNER_FOREST_R6_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeOwnershipForestAndShareSupplement_r6.json");
+        byte[] capabilityLoan=readResource("DP12_NativeCapabilityLoanSupplement.json");
+        requireHash(capabilityLoan,DP12_CAPABILITY_LOAN_SUPPLEMENT_SHA256,"DP12_NativeCapabilityLoanSupplement.json");
+        Map<String,Object> capabilityLoanCorrection=object(Json.parse(capabilityLoan));
+        require("AIC.DesignEvidenceSupplement/1".equals(capabilityLoanCorrection.get("schema"))&&HANDOFF_SHA256.equals(capabilityLoanCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeCapabilityLoanSupplement.json");
+        for(Object raw:Json.array(capabilityLoanCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeCapabilityLoanSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeCapabilityLoanSupplement.json",DP12_CAPABILITY_LOAN_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeCapabilityLoanSupplement.json");
+        byte[] capabilityLoanGroup=readResource("DP12_NativeCapabilityLoanGroupSupplement.json");
+        requireHash(capabilityLoanGroup,DP12_CAPABILITY_LOAN_GROUP_SUPPLEMENT_SHA256,"DP12_NativeCapabilityLoanGroupSupplement.json");
+        Map<String,Object> capabilityLoanGroupCorrection=object(Json.parse(capabilityLoanGroup));
+        require("AIC.DesignEvidenceSupplement/1".equals(capabilityLoanGroupCorrection.get("schema"))&&HANDOFF_SHA256.equals(capabilityLoanGroupCorrection.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeCapabilityLoanGroupSupplement.json");
+        for(Object raw:Json.array(capabilityLoanGroupCorrection.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeCapabilityLoanGroupSupplement.json");}
+        require(hashes.putIfAbsent("DP12_NativeCapabilityLoanGroupSupplement.json",DP12_CAPABILITY_LOAN_GROUP_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeCapabilityLoanGroupSupplement.json");
+        byte[] forestR7=readResource("DP12_NativeOwnershipForestAndShareSupplement_r7.json");
+        requireHash(forestR7,DP12_OWNER_FOREST_R7_SUPPLEMENT_SHA256,"DP12_NativeOwnershipForestAndShareSupplement_r7.json");
+        Map<String,Object> forestR7Correction=object(Json.parse(forestR7));
+        require("AIC.DesignEvidenceSupplement/1".equals(forestR7Correction.get("schema"))&&HANDOFF_SHA256.equals(forestR7Correction.get("basis_handoff_sha256")),"Invalid supplemental identity: DP12_NativeOwnershipForestAndShareSupplement_r7.json");
+        for(Object raw:Json.array(forestR7Correction.get("original_refs"))){Map<String,Object> original=object(raw);String path=Json.text(original.get("path"));require(path.startsWith("docs/r8-design/")&&original.get("sha256").equals(hashes.get(path.substring("docs/r8-design/".length()))),"Supplemental design basis mismatch: DP12_NativeOwnershipForestAndShareSupplement_r7.json");}
+        require(hashes.putIfAbsent("DP12_NativeOwnershipForestAndShareSupplement_r7.json",DP12_OWNER_FOREST_R7_SUPPLEMENT_SHA256)==null,"Duplicate supplemental design evidence: DP12_NativeOwnershipForestAndShareSupplement_r7.json");
         assetHashes = Map.copyOf(hashes);
 
         Map<String,Object> profiles = objectAsset("DP01_ProfileRegistry.json");
