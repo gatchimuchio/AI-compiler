@@ -14,6 +14,7 @@ import aic.R8TypedCore.TypeKind;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import static aic.R8NativeGuardLowering.*;
 
 /** Exact active logical tree, protected leaf validation, and grouped typed-cell publication. */
@@ -41,8 +42,9 @@ final class R8NativeAggregateMemory {
         /** Actual pre-admitted source/destination lifetime, scope/escape and exact logical path authority. No external effect is dispatched under the directory gate. */
         DynamicGrant storage(R8WordBuilder b,Environment env,Reg directory,aic.R8TypedCore.Node source,ValueShape value,DynamicLocation exact,Label unavailable,Label denied,Label unknown);
     }
-    record DynamicBinding(DynamicAuthority authority,aic.R8TypedCore.Node source,Label unavailable,R8NativeDynamicOrdinaryRead.Reader ordinaryRead){
-        DynamicBinding(DynamicAuthority authority,aic.R8TypedCore.Node source,Label unavailable){this(authority,source,unavailable,null);}
+    record DynamicBinding(DynamicAuthority authority,aic.R8TypedCore.Node source,Label unavailable,R8NativeDynamicOrdinaryRead.Reader ordinaryRead,R8NativeDynamicSpecialRead.Reader specialRead){
+        DynamicBinding(DynamicAuthority authority,aic.R8TypedCore.Node source,Label unavailable){this(authority,source,unavailable,null,null);}
+        DynamicBinding(DynamicAuthority authority,aic.R8TypedCore.Node source,Label unavailable,R8NativeDynamicOrdinaryRead.Reader ordinaryRead){this(authority,source,unavailable,ordinaryRead,null);}
     }
     private record CellChange(Reg base,Reg count,boolean move){}
     record Move(Values values,CellChange changes,R8NativeMemoryTransaction.BitmapPlan bitmap){}
@@ -203,17 +205,20 @@ final class R8NativeAggregateMemory {
     }
     private static boolean ownedCarrier(Type type){return R8NativeManagedLowering.supportsProtectedLeaf(type)||type.kind()==TypeKind.REFERENCE;}
     private static List<Reg> backingWords(DynamicBacking b){return List.of(b.allocation(),b.generation(),b.descriptor(),b.ownerActor(),b.ownerScope(),b.lifetime(),b.base(),b.extent(),b.length(),b.capacity(),b.charge());}
-    private static void dynamicStorage(R8WordBuilder b,Environment env,Reg directory,DynamicBinding binding,Node node,DynamicBacking backing,Reg index,Reg cell,boolean read,boolean move,Label denied,Label invalid){
-        if(binding==null||binding.authority()==null){b.jump(binding==null?invalid:binding.unavailable());return;}
+    private static DynamicGrant dynamicStorage(R8WordBuilder b,Environment env,Reg directory,DynamicBinding binding,Node node,DynamicBacking backing,Reg index,Reg cell,boolean read,boolean move,Label denied,Label invalid){
+        if(binding==null||binding.authority()==null){b.jump(binding==null?invalid:binding.unavailable());return null;}
         if(read&&backing.future())throw invalid("A future allocation cannot provide an actual stored carrier");
-        R8NativeActorLowering.IdentityCurrent current=R8NativeActorLowering.currentIdentity(b,env.context(),invalid);equal(b,current.actorId(),backing.ownerActor(),denied);equal(b,current.actorScope(),backing.ownerScope(),denied);
+        R8NativeActorLowering.IdentityCurrent current=R8NativeActorLowering.currentIdentity(b,env.context(),invalid);
+        boolean scopedRead=read&&!move&&binding.specialRead()!=null;
+        if(scopedRead)binding.specialRead().verifyBacking(b,backing,index,invalid);
+        else{equal(b,current.actorId(),backing.ownerActor(),denied);equal(b,current.actorScope(),backing.ownerScope(),denied);}
         for(Reg r:List.of(backing.allocation(),backing.generation(),backing.descriptor(),backing.lifetime(),backing.charge()))nonzero(b,r,invalid);atMost(b,backing.length(),backing.capacity(),invalid);require(b,ult(b,index,backing.length()),denied);equal(b,backing.extent(),checkedMultiply(b,backing.capacity(),backing.stride(),invalid),invalid);
         Reg scope=lookup(b,table(b,directory,"OwnerScopeRecord",invalid),backing.ownerScope(),invalid);equal(b,field(b,scope,"OwnerScopeRecord","actor_id"),backing.ownerActor(),invalid);equal(b,field(b,scope,"OwnerScopeRecord","lifetime_id"),backing.lifetime(),invalid);checkedAdd(b,backing.base(),backing.extent(),invalid);
         if(!backing.future()){
             Reg a=lookup(b,table(b,directory,"AllocationHeader",invalid),backing.allocation(),invalid),state=field(b,a,"AllocationHeader","state");constant(b,eq(b,state,code(b,"ENUM_ALLOC_STATE","UNKNOWN")),0,invalid);constant(b,state,R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),denied);
             List<String> fields=List.of("generation","scope_id","owner_actor_id","lifetime_id","physical_base","size_bytes","charge_id");List<Reg> expected=List.of(backing.generation(),backing.ownerScope(),backing.ownerActor(),backing.lifetime(),backing.base(),backing.extent(),backing.charge());for(int i=0;i<fields.size();i++)equal(b,field(b,a,"AllocationHeader",fields.get(i)),expected.get(i),invalid);
             Reg descriptor=lookup(b,table(b,directory,"DescriptorHeader",invalid),backing.descriptor(),denied);expectedField(b,descriptor,"DescriptorHeader","state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"),denied);expectedField(b,descriptor,"DescriptorHeader","value_kind",R8NativeSidecars.enumCode("TYPE_KIND_CODE","dynamic_array"),invalid);
-            equal(b,field(b,descriptor,"DescriptorHeader","owner_actor_id"),backing.ownerActor(),denied);equal(b,field(b,descriptor,"DescriptorHeader","scope_id"),backing.ownerScope(),denied);Reg payload=fixedPayload(b,directory,descriptor,"DYNAMIC_ARRAY_PAYLOAD",invalid);equal(b,field(b,payload,"DynamicArrayPayload","allocation_id"),backing.allocation(),invalid);equal(b,field(b,payload,"DynamicArrayPayload","generation"),backing.generation(),invalid);equal(b,field(b,payload,"DynamicArrayPayload","capacity"),backing.capacity(),invalid);
+            equal(b,field(b,descriptor,"DescriptorHeader","owner_actor_id"),scopedRead?current.actorId():backing.ownerActor(),denied);equal(b,field(b,descriptor,"DescriptorHeader","scope_id"),scopedRead?current.actorScope():backing.ownerScope(),denied);Reg payload=fixedPayload(b,directory,descriptor,"DYNAMIC_ARRAY_PAYLOAD",invalid);equal(b,field(b,payload,"DynamicArrayPayload","allocation_id"),backing.allocation(),invalid);equal(b,field(b,payload,"DynamicArrayPayload","generation"),backing.generation(),invalid);equal(b,field(b,payload,"DynamicArrayPayload","capacity"),backing.capacity(),invalid);
             // A growth destination has the admitted successor length, while its old descriptor remains unchanged until publication.
             if(read)equal(b,field(b,payload,"DynamicArrayPayload","length"),backing.length(),invalid);
         }else constant(b,backing.generation(),1,invalid);
@@ -229,6 +234,7 @@ final class R8NativeAggregateMemory {
         for(Reg r:List.of(actual.sourceSite(),actual.scopeProof(),actual.storagePolicy(),actual.authorization(),actual.reservation()))nonzero(b,r,binding.unavailable());DynamicLocation exact=actual.location();if(exact.read()!=read||exact.move()!=move||exact.backing().future()!=backing.future()||exact.backing().stride()!=backing.stride()||exact.path().size()!=path.size())throw invalid("Exact dynamic carrier transition/path differs");
         for(int i=0;i<backingWords(backing).size();i++)equal(b,backingWords(exact.backing()).get(i),backingWords(backing).get(i),invalid);List<Reg> a=List.of(exact.index(),exact.lower(),exact.upper(),exact.typeIndex(),exact.bits(),exact.cellId(),exact.pathId(),exact.pathGeneration()),e=List.of(index,lower,upper,node.typeIndex(),node.value().single(),cellId,pathId,pathGeneration);for(int i=0;i<a.size();i++)equal(b,a.get(i),e.get(i),invalid);
         for(int i=0;i<path.size();i++){var x=exact.path().get(i);var y=path.get(i);for(int j=0;j<4;j++)equal(b,List.of(x.kind(),x.low(),x.high(),x.tagType()).get(j),List.of(y.kind(),y.low(),y.high(),y.tagType()).get(j),invalid);}
+        return actual;
     }
     private static void recurse(Context c,ValueShape value,long offset,List<Key> suffix,Reg active){
         R8WordBuilder b=c.b();Type type=value.type();var layout=c.env().layouts().get(type.id());
@@ -259,6 +265,8 @@ final class R8NativeAggregateMemory {
         }
         R8NativeDynamicOrdinaryRead.Reader ordinaryRead=c.read()&&!c.move()&&c.dynamic()!=null?c.dynamic().ordinaryRead():null;
         R8NativeDynamicOrdinaryRead.Leaf ordinaryLeaf=ordinaryRead!=null&&R8NativeDynamicOrdinaryRead.ordinary(type)?ordinaryRead.declare(b,value,selected,active):null;
+        R8NativeDynamicSpecialRead.Reader specialRead=c.read()&&!c.move()&&c.dynamic()!=null?c.dynamic().specialRead():null;
+        R8NativeDynamicSpecialRead.Leaf specialLeaf=specialRead!=null&&specialCarrier(type)?specialRead.declare(b,value,active,selected):null;
         Label inactive=b.label("aggregate-node-inactive");b.branchZero(active,inactive);
         boolean protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(type),functionRef=type.kind()==TypeKind.FUNCTION_REF,rawPointer=type.kind()==TypeKind.RAW_PTR,special=specialCarrier(type),tagged=type.kind()==TypeKind.UNION||type.kind()==TypeKind.VARIANT;
         if(c.crossScope()!=null&&type.kind()==TypeKind.REFERENCE&&!"OWNER".equals(type.field("ownership"))&&!R8NativeStorageCustody.qualifiedShared(type)&&!protectedLeaf)constant(b,c.crossScope(),0,c.unavailable());
@@ -276,8 +284,8 @@ final class R8NativeAggregateMemory {
             if(c.read())readPieces(c,value,offset);
             if(c.dynamic()!=null){
                 if(c.dynamic().authority()==null){b.jump(c.dynamic().unavailable());b.mark(inactive);return;}
-                if(c.read())dynamicStorage(b,c.env(),c.directory(),c.dynamic(),node,c.backing(),c.index(),selected,true,c.move(),c.ownership(),c.invalid());
-                Reg actual=R8NativeSsaCarrier.validateStored(b,c.env(),c.directory(),c.dynamic().source(),value,type.linear()&&(!c.read()||c.move()),c.dynamic().authority(),c.read()?selected:null,c.dynamic().unavailable(),c.ownership(),c.invalid());
+                DynamicGrant storage=c.read()?dynamicStorage(b,c.env(),c.directory(),c.dynamic(),node,c.backing(),c.index(),selected,true,c.move(),c.ownership(),c.invalid()):null;
+                Reg actual=specialLeaf!=null?specialRead.observe(b,specialLeaf,Objects.requireNonNull(storage),c.dynamic().authority()):R8NativeSsaCarrier.validateStored(b,c.env(),c.directory(),c.dynamic().source(),value,type.linear()&&(!c.read()||c.move()),c.dynamic().authority(),c.read()?selected:null,c.dynamic().unavailable(),c.ownership(),c.invalid());
                 b.move(descriptor,actual);
                 if(type.linear()){Label empty=b.label("aggregate-dynamic-null-owner");b.literal(owner,0);b.branchZero(actual,empty);b.move(owner,c.env().scope());b.mark(empty);}
                 if(c.read()){equal(b,field(b,selected,CELL,"descriptor_id"),descriptor,c.invalid());equal(b,field(b,selected,CELL,"owner_scope"),owner,c.invalid());}

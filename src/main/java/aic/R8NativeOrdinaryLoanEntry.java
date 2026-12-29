@@ -82,22 +82,46 @@ final class R8NativeOrdinaryLoanEntry {
         return leaf.moving()?("RW".equals(leaf.type().field("rights"))?3:1):leaf.write()?3:1;
     }
     private static R8NativeFixedBorrowGroup.Receipt freezeGroup(R8WordBuilder b,R8NativeFixedBorrowGroup.Receipt group){
-        Objects.requireNonNull(group);return new R8NativeFixedBorrowGroup.Receipt(freeze(b,group.group()),freeze(b,group.sourceControl()),freeze(b,group.recipientControl()),freeze(b,group.lease()),freeze(b,group.populationEvidence()),freeze(b,group.destinationEvidence()));
+        Objects.requireNonNull(group);return new R8NativeFixedBorrowGroup.Receipt(freeze(b,group.group()),freeze(b,group.sourceControl()),freeze(b,group.recipientControl()),freeze(b,group.lease()),freeze(b,group.populationEvidence()),freeze(b,group.destinationEvidence()),freeze(b,group.controlType()),freeze(b,group.controlCell()));
     }
     /** The old descriptor is a historical MOVED occurrence; the group never creates or changes the controlling lease identity. */
     private static void verifyGroup(R8WordBuilder b,Environment env,R8NativeCallBorrow.Leaf leaf,R8NativeFixedBorrowGroup.Receipt group,Reg present,
-                                    Reg original,Reg descriptor,Reg lease,Reg directory,Label unknown){
+                                    Reg original,Reg descriptor,Reg allocation,Reg generation,Reg lease,Reg directory,boolean historical,Label unknown){
         Objects.requireNonNull(group);Label absent=b.label("ordinary-entry-group-absent"),done=b.label("ordinary-entry-group-verified");
         b.branchZero(group.group(),absent);constant(b,present,1,unknown);
         if(!leaf.moving()||!R8NativeFixedBorrowGroup.control(leaf.type())&&!R8NativeFixedBorrowGroup.dependent(leaf.type()))b.jump(unknown);
         nonzero(b,lease,unknown);equal(b,group.lease(),lease,unknown);
-        for(Reg evidence:List.of(group.sourceControl(),group.recipientControl(),group.populationEvidence(),group.destinationEvidence()))nonzero(b,evidence,unknown);
+        for(Reg evidence:List.of(group.sourceControl(),group.recipientControl(),group.populationEvidence(),group.destinationEvidence(),group.controlType()))nonzero(b,evidence,unknown);
         constant(b,eq(b,original,descriptor),0,unknown);
         Reg predecessor=lookup(b,table(b,directory,"DescriptorHeader",unknown),original,unknown);
         expectedField(b,predecessor,"DescriptorHeader","state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"),unknown);
         equal(b,field(b,predecessor,"DescriptorHeader","type_registry_index"),env.index(b,leaf.type()),unknown);
-        if(R8NativeFixedBorrowGroup.control(leaf.type())){equal(b,original,group.sourceControl(),unknown);equal(b,descriptor,group.recipientControl(),unknown);}
-        else{constant(b,eq(b,original,group.sourceControl()),0,unknown);constant(b,eq(b,descriptor,group.recipientControl()),0,unknown);}
+        if(R8NativeFixedBorrowGroup.control(leaf.type())){
+            equal(b,original,group.sourceControl(),unknown);equal(b,descriptor,group.recipientControl(),unknown);
+            equal(b,group.controlType(),env.index(b,leaf.type()),unknown);constant(b,group.controlCell(),0,unknown);
+        }else{
+            constant(b,eq(b,original,group.sourceControl()),0,unknown);constant(b,eq(b,descriptor,group.recipientControl()),0,unknown);
+            Label direct=b.label("ordinary-entry-direct-control"),typed=b.label("ordinary-entry-stored-control-type");b.branchZero(group.controlCell(),direct);
+            for(Type candidate:env.graph().types().values())if(candidate.kind()==aic.R8TypedCore.TypeKind.REFERENCE&&R8NativeFixedBorrowGroup.control(candidate)&&env.nativeTypeIndices().containsKey(candidate.id()))b.branchZero(not(b,eq(b,group.controlType(),env.index(b,candidate))),typed);
+            b.jump(unknown);b.mark(typed);
+            Reg old=lookup(b,table(b,directory,"DescriptorHeader",unknown),group.sourceControl(),unknown),control=lookup(b,table(b,directory,"DescriptorHeader",unknown),group.recipientControl(),unknown);
+            expectedField(b,old,"DescriptorHeader","state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"),unknown);
+            equal(b,field(b,old,"DescriptorHeader","type_registry_index"),group.controlType(),unknown);equal(b,field(b,control,"DescriptorHeader","type_registry_index"),group.controlType(),unknown);
+            equal(b,field(b,control,"DescriptorHeader","owner_actor_id"),env.actor(),unknown);equal(b,field(b,control,"DescriptorHeader","scope_id"),env.scope(),unknown);
+            if(historical)constant(b,eq(b,field(b,control,"DescriptorHeader","state"),b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"))),0,unknown);
+            else{
+                Reference actual=reference(b,directory,group.recipientControl(),group.controlType(),unknown,unknown);
+                equal(b,actual.leaseId(),lease,unknown);equal(b,actual.allocationId(),allocation,unknown);equal(b,actual.generation(),generation,unknown);
+                Reg cell=lookup(b,table(b,directory,"TypedCellRecord",unknown),group.controlCell(),unknown);String c="TypedCellRecord",a="AllocationHeader";
+                expectedField(b,cell,c,"value_state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"),unknown);
+                expectedField(b,cell,c,"initialized",R8NativeSidecars.enumCode("ENUM_INIT_STATE","INITIALIZED"),unknown);
+                equal(b,field(b,cell,c,"descriptor_id"),group.recipientControl(),unknown);equal(b,field(b,cell,c,"type_index"),group.controlType(),unknown);equal(b,field(b,cell,c,"owner_scope"),env.scope(),unknown);
+                Reg container=lookup(b,table(b,directory,a,unknown),field(b,cell,c,"allocation_id"),unknown);
+                expectedField(b,container,a,"state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),unknown);equal(b,field(b,container,a,"generation"),field(b,cell,c,"generation"),unknown);equal(b,field(b,container,a,"scope_id"),env.scope(),unknown);equal(b,field(b,container,a,"owner_actor_id"),env.actor(),unknown);
+                R8NativeAddressLowering.contains(b,slice(b,directory,field(b,container,a,"cell_table_ref"),"ID_WORD",unknown),group.controlCell(),unknown);
+            }
+            b.mark(direct);
+        }
         b.jump(done);b.mark(absent);
         for(Reg field:group.words())constant(b,field,0,unknown);
         if(leaf.moving()&&R8NativeFixedBorrowGroup.control(leaf.type()))constant(b,present,0,unknown);
@@ -121,7 +145,7 @@ final class R8NativeOrdinaryLoanEntry {
                 equal(b,other.descriptor(),row.group().recipientControl(),unknown);equal(b,other.originalSource(),row.group().sourceControl(),unknown);
                 b.move(controls,checkedAdd(b,controls,b.literal(1),unknown));b.mark(unrelated);
             }
-            constant(b,controls,1,unknown);b.mark(absent);
+            equal(b,controls,eq(b,row.group().controlCell(),b.literal(0)),unknown);b.mark(absent);
         }
         for(int i=0;i<rows.size();i++)for(int j=0;j<i;j++){
             EntryLoan a=rows.get(i),c=rows.get(j);Label independent=b.label("ordinary-entry-loan-distinct");
@@ -139,7 +163,7 @@ final class R8NativeOrdinaryLoanEntry {
         List<Reg> expected=List.of(frame.ticket(),frame.frameReceipt(),b.literal(leaf.argumentOrdinal()),b.literal(leaf.pieceOrdinal()),env.index(b,leaf.type()),
                 leaf.active(),present,leaf.source(),frame.scope(),frame.lifetime());
         for(int i=0;i<supplied.size();i++)equal(b,supplied.get(i),expected.get(i),unknown);
-        verifyGroup(b,env,leaf,actual.group(),present,actual.originalSource(),actual.descriptor(),actual.lease(),directory,unknown);
+        verifyGroup(b,env,leaf,actual.group(),present,actual.originalSource(),actual.descriptor(),actual.allocation(),actual.generation(),actual.lease(),directory,false,unknown);
         Label absent=b.label("ordinary-entry-loan-absent"),done=b.label("ordinary-entry-leaf-verified"),
                 unleased=b.label("ordinary-entry-unleased"),loanReady=b.label("ordinary-entry-lease-confirmed");
         b.branchZero(present,absent);
@@ -218,7 +242,7 @@ final class R8NativeOrdinaryLoanEntry {
             equal(b,row.typeIndex(),env.index(b,leaf.type()),unknown);equal(b,row.active(),leaf.active(),unknown);equal(b,row.descriptor(),leaf.source(),unknown);
             Reg present=and(b,leaf.active(),not(b,eq(b,leaf.source(),b.literal(0))));equal(b,row.present(),present,unknown);
             equal(b,row.hasLease(),and(b,present,not(b,eq(b,row.lease(),b.literal(0)))),unknown);
-            verifyGroup(b,env,leaf,row.group(),present,row.originalSource(),row.descriptor(),row.lease(),directory,unknown);
+            verifyGroup(b,env,leaf,row.group(),present,row.originalSource(),row.descriptor(),row.allocation(),row.generation(),row.lease(),directory,true,unknown);
             Label absent=b.label("retained-helper-entry-absent"),unleased=b.label("retained-helper-entry-unleased"),ready=b.label("retained-helper-entry-proven");
             b.branchZero(present,absent);for(Reg identity:List.of(row.originalSource(),row.originalReceipt(),row.allocation(),row.generation()))nonzero(b,identity,unknown);
             String h="DescriptorHeader";Reg descriptor=lookup(b,table(b,directory,h,unknown),row.descriptor(),unknown);

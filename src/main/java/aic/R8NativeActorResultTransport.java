@@ -3,6 +3,9 @@ package aic;
 import aic.R8MachineIR.Label;
 import aic.R8MachineIR.Reg;
 import aic.R8NativeArenaAllocator.IdentityRange;
+import aic.R8NativeArenaAllocator.OrdinaryGroupClaim;
+import aic.R8NativeArenaAllocator.OrdinaryGroupMember;
+import aic.R8NativeArenaAllocator.OrdinaryGroupProof;
 import aic.R8NativeArenaAllocator.OwnerGrant;
 import aic.R8NativeArenaAllocator.Runtime;
 import aic.R8NativeArenaAllocator.SharedTransportGrant;
@@ -40,7 +43,13 @@ final class R8NativeActorResultTransport {
     record ReferenceLeaf(int index,List<R8LegalIR.PathStep> path,Type type,ValueShape value,Reg active){ReferenceLeaf{path=List.copyOf(path);}}
     record ReferenceGrant(Reg packet,Reg sourceDescriptor,Reg type,Reg sourceActor,Reg sourceGeneration,Reg sourceScope,Reg sourceLifetime,
                           Reg recipientActor,Reg recipientGeneration,Reg recipientScope,Reg recipientLifetime,Reg event,Reg clock,Reg authority,
-                          Reg recipientLease,Reg receipt,IdentityRange identities,SharedTransportGrant shared){}
+                          Reg recipientLease,Reg receipt,IdentityRange identities,SharedTransportGrant shared,OrdinaryGroupClaim group){
+        ReferenceGrant(Reg packet,Reg sourceDescriptor,Reg type,Reg sourceActor,Reg sourceGeneration,Reg sourceScope,Reg sourceLifetime,
+                       Reg recipientActor,Reg recipientGeneration,Reg recipientScope,Reg recipientLifetime,Reg event,Reg clock,Reg authority,
+                       Reg recipientLease,Reg receipt,IdentityRange identities,SharedTransportGrant shared){
+            this(packet,sourceDescriptor,type,sourceActor,sourceGeneration,sourceScope,sourceLifetime,recipientActor,recipientGeneration,recipientScope,recipientLifetime,event,clock,authority,recipientLease,receipt,identities,shared,null);
+        }
+    }
     record FunctionGrant(Reg descriptor,Reg code,Reg module,Reg moduleGeneration,Reg function,Reg signature,Reg abi,Reg codeEvidence,Reg moduleLiveness,Reg receipt){}
     record Retention(Reg packet,Reg descriptor,Reg type,Reg backing,Reg backingGeneration,Reg backingScope,Reg backingLifetime,Reg length,
                      Reg recipientActor,Reg recipientGeneration,Reg recipientScope,Reg recipientLifetime,Reg joinEvent,Reg authority,Reg evidence){}
@@ -57,12 +66,13 @@ final class R8NativeActorResultTransport {
         Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw,R8NativeActorResultCarrier.Material carriers,R8NativeOwnerForest.TopAliasAuthority topAuthority){this(escrow,owner,ownerIds,atomicGate,nested,authority,raw,carriers,topAuthority,null,null);}
         Material(Escrow escrow,OwnerGrant owner,IdentityRange ownerIds,Reg atomicGate,R8NativeScopedForestShares.Material nested,Authority authority,R8NativeActorResultRaw.Authority raw,R8NativeActorResultCarrier.Material carriers,R8NativeOwnerForest.TopAliasAuthority topAuthority,R8NativeActorResultProjection.Source projection){this(escrow,owner,ownerIds,atomicGate,nested,authority,raw,carriers,topAuthority,projection,null);}
     }
-    record RefPlan(ReferenceLeaf leaf,ReferenceGrant grant,Reg predicted){}
-    record ReferenceReceipt(int piece,List<R8LegalIR.PathStep> path,Reg active,Reg source,Reg destination,Reg observation){ReferenceReceipt{path=List.copyOf(path);}}
+    record RefPlan(ReferenceLeaf leaf,ReferenceGrant grant,Reg predicted,R8NativeFixedBorrowGroup.Path ordinary,R8NativeFixedBorrowGroup.Receipt groupReceipt){}
+    record ReferenceReceipt(int piece,List<R8LegalIR.PathStep> path,Reg active,Reg source,Reg destination,Reg observation,R8NativeFixedBorrowGroup.Receipt group){ReferenceReceipt{path=List.copyOf(path);}}
     record Pending(Environment recipient,Environment source,Runtime sourceRuntime,Reg directory,Boundary join,Material material,TerminalAdmission admission,
                    R8NativeValueFrame.FrameAccess sourceFrame,R8NativeValueFrame.FrameAccess destinationFrame,Slot exact,
                    R8NativeOwnerBoundary.Plan ownerPlan,R8NativeScopedForestShares.Pending ownerPending,List<RefPlan> references,List<R8NativeActorResultRaw.Prepared> raw,R8NativeActorResultCarrier.Group carriers,R8NativeHelperPlans.PacketChoice choice,Reg origin,R8NativeActorResultProjection.Plan projection,R8NativeActorFailureDiagnostic.Observed diagnosis,Slot projectedFailure){Pending{references=List.copyOf(references);raw=List.copyOf(raw);}}
-    record Publication(Reg packet,Reg observation,Slot typed,List<ReferenceReceipt> references,R8NativeArenaAllocator.ForestObservation forest,List<R8NativeActorResultRaw.Receipt> raw,List<R8NativeActorResultCarrier.Receipt> carriers,List<R8NativeOwnerForest.TopAliasResult> topAliases,R8NativeActorFailureDiagnostic.Observed diagnosis){Publication{references=List.copyOf(references);raw=List.copyOf(raw);carriers=List.copyOf(carriers);topAliases=List.copyOf(topAliases);}}
+    record CustodyHold(List<R8NativeFixedBorrowGroup.Path> ordinary,R8NativeNestedBorrowGroup.Plan nested){CustodyHold{ordinary=List.copyOf(ordinary);}}
+    record Publication(Reg packet,Reg observation,Slot typed,List<ReferenceReceipt> references,R8NativeArenaAllocator.ForestObservation forest,List<R8NativeActorResultRaw.Receipt> raw,List<R8NativeActorResultCarrier.Receipt> carriers,List<R8NativeOwnerForest.TopAliasResult> topAliases,R8NativeActorFailureDiagnostic.Observed diagnosis,CustodyHold custodyHold){Publication{references=List.copyOf(references);raw=List.copyOf(raw);carriers=List.copyOf(carriers);topAliases=List.copyOf(topAliases);}}
     static Type terminalType(Environment env,Type handle){
         if(handle.kind()!=TypeKind.TASK&&handle.kind()!=TypeKind.THREAD)throw invalid("Exact task/thread result type required");return new R8ResultTypes(env.graph(),null,()->{}).instantiate("ActorTerminalValue",List.of(handle.field("result_type")));
     }
@@ -143,13 +153,68 @@ final class R8NativeActorResultTransport {
             b.jump(next);b.mark(other);
         }b.jump(unknown);b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);
     }
-    private static Reg stageReference(R8WordBuilder b,Environment source,Runtime runtime,Reg directory,Escrow escrow,TerminalAdmission admission,ReferenceLeaf leaf,ReferenceGrant grant,Reg atomic,Label grow,Label denied,Label unknown){
-        referenceBinding(b,source,escrow,leaf,grant,unknown);if(shared(leaf.type())){
-            if(grant.shared()==null||atomic==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual terminal synchronized reference material unavailable");var actual=grant.shared();equal(b,actual.sourceDescriptor(),leaf.value().single(),unknown);equal(b,actual.sourceType(),source.index(b,leaf.type()),unknown);equal(b,actual.targetType(),source.index(b,leaf.type()),unknown);equal(b,actual.sourceUse().atomicGate(),atomic,unknown);if(actual.sourceUse().initial()!=null)throw invalid("Terminal transfer cannot fabricate new atomic registration");
-            R8NativeArenaAllocator.stageSharedRegisteredLocked(b,runtime,directory,source,leaf.value(),actual,admission,null,denied,denied,unknown);return "SHARED_SYNC".equals(leaf.type().field("ownership"))?R8NativeArenaAllocator.reservedSharedControlDescriptor(b,grant.identities(),grow,unknown):R8NativeArenaAllocator.reservedSharedViewDescriptor(b,grant.identities(),grow,unknown);
-        }
-        if(grant.shared()!=null)throw invalid("Ordinary terminal reference cannot gain synchronization authority");return R8NativeArenaAllocator.stageOrdinaryRegisteredLocked(b,runtime,directory,source,leaf.value(),escrow.recipientActor(),escrow.recipientScope(),grant.recipientLease(),null,grant.identities(),grow,denied,unknown);
+    private static Reg stageSharedReference(R8WordBuilder b,Environment source,Runtime runtime,Reg directory,Escrow escrow,TerminalAdmission admission,ReferenceLeaf leaf,ReferenceGrant grant,Reg atomic,Label grow,Label denied,Label unknown){
+        if(!shared(leaf.type())||grant.group()!=null)throw invalid("Synchronized terminal reference cannot participate in ordinary group");
+        referenceBinding(b,source,escrow,leaf,grant,unknown);if(grant.shared()==null||atomic==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual terminal synchronized reference material unavailable");
+        var actual=grant.shared();equal(b,actual.sourceDescriptor(),leaf.value().single(),unknown);equal(b,actual.sourceType(),source.index(b,leaf.type()),unknown);equal(b,actual.targetType(),source.index(b,leaf.type()),unknown);equal(b,actual.sourceUse().atomicGate(),atomic,unknown);if(actual.sourceUse().initial()!=null)throw invalid("Terminal transfer cannot fabricate new atomic registration");
+        R8NativeArenaAllocator.stageSharedRegisteredLocked(b,runtime,directory,source,leaf.value(),actual,admission,null,denied,denied,unknown);return "SHARED_SYNC".equals(leaf.type().field("ownership"))?R8NativeArenaAllocator.reservedSharedControlDescriptor(b,grant.identities(),grow,unknown):R8NativeArenaAllocator.reservedSharedViewDescriptor(b,grant.identities(),grow,unknown);
     }
+
+    private static R8NativeFixedBorrowGroup.Path ordinaryPath(R8WordBuilder b,Environment source,Reg directory,Escrow escrow,Boundary join,ReferenceLeaf leaf,ReferenceGrant grant,R8NativeFixedBorrowGroup.Receipt receipt,Reg predicted,Reg target,Label denied,Label unknown){
+        if(grant.shared()!=null||!"ORDINARY".equals(leaf.type().field("access_mode")))throw invalid("Exact ordinary terminal reference group path required");
+        referenceBinding(b,source,escrow,leaf,grant,unknown);
+        Reference original=reference(b,directory,leaf.value().single(),source.index(b,leaf.type()),denied,unknown);var claim=grant.group();
+        Label independent=b.label("actor-terminal-ordinary-independent"),ready=b.label("actor-terminal-ordinary-selected");
+        if(claim==null)b.jump(independent);
+        else{
+            b.branchZero(claim.group(),independent);
+            if(!R8NativeFixedBorrowGroup.control(leaf.type())&&!R8NativeFixedBorrowGroup.dependent(leaf.type()))throw invalid("Unadmitted terminal ordinary group type");
+            equal(b,claim.lease(),original.leaseId(),denied);equal(b,claim.lease(),grant.recipientLease(),denied);
+            for(Reg proof:List.of(claim.control(),claim.lease(),claim.populationEvidence(),claim.destinationEvidence()))nonzero(b,proof,unknown);
+            b.move(receipt.group(),claim.group());b.move(receipt.sourceControl(),claim.control());b.move(receipt.lease(),claim.lease());b.move(receipt.populationEvidence(),claim.populationEvidence());b.move(receipt.destinationEvidence(),claim.destinationEvidence());
+            b.jump(ready);
+        }
+        b.mark(independent);if(claim!=null)for(Reg absent:List.of(claim.control(),claim.lease(),claim.populationEvidence(),claim.destinationEvidence()))constant(b,absent,0,denied);
+        if(R8NativeFixedBorrowGroup.control(leaf.type()))b.jump(denied);b.mark(ready);
+        var member=new OrdinaryGroupMember(leaf.active(),leaf.value(),escrow.recipientActor(),escrow.recipientScope(),grant.recipientLease(),b.literal(0),grant.identities(),claim);
+        return new R8NativeFixedBorrowGroup.Path(leaf.type(),leaf.value().single(),original.allocationId(),original.generation(),target,member,receipt,predicted);
+    }
+
+    private static List<R8NativeFixedBorrowGroup.Path> ordinaryPaths(List<RefPlan> references){return references.stream().map(RefPlan::ordinary).filter(Objects::nonNull).toList();}
+
+    /** One complete ordinary population and physical reservation prefix, before any actual result handoff. */
+    private static OrdinaryGroupProof ordinaryPlan(R8WordBuilder b,Environment source,Runtime runtime,Reg directory,Escrow escrow,Boundary boundary,List<RefPlan> refs,boolean reobserve,Label capacity,Label denied,Label unknown){
+        List<R8NativeFixedBorrowGroup.Path> paths=ordinaryPaths(refs);if(paths.isEmpty())return null;
+        for(RefPlan ref:refs)if(ref.ordinary()!=null){
+            Label inactive=b.label("actor-terminal-ordinary-reobserve-inactive");b.branchZero(ref.leaf().active(),inactive);
+            referenceBinding(b,source,escrow,ref.leaf(),ref.grant(),unknown);var member=ref.ordinary().member();var claim=member.claim();var receipt=ref.groupReceipt();
+            Reference original=reference(b,directory,ref.leaf().value().single(),source.index(b,ref.leaf().type()),denied,unknown);equal(b,original.allocationId(),ref.ordinary().allocation(),unknown);equal(b,original.generation(),ref.ordinary().generation(),unknown);
+            if(claim==null)constant(b,receipt.group(),0,unknown);else{
+                equal(b,receipt.group(),claim.group(),unknown);equal(b,receipt.sourceControl(),claim.control(),unknown);equal(b,receipt.lease(),claim.lease(),unknown);equal(b,receipt.populationEvidence(),claim.populationEvidence(),unknown);equal(b,receipt.destinationEvidence(),claim.destinationEvidence(),unknown);
+            }b.mark(inactive);
+        }
+        OrdinaryGroupProof proof=R8NativeArenaAllocator.stageOrdinaryGroupLocked(b,runtime,directory,source,paths.stream().map(R8NativeFixedBorrowGroup.Path::member).toList(),capacity,denied,unknown);
+        for(RefPlan ref:refs)if(ref.ordinary()!=null){
+            var path=ref.ordinary();var member=path.member();Label inactive=b.label("actor-terminal-ordinary-predict-inactive"),independent=b.label("actor-terminal-ordinary-predict-independent"),ready=b.label("actor-terminal-ordinary-predicted");b.branchZero(member.active(),inactive);Reg successor=b.fresh();
+            b.branchZero(R8NativeFixedBorrowGroup.selected(b,path.receipt()),independent);
+            b.move(successor,R8NativeArenaAllocator.stageOrdinaryGroupedLocked(b,runtime,directory,source,proof,member,capacity,denied,unknown));b.jump(ready);
+            b.mark(independent);b.move(successor,R8NativeArenaAllocator.stageOrdinaryRegisteredLocked(b,runtime,directory,source,member.source(),member.actor(),member.scope(),member.lease(),member.sourceCell(),member.identities(),capacity,denied,unknown));b.mark(ready);
+            if(reobserve)equal(b,successor,path.predicted(),unknown);else b.move(path.predicted(),successor);b.mark(inactive);
+        }
+        for(var path:paths){
+            var receipt=path.receipt();Label inactive=b.label("actor-terminal-ordinary-control-inactive");b.branchZero(receipt.group(),inactive);Reg matched=b.literal(0),controlType=b.literal(0),controlRecipient=b.literal(0);
+            for(var control:paths)if(R8NativeFixedBorrowGroup.control(control.type())){
+                Label other=b.label("actor-terminal-ordinary-other-control");b.branchZero(control.receipt().group(),other);b.branchZero(eq(b,control.receipt().group(),receipt.group()),other);
+                equal(b,control.source(),receipt.sourceControl(),denied);equal(b,control.receipt().lease(),receipt.lease(),denied);b.move(controlType,source.index(b,control.type()));b.move(controlRecipient,control.predicted());b.move(matched,checkedAdd(b,matched,b.literal(1),unknown));b.mark(other);
+            }
+            constant(b,matched,1,denied);nonzero(b,controlRecipient,unknown);
+            if(reobserve){equal(b,receipt.recipientControl(),controlRecipient,unknown);equal(b,receipt.controlType(),controlType,unknown);constant(b,receipt.controlCell(),0,unknown);}
+            else{b.move(receipt.recipientControl(),controlRecipient);b.move(receipt.controlType(),controlType);}
+            b.mark(inactive);
+        }
+        return proof;
+    }
+
     static void function(R8WordBuilder b,Environment source,Reg directory,ValueShape value,FunctionGrant actual,Label unknown){
         equal(b,actual.descriptor(),value.single(),unknown);Reg d=valueDescriptor(b,directory,value.single(),"function_ref",source.index(b,value.type()),unknown),payload=fixedPayload(b,directory,d,"FUNCTION_REF_PAYLOAD",unknown);equal(b,field(b,payload,"FunctionRefPayload","code_identity"),actual.code(),unknown);equal(b,field(b,payload,"FunctionRefPayload","module_generation"),actual.moduleGeneration(),unknown);
         for(Reg proof:List.of(actual.code(),actual.codeEvidence(),actual.moduleLiveness(),actual.receipt()))nonzero(b,proof,unknown);Table identities=table(b,directory,"IdentityRecord",unknown);Reg module=lookup(b,identities,actual.module(),unknown),generation=lookup(b,identities,actual.moduleGeneration(),unknown),function=lookup(b,identities,actual.function(),unknown);expectedField(b,module,"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","MODULE"),unknown);expectedField(b,generation,"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","MODULE_GENERATION"),unknown);equal(b,field(b,generation,"IdentityRecord","module_index"),actual.module(),unknown);equal(b,field(b,function,"IdentityRecord","module_index"),actual.module(),unknown);Reg kind=field(b,function,"IdentityRecord","namespace_kind");require(b,binary(b,"OR",eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","FUNCTION"))),eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","IMPORT")))),unknown);
@@ -219,20 +284,23 @@ final class R8NativeActorResultTransport {
         if(packet!=null)for(int i=0;i<packet.pieces().size();i++){
             var piece=packet.pieces().get(i);Type type=piece.type();
             if(type.kind()==TypeKind.REFERENCE&&!"OWNER".equals(type.field("ownership"))){
-                Reg active=independent(b,pending,i,referencePresent(b,source,packet,i));ReferenceLeaf leaf=new ReferenceLeaf(i,piece.path(),type,new ValueShape(type,List.of(new Piece(packet.registers().get(i),0,64))),active);Label inactive=b.label("actor-result-reference-inactive");b.branchZero(active,inactive);
-                if(material.authority()==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual terminal reference authority unavailable");ReferenceGrant grant=Objects.requireNonNull(material.authority().reference(b,source,directory,escrow,join,leaf,unavailable,denied,unknown));Reg predicted=stageReference(b,source,runtime,directory,escrow,admission,leaf,grant,material.atomicGate(),grow,denied,unknown);
+                Reg active=independent(b,pending,i,referencePresent(b,source,packet,i));ReferenceLeaf leaf=new ReferenceLeaf(i,piece.path(),type,new ValueShape(type,List.of(new Piece(packet.registers().get(i),0,64))),active);
+                Reg predicted=b.literal(0),target=b.literal(0);var groupReceipt=R8NativeFixedBorrowGroup.empty(b);Label inactive=b.label("actor-result-reference-inactive");b.branchZero(active,inactive);
+                if(material.authority()==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual terminal reference authority unavailable");ReferenceGrant grant=Objects.requireNonNull(material.authority().reference(b,source,directory,escrow,join,leaf,unavailable,denied,unknown));R8NativeFixedBorrowGroup.Path ordinary=null;
+                if(shared(type))b.move(predicted,stageSharedReference(b,source,runtime,directory,escrow,admission,leaf,grant,material.atomicGate(),grow,denied,unknown));else ordinary=ordinaryPath(b,source,directory,escrow,join,leaf,grant,groupReceipt,predicted,target,denied,unknown);
                 var range=new R8NativeScopedForestShares.ActiveRange(active,grant.identities());for(var earlier:ranges)R8NativeScopedForestShares.disjoint(b,range,earlier,unknown);if(pending!=null)R8NativeScopedForestShares.disjointAfterStage(b,pending,range,unknown);ranges.add(range);
                 for(RefPlan prior:refs)if(type.linear()||prior.leaf().type().linear()){Label skip=b.label("actor-result-reference-distinct");b.branchZero(prior.leaf().active(),skip);constant(b,eq(b,prior.leaf().value().single(),leaf.value().single()),0,denied);b.mark(skip);}
-                refs.add(new RefPlan(leaf,grant,predicted));b.move(topDescriptors,add(b,topDescriptors,b.literal(1)));
+                refs.add(new RefPlan(leaf,grant,predicted,ordinary,groupReceipt));b.move(topDescriptors,add(b,topDescriptors,b.literal(1)));
                 if(!shared(type)){b.move(topSlices,checkedAdd(b,topSlices,b.literal(2),unknown));Reference original=reference(b,directory,leaf.value().single(),source.index(b,type),unknown,unknown);Reg view=field(b,original.payload(),"ReferencePayload","logical_view_id");b.move(topViews,checkedAdd(b,topViews,not(b,eq(b,view,b.literal(0))),unknown));}
                 else if(!"SHARED_SYNC".equals(type.field("ownership")))b.move(topSlices,checkedAdd(b,topSlices,b.literal(5),unknown));b.mark(inactive);
             }else if(type.kind()==TypeKind.RAW_PTR)raws.add(R8NativeActorResultRaw.stage(b,source,directory,escrow,join,packet,i,material.raw(),unavailable,unknown));
             else if(type.kind()==TypeKind.BYTES||type.kind()==TypeKind.STRING||type.kind()==TypeKind.FUNCTION_REF||type.kind()==TypeKind.EFFECT_TOKEN)protectedLeaf(b,source,directory,escrow,join,material,packet,i,unavailable,unknown);
         }
+        ordinaryPlan(b,source,runtime,directory,escrow,join,refs,false,grow,denied,unknown);
         List<R8NativeActorResultCarrier.Leaf> carrierLeaves=packet==null?List.of():R8NativeActorResultCarrier.leaves(b,source,packet);R8NativeActorResultCarrier.Group carriers=null;if(!carrierLeaves.isEmpty()){
             carriers=R8NativeActorResultCarrier.stageLocked(b,source,directory,escrow,join,carrierLeaves,material.carriers(),grow,denied,unavailable,unknown);var range=new R8NativeScopedForestShares.ActiveRange(not(b,eq(b,carriers.count(),b.literal(0))),material.carriers().identities());for(var earlier:ranges)R8NativeScopedForestShares.disjoint(b,range,earlier,unknown);if(pending!=null)R8NativeScopedForestShares.disjointAfterStage(b,pending,range,unknown);ranges.add(range);b.move(topDescriptors,checkedAdd(b,topDescriptors,carriers.count(),unknown));
         }
-        Reg descriptors=topDescriptors,slices=topSlices,views=topViews;if(pending!=null){Reg nested=checkedAdd(b,pending.cells(),pending.linearCells(),unknown);descriptors=checkedAdd(b,checkedAdd(b,descriptors,pending.successors(),unknown),nested,unknown);slices=checkedAdd(b,slices,checkedMultiply(b,nested,5,unknown),unknown);views=checkedAdd(b,views,pending.linearCells(),unknown);}
+        Reg descriptors=topDescriptors,slices=topSlices,views=topViews;if(pending!=null){Reg nested=checkedAdd(b,pending.cells(),pending.linearCells(),unknown),grouped=pending.ordinaryGroup()==null?b.literal(0):pending.ordinaryGroup().storedCount();descriptors=checkedAdd(b,checkedAdd(b,descriptors,pending.successors(),unknown),checkedAdd(b,nested,grouped,unknown),unknown);slices=checkedAdd(b,slices,checkedAdd(b,checkedMultiply(b,nested,5,unknown),checkedMultiply(b,grouped,2,unknown),unknown),unknown);views=checkedAdd(b,checkedAdd(b,views,pending.linearCells(),unknown),R8NativeNestedBorrowGroup.storedLogicalViews(b,directory,pending.ordinaryGroup(),unknown),unknown);}
         Table descriptorTable=table(b,directory,"DescriptorHeader",unknown),sliceTable=table(b,directory,"SliceDescriptor",unknown),viewTable=table(b,directory,"LogicalViewRecord",unknown);atMost(b,checkedAdd(b,descriptorTable.used(),descriptors,unknown),descriptorTable.capacity(),grow);atMost(b,checkedAdd(b,sliceTable.used(),slices,unknown),sliceTable.capacity(),grow);atMost(b,checkedAdd(b,viewTable.used(),views,unknown),viewTable.capacity(),grow);
         escrowAliases(b,source,runtime,directory,join,material,packet,pending,refs,carriers,false,unavailable,unknown);return new Pending(recipient,source,runtime,directory,join,material,admission,from,to,packet,owners,pending,refs,raws,carriers,choice,origin,projection,diagnosis,projectedFailure);
     }
@@ -244,6 +312,54 @@ final class R8NativeActorResultTransport {
         }else if(type.kind()==TypeKind.FUNCTION_REF){ValueShape value=new ValueShape(type,List.of(new Piece(packet.registers().get(i),0,64)));functionRetained(b,source,directory,escrow,join,material,value,unavailable,unknown);}
         else b.jump(unavailable);b.mark(inactive);
     }
+    private static void publishReference(R8WordBuilder b,Pending pending,Reg directory,Escrow escrow,Boundary join,RefPlan ref,ReferenceReceipt receipt,OrdinaryGroupProof proof,List<Reg> words,Reg actualObservation,Label unknown){
+        ReferenceLeaf leaf=ref.leaf();ReferenceGrant grant=ref.grant();Label inactive=b.label("actor-result-publish-reference-inactive");b.branchZero(leaf.active(),inactive);
+        referenceBinding(b,pending.source(),escrow,leaf,grant,unknown);Reg actual=b.fresh();
+        if(ref.ordinary()!=null){
+            var member=ref.ordinary().member();Label independent=b.label("actor-result-ordinary-publish-independent"),ready=b.label("actor-result-ordinary-publish-ready");
+            // The actual successor reservation is held even if a later publication instruction fails.
+            b.move(ref.ordinary().target(),ref.predicted());b.branchZero(ref.groupReceipt().group(),independent);
+            b.move(actual,R8NativeArenaAllocator.publishOrdinaryGroupedLocked(b,pending.sourceRuntime(),directory,pending.source(),proof,member,unknown));b.jump(ready);
+            b.mark(independent);b.move(actual,R8NativeArenaAllocator.publishOrdinaryRegisteredLocked(b,pending.sourceRuntime(),directory,pending.source(),member.source(),member.actor(),member.scope(),member.lease(),member.sourceCell(),member.identities(),unknown));b.mark(ready);
+        }else b.move(actual,R8NativeArenaAllocator.sharedRegisteredLocked(b,pending.sourceRuntime(),directory,pending.source(),leaf.value(),grant.shared(),pending.admission(),null,grant.identities(),unknown,unknown,unknown,unknown).descriptorId());
+        equal(b,actual,ref.predicted(),unknown);b.move(receipt.destination(),actual);b.move(receipt.source(),leaf.value().single());b.move(receipt.observation(),actualObservation);b.move(words.get(leaf.index()),receipt.destination());b.mark(inactive);
+    }
+
+    /** Verify once-only unique control and every co-moving dependent against the actual successor and exact live lease population. */
+    static void verifyOrdinaryGroups(R8WordBuilder b,Environment source,Reg directory,Escrow escrow,Slot result,List<ReferenceReceipt> receipts,Label unknown){
+        if(result==null){if(!receipts.isEmpty())throw invalid("Unexpected actor result reference receipts without actual typed payload");return;}
+        for(ReferenceReceipt receipt:receipts){
+            var group=receipt.group();var piece=result.pieces().get(receipt.piece());if(!piece.path().equals(receipt.path()))throw invalid("Actual recipient reference piece path differs");
+            if(!R8NativeFixedBorrowGroup.control(piece.type())&&!R8NativeFixedBorrowGroup.dependent(piece.type())){constant(b,group.group(),0,unknown);continue;}
+            Label inactive=b.label("actor-terminal-ordinary-verify-group-inactive");b.branchZero(group.group(),inactive);nonzero(b,receipt.active(),unknown);
+            equal(b,receipt.destination(),result.registers().get(receipt.piece()),unknown);for(Reg evidence:List.of(receipt.source(),receipt.destination(),receipt.observation(),group.sourceControl(),group.recipientControl(),group.lease(),group.populationEvidence(),group.destinationEvidence(),group.controlType()))nonzero(b,evidence,unknown);constant(b,group.controlCell(),0,unknown);
+            Reg old=lookup(b,table(b,directory,"DescriptorHeader",unknown),receipt.source(),unknown);expectedField(b,old,"DescriptorHeader","state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"),unknown);equal(b,field(b,old,"DescriptorHeader","owner_actor_id"),escrow.child(),unknown);equal(b,field(b,old,"DescriptorHeader","scope_id"),escrow.sourceScope(),unknown);
+            Reference actual=reference(b,directory,receipt.destination(),source.index(b,piece.type()),unknown,unknown),control=reference(b,directory,group.recipientControl(),group.controlType(),unknown,unknown);
+            for(Reference moved:List.of(actual,control)){
+                equal(b,moved.leaseId(),group.lease(),unknown);equal(b,field(b,moved.descriptor(),"DescriptorHeader","owner_actor_id"),escrow.recipientActor(),unknown);equal(b,field(b,moved.descriptor(),"DescriptorHeader","scope_id"),escrow.recipientScope(),unknown);equal(b,field(b,moved.payload(),"ReferencePayload","owner_actor_id"),escrow.recipientActor(),unknown);equal(b,moved.allocationId(),control.allocationId(),unknown);equal(b,moved.generation(),control.generation(),unknown);
+            }
+            Reg lease=lookup(b,table(b,directory,"LeaseRecord",unknown),group.lease(),unknown);expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),unknown);equal(b,field(b,lease,"LeaseRecord","holder_scope"),escrow.recipientScope(),unknown);equal(b,field(b,lease,"LeaseRecord","allocation_id"),actual.allocationId(),unknown);equal(b,field(b,lease,"LeaseRecord","generation"),actual.generation(),unknown);constant(b,field(b,lease,"LeaseRecord","shared_scope"),0,unknown);
+            if(R8NativeFixedBorrowGroup.control(piece.type())){
+                equal(b,receipt.source(),group.sourceControl(),unknown);equal(b,receipt.destination(),group.recipientControl(),unknown);equal(b,source.index(b,piece.type()),group.controlType(),unknown);
+                Table descriptors=table(b,directory,"DescriptorHeader",unknown);Reg index=b.literal(0);Label scan=b.label("actor-terminal-ordinary-live-group-scan"),next=b.label("actor-terminal-ordinary-live-group-next"),done=b.label("actor-terminal-ordinary-live-group-ready");
+                b.mark(scan);b.branchZero(ult(b,index,descriptors.used()),done);Reg row=row(b,descriptors,index,unknown),state=field(b,row,"DescriptorHeader","state");
+                b.branchZero(eq(b,field(b,row,"DescriptorHeader","value_kind"),b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE","reference"))),next);
+                b.branchZero(binary(b,"OR",eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"))),eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN")))),next);
+                Reg payload=fixedPayload(b,directory,row,"REFERENCE_PAYLOAD",unknown);b.branchZero(eq(b,field(b,payload,"ReferencePayload","lease_id"),group.lease()),next);constant(b,state,R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"),unknown);
+                Reg matched=b.literal(0),id=field(b,row,"DescriptorHeader","descriptor_id");for(var other:receipts)b.move(matched,binary(b,"OR",matched,and(b,R8NativeFixedBorrowGroup.same(b,group,other.group()),eq(b,other.destination(),id))));constant(b,matched,1,unknown);
+                b.mark(next);b.move(index,add(b,index,b.literal(1)));b.jump(scan);b.mark(done);
+            }else{constant(b,eq(b,receipt.source(),group.sourceControl()),0,unknown);constant(b,eq(b,receipt.destination(),group.recipientControl()),0,unknown);}
+            b.mark(inactive);
+        }
+    }
+
+    private static CustodyHold custodyHold(Pending pending){return new CustodyHold(ordinaryPaths(pending.references()),pending.ownerPending()==null?null:pending.ownerPending().ordinaryGroup());}
+    private static void holdGroups(R8WordBuilder b,Reg directory,CustodyHold hold,Label unknown){
+        R8NativeFixedBorrowGroup.holdPaths(b,directory,hold.ordinary(),unknown);R8NativeNestedBorrowGroup.hold(b,directory,hold.nested(),unknown);
+    }
+    static void holdTerminalGroupsLocked(R8WordBuilder b,Pending pending,Reg directory,Label unknown){equal(b,pending.directory(),directory,unknown);holdGroups(b,directory,custodyHold(pending),unknown);}
+    static void holdPublicationGroupsLocked(R8WordBuilder b,Publication publication,Reg directory,Label unknown){holdGroups(b,directory,publication.custodyHold(),unknown);}
+
     /** Commit only after actual TERMINAL_JOIN, using current recipient context and retained source escrow. */
     static Publication commitLocked(R8WordBuilder b,Pending pending,Reg actualObservation,Label unknown){
         Reg directory=pending.directory();var join=pending.join();join.verify(b,pending.recipient(),directory,true,unknown);equal(b,actualObservation,join.evidence(),unknown);pending.admission().activate();Escrow escrow=pending.material().escrow();binding(b,pending.recipient(),directory,join,escrow,unknown);
@@ -260,22 +376,27 @@ final class R8NativeActorResultTransport {
         if(observed!=null){for(int i=0;i<observed.registers().size();i++)equal(b,observed.registers().get(i),pending.exact().registers().get(i),unknown);
             for(var raw:pending.raw())R8NativeActorResultRaw.reobserve(b,pending.source(),directory,escrow,join,observed,raw,unknown);
             for(int i=0;i<observed.pieces().size();i++)if(Set.of(TypeKind.BYTES,TypeKind.STRING,TypeKind.FUNCTION_REF).contains(observed.pieces().get(i).type().kind()))protectedLeaf(b,pending.source(),directory,escrow,join,pending.material(),observed,i,unknown,unknown);}
+        OrdinaryGroupProof ordinary=ordinaryPlan(b,pending.source(),pending.sourceRuntime(),directory,escrow,join,pending.references(),true,unknown,unknown,unknown);
         List<Reg> words=pending.exact()==null?List.of():new ArrayList<>(R8NativeValueLowering.snapshotActive(b,pending.source().graph(),pending.exact(),unknown));Slot result=pending.exact()==null?null:new Slot(pending.exact().id(),pending.exact().type(),pending.exact().pieces(),words);List<ReferenceReceipt> receipts=new ArrayList<>();
-        for(RefPlan ref:pending.references()){ReferenceLeaf leaf=ref.leaf();ReferenceGrant grant=ref.grant();Reg successor=b.literal(0),sourceId=b.literal(0),evidence=b.literal(0);Label inactive=b.label("actor-result-publish-reference-inactive");b.branchZero(leaf.active(),inactive);referenceBinding(b,pending.source(),escrow,leaf,grant,unknown);Reg actual;
-            if(shared(leaf.type()))actual=R8NativeArenaAllocator.sharedRegisteredLocked(b,pending.sourceRuntime(),directory,pending.source(),leaf.value(),grant.shared(),pending.admission(),null,grant.identities(),unknown,unknown,unknown,unknown).descriptorId();else actual=R8NativeArenaAllocator.publishOrdinaryRegisteredLocked(b,pending.sourceRuntime(),directory,pending.source(),leaf.value(),escrow.recipientActor(),escrow.recipientScope(),grant.recipientLease(),null,grant.identities(),unknown);
-            equal(b,actual,ref.predicted(),unknown);b.move(successor,actual);b.move(sourceId,leaf.value().single());b.move(evidence,actualObservation);b.move(words.get(leaf.index()),successor);b.mark(inactive);receipts.add(new ReferenceReceipt(leaf.index(),leaf.path(),leaf.active(),sourceId,successor,evidence));}
-        R8NativeArenaAllocator.ForestObservation forest=null;List<R8NativeOwnerForest.TopAliasResult> topAliases=List.of();if(pending.ownerPending()!=null){var group=pending.ownerPending();OwnerGrant finalGrant=R8NativeScopedForestShares.publishLocked(b,group,actualObservation,unknown);var prepared=R8NativeOwnerForest.stageLocked(b,pending.source(),pending.sourceRuntime(),directory,R8NativeOwnerBoundary.roots(List.of(pending.ownerPlan())),finalGrant,pending.material().ownerIds(),false,group.topInputs(),group.topAuthority(),unknown,unknown,unknown,unknown,unknown);equal(b,prepared.observation().owners(),group.owners(),unknown);for(int i=0;i<prepared.replacements().size();i++)equal(b,prepared.replacements().get(i),group.replacements().get(i),unknown);R8NativeOwnerForest.compareTopAliases(b,group.topAliases(),prepared.topAliases(),unknown);R8NativeOwnerForest.commitLocked(b,prepared);forest=prepared.observation();result=R8NativeOwnerBoundary.replace(b,pending.source().graph(),List.of(pending.ownerPlan()),List.of(result),prepared,unknown).get(0);topAliases=prepared.topAliases();result=R8NativeOwnerForest.replaceTop(b,pending.source(),List.of(result),topAliases,unknown).get(0);}
-        List<R8NativeActorResultCarrier.Receipt> carrierReceipts=List.of();if(pending.carriers()!=null){var published=R8NativeActorResultCarrier.commitLocked(b,pending.source(),directory,escrow,join,pending.carriers(),result,actualObservation,unknown);result=published.typed();carrierReceipts=published.receipts();}
-        escrowAliases(b,pending.source(),pending.sourceRuntime(),directory,join,pending.material(),pending.exact(),pending.ownerPending(),List.of(),pending.carriers(),true,unknown,unknown);
+        for(RefPlan ref:pending.references())receipts.add(new ReferenceReceipt(ref.leaf().index(),ref.leaf().path(),ref.leaf().active(),b.literal(0),ref.ordinary()==null?b.literal(0):ref.ordinary().target(),b.literal(0),ref.groupReceipt()));
+        Label unsettled=b.label("actor-terminal-group-unsettled"),settled=b.label("actor-terminal-group-settled");
+        for(boolean controls:List.of(false,true))for(int i=0;i<pending.references().size();i++){RefPlan ref=pending.references().get(i);if(ref.ordinary()!=null&&R8NativeFixedBorrowGroup.control(ref.leaf().type())==controls)publishReference(b,pending,directory,escrow,join,ref,receipts.get(i),ordinary,words,actualObservation,unsettled);}
+        if(ordinary!=null)R8NativeArenaAllocator.retireOrdinaryGroupedDependentsLocked(b,pending.sourceRuntime(),directory,pending.source(),ordinary,unsettled);
+        verifyOrdinaryGroups(b,pending.source(),directory,escrow,result,receipts,unsettled);
+        for(int i=0;i<pending.references().size();i++){RefPlan ref=pending.references().get(i);if(ref.ordinary()==null)publishReference(b,pending,directory,escrow,join,ref,receipts.get(i),ordinary,words,actualObservation,unsettled);}
+        R8NativeArenaAllocator.ForestObservation forest=null;List<R8NativeOwnerForest.TopAliasResult> topAliases=List.of();if(pending.ownerPending()!=null){var group=pending.ownerPending();OwnerGrant finalGrant=R8NativeScopedForestShares.publishLocked(b,group,actualObservation,unsettled);var prepared=R8NativeOwnerForest.stageLocked(b,pending.source(),pending.sourceRuntime(),directory,R8NativeOwnerBoundary.roots(List.of(pending.ownerPlan())),finalGrant,pending.material().ownerIds(),false,group.topInputs(),group.topAuthority(),unsettled,unsettled,unsettled,unsettled,unsettled);equal(b,prepared.observation().owners(),group.owners(),unsettled);for(int i=0;i<prepared.replacements().size();i++)equal(b,prepared.replacements().get(i),group.replacements().get(i),unsettled);R8NativeOwnerForest.compareTopAliases(b,group.topAliases(),prepared.topAliases(),unsettled);R8NativeOwnerForest.commitLocked(b,prepared);forest=prepared.observation();result=R8NativeOwnerBoundary.replace(b,pending.source().graph(),List.of(pending.ownerPlan()),List.of(result),prepared,unsettled).get(0);topAliases=prepared.topAliases();result=R8NativeOwnerForest.replaceTop(b,pending.source(),List.of(result),topAliases,unsettled).get(0);}
+        List<R8NativeActorResultCarrier.Receipt> carrierReceipts=List.of();if(pending.carriers()!=null){var published=R8NativeActorResultCarrier.commitLocked(b,pending.source(),directory,escrow,join,pending.carriers(),result,actualObservation,unsettled);result=published.typed();carrierReceipts=published.receipts();}
+        escrowAliases(b,pending.source(),pending.sourceRuntime(),directory,join,pending.material(),pending.exact(),pending.ownerPending(),List.of(),pending.carriers(),true,unsettled,unsettled);
         if(pending.projection()!=null){
             if(pending.projection().failure()){
                 if(result!=null||diagnosis==null||pending.projectedFailure()==null)throw invalid("Actual staged failure projection or source status differs");
-                result=R8NativeActorFailureDiagnostic.project(b,pending.recipient(),directory,join,escrow,to.shape(),pending.material().diagnostic(),diagnosis,unknown).value();
-                for(int i=0;i<result.registers().size();i++)equal(b,result.registers().get(i),pending.projectedFailure().registers().get(i),unknown);
+                result=R8NativeActorFailureDiagnostic.project(b,pending.recipient(),directory,join,escrow,to.shape(),pending.material().diagnostic(),diagnosis,unsettled).value();
+                for(int i=0;i<result.registers().size();i++)equal(b,result.registers().get(i),pending.projectedFailure().registers().get(i),unsettled);
             }else result=pending.projection().project(b,result);
-            terminal(b,join,result,unknown);R8NativeValueFrame.storeFrame(b,pending.recipient().graph(),to,List.of(result),unknown);
+            terminal(b,join,result,unsettled);R8NativeValueFrame.storeFrame(b,pending.recipient().graph(),to,List.of(result),unsettled);
         }
-        else if(pending.choice()==null)R8NativeValueFrame.storeFrame(b,pending.recipient().graph(),to,List.of(result),unknown);else R8NativeValueFrame.storePacket(b,pending.recipient().graph(),to,pending.choice(),result,pending.origin(),unknown);
-        return new Publication(escrow.destination().packet(),actualObservation,result,receipts,forest,pending.raw().stream().map(R8NativeActorResultRaw.Prepared::receipt).toList(),carrierReceipts,topAliases,diagnosis);
+        else if(pending.choice()==null)R8NativeValueFrame.storeFrame(b,pending.recipient().graph(),to,List.of(result),unsettled);else R8NativeValueFrame.storePacket(b,pending.recipient().graph(),to,pending.choice(),result,pending.origin(),unsettled);
+        Publication publication=new Publication(escrow.destination().packet(),actualObservation,result,receipts,forest,pending.raw().stream().map(R8NativeActorResultRaw.Prepared::receipt).toList(),carrierReceipts,topAliases,diagnosis,custodyHold(pending));
+        b.jump(settled);b.mark(unsettled);holdTerminalGroupsLocked(b,pending,directory,unknown);b.jump(unknown);b.mark(settled);return publication;
     }
 }

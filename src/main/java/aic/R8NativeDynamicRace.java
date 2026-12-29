@@ -15,7 +15,7 @@ final class R8NativeDynamicRace {
     private R8NativeDynamicRace(){}
     record Footprint(R8NativeDynamicLowering.View view,ValueShape source,Reg from,Reg to,Reg address,Reg lower,Reg upper,Reg bytes,long stride,boolean write,Reg requestedLength,Reg relocation){}
     record Written(Reg allocation,Reg generation,Reg descriptor,Reg address,Reg lower,Reg upper,Reg bytes){}
-    interface Authority extends R8NativeDynamicOrdinaryRead.Authority {
+    interface Authority extends R8NativeDynamicOrdinaryRead.Authority,R8NativeDynamicSpecialRead.Authority {
         R8NativeRaceLowering.Staging stage(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label unknown);
         R8NativeOrdinaryDispatch.Occurrence prepare(R8WordBuilder b,Runtime runtime,Node node,Reg directory,Footprint footprint,long sourceSite,Label unavailable,Label unknown);
         void committed(R8WordBuilder b,Runtime runtime,Node node,Footprint actual,R8NativeOrdinaryDispatch.Occurrence event,R8NativeRaceLowering.Prepared race,Label unknown);
@@ -113,20 +113,24 @@ final class R8NativeDynamicRace {
         }
     }
     private static Reg zero(R8WordBuilder b){Reg result=b.fresh();b.literal(result,0);return result;}
+    private static void releaseReadGate(R8WordBuilder b,Reg gate,Reg atomic){release(b,gate);if(atomic!=null)release(b,atomic);}
     static Reg get(R8WordBuilder b,Node node,List<ValueShape> operands,ValueShape result,R8NativeArenaDispatch.RuntimeBinding binding,long sourceSite,Label unknown){
         Environment env=binding.managed();Runtime runtime=binding.runtime();ValueShape source=operands.get(0);Reg index=operands.get(1).single();
         boolean aggregate=R8NativeAggregateDynamic.supports(env.graph(),result.type()),protectedLeaf=R8NativeManagedLowering.supportsProtectedLeaf(result.type());
         var layout=env.layouts().get(result.type().id());long stride=layout.stride().longValueExact(),size=aggregate||protectedLeaf?layout.size().longValueExact():stride;boolean nonempty=size!=0;
-        boolean nested=R8NativeDynamicOrdinaryRead.needs(env.graph(),result.type());if(nested&&!nonempty)throw invalid("Ordinary reference carrier cannot have a zero-byte element representation");
+        boolean nested=R8NativeDynamicOrdinaryRead.needs(env.graph(),result.type()),special=R8NativeAggregateMemory.requiresDynamicCarrier(env.graph(),result.type());
+        if((nested||special)&&!nonempty)throw invalid("Protected carrier cannot have a zero-byte element representation");
         Reg status=b.fresh();Label blocked=b.label("dynamic-read-blocked"),done=b.label("dynamic-read-done"),range=b.label("dynamic-read-index-range"),conflict=b.label("dynamic-read-lease-conflict"),invalid=b.label("dynamic-read-invalid"),
                 capacity=b.label("dynamic-read-staged-capacity"),raceConflict=b.label("dynamic-read-race-conflict"),stagedConflict=b.label("dynamic-read-staged-lease-conflict"),stagedInvalid=b.label("dynamic-read-staged-invalid"),
                 stagedRange=b.label("dynamic-read-staged-index-range"),carrierUnavailable=b.label("dynamic-read-carrier-unavailable"),lockedUnavailable=b.label("dynamic-read-locked-unavailable"),
                 nestedUnavailable=b.label("dynamic-read-nested-authority-unavailable"),nestedUnknown=b.label("dynamic-read-nested-publication-unknown"),observationUnknown=b.label("dynamic-read-nested-observation-unknown");
-        Authority authority=binding.dynamicRace();if(nonempty&&authority==null){b.literal(status,3);return status;}
+        Authority authority=binding.dynamicRace();if(nonempty&&authority==null||special&&binding.dynamicCarriers()==null){b.literal(status,3);return status;}
         R8NativeRaceLowering.Staging stage=nonempty?Objects.requireNonNull(authority.stage(b,runtime,node,blocked,unknown)):null;
         var identities=nonempty?R8NativeRaceLowering.reserve(b,runtime,stage,unknown):null;
         var nestedReserved=nested?R8NativeDynamicOrdinaryRead.reserve(b,runtime,node,authority,source,index,result,sourceSite,blocked,unknown):null;
-        Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory);acquire(b,gate);
+        var specialReserved=special?R8NativeDynamicSpecialRead.reserve(b,runtime,node,authority,source,index,result,env.graph(),sourceSite,blocked,unknown):null;
+        Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory),atomic=specialReserved!=null&&specialReserved.shared()?specialReserved.actual().atomicGate():null;
+        if(atomic!=null){pointer(b,atomic,4,unknown);constant(b,eq(b,atomic,gate),0,unknown);acquire(b,atomic);}acquire(b,gate);
         var view=R8NativeDynamicLowering.view(b,source,env,directory,invalid);require(b,ult(b,index,view.length()),range);
         Reg from=index,to=checkedAdd(b,index,b.literal(1),invalid),lower=checkedMultiply(b,from,stride,invalid),bytes=b.literal(size),upper=checkedAdd(b,lower,bytes,invalid),address=checkedAdd(b,view.base(),lower,invalid);
         R8NativeDynamicLowering.leaseAccess(b,view,directory,lower,bytes,from,to,stride,false,conflict,invalid);
@@ -145,29 +149,34 @@ final class R8NativeDynamicRace {
         }
         Label bodyRange=nonempty?stagedRange:range,bodyConflict=nonempty?stagedConflict:conflict,bodyUnknown=nonempty?stagedInvalid:invalid;
         var ordinaryRead=nested?new R8NativeDynamicOrdinaryRead.Reader(b,runtime,env,node,authority,nestedReserved,footprint,event,directory,sourceSite,nestedUnavailable,stagedConflict,stagedInvalid):null;
-        var carriers=new R8NativeAggregateMemory.DynamicBinding(binding.dynamicCarriers(),node,carrierUnavailable,ordinaryRead);
+        var specialRead=special?new R8NativeDynamicSpecialRead.Reader(b,runtime,env,node,authority,specialReserved,footprint,event,directory,ordinaryRead,sourceSite,nestedUnavailable,stagedConflict,stagedInvalid):null;
+        var carriers=new R8NativeAggregateMemory.DynamicBinding(binding.dynamicCarriers(),node,carrierUnavailable,ordinaryRead,specialRead);
         if(aggregate)R8NativeAggregateDynamic.get(b,source,index,result,env,directory,carriers,bodyRange,bodyConflict,bodyUnknown);
         else if(protectedLeaf)R8NativeProtectedDynamicLowering.get(b,source,index,result,env,directory,ordinaryRead,bodyRange,bodyConflict,bodyUnknown);
         else R8NativeDynamicLowering.get(b,source,index,result,env,directory,bodyRange,bodyConflict,bodyUnknown);
-        if(ordinaryRead!=null)ordinaryRead.preflight(b,race,stage,capacity);
+        var ordinaryStage=ordinaryRead==null?null:ordinaryRead.preflight(b,race,stage,capacity);
+        if(specialRead!=null)specialRead.preflight(b,race,stage,ordinaryStage,capacity);
         if(nonempty){R8NativeRaceLowering.commit(b,race);R8NativeClockLowering.commit(b,event.clock());}
+        if(ordinaryRead!=null)ordinaryRead.observed(b);if(specialRead!=null)specialRead.observed(b);
         if(ordinaryRead!=null)ordinaryRead.publish(b,nestedUnknown);
-        release(b,gate);if(nonempty)authority.committed(b,runtime,node,footprint,event,race,ordinaryRead==null?unknown:observationUnknown);b.literal(status,0);b.jump(done);
-        b.mark(range);release(b,gate);b.trap("INDEX_RANGE_OR_EMPTY",null);b.mark(conflict);release(b,gate);b.trap("REFERENCE_RIGHTS_FAILURE",null);
+        if(specialRead!=null)specialRead.publish(b,nestedUnknown);
+        releaseReadGate(b,gate,atomic);if(nonempty)authority.committed(b,runtime,node,footprint,event,race,ordinaryRead==null&&specialRead==null?unknown:observationUnknown);b.literal(status,0);b.jump(done);
+        b.mark(range);releaseReadGate(b,gate,atomic);b.trap("INDEX_RANGE_OR_EMPTY",null);b.mark(conflict);releaseReadGate(b,gate,atomic);b.trap("REFERENCE_RIGHTS_FAILURE",null);
         if(nonempty){
-            b.mark(raceConflict);release(b,gate);authority.notStarted(b,runtime,node,event,unknown);b.trap("RACE_GUARD_FAILURE",null);
-            b.mark(capacity);release(b,gate);authority.notStarted(b,runtime,node,event,unknown);b.jump(blocked);
-            b.mark(stagedRange);release(b,gate);authority.notStarted(b,runtime,node,event,unknown);b.trap("INDEX_RANGE_OR_EMPTY",null);
-            b.mark(stagedConflict);release(b,gate);authority.notStarted(b,runtime,node,event,unknown);b.trap("REFERENCE_RIGHTS_FAILURE",null);
-            b.mark(stagedInvalid);release(b,gate);authority.notStarted(b,runtime,node,event,unknown);b.jump(unknown);
-            b.mark(lockedUnavailable);release(b,gate);b.jump(blocked);
+            b.mark(raceConflict);releaseReadGate(b,gate,atomic);authority.notStarted(b,runtime,node,event,unknown);b.trap("RACE_GUARD_FAILURE",null);
+            b.mark(capacity);releaseReadGate(b,gate,atomic);authority.notStarted(b,runtime,node,event,unknown);b.jump(blocked);
+            b.mark(stagedRange);releaseReadGate(b,gate,atomic);authority.notStarted(b,runtime,node,event,unknown);b.trap("INDEX_RANGE_OR_EMPTY",null);
+            b.mark(stagedConflict);releaseReadGate(b,gate,atomic);authority.notStarted(b,runtime,node,event,unknown);b.trap("REFERENCE_RIGHTS_FAILURE",null);
+            b.mark(stagedInvalid);releaseReadGate(b,gate,atomic);authority.notStarted(b,runtime,node,event,unknown);b.jump(unknown);
+            b.mark(lockedUnavailable);releaseReadGate(b,gate,atomic);b.jump(blocked);
         }
-        if(aggregate&&R8NativeAggregateMemory.requiresDynamicCarrier(env.graph(),result.type())){b.mark(carrierUnavailable);release(b,gate);if(nonempty)authority.notStarted(b,runtime,node,event,unknown);b.jump(blocked);}
-        if(ordinaryRead!=null){
-            b.mark(nestedUnavailable);release(b,gate);authority.notStarted(b,runtime,node,event,unknown);b.jump(blocked);
-            b.mark(observationUnknown);acquire(b,gate);b.jump(nestedUnknown);
-            b.mark(nestedUnknown);ordinaryRead.hold(b);release(b,gate);ordinaryRead.unresolved(b,unknown);b.jump(unknown);
+        if(aggregate&&R8NativeAggregateMemory.requiresDynamicCarrier(env.graph(),result.type())){b.mark(carrierUnavailable);releaseReadGate(b,gate,atomic);if(nonempty)authority.notStarted(b,runtime,node,event,unknown);b.jump(blocked);}
+        if(ordinaryRead!=null||specialRead!=null){
+            b.mark(nestedUnavailable);releaseReadGate(b,gate,atomic);authority.notStarted(b,runtime,node,event,unknown);b.jump(blocked);
+            b.mark(observationUnknown);if(atomic!=null)acquire(b,atomic);acquire(b,gate);b.jump(nestedUnknown);
+            b.mark(nestedUnknown);if(ordinaryRead!=null)ordinaryRead.hold(b);if(specialRead!=null)specialRead.hold(b);releaseReadGate(b,gate,atomic);
+            if(ordinaryRead!=null)ordinaryRead.unresolved(b,unknown);if(specialRead!=null)specialRead.unresolved(b,unknown);b.jump(unknown);
         }
-        b.mark(invalid);release(b,gate);b.jump(unknown);b.mark(blocked);b.literal(status,3);b.mark(done);return status;
+        b.mark(invalid);releaseReadGate(b,gate,atomic);b.jump(unknown);b.mark(blocked);b.literal(status,3);b.mark(done);return status;
     }
 }

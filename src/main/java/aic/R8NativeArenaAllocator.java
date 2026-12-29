@@ -2100,6 +2100,11 @@ final class R8NativeArenaAllocator {
     private static SharedViewTransition publishSharedView(R8WordBuilder b,Runtime rt,Reg directory,SharedCurrent current,RefPlan plan,Reg targetPointee,
                                                            SharedUseGrant grant,Ids ids,IdentityRange range,PreparedInsertion logicalView,Reg dereferenceable,
                                                            Label grow,Label denied,Label invalid){
+        return publishSharedView(b,rt,directory,current,plan,targetPointee,grant,ids,range,logicalView,dereferenceable,null,grow,denied,invalid);
+    }
+    private static SharedViewTransition publishSharedView(R8WordBuilder b,Runtime rt,Reg directory,SharedCurrent current,RefPlan plan,Reg targetPointee,
+                                                           SharedUseGrant grant,Ids ids,IdentityRange range,PreparedInsertion logicalView,Reg dereferenceable,StoredSharedReadPreview expected,
+                                                           Label grow,Label denied,Label invalid){
         Reference ref=current.ref();String s="SharedScopeRecord",h="DescriptorHeader";Reg one=b.literal(1),zero=b.literal(0);
         Reg viewListId=range.next(b,invalid),actorListId=range.next(b,invalid),atomicListId=range.next(b,invalid),locationId=range.next(b,invalid);
         preflightSliceRange(b,arenaDirectory(b,rt,invalid),plan.oldPath(),invalid);
@@ -2121,6 +2126,7 @@ final class R8NativeArenaAllocator {
         Fit fit=firstFit(b,directory,arenas,rt,request,total,b.literal(8),grow,invalid);Reg charge=fit.arena().charge(),payload=fit.address(),
                 path=checkedAdd(b,payload,b.literal(R8NativeSidecars.stride("ReferencePayload")),invalid),viewList=checkedAdd(b,path,pathBytes,invalid),
                 actorList=checkedAdd(b,viewList,views.bytes(),invalid),atomicList=checkedAdd(b,actorList,actors.bytes(),invalid),end=checkedAdd(b,payload,total,invalid);
+        if(expected!=null){equal(b,ids.descriptor(),expected.descriptor(),invalid);equal(b,total,expected.bytes(),invalid);equal(b,payload,expected.address(),invalid);equal(b,charge,expected.charge(),invalid);}
         for(Table prior:List.of(plan.oldPath(),oldViews,oldActors,oldLocations)){
             if(prior!=plan.oldPath())preflightSliceRange(b,arenas,prior,invalid);Label empty=b.label("shared-view-empty-prior-list");b.branchZero(prior.extent(),empty);
             Reg priorEnd=checkedAdd(b,prior.base(),prior.extent(),invalid);constant(b,and(b,ult(b,payload,priorEnd),ult(b,prior.base(),end)),0,invalid);b.mark(empty);
@@ -2323,6 +2329,48 @@ final class R8NativeArenaAllocator {
         if(source.type().linear()){commitScopedAliasMoveLocked(b,rt,directory,source.single(),env.index(b,source.type()),invalid);return viewMove(actual);}
         return actual;
     }
+    record StoredSharedReadPreview(Reg descriptor,Reg shared,Reg lease,Reg allocation,Reg generation,Reg address,Reg charge,Reg bytes){}
+    /** Exact borrowed-array copy of a qualified dependent view. The source is observed, and shared metadata uses admitted process-owned backing that survives the participating frame. */
+    static StoredSharedReadPreview previewStoredSharedReadLocked(R8WordBuilder b,Runtime source,Runtime recipient,Reg directory,R8NativeManagedLowering.Environment sourceEnv,
+                                                               R8NativeManagedLowering.ValueShape value,SharedTransportGrant grant,R8NativeSharedTransport.ScopeAdmission admission,
+                                                               Reg sourceCell,IdentityRange ids,RetirementShadow shadow,Reg shadowInterval,Reg priorSameScope,Label capacity,Label denied,Label invalid){
+        if(!value.type().copyable()||!"NONOWNING".equals(value.type().field("ownership")))throw invalid("Exact copyable stored shared view required");
+        stageSharedRegisteredLocked(b,source,directory,sourceEnv,value,grant,admission,sourceCell,denied,denied,invalid);
+        SharedTransportPlan selected=transportPlan(b,source,directory,sourceEnv,value,value.type(),grant,true,denied,denied,invalid);
+        String name="SharedScopeRecord";Reg scope=selected.current().scope();
+        Table views=R8NativeGuardLowering.slice(b,directory,field(b,scope,name,"dependent_views"),"ID_WORD",invalid);
+        Table actors=R8NativeGuardLowering.slice(b,directory,field(b,scope,name,"dependent_actors"),"ID_WORD",invalid);
+        Table locations=R8NativeGuardLowering.slice(b,directory,field(b,scope,name,"atomic_locations"),"ID_WORD",invalid);
+        Reg descriptor=reservedSharedViewDescriptor(b,ids,capacity,invalid);
+        IdList viewList=mergeList(b,views,descriptor,true,invalid),actorList=mergeList(b,actors,grant.recipientActor(),false,invalid),locationList=mergeList(b,locations,b.literal(0),true,invalid);
+        Reg viewsBytes=checkedAdd(b,viewList.bytes(),checkedMultiply(b,priorSameScope,8,invalid),invalid);
+        Reg actorCount=actorList.count();
+        if(grant.sourceUse().initial()!=null)throw invalid("Stored shared read cannot initialize new atomic locations");
+        // The first copy adds the recipient actor when absent. Later same-scope copies retain that single existing actor.
+        Reg pathBytes=checkedMultiply(b,selected.plan().oldPath().used(),R8NativeSidecars.stride("PathStepRecord"),invalid);
+        Reg bytes=checkedAdd(b,checkedAdd(b,checkedAdd(b,b.literal(R8NativeSidecars.stride("ReferencePayload")),pathBytes,invalid),viewsBytes,invalid),
+                checkedAdd(b,checkedMultiply(b,actorCount,8,invalid),locationList.bytes(),invalid),invalid);
+        Runtime metadata=new Runtime(recipient.context(),recipient.arenaDirectory(),recipient.actor(),b.literal(0));
+        Directory arenas=arenaDirectory(b,metadata,invalid);
+        for(Table table:List.of(views,actors,locations))preflightSliceRange(b,arenas,table,invalid);
+        var actual=prepareMetadataBackingShadow(b,metadata,bytes,shadowInterval,shadow,capacity,invalid);
+        return new StoredSharedReadPreview(descriptor,selected.current().id(),selected.current().ref().leaseId(),selected.current().ref().allocationId(),selected.current().ref().generation(),actual.address(),actual.charge(),bytes);
+    }
+    static SharedViewTransition publishStoredSharedReadLocked(R8WordBuilder b,Runtime source,Runtime recipient,Reg directory,R8NativeManagedLowering.Environment sourceEnv,
+                                                              R8NativeManagedLowering.ValueShape value,SharedTransportGrant grant,R8NativeSharedTransport.ScopeAdmission admission,
+                                                              Reg sourceCell,IdentityRange ids,StoredSharedReadPreview expected,Label unknown){
+        stageSharedRegisteredLocked(b,source,directory,sourceEnv,value,grant,admission,sourceCell,unknown,unknown,unknown);
+        SharedTransportPlan selected=transportPlan(b,source,directory,sourceEnv,value,value.type(),grant,true,unknown,unknown,unknown);
+        equal(b,selected.current().id(),expected.shared(),unknown);equal(b,selected.current().ref().leaseId(),expected.lease(),unknown);
+        equal(b,selected.current().ref().allocationId(),expected.allocation(),unknown);equal(b,selected.current().ref().generation(),expected.generation(),unknown);
+        Runtime metadata=new Runtime(recipient.context(),recipient.arenaDirectory(),recipient.actor(),b.literal(0));
+        SharedViewTransition actual=publishSharedView(b,metadata,directory,selected.current(),selected.plan(),selected.targetPointee(),grant.sourceUse(),rangeIds(b,ids,unknown),ids,null,
+                retainedLogicalAccess(b,directory,selected.plan(),unknown),expected,unknown,unknown,unknown);
+        equal(b,actual.descriptorId(),expected.descriptor(),unknown);equal(b,actual.leaseId(),expected.lease(),unknown);equal(b,actual.sharedScopeId(),expected.shared(),unknown);
+        String h="DescriptorHeader";Reg descriptor=lookup(b,table(b,directory,h,unknown),actual.descriptorId(),unknown);Table payload=R8NativeGuardLowering.slice(b,directory,field(b,descriptor,h,"payload_ref"),"REFERENCE_PAYLOAD",unknown);
+        equal(b,payload.base(),expected.address(),unknown);equal(b,field(b,payload.descriptor(),"SliceDescriptor","charge_id"),expected.charge(),unknown);
+        return actual;
+    }
     /** Actual provider admission of all selected paths of one unique ordinary lease transfer. */
     record OrdinaryGroupClaim(Reg group,Reg control,Reg lease,Reg populationEvidence,Reg destinationEvidence,R8NativeRaceLowering.Region freeScratch){
         OrdinaryGroupClaim{for(Reg required:List.of(group,control,lease,populationEvidence,destinationEvidence))Objects.requireNonNull(required);}
@@ -2517,12 +2565,16 @@ final class R8NativeArenaAllocator {
     }
     /** Stage a runtime-variable complete external stored group independently of owner-forest discovery order. */
     static void stageNestedBorrowGroupLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,R8NativeNestedBorrowGroup.Proof proof,Label capacity,Label denied,Label invalid){
+        stageNestedBorrowGroupLocked(b,rt,directory,env,proof,false,capacity,denied,invalid);
+    }
+    static void stageNestedBorrowGroupLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,R8NativeNestedBorrowGroup.Proof proof,boolean reobserved,Label capacity,Label denied,Label invalid){
         if(proof==null)return;var plan=proof.plan();Label empty=b.label("nested-borrow-group-no-members");b.branchZero(plan.count(),empty);
         RetirementShadow shadow=prepareRetirementShadow(b,directory,plan.material().freeScratch(),capacity,invalid);Directory arenas=arenaDirectory(b,rt,invalid);Reg views=b.fresh();b.literal(views,0);
         for(boolean controls:List.of(false,true))R8NativeNestedBorrowGroup.members(b,env,directory,proof,controls,member->{
-            RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,member.value(),member.actor(),member.scope(),member.lease(),member.sourceCell(),b.literal(1),denied,invalid);Reference ref=actual.reference();
-            R8NativeManagedLowering.guardCleanup(b,directory,actual.descriptor(),field(b,member.sourceCell(),"TypedCellRecord","cell_id"),denied,invalid);stageAliasBacking(b,directory,ref,actual.descriptor(),arenas,invalid);
-            Reg cursor=b.fresh();b.move(cursor,member.identities().cursor());RegisteredProjection projection=prepareRegisteredOrdinary(b,rt,directory,actual,new IdentityRange(cursor,member.identities().end()),capacity,invalid);R8NativeNestedBorrowGroup.prediction(b,member,projection.derived().ids().descriptor());
+            RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,member.value(),member.actor(),member.scope(),member.lease(),member.sourceCell(),b.literal(1),plan.actorMixed(),plan.actorMixed(),denied,invalid);Reference ref=actual.reference();
+            Reg cellId=b.fresh();b.literal(cellId,0);Label ssa=b.label("nested-borrow-group-ssa-cleanup");b.branchZero(member.sourceCell(),ssa);b.move(cellId,field(b,member.sourceCell(),"TypedCellRecord","cell_id"));b.mark(ssa);
+            R8NativeManagedLowering.guardCleanup(b,directory,actual.descriptor(),cellId,denied,invalid);stageAliasBacking(b,directory,ref,actual.descriptor(),arenas,invalid);
+            Reg cursor=b.fresh();b.move(cursor,member.identities().cursor());RegisteredProjection projection=prepareRegisteredOrdinary(b,rt,directory,actual,new IdentityRange(cursor,member.identities().end()),capacity,invalid);if(reobserved)R8NativeNestedBorrowGroup.reobservePrediction(b,member,projection.derived().ids().descriptor(),invalid);else R8NativeNestedBorrowGroup.prediction(b,member,projection.derived().ids().descriptor());
             Reg pathBytes=checkedMultiply(b,referencePath(b,directory,ref,invalid).used(),R8NativeSidecars.stride("PathStepRecord"),invalid),total=checkedAdd(b,b.literal(R8NativeSidecars.stride("ReferencePayload")),pathBytes,invalid);
             Request metadata=new Request("HEAP",actual.type(),actual.type(),total,b.literal(8),8,0,false,false);Fit fit=firstFit(b,retirementShadowTable(b,shadow),arenas,rt,metadata,total,b.literal(8),capacity,invalid);applyInterval(b,fit,prepareInterval(b,fit,projection.derived().ids(),capacity,invalid));
             b.move(views,checkedAdd(b,views,not(b,eq(b,projection.viewId(),b.literal(0))),invalid));
@@ -2533,7 +2585,7 @@ final class R8NativeArenaAllocator {
     static void publishNestedBorrowGroupLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativeManagedLowering.Environment env,R8NativeNestedBorrowGroup.Proof proof,OwnerGrant owner,Reg observation,Label unknown){
         if(proof==null)return;nonzero(b,observation,unknown);
         for(boolean controls:List.of(false,true))R8NativeNestedBorrowGroup.members(b,env,directory,proof,controls,member->{
-            RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,member.value(),member.actor(),member.scope(),member.lease(),member.sourceCell(),b.literal(1),unknown,unknown);RegisteredProjection projection=prepareRegisteredOrdinary(b,rt,directory,actual,member.identities(),unknown,unknown);publishDerived(b,projection.derived());Label noView=b.label("nested-group-publish-no-view");b.branchZero(projection.viewId(),noView);R8NativeMemoryTransaction.applyInsertion(b,projection.view());b.mark(noView);
+            RegisteredOrdinary actual=registeredOrdinary(b,rt,directory,env,member.value(),member.actor(),member.scope(),member.lease(),member.sourceCell(),b.literal(1),proof.plan().actorMixed(),proof.plan().actorMixed(),unknown,unknown);RegisteredProjection projection=prepareRegisteredOrdinary(b,rt,directory,actual,member.identities(),unknown,unknown);publishDerived(b,projection.derived());Label noView=b.label("nested-group-publish-no-view");b.branchZero(projection.viewId(),noView);R8NativeMemoryTransaction.applyInsertion(b,projection.view());b.mark(noView);
             if(actual.borrowed()){commitScopedAliasMoveLocked(b,rt,directory,actual.descriptor(),actual.type(),unknown);Reg holder=lookup(b,table(b,directory,"LeaseRecord",unknown),actual.lease(),unknown);setField(b,holder,"LeaseRecord","holder_scope",actual.scope());}
             R8NativeNestedBorrowGroup.published(b,directory,member,projection.derived().ids().descriptor(),observation,owner,unknown);
         },unknown);

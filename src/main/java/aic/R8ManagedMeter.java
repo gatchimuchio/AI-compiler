@@ -456,6 +456,13 @@ final class R8ManagedMeter {
         return reserveChecked(actor,entrySite,Demand.counters(Map.of(runKey(Metric.NATIVE_HEAP),bytes)));
     }
 
+    /** A trusted supervisor settlement may reserve descriptor bytes under the actual live worker without a new semantic step. */
+    synchronized Reservation reserveSupervisorMetadata(Actor actor,Site originSite,long bytes) {
+        requireActor(actor);Objects.requireNonNull(originSite);ensureOpen();
+        if(bytes<=0)throw invalid("Positive actual supervisor metadata reservation required");
+        return reserveChecked(actor,originSite,Demand.counters(Map.of(runKey(Metric.NATIVE_HEAP),bytes)));
+    }
+
     private Reservation reserveChecked(Actor actor, Site site, Demand demand) {
         try {
             return reserveInternal(actor, site, Objects.requireNonNull(demand));

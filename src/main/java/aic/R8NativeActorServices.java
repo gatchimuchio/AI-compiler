@@ -256,7 +256,7 @@ final class R8NativeActorServices {
         Registry settledRegistry=kind==Kind.THREAD?registry(b,request,a,f.heldUnknown):null;Queue heldReaper=kind==Kind.THREAD?queue(b,settledRegistry,"reaper",f.heldUnknown):null;if(kind==Kind.THREAD){constant(b,actor(b,actualRow,"queue_reservation"),2,f.heldUnknown);nonzero(b,heldReaper.reserved(),f.heldUnknown);}
         var terminalLayout=Objects.requireNonNull(request.terminalLayout(),"Exact selected actor terminal frame required");
         Reg atomic=runtime.joinTransferGate(b,a,packet,terminalLayout,f.heldUnknown);pointer(b,atomic,4,f.heldUnknown);acquire(b,atomic);
-        Label prepareUnknown=b.label("actor-join-event-unknown"),stageUnknown=b.label("actor-join-transfer-stage-unknown"),stageDenied=b.label("actor-join-transfer-not-started"),commitUnknown=b.label("actor-join-transfer-commit-unknown");
+        Label prepareUnknown=b.label("actor-join-event-unknown"),stageUnknown=b.label("actor-join-transfer-stage-unknown"),stageDenied=b.label("actor-join-transfer-not-started"),commitUnknown=b.label("actor-join-transfer-commit-unknown"),consumptionUnknown=b.label("actor-join-consumption-unknown"),holdUnknown=b.label("actor-join-custody-held");
         PreparedEvent joined=prepare(b,runtime,request,a,"TERMINAL_JOIN",List.of(new R8NativeSyncLowering.ClockSource(actor(b,actualRow,"terminal_event"),actor(b,actualRow,"terminal_clock"))),selected.observation(),prepareUnknown);
         JoinProof proof=new JoinProof(a,actualRow,handle,packet,kind,joined);Reg directory=directory(b,request.environment().context(),stageUnknown);
         var material=Objects.requireNonNull(runtime.reserveJoinTransfer(b,request,proof,selected,atomic,stageDenied,stageUnknown));equal(b,atomic,material.atomicGate(),stageUnknown);
@@ -265,16 +265,17 @@ final class R8NativeActorServices {
         commit(b,runtime,joined);b.move(f.observation,joined.evidence());Reg gate=directoryLock(b,directory);acquire(b,gate);
         var publication=R8NativeActorResultTransport.commitLocked(b,pending,joined.evidence(),commitUnknown);
         nonzero(b,publication.packet(),commitUnknown);nonzero(b,publication.observation(),commitUnknown);
-        JoinConsumption consumed=Objects.requireNonNull(runtime.consumeJoinResult(b,a,handle,selected,publication,joined.clock().eventId(),commitUnknown));
-        equal(b,consumed.originalPacket(),packet,commitUnknown);equal(b,consumed.recipientPacket(),publication.packet(),commitUnknown);equal(b,consumed.handleDescriptor(),handle.descriptor(),commitUnknown);equal(b,consumed.event(),joined.clock().eventId(),commitUnknown);equal(b,consumed.recipientReceipt(),publication.observation(),commitUnknown);
-        nonzero(b,consumed.sourceClosure(),commitUnknown);nonzero(b,consumed.observation(),commitUnknown);
-        Reg handleRecord=lookup(b,table(b,directory,"DescriptorHeader",commitUnknown),handle.descriptor(),commitUnknown);Reg handleState=field(b,handleRecord,"DescriptorHeader","state");require(b,or(b,eq(b,handleState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","CLOSED"))),or(b,eq(b,handleState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"))),eq(b,handleState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED"))))),commitUnknown);
+        JoinConsumption consumed=Objects.requireNonNull(runtime.consumeJoinResult(b,a,handle,selected,publication,joined.clock().eventId(),consumptionUnknown));
+        equal(b,consumed.originalPacket(),packet,consumptionUnknown);equal(b,consumed.recipientPacket(),publication.packet(),consumptionUnknown);equal(b,consumed.handleDescriptor(),handle.descriptor(),consumptionUnknown);equal(b,consumed.event(),joined.clock().eventId(),consumptionUnknown);equal(b,consumed.recipientReceipt(),publication.observation(),consumptionUnknown);
+        nonzero(b,consumed.sourceClosure(),consumptionUnknown);nonzero(b,consumed.observation(),consumptionUnknown);
+        Reg handleRecord=lookup(b,table(b,directory,"DescriptorHeader",consumptionUnknown),handle.descriptor(),consumptionUnknown);Reg handleState=field(b,handleRecord,"DescriptorHeader","state");require(b,or(b,eq(b,handleState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","CLOSED"))),or(b,eq(b,handleState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"))),eq(b,handleState,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED"))))),consumptionUnknown);
         if(kind==Kind.THREAD)settleQueueReservation(b,settledRegistry,heldReaper,actualRow);actor(b,actualRow,"result_settlement",consumed.observation());actor(b,actualRow,"result_recipient_packet",publication.packet());actor(b,actualRow,"handle_state",b.literal(code("HANDLE","RETIRED")));actor(b,actualRow,"result_state",b.literal(code("RESULT","CONSUMED")));clearWaiter(b,actualRow);actor(b,actualRow,"latest_observation",consumed.observation());b.move(f.observation,consumed.observation());
         release(b,gate);release(b,atomic);runtime.retireJoinedMetadata(b,a,actualRow,joined.clock().eventId());f.known(kind==Kind.THREAD?Outcome.JOINED:Outcome.READY,consumed.observation(),b.literal(0),publication.packet());
         b.mark(prepareUnknown);release(b,atomic);b.jump(f.heldUnknown);
         b.mark(stageDenied);Reg abandoned=runtime.abandonJoinTransfer(b,a,selected,joined.clock().eventId(),stageUnknown);nonzero(b,abandoned,stageUnknown);release(b,joined.directoryGate());release(b,atomic);clearWaiter(b,actualRow);b.move(f.observation,abandoned);f.release();b.jump(f.denied);
         b.mark(stageUnknown);release(b,joined.directoryGate());release(b,atomic);b.jump(f.heldUnknown);
-        b.mark(commitUnknown);release(b,gate);release(b,atomic);b.jump(f.heldUnknown);
+        b.mark(consumptionUnknown);actor(b,actualRow,"result_recipient_packet",publication.packet());b.move(f.observation,publication.observation());b.jump(commitUnknown);
+        b.mark(commitUnknown);actor(b,actualRow,"result_state",b.literal(code("RESULT","UNKNOWN")));R8NativeActorResultTransport.holdTerminalGroupsLocked(b,pending,directory,holdUnknown);b.mark(holdUnknown);release(b,gate);release(b,atomic);b.jump(f.heldUnknown);
         b.mark(timeout);PreparedEvent elapsedEvent=prepare(b,runtime,request,a,"ACTOR_WAIT_TIMEOUT",List.of(),b.literal(0),f.heldUnknown);clearWaiter(b,actualRow);actor(b,actualRow,"latest_observation",elapsedEvent.evidence());commit(b,runtime,elapsedEvent);f.known(Outcome.TIMEOUT,elapsedEvent.evidence(),b.literal(0),b.literal(0));
         b.mark(guard);clearWaiter(b,actualRow);f.guard();b.mark(rejected);f.reject(Failure.STALE_HANDLE);b.mark(busy);f.reject(Failure.ACTIVE_JOIN);b.mark(self);f.reject(Failure.RECURSIVE_JOIN);return f.finish();
     }
@@ -476,7 +477,7 @@ final class R8NativeActorServices {
     private static void verifySpawnReservations(R8WordBuilder b,Flow f,R8NativeSharedBoundary.SpawnBatch shares,R8NativeActorOwnerTransport.Pending owners,R8NativeActorCarrierTransport.Pending carriers,R8NativeCapabilityLoan.Group loans,R8NativeCapabilityLoan.ActorMaterial loanMaterial,R8NativeActorLoanTransport.Pending references){
         Reg directory=directory(b,f.request.environment().context(),f.heldUnknown),gate=directoryLock(b,directory);
         Label denied=b.label("actor-joint-reservation-denied"),unknown=b.label("actor-joint-reservation-unknown"),done=b.label("actor-joint-reservation-ready");acquire(b,gate);
-        Reg descriptors=b.literal(0),slices=b.literal(0);List<R8NativeScopedForestShares.ActiveRange> ranges=new ArrayList<>();
+        Reg descriptors=b.literal(0),slices=b.literal(0),logicalViews=b.literal(0);List<R8NativeScopedForestShares.ActiveRange> ranges=new ArrayList<>();
         for(var share:shares.pending()){
             Reg active=share.argument().leaf().active();ranges.add(new R8NativeScopedForestShares.ActiveRange(active,share.identities()));
             b.move(descriptors,checkedAdd(b,descriptors,active,unknown));
@@ -496,23 +497,24 @@ final class R8NativeActorServices {
         if(references!=null){
             var counts=references.counts();b.move(descriptors,checkedAdd(b,descriptors,counts.descriptors(),unknown));b.move(slices,checkedAdd(b,slices,counts.slices(),unknown));
             ranges.add(new R8NativeScopedForestShares.ActiveRange(not(b,eq(b,counts.descriptors(),b.literal(0))),references.reservation().identities()));
-            var leases=table(b,directory,"LeaseRecord",unknown);var views=table(b,directory,"LogicalViewRecord",unknown);
-            atMost(b,checkedAdd(b,leases.used(),counts.leases(),unknown),leases.capacity(),denied);atMost(b,checkedAdd(b,views.used(),counts.logicalViews(),unknown),views.capacity(),denied);
+            var leases=table(b,directory,"LeaseRecord",unknown);
+            atMost(b,checkedAdd(b,leases.used(),counts.leases(),unknown),leases.capacity(),denied);b.move(logicalViews,checkedAdd(b,logicalViews,counts.logicalViews(),unknown));
         }
         if(owners!=null){
-            Reg grouped=owners.ordinaryGroup()==null?b.literal(0):owners.ordinaryGroup().count();Reg ordinaryExternal=checkedAdd(b,owners.cells(),owners.linearCells(),unknown);Reg external=checkedAdd(b,ordinaryExternal,grouped,unknown);
+            Reg grouped=owners.ordinaryGroup()==null?b.literal(0):owners.ordinaryGroup().storedCount();b.move(logicalViews,checkedAdd(b,logicalViews,R8NativeNestedBorrowGroup.storedLogicalViews(b,directory,owners.ordinaryGroup(),unknown),unknown));Reg ordinaryExternal=checkedAdd(b,owners.cells(),owners.linearCells(),unknown);Reg external=checkedAdd(b,ordinaryExternal,grouped,unknown);
             b.move(descriptors,checkedAdd(b,descriptors,checkedAdd(b,owners.successors(),external,unknown),unknown));
             b.move(slices,checkedAdd(b,slices,checkedAdd(b,checkedMultiply(b,ordinaryExternal,5,unknown),checkedMultiply(b,grouped,2,unknown),unknown),unknown));
             for(var range:ranges){
                 Label inactive=b.label("actor-joint-range-inactive");b.branchZero(range.active(),inactive);
                 var reservation=owners.reservation();R8NativeActorOwnerTransport.distinctRange(b,reservation.cellReceipts(),owners.cells(),reservation.identities(),range.identities(),unknown);
-                R8NativeNestedLinearViews.disjointRange(b,reservation.pending().forest().linearMaterial(),owners.linearCells(),range.identities(),unknown);R8NativeNestedBorrowGroup.disjointRange(b,owners.ordinaryGroup(),range.identities(),unknown);b.mark(inactive);
+                R8NativeNestedLinearViews.disjointRange(b,reservation.pending().forest().linearMaterial(),owners.linearCells(),range.identities(),unknown);R8NativeNestedBorrowGroup.disjointStoredRange(b,owners.ordinaryGroup(),range.identities(),unknown);b.mark(inactive);
             }
         }
         for(int i=0;i<ranges.size();i++)for(int j=0;j<i;j++)R8NativeScopedForestShares.disjoint(b,ranges.get(i),ranges.get(j),unknown);
         var descriptorsTable=table(b,directory,"DescriptorHeader",unknown);var slicesTable=table(b,directory,"SliceDescriptor",unknown);
         atMost(b,checkedAdd(b,descriptorsTable.used(),descriptors,unknown),descriptorsTable.capacity(),denied);
         atMost(b,checkedAdd(b,slicesTable.used(),slices,unknown),slicesTable.capacity(),denied);
+        var viewsTable=table(b,directory,"LogicalViewRecord",unknown);atMost(b,checkedAdd(b,viewsTable.used(),logicalViews,unknown),viewsTable.capacity(),denied);
         release(b,gate);b.jump(done);b.mark(denied);release(b,gate);f.release();b.jump(f.denied);b.mark(unknown);release(b,gate);b.jump(f.heldUnknown);b.mark(done);
     }
     private static R8NativeActorCarrierTransport.Publication commitCarrierArguments(R8WordBuilder b,Flow f,Spawn spawn,StartProof proof,R8NativeActorCarrierTransport.Pending pending,PreparedEvent started,List<R8NativeValueLowering.Slot> arguments){
@@ -540,8 +542,9 @@ final class R8NativeActorServices {
         var topAliases=ownerPlans.isEmpty()?List.<R8NativeOwnerForest.TopAlias>of():R8NativeActorLoanTransport.topAliases(b,request,spawn,runtime,referencePlans,f.denied,f.preUnknown);
         var pendingShares=R8NativeSharedBoundary.stageSpawn(b,request.environment(),runtime,spawn,sharedPlans,f.denied,f.preUnknown);
         var topAuthority=topAliases.isEmpty()?null:Objects.requireNonNull(runtime.ownerTopArgumentAuthority(request,spawn,topAliases));
-        var pendingOwners=R8NativeActorOwnerTransport.stage(b,request.environment(),spawn,runtime,ownerPlans,topAliases,topAuthority,f.denied,f.preUnknown);
-        var movingForest=pendingOwners==null?null:new R8NativeActorLoanTransport.MovingForest(pendingOwners.preparedGrant(),pendingOwners.ownersCount(),pendingOwners.topAliases());
+        int fixedGroupMaximum=(int)referencePlans.leaves().stream().filter(leaf->!leaf.dynamic()).count();
+        var pendingOwners=R8NativeActorOwnerTransport.stage(b,request.environment(),spawn,runtime,ownerPlans,topAliases,topAuthority,fixedGroupMaximum,f.denied,f.preUnknown);
+        var movingForest=pendingOwners==null?null:new R8NativeActorLoanTransport.MovingForest(pendingOwners.preparedGrant(),pendingOwners.ownersCount(),pendingOwners.topAliases(),pendingOwners);
         var pendingReferences=R8NativeActorLoanTransport.stage(b,request,spawn,runtime,referencePlans,movingForest,f.denied,f.preUnknown);
         var carrierMaterial=carrierLeaves.isEmpty()?null:Objects.requireNonNull(runtime.reserveCarrierArguments(b,request,spawn,carrierLeaves,f.denied,f.preUnknown));
         if(carrierMaterial!=null&&carrierMaterial.occurrence()!=request.originalAdmission())throw invalid("Exact source actor operation admission required");
@@ -603,7 +606,7 @@ final class R8NativeActorServices {
         StartProof startProof=new StartProof(spawn,birth,born,started);
         List<R8NativeSharedTransport.PublishedStart> shared=R8NativeSharedBoundary.commitSpawn(b,request.environment(),spawn,startProof,pendingShares,f.heldUnknown);
         List<R8NativeValueLowering.Slot> handedSlots=R8NativeSharedBoundary.replaceSpawn(b,request.environment().graph(),pendingShares,originalArgumentBank(b,request,handoff,f.heldUnknown),shared,f.heldUnknown);
-        var owners=R8NativeActorOwnerTransport.commit(b,request.environment(),spawn,runtime,pendingOwners,startProof,started.clock().eventId(),started.clock().clockId(),handedSlots,f.heldUnknown);
+        var owners=R8NativeActorOwnerTransport.commit(b,request,spawn,runtime,pendingOwners,pendingReferences,startProof,started.clock().eventId(),started.clock().clockId(),handedSlots,f.heldUnknown);
         if(owners!=null)handedSlots=owners.arguments();
         var references=R8NativeActorLoanTransport.commit(b,request,spawn,runtime,pendingReferences,startProof,started.clock().eventId(),started.clock().clockId(),handedSlots,owners==null?List.of():owners.forest().topAliases(),f.heldUnknown);
         if(references!=null)handedSlots=references.arguments();
@@ -833,22 +836,33 @@ final class R8NativeActorServices {
         nonzero(b,actor(b,detachedRow,"quiescence_observation"),f.heldUnknown);Reg packet=actor(b,detachedRow,"result_packet");nonzero(b,packet,f.heldUnknown);
         DetachedProof detachedProof=new DetachedProof(a,detachedRegistry.root(),detachedRow,claim,packet,taken);
         var material=Objects.requireNonNull(runtime.reserveDetachedResult(b,request,detachedProof,f.heldUnknown));Reg atomic=material.transfer().atomicGate();pointer(b,atomic,4,f.heldUnknown);
-        Reg directory=directory(b,request.environment().context(),f.heldUnknown),gate=directoryLock(b,directory);Label transferUnknown=b.label("actor-detached-preservation-unresolved"),settlementUnknown=b.label("actor-detached-settlement-unresolved");
+        Reg directory=directory(b,request.environment().context(),f.heldUnknown),gate=directoryLock(b,directory);Label transferUnknown=b.label("actor-detached-preservation-unresolved"),settlementUnknown=b.label("actor-detached-settlement-unresolved"),disposalUnknown=b.label("actor-detached-external-disposal-unresolved"),closureUnknown=b.label("actor-detached-closure-unresolved"),holdUnknown=b.label("actor-detached-custody-held");
         acquire(b,atomic);acquire(b,gate);var preserved=R8NativeDetachedResultSettlement.preserveLocked(b,request.environment(),directory,detachedProof,material,transferUnknown,transferUnknown,transferUnknown,transferUnknown);
         nonzero(b,preserved.recipientPacket(),transferUnknown);nonzero(b,preserved.observation(),transferUnknown);b.move(f.observation,preserved.observation());release(b,gate);release(b,atomic);f.release();
-        var disposal=runtime.settlePreservedDetached(b,a,preserved);nonzero(b,disposal.observation(),f.gateUnknown);b.move(f.observation,disposal.observation());
-        constant(b,disposal.status(),0,f.gateUnknown);nonzero(b,disposal.cleanup(),f.gateUnknown);
+        var disposal=runtime.settlePreservedDetached(b,a,preserved);nonzero(b,disposal.observation(),disposalUnknown);b.move(f.observation,disposal.observation());
+        constant(b,disposal.status(),0,disposalUnknown);nonzero(b,disposal.cleanup(),disposalUnknown);
         f.reacquire();Registry disposedRegistry=registry(b,request,a,f.heldUnknown);Reg disposed=actorLookup(b,disposedRegistry,targetId,targetGen,false,f.heldUnknown);
         expect(b,actor(b,disposed,"handle_state"),"HANDLE","DETACHED",f.heldUnknown);expect(b,actor(b,disposed,"result_state"),"RESULT","AVAILABLE",f.heldUnknown);
         equal(b,actor(b,disposed,"result_packet"),packet,f.heldUnknown);equal(b,actor(b,disposed,"reaper_claim"),claim,f.heldUnknown);constant(b,actor(b,disposed,"queue_reservation"),2,f.heldUnknown);
         DetachedProof settledProof=new DetachedProof(a,disposedRegistry.root(),disposed,claim,packet,taken);Reg currentDirectory=directory(b,request.environment().context(),f.heldUnknown);equal(b,currentDirectory,directory,f.heldUnknown);equal(b,directoryLock(b,currentDirectory),gate,f.heldUnknown);acquire(b,atomic);acquire(b,gate);
         Reg settlement=R8NativeDetachedResultSettlement.verifySettledLocked(b,request.environment(),directory,settledProof,preserved,disposal,settlementUnknown);nonzero(b,settlement,settlementUnknown);release(b,gate);release(b,atomic);
-        Queue disposedQueue=queue(b,disposedRegistry,"reaper",f.heldUnknown);nonzero(b,disposedQueue.reserved(),f.heldUnknown);
-        PreparedEvent disposedEvent=prepare(b,runtime,request,a,"DETACHED_RESULT_DISPOSED",List.of(),settlement,f.heldUnknown);
+        Queue disposedQueue=queue(b,disposedRegistry,"reaper",closureUnknown);nonzero(b,disposedQueue.reserved(),closureUnknown);
+        PreparedEvent disposedEvent=prepare(b,runtime,request,a,"DETACHED_RESULT_DISPOSED",List.of(),settlement,closureUnknown);
         actor(b,disposed,"result_settlement",settlement);actor(b,disposed,"result_recipient_packet",preserved.recipientPacket());actor(b,disposed,"handle_state",b.literal(code("HANDLE","RETIRED")));actor(b,disposed,"result_state",b.literal(code("RESULT","CONSUMED")));
         actor(b,disposed,"latest_observation",disposedEvent.evidence());settleQueueReservation(b,disposedRegistry,disposedQueue,disposed);
         runtime.settleDetachedResult(b,a,disposed,preserved,disposal,disposedEvent.clock().eventId());commit(b,runtime,disposedEvent);f.broadcast();f.known(null,disposedEvent.evidence(),b.literal(0),b.literal(0));
-        b.mark(transferUnknown);release(b,gate);release(b,atomic);b.jump(f.heldUnknown);b.mark(settlementUnknown);release(b,gate);release(b,atomic);b.jump(f.heldUnknown);
+        b.mark(transferUnknown);actor(b,detachedRow,"result_state",b.literal(code("RESULT","UNKNOWN")));actor(b,detachedRow,"reaper_state",b.literal(code("REAPER","UNKNOWN")));release(b,gate);release(b,atomic);b.jump(f.heldUnknown);
+        b.mark(disposalUnknown);f.reacquire();Registry unresolvedRegistry=registry(b,request,a,f.heldUnknown);Reg unresolved=actorLookup(b,unresolvedRegistry,targetId,targetGen,false,f.heldUnknown);
+        expect(b,actor(b,unresolved,"handle_state"),"HANDLE","DETACHED",f.heldUnknown);expect(b,actor(b,unresolved,"result_state"),"RESULT","AVAILABLE",f.heldUnknown);expect(b,actor(b,unresolved,"reaper_state"),"REAPER","OBSERVED",f.heldUnknown);equal(b,actor(b,unresolved,"result_packet"),packet,f.heldUnknown);equal(b,actor(b,unresolved,"reaper_claim"),claim,f.heldUnknown);
+        // The supervisor packet was actually published before the external disposal became unresolved.
+        actor(b,unresolved,"result_recipient_packet",preserved.recipientPacket());actor(b,unresolved,"result_state",b.literal(code("RESULT","UNKNOWN")));actor(b,unresolved,"reaper_state",b.literal(code("REAPER","UNKNOWN")));
+        Reg unresolvedDirectory=directory(b,request.environment().context(),f.heldUnknown);equal(b,unresolvedDirectory,directory,f.heldUnknown);equal(b,directoryLock(b,unresolvedDirectory),gate,f.heldUnknown);
+        acquire(b,atomic);acquire(b,gate);b.jump(holdUnknown);
+        b.mark(closureUnknown);actor(b,disposed,"result_recipient_packet",preserved.recipientPacket());actor(b,disposed,"result_state",b.literal(code("RESULT","UNKNOWN")));actor(b,disposed,"reaper_state",b.literal(code("REAPER","UNKNOWN")));
+        Reg closureDirectory=directory(b,request.environment().context(),f.heldUnknown);equal(b,closureDirectory,directory,f.heldUnknown);equal(b,directoryLock(b,closureDirectory),gate,f.heldUnknown);
+        acquire(b,atomic);acquire(b,gate);b.jump(holdUnknown);
+        b.mark(settlementUnknown);actor(b,disposed,"result_recipient_packet",preserved.recipientPacket());actor(b,disposed,"result_state",b.literal(code("RESULT","UNKNOWN")));actor(b,disposed,"reaper_state",b.literal(code("REAPER","UNKNOWN")));
+        b.mark(holdUnknown);Label releaseUnknown=b.label("actor-detached-release-held-custody");R8NativeDetachedResultSettlement.holdPreservedGroupsLocked(b,directory,preserved,releaseUnknown);b.mark(releaseUnknown);release(b,gate);release(b,atomic);b.jump(f.heldUnknown);
         b.mark(guard);f.guard();return f.finish();
     }
 

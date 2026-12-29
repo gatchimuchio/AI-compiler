@@ -19,11 +19,11 @@ final class R8NativeFixedBorrowGroup {
     private R8NativeFixedBorrowGroup(){}
 
     /** Protected committed receipt material, independently retained with the actual entered argument path. */
-    record Receipt(Reg group,Reg sourceControl,Reg recipientControl,Reg lease,Reg populationEvidence,Reg destinationEvidence){
-        List<Reg> words(){return List.of(group,sourceControl,recipientControl,lease,populationEvidence,destinationEvidence);}
+    record Receipt(Reg group,Reg sourceControl,Reg recipientControl,Reg lease,Reg populationEvidence,Reg destinationEvidence,Reg controlType,Reg controlCell){
+        List<Reg> words(){return List.of(group,sourceControl,recipientControl,lease,populationEvidence,destinationEvidence,controlType,controlCell);}
     }
     static Receipt empty(R8WordBuilder b){
-        return new Receipt(zero(b),zero(b),zero(b),zero(b),zero(b),zero(b));
+        return new Receipt(zero(b),zero(b),zero(b),zero(b),zero(b),zero(b),zero(b),zero(b));
     }
     private static Reg zero(R8WordBuilder b){Reg r=b.fresh();b.literal(r,0);return r;}
     static boolean control(Type type){return "ORDINARY".equals(type.field("access_mode"))&&List.of("BORROW_READ","BORROW_WRITE").contains(type.field("ownership"));}
@@ -90,7 +90,7 @@ final class R8NativeFixedBorrowGroup {
                 Label other=b.label("fixed-ordinary-group-other-control");b.branchZero(control.receipt().group(),other);
                 b.branchZero(eq(b,control.receipt().group(),path.receipt().group()),other);
                 equal(b,control.source(),path.receipt().sourceControl(),denied);equal(b,control.receipt().lease(),path.receipt().lease(),denied);
-                b.move(path.receipt().recipientControl(),control.predicted());b.move(matches,checkedAdd(b,matches,b.literal(1),invalid));b.mark(other);
+                b.move(path.receipt().recipientControl(),control.predicted());b.move(path.receipt().controlType(),env.index(b,control.type()));b.move(matches,checkedAdd(b,matches,b.literal(1),invalid));b.mark(other);
             }
             constant(b,matches,1,denied);nonzero(b,path.receipt().recipientControl(),invalid);b.mark(inactive);
         }
@@ -116,10 +116,15 @@ final class R8NativeFixedBorrowGroup {
         }
         R8NativeArenaAllocator.retireOrdinaryGroupedDependentsLocked(b,rt,directory,env,actual,unknown);
     }
+    static void consumeMixedRange(R8WordBuilder b,Range range,Label unknown){
+        equal(b,range.actual().cursor(),range.start(),unknown);b.move(range.actual().cursor(),range.shadow().cursor());
+    }
     /** A started, partially observed group keeps the exact allocation, lease and remaining live source/recipient descriptors UNKNOWN. */
     static void hold(R8WordBuilder b,Reg directory,Prepared prepared,Label unknown){
-        if(prepared==null)return;
-        for(Path path:prepared.paths()){
+        if(prepared!=null)holdPaths(b,directory,prepared.paths(),unknown);
+    }
+    static void holdPaths(R8WordBuilder b,Reg directory,List<Path> paths,Label unknown){
+        for(Path path:paths){
             Label absent=b.label("fixed-ordinary-group-hold-inactive");b.branchZero(path.receipt().group(),absent);
             Reg allocation=lookup(b,table(b,directory,"AllocationHeader",unknown),path.allocation(),unknown);
             equal(b,field(b,allocation,"AllocationHeader","generation"),path.generation(),unknown);

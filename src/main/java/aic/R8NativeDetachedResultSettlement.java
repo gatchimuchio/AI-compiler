@@ -37,6 +37,13 @@ final class R8NativeDetachedResultSettlement {
         }
         return new Preserved(material,publication,internal,freeze(b,material.transfer().escrow().destination().packet()),freeze(b,proof.evidence()),freeze(b,proof.packet()),freeze(b,proof.packetRegistration(b)),freeze(b,proof.claim()),freeze(b,proof.packetCustody(b)),freeze(b,proof.event()),freeze(b,proof.clock()),freeze(b,material.supervisorCustody()),freeze(b,material.sourceReleasePermission()));
     }
+    static void holdPreservedGroupsLocked(R8WordBuilder b,Reg directory,Preserved preserved,Label unknown){
+        if(preserved.publication()!=null)R8NativeActorResultTransport.holdPublicationGroupsLocked(b,preserved.publication(),directory,unknown);
+        else for(var choice:preserved.internalChoices()){
+            Label inactive=b.label("detached-unknown-group-choice-inactive");b.branchZero(choice.active(),inactive);
+            R8NativeActorResultTransport.holdPublicationGroupsLocked(b,choice.publication(),directory,unknown);b.mark(inactive);
+        }
+    }
     private static void sourceState(R8WordBuilder b,Reg directory,Reg id,Reg generation,Reg charge,Reg disposition,Label unknown){
         Reg row=lookup(b,table(b,directory,"SliceDescriptor",unknown),id,unknown);equal(b,field(b,row,"SliceDescriptor","generation"),generation,unknown);equal(b,field(b,row,"SliceDescriptor","charge_id"),charge,unknown);Reg state=field(b,row,"SliceDescriptor","state");Label retained=b.label("detached-source-retained"),done=b.label("detached-source-settled");b.branchZero(eq(b,disposition,b.literal(RELEASED)),retained);constant(b,state,R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","RETIRED"),unknown);b.jump(done);b.mark(retained);constant(b,disposition,RETAINED_EVIDENCE,unknown);constant(b,state,R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),unknown);b.mark(done);
     }
@@ -52,9 +59,9 @@ final class R8NativeDetachedResultSettlement {
     }
     private static void sameValue(R8WordBuilder b,Slot observed,Slot exact,Label unknown){if((observed==null)!=(exact==null))throw invalid("Actual supervisor completion payload presence differs");if(observed==null)return;if(observed.type()!=exact.type()||observed.pieces().size()!=exact.pieces().size())throw invalid("Actual supervisor typed packet shape differs");for(int i=0;i<observed.registers().size();i++)equal(b,observed.registers().get(i),exact.registers().get(i),unknown);}
     private static void verifyRetained(R8WordBuilder b,Environment reaper,Reg directory,DetachedProof proof,R8NativeActorResultTransport.Material material,Slot value,R8NativeActorResultTransport.Publication publication,Label unknown){
-        if(value==null)return;var escrow=material.escrow();Environment source=new Environment(reaper.graph(),reaper.layouts(),reaper.nativeTypeIndices(),reaper.context(),escrow.child(),escrow.sourceScope());
+        var escrow=material.escrow();R8NativeActorResultTransport.verifyOrdinaryGroups(b,reaper,directory,escrow,value,publication.references(),unknown);if(value==null)return;Environment source=new Environment(reaper.graph(),reaper.layouts(),reaper.nativeTypeIndices(),reaper.context(),escrow.child(),escrow.sourceScope());
         for(int i=0;i<value.pieces().size();i++){
-            var piece=value.pieces().get(i);var type=piece.type();if(i>0&&value.pieces().get(i-1).path().equals(piece.path())&&value.pieces().get(i-1).type()==type)continue;Reg active=R8NativeSharedBoundary.activePath(b,reaper.graph(),value,piece.path(),type);Label inactive=b.label("detached-retained-leaf-inactive");b.branchZero(active,inactive);Reg id=value.registers().get(i);
+            var piece=value.pieces().get(i);var type=piece.type();if(!java.util.Set.of(TypeKind.REFERENCE,TypeKind.DYNAMIC_ARRAY,TypeKind.BYTES,TypeKind.STRING,TypeKind.FUNCTION_REF,TypeKind.CAPABILITY_HANDLE,TypeKind.TASK,TypeKind.THREAD).contains(type.kind())||i>0&&value.pieces().get(i-1).path().equals(piece.path())&&value.pieces().get(i-1).type()==type)continue;Reg active=R8NativeSharedBoundary.activePath(b,reaper.graph(),value,piece.path(),type);Label inactive=b.label("detached-retained-leaf-inactive");b.branchZero(active,inactive);Reg id=value.registers().get(i);
             if(type.kind()==TypeKind.REFERENCE){if(R8TypedCore.bool(type.definition(),"nullable"))b.branchZero(id,inactive);Reference ref=reference(b,directory,id,reaper.index(b,type),unknown,unknown);R8NativeManagedLowering.liveIdentity(b,ref,type,reaper,directory,unknown,unknown);}
             else if(type.kind()==TypeKind.DYNAMIC_ARRAY)R8NativeManagedLowering.protectedValue(b,reaper,directory,new ValueShape(type,List.of(new Piece(id,0,64),new Piece(value.registers().get(i+1),64,64),new Piece(value.registers().get(i+2),128,64))),unknown,unknown);
             else if(type.kind()==TypeKind.BYTES||type.kind()==TypeKind.STRING)R8NativeActorResultTransport.immutableRetained(b,source,directory,escrow,proof,material,new ValueShape(type,List.of(new Piece(id,0,64),new Piece(value.registers().get(i+1),64,64))),unknown,unknown);

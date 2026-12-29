@@ -81,6 +81,9 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         default ContentRef handoffScope(Step source,Scope recipient,ContentRef actualHandoffPlan){
             throw unavailable("Actual admitted recipient handoff scope proof unavailable");
         }
+        default ContentRef supervisorScope(Scope recipient,R8ManagedMeter.Site origin,ContentRef terminalObservation,ContentRef actualHandoffPlan){
+            throw unavailable("Actual registered supervisor custody scope proof unavailable");
+        }
         ContentRef access(Step step,Scope scope,ReferenceSnapshot reference,Extent extent,AccessRequest request);
         ContentRef store(Step step,Scope scope,ReferenceSnapshot reference,Extent extent,List<CellValue> values);
         ContentRef retire(Step step,Scope scope,AllocationSnapshot allocation);
@@ -246,6 +249,13 @@ final class R8MemoryState implements IdentityAuthority,R8MemoryValues.Descriptor
         proof(actualHandoffPlan);proof(authority.handoffScope(source,recipient,actualHandoffPlan));
         long metadata=protectedMetadata(type,false);
         return protectedIssue(source,recipient,type,metadata,reserve(source,metadata));
+    }
+    ProtectedIssue reserveSupervisorProtectedIdentity(Scope recipient,Type type,R8ManagedMeter.Site origin,ContentRef terminalObservation,ContentRef actualHandoffPlan){
+        Objects.requireNonNull(recipient);Objects.requireNonNull(origin);checkpoint.check();actual(graph,type);
+        if(recipient.kind()!=ScopeKind.HEAP_OWNER)throw invalid("Actual supervisor heap owner scope required");
+        proof(terminalObservation);proof(actualHandoffPlan);proof(authority.supervisorScope(recipient,origin,terminalObservation,actualHandoffPlan));
+        long metadata=protectedMetadata(type,false);
+        return protectedIssue(null,recipient,type,metadata,meter.reserveSupervisorMetadata(recipient.actor(),origin,metadata));
     }
     private long protectedMetadata(Type type,boolean cleanupEntry){
         String payload=switch(type.kind()){
