@@ -154,9 +154,9 @@ final class R8IntentPlanner {
 
     /** Selected operation order; nonselected kinds remain explicit NA graph
      * rows without corresponding physical operations or dependencies. */
-    private static List<Kind> chain(Map<String,Object> env,R8RequestOracle.Mode mode,Emission emission){
+    private static List<Kind> chain(Map<String,Object> env,R8RequestOracle.Mode mode,Emission emission,boolean directEdit){
         List<Kind> result=new ArrayList<>();
-        Kind model=Kind.valueOf("MODEL_"+string(env,"operation"));result.add(model);result.add(Kind.PARSE_VALIDATE);
+        Kind model=Kind.valueOf("MODEL_"+string(env,"operation"));if(!directEdit)result.add(model);result.add(Kind.PARSE_VALIDATE);
         if(model!=Kind.MODEL_GENERATE)result.add(Kind.EDIT_CHECK);
         result.addAll(List.of(Kind.LOWER,Kind.ENCODE,Kind.OBJECT_WRITE));
         if(emission.kind()!=R8Product.ArtifactKind.OBJECT||mode!=R8RequestOracle.Mode.COMPILE_ONLY||emission.linkRequested())result.add(Kind.LINK);
@@ -246,9 +246,9 @@ final class R8IntentPlanner {
 
     private Node evaluate(R8RequestIntake.Fixed source,Map<String,Object> env,R8RequestOracle.Report oracle,Map<String,Map<String,Object>> clauses,
                           Set<String> required,Claims claims,ScopeAuthority authority,Emission emission,Kind kind,String id,Node previous,
-                          List<ContentRef> provenance,OperationIds ids,Map<String,EffectAdmission> admissions){
+                          List<ContentRef> provenance,OperationIds ids,Map<String,EffectAdmission> admissions,boolean directEdit){
         boolean commit=kind==Kind.RESULT_COMMIT;
-        boolean declaresEffects=kind==Kind.MODEL_GENERATE||kind==Kind.MODEL_EDIT||kind==Kind.MODEL_REPAIR;
+        boolean declaresEffects=kind==Kind.MODEL_GENERATE||kind==Kind.MODEL_EDIT||kind==Kind.MODEL_REPAIR||directEdit&&kind==Kind.PARSE_VALIDATE;
         Set<String> nodeRequired=new LinkedHashSet<>(commit?Set.of():required);
         boolean primary=!commit;
         ContentRef condition=source.clauseMap(),scope=source.requestEnvelope();
@@ -346,6 +346,7 @@ final class R8IntentPlanner {
             // Optional and excluded source clauses remain in the actual model
             // provenance even if no operation treats them as mandatory.
             if(affected.isEmpty())for(Node node:nodes)if(node.kind().name().startsWith("MODEL_")&&node.disposition()!=Disposition.NOT_APPLICABLE){affected.add(node.id());break;}
+            if(affected.isEmpty())for(Node node:nodes)if(node.kind()==Kind.PARSE_VALIDATE&&node.disposition()!=Disposition.NOT_APPLICABLE){affected.add(node.id());break;}
             String resolution=string(object(clause.get("meaning")),"resolution");Disposition disposition;
             boolean rejected=nodes.stream().anyMatch(n->affected.contains(n.id())&&n.disposition()==Disposition.REJECTED);
             boolean ready=nodes.stream().anyMatch(n->affected.contains(n.id())&&n.disposition()==Disposition.READY_FOR_AUTHORIZATION);
@@ -363,6 +364,14 @@ final class R8IntentPlanner {
 
     Plan plan(R8RequestIntake.Fixed source,R8RequestOracle.Report oracle,OperationIds ids,ScopeAuthority authority,
               List<ContentRef> profiles,ContentRef resource){
+        return plan(source,oracle,ids,authority,profiles,resource,null);
+    }
+    Plan planDirectEdit(R8RequestIntake.Fixed source,R8RequestOracle.Report oracle,OperationIds ids,ScopeAuthority authority,
+                        List<ContentRef> profiles,ContentRef resource,R8RequestScope.DirectEditInput directInput){
+        return plan(source,oracle,ids,authority,profiles,resource,Objects.requireNonNull(directInput));
+    }
+    private Plan plan(R8RequestIntake.Fixed source,R8RequestOracle.Report oracle,OperationIds ids,ScopeAuthority authority,
+                      List<ContentRef> profiles,ContentRef resource,R8RequestScope.DirectEditInput directInput){
         require(source!=null&&source.readyForPlan()&&journal.view(source.operation()).status()==Status.RUNNING,
                 "E_PERMISSION","Actual confirmed REQUEST_CHECK occurrence required");
         Objects.requireNonNull(ids);Operation op=source.operation();ContentRef graphRef=none("No operation graph"),planRef=none("No accepted intent plan");
@@ -391,7 +400,8 @@ final class R8IntentPlanner {
             Emission emission=authority.actualEmission(source);
             require(emission!=null,"E_REQUIRED_UNRESOLVED","Actual explicit artifact emission condition unresolved");
             emit=emission.kind();store.verifyPresent(emission.evidence());
-            List<Kind> selected=chain(env,oracle.mode(),emission);
+            if(directInput!=null)directInput.verify(store,env);
+            List<Kind> selected=chain(env,oracle.mode(),emission,directInput!=null);
             Set<String> selectedIds=new HashSet<>();for(Kind kind:selected)selectedIds.add(ids.id(kind));
             Claims claims=checkClaims(env,clauses,ids);
             for(Map<String,Object> c:claims.byId().values())if(Boolean.TRUE.equals(c.get("required")))
@@ -400,7 +410,15 @@ final class R8IntentPlanner {
             Map<Kind,Node> actualNodes=new EnumMap<>(Kind.class);
             Node previous=null;
             for(Kind kind:selected){
-                Node n=evaluate(source,env,oracle,clauses,required,claims,authority,emission,kind,ids.id(kind),previous,provenance,ids,admissions);
+                Node n=evaluate(source,env,oracle,clauses,required,claims,authority,emission,kind,ids.id(kind),previous,provenance,ids,admissions,directInput!=null);
+                if(directInput!=null&&kind==Kind.PARSE_VALIDATE){
+                    // Retain the editor's input declaration in the existing operation scope evidence, including the prior actual condition/proof.
+                    Map<String,Object> binding=Json.obj("operation_id",n.id(),"direct_editor_input",directInput.wire(),"request_ref",source.requestEnvelope().wire(),
+                            "authorization_ref",ref(env,"authorization").wire(),"original_condition_ref",n.condition().wire(),"original_scope_evidence_ref",n.evidence().wire());
+                    ContentRef directEvidence=store.putBytes(id(op,"direct-editor-input"),"application/json",Json.canonicalBytes(binding,grant.profile().cap("per_file_bytes")));
+                    provenance.addAll(parents(n.condition(),n.evidence(),directInput.payload(),directInput.causalDiagnostic(),directEvidence));
+                    n=new Node(n.id(),n.kind(),n.requiredClauses(),n.dependencies(),n.requiresPrimaryGoal(),directInput.payload(),directEvidence,n.effects(),n.disposition(),n.code(),n.cause());
+                }
                 actualNodes.put(kind,n);previous=n;
             }
             for(Kind kind:Kind.values())nodes.add(actualNodes.getOrDefault(kind,notApplicable(kind,ids.id(kind),source.requestEnvelope())));
@@ -408,15 +426,15 @@ final class R8IntentPlanner {
             topological(dependencies);
             List<Map<String,Object>> clauseActions=actions(clauses,nodes,claims);
             questions=actualQuestions(source,questions,nodes,clauseActions,clauses);
-            Node model=actualNodes.get(selected.get(0));boolean modelReady=model.disposition()==Disposition.READY_FOR_AUTHORIZATION;
+            Node entry=actualNodes.get(selected.get(0));boolean entryReady=entry.disposition()==Disposition.READY_FOR_AUTHORIZATION;
             boolean allReady=selected.stream().allMatch(k->actualNodes.get(k).disposition()==Disposition.READY_FOR_AUTHORIZATION)
                     &&resolved(object(env.get("subject")))&&resolved(object(env.get("goal")))
                     &&clauseActions.stream().filter(a->Boolean.TRUE.equals(a.get("required")))
                         .allMatch(a->"RESOLVED".equals(a.get("resolution"))&&"READY_FOR_AUTHORIZATION".equals(a.get("disposition")));
             for(Node n:nodes)if(n.disposition()==Disposition.BLOCKED||n.disposition()==Disposition.REJECTED)
                 diagnostics.add(warning(n.code(),n.id()+": "+n.cause(),source.clauseMap()));
-            for(Map.Entry<String,Set<String>> entry:claims.unavailable().entrySet()){
-                Map<String,Object> c=claims.byId().get(entry.getKey());
+            for(Map.Entry<String,Set<String>> unavailableClaim:claims.unavailable().entrySet()){
+                Map<String,Object> c=claims.byId().get(unavailableClaim.getKey());
                 if(!Boolean.TRUE.equals(c.get("required")))diagnostics.add(warning("E_CAPABILITY_UNSUPPORTED",
                         "Optional capability remains unavailable: "+string(c,"catalog_id"),source.requestEnvelope()));
             }
@@ -435,10 +453,10 @@ final class R8IntentPlanner {
             journal.bind(op,Role.CLAUSES,"INTENT_OPERATION_GRAPH",graphRef,parents(source.requestEnvelope(),source.clauseMap(),provenance,
                     nodes.stream().map(Node::condition).toList(),nodes.stream().map(Node::evidence).toList()),profiles);
 
-            if(!modelReady){
-                Status terminal=model.code().equals("E_CAPABILITY_UNSUPPORTED")?Status.UNSUPPORTED:
-                        model.disposition()==Disposition.REJECTED?Status.REJECTED:Status.BLOCKED;
-                diagnostics.add(diagnostic(failure(model.code(),model.cause()),source.clauseMap(),"MODEL_SCOPE"));
+            if(!entryReady){
+                Status terminal=entry.code().equals("E_CAPABILITY_UNSUPPORTED")?Status.UNSUPPORTED:
+                        entry.disposition()==Disposition.REJECTED?Status.REJECTED:Status.BLOCKED;
+                diagnostics.add(diagnostic(failure(entry.code(),entry.cause()),source.clauseMap(),directInput==null?"MODEL_SCOPE":"DIRECT_EDIT_SCOPE"));
                 ContentRef decision=intake.persistDecision(op,source.acquired(),source.candidate(),source.confirmation(),source.clauseMap(),source.requestEnvelope(),
                         graphRef,planRef,terminal==Status.BLOCKED?"BLOCKED":"REJECTED",questions,diagnostics,profiles);
                 intake.finish(op,terminal,diagnostics,resource);
@@ -459,8 +477,8 @@ final class R8IntentPlanner {
         }catch(AicException e){
             Status terminal=status(e);diagnostics.add(diagnostic(e,source.requestEnvelope(),"INTENT_PLAN"));
             if(terminal==Status.BLOCKED&&questions.isEmpty()){
-                String modelId=ids.id(Kind.valueOf("MODEL_"+string(source.envelope(),"operation")));
-                questions.add(question("plan-source-scope","REQUIRED_CONDITION","Confirm the actual required operation or source scope.",List.of(),List.of(modelId),
+                String entryId=ids.id(directInput==null?Kind.valueOf("MODEL_"+string(source.envelope(),"operation")):Kind.PARSE_VALIDATE);
+                questions.add(question("plan-source-scope","REQUIRED_CONDITION","Confirm the actual required operation or source scope.",List.of(),List.of(entryId),
                         source.requestEnvelope(),na("No single source span"),"Actual independent source condition or required input evidence","MEANING"));
             }
             ContentRef decision=intake.persistDecision(op,source.acquired(),source.candidate(),source.confirmation(),source.clauseMap(),source.requestEnvelope(),

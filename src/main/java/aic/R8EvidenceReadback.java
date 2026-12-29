@@ -224,24 +224,45 @@ final class R8EvidenceReadback {
             catch(RuntimeException e){gate=new GateAssessment(false,"Malformed publication evidence",gate.ref());failure("E_ARTIFACT_CONFLICT","Malformed publication evidence");}
             check(this::checkAcyclic,"Immutable evidence graph");
         }
-        private void checkBindings(){
-            Map<String,Stage> selected=new HashMap<>();
-            for(ContentRef r:refs(manifest,"stage_refs")){
-                Stage s=stage(r);Stage old=selected.putIfAbsent(s.operationId(),s);
-                require(old==null||old.ref().equals(s.ref()),"E_ARTIFACT_CONFLICT","Ambiguous selected stage operation");
+        private boolean actualBindingEvent(Binding binding){
+            return events.stream().filter(e->"ARTIFACT_OBSERVED".equals(e.get("event_kind"))&&binding.ref().equals(ref(e,"causal_ref"))&&binding.producer().ref().equals(ref(e,"stage_ref"))&&binding.producer().operationId().equals(e.get("operation_id"))).count()==1;
+        }
+        private Map<String,Stage> selectedStageHistory(){
+            // Manifest.stage_refs contains every immutable transition, not only final views. Select final views in actual event order.
+            List<ContentRef> ordered=refs(manifest,"stage_refs");Map<String,Stage> selected=new LinkedHashMap<>();Set<ContentRef> seen=new HashSet<>();int position=0;
+            for(Map<String,Object> event:events)if("STAGE_TRANSITION".equals(event.get("event_kind"))){
+                ContentRef actual=ref(event,"stage_ref");require(position<ordered.size()&&ordered.get(position++).equals(actual)&&seen.add(actual),"E_ARTIFACT_CONFLICT","Missing, reordered or repeated actual stage transition");
+                Stage next=stage(actual),old=selected.get(next.operationId());
+                if(old==null)require("NOT_RUN".equals(next.status())&&next.outputs().isEmpty()&&Json.array(next.record().get("diagnostics")).isEmpty(),"E_ARTIFACT_CONFLICT","Actual stage lacks exact initial snapshot");
+                else{
+                    require(old.attempt().equals(next.attempt())&&old.stage().equals(next.stage())&&next.inputs().containsAll(old.inputs())&&next.outputs().containsAll(old.outputs()),"E_ARTIFACT_CONFLICT","Actual stage identity or monotonic refs changed");
+                    String a=old.status(),b=next.status();boolean terminal=R8StageJournal.Status.valueOf(b).terminal();
+                    boolean dependentNotRun="NOT_RUN".equals(a)&&Json.array(old.record().get("diagnostics")).stream().map(Json::object).anyMatch(d->"NOT_RUN".equals(d.get("code")));
+                    boolean valid=!dependentNotRun&&(a.equals("NOT_RUN")&&(b.equals("READY")||terminal&&!b.equals("PASS")||b.equals("NOT_RUN")&&Json.array(next.record().get("diagnostics")).stream().map(Json::object).anyMatch(d->"NOT_RUN".equals(d.get("code"))))
+                            ||a.equals("READY")&&(b.equals("RUNNING")||terminal&&!Set.of("PASS","NOT_APPLICABLE").contains(b))||a.equals("RUNNING")&&terminal&&!b.equals("NOT_APPLICABLE"));
+                    require(valid,"E_ARTIFACT_CONFLICT","Actual stage transition cannot replace closed or unrelated evidence");
+                    if(a.equals("RUNNING"))require(Objects.equals(old.record().get("started_at"),next.record().get("started_at")),"E_ARTIFACT_CONFLICT","Actual started time changed");
+                }
+                selected.put(next.operationId(),next);
             }
+            require(position==ordered.size(),"E_ARTIFACT_CONFLICT","Stage inventory has no actual event for each transition");return selected;
+        }
+        private void checkBindings(){
+            Map<String,Stage> selected=selectedStageHistory();
             for(Binding b:bindings){
                 if(!b.content().present())continue;
                 member(b.content());Stage fin=selected.get(b.producer().operationId());
                 require(fin!=null&&fin.attempt().equals(b.producer().attempt())&&fin.stage().equals(b.producer().stage()),
                         "E_ARTIFACT_CONFLICT","Artifact binding lacks exact final stage occurrence");
-                boolean commitInput="RESULT_COMMIT".equals(fin.stage())&&Set.of("RESOURCE_LEDGER:PUBLICATION_GATE","RESULT:STAGED_RUN_RESULT","RESULT:SELECTED_REVISION","AUTHORIZATION:COMMIT_GRANT").contains(b.role()+":"+b.slot());
-                require(fin.outputs().contains(b.content())||b.producer().outputs().contains(b.content())||(commitInput&&fin.inputs().contains(b.content())),
-                        "E_ARTIFACT_CONFLICT","Artifact content absent from actual stage occurrence");
+                boolean actualReady="RESULT_COMMIT".equals(fin.stage())&&"READY".equals(b.producer().status())&&Set.of("RESOURCE_LEDGER:PUBLICATION_GATE","RESOURCE_LEDGER:DEADLINE_CHECK","RESOURCE_LEDGER:FINAL_RESOURCE_EVIDENCE","RESULT:STAGED_RUN_RESULT","RESULT:SELECTED_REVISION","BUILD_RECORD:ACTUAL_PROVENANCE","AUTHORIZATION:COMMIT_GRANT","RESULT:RUN_RESULT").contains(b.role()+":"+b.slot());
+                require(actualBindingEvent(b)&&(fin.outputs().contains(b.content())||b.producer().outputs().contains(b.content())||actualReady),
+                        "E_ARTIFACT_CONFLICT","Artifact content lacks actual stage output or observed READY publication binding");
             }
-            List<Binding> revisions=bindings.stream().filter(b->b.role().equals("RESULT")&&b.slot().equals("SELECTED_REVISION")&&b.content().present()).toList();
-            require(revisions.size()<=1,"E_ARTIFACT_CONFLICT","Multiple selected candidate revisions");
-            for(Binding revision:revisions)checkSelectedRevision(revision,selected);
+            List<Binding> revisions=bindings.stream().filter(b->b.role().equals("RESULT")&&b.slot().equals("SELECTED_REVISION")).toList();
+            require(revisions.size()==1,"E_ARTIFACT_CONFLICT","Ordinary manifest must retain exactly one actual worker revision selection");
+            Binding revision=revisions.get(0);require(actualBindingEvent(revision)&&revision.producer().stage().equals("RESULT_COMMIT")&&revision.producer().status().equals("READY"),"E_ARTIFACT_CONFLICT","Selected revision lacks actual worker READY binding event");
+            if(revision.content().present())checkSelectedRevision(revision,selected);
+            else require(revision.content().availability()==R8EvidenceStore.Availability.NOT_CREATED&&refs(revision.record(),"parent_refs").isEmpty(),"E_ARTIFACT_CONFLICT","Absent revision selection is not actual no-candidate state");
             for(Stage stage:selected.values())if("PASS".equals(stage.status())){
                 List<Binding> population=bindings.stream().filter(b->b.producer().operationId().equals(stage.operationId())&&b.content().present()).toList();
                 List<R8ServiceEvidence.Slot> actual=population.stream().filter(b->R8ServiceEvidence.definition(b.role(),b.slot())!=null)
@@ -286,11 +307,11 @@ final class R8EvidenceReadback {
             require(parents.containsAll(List.of(canonical,typed))&&semantic.equals(exactSelectedSlot(parse,"VALIDATION","SEMANTIC_REPORT").content()),"E_ARTIFACT_CONFLICT","Selected revision actual validation bindings differ");
             Map<String,Object> validation=typed(semantic,"DP05_FinalValidationArtifacts.schema.json","ValidationRecord");
             require(identity.wire().equals(validation.get("identity"))&&attempt.equals(validation.get("attempt_id"))&&"PASS".equals(validation.get("status"))&&raw.equals(ref(validation,"raw_ref"))&&canonical.equals(ref(validation,"canonical_ref")),"E_ARTIFACT_CONFLICT","Selected revision validation receipt differs");
-            ContentRef preservation=ref(revision,"edit_observation_ref");Stage candidateTerminal=parse;
+            ContentRef preservation=ref(revision,"edit_observation_ref");Stage candidateTerminal=parse;Map<String,Object> observation=null;
             if(Set.of("EDIT","REPAIR").contains(envelope.get("operation"))){
                 Stage edit=selectedStage(selected,attempt,"EDIT_CHECK",parents);candidateTerminal=edit;
                 require(selectedAncestors.contains(edit.ref())&&"PASS".equals(revision.get("structure_verdict"))&&Json.array(revision.get("stages")).contains(edit.record())&&parents.contains(preservation)&&preservation.equals(exactSelectedSlot(edit,"VALIDATION","PRESERVATION_REPORT").content())&&parents.contains(exactSelectedSlot(edit,"EDIT_DIFF","FULL_SEMANTIC_DIFF").content()),"E_ARTIFACT_CONFLICT","Selected revision preservation binding differs");
-                Map<String,Object> observation=typed(preservation,"DP17_EditContract.candidate.schema.json","EditObservation");
+                observation=typed(preservation,"DP17_EditContract.candidate.schema.json","EditObservation");
                 require(identity.wire().equals(observation.get("identity"))&&attempt.equals(observation.get("attempt_id"))&&"PASS".equals(observation.get("status"))&&raw.equals(ref(observation,"candidate_ref")),"E_ARTIFACT_CONFLICT","Actual selected preservation result differs");
                 require(ref(revision,"original_base_raw_ref").equals(ref(observation,"base_ref"))&&ref(revision,"edit_contract_ref").equals(ref(observation,"contract_ref"))&&R8ModelAttemptRecord.taggedRef(envelope.get("base_symbol")).equals(ref(observation,"base_ref"))&&R8ModelAttemptRecord.taggedRef(envelope.get("edit_contract")).equals(ref(observation,"contract_ref")),"E_ARTIFACT_CONFLICT","Selected revision original edit authority differs");
             }else require(preservation.availability()==R8EvidenceStore.Availability.NOT_CREATED,"E_ARTIFACT_CONFLICT","Generated revision contains inapplicable preservation");
@@ -299,7 +320,37 @@ final class R8EvidenceReadback {
                 ContentRef generated=exactSelectedSlot(candidateTerminal,"RESULT","ATTEMPT_GENERATION_RECORD").content(),containment=exactSelectedSlot(parse,"VALIDATION","MODEL_SCOPE_CONTAINMENT").content();
                 require(parents.containsAll(List.of(generated,containment)),"E_ARTIFACT_CONFLICT","Selected revision model acceptance parents differ");
                 Map<String,Object> record=typed(generated,MODEL,"GenerationRecord");require("COMPLETE".equals(record.get("status"))&&semantic.equals(ref(record,"validator_result_ref")),"E_ARTIFACT_CONFLICT","Selected revision actual generation differs");
+            }else{
+                require(observation!=null,"E_ARTIFACT_CONFLICT","Direct selected revision requires actual editing preservation");
+                for(Stage stage:selected.values())if(stage.attempt().equals(R8StageJournal.known(attempt))&&Set.of("MODEL_PREPARE","MODEL_INVOKE","EXTRACT").contains(stage.stage()))
+                    require(Set.of("NOT_APPLICABLE","NOT_RUN").contains(stage.status()),"E_ARTIFACT_CONFLICT","Direct selected revision contains applicable model work");
+                checkDirectRevision(parse,selected,plan,revision,observation,parents);
             }
+        }
+        private void checkDirectRevision(Stage parse,Map<String,Stage> selected,Map<String,Object> plan,Map<String,Object> revision,Map<String,Object> preservation,List<ContentRef> parents){
+            R8RequestScope.DirectSelection input=R8RequestScope.directRevisionSelection(plan,revision,preservation,this::metadata);
+            ContentRef request=ref(plan,"request_ref"),authority=ref(plan,"authorization_ref"),intent=ref(revision,"intent_plan_ref"),payload=input.input().payload(),cause=input.input().causalDiagnostic();
+            require(parents.containsAll(List.of(input.graph(),input.evidence(),payload))&&parse.inputs().containsAll(List.of(request,authority,intent,payload))&&(!cause.present()||parents.contains(cause)&&parse.inputs().contains(cause)),"E_ARTIFACT_CONFLICT","Direct selected revision lacks exact original input declaration");
+            schemaEdges(input.graph(),R8RequestScope.REQUEST_SCHEMA,"IntentOperationGraph",typed(input.graph(),R8RequestScope.REQUEST_SCHEMA,"IntentOperationGraph"));
+            Map<String,Object> declaration=metadata(input.evidence());
+            for(String field:List.of("request_ref","authorization_ref","original_condition_ref","original_scope_evidence_ref"))edge(input.evidence(),ref(declaration,field));
+            edge(input.evidence(),payload);if(cause.present())edge(input.evidence(),cause);
+            List<Binding> scopeBindings=new ArrayList<>();int containment=0;
+            for(Binding binding:bindings){
+                if(binding.producer().operationId().equals(parse.operationId())&&binding.role().equals("VALIDATION")&&binding.slot().equals("MODEL_SCOPE_CONTAINMENT")){
+                    require(actualBindingEvent(binding)&&parents.contains(binding.ref())&&binding.content().availability()==R8EvidenceStore.Availability.NOT_CREATED&&binding.content().reason().startsWith("NOT_APPLICABLE:"),"E_ARTIFACT_CONFLICT","Direct revision lacks actual nonapplicable model containment evidence");containment++;
+                }
+                Stage auth=selected.get(binding.producer().operationId());
+                if(auth==null||!auth.stage().equals("AUTHORIZATION")||!auth.status().equals("PASS")||!parse.inputs().contains(auth.ref())||!binding.role().equals("AUTHORIZATION")||!binding.slot().equals("ACCEPTED_GRANT")||!authority.equals(binding.content()))continue;
+                List<ContentRef> admitted=refs(binding.record(),"parent_refs");
+                for(ContentRef scope:admitted)if(("request-scope-"+auth.operationId()).equals(scope.artifactId())&&parse.inputs().contains(scope)){
+                    Map<String,Object> record=typed(scope,R8RequestScope.REQUEST_SCHEMA,"ScopeBindingRecord");R8RequestScope.verifyDirectScopeRecord(record,plan,revision);
+                    ContentRef approval=ref(record,"authority_approval_ref"),guard=ContentRef.read(object(record.get("guard_binding_ref")).get("value"));
+                    require(actualBindingEvent(binding)&&parents.containsAll(List.of(scope,approval,guard,binding.ref(),auth.ref()))&&admitted.containsAll(List.of(request,intent,payload,approval,guard))&&(!cause.present()||admitted.contains(cause)),"E_ARTIFACT_CONFLICT","Direct revision actual accepted authorization scope/proof differs");
+                    schemaEdges(scope,R8RequestScope.REQUEST_SCHEMA,"ScopeBindingRecord",record);scopeBindings.add(binding);
+                }
+            }
+            require(scopeBindings.size()==1&&containment==1,"E_ARTIFACT_CONFLICT","Direct revision requires one actual matching authorization and nonapplicable containment binding");
         }
         private void knownTyped(Binding b){
             if(!b.content().present())return;

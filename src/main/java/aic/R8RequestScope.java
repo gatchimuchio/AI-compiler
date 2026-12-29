@@ -45,13 +45,42 @@ final class R8RequestScope {
         ModelScope{Objects.requireNonNull(adapter);}
     }
 
+    enum DirectRepresentation { EDIT_PATCH,SYMBOL }
+    /** Explicit direct editor input, acquired by the guarded consumer. Its exact representation and bytes enter the approval fingerprint. */
+    record DirectEditInput(DirectRepresentation representation,ContentRef payload,ContentRef causalDiagnostic){
+        DirectEditInput{
+            Objects.requireNonNull(representation);Objects.requireNonNull(payload);Objects.requireNonNull(causalDiagnostic);
+            if(!payload.present()||causalDiagnostic.availability()!=R8EvidenceStore.Availability.NOT_CREATED&&!causalDiagnostic.present())
+                throw invalid("E_INPUT","Actual direct input and explicit causal diagnostic state required");
+        }
+        void verify(R8EvidenceStore store,Map<String,Object> envelope){
+            store.verifyPresent(payload);
+            String operation=Json.text(envelope.get("operation"));
+            if(!Set.of("EDIT","REPAIR").contains(operation))throw invalid("E_SCHEMA","Direct editor requires an explicit EDIT or REPAIR request");
+            if("REPAIR".equals(operation)!=causalDiagnostic.present())throw invalid("E_PERMISSION","Direct repair requires its exact causal diagnostic; ordinary EDIT has no repair cause");
+            if(causalDiagnostic.present()){
+                Map<String,Object> diagnostic=read(store,causalDiagnostic,"DP19_Evidence.draft.schema.json","Diagnostic");
+                if(!Set.of("PARSE_VALIDATE","EDIT_CHECK").contains(diagnostic.get("stage"))||!"NO_EFFECT".equals(diagnostic.get("effects_state"))
+                        ||Set.of("E_PERMISSION","E_RESOURCE_LIMIT","E_LIMIT","E_DEADLINE","E_ENFORCEMENT_UNAVAILABLE","E_ARTIFACT_CONFLICT").contains(diagnostic.get("code")))
+                    throw invalid("E_PERMISSION","Direct repair requires a known original-base diagnostic with no external effect");
+            }
+        }
+        Map<String,Object> wire(){return Json.obj("representation_kind",representation.name(),"payload_ref",payload.wire(),"causal_diagnostic_ref",causalDiagnostic.wire());}
+    }
+
     record Input(Phase phase,ContentRef raw,ContentRef acquisition,ContentRef context,ContentRef request,ContentRef plan,
                  ContentRef authorization,ContentRef approval,ContentRef guard,Profiles profiles,
-                 ModelScope model,String operationId) {
+                 ModelScope model,String operationId,DirectEditInput directEdit) {
+        Input(Phase phase,ContentRef raw,ContentRef acquisition,ContentRef context,ContentRef request,ContentRef plan,
+              ContentRef authorization,ContentRef approval,ContentRef guard,Profiles profiles,ModelScope model,String operationId){
+            this(phase,raw,acquisition,context,request,plan,authorization,approval,guard,profiles,model,operationId,null);
+        }
         Input{
             Objects.requireNonNull(phase);Objects.requireNonNull(raw);Objects.requireNonNull(acquisition);
             Objects.requireNonNull(authorization);Objects.requireNonNull(approval);Objects.requireNonNull(guard);
-            Objects.requireNonNull(profiles);Objects.requireNonNull(model);
+            Objects.requireNonNull(profiles);
+            if((model==null)==(directEdit==null)||directEdit!=null&&phase!=Phase.CONFIRMED_OPERATION)
+                throw invalid("E_SCHEMA","Exact model or confirmed direct-editor input mode required");
             if(operationId==null||operationId.isBlank())throw invalid("E_SCHEMA","Exact scope operation identity required");
             if(phase==Phase.RAW_INTAKE&&(context==null||request!=null||plan!=null)
                     ||phase==Phase.CONFIRMED_OPERATION&&(request==null||plan==null))
@@ -84,7 +113,8 @@ final class R8RequestScope {
         ContentRef planRef(){return input.plan();}
         ContentRef authorizationRef(){return input.authorization();}
         Profiles profiles(){return input.profiles();}
-        ModelScope modelScope(){return input.model();}
+        ModelScope modelScope(){if(input.model()==null)throw invalid("E_PERMISSION","Direct editor authority has no model adapter or dispatch");return input.model();}
+        DirectEditInput directEdit(){return input.directEdit();}
         String operationId(){return input.operationId();}
         R8Policy.Grant grant(){return grant;}
         String fingerprint(){return fingerprint;}
@@ -250,7 +280,7 @@ final class R8RequestScope {
         if(grant.operation()!=R8Product.Operation.RUN)throw invalid("E_PERMISSION","Request intake requires actual RUN scope");
         grant.require(R8Policy.Action.READ_INPUT);grant.require(R8Policy.Action.WRITE_STAGING);
         if(input.profiles().resource()==null||input.profiles().model()==null)
-            throw invalid("E_ENFORCEMENT_UNAVAILABLE","Actual model/resource profiles required");
+            throw invalid("E_ENFORCEMENT_UNAVAILABLE","Actual declared resource/model profile identities required");
         store.requireGuardedAdmission(input.guard(),input.authorization(),input.profiles().resource());
         for(ContentRef ref:inputRefs(input))store.verifyPresent(ref);
         Map<String,Object> auth=read(store,input.authorization(),POLICY_SCHEMA,"Authorization");
@@ -324,13 +354,19 @@ final class R8RequestScope {
                 same(envelope.get(key),plan.get(key),"Confirmed plan "+key);
             for(ProfileKind kind:ProfileKind.values())profileValues.put(field(kind),R8EvidenceStore.known(envelope.get(field(kind))));
             conditions=project(envelope,List.of("operation","base_symbol","edit_contract","verification","required_effects_ref","capability_claims"));
-            action=switch(Json.text(envelope.get("operation"))){
-                case "GENERATE"->R8Policy.Action.MODEL_GENERATE;
-                case "EDIT"->R8Policy.Action.MODEL_EDIT;
-                case "REPAIR"->R8Policy.Action.MODEL_REPAIR;
-                default->throw invalid("E_SCHEMA","Unsupported exact operation");
-            };
-            checkSelectedOperation(store,input,plan,action);
+            if(input.directEdit()!=null){
+                input.directEdit().verify(store,envelope);action=R8Policy.Action.WRITE_STAGING;
+                checkDirectOperation(store,input,plan);
+                conditions.put("actual_direct_editor_input",input.directEdit().wire());
+            }else{
+                action=switch(Json.text(envelope.get("operation"))){
+                    case "GENERATE"->R8Policy.Action.MODEL_GENERATE;
+                    case "EDIT"->R8Policy.Action.MODEL_EDIT;
+                    case "REPAIR"->R8Policy.Action.MODEL_REPAIR;
+                    default->throw invalid("E_SCHEMA","Unsupported exact operation");
+                };
+                checkSelectedOperation(store,input,plan,action);
+            }
         }
         if(input.profiles().target()!=null){
             ContentRef guardedTarget=R8EvidenceManifest.guardRef(guard.get("target_profile_ref"));
@@ -339,9 +375,9 @@ final class R8RequestScope {
             validateProfile(store,guardedIdentity,ProfileKind.TARGET,guardedTarget,grant);
         }
         grant.require(action);
-        Map<String,Object> modelSelection=checkModel(store,input.model(),action,
-                Json.object(knownValue(profileValues.get("model_profile"))),
-                knownValue(profileValues.get("format_profile")),grant);
+        Map<String,Object> modelSelection=input.directEdit()!=null?R8EvidenceStore.na("Explicit direct editor input; model dispatch not applicable"):
+                checkModel(store,input.model(),action,Json.object(knownValue(profileValues.get("model_profile"))),
+                        knownValue(profileValues.get("format_profile")),grant);
         Map<String,Object> authScope=project(auth,List.of("subject","purpose","allowed_ops","allowed_host_ids",
                 "allowed_target_ids","allowed_effects","allowed_model_endpoints"));
         authScope.put("roots",Json.array(auth.get("roots")).stream().map(Json::object)
@@ -399,7 +435,7 @@ final class R8RequestScope {
                 "request_ref",optional(input.request(),"Raw interpretation not confirmed"),"authority_approval_ref",input.approval().wire(),
                 "authorization_ref",input.authorization().wire(),"scope_fingerprint",prepared.fingerprint(),
                 "resource_profile",knownValue(prepared.profileValues().get("resource_profile")),
-                "target_profile",prepared.profileValues().get("target_profile"),"model_profile",prepared.profileValues().get("model_profile"),
+                "target_profile",prepared.profileValues().get("target_profile"),"model_profile",input.directEdit()!=null?R8EvidenceStore.na("No direct-editor model profile use"):prepared.profileValues().get("model_profile"),
                 "guard_binding_ref",R8EvidenceStore.known(input.guard().wire()),"state",state,"observed_at",Instant.now().toString());
         return store.putJson("request-scope-"+input.operationId(),REQUEST_SCHEMA,"ScopeBindingRecord",record);
     }
@@ -464,7 +500,72 @@ final class R8RequestScope {
                         List.of(match.recordRef(),match.input.authorization(),match.input.guard()),profiles),
                 new R8StageJournal.ArtifactOutput(R8StageJournal.Role.RESOURCE_LEDGER,"GUARD_BINDING_AND_MEASUREMENT_PLAN",match.input.guard(),
                         List.of(match.input.authorization(),match.recordRef()),profiles));
+        journal.recordConfirmedScope(operation,match);
         journal.finishWithBindings(operation,R8StageJournal.Status.PASS,outputs,List.of(),resource);
+    }
+
+    /** Readable direct input declaration from the immutable existing D02 operation graph. */
+    record DirectSelection(ContentRef graph,ContentRef evidence,DirectEditInput input){}
+    static DirectSelection directSelection(Map<String,Object> plan,java.util.function.Function<ContentRef,Map<String,Object>> reader){
+        ContentRef graphRef=ContentRef.read(plan.get("operation_graph_ref"));Map<String,Object> graph=reader.apply(graphRef);
+        R8Schema.ofAsset(REQUEST_SCHEMA).validate("IntentOperationGraph",graph);
+        same(plan.get("task_id"),graph.get("task_id"),"Direct graph task");same(plan.get("request_revision"),graph.get("request_revision"),"Direct graph revision");
+        same(plan.get("request_ref"),graph.get("request_ref"),"Direct graph request");same(plan.get("clause_map_ref"),graph.get("clause_map_ref"),"Direct graph clauses");
+        Map<String,Map<String,Object>> nodes=new LinkedHashMap<>();
+        for(Object raw:Json.array(graph.get("operations"))){Map<String,Object> node=Json.object(raw);String kind=Json.text(node.get("operation_kind"));
+            if(nodes.putIfAbsent(kind,node)!=null)throw invalid("E_SCHEMA","Repeated direct graph operation kind");
+            if(kind.startsWith("MODEL_")&&!"NOT_APPLICABLE".equals(node.get("disposition")))throw invalid("E_PERMISSION","Direct editor graph cannot admit a model operation");
+        }
+        Map<String,Object> parse=nodes.get("PARSE_VALIDATE"),edit=nodes.get("EDIT_CHECK");
+        if(parse==null||edit==null)throw invalid("E_SCHEMA","Direct edit requires explicit parse and preservation operations");
+        for(Map<String,Object> node:List.of(parse,edit)){
+            if(!"READY_FOR_AUTHORIZATION".equals(node.get("disposition")))throw invalid("E_ENFORCEMENT_UNAVAILABLE","Direct parse/preservation scope was not admitted by intent graph");
+            same(ContentRef.read(plan.get("authorization_ref")),knownContent(node.get("authorization_ref")),"Direct operation grant");
+            same(plan.get("resource_profile"),knownValue(node.get("resource_profile")),"Direct operation resource");
+        }
+        same(List.of(),parse.get("dependencies"),"Direct parse has no model predecessor");
+        same(List.of(parse.get("operation_id")),edit.get("dependencies"),"Direct preservation parse predecessor");
+        ContentRef evidence=ContentRef.read(parse.get("scope_evidence_ref"));Map<String,Object> source=reader.apply(evidence);
+        Map<String,Object> direct=Json.object(source.get("direct_editor_input"));
+        if(!direct.keySet().equals(Set.of("representation_kind","payload_ref","causal_diagnostic_ref")))throw invalid("E_SCHEMA","Exact direct input declaration required");
+        String representation=Json.text(direct.get("representation_kind"));
+        if(!Set.of("EDIT_PATCH","SYMBOL").contains(representation))throw invalid("E_SCHEMA","Unknown direct input representation");
+        DirectEditInput input=new DirectEditInput(DirectRepresentation.valueOf(representation),ContentRef.read(direct.get("payload_ref")),ContentRef.read(direct.get("causal_diagnostic_ref")));
+        same(input.payload(),knownContent(parse.get("condition_ref")),"Exact direct editor payload");
+        same(plan.get("request_ref"),source.get("request_ref"),"Direct editor original request");
+        same(plan.get("authorization_ref"),source.get("authorization_ref"),"Direct editor original authority");
+        same(parse.get("operation_id"),source.get("operation_id"),"Direct input operation scope");
+        return new DirectSelection(graphRef,evidence,input);
+    }
+    static DirectSelection directRevisionSelection(Map<String,Object> plan,Map<String,Object> revision,Map<String,Object> preservation,
+                                                   java.util.function.Function<ContentRef,Map<String,Object>> reader){
+        DirectSelection selected=directSelection(plan,reader);DirectEditInput input=selected.input();
+        if(input.representation()==DirectRepresentation.EDIT_PATCH){
+            same(input.payload(),ContentRef.read(revision.get("patch_ref")),"Selected direct Patch bytes");
+            same(input.payload(),ContentRef.read(preservation.get("patch_ref")),"Selected direct preservation Patch bytes");
+        }else{
+            same(input.payload(),ContentRef.read(revision.get("candidate_raw_ref")),"Selected direct Symbol bytes");
+            if(ContentRef.read(revision.get("patch_ref")).availability()!=R8EvidenceStore.Availability.NOT_CREATED||ContentRef.read(preservation.get("patch_ref")).availability()!=R8EvidenceStore.Availability.NOT_CREATED)
+                throw invalid("E_ARTIFACT_CONFLICT","Direct full Symbol cannot claim an inapplicable Patch");
+        }
+        ContentRef cause=ContentRef.read(revision.get("repair_cause_ref"));
+        if(input.causalDiagnostic().present())same(input.causalDiagnostic(),cause,"Selected direct original repair diagnostic");
+        else if(cause.availability()!=R8EvidenceStore.Availability.NOT_CREATED)throw invalid("E_ARTIFACT_CONFLICT","Ordinary direct EDIT cannot fabricate a repair cause");
+        same("REPAIR".equals(plan.get("operation")),input.causalDiagnostic().present(),"Selected direct repair cause applicability");
+        return selected;
+    }
+    static void verifyDirectScopeRecord(Map<String,Object> scope,Map<String,Object> plan,Map<String,Object> revision){
+        R8Schema.ofAsset(REQUEST_SCHEMA).validate("ScopeBindingRecord",scope);
+        same("MATCHED",scope.get("state"),"Direct authorization scope state");same("CONFIRMED_OPERATION",scope.get("phase"),"Direct authorization phase");
+        same(plan.get("task_id"),scope.get("task_id"),"Direct authorization task");same(plan.get("request_revision"),scope.get("request_revision"),"Direct authorization request revision");
+        same(revision.get("original_request_ref"),scope.get("raw_ref"),"Direct authorization original source");same(ContentRef.read(plan.get("request_ref")),knownContent(scope.get("request_ref")),"Direct authorization confirmed request");
+        same(plan.get("authorization_ref"),scope.get("authorization_ref"),"Direct authorization original grant");same(plan.get("resource_profile"),scope.get("resource_profile"),"Direct authorization resource profile");
+        same(plan.get("target_profile"),knownValue(scope.get("target_profile")),"Direct authorization target profile");
+        same("NOT_APPLICABLE",Json.object(scope.get("model_profile")).get("state"),"Direct authorization has no model profile use");
+    }
+    private static void checkDirectOperation(R8EvidenceStore store,Input input,Map<String,Object> plan){
+        DirectSelection selected=directSelection(plan,ref->{store.verifyPresent(ref);Map<String,Object> data=store.readJson(ref);verifyContentRefs(store,data);return data;});
+        same(input.directEdit().wire(),selected.input().wire(),"Actual approved direct input representation and causal bytes");
     }
 
     private static void checkSelectedOperation(R8EvidenceStore store,Input input,Map<String,Object> plan,R8Policy.Action action){
@@ -538,8 +639,10 @@ final class R8RequestScope {
     }
 
     private static List<ContentRef> inputRefs(Input input){
-        LinkedHashSet<ContentRef> refs=new LinkedHashSet<>(List.of(input.raw(),input.acquisition(),input.authorization(),input.approval(),input.guard(),input.model().adapter()));
-        for(ContentRef ref:new ContentRef[]{input.context(),input.request(),input.plan(),input.model().settings()})if(ref!=null)refs.add(ref);
+        LinkedHashSet<ContentRef> refs=new LinkedHashSet<>(List.of(input.raw(),input.acquisition(),input.authorization(),input.approval(),input.guard()));
+        for(ContentRef ref:new ContentRef[]{input.context(),input.request(),input.plan()})if(ref!=null)refs.add(ref);
+        if(input.model()!=null){refs.add(input.model().adapter());if(input.model().settings()!=null)refs.add(input.model().settings());}
+        if(input.directEdit()!=null){refs.add(input.directEdit().payload());if(input.directEdit().causalDiagnostic().present())refs.add(input.directEdit().causalDiagnostic());}
         refs.addAll(input.profiles().admitted());
         return List.copyOf(refs);
     }

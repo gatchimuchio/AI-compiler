@@ -44,12 +44,88 @@ final class R8EditCandidateCoordinator {
         Operation operation=journal.open(stage,attempt,id,inputs,dependencies);journal.ready(operation,inputs,resource);journal.startLocal(operation,resource);return operation;
     }
     private static Status failedPatch(AicException failure){return switch(failure.code()){
-        case "E_SCHEMA","E_TYPE","E_DOMINANCE","E_MEMORY","E_ABI","E_CAPABILITY_UNSUPPORTED","E_PRESERVATION_MISMATCH"->Status.FAIL;
+        case "E_JSON","E_SCHEMA","E_TYPE","E_DOMINANCE","E_MEMORY","E_ABI","E_CAPABILITY_UNSUPPORTED","E_PRESERVATION_MISMATCH"->Status.FAIL;
         case "E_LIMIT","E_RESOURCE_LIMIT","E_PERMISSION","E_ENFORCEMENT_UNAVAILABLE","E_REQUIRED_UNRESOLVED"->Status.BLOCKED;
         case "E_DEADLINE"->Status.TIMEOUT;default->Status.UNKNOWN;};}
     private static Diagnostic patchDiagnostic(R8Product.Stage stage,AicException failure,ContentRef patch){return Diagnostic.simple(stage,failure.code(),"PATCH_TRANSACTION",Severity.ERROR,failure.getMessage(),patch,Effects.NO_EFFECT);}
     private void bindDiagnostic(Operation op,Diagnostic diagnostic,List<ContentRef> parents,List<ContentRef> profiles,String prefix){
         ContentRef ref=store.putJson(prefix+"-diagnostic","DP19_Evidence.draft.schema.json","Diagnostic",diagnostic.wire());journal.bind(op,Role.DIAGNOSTIC,"ACTUAL_CAUSE",ref,parents,profiles);
+    }
+    /** A trusted editor provides the already approved direct input; the same D04/D05 and D17 gates run without any model stage. */
+    Result processDirect(R8RequestScope.Matched scope,Operation authorization,String attempt,ContentRef originalValidation,
+                         R8Budget budget,R8SemanticValidation.DomainVerifier domains,Ledger ledgers,List<ContentRef> actualProfiles,
+                         List<Dependency> originalDependencies,ContentRef parentRevision,String prefix){
+        Objects.requireNonNull(scope);Objects.requireNonNull(budget);Objects.requireNonNull(domains);Objects.requireNonNull(ledgers);
+        scope.requireCurrent(store);R8RequestScope.DirectEditInput input=scope.directEdit();
+        if(input==null||authorization.stage()!=R8Product.Stage.AUTHORIZATION||!journal.requireOutput(authorization,Role.AUTHORIZATION,"ACCEPTED_GRANT").equals(scope.authorizationRef()))
+            throw invalid("Actual approved direct editor source and authorization required");
+        R8FormatCodec.Selection selection=codec.resolve(scope.profiles().format(),scope.profiles().semantic(),R8FormatCodec.InputRole.NORMAL_SYMBOL_INPUT);
+        Map<String,Object> envelope=store.readJson(scope.requestRef());
+        Baseline base="REPAIR".equals(envelope.get("operation"))?new R8EditRepair(store,scope,selection,originalValidation,evidence,prefix+"-repair-base").admitDirect(attempt):
+                R8EditTransaction.admit(store,scope,selection,originalValidation,journal,prefix+"-base");
+        journal.declareDirectEditAttempt(attempt,authorization,scope);
+        List<ContentRef> profiles=refs(actualProfiles,selection.formatRef,selection.semanticRef,scope.profiles().target(),scope.profiles().resource());
+        for(ContentRef ref:profiles)store.verifyPresent(ref);
+        List<ContentRef> inputs=refs(profiles,scope.recordRef(),scope.requestRef(),scope.planRef(),scope.authorizationRef(),base.base(),base.contractRef(),base.structureRef(),base.validationRef(),base.absence,input.payload(),input.causalDiagnostic());
+        Applied patch=null;PatchResult privatePatch=null;ContentRef raw=input.payload();
+        if(input.representation()==R8RequestScope.DirectRepresentation.EDIT_PATCH){
+            privatePatch=R8EditTransaction.applyResult(base,raw,prefix+"-private-patch");
+            if(!privatePatch.success())return rejectedDirectPatch(base,attempt,raw,privatePatch,inputs,profiles,originalDependencies,parentRevision,input.causalDiagnostic(),ledgers,prefix);
+            patch=privatePatch.applied();raw=patch.candidate();inputs=refs(inputs,raw);
+        }
+        ContentRef parseStart=ledger(ledgers,prefix+"-parse-admission");
+        Operation parse=journal.openDirectEditParse(prefix+"-parse",attempt,raw,privatePatch,inputs,originalDependencies);
+        journal.ready(parse,inputs,parseStart);journal.startLocal(parse,parseStart);
+        directContainmentNotApplicable(parse,base,profiles);
+        R8FormatCodec.Structural structural=codec.decode(parse,raw,selection,prefix+"-decode");
+        R8SemanticValidation.Result validation=validator.validate(parse,structural,scope.grant(),scope.profiles().target(),parseStart,budget,domains,prefix+"-validate");
+        journal.finishWithBindings(parse,validation.status(),List.of(),validation.diagnostics(),ledger(ledgers,prefix+"-parse-terminal"));
+        if(validation.status()!=Status.PASS){
+            ContentRef revision=revisions.retain(base,attempt,parentRevision,input.causalDiagnostic(),patch,raw,null,null,null,prefix+"-revision");
+            return new Result(validation.status(),raw,structural,null,null,null,null,revision);
+        }
+        R8SemanticValidation.Accepted accepted=Objects.requireNonNull(validation.accepted());
+        List<ContentRef> compareInputs=refs(inputs,raw,structural.canonical(),structural.sourceMap(),accepted.reportRef(),accepted.typedRef());
+        ContentRef editStart=ledger(ledgers,prefix+"-edit-admission");
+        Operation edit=start(R8Product.Stage.EDIT_CHECK,attempt,prefix+"-edit-check",compareInputs,prerequisites(journal,parse,originalDependencies),editStart);
+        R8EditEvidence.Comparison comparison=evidence.prepare(edit,base,patch,raw,accepted,editStart,prefix+"-comparison");
+        journal.finishWithBindings(edit,comparison.status(),List.of(),comparison.diagnostics(),ledger(ledgers,prefix+"-edit-terminal"));
+        ContentRef revision=revisions.retain(base,attempt,parentRevision,input.causalDiagnostic(),patch,raw,accepted,comparison,null,prefix+"-revision");
+        return new Result(comparison.status(),raw,structural,accepted,null,comparison,null,revision);
+    }
+    private void directContainmentNotApplicable(Operation parse,Baseline base,List<ContentRef> profiles){
+        journal.bind(parse,Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT",ContentRef.notCreated("NOT_APPLICABLE: actual direct editor input has no model meaning card"),
+                refs(base.scope.recordRef(),base.scope.requestRef(),base.scope.directEdit().payload()),profiles);
+    }
+    private Result rejectedDirectPatch(Baseline base,String attempt,ContentRef patch,PatchResult result,List<ContentRef> inputs,List<ContentRef> profiles,
+                                      List<Dependency> originals,ContentRef parent,ContentRef cause,Ledger ledgers,String prefix){
+        AicException failure=Objects.requireNonNull(result.failure());Status status=failedPatch(failure);ContentRef start=ledger(ledgers,prefix+"-patch-rejection-admission");Operation terminal;
+        if(failure.code().equals("E_PRESERVATION_MISMATCH")){
+            Diagnostic diagnostic=patchDiagnostic(R8Product.Stage.EDIT_CHECK,failure,patch);
+            R8EditEvidence.Comparison comparison=evidence.rejectedPatch(base,attempt,patch,result,diagnostic,prefix+"-private-rejection");
+            List<ContentRef> actualInputs=refs(inputs,comparison.observation(),comparison.structure(),comparison.fullDiff());
+            terminal=journal.openRejectedDirectPatch(prefix+"-edit-rejection",attempt,base,patch,result,comparison.observation(),actualInputs,originals);
+            journal.ready(terminal,actualInputs,start);journal.startLocal(terminal,start);
+            evidence.bindComparison(terminal,base,comparison,ContentRef.notCreated("No complete direct candidate observed"),patch,traceParents(result),prefix+"-private-rejection");
+        }else{
+            terminal=journal.openDirectEditParse(prefix+"-patch-rejection",attempt,ContentRef.notCreated("No complete direct candidate observed"),result,inputs,originals);
+            journal.ready(terminal,inputs,start);journal.startLocal(terminal,start);directContainmentNotApplicable(terminal,base,profiles);
+        }
+        Diagnostic diagnostic=patchDiagnostic(terminal.stage(),failure,patch);
+        if(terminal.stage()!=R8Product.Stage.EDIT_CHECK)bindDiagnostic(terminal,diagnostic,refs(patch,base.contractRef()),profiles,prefix+"-patch-failure");
+        journal.finishWithBindings(terminal,status,List.of(),List.of(diagnostic),ledger(ledgers,prefix+"-patch-rejection-terminal"));
+        ContentRef revision=revisions.retainFailedPatch(base,attempt,parent,cause,patch,result,prefix+"-revision");
+        return new Result(status,ContentRef.notCreated("No complete private candidate published"),null,null,null,null,null,revision);
+    }
+    private static List<ContentRef> traceParents(PatchResult result){
+        List<ContentRef> traceParents=new ArrayList<>();
+        for(Map<String,Object> trace:result.operationTrace()){
+            for(String key:List.of("patch_operation_ref","actual_old_fragment_ref","actual_new_fragment_ref","related_difference_ref")){
+                ContentRef ref=ContentRef.read(trace.get(key));if(ref.present()&&!traceParents.contains(ref))traceParents.add(ref);
+            }
+            for(Object raw:Json.array(trace.get("diagnostic_refs"))){ContentRef ref=ContentRef.read(raw);if(ref.present()&&!traceParents.contains(ref))traceParents.add(ref);}
+        }
+        return List.copyOf(traceParents);
     }
     Result process(Baseline base,Operation extract,R8ModelExtraction.Result extracted,R8SemanticDemand.Published demand,R8ScopedMeaning.Published meaning,
                    ContentRef preparedPrompt,R8Budget budget,R8SemanticValidation.DomainVerifier domains,Ledger ledgers,List<ContentRef> actualProfiles,
@@ -78,8 +154,9 @@ final class R8EditCandidateCoordinator {
         R8FormatCodec.Structural structural=codec.decode(parse,raw,modelSelection,prefix+"-decode");R8SemanticValidation.Result validation=validator.validate(parse,structural,base.scope.grant(),base.scope.profiles().target(),parseStart,budget,domains,prefix+"-validate");
         R8ScopeContainment.Result containment=null;Status status=validation.status();List<Diagnostic> diagnostics=validation.diagnostics();
         if(status==Status.PASS){
-            try{containment=R8ScopeContainment.check(store,journal,parse,base.scope,structural,validation.accepted(),preparedPrompt,demand,meaning,profiles,prefix+"-scope");status=containment.status();diagnostics=containment.diagnostics();if(status!=Status.PASS){ContentRef diagnostic=ContentRef.read(store.readJson(containment.ref()).get("diagnostic_ref"));store.verifyPresent(diagnostic);journal.bind(parse,Role.DIAGNOSTIC,"ACTUAL_CAUSE",diagnostic,refs(containment.ref(),validation.report(),raw),profiles);}}
+            try{containment=R8ScopeContainment.check(store,journal,parse,base.scope,structural,validation.accepted(),preparedPrompt,demand,meaning,profiles,prefix+"-scope");}
             catch(AicException failure){status=Status.UNKNOWN;Diagnostic actual=Diagnostic.simple(R8Product.Stage.PARSE_VALIDATE,failure.code(),"MODEL_SCOPE_CONTAINMENT",Severity.ERROR,failure.getMessage(),validation.report(),Effects.NO_EFFECT);diagnostics=List.of(actual);bindDiagnostic(parse,actual,refs(validation.report(),raw),profiles,prefix+"-containment-evidence");}
+            if(containment!=null){status=containment.status();diagnostics=containment.diagnostics();if(status!=Status.PASS){ContentRef diagnostic=ContentRef.read(store.readJson(containment.ref()).get("diagnostic_ref"));store.verifyPresent(diagnostic);journal.bind(parse,Role.DIAGNOSTIC,"ACTUAL_CAUSE",diagnostic,refs(containment.ref(),validation.report(),raw),profiles);}}
         }
         ContentRef parseEnd=ledger(ledgers,prefix+"-parse-terminal");if(status!=Status.PASS){
             if(containment!=null&&status==Status.FAIL&&diagnostics.stream().anyMatch(d->"SCOPE_CLOSURE_MISS".equals(d.category()))){
@@ -110,11 +187,7 @@ final class R8EditCandidateCoordinator {
         if(failure.code().equals("E_PRESERVATION_MISMATCH")){
             Diagnostic diagnostic=patchDiagnostic(R8Product.Stage.EDIT_CHECK,failure,patch);R8EditEvidence.Comparison comparison=evidence.rejectedPatch(base,attempt.attemptId(),patch,result,diagnostic,prefix+"-private-rejection");List<ContentRef> actualInputs=refs(inputs,comparison.observation(),comparison.structure(),comparison.fullDiff());
             terminal=journal.openRejectedPrivatePatch(prefix+"-edit-rejection",extract,base,patch,result,comparison.observation(),actualInputs,originals);journal.ready(terminal,actualInputs,start);journal.startLocal(terminal,start);
-            List<ContentRef> traceParents=new ArrayList<>();for(Map<String,Object> trace:result.operationTrace()){
-                for(String key:List.of("patch_operation_ref","actual_old_fragment_ref","actual_new_fragment_ref","related_difference_ref")){ContentRef ref=ContentRef.read(trace.get(key));if(ref.present()&&!traceParents.contains(ref))traceParents.add(ref);}
-                for(Object raw:Json.array(trace.get("diagnostic_refs"))){ContentRef ref=ContentRef.read(raw);if(ref.present()&&!traceParents.contains(ref))traceParents.add(ref);}
-            }
-            evidence.bindComparison(terminal,base,comparison,ContentRef.notCreated("No complete candidate observed"),patch,traceParents,prefix+"-private-rejection");
+            evidence.bindComparison(terminal,base,comparison,ContentRef.notCreated("No complete candidate observed"),patch,traceParents(result),prefix+"-private-rejection");
         }else terminal=start(R8Product.Stage.PARSE_VALIDATE,attempt.attemptId(),prefix+"-patch-rejection",inputs,prerequisites(journal,extract,originals),start);
         Diagnostic diagnostic=patchDiagnostic(terminal.stage(),failure,patch);if(terminal.stage()!=R8Product.Stage.EDIT_CHECK)bindDiagnostic(terminal,diagnostic,refs(patch,base.contractRef()),profiles,prefix+"-patch-failure");
         R8ModelAttemptRecord.Result generation=R8ModelAttemptRecord.close(store,journal,attempt,base.scope,terminal,status,List.of(diagnostic),ledger(ledgers,prefix+"-patch-rejection-terminal"),profiles,prefix+"-generation");ContentRef revision=revisions.retainFailedPatch(base,attempt.attemptId(),parent,cause,patch,result,prefix+"-revision");

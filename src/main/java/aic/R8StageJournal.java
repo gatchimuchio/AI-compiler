@@ -78,15 +78,19 @@ final class R8StageJournal {
         final LinkedHashSet<ContentRef> outputs=new LinkedHashSet<>();
         Status status=Status.NOT_RUN;ContentRef latest,resource=ContentRef.notCreated("No resource ledger observed");
         List<ContentRef> inputs;List<Diagnostic> diagnostics=List.of();Instant started,completed;
-        boolean closed,externalStart,commitObserved,rejectedPrivatePatch;Operation failedContainment;StageView persisted;
+        boolean closed,externalStart,commitObserved,rejectedPrivatePatch,directPatchFailed;Operation failedContainment;StageView persisted;
+        ContentRef directCandidate;
         State(Operation op,List<ContentRef> inputs,List<Dependency> predecessors){operation=op;this.inputs=List.copyOf(inputs);dependencies=List.copyOf(predecessors);}
     }
     private final R8EvidenceStore store;private final RunIdentity identity;
     private final Map<String,Attempt> attempts=new LinkedHashMap<>();private final Map<String,State> operations=new LinkedHashMap<>();
     private final Map<ContentRef,Set<Operation>> producers=new HashMap<>();
+    private record DirectEdit(Operation authorization,R8RequestScope.Matched scope){}
+    private final Map<Operation,R8RequestScope.Matched> confirmedScopes=new HashMap<>();
+    private final Map<String,DirectEdit> directEdits=new HashMap<>();
     private final List<ContentRef> stageRefs=new ArrayList<>(),eventRefs=new ArrayList<>(),bindingRefs=new ArrayList<>();
     private final LinkedHashSet<ContentRef> artifacts=new LinkedHashSet<>();
-    private long nextEvent=1;private boolean poisoned,publicationOnly;private Operation publicationOperation;
+    private long nextEvent=1;private boolean poisoned,publicationOnly,writingSelectedRevision;private Operation publicationOperation;
 
     R8StageJournal(R8EvidenceStore store,RunIdentity identity){this.store=Objects.requireNonNull(store);this.identity=Objects.requireNonNull(identity);same(identity,store.identity(),"Journal run identity");}
     R8StageJournal(R8EvidenceStore store){this(store,store.identity());}
@@ -134,6 +138,46 @@ final class R8StageJournal {
         }else if(cause.present())present(cause);
         attempts.put(id,a);return a;
     }
+    /** The actual confirmed grant stage retains its producer-issued scope. Neither a model nor a direct candidate selects a different path afterwards. */
+    synchronized void recordConfirmedScope(Operation authorization,R8RequestScope.Matched scope){
+        usable();if(authorization.stage()!=R8Product.Stage.AUTHORIZATION||!authorization.id().equals(scope.operationId())||state(authorization).status!=Status.RUNNING)
+            throw invalid("Actual running scope authorization required");
+        if(confirmedScopes.putIfAbsent(authorization,scope)!=null)throw invalid("Duplicate request scope authorization");
+    }
+    synchronized Attempt declareDirectEditAttempt(String id,Operation authorization,R8RequestScope.Matched scope){
+        usable();scope.requireCurrent(store);
+        if(scope.directEdit()==null||confirmedScopes.get(authorization)!=scope||state(authorization).status!=Status.PASS
+                ||!requireOutput(authorization,Role.AUTHORIZATION,"ACCEPTED_GRANT").equals(scope.authorizationRef()))
+            throw invalid("Actual accepted direct editor authorization required");
+        if(authorization.attemptId()!=null&&!id.equals(authorization.attemptId()))throw invalid("Direct attempt authorization belongs to another attempt");
+        Attempt attempt=attempts.get(id);ContentRef payload=scope.directEdit().payload(),cause=scope.directEdit().causalDiagnostic();
+        if(attempt==null)attempt=declareAttempt(id,AttemptKind.DIRECT,payload,null,cause);
+        else if(attempt.kind()!=AttemptKind.DIRECT||attempt.previousAttempt()!=null||!attempt.source().equals(payload)||!attempt.cause().equals(cause))
+            throw invalid("Existing direct attempt differs from exact authorized editor source");
+        if(directEdits.putIfAbsent(id,new DirectEdit(authorization,scope))!=null)throw invalid("Repeated direct editor attempt declaration");
+        return attempt;
+    }
+    synchronized R8RequestScope.Matched directEditScope(String attempt){
+        DirectEdit admitted=directEdits.get(attempt);if(admitted==null)throw invalid("Direct attempt lacks actual editor admission");return admitted.scope();
+    }
+    synchronized Dependency directAuthorization(String attempt){
+        DirectEdit admitted=directEdits.get(attempt);if(admitted==null)throw invalid("Direct authorization unavailable");
+        return dependency(admitted.authorization(),admitted.authorization().attemptId()==null?DependencyUse.RUN_LEVEL:DependencyUse.PRIOR_STAGE,
+                ContentRef.notCreated("Actual direct editor authorization predecessor"));
+    }
+    /** Both valid direct representations bind the exact actual candidate before PARSE_VALIDATE can advance. A private failed Patch is failure only. */
+    synchronized Operation openDirectEditParse(String operationId,String attempt,ContentRef candidate,R8EditTransaction.PatchResult privatePatch,
+                                               List<ContentRef> inputs,List<Dependency> originals){
+        R8RequestScope.Matched scope=directEditScope(attempt);scope.requireCurrent(store);boolean failed=privatePatch!=null&&!privatePatch.success();
+        if(scope.directEdit().representation()==R8RequestScope.DirectRepresentation.EDIT_PATCH){
+            if(privatePatch==null||!failed&&!privatePatch.applied().patch().equals(scope.directEdit().payload())
+                    ||failed&&(privatePatch.failure()==null||"E_PRESERVATION_MISMATCH".equals(privatePatch.failure().code())||candidate.present())
+                    ||!failed&&!privatePatch.applied().candidate().equals(candidate))throw invalid("Actual direct private Patch transaction result differs");
+        }else if(privatePatch!=null||!scope.directEdit().payload().equals(candidate))throw invalid("Actual direct full Symbol differs from approved bytes");
+        List<Dependency> deps=new ArrayList<>(List.of(directAuthorization(attempt)));
+        for(Dependency dep:originals){if(dep.use()!=DependencyUse.ORIGINAL_BASE)throw invalid("Direct baseline predecessor required");deps.add(dep);}
+        Operation op=open(R8Product.Stage.PARSE_VALIDATE,attempt,operationId,inputs,deps);State state=state(op);state.directCandidate=candidate;state.directPatchFailed=failed;return op;
+    }
     /** Read-only exact in-run attempt identity; no new declaration or authorization. */
     synchronized Attempt actualAttempt(String id){
         usable();Attempt attempt=attempts.get(id);if(attempt==null)throw invalid("Actual declared attempt unavailable");return attempt;
@@ -155,6 +199,35 @@ final class R8StageJournal {
         }
         return ids.stream().map(this::actualAttempt).toList();
     }
+    /** Follow only the actual selected/terminal result chain. Original-base and repair-cause edges are not a result selection. */
+    synchronized List<Attempt> resultPathAttempts(Operation commit){
+        usable();if(publicationOnly||commit.stage()!=R8Product.Stage.RESULT_COMMIT)throw invalid("Only the actual worker can establish the selected result path");
+        Set<String> ids=new LinkedHashSet<>();Set<Operation> visited=new HashSet<>();List<Operation> pending=new ArrayList<>(List.of(commit));
+        while(!pending.isEmpty()){
+            Operation current=pending.remove(pending.size()-1);if(!visited.add(current))continue;
+            for(Dependency d:state(current).dependencies)if(Set.of(DependencyUse.PRIOR_STAGE,DependencyUse.SELECTED_ATTEMPT,DependencyUse.TERMINAL_RESULT).contains(d.use())){
+                if(d.predecessor().attemptId()!=null)ids.add(d.predecessor().attemptId());pending.add(d.predecessor());
+            }
+        }
+        return ids.stream().map(this::actualAttempt).toList();
+    }
+    synchronized boolean publicationContinuation(){return publicationOnly;}
+    /** Actual worker READY selection persists via the existing RESULT role and is imported unchanged by the controller. */
+    synchronized ArtifactOutput selectedRevisionBinding(Operation commit){
+        State s=state(commit);if(commit.stage()!=R8Product.Stage.RESULT_COMMIT)throw invalid("Revision selection belongs to RESULT_COMMIT");
+        Binding binding=s.bindings.get(new Slot(Role.RESULT,"SELECTED_REVISION"));return binding==null?null:binding.output();
+    }
+    synchronized void retainSelectedRevision(Operation commit,ContentRef revision,List<ContentRef> parents){
+        usable();State s=state(commit);
+        if(publicationOnly||commit.stage()!=R8Product.Stage.RESULT_COMMIT||s.status!=Status.READY||selectedRevisionBinding(commit)!=null)
+            throw invalid("Only the actual worker READY occurrence can retain its revision selection once");
+        if(revision.present()){
+            Map<String,Object> value=store.readJson(revision);R8Schema.ofAsset("DP17_FinalRevisionArtifacts.schema.json").validate("RevisionState",value);
+            same(identity.wire(),value.get("identity"),"Selected revision run");same("READY_FOR_AUTHORIZED_DOWNSTREAM",value.get("actual_revision_state"),"Selected revision readiness");
+            if(!selectsAttempt(commit,Json.text(value.get("attempt_id"))))throw invalid("Worker revision does not name the actually selected attempt");
+        }else if(revision.availability()!=R8EvidenceStore.Availability.NOT_CREATED)throw invalid("Unavailable revision cannot represent no selection");
+        writingSelectedRevision=true;try{bind(commit,Role.RESULT,"SELECTED_REVISION",revision,parents,List.of());}finally{writingSelectedRevision=false;}
+    }
     synchronized boolean failureOnlyEdit(Operation operation){State s=state(operation);return s.rejectedPrivatePatch||s.failedContainment!=null;}
     synchronized ContentRef actualBoundOutput(Operation operation,Role role,String slot){
         usable();State s=state(operation);Binding b=s.bindings.get(new Slot(role,slot));if(b==null)throw invalid("Actual producer role/slot missing");present(b.output.content());return b.output.content();
@@ -167,7 +240,7 @@ final class R8StageJournal {
         return plan;
     }
     private boolean requiresOriginalEditCheck(Attempt attempt){
-        if(attempt==null)return false;if(attempt.kind()==AttemptKind.EDIT)return true;
+        if(attempt==null)return false;if(attempt.kind()==AttemptKind.EDIT||directEdits.containsKey(attempt.id()))return true;
         return attempt.kind()==AttemptKind.REPAIR&&ContentRef.read(repairPlan(attempt).get("original_base_ref")).present();
     }
     synchronized Dependency dependency(Operation predecessor,DependencyUse use,ContentRef justification){
@@ -189,11 +262,21 @@ final class R8StageJournal {
     /** A private Patch rejected before a Symbol exists has an EDIT_CHECK failure occurrence, never a successful parse. */
     synchronized Operation openRejectedPrivatePatch(String operationId,Operation extracted,R8EditTransaction.Baseline base,ContentRef patch,
                                                      R8EditTransaction.PatchResult rejected,ContentRef observation,List<ContentRef> inputs,List<Dependency> originalDependencies){
-        usable();if(rejected.success()||rejected.failure()==null||!"E_PRESERVATION_MISMATCH".equals(rejected.failure().code())||base.store!=store)throw invalid("Actual private preservation rejection required");base.scope.requireCurrent(store);
         Attempt attempt=actualAttempt(extracted.attemptId());if(extracted.stage()!=R8Product.Stage.EXTRACT||!requiresOriginalEditCheck(attempt)||!requireOutput(extracted,Role.EXTRACTED,"SYMBOL_OR_PATCH_BYTES").equals(patch))throw invalid("Exact actual extracted original edit Patch required");
-        present(observation);Map<String,Object> proof=store.readJson(observation);R8Schema.ofAsset("DP17_EditContract.candidate.schema.json").validate("EditObservation",proof);same(identity.wire(),proof.get("identity"),"Private rejection run");same(attempt.id(),proof.get("attempt_id"),"Private rejection attempt");same(base.base(),ContentRef.read(proof.get("base_ref")),"Private rejection original base");same(base.contractRef(),ContentRef.read(proof.get("contract_ref")),"Private rejection authority");same(patch,ContentRef.read(proof.get("patch_ref")),"Private rejection patch");same("FAIL",proof.get("status"),"Private rejection state");same(R8EvidenceStore.Availability.NOT_CREATED,ContentRef.read(proof.get("candidate_ref")).availability(),"Private rejection candidate absence");
+        return openRejectedPatch(operationId,attempt.id(),dependency(extracted,DependencyUse.PRIOR_STAGE,ContentRef.notCreated("Actual extracted private rejection source")),base,patch,rejected,observation,inputs,originalDependencies);
+    }
+    synchronized Operation openRejectedDirectPatch(String operationId,String attempt,R8EditTransaction.Baseline base,ContentRef patch,
+                                                     R8EditTransaction.PatchResult rejected,ContentRef observation,List<ContentRef> inputs,List<Dependency> originals){
+        R8RequestScope.Matched scope=directEditScope(attempt);
+        if(scope!=base.scope||scope.directEdit().representation()!=R8RequestScope.DirectRepresentation.EDIT_PATCH||!scope.directEdit().payload().equals(patch))throw invalid("Exact direct authorized rejected Patch required");
+        return openRejectedPatch(operationId,attempt,directAuthorization(attempt),base,patch,rejected,observation,inputs,originals);
+    }
+    private Operation openRejectedPatch(String operationId,String attemptId,Dependency predecessor,R8EditTransaction.Baseline base,ContentRef patch,
+                                        R8EditTransaction.PatchResult rejected,ContentRef observation,List<ContentRef> inputs,List<Dependency> originalDependencies){
+        usable();if(rejected.success()||rejected.failure()==null||!"E_PRESERVATION_MISMATCH".equals(rejected.failure().code())||base.store!=store)throw invalid("Actual private preservation rejection required");base.scope.requireCurrent(store);
+        Attempt attempt=actualAttempt(attemptId);present(observation);Map<String,Object> proof=store.readJson(observation);R8Schema.ofAsset("DP17_EditContract.candidate.schema.json").validate("EditObservation",proof);same(identity.wire(),proof.get("identity"),"Private rejection run");same(attempt.id(),proof.get("attempt_id"),"Private rejection attempt");same(base.base(),ContentRef.read(proof.get("base_ref")),"Private rejection original base");same(base.contractRef(),ContentRef.read(proof.get("contract_ref")),"Private rejection authority");same(patch,ContentRef.read(proof.get("patch_ref")),"Private rejection patch");same("FAIL",proof.get("status"),"Private rejection state");same(R8EvidenceStore.Availability.NOT_CREATED,ContentRef.read(proof.get("candidate_ref")).availability(),"Private rejection candidate absence");
         if(Json.array(proof.get("diagnostics")).stream().map(Json::object).noneMatch(d->"E_PRESERVATION_MISMATCH".equals(d.get("code"))&&"EDIT_CHECK".equals(d.get("stage"))&&"NO_EFFECT".equals(d.get("effects_state"))))throw invalid("Private rejection lacks exact no-effect preservation diagnostic");
-        Set<ContentRef> actualInputs=new LinkedHashSet<>(inputs);actualInputs.add(patch);actualInputs.add(observation);List<Dependency> dependencies=new ArrayList<>(List.of(dependency(extracted,DependencyUse.PRIOR_STAGE,ContentRef.notCreated("Direct private rejection source"))));for(Dependency d:originalDependencies){if(d.use()!=DependencyUse.ORIGINAL_BASE)throw invalid("Private rejection predecessor must preserve original base");dependencies.add(d);}Operation operation=open(R8Product.Stage.EDIT_CHECK,attempt.id(),operationId,List.copyOf(actualInputs),dependencies);state(operation).rejectedPrivatePatch=true;return operation;
+        Set<ContentRef> actualInputs=new LinkedHashSet<>(inputs);actualInputs.add(patch);actualInputs.add(observation);List<Dependency> dependencies=new ArrayList<>(List.of(predecessor));for(Dependency d:originalDependencies){if(d.use()!=DependencyUse.ORIGINAL_BASE)throw invalid("Private rejection predecessor must preserve original base");dependencies.add(d);}Operation operation=open(R8Product.Stage.EDIT_CHECK,attempt.id(),operationId,List.copyOf(actualInputs),dependencies);state(operation).rejectedPrivatePatch=true;return operation;
     }
     /** Record the independently observed forbidden preservation difference of an otherwise typed candidate.
      * The failed containment remains a failed parse; this occurrence can only end in FAIL. */
@@ -249,7 +332,7 @@ final class R8StageJournal {
             }
             case ORIGINAL_BASE->{
                 present(d.justification());Attempt next=attempts.get(op.attemptId());
-                if(next==null||next.kind()!=AttemptKind.EDIT&&next.kind()!=AttemptKind.REPAIR||!Set.of(R8Product.Stage.MODEL_PREPARE,R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK).contains(op.stage()))throw invalid("Invalid original-base predecessor");
+                if(next==null||next.kind()!=AttemptKind.EDIT&&next.kind()!=AttemptKind.REPAIR&&!directEdits.containsKey(next.id())||!Set.of(R8Product.Stage.MODEL_PREPARE,R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK).contains(op.stage()))throw invalid("Invalid original-base predecessor");
             }
             case SELECTED_ATTEMPT->{present(d.justification());if(op.stage()!=R8Product.Stage.VERIFY&&op.stage()!=R8Product.Stage.RESULT_COMMIT||prior.stage().ordinal()>=op.stage().ordinal())throw invalid("Invalid selected attempt predecessor");}
             case TERMINAL_RESULT->{present(d.justification());if(op.stage()!=R8Product.Stage.RESULT_COMMIT||prior.stage()==R8Product.Stage.RESULT_COMMIT)throw invalid("Invalid terminal result predecessor");if(ready&&!p.closed)throw invalid("Result has unresolved predecessor");return;}
@@ -265,7 +348,8 @@ final class R8StageJournal {
             case REQUEST_CHECK,RESULT_COMMIT->Set.of();case AUTHORIZATION->Set.of(R8Product.Stage.REQUEST_CHECK);
             case MODEL_PREPARE->Set.of(R8Product.Stage.AUTHORIZATION);case MODEL_INVOKE->Set.of(R8Product.Stage.MODEL_PREPARE);case EXTRACT->Set.of(R8Product.Stage.MODEL_INVOKE);
             case PARSE_VALIDATE->attempt!=null&&attempt.kind()!=AttemptKind.DIRECT&&attempt.kind()!=AttemptKind.VERIFY?Set.of(R8Product.Stage.EXTRACT):Set.of(R8Product.Stage.AUTHORIZATION);
-            case EDIT_CHECK->s.rejectedPrivatePatch||s.failedContainment!=null?Set.of(R8Product.Stage.EXTRACT):Set.of(R8Product.Stage.PARSE_VALIDATE);
+            case EDIT_CHECK->s.rejectedPrivatePatch&&attempt!=null&&directEdits.containsKey(attempt.id())?Set.of(R8Product.Stage.AUTHORIZATION):
+                    s.rejectedPrivatePatch||s.failedContainment!=null?Set.of(R8Product.Stage.EXTRACT):Set.of(R8Product.Stage.PARSE_VALIDATE);
             case LOWER->requiresOriginalEditCheck(attempt)?Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK):Set.of(R8Product.Stage.PARSE_VALIDATE);
             case ENCODE->Set.of(R8Product.Stage.LOWER);case OBJECT_WRITE->Set.of(R8Product.Stage.ENCODE);
             case LINK->attempt!=null&&attempt.kind()==AttemptKind.VERIFY?Set.of(R8Product.Stage.AUTHORIZATION):Set.of(R8Product.Stage.OBJECT_WRITE);
@@ -273,6 +357,22 @@ final class R8StageJournal {
             case VERIFY->Set.of(R8Product.Stage.EXECUTE);
         };
         if(!direct.containsAll(necessary))throw invalid("Stage lacks required direct predecessor evidence: "+stage);
+        if(attempt!=null&&attempt.kind()==AttemptKind.DIRECT&&stage==R8Product.Stage.PARSE_VALIDATE){
+            for(Dependency dep:s.dependencies){
+                R8RequestScope.Matched confirmed=confirmedScopes.get(dep.predecessor());
+                if(confirmed!=null){DirectEdit admitted=directEdits.get(attempt.id());
+                    if(admitted==null||admitted.scope()!=confirmed||s.directCandidate==null)throw invalid("Confirmed request cannot use an unadmitted direct parse or bypass its private edit transaction");}
+            }
+        }
+        if(attempt!=null&&directEdits.containsKey(attempt.id())&&Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK,R8Product.Stage.LOWER).contains(stage)){
+            DirectEdit admitted=directEdits.get(attempt.id());
+            if(!ancestors(s.dependencies).contains(admitted.authorization()))throw invalid("Direct editor stage lacks its exact authorized predecessor");
+            if(stage==R8Product.Stage.PARSE_VALIDATE&&(s.directCandidate==null||!s.inputs.contains(attempt.source())))throw invalid("Direct parse lacks exact private transaction or full Symbol source");
+            if(stage==R8Product.Stage.LOWER&&s.dependencies.stream().anyMatch(d->Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK).contains(d.predecessor().stage())&&!attempt.id().equals(d.predecessor().attemptId())))
+                throw invalid("Direct lowering must retain same-attempt validation and preservation");
+        }
+        if(isModel(stage)&&ancestors(s.dependencies).stream().map(confirmedScopes::get).filter(Objects::nonNull).anyMatch(scope->scope.directEdit()!=null))
+            throw invalid("Actual direct editor authority cannot authorize model preparation, invocation or extraction");
         if(stage==R8Product.Stage.MODEL_PREPARE&&attempt!=null&&attempt.kind()==AttemptKind.REPAIR){
             Map<String,Object> plan=repairPlan(attempt);
             if("KNOWN_PRIOR_ATTEMPT".equals(plan.get("trigger_kind"))&&s.dependencies.stream().noneMatch(d->d.use()==DependencyUse.REPAIR_CAUSE&&attempt.previousAttempt().equals(d.predecessor().attemptId())&&attempt.cause().equals(d.justification())))
@@ -386,7 +486,9 @@ final class R8StageJournal {
         persistEvent(s,kind,actualCause);return eventRefs.get(eventRefs.size()-1);
     }
     synchronized ContentRef bind(Operation operation,Role role,String slotId,ContentRef content,List<ContentRef> parents,List<ContentRef> profiles){
-        usable();State s=state(operation);writable(s);ArtifactOutput out=new ArtifactOutput(role,slotId,content,parents,profiles);
+        usable();State s=state(operation);writable(s);
+        if(role==Role.RESULT&&slotId.equals("SELECTED_REVISION")&&!writingSelectedRevision)throw invalid("Selected revision requires the actual worker selection transaction");
+        ArtifactOutput out=new ArtifactOutput(role,slotId,content,parents,profiles);
         validateOutput(s,out);
         if(s.status==Status.READY){
             if(s.operation.stage()!=R8Product.Stage.RESULT_COMMIT||!READY_COMMIT.contains(new Slot(role,slotId)))throw invalid("READY artifact binding is restricted to actual publication preparation");
@@ -543,13 +645,13 @@ final class R8StageJournal {
     }
     synchronized ContentRef finishWithBindings(Operation operation,Status status,List<ArtifactOutput> outputs,List<Diagnostic> diagnostics,ContentRef resource){
         usable();State s=state(operation);requireOpen(s);same(Status.RUNNING,s.status,"Terminal predecessor state");
-        Set<Slot> unique=new HashSet<>();for(ArtifactOutput out:outputs){validateOutput(s,out);if(!unique.add(new Slot(out.role(),out.slotId())))throw invalid("Duplicate terminal output slot");}
+        Set<Slot> unique=new HashSet<>();for(ArtifactOutput out:outputs){if(out.role()==Role.RESULT&&out.slotId().equals("SELECTED_REVISION"))throw invalid("Selected revision must be fixed in actual worker READY state");validateOutput(s,out);if(!unique.add(new Slot(out.role(),out.slotId())))throw invalid("Duplicate terminal output slot");}
         for(ArtifactOutput out:outputs)persistBinding(s,out);
         return finish(operation,status,List.copyOf(s.outputs),diagnostics,resource);
     }
     synchronized ContentRef finish(Operation operation,Status status,List<ContentRef> outputs,List<Diagnostic> diagnostics,ContentRef resource){
         usable();State s=state(operation);requireOpen(s);same(Status.RUNNING,s.status,"Terminal predecessor state");
-        if(!status.terminal()||status==Status.NOT_APPLICABLE||(s.rejectedPrivatePatch||s.failedContainment!=null)&&status!=Status.FAIL)throw invalid("Invalid started-stage terminal state");
+        if(!status.terminal()||status==Status.NOT_APPLICABLE||(s.rejectedPrivatePatch||s.failedContainment!=null)&&status!=Status.FAIL||s.directPatchFailed&&status==Status.PASS)throw invalid("Invalid started-stage terminal state");
         List<ContentRef> listed=List.copyOf(outputs);Set<ContentRef> unique=new LinkedHashSet<>(listed);if(unique.size()!=listed.size()||!unique.equals(s.outputs))throw invalid("Terminal outputs must be actual role-bound content");
         checked(resource);validateDiagnostics(s,status,diagnostics,true);
         if(status==Status.PASS){requirePassOutputs(s);if(operation.stage()==R8Product.Stage.RESULT_COMMIT&&!s.commitObserved)throw invalid("Commit PASS requires actual distinct commit observation");}
@@ -622,8 +724,22 @@ final class R8StageJournal {
             case PARSE_VALIDATE->{output(s,Role.SYMBOL,"CANONICAL_CANDIDATE");output(s,Role.VALIDATION,"SEMANTIC_REPORT");ContentRef typed=output(s,Role.IR,"TYPED_IR");output(s,Role.SOURCE_MAP,"CANONICAL_IDS");validateLayoutProofs(s,typed);
                 R8ServiceEvidence.staticScope(typed,store.readJson(typed),serviceSlots(s),store::readJson);
                 R8ConcurrencyEvidence.atomicStatic(store.readJson(typed),atomicSlots(s),store::readVerified);
-                if(a!=null&&Set.of(AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(a.kind())){Map<String,Object> proof=store.readJson(output(s,Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT"));same("PASS",proof.get("status"),"Actual contextual containment");}}
-            case EDIT_CHECK->{output(s,Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF");output(s,Role.VALIDATION,"PRESERVATION_REPORT");}
+                if(a!=null&&Set.of(AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(a.kind())){Map<String,Object> proof=store.readJson(output(s,Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT"));same("PASS",proof.get("status"),"Actual contextual containment");}
+                if(a!=null&&directEdits.containsKey(a.id())){
+                    Map<String,Object> report=store.readJson(output(s,Role.VALIDATION,"SEMANTIC_REPORT"));same("PASS",report.get("status"),"Actual direct validation state");same(s.directCandidate,ContentRef.read(report.get("raw_ref")),"Direct private candidate validated bytes");
+                    Binding containment=s.bindings.get(new Slot(Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT"));
+                    if(containment==null||containment.output().content().availability()!=R8EvidenceStore.Availability.NOT_CREATED)throw invalid("Direct edit model containment must be explicitly inapplicable");
+                }}
+            case EDIT_CHECK->{output(s,Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF");ContentRef report=output(s,Role.VALIDATION,"PRESERVATION_REPORT");
+                if(a!=null&&directEdits.containsKey(a.id())){
+                    Map<String,Object> proof=store.readJson(report);R8Schema.ofAsset("DP17_EditContract.candidate.schema.json").validate("EditObservation",proof);
+                    Map<String,Object> request=store.readJson(directEdits.get(a.id()).scope().requestRef());
+                    same(identity.wire(),proof.get("identity"),"Direct preservation run");same(a.id(),proof.get("attempt_id"),"Direct preservation attempt");same("PASS",proof.get("status"),"Actual direct preservation state");
+                    same(R8ModelAttemptRecord.taggedRef(request.get("base_symbol")),ContentRef.read(proof.get("base_ref")),"Direct preservation original base");
+                    same(R8ModelAttemptRecord.taggedRef(request.get("edit_contract")),ContentRef.read(proof.get("contract_ref")),"Direct preservation original grant");
+                    State parse=s.dependencies.stream().map(d->state(d.predecessor())).filter(d->d.operation.stage()==R8Product.Stage.PARSE_VALIDATE&&a.id().equals(d.operation.attemptId())).findFirst().orElseThrow(()->invalid("Direct preservation lacks same-attempt parse"));
+                    same(parse.directCandidate,ContentRef.read(proof.get("candidate_ref")),"Direct preservation exact candidate");
+                }}
             case LOWER->{output(s,Role.MIR,"LEGALIZED_IR");output(s,Role.SOURCE_MAP,"METER_AND_NODE_MAP");output(s,Role.RELOCATION,"SYMBOLIC_RELOCS");output(s,Role.IR,"STATIC_DATA_PLAN");}
             case ENCODE->{output(s,Role.MACHINE_BYTES,"ENCODED_SECTIONS");output(s,Role.RELOCATION,"TARGET_RELOCS");output(s,Role.SOURCE_MAP,"PC_MAP");}
             case OBJECT_WRITE->{output(s,Role.OBJECT,"ACTUAL_OBJECT_BYTES");output(s,Role.RELOCATION,"OBJECT_RECORDS");output(s,Role.SOURCE_MAP,"OBJECT_MAP");}

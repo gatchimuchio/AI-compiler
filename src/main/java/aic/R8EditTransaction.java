@@ -13,7 +13,7 @@ final class R8EditTransaction {
     static final class Contract {
         final ContentRef ref,base,authorization,oracle;final List<Selector> allowed,fields;final List<EntityRef> ids,deletes;
         final List<Rename> renames;final List<Add> adds;final List<Move> moves;final List<Preserve> relations;
-        Contract(ContentRef ref,Map<String,Object> value){this.ref=ref;base=ContentRef.read(value.get("base_symbol"));authorization=ContentRef.read(value.get("authorization_ref"));oracle=ContentRef.read(value.get("oracle_ref"));
+        Contract(ContentRef ref,Map<String,Object> value){this.ref=ref;base=ContentRef.read(value.get("base_symbol"));authorization=ContentRef.read(value.get("authorization_ref"));oracle=R8ModelAttemptRecord.taggedRef(value.get("oracle_ref"));
             allowed=array(value.get("allowed_paths")).stream().map(Selector::read).toList();fields=array(value.get("must_preserve_fields")).stream().map(Selector::read).toList();ids=array(value.get("must_preserve_ids")).stream().map(EntityRef::read).toList();deletes=array(value.get("permitted_delete")).stream().map(EntityRef::read).toList();
             renames=array(value.get("rename_map")).stream().map(v->{Map<String,Object> m=Json.object(v);return new Rename(EntityRef.read(m.get("old")),steps(m.get("field_path")),Json.text(m.get("new_id")));}).toList();
             adds=array(value.get("permitted_add")).stream().map(v->{Map<String,Object> m=Json.object(v);return new Add(EntityRef.read(m.get("entity")),Position.read(m.get("position")));}).toList();
@@ -52,7 +52,13 @@ final class R8EditTransaction {
     static Applied apply(Baseline base,ContentRef patchRef,String prefix){PatchResult result=applyResult(base,patchRef,prefix);if(!result.success())throw result.failure();return result.applied();}
     static PatchResult applyResult(Baseline base,ContentRef patchRef,String prefix){List<Map<String,Object>> trace=new ArrayList<>();try{return new PatchResult(applyPrivate(base,patchRef,prefix,trace),trace,null);}catch(AicException failure){return new PatchResult(null,trace,failure);}catch(R8SymbolJson.Fault fault){return new PatchResult(null,trace,new AicException(fault.code(),fault.getMessage()));}}
     private static Applied applyPrivate(Baseline base,ContentRef patchRef,String prefix,List<Map<String,Object>> trace){
-        base.scope.requireCurrent(base.store);Map<String,Object> patch=base.store.readJson(patchRef);R8Schema.ofAsset(EDIT).validate("Patch",patch);exactOld(base.contract.base,ContentRef.read(patch.get("base_ref")),"Patch original reference");exactOld(base.contract.base.sha256(),patch.get("base_hash"),"Patch original hash");
+        base.scope.requireCurrent(base.store);
+        long cap=Math.min(base.limits.cap("per_file_bytes"),base.limits.streamCap());
+        if(!patchRef.present()||patchRef.sizeBytes()>cap)throw new AicException("E_LIMIT","Actual Patch bytes exceed admitted input extent or are unavailable");
+        byte[] exact=base.store.readVerified(patchRef);
+        R8SymbolJson.Node root=R8SymbolJson.parse(exact,cap,Math.toIntExact(base.limits.cap("parse_depth")),base.store::checkpointGuarded);
+        if(!(root instanceof R8SymbolJson.Obj))throw invalid("Patch requires one exact JSON object");
+        Map<String,Object> patch=Json.object(Json.parse(exact));R8Schema.ofAsset(EDIT).validate("Patch",patch);exactOld(base.contract.base,ContentRef.read(patch.get("base_ref")),"Patch original reference");exactOld(base.contract.base.sha256(),patch.get("base_hash"),"Patch original hash");
         R8EditGraph current=base.original.copy();int ordinal=0;
         for(Object raw:array(patch.get("ordered_operations"))){base.store.checkpointGuarded();Map<String,Object> op=Json.object(raw);EntityRef requested=EntityRef.operation(op);List<Step> path=steps(op.get("field_path"));String kind=Json.text(op.get("op"));EntityRef original=R8EditDiff.originalEntity(base.contract,base.original,requested);EntityRef actual=R8EditDiff.currentEntity(base.contract,base.original,current,original);Selector before=Selector.exact(original,path),now=actualSelector(base,current,original,actual,path);Map<String,Object> old=Json.object(op.get("expected_old_value")),replacement=Json.object(op.get("new_value"));Object value=replacement.get("value");Map<String,Object> previous=mutableMap(current.root);
             ContentRef opRef=base.store.putJson(prefix+"-op-"+ordinal,EDIT,"PatchOperation",op),oldRef=none("Original fragment not observed"),newRef=none("No actual private replacement"),changesRef=none("No independently observed private change");String precondition="NOT_RUN",permission="NOT_RUN",applied="NOT_RUN";

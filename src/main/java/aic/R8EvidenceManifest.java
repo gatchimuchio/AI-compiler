@@ -809,42 +809,124 @@ final class R8EvidenceManifest {
         same(1,gates,"Manifest must include one actual positive publication gate");
         return List.copyOf(profiles);
     }
-    private static List<ContentRef> revisionParents(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Attempt attempt,ManifestInputs input){
+    private static List<ContentRef> revisionParents(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation commit,String attemptId,boolean model,ContentRef request,ContentRef selectedRevision){
         String revisionAsset="DP17_FinalRevisionArtifacts.schema.json";
-        verify(store,input.selectedRevision());Map<String,Object> revision=read(store,input.selectedRevision(),revisionAsset,"RevisionState");
-        same(store.identity().wire(),revision.get("identity"),"Selected revision run differs");same(attempt.id(),revision.get("attempt_id"),"Selected revision attempt differs");same("READY_FOR_AUTHORIZED_DOWNSTREAM",revision.get("actual_revision_state"),"Selected revision readiness differs");
+        verify(store,selectedRevision);Map<String,Object> revision=read(store,selectedRevision,revisionAsset,"RevisionState");
+        same(store.identity().wire(),revision.get("identity"),"Selected revision run differs");same(attemptId,revision.get("attempt_id"),"Selected revision attempt differs");same("READY_FOR_AUTHORIZED_DOWNSTREAM",revision.get("actual_revision_state"),"Selected revision readiness differs");
         ContentRef original=ref(revision.get("original_request_ref")),envelopeRef=ref(revision.get("request_envelope_ref")),planRef=ref(revision.get("intent_plan_ref")),authority=ref(revision.get("authorization_ref"));
         ContentRef raw=ref(revision.get("candidate_raw_ref")),semantic=ref(revision.get("candidate_semantic_ref"));
         for(ContentRef r:List.of(original,envelopeRef,planRef,authority,raw,semantic))verify(store,r);
-        require(input.request().equals(original)||input.request().equals(envelopeRef),"Selected revision belongs to another request");
+        require(request.equals(original)||request.equals(envelopeRef),"Selected revision belongs to another request");
         Map<String,Object> envelope=read(store,envelopeRef,R8RequestScope.REQUEST_SCHEMA,"RequestEnvelope"),plan=read(store,planRef,R8RequestScope.REQUEST_SCHEMA,"IntentPlan");
         same(original,ref(envelope.get("original_request")),"Selected revision original request differs");same(authority,ref(envelope.get("authorization")),"Selected revision original authority differs");
         same(envelopeRef,ref(plan.get("request_ref")),"Selected revision intention request differs");same(authority,ref(plan.get("authorization_ref")),"Selected revision intention authority differs");
         for(String field:List.of("format_profile","semantic_profile","target_profile"))same(envelope.get(field),revision.get(field+"_ref"),"Selected revision profile differs: "+field);
-        var observed=new R8ModelAttemptRecord.Observed(store,journal,attempt.id());observed.requirePass(R8Product.Stage.PARSE_VALIDATE);
+        var observed=new R8ModelAttemptRecord.Observed(store,journal,attemptId);observed.requirePass(R8Product.Stage.PARSE_VALIDATE);
         same(semantic,observed.presentSlot(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.VALIDATION,"SEMANTIC_REPORT"),"Actual selected validation receipt differs");
-        Map<String,Object> validation=read(store,semantic,"DP05_FinalValidationArtifacts.schema.json","ValidationRecord");same("PASS",validation.get("status"),"Actual selected validation status differs");same(attempt.id(),validation.get("attempt_id"),"Actual selected validator attempt differs");same(store.identity().wire(),validation.get("identity"),"Actual selected validator run differs");same(raw,ref(validation.get("raw_ref")),"Actual selected raw candidate differs");
+        Map<String,Object> validation=read(store,semantic,"DP05_FinalValidationArtifacts.schema.json","ValidationRecord");same("PASS",validation.get("status"),"Actual selected validation status differs");same(attemptId,validation.get("attempt_id"),"Actual selected validator attempt differs");same(store.identity().wire(),validation.get("identity"),"Actual selected validator run differs");same(raw,ref(validation.get("raw_ref")),"Actual selected raw candidate differs");
         ContentRef canonical=observed.presentSlot(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.SYMBOL,"CANONICAL_CANDIDATE"),typed=observed.presentSlot(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.IR,"TYPED_IR");
         same(canonical,ref(validation.get("canonical_ref")),"Actual selected canonical candidate differs");
         LinkedHashSet<ContentRef> parents=new LinkedHashSet<>(List.of(original,envelopeRef,planRef,authority,raw,semantic,canonical,typed));
-        var parse=observed.stage(R8Product.Stage.PARSE_VALIDATE);require(Json.array(revision.get("stages")).contains(store.readJson(parse.latestStageRef())),"Selected revision lacks actual terminal validation occurrence");parents.add(parse.latestStageRef());
-        boolean editing=Set.of("EDIT","REPAIR").contains(envelope.get("operation"));ContentRef observation=ref(revision.get("edit_observation_ref"));
+        Set<ContentRef> ancestors=actualStageAncestors(store,journal,commit);
+        var parse=observed.stage(R8Product.Stage.PARSE_VALIDATE);require(ancestors.contains(parse.latestStageRef())&&Json.array(revision.get("stages")).contains(store.readJson(parse.latestStageRef())),"Selected revision lacks actual terminal validation prerequisite");parents.add(parse.latestStageRef());
+        boolean editing=Set.of("EDIT","REPAIR").contains(envelope.get("operation"));ContentRef observation=ref(revision.get("edit_observation_ref"));Map<String,Object> preservation=null;
         if(editing){
             observed.requirePass(R8Product.Stage.EDIT_CHECK);same("PASS",revision.get("structure_verdict"),"Selected revision preservation status differs");
             same(observation,observed.presentSlot(R8Product.Stage.EDIT_CHECK,R8StageJournal.Role.VALIDATION,"PRESERVATION_REPORT"),"Actual selected preservation report differs");
-            Map<String,Object> preservation=read(store,observation,"DP17_EditContract.candidate.schema.json","EditObservation");
-            same(store.identity().wire(),preservation.get("identity"),"Selected preservation run differs");same(attempt.id(),preservation.get("attempt_id"),"Selected preservation attempt differs");same("PASS",preservation.get("status"),"Actual selected preservation status differs");same(raw,ref(preservation.get("candidate_ref")),"Selected preservation candidate differs");
+            preservation=read(store,observation,"DP17_EditContract.candidate.schema.json","EditObservation");
+            same(store.identity().wire(),preservation.get("identity"),"Selected preservation run differs");same(attemptId,preservation.get("attempt_id"),"Selected preservation attempt differs");same("PASS",preservation.get("status"),"Actual selected preservation status differs");same(raw,ref(preservation.get("candidate_ref")),"Selected preservation candidate differs");
             same(ref(revision.get("original_base_raw_ref")),ref(preservation.get("base_ref")),"Selected preservation baseline differs");same(ref(revision.get("edit_contract_ref")),ref(preservation.get("contract_ref")),"Selected preservation authority differs");
             same(R8ModelAttemptRecord.taggedRef(envelope.get("base_symbol")),ref(preservation.get("base_ref")),"Selected original baseline differs");same(R8ModelAttemptRecord.taggedRef(envelope.get("edit_contract")),ref(preservation.get("contract_ref")),"Selected original edit authority differs");
-            var edit=observed.stage(R8Product.Stage.EDIT_CHECK);require(Json.array(revision.get("stages")).contains(store.readJson(edit.latestStageRef())),"Selected revision lacks actual terminal preservation occurrence");
+            var edit=observed.stage(R8Product.Stage.EDIT_CHECK);require(ancestors.contains(edit.latestStageRef())&&Json.array(revision.get("stages")).contains(store.readJson(edit.latestStageRef())),"Selected revision lacks actual terminal preservation occurrence");
             parents.add(observation);parents.add(edit.latestStageRef());parents.add(observed.presentSlot(R8Product.Stage.EDIT_CHECK,R8StageJournal.Role.EDIT_DIFF,"FULL_SEMANTIC_DIFF"));
         }else require(observation.availability()==R8EvidenceStore.Availability.NOT_CREATED,"No-base revision unexpectedly contains preservation evidence");
-        if(attempt.kind()!=R8StageJournal.AttemptKind.DIRECT){
+        if(model){
             ContentRef generation=observed.presentSlot(editing?R8Product.Stage.EDIT_CHECK:R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.RESULT,"ATTEMPT_GENERATION_RECORD");
             Map<String,Object> record=read(store,generation,R8ModelAttemptRecord.MODEL,"GenerationRecord");same("COMPLETE",record.get("status"),"Actual selected generation status differs");same(semantic,ref(record.get("validator_result_ref")),"Actual selected generation validation differs");
             parents.add(generation);parents.add(observed.presentSlot(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Role.VALIDATION,"MODEL_SCOPE_CONTAINMENT"));
+        }else{
+            require(editing&&preservation!=null,"Direct selected revision requires actual original-bound editing");
+            for(R8Product.Stage stage:List.of(R8Product.Stage.MODEL_PREPARE,R8Product.Stage.MODEL_INVOKE,R8Product.Stage.EXTRACT)){
+                var modelStage=observed.stage(stage);require(modelStage==null||modelStage.status()==R8StageJournal.Status.NOT_APPLICABLE||modelStage.status()==R8StageJournal.Status.NOT_RUN,"Direct selected revision has actual model work");
+            }
+            parents.addAll(directRevisionParents(store,journal,parse,plan,revision,preservation));
         }
         return List.copyOf(parents);
+    }
+    private static Set<ContentRef> actualStageAncestors(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation commit){
+        Set<ContentRef> stageRefs=new HashSet<>(journal.snapshot().stageRefs()),visited=new HashSet<>();
+        ArrayList<ContentRef> pending=new ArrayList<>(journal.view(commit).inputRefs());
+        while(!pending.isEmpty()){
+            ContentRef prerequisite=pending.remove(pending.size()-1);
+            if(stageRefs.contains(prerequisite)&&visited.add(prerequisite))pending.addAll(contentRefs(read(store,prerequisite,D19,"StageRecord").get("input_refs")));
+        }
+        return visited;
+    }
+    private static List<ContentRef> directRevisionParents(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.StageView parse,
+                       Map<String,Object> plan,Map<String,Object> revision,Map<String,Object> preservation){
+        R8RequestScope.DirectSelection selected=R8RequestScope.directRevisionSelection(plan,revision,preservation,r->{verify(store,r);return store.readJson(r);});
+        ContentRef request=ref(plan.get("request_ref")),authority=ref(plan.get("authorization_ref")),intent=ref(revision.get("intent_plan_ref"));
+        ContentRef payload=selected.input().payload(),cause=selected.input().causalDiagnostic();
+        require(parse.inputRefs().containsAll(List.of(request,authority,intent,payload))&&(!cause.present()||parse.inputRefs().contains(cause)),"Selected direct parse lacks exact original authorized input declaration");
+        LinkedHashSet<ContentRef> parents=new LinkedHashSet<>(List.of(selected.graph(),selected.evidence(),payload));if(cause.present())parents.add(cause);
+        Set<String> authorizedOperations=new HashSet<>();
+        Map<String,R8StageJournal.StageView> authorizationStages=new HashMap<>();
+        for(var stage:journal.snapshot().stages())if(stage.operation().stage()==R8Product.Stage.AUTHORIZATION&&stage.status()==R8StageJournal.Status.PASS&&parse.inputRefs().contains(stage.latestStageRef()))authorizationStages.put(stage.operation().id(),stage);
+        int scopes=0,containment=0;
+        for(ContentRef binding:journal.snapshot().bindingRefs()){
+            Map<String,Object> record=read(store,binding,D19,"ArtifactBinding");String operation=text(record,"operation_id");
+            if(operation.equals(parse.operation().id())&&"VALIDATION".equals(record.get("role"))&&"MODEL_SCOPE_CONTAINMENT".equals(record.get("slot_id"))){
+                ContentRef absent=ref(record.get("content"));require(absent.availability()==R8EvidenceStore.Availability.NOT_CREATED&&absent.reason().startsWith("NOT_APPLICABLE:"),"Direct revision containment must be explicitly inapplicable");parents.add(binding);containment++;
+            }
+            if(!authorizationStages.containsKey(operation)||!"AUTHORIZATION".equals(record.get("role"))||!"ACCEPTED_GRANT".equals(record.get("slot_id"))||!authority.equals(ref(record.get("content"))))continue;
+            List<ContentRef> bindingParents=contentRefs(record.get("parent_refs"));
+            for(ContentRef scopeRef:bindingParents)if(("request-scope-"+operation).equals(scopeRef.artifactId())&&parse.inputRefs().contains(scopeRef)){
+                Map<String,Object> scope=read(store,scopeRef,R8RequestScope.REQUEST_SCHEMA,"ScopeBindingRecord");R8RequestScope.verifyDirectScopeRecord(scope,plan,revision);
+                ContentRef approval=ref(scope.get("authority_approval_ref")),guard=ref(Json.object(scope.get("guard_binding_ref")).get("value"));
+                require(bindingParents.containsAll(List.of(request,intent,payload,approval,guard))&&(!cause.present()||bindingParents.contains(cause)),"Actual direct accepted authorization lacks exact input, approval and guard parents");
+                require(authorizedOperations.add(operation),"Ambiguous direct authorization receipt");
+                parents.addAll(List.of(scopeRef,approval,guard,binding,authorizationStages.get(operation).latestStageRef()));scopes++;
+            }
+        }
+        same(1,scopes,"Selected direct revision requires one actual matching authorization scope");same(1,containment,"Direct revision must retain one actual nonapplicable containment binding");
+        for(ContentRef parent:parents)verify(store,parent);return List.copyOf(parents);
+    }
+    private static boolean acceptedRevisionAttempt(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Attempt attempt){
+        if(Set.of(R8StageJournal.AttemptKind.INTAKE,R8StageJournal.AttemptKind.VERIFY).contains(attempt.kind()))return false;
+        var observed=new R8ModelAttemptRecord.Observed(store,journal,attempt.id());
+        if(!observed.hasStage(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Status.PASS))return false;
+        boolean edit=observed.hasStage(R8Product.Stage.EDIT_CHECK,R8StageJournal.Status.PASS);
+        if(attempt.kind()==R8StageJournal.AttemptKind.DIRECT||attempt.kind()==R8StageJournal.AttemptKind.EDIT)return edit;
+        return attempt.kind()!=R8StageJournal.AttemptKind.REPAIR||!ref(store.readJson(attempt.cause()).get("original_base_ref")).present()||edit;
+    }
+    /** The measured worker fixes the exact selected prebuild revision before its publication-only controller takes over. */
+    static void pinSelectedRevision(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation commit,ContentRef request,ContentRef selectedRevision){
+        if(journal.selectedRevisionBinding(commit)!=null)throw invalid("Worker revision selection already retained");
+        List<R8StageJournal.Attempt> candidates=journal.selectedAttempts(commit).stream().filter(a->acceptedRevisionAttempt(store,journal,a)).toList();
+        Set<String> explicit=candidates.stream().map(R8StageJournal.Attempt::id).collect(java.util.stream.Collectors.toSet());
+        for(var path:journal.resultPathAttempts(commit))if(acceptedRevisionAttempt(store,journal,path)&&!explicit.contains(path.id()))throw invalid("Accepted result candidate lacks explicit worker attempt selection");
+        require(candidates.size()<=1,"Ambiguous actual selected candidate revision for publication");
+        List<ContentRef> parents=List.of();
+        if(selectedRevision.present()){
+            require(candidates.size()==1,"Selected revision lacks an actual selected accepted candidate occurrence");var candidate=candidates.get(0);
+            parents=revisionParents(store,journal,commit,candidate.id(),candidate.kind()!=R8StageJournal.AttemptKind.DIRECT,request,selectedRevision);
+        }else require(candidates.isEmpty(),"Actual selected model or direct edit candidate requires its immutable RevisionState");
+        journal.retainSelectedRevision(commit,selectedRevision,parents);
+    }
+    private static void verifyPinnedRevision(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation commit,ManifestInputs input){
+        R8StageJournal.ArtifactOutput proof=journal.selectedRevisionBinding(commit);
+        if(proof==null){
+            if(journal.publicationContinuation())throw invalid("Measured worker did not retain its exact revision selection before publication continuation");
+            pinSelectedRevision(store,journal,commit,input.request(),input.selectedRevision());proof=journal.selectedRevisionBinding(commit);
+        }
+        if(input.selectedRevision().present()||proof.content().present())same(input.selectedRevision(),proof.content(),"Actual retained worker revision selection differs");
+        else same(R8EvidenceStore.Availability.NOT_CREATED,proof.content().availability(),"Worker recorded no revision selection");
+        if(proof.content().present()){
+            Map<String,Object> revision=read(store,proof.content(),"DP17_FinalRevisionArtifacts.schema.json","RevisionState");
+            String attempt=text(revision,"attempt_id");var observed=new R8ModelAttemptRecord.Observed(store,journal,attempt);
+            boolean model=observed.hasStage(R8Product.Stage.MODEL_INVOKE,R8StageJournal.Status.PASS);
+            same(revisionParents(store,journal,commit,attempt,model,input.request(),proof.content()),proof.parents(),"Worker selected revision provenance differs");
+        }else require(proof.parents().isEmpty(),"Inapplicable worker revision selection has unexpected candidate parents");
     }
     static PreparedManifest prepare(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation commit,Gate gate,ManifestInputs input){
         gate.requireAllow(store);verify(store,input.request());verify(store,input.stagedResult());verify(store,input.origin());
@@ -867,23 +949,7 @@ final class R8EvidenceManifest {
         List<ContentRef> profileParents=new ArrayList<>(unique(input.profiles()));
         ContentRef exactProfile=ref(gate.wire().get("resource_profile_ref")),protocol=ref(gate.wire().get("host_guard_protocol_ref"));
         for(ContentRef p:List.of(exactProfile,protocol))if(!profileParents.contains(p))profileParents.add(p);
-        List<R8StageJournal.Attempt> selected=journal.selectedAttempts(commit).stream().filter(a->a.kind()!=R8StageJournal.AttemptKind.INTAKE&&a.kind()!=R8StageJournal.AttemptKind.VERIFY).toList();
-        List<R8StageJournal.Attempt> candidates=new ArrayList<>();
-        for(R8StageJournal.Attempt attempt:selected){
-            var observed=new R8ModelAttemptRecord.Observed(store,journal,attempt.id());
-            if(!observed.hasStage(R8Product.Stage.PARSE_VALIDATE,R8StageJournal.Status.PASS))continue;
-            boolean edit=observed.hasStage(R8Product.Stage.EDIT_CHECK,R8StageJournal.Status.PASS);
-            if(attempt.kind()==R8StageJournal.AttemptKind.DIRECT){if(edit)candidates.add(attempt);continue;}
-            if(attempt.kind()==R8StageJournal.AttemptKind.EDIT&&!edit)continue;
-            if(attempt.kind()==R8StageJournal.AttemptKind.REPAIR&&ref(store.readJson(attempt.cause()).get("original_base_ref")).present()&&!edit)continue;
-            candidates.add(attempt);
-        }
-        if(candidates.size()>1)throw invalid("Ambiguous actual selected candidate revision for publication");
-        if(input.selectedRevision().present()){
-            if(candidates.size()!=1)throw invalid("Selected revision lacks an actual accepted candidate occurrence");
-            List<ContentRef> revisionParents=revisionParents(store,journal,candidates.get(0),input);
-            journal.bind(commit,R8StageJournal.Role.RESULT,"SELECTED_REVISION",input.selectedRevision(),revisionParents,List.of());
-        }else if(!candidates.isEmpty())throw invalid("Actual accepted candidate requires its retained exact RevisionState");
+        verifyPinnedRevision(store,journal,commit,input);
         journal.bind(commit,R8StageJournal.Role.RESOURCE_LEDGER,"PUBLICATION_GATE",gate.ref(),
                 List.of(input.origin(),gate.whole(),origin.commitGrantRef()),profileParents);
         same(gate.ref(),journal.authorizeCommitStart(commit),"Actual journal gate differs");

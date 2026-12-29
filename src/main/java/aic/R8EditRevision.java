@@ -32,8 +32,17 @@ final class R8EditRevision {
         same(base.base(),R8ModelAttemptRecord.taggedRef(envelope.get("base_symbol")),"Original editing baseline");same(base.contractRef(),R8ModelAttemptRecord.taggedRef(envelope.get("edit_contract")),"Original editing authority");
         Attempt declared=journal.actualAttempt(attempt);if(!Set.of(AttemptKind.EDIT,AttemptKind.REPAIR,AttemptKind.DIRECT).contains(declared.kind()))throw invalid("Editing revision requires actual editing occurrence");
         if(declared.kind()==AttemptKind.REPAIR)operation="REPAIR";
+        if(declared.kind()==AttemptKind.DIRECT){
+            if(journal.directEditScope(attempt)!=base.scope||base.scope.directEdit()==null)throw invalid("Direct revision lacks actual admitted editor authority");
+            boolean directPatch=base.scope.directEdit().representation()==R8RequestScope.DirectRepresentation.EDIT_PATCH;
+            if(directPatch!=patchRef.present()||directPatch&&!base.scope.directEdit().payload().equals(patchRef))throw invalid("Direct revision differs from original explicit input representation");
+            if(!directPatch&&candidate!=null&&candidate.present()&&!base.scope.directEdit().payload().equals(candidate))throw invalid("Direct revision differs from exact approved Symbol bytes");
+            if("REPAIR".equals(operation)&&!"UNIQUE_PARSEABLE_DEFECT".equals(base.baseClass))throw invalid("Direct repair revision lacks actual original-defect baseline");
+            if(!base.scope.directEdit().causalDiagnostic().equals(declared.cause()))throw invalid("Direct revision cause differs from actual editor authorization");
+        }
         if(patch!=null){if(candidate!=null&&candidate.present()&&!patch.candidate().equals(candidate))throw invalid("Revision candidate differs from actual patch output");candidate=patch.candidate();}
         candidate=optional(candidate,"No private candidate observed");parent=optional(parent,"No validated parent revision supplied");cause=optional(cause,"No repair cause supplied");
+        if(declared.kind()==AttemptKind.DIRECT&&declared.cause().present())same(declared.cause(),cause,"Direct revision must retain actual original defect cause");
         PriorFailure failed=null;
         if(declared.kind()==AttemptKind.REPAIR){if(cause.present())same(declared.cause(),cause,"Actual editing repair cause");cause=declared.cause();failed=verifyRepairCause(base.scope,envelope,declared,cause,base);}
         else if(cause.present()&&!cause.equals(declared.cause()))throw invalid("Editing revision cause differs from declared attempt");

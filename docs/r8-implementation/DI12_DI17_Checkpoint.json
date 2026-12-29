@@ -1,9 +1,9 @@
 {
   "schema": "AIC.R8.ImplementationCheckpoint/1",
-  "id": "DI12-DI17-NATIVE-CONSTRUCTION-9",
+  "id": "DI12-DI17-NATIVE-CONSTRUCTION-10",
   "subject": "AICompiler",
-  "basis_commit": "f759009a72c7f4b36386a0865a2d7d867bba4954",
-  "prior_checkpoint_sha256": "b96f99ba515ab89fd654508a9be2e6eb4e2bffea84879a1739872a2856080f31",
+  "basis_commit": "b17a51dc0a3655e9d47d827ed4702ec2f3ccae89",
+  "prior_checkpoint_sha256": "8b60a6d4d3c93620938b8f5e6037c1e870834ef8431fd0cc86b5337e2405460b",
   "design_handoff_sha256": "563c9ac3a3e395984fb86545ebabe57a7b74fe4ff794d8031d2e502546ae6140",
   "state": "IN_PROGRESS",
   "reason": "Active implementation construction batch, exact Java 17 index-build checkpoint",
@@ -19,11 +19,26 @@
       ]
     },
     "DI17": {
-      "implementation_state": "IN_PROGRESS",
-      "scope": "元編集対象の不変graph・全6 Patch操作・private transaction・元診断を保持するrepair admission・独立差分照合とStageJournal証拠・RevisionState・静的関係証拠結合の追加施工。追加施工：元編集baseなしの生成・修復RevisionState、実GenerationRecord/StageJournal attemptと元request/intent/resource/authorityの束縛、失敗した直前候補と実診断・causeの確定・再帰的retention、元編集base保持、選択済みattemptのみに対する独立VERIFY evidence参照。 追加施工：actual accepted extraction→private patch/full Symbol→D04 model-role decode→D05 typed validation→D03 scope containment→D17 immutable original comparison/terminal GenerationRecord/RevisionStateの結線、private forbidden patchのcandidateなし実EDIT_CHECK failure/observed delta/permission/structure report、scope missと既知の許可外差分の前成功なし分類、明示repair限定の実cause lineage。D19確定準備の実選択成功attempt/parse/edit/generationとRevisionStateの完全一致・実parentRefs・保存物照合及び独立追記の元manifest digest確認。",
-      "known_remaining": [
-        "DIRECT originの適用可能なprivate Patch/full Symbolから実parse/EDIT_CHECKへの通常consumer constructionと実選択結果経路の結合を完成させる。",
-        "DI16独立ClauseMap/IntentPlan及び動的HB/sync/cleanup/ABI/effects evidenceとDI18通常公開経路による消費（後続工程）。"
+      "implementation_state": "COMPLETED",
+      "scope": "元編集対象の不変graph・全6 Patch操作・private transaction・元診断を保持するrepair admission・独立差分照合とStageJournal証拠・RevisionState・静的関係証拠結合の追加施工。追加施工：元編集baseなしの生成・修復RevisionState、実GenerationRecord/StageJournal attemptと元request/intent/resource/authorityの束縛、失敗した直前候補と実診断・causeの確定・再帰的retention、元編集base保持、選択済みattemptのみに対する独立VERIFY evidence参照。 追加施工：actual accepted extraction→private patch/full Symbol→D04 model-role decode→D05 typed validation→D03 scope containment→D17 immutable original comparison/terminal GenerationRecord/RevisionStateの結線、private forbidden patchのcandidateなし実EDIT_CHECK failure/observed delta/permission/structure report、scope missと既知の許可外差分の前成功なし分類、明示repair限定の実cause lineage。D19確定準備の実選択成功attempt/parse/edit/generationとRevisionStateの完全一致・実parentRefs・保存物照合及び独立追記の元manifest digest確認。 完成施工：DIRECT非モデル要求の実plan/scope/authorization、明示PATCH/full SYMBOL、actual original-defect diagnosticを伴うREPAIR、候補不存在の許可外Patch拒否、actual PARSE_VALIDATE及び明示MODEL_SCOPE_CONTAINMENT NOT_APPLICABLE、元編集対象の独立EDIT_CHECK、LOWER gate、immutable RevisionState、旧タグ型oracle参照の解決。D19 worker READY selected revision pinの永続化、controller再開時の同一選択証明、DIRECT request/graph/input/authority/diagnosticの同一性、readback実遷移イベント・最新stageの結線を完成。",
+      "known_remaining": [],
+      "downstream_connections": [
+        {
+          "unit": "DI16",
+          "required": "Actual independent intent/clause/oracle and direct/modeled candidate requirement/structure/dynamic effect, HB, cleanup, ABI assertions. No expected answer supplied to model."
+        },
+        {
+          "unit": "DI18/DI19",
+          "required": "Connect actual guarded public worker to planDirectEdit/scope/processDirect or model generation/edit coordinator, explicit SELECTED_ATTEMPT on worker RESULT_COMMIT READY, pinSelectedRevision before quiescence/controller prepare, retainPublication only after observed commit and readback via inspect/verify. Direct editor input is trusted internal representation/payload/causal diagnostic in current frozen graph; public consumer must respect existing RunInput and actual authorization."
+        },
+        {
+          "unit": "DI22",
+          "required": "Keep immutable R7 compatibility and explicit migration/candidate format boundaries."
+        },
+        {
+          "unit": "DI24/QP17/QI17",
+          "required": "Only after ImplementationHandoff execute independent full edited/repaired/no-base, six patch operations, structural preservation and refusal/unknown/selection/commit population. No product quality evidence yet."
+        }
       ]
     }
   },
@@ -32,9 +47,9 @@
     "command": "javac --release 17 --add-modules jdk.incubator.foreign -encoding UTF-8 -d <private-index-class-output> <220 Java index blobs>",
     "exit_code": 0,
     "sources": 220,
-    "class_files": 2329,
-    "class_bytes": 11701355,
-    "staged_sources_sha256": "9db2dc738a57ca888937547b0d3df1812ceca90ba1aa07ea846015cf4e42e8cb",
+    "class_files": 2333,
+    "class_bytes": 11753456,
+    "staged_sources_sha256": "ef9d893865c73eb195c0afde1d16fef2528307d950d0b7062885233dbd49b02f",
     "diagnostic": "jdk.incubator.foreign module warning",
     "product_execution": "NOT_RUN",
     "quality": "NOT_RUN"
@@ -48,8 +63,8 @@
     },
     {
       "path": "src/main/java/aic/R8EditCandidateCoordinator.java",
-      "sha256": "6b0f6adf3d94ea7227122cd322508bad7b52a7083877d21a7618d7e7085fbb61",
-      "bytes": 16812,
+      "sha256": "39927fb07351983552498c7168e4e03bbcfe7edee1d048ccd90ad96eff5034f2",
+      "bytes": 24325,
       "unit": "DI17"
     },
     {
@@ -60,8 +75,8 @@
     },
     {
       "path": "src/main/java/aic/R8EditEvidence.java",
-      "sha256": "881c0ce65485ae17dd915714122fd4fece5991b6d867ad023682dfe06b8b3543",
-      "bytes": 28702,
+      "sha256": "e4b006bdd11fa2f2ac4460901230766f70be414303b8e8dfe15394d31c67478e",
+      "bytes": 28949,
       "unit": "DI17"
     },
     {
@@ -78,32 +93,38 @@
     },
     {
       "path": "src/main/java/aic/R8EditRepair.java",
-      "sha256": "de2ec4e6aafc722475795d764fd9bd7c006be3519ccad424ebc7fea42817dad6",
-      "bytes": 27563,
+      "sha256": "dbfe9cf96afad066b3afcafacc2a08551badc389f50e6696b20f4991275bbff8",
+      "bytes": 29074,
       "unit": "DI17"
     },
     {
       "path": "src/main/java/aic/R8EditRevision.java",
-      "sha256": "6f2412e3aebe9accfb27c792215578e55002baee19bdcc38dba522660e0504ef",
-      "bytes": 46169,
+      "sha256": "2aeb1c950a69d6e575b0955c728e42dca68155c7e4be6f11ee8dd4ed39441aba",
+      "bytes": 47409,
       "unit": "DI17"
     },
     {
       "path": "src/main/java/aic/R8EditTransaction.java",
-      "sha256": "ce852c1d9f34599512a47a6352bb89ba633de16a49de421a49742c63bf5457b0",
-      "bytes": 31529,
+      "sha256": "825d0a0e80348b5ef80ddb57dad4a88d92a059c115aa6370c48b3e1ebc57acfd",
+      "bytes": 32099,
       "unit": "DI17"
     },
     {
       "path": "src/main/java/aic/R8EvidenceManifest.java",
-      "sha256": "55019c1005f4f13a8beb2b6d5807f232fe8cde0e095d52d6962f270d9897f7ac",
-      "bytes": 99845,
+      "sha256": "b1efe3903c906236ba0ac5177c32dfbef2dacff3dc1a488a837fb473b2aa45a8",
+      "bytes": 107311,
       "unit": "DI17"
     },
     {
       "path": "src/main/java/aic/R8EvidenceReadback.java",
-      "sha256": "428f5fddb9cced66e1ad18e4c9428d7ebcad145c086748c41a9e5490eeba1ef6",
-      "bytes": 96306,
+      "sha256": "f2587bbac47bb55e2a24e7a78a2f89e723034902795896439babc06ff01a5b7d",
+      "bytes": 103838,
+      "unit": "DI17"
+    },
+    {
+      "path": "src/main/java/aic/R8IntentPlanner.java",
+      "sha256": "aa5415790e38d093c9761b0e56f542357edaa04f592b3bf0ee3de00ab4fcad5b",
+      "bytes": 44594,
       "unit": "DI17"
     },
     {
@@ -539,6 +560,12 @@
       "unit": "DI17"
     },
     {
+      "path": "src/main/java/aic/R8RequestScope.java",
+      "sha256": "3ed0432de97f6cac125280d38a3d8321b431b49e74fa919cc61861fae65593c6",
+      "bytes": 52522,
+      "unit": "DI17"
+    },
+    {
       "path": "src/main/java/aic/R8SemanticDemand.java",
       "sha256": "ccf9de14ab45294ca5bac65b51d98b7c24646571af6da0510c6c5b2a1deb56a0",
       "bytes": 67219,
@@ -558,8 +585,8 @@
     },
     {
       "path": "src/main/java/aic/R8StageJournal.java",
-      "sha256": "0c7f4dbd00049d07ce63fa20ae9dbad0d729bcebd0ffa327d2e45766bab1e87d",
-      "bytes": 92911,
+      "sha256": "4860c8407371ac3cf9eaff07f4b59f65c0734681eb3fba82d1a3b48684e076bc",
+      "bytes": 105867,
       "unit": "DI17"
     },
     {
@@ -681,5 +708,5 @@
   },
   "implementation_handoff": "NOT_CREATED",
   "quality": "NOT_RUN",
-  "resume": "DI12同一actor frame・nested share、scope retirement/worker/TLS実結線、全必須lowering実閉包。DI17 DIRECTの実施工及び確定時のsource/authority照合を完成させる。全要求を保持しDI24引渡しの後に独立品質工程。"
+  "resume": "DI17所有施工は完成。DI12同一actor frame・nested share・scope retirement/worker/TLS実結線、全必須lowering実閉包。全要求と下流DI16/18/22の依存を保持しDI24引渡し後に独立品質工程。"
 }

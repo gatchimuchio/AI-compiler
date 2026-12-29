@@ -34,6 +34,8 @@ final class R8EditEvidence {
             throw invalid("Actual running EDIT_CHECK attempt required");
         if(base.store!=store)throw invalid("Original base belongs to a different store");
         base.scope.requireCurrent(store);
+        if(journal.actualAttempt(operation.attemptId()).kind()==AttemptKind.DIRECT&&journal.directEditScope(operation.attemptId())!=base.scope)
+            throw invalid("Direct preservation requires the actual editor-authorized original scope");
         store.verifyPresent(resourceLedger);
         store.verifyPresent(accepted.reportRef());store.verifyPresent(accepted.typedRef());
         Map<String,Object> validation=store.readJson(accepted.reportRef());

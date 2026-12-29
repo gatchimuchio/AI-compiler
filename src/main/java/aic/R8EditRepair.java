@@ -27,28 +27,44 @@ final class R8EditRepair implements R8RepairAdmission.DefectResolver {
     Baseline baseline(String attempt){Baseline base=resolved.get(attempt);if(base==null)throw blocked("Actual repair baseline was not resolved for this attempt");return base;}
     @Override public synchronized R8RepairAdmission.Baseline observe(R8RepairAdmission.Context context){
         scope.requireCurrent(store);same(store.identity(),context.identity(),"Repair run");same(scope.requestRef(),context.request(),"Original repair request");same(scope.authorizationRef(),context.authorization(),"Original repair authorization");
+        return resolve(context.next().attemptId(),context.originalBase(),context.editContract(),context.authorization(),context.diagnostic(),context.previousGeneration(),context.failureClass());
+    }
+    /** Resolve the same actual original defect for an explicitly authorized direct repair, without a model attempt or repair dispatch. */
+    synchronized Baseline admitDirect(String attempt){
+        scope.requireCurrent(store);
+        if(scope.directEdit()==null||!scope.directEdit().causalDiagnostic().present())throw blocked("Direct repair lacks exact approved original diagnostic");
+        Map<String,Object> envelope=store.readJson(scope.requestRef());same("REPAIR",envelope.get("operation"),"Direct repair original operation");
+        R8RepairAdmission.Baseline observed=resolve(attempt,R8ModelAttemptRecord.taggedRef(envelope.get("base_symbol")),
+                R8ModelAttemptRecord.taggedRef(envelope.get("edit_contract")),scope.authorizationRef(),scope.directEdit().causalDiagnostic(),
+                none("Direct repair has no previous model generation"),R8RepairAdmission.FailureClass.DECLARED_BASE_DEFECT);
+        if(observed.baseClass()==R8RepairAdmission.BaseClass.VALID_BASE)throw blocked("Direct REPAIR requires an actual original-base defect");
+        return baseline(attempt);
+    }
+    private R8RepairAdmission.Baseline resolve(String attempt,ContentRef base,ContentRef editContract,ContentRef authorization,
+                                               ContentRef causalDiagnostic,ContentRef previousGeneration,R8RepairAdmission.FailureClass failureClass){
         store.verifyPresent(originalValidation);Map<String,Object> validation=store.readJson(originalValidation);
         same(selection.formatProfile,validation.get("format_profile"),"Actual original validated format");same(selection.semanticProfile,validation.get("semantic_profile"),"Actual original validated semantics");
         R8Schema.ofAsset("DP05_FinalValidationArtifacts.schema.json").validate("ValidationRecord",validation);
-        ContentRef base=context.originalBase();if(!base.equals(ContentRef.read(validation.get("raw_ref")))&&!base.equals(ContentRef.read(validation.get("canonical_ref"))))throw blocked("Original-base validation evidence identifies different bytes");
-        String attempt=context.next().attemptId(),id=prefix+"-"+attempt;Baseline baseline;
+        same(store.readJson(scope.requestRef()).get("target_profile"),validation.get("target_profile"),"Actual original validated target");
+        if(!base.equals(ContentRef.read(validation.get("raw_ref")))&&!base.equals(ContentRef.read(validation.get("canonical_ref"))))throw blocked("Original-base validation evidence identifies different bytes");
+        String id=prefix+"-"+attempt;Baseline baseline;
         R8RepairAdmission.BaseClass kind;ContentRef proof,permitted,eligible=none("No prior scope-closure preservation comparison required");
         if("PASS".equals(validation.get("status"))){
             baseline=admit(store,scope,selection,originalValidation,evidence.journal(),id);kind=R8RepairAdmission.BaseClass.VALID_BASE;proof=originalValidation;permitted=baseline.contractRef();
-            if(context.failureClass()==R8RepairAdmission.FailureClass.SCOPE_CLOSURE_MISS){
-                store.verifyPresent(context.previousGeneration());Map<String,Object> generation=store.readJson(context.previousGeneration());
+            if(failureClass==R8RepairAdmission.FailureClass.SCOPE_CLOSURE_MISS){
+                store.verifyPresent(previousGeneration);Map<String,Object> generation=store.readJson(previousGeneration);
                 String previous=Json.text(Json.object(generation.get("identity")).get("attempt_id"));
                 Map<String,Object> priorValidation=store.readJson(ContentRef.read(generation.get("validator_result_ref")));ContentRef actualCandidate=ContentRef.read(priorValidation.get("raw_ref"));R8EditEvidence.Comparison readOnly=evidence.compare(baseline,previous,actualCandidate,none("Prior failure was evaluated from actual validated candidate bytes"),ContentRef.read(generation.get("validator_result_ref")),id+"-scope-failed");
                 if(readOnly.status()!=R8StageJournal.Status.PASS)throw blocked("Prior scope-miss candidate does not independently establish original preservation");eligible=readOnly.observation();
             }
         }else{
-            ContentRef priorProof=none("Initial original defect"),priorScope=none("Initial original defect"),originalDiagnostic=context.diagnostic();
-            if(context.previousGeneration().present()){
-                Map<String,Object> generation=store.readJson(context.previousGeneration());R8Schema.ofAsset(R8ModelAttemptRecord.MODEL).validate("GenerationRecord",generation);
+            ContentRef priorProof=none("Initial original defect"),priorScope=none("Initial original defect"),originalDiagnostic=causalDiagnostic;
+            if(previousGeneration.present()){
+                Map<String,Object> generation=store.readJson(previousGeneration);R8Schema.ofAsset(R8ModelAttemptRecord.MODEL).validate("GenerationRecord",generation);
                 Map<String,Object> previousRequest=store.readJson(ContentRef.read(generation.get("request_ref")));R8Schema.ofAsset(R8ModelAttemptRecord.MODEL).validate("ModelRequest",previousRequest);
                 ContentRef planRef=ContentRef.read(previousRequest.get("repair_cause_ref"));if(!planRef.present())throw blocked("Previous failed attempt lacks admitted original-defect lineage");
                 Map<String,Object> previousPlan=store.readJson(planRef);R8Schema.ofAsset(R8ModelAttemptRecord.MODEL).validate("RepairPlan",previousPlan);
-                same(context.originalBase(),ContentRef.read(previousPlan.get("original_base_ref")),"Prior repair immutable base");same(context.editContract(),ContentRef.read(previousPlan.get("original_edit_contract_ref")),"Prior repair immutable edit contract");same(context.authorization(),ContentRef.read(previousPlan.get("authorization_ref")),"Prior repair immutable authorization");
+                same(base,ContentRef.read(previousPlan.get("original_base_ref")),"Prior repair immutable base");same(editContract,ContentRef.read(previousPlan.get("original_edit_contract_ref")),"Prior repair immutable edit contract");same(authorization,ContentRef.read(previousPlan.get("authorization_ref")),"Prior repair immutable authorization");
                 priorProof=ContentRef.read(previousPlan.get("defect_baseline_ref"));priorScope=ContentRef.read(previousPlan.get("permitted_repair_scope_ref"));store.verifyPresent(priorProof);store.verifyPresent(priorScope);
                 Map<String,Object> proofBody=store.readJson(priorProof);
                 if("DECLARED_MISSING_FIELD".equals(previousPlan.get("base_class")))originalDiagnostic=verifyWitnessOriginal(store,base,proofBody);
@@ -58,9 +74,9 @@ final class R8EditRepair implements R8RepairAdmission.DefectResolver {
             Map<String,Object> diagnostic=store.readJson(originalDiagnostic);R8Schema.ofAsset("DP19_Evidence.draft.schema.json").validate("Diagnostic",diagnostic);
             if(!Json.array(validation.get("diagnostics")).contains(diagnostic))throw blocked("Actual original semantic validation does not establish this diagnostic");
             if(!Set.of("FAIL","REJECTED").contains(validation.get("status")))throw blocked("Original validation did not observe a definite known defect");
-            Map<String,Object> envelope=store.readJson(scope.requestRef());ContentRef contractRef=R8ModelAttemptRecord.taggedRef(envelope.get("edit_contract"));same(context.editContract(),contractRef,"Original repair contract");
+            Map<String,Object> envelope=store.readJson(scope.requestRef());ContentRef contractRef=R8ModelAttemptRecord.taggedRef(envelope.get("edit_contract"));same(editContract,contractRef,"Original repair contract");
             Map<String,Object> contractValue=store.readJson(contractRef);R8Schema.ofAsset(EDIT).validate("EditContract",contractValue);Contract contract=new Contract(contractRef,contractValue);
-            same(base,contract.base,"Original edit base");same(context.authorization(),contract.authorization,"Original edit authorization");same(selection.formatProfile,contractValue.get("base_format"),"Original format profile");same(selection.semanticProfile,contractValue.get("target_semantics"),"Original semantic profile");
+            same(base,contract.base,"Original edit base");same(authorization,contract.authorization,"Original edit authorization");same(selection.formatProfile,contractValue.get("base_format"),"Original format profile");same(selection.semanticProfile,contractValue.get("target_semantics"),"Original semantic profile");
             Span diagnosed=sourceSpan(diagnostic,base);R8EditGraph graph;Defect defect=null;
             try {graph=decode(store,scope.grant().profile(),selection,base);}catch(R8SymbolJson.Fault structural){
                 if(!Set.of("REQUIRED_FIELD_MISSING","WRONG_ARITY").contains(structural.reason())||!intersects(diagnosed,structural.span()))throw blocked("Raw original structural defect has no unique admitted missing-position proof");
@@ -79,13 +95,13 @@ final class R8EditRepair implements R8RepairAdmission.DefectResolver {
                 if(uses.size()!=1||graph.unresolvedReferences.size()!=1||graph.unresolved.size()!=1)throw blocked("Actual invalid-reference occurrence is not independently unique");
                 UnresolvedReference use=uses.get(0);Selector selector=use.consumer();if(!contract.permits(selector)||contract.protects(selector))throw preservation("Actual invalid reference is outside original grant");
                 Fragment fragment=graph.fragment(selector.entity(),selector.path(),false);same(use.id(),fragment.value(),"Actual invalid lexical reference");
-                structure=priorProof.present()?priorProof:retainInvalidReference(context,graph,contract,selector,fragment,structure,id);if(priorProof.present()){Map<String,Object> retained=store.readJson(structure);Map<String,Object> required=Json.object(array(retained.get("required_permissions")).get(0));same(selector.wire(),required.get("selector"),"Immutable original invalid-reference field");same(priorProof,priorScope,"Immutable original invalid-reference scope");}kind=R8RepairAdmission.BaseClass.STRUCTURAL_INVALID_REFERENCE;proof=structure;permitted=structure;
+                structure=priorProof.present()?priorProof:retainInvalidReference(attempt,causalDiagnostic,graph,contract,selector,fragment,structure,id);if(priorProof.present()){Map<String,Object> retained=store.readJson(structure);Map<String,Object> required=Json.object(array(retained.get("required_permissions")).get(0));same(selector.wire(),required.get("selector"),"Immutable original invalid-reference field");same(priorProof,priorScope,"Immutable original invalid-reference scope");}kind=R8RepairAdmission.BaseClass.STRUCTURAL_INVALID_REFERENCE;proof=structure;permitted=structure;
             }
                         baseline=new Baseline(store,scope,contract,graph,originalValidation,structure,witness,selection,"UNIQUE_PARSEABLE_DEFECT");
-            if(context.failureClass()==R8RepairAdmission.FailureClass.SCOPE_CLOSURE_MISS){Map<String,Object> generation=store.readJson(context.previousGeneration());String previous=Json.text(Json.object(generation.get("identity")).get("attempt_id"));ContentRef validationRef=ContentRef.read(generation.get("validator_result_ref"));Map<String,Object> candidateValidation=store.readJson(validationRef);ContentRef actualCandidate=ContentRef.read(candidateValidation.get("raw_ref"));R8EditEvidence.Comparison readOnly=evidence.compare(baseline,previous,actualCandidate,none("Actual prior candidate evaluated against exact original"),validationRef,id+"-scope-failed");if(readOnly.status()!=R8StageJournal.Status.PASS)throw blocked("Prior scope-miss repair lacks actual original preservation");eligible=readOnly.observation();}
+            if(failureClass==R8RepairAdmission.FailureClass.SCOPE_CLOSURE_MISS){Map<String,Object> generation=store.readJson(previousGeneration);String previous=Json.text(Json.object(generation.get("identity")).get("attempt_id"));ContentRef validationRef=ContentRef.read(generation.get("validator_result_ref"));Map<String,Object> candidateValidation=store.readJson(validationRef);ContentRef actualCandidate=ContentRef.read(candidateValidation.get("raw_ref"));R8EditEvidence.Comparison readOnly=evidence.compare(baseline,previous,actualCandidate,none("Actual prior candidate evaluated against exact original"),validationRef,id+"-scope-failed");if(readOnly.status()!=R8StageJournal.Status.PASS)throw blocked("Prior scope-miss repair lacks actual original preservation");eligible=readOnly.observation();}
         }
         resolved.put(attempt,baseline);
-        return new R8RepairAdmission.Baseline(kind,base,baseline.contractRef(),context.diagnostic(),proof,permitted,eligible);
+        return new R8RepairAdmission.Baseline(kind,base,baseline.contractRef(),causalDiagnostic,proof,permitted,eligible);
     }
     static ContentRef verifyWitnessOriginal(R8EvidenceStore store,ContentRef base,Map<String,Object> witness){
         R8Schema.ofAsset(EDIT).validate("AbsentPathWitness",witness);same(base,ContentRef.read(witness.get("base_ref")),"Witness exact original base");same(base.sha256(),witness.get("base_hash"),"Witness exact original digest");same(descriptorHash(),witness.get("schema_descriptor_hash"),"Witness descriptor generation");
@@ -122,11 +138,11 @@ final class R8EditRepair implements R8RepairAdmission.DefectResolver {
         Map<String,Object> witness=Json.obj("schema","AIC.AbsentPathWitness/1","witness_id",id+"-absence","base_ref",base.wire(),"base_hash",base.sha256(),"entity",defect.selector().entity().wire(),"field_path",defect.selector().path().stream().map(Step::wire).toList(),"schema_descriptor_hash",descriptorHash(),"absence_kind",defect.kind(),"observed_parent_ref",observed.wire(),"neighbor_identity_ref",neighbors.wire(),"diagnostic_ref",diagnostic.wire(),"authorization_ref",contract.authorization.wire());
         return store.putJson(id+"-absence-witness",EDIT,"AbsentPathWitness",witness);
     }
-    private ContentRef retainInvalidReference(R8RepairAdmission.Context context,R8EditGraph graph,Contract contract,Selector selector,Fragment fragment,ContentRef inventory,String id){
-        ContentRef cause=metadata(store,scope.grant().profile(),id+"-invalid-original-fragment",Json.obj("base_ref",contract.base.wire(),"selector",selector.wire(),"actual_lexical_value",fragment.value(),"diagnostic_ref",context.diagnostic().wire()));
+    private ContentRef retainInvalidReference(String attempt,ContentRef diagnostic,R8EditGraph graph,Contract contract,Selector selector,Fragment fragment,ContentRef inventory,String id){
+        ContentRef cause=metadata(store,scope.grant().profile(),id+"-invalid-original-fragment",Json.obj("base_ref",contract.base.wire(),"selector",selector.wire(),"actual_lexical_value",fragment.value(),"diagnostic_ref",diagnostic.wire()));
         List<Map<String,Object>> entries=new ArrayList<>();for(Entity entity:graph.entities.values())entries.add(Json.obj("kind","RETAINED","before",R8StageJournal.known(identity(entity)),"after",R8StageJournal.na("No candidate exists during defect admission"),"before_location",R8StageJournal.na("Exact declaration in retained original inventory"),"after_location",R8StageJournal.na("No candidate"),"old_source_span",R8StageJournal.unknown("See retained original inventory and exact raw source"),"new_source_span",R8StageJournal.na("No candidate"),"authorization_ref",contract.ref.wire()));
         Map<String,Object> required=Json.obj("selector",selector.wire(),"kind","FIELD_EXACT","reason","Actual uniquely identified invalid reference lexical occurrence","affected_relation_ref",cause.wire(),"expected_scope_ref",contract.ref.wire());
-        Map<String,Object> structure=Json.obj("schema","AIC.StructureMap/1","identity",store.identity().wire(),"attempt_id",context.next().attemptId(),"original_base_ref",contract.base.wire(),"candidate_ref",none("No candidate during original defect admission").wire(),"descriptor_sha256",descriptorHash(),"identity_entries",entries,"original_relation_graph_ref",inventory.wire(),"candidate_relation_graph_ref",none("No candidate during original defect admission").wire(),"original_to_candidate_relation_differences",List.of(),"required_permissions",List.of(required),"structural_comparison_state","PASS");
+        Map<String,Object> structure=Json.obj("schema","AIC.StructureMap/1","identity",store.identity().wire(),"attempt_id",attempt,"original_base_ref",contract.base.wire(),"candidate_ref",none("No candidate during original defect admission").wire(),"descriptor_sha256",descriptorHash(),"identity_entries",entries,"original_relation_graph_ref",inventory.wire(),"candidate_relation_graph_ref",none("No candidate during original defect admission").wire(),"original_to_candidate_relation_differences",List.of(),"required_permissions",List.of(required),"structural_comparison_state","PASS");
         return store.putJson(id+"-invalid-original-structure",REVISION,"StructureMap",structure);
     }
 
