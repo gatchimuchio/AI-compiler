@@ -69,7 +69,7 @@ final class R8NativeOrdinaryStorageView {
     }
     private static Reg refScopeIsFrame(R8WordBuilder b,R8NativeStorageCustody.Context context){return eq(b,context.source().kind(),b.literal(R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME")));}
     /** Exact ordinary ancestry; never classify a derived child as an unrelated local lease. */
-    private static Reg ancestor(R8WordBuilder b,Reg directory,Reference reference,Reg wanted,Label invalid){
+    static Reg ancestor(R8WordBuilder b,Reg directory,Reference reference,Reg wanted,Label invalid){
         String l="LeaseRecord";Table leases=table(b,directory,l,invalid);Reg current=b.fresh(),visited=b.fresh(),found=b.fresh();
         b.move(current,reference.leaseId());b.literal(visited,0);b.literal(found,0);Label scan=b.label("ordinary-storage-ancestor"),match=b.label("ordinary-storage-entry-ancestor"),done=b.label("ordinary-storage-ancestry-proven");
         b.mark(scan);b.branchZero(current,done);require(b,ult(b,visited,leases.used()),invalid);Reg lease=lookup(b,leases,current,invalid);

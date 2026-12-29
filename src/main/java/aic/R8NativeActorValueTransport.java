@@ -19,6 +19,7 @@ import static aic.R8NativeGuardLowering.*;
 /** Actual gated actor argument transport of immutable values and explicitly authorized raw bits. */
 final class R8NativeActorValueTransport {
     private static final int GRANT_WORDS=71;
+    static int receiptWords(){return GRANT_WORDS+11;}
     record Binding(Reg resourceReservation,Reg startIntent,Reg entryPlan,Reg argsEnvelope,Reg occurrence,Reg semanticSite,Reg ordinal,Reg piece,Reg type,Reg mode,
                    Reg registry,Reg realm,Reg realmId,Reg realmGeneration,Reg admissionReservation,Reg actorAuthorization,
                    Reg sourceActor,Reg sourceGeneration,Reg sourceScope,Reg sourceSlot,Reg sourceSequence,Reg sourceAdmission,
@@ -54,6 +55,10 @@ final class R8NativeActorValueTransport {
                    Reg retention,Reg lifetimeEvidence,Reg loanEvidence,Reg event,Reg clock,Reg observation,List<Reg> retained){
         Receipt{path=List.copyOf(path);retained=List.copyOf(retained);}
         List<Reg> words(){List<Reg> actual=new ArrayList<>(List.of(active,source,recipient,length,sourceLifetime,retention,lifetimeEvidence,loanEvidence,event,clock,observation));actual.addAll(retained);return List.copyOf(actual);}
+        Binding originalBinding(){if(retained.size()!=GRANT_WORDS)throw invalid("Actual retained actor argument receipt geometry differs");return new Binding(retained.get(0),retained.get(1),retained.get(2),retained.get(3),retained.get(4),retained.get(5),retained.get(6),retained.get(7),retained.get(8),retained.get(9),retained.get(10),retained.get(11),retained.get(12),retained.get(13),retained.get(14),retained.get(15),retained.get(16),retained.get(17),retained.get(18),retained.get(19),retained.get(20),retained.get(21),retained.get(22),retained.get(23),retained.get(24),retained.get(25),retained.get(26),retained.get(27),retained.get(28));}
+        Source originalSource(){if(retained.size()!=GRANT_WORDS)throw invalid("Actual retained actor argument receipt geometry differs");return new Source(retained.get(29),retained.get(30),retained.get(31),retained.get(32),retained.get(33),retained.get(34),retained.get(35),retained.get(36),retained.get(37),retained.get(38),retained.get(39),retained.get(40),retained.get(41),retained.get(42),retained.get(43),retained.get(44),retained.get(45),retained.get(46),retained.get(47),retained.get(48),retained.get(49),retained.get(50),retained.get(51),retained.get(52),retained.get(53),retained.get(54),retained.get(55));}
+        List<Reg> originalReservation(){return retained.subList(56,62);}
+        List<Reg> originalRawRecipient(){return retained.subList(62,71);}
     }
     record Publication(List<Slot> arguments,List<Receipt> receipts){Publication{arguments=List.copyOf(arguments);receipts=List.copyOf(receipts);}}
     private R8NativeActorValueTransport(){}

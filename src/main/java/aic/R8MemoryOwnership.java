@@ -35,6 +35,12 @@ final class R8MemoryOwnership {
         ContentRef externalParcelSettlement(Scope recipient,Value value,ContentRef actualSettlement);
         ContentRef authorizeActorHandoff(Step step,Scope source,Scope recipient,List<BoundaryInput> inputs,ContentRef actualPlan);
         ContentRef confirmActorHandoff(Step step,Scope source,Scope recipient,List<BoundaryInput> inputs,List<Value> received,ContentRef actualTransition);
+        ContentRef authorizeEscrowHandoff(Step step,Scope source,Scope escrow,List<BoundaryInput> inputs,ContentRef actualPlan);
+        ContentRef confirmEscrowHandoff(Step step,Scope source,Scope escrow,List<BoundaryInput> inputs,List<Value> received,ContentRef actualTransition);
+        ContentRef confirmEscrowParcel(Step step,Scope source,Scope escrow,Value original,Value received,ContentRef actualTransition);
+        ContentRef confirmActorResult(Step step,Scope escrow,Scope recipient,Value original,Value received,ContentRef actualTransition);
+        ContentRef confirmBorrowReturn(Step step,Scope source,Scope recipient,Value original,Value received,ContentRef actualSettlement);
+        ContentRef confirmDetachedResult(Scope escrow,Scope supervisor,Value original,Value retained,ContentRef actualSettlement);
     }
     private record Key(Scope scope,String valueId){}
     private record LeafId(String runId,BigInteger descriptorId){}
@@ -280,7 +286,7 @@ final class R8MemoryOwnership {
     }
     static final class CallParcel {
         private final R8MemoryOwnership producer;private final Scope recipient;private final Slot source;private final Value value;private final BoundaryMode mode;
-        private final ContentRef started;private Slot bound;private boolean closed;
+        private final ContentRef started;private Slot bound;private boolean closed,unknown;
         private CallParcel(R8MemoryOwnership producer,Scope recipient,Slot source,Value value,BoundaryMode mode,ContentRef started){this.producer=producer;this.recipient=recipient;this.source=source;this.value=value;this.mode=mode;this.started=started;}
         Value value(){return value;}BoundaryMode mode(){return mode;}ContentRef evidence(){return started;}R8MemoryOwnership producer(){return producer;}Slot boundSlot(){return bound;}Scope recipient(){return recipient;}
     }
@@ -343,17 +349,30 @@ final class R8MemoryOwnership {
         store.verifyPresent(authority.externalParcelSettlement(batch.to,stored,actualSettlement));
     }
     synchronized BoundaryBatch prepareActorBoundary(Step step,Scope from,Scope to,List<BoundaryInput> inputs,ContentRef actualPlan){
-        scope(step,from);if(from.actor().equals(to.actor()))throw fault("Cross-actor handoff requires distinct actual actor identity");store.verifyPresent(actualPlan);
+        if(from.actor().equals(to.actor()))throw fault("Cross-actor handoff requires distinct actual actor identity");return prepareObservedBoundary(step,from,to,inputs,actualPlan,false);
+    }
+    synchronized BoundaryBatch prepareEscrowBoundary(Step step,Scope from,Scope escrow,List<BoundaryInput> inputs,ContentRef actualPlan){
+        if(!from.actor().equals(escrow.actor())||from.equals(escrow)||escrow.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER)throw fault("Actual actor-owned result escrow required");
+        return prepareObservedBoundary(step,from,escrow,inputs,actualPlan,true);
+    }
+    private BoundaryBatch prepareObservedBoundary(Step step,Scope from,Scope to,List<BoundaryInput> inputs,ContentRef actualPlan,boolean escrow){
+        scope(step,from);store.verifyPresent(actualPlan);
         Set<Slot> moved=new LinkedHashSet<>();admitOwnerState(BigInteger.valueOf(inputs.size()),ZERO);
         for(BoundaryInput input:inputs){Value value=input.actual();R8LogicalValue.actual(graph,value.type());leaves(value);if(input.source()!=null&&(!from.equals(input.source().scope())||at(input.source(),List.of())!=value))throw fault("Actual cross-actor argument source differs");
             if(input.mode()==BoundaryMode.COPY){if(!value.type().copyable())throw fault("Cross-actor copy would duplicate linear owner");}
             else{if(!moved.add(input.source()))throw fault("Cross-actor handoff duplicates owned source");preflightTransfer(step,input.source(),List.of(),value);}}
-        store.verifyPresent(authority.authorizeActorHandoff(step,from,to,inputs,actualPlan));return new BoundaryBatch(this,step,from,to,inputs);
+        store.verifyPresent(escrow?authority.authorizeEscrowHandoff(step,from,to,inputs,actualPlan):authority.authorizeActorHandoff(step,from,to,inputs,actualPlan));return new BoundaryBatch(this,step,from,to,inputs);
     }
     synchronized List<CallParcel> startActorBoundary(BoundaryBatch batch,List<Value> received,ContentRef actualTransition){
-        if(batch==null||batch.owner!=this||batch.consumed||batch.from.actor().equals(batch.to.actor())||received.size()!=batch.inputs.size())throw fault("Exact pending cross-actor ownership handoff required");scope(batch.step,batch.from);store.verifyPresent(actualTransition);
-        for(int i=0;i<received.size();i++){BoundaryInput input=batch.inputs.get(i);Value value=received.get(i);if(!input.actual().type().equals(value.type()))throw fault("Cross-actor handoff changed exact TypeId");leaves(value);if(input.source()!=null){live(input.source(),List.of());if(input.mode()!=BoundaryMode.COPY)unreserved(input.source(),List.of());}}
-        store.verifyPresent(authority.confirmActorHandoff(batch.step,batch.from,batch.to,batch.inputs,received,actualTransition));List<CallParcel> parcels=new ArrayList<>();
+        if(batch==null||batch.from.actor().equals(batch.to.actor()))throw fault("Exact pending cross-actor ownership handoff required");return startObservedBoundary(batch,received,actualTransition,false);
+    }
+    synchronized List<CallParcel> startEscrowBoundary(BoundaryBatch batch,List<Value> received,ContentRef actualTransition){
+        if(batch==null||!batch.from.actor().equals(batch.to.actor())||batch.from.equals(batch.to)||batch.to.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER)throw fault("Exact pending actor result escrow handoff required");return startObservedBoundary(batch,received,actualTransition,true);
+    }
+    private List<CallParcel> startObservedBoundary(BoundaryBatch batch,List<Value> received,ContentRef actualTransition,boolean escrow){
+        if(batch.owner!=this||batch.consumed||received.size()!=batch.inputs.size())throw fault("Exact pending ownership handoff required");scope(batch.step,batch.from);store.verifyPresent(actualTransition);
+        for(int i=0;i<received.size();i++){BoundaryInput input=batch.inputs.get(i);Value value=received.get(i);verifyTransportedValue(input.actual(),value,batch.to);leaves(value);if(input.source()!=null){live(input.source(),List.of());if(input.mode()!=BoundaryMode.COPY)unreserved(input.source(),List.of());}}
+        store.verifyPresent(escrow?authority.confirmEscrowHandoff(batch.step,batch.from,batch.to,batch.inputs,received,actualTransition):authority.confirmActorHandoff(batch.step,batch.from,batch.to,batch.inputs,received,actualTransition));List<CallParcel> parcels=new ArrayList<>();
         for(int i=0;i<received.size();i++){BoundaryInput input=batch.inputs.get(i);Value value=received.get(i);if(input.mode()==BoundaryMode.MOVE)consume(input.source(),List.of());else if(input.mode()==BoundaryMode.LOAN&&!input.source().type().copyable()){suspendedLoans.add(input.source());for(Leaf leaf:input.source().leaves)owners.remove(leaf.id(),input.source());}
             parcels.add(new CallParcel(this,batch.to,input.source(),value,input.mode(),actualTransition));}
         batch.consumed=true;return List.copyOf(parcels);
@@ -366,26 +385,71 @@ final class R8MemoryOwnership {
         batch.consumed=true;return List.copyOf(parcels);
     }
     synchronized Slot bindParcel(Step step,Scope recipient,String valueId,CallParcel parcel){
-        scope(step,recipient);if(parcel==null||parcel.closed||parcel.bound!=null||!recipient.equals(parcel.recipient))throw fault("Call/return parcel absent, stale or wrong frame");store.verifyPresent(parcel.started);
+        scope(step,recipient);if(parcel==null||parcel.closed||parcel.unknown||parcel.bound!=null||!recipient.equals(parcel.recipient))throw fault("Call/return parcel absent, stale or wrong frame");store.verifyPresent(parcel.started);
         result(step,valueId,parcel.value);List<Leaf> ids=leaves(parcel.value);Key key=new Key(recipient,valueId);preflightDestination(key,Set.of());checkAvailable(ids,Set.of());store.verifyPresent(authority.introduce(step,recipient,valueId,parcel.value));
         Slot slot=publish(key,step,parcel.value,ids,null);parcel.bound=slot;return slot;
     }
     synchronized CallParcel forwardParcel(CallParcel parcel,Scope destination,ContentRef actualTransfer){
-        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.mode==BoundaryMode.LOAN||!parcel.recipient.actor().equals(destination.actor()))throw fault("Actual unbound private return transfer required");store.verifyPresent(actualTransfer);store.verifyPresent(authority.externalParcelSettlement(parcel.recipient,parcel.value,actualTransfer));parcel.closed=true;return new CallParcel(this,destination,parcel.source,parcel.value,parcel.mode,actualTransfer);
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN||!parcel.recipient.actor().equals(destination.actor()))throw fault("Actual unbound private return transfer required");store.verifyPresent(actualTransfer);store.verifyPresent(authority.externalParcelSettlement(parcel.recipient,parcel.value,actualTransfer));parcel.closed=true;return new CallParcel(this,destination,parcel.source,parcel.value,parcel.mode,actualTransfer);
+    }
+    synchronized CallParcel forwardActorResult(Step step,CallParcel parcel,Scope destination,Value received,ContentRef actualTransfer){
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN||parcel.recipient.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||parcel.recipient.actor().equals(destination.actor())||!step.actor.equals(destination.actor()))throw fault("Actual unbound actor escrow result required");
+        store.verifyPresent(actualTransfer);verifyTransportedValue(parcel.value,received,destination);leaves(received);
+        store.verifyPresent(authority.confirmActorResult(step,parcel.recipient,destination,parcel.value,received,actualTransfer));
+        parcel.closed=true;return new CallParcel(this,destination,parcel.source,received,parcel.mode,actualTransfer);
+    }
+    synchronized void confirmActorResultValue(Step step,Scope escrow,Scope destination,Value original,Value received,ContentRef actualTransfer){
+        if(escrow.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||escrow.actor().equals(destination.actor())||!step.actor.equals(destination.actor()))throw fault("Actual actor result scope transition required");store.verifyPresent(actualTransfer);verifyTransportedValue(original,received,destination);if(!leaves(received).isEmpty())throw fault("Actual result has unbound linear owner population");store.verifyPresent(authority.confirmActorResult(step,escrow,destination,original,received,actualTransfer));
+    }
+    synchronized boolean hasOwnedLeaves(Value value){return value!=null&&!leaves(value).isEmpty();}
+    synchronized void settleDetachedResult(CallParcel parcel,Scope escrow,Scope supervisor,Value original,Value retained,ContentRef settlement){
+        if(escrow.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||escrow.equals(supervisor))throw fault("Actual detached result supervisor custody required");store.verifyPresent(settlement);
+        if(parcel!=null&&(parcel.producer!=this||!parcel.recipient.equals(escrow)||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN||parcel.value!=original))throw fault("Actual unbound detached result parcel differs");
+        if(retained!=null){verifyTransportedValue(original,retained,supervisor);leaves(retained);}store.verifyPresent(authority.confirmDetachedResult(escrow,supervisor,original,retained,settlement));if(parcel!=null)parcel.closed=true;
+    }
+    synchronized CallParcel forwardEscrowParcel(Step step,CallParcel parcel,Scope escrow,Value received,ContentRef actualTransfer){
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN||escrow.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER||!parcel.recipient.actor().equals(escrow.actor())||parcel.recipient.equals(escrow)||!step.actor.equals(escrow.actor()))throw fault("Actual unbound actor return parcel for escrow required");
+        store.verifyPresent(actualTransfer);verifyTransportedValue(parcel.value,received,escrow);leaves(received);store.verifyPresent(authority.confirmEscrowParcel(step,parcel.recipient,escrow,parcel.value,received,actualTransfer));parcel.closed=true;
+        return new CallParcel(this,escrow,parcel.source,received,parcel.mode,actualTransfer);
+    }
+    synchronized void holdActorResultUnknown(CallParcel parcel,ContentRef actual){
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null)throw fault("Actual actor result parcel required");store.verifyPresent(actual);parcel.unknown=true;
+    }
+    private void verifyTransportedValue(Value original,Value received,Scope destination){
+        record Pair(Value original,Value received){}
+        var pending=new ArrayDeque<Pair>();pending.add(new Pair(original,received));
+        while(!pending.isEmpty()){
+            checkpoint.check();var pair=pending.removeLast();Value before=pair.original(),after=pair.received();
+            if(before==null||after==null){if(before!=after)throw fault("Actual actor transfer changed payload presence");continue;}
+            if(!before.type().equals(after.type()))throw fault("Actual actor transfer changed exact TypeId");
+            if(before instanceof R8LogicalValue.Sequence left&&after instanceof R8LogicalValue.Sequence right){
+                if(left.values().size()!=right.values().size())throw fault("Actual actor transfer changed aggregate extent");for(int i=0;i<left.values().size();i++)pending.add(new Pair(left.values().get(i),right.values().get(i)));
+            }else if(before instanceof R8LogicalValue.Union left&&after instanceof R8LogicalValue.Union right){
+                if(!left.member().equals(right.member()))throw fault("Actual actor transfer changed union member");pending.add(new Pair(left.payload(),right.payload()));
+            }else if(before instanceof R8LogicalValue.Variant left&&after instanceof R8LogicalValue.Variant right){
+                if(!left.tag().equals(right.tag()))throw fault("Actual actor transfer changed variant tag");pending.add(new Pair(left.payload(),right.payload()));
+            }else if(before instanceof Protected left&&after instanceof Protected right){
+                var a=left.identity();var b=right.identity();store.verifyPresent(b.evidence());identities.verifyCurrent(after.type(),b);
+                if(!a.runId().equals(b.runId())||!a.generation().equals(b.generation())||!Objects.equals(a.allocationIdentity(),b.allocationIdentity())||!Objects.equals(a.byteOffset(),b.byteOffset())||!Objects.equals(a.length(),b.length())||!Objects.equals(a.capacity(),b.capacity()))throw fault("Actual actor successor changed backing identity or typed extent");
+                if(Set.of(TypeKind.REFERENCE,TypeKind.DYNAMIC_ARRAY).contains(after.type().kind())&&!b.actorIdentity().equals(Long.toString(destination.actor().actorId())))throw fault("Actual memory successor holder differs from recipient");
+                if(after.type().kind()==TypeKind.FUNCTION_REF&&!a.objectIdentity().equals(b.objectIdentity()))throw fault("Actual actor transfer changed function identity");
+                if(after.type().kind()==TypeKind.EFFECT_TOKEN&&!a.actorIdentity().equals(b.actorIdentity()))throw fault("Existing effect token chain cannot change actor");
+            }else if(before instanceof R8LogicalValue.SymbolicAddress||after instanceof R8LogicalValue.SymbolicAddress||!before.equals(after))throw fault("Actual actor transfer changed logical value bits");
+        }
     }
     synchronized CallParcel reshapeParcel(CallParcel parcel,Value exact,ContentRef actualTransform){
-        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.mode==BoundaryMode.LOAN)throw fault("Unbound MOVE/COPY parcel required");store.verifyPresent(actualTransform);
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN)throw fault("Unbound MOVE/COPY parcel required");store.verifyPresent(actualTransform);
         Set<LeafId> a=new LinkedHashSet<>(),b=new LinkedHashSet<>();for(Leaf leaf:leaves(parcel.value))a.add(leaf.id());for(Leaf leaf:leaves(exact))b.add(leaf.id());if(!a.equals(b))throw fault("Typed parcel projection would drop or duplicate a live owner");
         parcel.closed=true;return new CallParcel(this,parcel.recipient,parcel.source,exact,parcel.mode,actualTransform);
     }
     synchronized void settleExternalParcel(CallParcel parcel,ContentRef actualSettlement){
-        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.mode==BoundaryMode.LOAN)throw fault("Actual unbound transfer required");store.verifyPresent(actualSettlement);store.verifyPresent(authority.externalParcelSettlement(parcel.recipient,parcel.value,actualSettlement));parcel.closed=true;
+        if(parcel==null||parcel.producer!=this||parcel.bound!=null||parcel.closed||parcel.unknown||parcel.mode==BoundaryMode.LOAN)throw fault("Actual unbound transfer required");store.verifyPresent(actualSettlement);store.verifyPresent(authority.externalParcelSettlement(parcel.recipient,parcel.value,actualSettlement));parcel.closed=true;
     }
-    synchronized CallParcel returnLoan(Step step,CallParcel parcel,Scope recipient,ContentRef actualSettlement,boolean originalLeaseRemainsLive){
-        if(parcel==null||parcel.mode!=BoundaryMode.LOAN||parcel.closed||parcel.bound==null||parcel.bound.owner!=this)throw fault("Actual bound call loan required for a returning lease");
+    synchronized CallParcel returnLoan(Step step,CallParcel parcel,Scope recipient,Value received,ContentRef actualSettlement,boolean originalLeaseRemainsLive){
+        if(parcel==null||parcel.mode!=BoundaryMode.LOAN||parcel.closed||parcel.unknown||parcel.bound==null||parcel.bound.owner!=this)throw fault("Actual bound call loan required for a returning lease");
         scope(step,parcel.bound.scope());store.verifyPresent(actualSettlement);Value selected=at(parcel.bound,List.of());if(!selected.type().copyable()&&originalLeaseRemainsLive)throw fault("Returning an exclusive loan cannot preserve a second owner");
-        preflightTransfer(step,parcel.bound,List.of(),selected);consume(parcel.bound,List.of());parcel.closed=true;parcel.producer.restoreLoan(parcel,originalLeaseRemainsLive);
-        return new CallParcel(this,recipient,parcel.bound,selected,selected.type().copyable()?BoundaryMode.COPY:BoundaryMode.MOVE,actualSettlement);
+        unreserved(parcel.bound,List.of());verifyTransportedValue(selected,Objects.requireNonNull(received,"Actual returning loan successor required"),recipient);leaves(received);store.verifyPresent(authority.confirmBorrowReturn(step,parcel.bound.scope(),recipient,selected,received,actualSettlement));consume(parcel.bound,List.of());parcel.closed=true;parcel.producer.restoreLoan(parcel,originalLeaseRemainsLive);
+        return new CallParcel(this,recipient,parcel.bound,received,selected.type().copyable()?BoundaryMode.COPY:BoundaryMode.MOVE,actualSettlement);
     }
     synchronized void closeBorrowedParcel(CallParcel parcel,ContentRef actualSettlement,boolean originalLeaseRemainsLive){
         if(parcel==null||parcel.mode!=BoundaryMode.LOAN||parcel.closed||parcel.producer==null)throw fault("Actual pending loan parcel required");store.verifyPresent(actualSettlement);
@@ -398,9 +462,14 @@ final class R8MemoryOwnership {
         if(liveAfter){for(Leaf leaf:parcel.source.leaves){if(owners.putIfAbsent(leaf.id(),parcel.source)!=null)throw fault("Unexpected live owner after call loan");}}
         else consume(parcel.source,List.of());
     }
-    synchronized void consumeProtectedControl(Step step,Scope scope,Protected control,ContentRef actual){
+    private record ControlPath(Slot owner,List<PathStep> path){}
+    private ControlPath protectedControl(Step step,Scope scope,Protected control,ContentRef actual){
         scope(step,scope);store.verifyPresent(actual);LeafId key=new LeafId(control.identity().runId(),control.identity().descriptorId());Slot owner=owners.get(key);if(owner==null||!owner.scope().equals(scope))throw fault("No actual live scoped control-token owner");
-        List<PathStep> path=null;for(Leaf leaf:owner.leaves)if(leaf.id().equals(key)){path=leaf.path();break;}if(path==null||at(owner,path)!=control)throw fault("Actual scoped control-token path differs");preflightTransfer(step,owner,path,control);consume(owner,path);
+        List<PathStep> path=null;for(Leaf leaf:owner.leaves)if(leaf.id().equals(key)){path=leaf.path();break;}if(path==null||at(owner,path)!=control)throw fault("Actual scoped control-token path differs");preflightTransfer(step,owner,path,control);return new ControlPath(owner,path);
+    }
+    synchronized void preflightProtectedControl(Step step,Scope scope,Protected control,ContentRef actual){protectedControl(step,scope,control,actual);}
+    synchronized void consumeProtectedControl(Step step,Scope scope,Protected control,ContentRef actual){
+        ControlPath selected=protectedControl(step,scope,control,actual);consume(selected.owner(),selected.path());
     }
     synchronized CallParcel startReservedCleanup(Step step,CleanupReservation entry,Scope recipient,BoundaryMode mode,ContentRef actualStart){
         requireCleanup(entry);scope(step,entry.slot.scope());store.verifyPresent(actualStart);Value value=at(entry.slot,entry.path);

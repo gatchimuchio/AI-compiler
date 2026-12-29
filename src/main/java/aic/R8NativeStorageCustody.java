@@ -76,13 +76,16 @@ final class R8NativeStorageCustody {
             NestedGrant actual=material.authority().material(b,cell,type,retained,unknown);verifyReceipt(b,context,grant,actual.binding(),unknown);return actual.material();
         });
     }
-    private static OwnerGrant nestedLinear(Context context,Grant grant){
-        OwnerGrant original=grant.owner();var forest=original.forest();var material=forest.linearMaterial();if(material==null)return original;
-        var bound=new R8NativeNestedLinearViews.Material(material.receipts(),(b,cell,type,owner,retained,unknown)->{
+    private static OwnerGrant nestedScope(Context context,Grant grant){
+        OwnerGrant original=grant.owner();var forest=original.forest();var material=forest.linearMaterial();var raw=forest.rawMaterial();if(material==null&&raw==null)return original;
+        var bound=material==null?null:new R8NativeNestedLinearViews.Material(material.receipts(),(b,cell,type,owner,retained,unknown)->{
             var actual=material.authority().material(b,cell,type,owner,retained,unknown);verifyReceipt(b,context,grant,Objects.requireNonNull(actual.storageBinding()),unknown);return actual;
         });
+        var rawBound=raw==null?null:new R8NativeContainedRawCustody.Material(raw.receipts(),(b,cell,type,owner,retained,observation,unknown)->{
+            var actual=raw.authority().material(b,cell,type,owner,retained,observation,unknown);verifyReceipt(b,context,grant,Objects.requireNonNull(actual.storageBinding()),unknown);return actual;
+        });
         return new OwnerGrant(original.runDescriptor(),original.runLength(),original.scopeDescriptor(),original.scopeLength(),original.scopeKindTag(),original.recipientGeneration(),original.recipientActor(),original.recipientActorGeneration(),original.recipientScope(),original.recipientScopeKind(),original.recipientScopeIdentity(),original.recipientLifetime(),original.sourceActorGeneration(),original.sourceClock(),original.recipientClock(),original.handoffEvent(),original.boundaryIdentity(),original.authorityEvidence(),
-                new R8NativeOwnerForest.Reservation(forest.owners(),forest.aliases(),forest.rewrites(),forest.permissions(),forest.permissionCount(),forest.nonowners(),forest.movingNonowners(),bound,forest.linearRebind()));
+                new R8NativeOwnerForest.Reservation(forest.owners(),forest.aliases(),forest.rewrites(),forest.permissions(),forest.permissionCount(),forest.nonowners(),forest.movingNonowners(),bound,forest.linearRebind(),rawBound,forest.rawPlan()));
     }
     static Reg atomicGate(R8WordBuilder b,R8NativeOrdinaryDispatch.Binding binding,Node node,Label unavailable,Label invalid){
         GateGrant grant=binding.authority().storageAtomicGate(b,binding.runtime(),node,unavailable,invalid);
@@ -224,7 +227,7 @@ final class R8NativeStorageCustody {
             R8NativeScopedForestShares.disjoint(b,range,forestRange,invalid);for(var earlier:excluded)R8NativeScopedForestShares.disjoint(b,range,earlier,invalid);excluded.add(range);}
         for(var leaf:ordinary){var range=new R8NativeScopedForestShares.ActiveRange(leaf.active(),leaf.grant().identities());
             R8NativeScopedForestShares.disjoint(b,range,forestRange,invalid);for(var earlier:excluded)R8NativeScopedForestShares.disjoint(b,range,earlier,invalid);excluded.add(range);}
-        R8NativeScopedForestShares.Pending scoped=R8NativeScopedForestShares.stageLocked(b,c.sourceEnvironment(),source,c.directory(),roots,nestedLinear(c,grant),grant.identities(),c.atomicGate(),nested(c,grant),admitted,excluded,capacity,denied,unavailable,invalid);
+        R8NativeScopedForestShares.Pending scoped=R8NativeScopedForestShares.stageLocked(b,c.sourceEnvironment(),source,c.directory(),roots,nestedScope(c,grant),grant.identities(),c.atomicGate(),nested(c,grant),admitted,excluded,capacity,denied,unavailable,invalid);
         List<Reg> expected=scoped.replacements();
         for(int i=0;i<owners.size();i++){Leaf leaf=owners.get(i);Label inactive=b.label("storage-custody-inactive-replacement");b.branchZero(roots.get(i).active(),inactive);
             b.move(leaf.value().word(0,64),expected.get(i));b.move(leaf.descriptor(),expected.get(i));b.move(leaf.owner(),c.recipient().scope());b.mark(inactive);}

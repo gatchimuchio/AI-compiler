@@ -31,6 +31,19 @@ final class R8ReferenceContainedCustody {
     record RawGrant(RawRequest request,ContentRef sourcePermission,ContentRef recipientPermission,ContentRef authority){
         RawGrant{Objects.requireNonNull(request);Objects.requireNonNull(sourcePermission);Objects.requireNonNull(recipientPermission);Objects.requireNonNull(authority);}
     }
+    record ContainedRawRequest(Scope source,Scope recipient,TypedCell cell,AllocationSnapshot container,RawPointer value,ContentRef actualBoundary){
+        ContainedRawRequest{Objects.requireNonNull(source);Objects.requireNonNull(recipient);Objects.requireNonNull(cell);Objects.requireNonNull(container);Objects.requireNonNull(value);Objects.requireNonNull(actualBoundary);}
+    }
+    record ContainedRawGrant(ContainedRawRequest request,ContentRef sourcePermission,ContentRef recipientPermission,ContentRef authority){
+        ContainedRawGrant{Objects.requireNonNull(request);Objects.requireNonNull(sourcePermission);Objects.requireNonNull(recipientPermission);Objects.requireNonNull(authority);}
+    }
+    /** One explicit ordinary controlling lease and its complete selected same-lease view population. */
+    record BorrowGroupRequest(LeaseSnapshot lease,Request control,List<Request> selected,List<ReferenceSnapshot> liveDependents){
+        BorrowGroupRequest{Objects.requireNonNull(lease);Objects.requireNonNull(control);selected=List.copyOf(selected);liveDependents=List.copyOf(liveDependents);}
+    }
+    record BorrowGroupGrant(BorrowGroupRequest request,ContentRef authority,ContentRef dependencyProof,ContentRef destinationPolicy){
+        BorrowGroupGrant{Objects.requireNonNull(request);Objects.requireNonNull(authority);Objects.requireNonNull(dependencyProof);Objects.requireNonNull(destinationPolicy);}
+    }
     record Grant(Request request,long recipientLease,ContentRef scopeProof,ContentRef lifetimeProof,ContentRef leaseProof,
                  ContentRef authorization,R8ConcurrencyLedger.Event sourceEvent,R8ConcurrencyLedger.Event recipientEvent){
         Grant{Objects.requireNonNull(request);Objects.requireNonNull(scopeProof);Objects.requireNonNull(lifetimeProof);Objects.requireNonNull(leaseProof);Objects.requireNonNull(authorization);if(recipientLease<0)throw R8LogicalValue.invalid("Negative actual recipient lease");}

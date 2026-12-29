@@ -43,8 +43,10 @@ final class R8NativeDynamicLowering {
         expectedField(b,backing,a,"state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),fail);
         expectedField(b,backing,a,"kind",R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","HEAP"),fail);
         equal(b,field(b,backing,a,"generation"),generation,fail);
-        equal(b,field(b,backing,a,"owner_actor_id"),e.actor(),fail);
         Reg borrowed=not(b,eq(b,field(b,backing,a,"scope_id"),e.scope())),loanAccess=b.fresh();
+        String ownerKind="OwnerScopeRecord";Table scopes=table(b,directory,ownerKind,fail);Reg backingOwner=lookup(b,scopes,field(b,backing,a,"scope_id"),fail),holder=lookup(b,scopes,e.scope(),fail);
+        equal(b,field(b,backingOwner,ownerKind,"actor_id"),field(b,backing,a,"owner_actor_id"),fail);equal(b,field(b,backingOwner,ownerKind,"lifetime_id"),field(b,backing,a,"lifetime_id"),fail);
+        equal(b,field(b,holder,ownerKind,"actor_id"),e.actor(),fail);nonzero(b,field(b,holder,ownerKind,"lifetime_id"),fail);
         b.literal(loanAccess,R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"));
         expectedField(b,backing,a,"rights_mask",3,fail);
         expectedField(b,backing,a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),fail);
@@ -55,7 +57,7 @@ final class R8NativeDynamicLowering {
         Reg init=lookup(b,table(b,directory,"InitMapRecord",fail),field(b,backing,a,"init_bitmap_ref"),fail);
         equal(b,field(b,init,"InitMapRecord","byte_size"),bytes,fail);
         Label lease=b.label("array-owner-lease-binding"),ready=b.label("array-owner-ready");
-        b.branchZero(eq(b,ownerBinding,id),lease);constant(b,borrowed,0,fail);b.jump(ready);
+        b.branchZero(eq(b,ownerBinding,id),lease);constant(b,borrowed,0,fail);equal(b,field(b,backing,a,"owner_actor_id"),e.actor(),fail);b.jump(ready);
         // An actual whole backing lease may be a current owner lease or a scoped private-frame loan.
         b.mark(lease);Table leases=table(b,directory,"LeaseRecord",fail);Reg row=lookup(b,leases,ownerBinding,fail);
         equal(b,field(b,row,"LeaseRecord","allocation_id"),allocationId,fail);
@@ -66,8 +68,9 @@ final class R8NativeDynamicLowering {
         equal(b,field(b,row,"LeaseRecord","upper"),bytes,fail);b.move(loanAccess,field(b,row,"LeaseRecord","access"));
         Label scopedLoan=b.label("array-scoped-lease"),chain=b.label("array-loan-parent-check"),chainDone=b.label("array-loan-parent-ready");
         b.branchZero(not(b,borrowed),scopedLoan);
-        constant(b,loanAccess,R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"),fail);constant(b,field(b,row,"LeaseRecord","parent_lease"),0,fail);b.jump(ready);
+        equal(b,field(b,backing,a,"owner_actor_id"),e.actor(),fail);constant(b,loanAccess,R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"),fail);constant(b,field(b,row,"LeaseRecord","parent_lease"),0,fail);b.jump(ready);
         b.mark(scopedLoan);
+        expectedField(b,holder,ownerKind,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),fail);
         require(b,binary(b,"OR",eq(b,loanAccess,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ"))),eq(b,loanAccess,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE")))),fail);
         Reg parent=b.fresh(),visited=b.fresh();b.move(parent,field(b,row,"LeaseRecord","parent_lease"));b.literal(visited,0);
         b.mark(chain);b.branchZero(parent,chainDone);require(b,ult(b,visited,leases.used()),fail);Reg ancestor=lookup(b,leases,parent,fail);
@@ -259,7 +262,7 @@ final class R8NativeDynamicLowering {
     /** Plain set/pop, atomically consuming the prior descriptor and publishing the same real buffer's new owner. */
     static OwnerTransition mutate(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,
                                   Environment e,R8NativeArenaAllocator.Runtime runtime,Reg directory,Reg successor,
-                                  Label growth,Label range,Label conflict,Label invalid){
+                                  R8NativeDynamicRace.Writer race,Label growth,Label range,Label conflict,Label invalid){
         ValueShape input=values.get(0);View view=view(b,input,e,directory,invalid);requireOwner(b,view,conflict);
         boolean pop=node.opId().equals("dynamic_array.pop");
         Reg index,newLength;
@@ -276,6 +279,7 @@ final class R8NativeDynamicLowering {
         cells(b,directory,view,index,after,lo,hi,false,!pop,invalid);
         var renewal=R8NativeArenaAllocator.prepareDynamicRenew(b,runtime,directory,view,newLength,successor,growth,conflict,invalid);
         ValueShape arrayResult=pop?tupleComponent(e,result,"array"):result;
+        race.beforeInPlace(b,directory,successor,b.literal(0),growth,invalid);race.mutationStarted(b);
         if(pop)readElement(b,address,tupleComponent(e,result,"value"),e.graph(),invalid);
         else{zeroElement(b,address,stride);writeElement(b,address,values.get(2));}
         R8NativeMemoryTransaction.markBytes(b,bitmap,!pop);
@@ -303,7 +307,7 @@ final class R8NativeDynamicLowering {
     /** Push/resize within existing capacity, after all changes to logical extent, bitmap and cells are reserved. */
     static OwnerTransition renewLength(R8WordBuilder b,LengthPlan plan,ValueShape input,ValueShape output,Environment e,
                                        R8NativeArenaAllocator.Runtime runtime,Reg directory,Reg successor,
-                                       Label grow,Label conflict,Label invalid){
+                                       R8NativeDynamicRace.Writer race,Label grow,Label conflict,Label invalid){
         View view=plan.source();Reg newLength=plan.newLength();boolean growing=plan.fill()!=null;
         Reg from=growing?view.length():newLength,to=growing?newLength:view.length();
         long stride=e.layouts().get(input.type().elementTypeId()).stride().longValueExact();
@@ -314,6 +318,7 @@ final class R8NativeDynamicLowering {
         var bitmap=R8NativeMemoryTransaction.bitmapPlan(b,directory,access,invalid);
         cells(b,directory,view,from,to,lo,hi,false,growing,invalid);
         var renewal=R8NativeArenaAllocator.prepareDynamicRenew(b,runtime,directory,view,newLength,successor,grow,conflict,invalid);
+        race.beforeInPlace(b,directory,successor,b.literal(0),grow,invalid);race.mutationStarted(b);
         if(growing)fillElements(b,view.base(),from,to,stride,plan.fill());
         R8NativeMemoryTransaction.markBytes(b,bitmap,growing);
         Label unresolved=b.label("array-resize-publication-unknown"),complete=b.label("array-resize-publication-complete");

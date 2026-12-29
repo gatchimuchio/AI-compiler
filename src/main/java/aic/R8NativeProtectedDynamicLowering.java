@@ -99,7 +99,7 @@ final class R8NativeProtectedDynamicLowering {
     }
     static R8NativeDynamicLowering.OwnerTransition mutate(R8WordBuilder b,aic.R8TypedCore.Node node,List<ValueShape> values,ValueShape result,
                                                         Environment env,R8NativeArenaAllocator.Runtime runtime,Reg directory,Reg successor,
-                                                        R8NativeContainedRetirement.Work retirement,Label growth,Label range,Label conflict,Label needsCleanup,Label invalid){
+                                                        R8NativeContainedRetirement.Work retirement,R8NativeDynamicRace.Writer race,Label growth,Label range,Label conflict,Label needsCleanup,Label invalid){
         ValueShape input=values.get(0);View view=R8NativeDynamicLowering.view(b,input,env,directory,invalid);R8NativeDynamicLowering.requireOwner(b,view,conflict);outerOwner(b,env,directory,input,conflict,invalid);
         boolean pop=node.opId().equals("dynamic_array.pop");
         ValueShape component=pop?R8NativeDynamicLowering.tupleComponent(env,result,"value"):values.get(2);
@@ -123,10 +123,9 @@ final class R8NativeProtectedDynamicLowering {
         }
         var bitmap=R8NativeMemoryTransaction.bitmapPlan(b,directory,access,invalid);
         var renewal=R8NativeArenaAllocator.prepareDynamicRenew(b,runtime,directory,view,newLength,successor,growth,conflict,invalid);
-        if(retirement!=null){
-            var ready=R8NativeContainedRetirement.prepare(b,runtime,directory,retirement,growth,conflict,invalid);
-            R8NativeContainedRetirement.commit(b,runtime,directory,retirement,ready,view.allocation(),view.descriptor(),invalid);
-        }
+        var ready=retirement==null?null:R8NativeContainedRetirement.prepare(b,runtime,directory,retirement,growth,conflict,invalid);
+        race.beforeInPlace(b,directory,successor,b.literal(0),growth,invalid);race.mutationStarted(b);
+        if(retirement!=null)R8NativeContainedRetirement.commit(b,runtime,directory,retirement,ready,view.allocation(),view.descriptor(),invalid);
         if(pop){publishCell(b,c,new ProtectedValue(b.literal(0),b.literal(0)),false);R8NativeMemoryTransaction.markBytes(b,bitmap,false);}
         else{R8NativeDynamicLowering.writeElement(b,access.address(),component);publishCell(b,c,newValue,true);R8NativeMemoryTransaction.markBytes(b,bitmap,true);}
         R8NativeArenaAllocator.publishDynamicRenew(b,renewal);ValueShape array=pop?R8NativeDynamicLowering.tupleComponent(env,result,"array"):result;
@@ -135,7 +134,7 @@ final class R8NativeProtectedDynamicLowering {
     }
     static R8NativeDynamicLowering.OwnerTransition renewLength(R8WordBuilder b,R8NativeDynamicLowering.LengthPlan plan,ValueShape input,ValueShape output,
                                                                Environment env,R8NativeArenaAllocator.Runtime runtime,Reg directory,Reg successor,
-                                                               R8NativeContainedRetirement.Work retirement,Label growth,Label conflict,Label needsCleanup,Label invalid){
+                                                               R8NativeContainedRetirement.Work retirement,R8NativeDynamicRace.Writer race,Label growth,Label conflict,Label needsCleanup,Label invalid){
         outerOwner(b,env,directory,input,conflict,invalid);View view=plan.source();Reg newLength=plan.newLength();boolean growing=plan.fill()!=null;
         Type element=env.graph().type(input.type().elementTypeId());Cells cells=cells(b,env,directory,view,element,invalid);
         Reg from=growing?view.length():newLength,to=growing?newLength:view.length();
@@ -162,10 +161,9 @@ final class R8NativeProtectedDynamicLowering {
         }
         if(growing)b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(ready);
         var renewal=R8NativeArenaAllocator.prepareDynamicRenew(b,runtime,directory,view,newLength,successor,growth,conflict,invalid);
-        if(retirement!=null){
-            var prepared=R8NativeContainedRetirement.prepare(b,runtime,directory,retirement,growth,conflict,invalid);
-            R8NativeContainedRetirement.commit(b,runtime,directory,retirement,prepared,view.allocation(),view.descriptor(),invalid);
-        }
+        var prepared=retirement==null?null:R8NativeContainedRetirement.prepare(b,runtime,directory,retirement,growth,conflict,invalid);
+        race.beforeInPlace(b,directory,successor,b.literal(0),growth,invalid);race.mutationStarted(b);
+        if(retirement!=null)R8NativeContainedRetirement.commit(b,runtime,directory,retirement,prepared,view.allocation(),view.descriptor(),invalid);
         b.move(i,growing?from:to);Label apply=b.label("protected-array-resize-commit"),done=b.label("protected-array-resize-complete");
         b.mark(apply);b.branchZero(growing?ult(b,i,to):ult(b,from,i),done);if(!growing)b.move(i,sub(b,i,b.literal(1)));Reg row=trustedCell(b,cells,i);
         if(growing)R8NativeDynamicLowering.writeElement(b,add(b,view.base(),binary(b,"MULLO",i,b.literal(cells.stride()))),plan.fill());

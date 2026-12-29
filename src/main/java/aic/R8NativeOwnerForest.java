@@ -15,6 +15,7 @@ import aic.R8TypedCore.TypeKind;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import static aic.R8NativeGuardLowering.*;
 
 /** Native whole-owner forest transaction using actual provider grants and independently traversed protected cells. */
@@ -65,6 +66,26 @@ final class R8NativeOwnerForest {
     record SuccessorRebindGrant(Reg cell,Reg sourceDescriptor,Reg typeIndex,Reg referentOwner,Reg allocation,Reg generation,
                                 Reg sourceActor,Reg sourceScope,Reg sourceLease,Reg recipientActor,Reg recipientActorGeneration,Reg recipientScope,
                                 Reg recipientLifetime,Reg recipientLease,Reg handoffEvent,Reg authorityEvidence,Reg scopeLeaseEvidence){}
+    /** Exact active typed SSA argument/result alias; there is deliberately no stored cell authority. */
+    record TopAlias(int ordinal,int piece,List<R8LegalIR.PathStep> path,String mode,Reg sourceOccurrence,Reg active,Reg descriptor,Reg typeIndex){
+        TopAlias{path=List.copyOf(path);if(ordinal<0||piece<0||!Set.of("COPY","MOVE").contains(mode))throw invalid("Exact top ordinary alias pass mode required");Objects.requireNonNull(sourceOccurrence);Objects.requireNonNull(active);Objects.requireNonNull(descriptor);Objects.requireNonNull(typeIndex);}
+    }
+    record TopAliasGrant(int ordinal,int piece,List<R8LegalIR.PathStep> path,String mode,Reg sourceOccurrence,Reg sourceDescriptor,Reg typeIndex,
+                         Reg referentOwner,Reg allocation,Reg generation,Reg sourceActor,Reg sourceGeneration,Reg sourceScope,Reg sourceLease,
+                         Reg recipientActor,Reg recipientGeneration,Reg recipientScope,Reg recipientLifetime,Reg recipientLease,Reg handoffEvent,Reg authorityEvidence,Reg scopeLeaseEvidence){TopAliasGrant{path=List.copyOf(path);}}
+    interface TopAliasAuthority {TopAliasGrant lookup(R8WordBuilder b,Reg directory,TopAlias alias,Reg referentOwner,OwnerGrant grant,Label unavailable,Label invalid);}
+    record TopAliasResult(TopAlias alias,Reg moving,Reg replacement,Reg referentOwner,Reg allocation,Reg generation){}
+    static void compareTopAliases(R8WordBuilder b,List<TopAliasResult> before,List<TopAliasResult> after,Label invalid){
+        if(before.size()!=after.size())throw invalid("Exact grouped top alias population differs");for(int i=0;i<before.size();i++){
+            TopAliasResult old=before.get(i),actual=after.get(i);if(old.alias()!=actual.alias())throw invalid("Exact grouped top alias path differs");List<Reg> expected=List.of(old.moving(),old.replacement(),old.referentOwner(),old.allocation(),old.generation()),found=List.of(actual.moving(),actual.replacement(),actual.referentOwner(),actual.allocation(),actual.generation());for(int j=0;j<expected.size();j++)equal(b,expected.get(j),found.get(j),invalid);
+        }
+    }
+    /** Apply only admitted co-moving alias replacements to exact active typed argument/result paths. */
+    static List<R8NativeValueLowering.Slot> replaceTop(R8WordBuilder b,Environment env,List<R8NativeValueLowering.Slot> handed,List<TopAliasResult> aliases,Label invalid){
+        List<R8NativeValueLowering.Slot> result=new ArrayList<>(handed);for(TopAliasResult entry:aliases){TopAlias alias=entry.alias();var slot=result.get(alias.ordinal());var piece=slot.pieces().get(alias.piece());if(!piece.path().equals(alias.path())||piece.bitWidth()!=64)throw invalid("Grouped top alias recipient path differs");equal(b,alias.typeIndex(),env.index(b,piece.type()),invalid);
+            List<Reg> values=new ArrayList<>(R8NativeValueLowering.snapshotActive(b,env.graph(),slot,invalid));var target=new R8NativeValueLowering.Slot(slot.id(),slot.type(),slot.pieces(),values);Reg present=R8NativeSharedBoundary.activePath(b,env.graph(),target,alias.path(),piece.type());if(R8TypedCore.bool(piece.type().definition(),"nullable"))present=and(b,present,not(b,eq(b,values.get(alias.piece()),b.literal(0))));equal(b,alias.active(),present,invalid);Label unchanged=b.label("forest-top-alias-independent-path");b.branchZero(entry.moving(),unchanged);equal(b,values.get(alias.piece()),alias.descriptor(),invalid);b.move(values.get(alias.piece()),entry.replacement());b.mark(unchanged);result.set(alias.ordinal(),target);
+        }return List.copyOf(result);
+    }
     /** Retained product receipt after actual publication of a linear dependent carrier. */
     interface LinearRebindAuthority {
         LinearReceipt lookup(R8WordBuilder b,Reg directory,Reg cell,Reg sourceDescriptor,Reg typeIndex,OwnerGrant ownerGrant,Label unavailable,Label invalid);
@@ -74,11 +95,13 @@ final class R8NativeOwnerForest {
                          Reg sourceActor,Reg sourceScope,Reg recipientActor,Reg recipientGeneration,Reg recipientScope,Reg recipientLifetime,
                          Reg targetDescriptor,Reg targetLease,Reg targetPath,Reg targetView,Reg handoffEvent,Reg authorityEvidence,Reg observation){}
     record Reservation(Region owners,Region aliases,Region rewrites,Region permissions,Reg permissionCount,NonownerRebindAuthority nonowners,
-                       SuccessorRebindAuthority movingNonowners,R8NativeNestedLinearViews.Material linearMaterial,LinearRebindAuthority linearRebind){
+                       SuccessorRebindAuthority movingNonowners,R8NativeNestedLinearViews.Material linearMaterial,LinearRebindAuthority linearRebind,
+                       R8NativeContainedRawCustody.Material rawMaterial,R8NativeContainedRawCustody.Plan rawPlan){
         Reservation{Objects.requireNonNull(owners);Objects.requireNonNull(aliases);Objects.requireNonNull(rewrites);Objects.requireNonNull(permissions);Objects.requireNonNull(permissionCount);}
-        Reservation(Region owners,Region aliases,Region rewrites,Region permissions,Reg permissionCount){this(owners,aliases,rewrites,permissions,permissionCount,null,null,null,null);}
-        Reservation(Region owners,Region aliases,Region rewrites,Region permissions,Reg permissionCount,NonownerRebindAuthority nonowners){this(owners,aliases,rewrites,permissions,permissionCount,nonowners,null,null,null);}
-        Reservation(Region owners,Region aliases,Region rewrites,Region permissions,Reg permissionCount,NonownerRebindAuthority nonowners,SuccessorRebindAuthority movingNonowners){this(owners,aliases,rewrites,permissions,permissionCount,nonowners,movingNonowners,null,null);}
+        Reservation(Region owners,Region aliases,Region rewrites,Region permissions,Reg permissionCount){this(owners,aliases,rewrites,permissions,permissionCount,null,null,null,null,null,null);}
+        Reservation(Region owners,Region aliases,Region rewrites,Region permissions,Reg permissionCount,NonownerRebindAuthority nonowners){this(owners,aliases,rewrites,permissions,permissionCount,nonowners,null,null,null,null,null);}
+        Reservation(Region owners,Region aliases,Region rewrites,Region permissions,Reg permissionCount,NonownerRebindAuthority nonowners,SuccessorRebindAuthority movingNonowners){this(owners,aliases,rewrites,permissions,permissionCount,nonowners,movingNonowners,null,null,null,null);}
+        Reservation(Region owners,Region aliases,Region rewrites,Region permissions,Reg permissionCount,NonownerRebindAuthority nonowners,SuccessorRebindAuthority movingNonowners,R8NativeNestedLinearViews.Material linearMaterial,LinearRebindAuthority linearRebind){this(owners,aliases,rewrites,permissions,permissionCount,nonowners,movingNonowners,linearMaterial,linearRebind,null,null);}
     }
     private record Work(Environment env,Reservation reservation,Reg ownerCount,Reg rebindCount,Reg aliasCount,Reg rewriteCount,IdentityRange identities){}
     /** An exact active SSA leaf, or the exact typed source cell of a storage MOVE. */
@@ -89,9 +112,10 @@ final class R8NativeOwnerForest {
     }
     /** These rows and publication geometry are private until commit, under the unchanged directory gate. */
     static final class Prepared {
-        private final OwnerGrant grant;private final Work work;private final R8NativeCellLowering.Block block;private final List<Reg> replacements;
-        private Prepared(OwnerGrant grant,Work work,R8NativeCellLowering.Block block,List<Reg> replacements){this.grant=grant;this.work=work;this.block=block;this.replacements=List.copyOf(replacements);}
+        private final OwnerGrant grant;private final Work work;private final R8NativeCellLowering.Block block;private final List<Reg> replacements;private final List<TopAliasResult> topAliases;
+        private Prepared(OwnerGrant grant,Work work,R8NativeCellLowering.Block block,List<Reg> replacements,List<TopAliasResult> topAliases){this.grant=grant;this.work=work;this.block=block;this.replacements=List.copyOf(replacements);this.topAliases=List.copyOf(topAliases);}
         List<Reg> replacements(){return replacements;}
+        List<TopAliasResult> topAliases(){return topAliases;}
         R8NativeArenaAllocator.ForestObservation observation(){return new R8NativeArenaAllocator.ForestObservation(work.ownerCount(),work.aliasCount(),work.rewriteCount(),work.rebindCount());}
     }
     private record Discovery(Work work,List<Reg> replacements){}
@@ -261,7 +285,7 @@ final class R8NativeOwnerForest {
     }
     private static void discover(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant grant,Work work,boolean externalPending,Label grow,Label denied,Label conflict,Label unavailable,Label invalid){
         Table cells=table(b,directory,"TypedCellRecord",invalid),types=table(b,directory,"TypeLayoutRecord",invalid),descriptors=table(b,directory,"DescriptorHeader",invalid);
-        String c="TypedCellRecord",a="AllocationHeader";Reg ownerCursor=b.fresh();b.literal(ownerCursor,0);Label ownerLoop=b.label("forest-traverse-owners"),done=b.label("forest-discovered");
+        String c="TypedCellRecord",a="AllocationHeader";Reg ownerCursor=b.fresh(),rawCursor=b.literal(0);b.literal(ownerCursor,0);Label ownerLoop=b.label("forest-traverse-owners"),done=b.label("forest-discovered");
         b.mark(ownerLoop);b.branchZero(ult(b,ownerCursor,work.ownerCount()),done);Reg owner=at(b,work.reservation().owners(),ownerCursor,OWNER_STRIDE),allocation=read(b,owner,ALLOC_ROW);
         Table ids=slice(b,directory,field(b,allocation,a,"cell_table_ref"),"ID_WORD",invalid);Reg i=b.fresh();b.literal(i,0);
         Label scan=b.label("forest-traverse-cells"),next=b.label("forest-traverse-next-cell"),ownerReady=b.label("forest-traverse-next-owner"),copyable=b.label("forest-copyable-descriptor");
@@ -269,9 +293,15 @@ final class R8NativeOwnerForest {
         equal(b,field(b,cell,c,"allocation_id"),read(b,owner,ALLOC_ID),invalid);equal(b,field(b,cell,c,"generation"),read(b,owner,GEN),invalid);
         Reg state=field(b,cell,c,"value_state");constant(b,eq(b,state,state(b,"UNKNOWN")),0,invalid);b.branchZero(eq(b,state,state(b,"VALID")),next);
         Reg ownerScope=field(b,cell,c,"owner_scope");Label noOwner=b.label("forest-cell-without-owner");b.branchZero(ownerScope,noOwner);equal(b,ownerScope,rt.scope(),denied);b.mark(noOwner);
-        Reg descriptorId=field(b,cell,c,"descriptor_id");b.branchZero(descriptorId,next);
+        Reg descriptorId=field(b,cell,c,"descriptor_id");
         Reg typeIndex=field(b,cell,c,"type_index"),type=lookup(b,types,typeIndex,invalid),kind=field(b,type,"TypeLayoutRecord","kind"),flags=field(b,type,"TypeLayoutRecord","lifecycle_flags");
         Reg lower=field(b,cell,c,"lower"),upper=field(b,cell,c,"upper");atMost(b,lower,upper,invalid);atMost(b,upper,field(b,allocation,a,"size_bytes"),invalid);
+        Label notRaw=b.label("forest-cell-not-raw-bits");b.branchZero(eq(b,kind,kind(b,"raw_ptr")),notRaw);
+        constant(b,descriptorId,0,invalid);constant(b,ownerScope,0,invalid);constant(b,and(b,flags,b.literal(130)),2,invalid);constant(b,checkedSubtract(b,upper,lower,invalid),8,invalid);
+        if(!externalPending&&(work.reservation().rawPlan()==null||work.reservation().rawPlan().observation()==null))equal(b,rt.scope(),grant.recipientScope(),unavailable);
+        Reg rawPath=field(b,cell,c,"path_slice");slice(b,directory,rawPath,"PATH_STEP",invalid);Reg bits=readCarrier(b,carrier(b,directory,allocation,lower,upper,8,invalid),0);
+        R8NativeContainedRawCustody.cell(b,work.env(),rt,directory,grant,new R8NativeContainedRawCustody.RawCell(field(b,cell,c,"cell_id"),typeIndex,read(b,owner,ALLOC_ID),read(b,owner,GEN),rawPath,lower,upper,bits),rawCursor,grow,denied,unavailable,invalid);b.jump(next);
+        b.mark(notRaw);b.branchZero(descriptorId,next);
         Reg linear=not(b,eq(b,and(b,flags,b.literal(128)),b.literal(0)));b.branchZero(linear,copyable);
         equal(b,ownerScope,rt.scope(),denied);require(b,binary(b,"OR",eq(b,kind,kind(b,"reference")),eq(b,kind,kind(b,"dynamic_array"))),unavailable);
         Label ownerValue=b.label("forest-linear-allocation-owner"),dependent=b.label("forest-linear-dependent-reference");
@@ -291,7 +321,7 @@ final class R8NativeOwnerForest {
         expectedField(b,descriptor,"DescriptorHeader","state",R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"),invalid);
         Reg address=carrier(b,directory,allocation,lower,upper,8,invalid);equal(b,readCarrier(b,address,0),descriptorId,invalid);
         b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(ownerReady);b.move(ownerCursor,add(b,ownerCursor,b.literal(1)));b.jump(ownerLoop);b.mark(done);
-        equal(b,work.ownerCount(),work.reservation().permissionCount(),unavailable);
+        equal(b,work.ownerCount(),work.reservation().permissionCount(),unavailable);R8NativeContainedRawCustody.finish(b,grant,rawCursor,invalid);
     }
     private static void referenceLease(R8WordBuilder b,Reg directory,Reference ref,Reg actor,Reg scope,boolean recipient,Label denied,Label invalid){
         String h="DescriptorHeader",p="ReferencePayload",l="LeaseRecord",a="AllocationHeader",s="SharedScopeRecord";
@@ -373,7 +403,12 @@ final class R8NativeOwnerForest {
         equal(b,permit.recipientLifetime(),grant.recipientLifetime(),denied);equal(b,permit.handoffEvent(),grant.handoffEvent(),denied);
         nonzero(b,permit.authorityEvidence(),denied);nonzero(b,permit.scopeLeaseEvidence(),denied);
         // The enclosing owner preflight proved EXCLUSIVE and no live borrow. This is the explicitly admitted direct owner-scope view route.
-        constant(b,old.leaseId(),0,denied);constant(b,permit.sourceLease(),0,denied);constant(b,permit.recipientLease(),0,denied);
+        constant(b,permit.sourceLease(),0,denied);constant(b,permit.recipientLease(),0,denied);
+        return appendMovingView(b,rt,directory,work,descriptor,type,old,owner,linear,cell,cellId,grow,denied,invalid);
+    }
+    /** Common checked direct owner-scope projection, for an actual stored cell or actual top SSA alias. */
+    private static Reg appendMovingView(R8WordBuilder b,Runtime rt,Reg directory,Work work,Reg descriptor,Reg type,Reference old,Reg owner,Reg linear,Reg cell,Reg cellId,Label grow,Label denied,Label invalid){
+        String h="DescriptorHeader",p="ReferencePayload",v="LogicalViewRecord";Reg ownerId=read(b,owner,OLD_ID);constant(b,old.leaseId(),0,denied);
         atMost(b,linear,b.literal(1),invalid);equal(b,old.rights(),add(b,b.literal(1),binary(b,"SHL",linear,b.literal(1))),denied);
         equal(b,old.generation(),read(b,owner,GEN),invalid);equal(b,old.allocation(),read(b,owner,ALLOC_ROW),invalid);equal(b,read(b,owner,OWNER_SCOPE),rt.scope(),invalid);
         constant(b,eq(b,descriptor,ownerId),0,invalid);referenceLease(b,directory,old,rt.actor(),rt.scope(),false,denied,invalid);
@@ -400,6 +435,22 @@ final class R8NativeOwnerForest {
         List<Reg> columns=List.of(old.descriptor(),descriptor,id,old.allocation(),old.allocationId(),old.generation(),old.payload(),payloadRef,type,kind(b,"reference"),view,linear,pathId,rt.scope());
         for(int field=0;field<columns.size();field++)write(b,row,field*8,columns.get(field));
         b.move(work.rebindCount(),add(b,work.rebindCount(),b.literal(1)));b.move(result,id);b.mark(done);return result;
+    }
+    private static Reg topRole(R8WordBuilder b,Environment env,Reg typeIndex,Label invalid){
+        Reg role=b.literal(0);for(Type type:env.graph().types().values())if(type.kind()==TypeKind.REFERENCE&&"NONOWNING".equals(type.field("ownership"))&&"ORDINARY".equals(type.field("access_mode"))&&env.nativeTypeIndices().containsKey(type.id())){
+            Label next=b.label("forest-top-alias-type-next");b.branchZero(eq(b,typeIndex,env.index(b,type)),next);constant(b,role,0,invalid);b.literal(role,type.copyable()?COPY_VIEW:LINEAR_VIEW);b.mark(next);
+        }nonzero(b,role,invalid);return role;
+    }
+    private static List<TopAliasResult> stageTopAliases(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant grant,Work work,List<TopAlias> aliases,TopAliasAuthority authority,Label grow,Label denied,Label unavailable,Label invalid){
+        List<TopAliasResult> staged=new ArrayList<>();for(TopAlias alias:aliases){Reg moving=b.literal(0),replacement=b.literal(0),referent=b.literal(0),allocation=b.literal(0),generation=b.literal(0);Label inactive=b.label("forest-top-alias-inactive");atMost(b,alias.active(),b.literal(1),invalid);b.branchZero(alias.active(),inactive);
+            Reg role=topRole(b,work.env(),alias.typeIndex(),invalid);if(alias.mode().equals("COPY"))constant(b,role,COPY_VIEW,denied);Reg linear=eq(b,role,b.literal(LINEAR_VIEW));Reference old=reference(b,directory,alias.descriptor(),alias.typeIndex(),denied,invalid);liveReference(b,work.env(),directory,old,alias.typeIndex(),denied,invalid);Reg owner=findOwner(b,work,old.allocationId(),ALLOC_ID);b.branchZero(owner,inactive);
+            for(TopAliasResult prior:staged){Label next=b.label("forest-top-linear-distinct");b.branchZero(prior.moving(),next);constant(b,and(b,linear,eq(b,prior.alias().descriptor(),alias.descriptor())),0,denied);b.mark(next);}
+            if(authority==null)b.jump(unavailable);else{
+                Reg ownerId=read(b,owner,OLD_ID);TopAliasGrant permit=Objects.requireNonNull(authority.lookup(b,directory,alias,ownerId,grant,unavailable,invalid));if(permit.ordinal()!=alias.ordinal()||permit.piece()!=alias.piece()||!permit.path().equals(alias.path())||!permit.mode().equals(alias.mode()))throw invalid("Exact top moving view authority path differs");
+                List<Reg> actual=List.of(permit.sourceOccurrence(),permit.sourceDescriptor(),permit.typeIndex(),permit.referentOwner(),permit.allocation(),permit.generation(),permit.sourceActor(),permit.sourceGeneration(),permit.sourceScope(),permit.recipientActor(),permit.recipientGeneration(),permit.recipientScope(),permit.recipientLifetime(),permit.handoffEvent());List<Reg> expected=List.of(alias.sourceOccurrence(),alias.descriptor(),alias.typeIndex(),ownerId,old.allocationId(),old.generation(),rt.actor(),grant.sourceActorGeneration(),rt.scope(),grant.recipientActor(),grant.recipientActorGeneration(),grant.recipientScope(),grant.recipientLifetime(),grant.handoffEvent());for(int i=0;i<actual.size();i++)equal(b,actual.get(i),expected.get(i),denied);nonzero(b,permit.sourceOccurrence(),denied);nonzero(b,permit.authorityEvidence(),denied);nonzero(b,permit.scopeLeaseEvidence(),denied);constant(b,permit.sourceLease(),0,denied);constant(b,permit.recipientLease(),0,denied);
+                Reg id=appendMovingView(b,rt,directory,work,alias.descriptor(),alias.typeIndex(),old,owner,linear,b.literal(0),b.literal(0),grow,denied,invalid);b.move(replacement,id);b.move(referent,ownerId);b.move(allocation,old.allocationId());b.move(generation,old.generation());b.literal(moving,1);
+            }b.mark(inactive);staged.add(new TopAliasResult(alias,moving,replacement,referent,allocation,generation));}
+        return List.copyOf(staged);
     }
     private static Reg rebindNonowner(R8WordBuilder b,Runtime rt,Reg directory,OwnerGrant grant,Work work,Reg cell,Reg descriptor,Reg type,
                                       boolean externalPending,Label grow,Label unavailable,Label denied,Label invalid){
@@ -592,11 +643,15 @@ final class R8NativeOwnerForest {
                                     ExternalVisitor visitor,Label grow,Label denied,Label conflict,Label unavailable,Label invalid){
         return visitExternalPlanLocked(b,env,rt,directory,roots,grant,identities,visitor,grow,denied,conflict,unavailable,invalid).owners();
     }
-    record DiscoveryObservation(Reg owners,Reg successors,List<Reg> replacements){DiscoveryObservation{replacements=List.copyOf(replacements);}}
+    record DiscoveryObservation(Reg owners,Reg successors,List<Reg> replacements,List<TopAliasResult> topAliases){DiscoveryObservation{replacements=List.copyOf(replacements);topAliases=List.copyOf(topAliases);}}
     static DiscoveryObservation visitExternalPlanLocked(R8WordBuilder b,Environment env,Runtime rt,Reg directory,List<Root> roots,OwnerGrant grant,IdentityRange identities,
                                                          ExternalVisitor visitor,Label grow,Label denied,Label conflict,Label unavailable,Label invalid){
+        return visitExternalPlanLocked(b,env,rt,directory,roots,grant,identities,List.of(),null,visitor,grow,denied,conflict,unavailable,invalid);
+    }
+    static DiscoveryObservation visitExternalPlanLocked(R8WordBuilder b,Environment env,Runtime rt,Reg directory,List<Root> roots,OwnerGrant grant,IdentityRange identities,List<TopAlias> topAliases,TopAliasAuthority topAuthority,
+                                                         ExternalVisitor visitor,Label grow,Label denied,Label conflict,Label unavailable,Label invalid){
         Discovery discovery=discoverRootsLocked(b,env,rt,directory,roots,grant,identities,true,grow,denied,conflict,unavailable,invalid);
-        Work work=discovery.work();stageRewrites(b,rt,directory,grant,work,true,grow,denied,unavailable,invalid);stageAliases(b,rt,directory,work,grow,denied,invalid);
+        Work work=discovery.work();stageRewrites(b,rt,directory,grant,work,true,grow,denied,unavailable,invalid);List<TopAliasResult> top=stageTopAliases(b,rt,directory,grant,work,topAliases,topAuthority,grow,denied,unavailable,invalid);stageAliases(b,rt,directory,work,grow,denied,invalid);
         Reg total=checkedAdd(b,work.ownerCount(),work.rebindCount(),invalid);Label noOwners=b.label("forest-discovery-no-active-roots");b.branchZero(total,noOwners);
         R8NativeCellLowering.prepareBlock(b,table(b,directory,"DescriptorHeader",invalid),identities.cursor(),total,0,grow,invalid);b.mark(noOwners);
         Table cells=table(b,directory,"TypedCellRecord",invalid),types=table(b,directory,"TypeLayoutRecord",invalid);String c=cells.kind();
@@ -620,7 +675,7 @@ final class R8NativeOwnerForest {
         visitor.visit(new ExternalCell(cellId,descriptor,typeIndex,reference.allocationId(),reference.generation(),reference.leaseId(),
                 field(b,cell,c,"allocation_id"),field(b,cell,c,"generation"),pathSlice,field(b,cell,c,"lower"),field(b,cell,c,"upper"),role,
                 reference.offset(),reference.lower(),reference.upper(),reference.rights(),reference.life()));
-        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);return new DiscoveryObservation(work.ownerCount(),total,discovery.replacements());
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);return new DiscoveryObservation(work.ownerCount(),total,discovery.replacements(),top);
     }
     /** Stage the complete active root population and independently traversed descendants before consuming an owner. */
     static Prepared stageLocked(R8WordBuilder b,Environment env,Runtime rt,Reg directory,List<Root> roots,OwnerGrant grant,
@@ -629,17 +684,21 @@ final class R8NativeOwnerForest {
     }
     static Prepared stageLocked(R8WordBuilder b,Environment env,Runtime rt,Reg directory,List<Root> roots,OwnerGrant grant,
                                 IdentityRange identities,boolean explicitOwnerTransfer,Label grow,Label denied,Label conflict,Label unavailable,Label invalid){
+        return stageLocked(b,env,rt,directory,roots,grant,identities,explicitOwnerTransfer,List.of(),null,grow,denied,conflict,unavailable,invalid);
+    }
+    static Prepared stageLocked(R8WordBuilder b,Environment env,Runtime rt,Reg directory,List<Root> roots,OwnerGrant grant,
+                                IdentityRange identities,boolean explicitOwnerTransfer,List<TopAlias> topAliases,TopAliasAuthority topAuthority,Label grow,Label denied,Label conflict,Label unavailable,Label invalid){
         boundaryScope(b,rt,directory,grant,explicitOwnerTransfer,denied,invalid);
         Discovery discovery=discoverRootsLocked(b,env,rt,directory,roots,grant,identities,false,grow,denied,conflict,unavailable,invalid);
         Work work=discovery.work();Reg ownerCount=work.ownerCount(),rebindCount=work.rebindCount();
-        stageRewrites(b,rt,directory,grant,work,false,grow,denied,unavailable,invalid);stageAliases(b,rt,directory,work,grow,denied,invalid);
+        stageRewrites(b,rt,directory,grant,work,false,grow,denied,unavailable,invalid);List<TopAliasResult> top=stageTopAliases(b,rt,directory,grant,work,topAliases,topAuthority,grow,denied,unavailable,invalid);stageAliases(b,rt,directory,work,grow,denied,invalid);
         Reg total=checkedAdd(b,ownerCount,rebindCount,invalid);
         Table descriptors=table(b,directory,"DescriptorHeader",invalid);
         Reg start=b.fresh(),source=b.fresh(),target=b.fresh(),bytes=b.fresh(),used=b.fresh();for(Reg reg:List.of(start,source,target,bytes,used))b.literal(reg,0);
         Label noOwners=b.label("forest-no-active-roots");b.branchZero(total,noOwners);
         R8NativeCellLowering.Block actual=R8NativeCellLowering.prepareBlock(b,descriptors,identities.cursor(),total,0,grow,invalid);
         b.move(start,actual.start());b.move(source,actual.suffixSource());b.move(target,actual.suffixTarget());b.move(bytes,actual.suffixBytes());b.move(used,actual.finalUsed());b.mark(noOwners);
-        return new Prepared(grant,work,new R8NativeCellLowering.Block(descriptors,start,source,target,bytes,used),discovery.replacements());
+        return new Prepared(grant,work,new R8NativeCellLowering.Block(descriptors,start,source,target,bytes,used),discovery.replacements(),top);
     }
     static void commitLocked(R8WordBuilder b,Prepared prepared){
         Label empty=b.label("forest-empty-commit");b.branchZero(prepared.work.ownerCount(),empty);

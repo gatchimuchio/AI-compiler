@@ -139,7 +139,7 @@ final class R8NativeAggregateDynamic {
     }
     static R8NativeDynamicLowering.OwnerTransition mutate(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,Environment env,
                                                         R8NativeArenaAllocator.Runtime rt,Reg directory,R8NativeArenaAllocator.IdentityRange ids,
-                                                        R8NativeContainedRetirement.Work retirement,R8NativeAggregateMemory.DynamicBinding carriers,Label growth,Label range,Label overflow,Label conflict,Label cleanup,Label invalid){
+                                                        R8NativeContainedRetirement.Work retirement,R8NativeAggregateMemory.DynamicBinding carriers,R8NativeDynamicRace.Writer race,Label growth,Label range,Label overflow,Label conflict,Label cleanup,Label invalid){
         ValueShape input=values.get(0);View view=R8NativeDynamicLowering.view(b,input,env,directory,invalid);R8NativeDynamicLowering.requireOwner(b,view,conflict);outer(b,directory,input,conflict,invalid);
         boolean pop=node.opId().equals("dynamic_array.pop");ValueShape selected=pop?R8NativeDynamicLowering.tupleComponent(env,result,"value"):values.get(2);
         Reg index,newLength;if(pop){nonzero(b,view.length(),range);newLength=sub(b,view.length(),b.literal(1));index=newLength;}
@@ -157,8 +157,10 @@ final class R8NativeAggregateDynamic {
             append=R8NativeArenaAllocator.prepareAggregateAppend(b,rt,directory,view,replacement.cellCount(),replacement.pathBytes(),ids,retirement==null?null:retirement.shadow(),growth,overflow,invalid);
             R8NativeAggregateMemory.admitArrayDestination(b,directory,replacement,carriers,currentBacking(b,view,newLength,env.layouts().get(selected.type().id()).stride().longValueExact()),conflict,invalid);
         }
-        if(retirement!=null){var prepared=R8NativeContainedRetirement.prepare(b,rt,directory,retirement,growth,conflict,invalid);
-            R8NativeContainedRetirement.commit(b,rt,directory,retirement,prepared,view.allocation(),view.descriptor(),invalid);}
+        var prepared=retirement==null?null:R8NativeContainedRetirement.prepare(b,rt,directory,retirement,growth,conflict,invalid);
+        Reg addedSlices=pop?b.literal(0):checkedAdd(b,replacement.cellCount(),b.literal(1),invalid);
+        race.beforeInPlace(b,directory,successor,addedSlices,growth,invalid);race.mutationStarted(b);
+        if(retirement!=null)R8NativeContainedRetirement.commit(b,rt,directory,retirement,prepared,view.allocation(),view.descriptor(),invalid);
         clearCells(b,actual,pop);
         if(pop)R8NativeMemoryTransaction.markBytes(b,bitmap,false);
         else{
@@ -200,7 +202,7 @@ final class R8NativeAggregateDynamic {
     }
     static R8NativeDynamicLowering.OwnerTransition renewLength(R8WordBuilder b,R8NativeDynamicLowering.LengthPlan plan,ValueShape input,ValueShape output,
                                                              Environment env,R8NativeArenaAllocator.Runtime runtime,Reg directory,R8NativeArenaAllocator.IdentityRange ids,
-                                                             R8NativeContainedRetirement.Work retirement,R8NativeAggregateMemory.DynamicBinding carriers,Label growth,Label overflow,Label conflict,Label cleanup,Label invalid){
+                                                             R8NativeContainedRetirement.Work retirement,R8NativeAggregateMemory.DynamicBinding carriers,R8NativeDynamicRace.Writer race,Label growth,Label overflow,Label conflict,Label cleanup,Label invalid){
         View view=plan.source();outer(b,directory,input,conflict,invalid);Reg length=plan.newLength();boolean growing=plan.fill()!=null;
         Type element=env.graph().type(input.type().elementTypeId());long stride=env.layouts().get(element.id()).stride().longValueExact();
         Reg from=growing?view.length():length,to=growing?length:view.length(),lo=checkedMultiply(b,from,stride,overflow),bytes=checkedMultiply(b,checkedSubtract(b,to,from,invalid),stride,overflow);
@@ -219,6 +221,7 @@ final class R8NativeAggregateDynamic {
                 var backing=currentBacking(b,view,length,stride);Label admit=b.label("aggregate-array-destination-admit"),admitted=b.label("aggregate-array-destinations-ready");b.mark(admit);b.branchZero(ult(b,index,to),admitted);
                 R8NativeAggregateMemory.admitArrayDestination(b,directory,fill,carriers,backing,conflict,invalid);b.move(index,add(b,index,b.literal(1)));b.jump(admit);b.mark(admitted);b.move(index,from);
             }
+            race.beforeInPlace(b,directory,successor,checkedAdd(b,count,b.literal(1),invalid),growth,invalid);race.mutationStarted(b);
             var rows=R8NativeArenaAllocator.publishAggregateAppend(b,append);
             Label loop=b.label("aggregate-array-growing-rows"),done=b.label("aggregate-array-grown");
             b.mark(loop);b.branchZero(ult(b,index,to),done);Reg offset=binary(b,"MULLO",index,b.literal(stride));
@@ -233,8 +236,9 @@ final class R8NativeAggregateDynamic {
             Indexed actual=indexed(b,env,directory,view,element,index,invalid);
             R8NativeDynamicDiscard.prepare(b,env,runtime,directory,actual,element,retirement,growth,conflict,cleanup,invalid);
             b.jump(scan);b.mark(done);
-            if(retirement!=null){var prepared=R8NativeContainedRetirement.prepare(b,runtime,directory,retirement,growth,conflict,invalid);
-                R8NativeContainedRetirement.commit(b,runtime,directory,retirement,prepared,view.allocation(),view.descriptor(),invalid);}
+            var prepared=retirement==null?null:R8NativeContainedRetirement.prepare(b,runtime,directory,retirement,growth,conflict,invalid);
+            race.beforeInPlace(b,directory,successor,b.literal(0),growth,invalid);race.mutationStarted(b);
+            if(retirement!=null)R8NativeContainedRetirement.commit(b,runtime,directory,retirement,prepared,view.allocation(),view.descriptor(),invalid);
             clearRange(b,population,from,to);R8NativeMemoryTransaction.markBytes(b,bitmap,false);
         }
         R8NativeArenaAllocator.publishDynamicRenew(b,renewal);

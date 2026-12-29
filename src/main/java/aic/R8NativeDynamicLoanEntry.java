@@ -20,7 +20,11 @@ final class R8NativeDynamicLoanEntry {
     private R8NativeDynamicLoanEntry(){}
     record FrameGrant(Reg runtimeInstance,Reg runLedger,Reg ledgerGeneration,Reg authority,Reg ticket,Reg functionIndex,
                       Reg arguments,Reg result,Reg actor,Reg actorGeneration,Reg worker,Reg workerGeneration,Reg scope,Reg scopeIdentity,
-                      Reg lifetime,Reg callerScope,Reg callerLifetime,Reg entryEvidence,Reg frameReceipt){}
+                      Reg lifetime,Reg callerScope,Reg callerLifetime,Reg entryEvidence,Reg frameReceipt,ActorSource actorSource){}
+    /** The retained spawn handoff, actual child entry clock and immutable original parent actor identity. */
+    record ActorSource(Reg registry,Reg realm,Reg realmGeneration,Reg rowIndex,Reg sourceActor,Reg sourceGeneration,Reg sourceScope,Reg sourceLifetime,
+                       Reg recipientActor,Reg recipientGeneration,Reg recipientScope,Reg recipientLifetime,Reg entryPlan,Reg argsEnvelope,Reg argsHandoff,
+                       Reg startEvent,Reg startClock,Reg enterEvent,Reg enterClock,Reg frameReceipt,Reg entryEvidence,Reg sourceEvidence){}
     record LeafGrant(Reg ticket,Reg frameReceipt,Reg ordinal,Reg piece,Reg type,Reg active,Reg originalSource,Reg descriptor,
                      Reg length,Reg capacity,Reg allocation,Reg generation,Reg lease,Reg access,Reg parentLease,
                      Reg sourceScope,Reg recipientScope,Reg recipientLifetime,Reg sourceOwnerScope,Reg sourceLifetime,Reg originalReceipt){}
@@ -47,6 +51,39 @@ final class R8NativeDynamicLoanEntry {
         for(int i=0;i<fixed.size();i++)if(R8NativeDynamicLoan.needsTransport(fixed.get(i),entered.get(i)))return true;
         return false;
     }
+    private static void clockMember(R8WordBuilder b,Reg directory,Reg identity,Reg actor,Reg generation,Label unknown){
+        Reg clock=lookup(b,table(b,directory,"ClockRecord",unknown),identity,unknown);Table entries=slice(b,directory,field(b,clock,"ClockRecord","clock_entries"),"CLOCK_ENTRY",unknown);
+        equal(b,entries.used(),field(b,clock,"ClockRecord","entry_count"),unknown);Reg i=b.fresh(),found=b.fresh();b.literal(i,0);b.literal(found,0);
+        Label scan=b.label("dynamic-entry-clock-actor"),next=b.label("dynamic-entry-clock-other-actor"),done=b.label("dynamic-entry-clock-member");
+        b.mark(scan);b.branchZero(ult(b,i,entries.used()),done);Reg row=row(b,entries,i,unknown);
+        b.branchZero(and(b,eq(b,field(b,row,"ClockEntryRecord","actor_id"),actor),eq(b,field(b,row,"ClockEntryRecord","actor_generation"),generation)),next);
+        constant(b,found,0,unknown);nonzero(b,field(b,row,"ClockEntryRecord","tick"),unknown);b.literal(found,1);
+        b.mark(next);b.move(i,add(b,i,b.literal(1)));b.jump(scan);b.mark(done);nonzero(b,found,unknown);
+    }
+    private static void verifyActorSource(R8WordBuilder b,FrameGrant grant,R8NativeActorLowering.ClosingIdentity current,Reg directory,Label unknown){
+        ActorSource source=grant.actorSource();if(source==null)return;String root=R8NativeSsaCarrier.ActorGeometry.ROOT,kind=R8NativeSsaCarrier.ActorGeometry.ROW;Reg registry=source.registry();
+        pointer(b,registry,8,unknown);constant(b,R8NativeSsaCarrier.ActorGeometry.get(b,registry,root,"magic"),R8NativeSsaCarrier.ActorGeometry.magic(),unknown);
+        constant(b,R8NativeSsaCarrier.ActorGeometry.get(b,registry,root,"version"),R8NativeSsaCarrier.ActorGeometry.version(),unknown);
+        constant(b,R8NativeSsaCarrier.ActorGeometry.get(b,registry,root,"header_bytes"),R8NativeSsaCarrier.ActorGeometry.stride(root),unknown);
+        List<String> registryFields=List.of("runtime_instance","domain_generation","run_ledger_identity","ledger_generation","authority_id","process_scope","realm_id","realm_generation");
+        List<Reg> registryExpected=List.of(current.runtimeInstance(),field(b,directory,"MemoryDirectoryPrefix","domain_generation"),current.runLedger(),current.ledgerGeneration(),current.authority(),field(b,directory,"MemoryDirectoryPrefix","process_scope"),source.realm(),source.realmGeneration());
+        for(int i=0;i<registryFields.size();i++)equal(b,R8NativeSsaCarrier.ActorGeometry.get(b,registry,root,registryFields.get(i)),registryExpected.get(i),unknown);
+        Reg base=R8NativeSsaCarrier.ActorGeometry.get(b,registry,root,"base"),used=R8NativeSsaCarrier.ActorGeometry.get(b,registry,root,"used"),capacity=R8NativeSsaCarrier.ActorGeometry.get(b,registry,root,"capacity"),extent=R8NativeSsaCarrier.ActorGeometry.get(b,registry,root,"extent");
+        pointer(b,base,8,unknown);nonzero(b,R8NativeSsaCarrier.ActorGeometry.get(b,registry,root,"charge_id"),unknown);equal(b,checkedMultiply(b,capacity,R8NativeSsaCarrier.ActorGeometry.stride(kind),unknown),extent,unknown);atMost(b,used,capacity,unknown);require(b,ult(b,source.rowIndex(),used),unknown);
+        Reg row=checkedAdd(b,base,checkedMultiply(b,source.rowIndex(),R8NativeSsaCarrier.ActorGeometry.stride(kind),unknown),unknown);
+        List<String> fields=List.of("actor_id","actor_generation","actor_scope","actor_lifetime","worker_id","worker_generation","entry_plan","args_envelope","args_handoff","start_event","start_clock");
+        List<Reg> expected=List.of(grant.actor(),grant.actorGeneration(),grant.scope(),grant.lifetime(),grant.worker(),grant.workerGeneration(),source.entryPlan(),source.argsEnvelope(),source.argsHandoff(),source.startEvent(),source.startClock());
+        for(int i=0;i<fields.size();i++)equal(b,R8NativeSsaCarrier.ActorGeometry.get(b,row,kind,fields.get(i)),expected.get(i),unknown);
+        constant(b,R8NativeSsaCarrier.ActorGeometry.get(b,row,kind,"actor_state"),R8NativeSsaCarrier.ActorGeometry.code("ACTOR","RUNNING"),unknown);
+        constant(b,R8NativeSsaCarrier.ActorGeometry.get(b,row,kind,"activation"),R8NativeSsaCarrier.ActorGeometry.code("ACTIVATION","OPEN"),unknown);
+        for(String item:List.of("birth_observation","child_token_observation"))nonzero(b,R8NativeSsaCarrier.ActorGeometry.get(b,row,kind,item),unknown);
+        for(Reg proof:List.of(source.startEvent(),source.startClock(),source.enterEvent(),source.enterClock(),source.sourceEvidence(),source.entryPlan(),source.argsEnvelope(),source.argsHandoff(),source.sourceActor(),source.sourceGeneration()))nonzero(b,proof,unknown);
+        equal(b,source.sourceScope(),grant.callerScope(),unknown);equal(b,source.sourceLifetime(),grant.callerLifetime(),unknown);constant(b,eq(b,source.sourceActor(),grant.actor()),0,unknown);
+        equal(b,source.recipientActor(),grant.actor(),unknown);equal(b,source.recipientGeneration(),grant.actorGeneration(),unknown);equal(b,source.recipientScope(),grant.scope(),unknown);equal(b,source.recipientLifetime(),grant.lifetime(),unknown);
+        equal(b,source.frameReceipt(),grant.frameReceipt(),unknown);equal(b,source.entryEvidence(),grant.entryEvidence(),unknown);
+        clockMember(b,directory,source.startClock(),source.sourceActor(),source.sourceGeneration(),unknown);clockMember(b,directory,source.enterClock(),grant.actor(),grant.actorGeneration(),unknown);
+        clockBefore(b,directory,source.startClock(),source.enterClock(),unknown,unknown);
+    }
     private static void verifyFrame(R8WordBuilder b,Environment env,FunctionEntry entry,EntryFrames frames,FrameGrant grant,Reg directory,Label unknown){
         var current=R8NativeActorLowering.closingIdentity(b,env.context(),false,unknown);
         List<Reg> supplied=List.of(grant.runtimeInstance(),grant.runLedger(),grant.ledgerGeneration(),grant.authority(),grant.functionIndex(),
@@ -57,13 +94,12 @@ final class R8NativeDynamicLoanEntry {
         equal(b,grant.runtimeInstance(),frames.instance(),unknown);equal(b,grant.actor(),env.actor(),unknown);equal(b,grant.scope(),env.scope(),unknown);
         constant(b,eq(b,grant.callerScope(),grant.scope()),0,unknown);String kind="OwnerScopeRecord";Table scopes=table(b,directory,kind,unknown);
         Reg callee=lookup(b,scopes,grant.scope(),unknown),caller=lookup(b,scopes,grant.callerScope(),unknown);
-        for(Reg scope:List.of(callee,caller)){
-            expectedField(b,scope,kind,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),unknown);
-            equal(b,field(b,scope,kind,"actor_id"),grant.actor(),unknown);
-        }
+        for(Reg scope:List.of(callee,caller))expectedField(b,scope,kind,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),unknown);
+        equal(b,field(b,callee,kind,"actor_id"),grant.actor(),unknown);equal(b,field(b,caller,kind,"actor_id"),grant.actorSource()==null?grant.actor():grant.actorSource().sourceActor(),unknown);
         equal(b,field(b,callee,kind,"scope_identity"),grant.scopeIdentity(),unknown);equal(b,field(b,callee,kind,"lifetime_id"),grant.lifetime(),unknown);
         equal(b,field(b,caller,kind,"lifetime_id"),grant.callerLifetime(),unknown);
         for(Reg proof:List.of(grant.ticket(),grant.scopeIdentity(),grant.lifetime(),grant.callerLifetime(),grant.entryEvidence(),grant.frameReceipt()))nonzero(b,proof,unknown);
+        verifyActorSource(b,grant,current,directory,unknown);
     }
     private static EntryLoan captureLeaf(R8WordBuilder b,Environment env,FrameGrant frame,R8NativeDynamicLoan.Leaf leaf,
                                          List<R8LegalIR.PathStep> path,LeafGrant grant,Reg directory,Label unknown){
@@ -88,7 +124,7 @@ final class R8NativeDynamicLoanEntry {
         Table leaseIds=slice(b,directory,field(b,received.allocation(),"AllocationHeader","lease_table_ref"),"ID_WORD",unknown);
         R8NativeAddressLowering.contains(b,leaseIds,grant.lease(),unknown);
         // Independently verify the distinct live original caller descriptor and its actual parent/owner association.
-        Environment caller=new Environment(env.graph(),env.layouts(),env.nativeTypeIndices(),env.context(),env.actor(),frame.callerScope());
+        Environment caller=new Environment(env.graph(),env.layouts(),env.nativeTypeIndices(),env.context(),frame.actorSource()==null?env.actor():frame.actorSource().sourceActor(),frame.callerScope());
         var original=R8NativeDynamicLowering.view(b,shape(type,grant.originalSource(),length,capacity),caller,directory,unknown);
         equal(b,original.allocationId(),received.allocationId(),unknown);equal(b,original.generation(),received.generation(),unknown);
         if(leaf.write())equal(b,original.loanAccess(),access,unknown);

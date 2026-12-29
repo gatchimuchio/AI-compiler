@@ -27,7 +27,7 @@ final class R8CallRuntime implements R8LogicalValue.IdentityAuthority {
     record Imported(Graph graph,Function function,String moduleVersion,ContentRef binding) {}
     record BoundArgument(String parameterId,Type type,R8MemoryOwnership.BoundaryInput input) {}
     record PreparedArguments(List<BoundArgument> bindings,ContentRef actualEvidence) {PreparedArguments{bindings=List.copyOf(bindings);}}
-    record BorrowSettlement(R8MemoryOwnership.CallParcel parcel,boolean originalLeaseRemainsLive,ContentRef evidence){}
+    record BorrowSettlement(R8MemoryOwnership.CallParcel parcel,boolean originalLeaseRemainsLive,ContentRef evidence,Value actualReturned){BorrowSettlement(R8MemoryOwnership.CallParcel parcel,boolean originalLeaseRemainsLive,ContentRef evidence){this(parcel,originalLeaseRemainsLive,evidence,null);}}
     record ActorReturn(List<Value> received,ContentRef actualTransition){ActorReturn{received=List.copyOf(received);}}
     interface Authority {
         ContentRef localExecutable(Graph graph,Function function,String signatureHash);
@@ -36,9 +36,10 @@ final class R8CallRuntime implements R8LogicalValue.IdentityAuthority {
         R8MemoryOwnership ownership(Graph graph);
         R8LogicalLayout.Layouts layouts(Graph graph);
         ContentRef admitRoot(Actor actor,Target target,Scope scope,List<Value> values,FrameGeometry geometry);
-        ContentRef admitActorRoot(Target target,Scope scope,Scope joinRecipient,List<R8MemoryOwnership.CallParcel> arguments,ContentRef actualSchedulerStart);
+        ContentRef admitActorRoot(Target target,Scope scope,Scope joinRecipient,Scope resultEscrow,ContentRef escrowRegistration,List<R8MemoryOwnership.CallParcel> arguments,ContentRef actualSchedulerStart);
         ContentRef planActorReturn(Step step,Frame frame,Scope recipient,R8MemoryOwnership.BoundaryInput value);
         ActorReturn transferActorReturn(Step step,Frame frame,Scope recipient,R8MemoryOwnership.BoundaryInput value,ContentRef actualPlan);
+        ActorReturn transferActorParcelReturn(Step step,Frame frame,Scope escrow,R8MemoryOwnership.CallParcel parcel,ContentRef actualExit);
         PreparedArguments prepareArguments(Step step,Frame caller,Target target,Scope destination,List<R8MemoryOwnership.BoundaryInput> exactRawArguments);
         ContentRef admitCall(Step step,Frame caller,Target target,Scope destination,PreparedArguments args,FrameGeometry geometry);
         ContentRef returnLifetime(Step step,Frame frame,Value result,RecordValue resultPolicy);
@@ -142,13 +143,14 @@ final class R8CallRuntime implements R8LogicalValue.IdentityAuthority {
     private ContentRef startRecord(Frame parent,Target target,Scope scope,FrameGeometry geometry,ContentRef admitted,ContentRef argumentEvidence){return retain("FRAME_STARTED",Json.obj("frame",scope.identity(),"parent",parent==null?"NONE":parent.scope.identity(),"module",target.graph.moduleId(),"function",target.function.id(),"signature_hash",target.signatureHash,"logical_bytes",Long.toString(geometry.logicalBytes()),"accounted_bytes",Long.toString(geometry.accountedBytes()),"admission_ref",admitted.wire(),"argument_ref",argumentEvidence.wire()));}
     synchronized FrameGeometry actorGeometry(Target target){own(target);return geometry(target);}
     /** Protected child start consumes the actual previously reserved worker/frame capacity. */
-    synchronized Frame beginActorRoot(Target target,Scope child,Scope joinRecipient,List<R8MemoryOwnership.CallParcel> parcels,
+    synchronized Frame beginActorRoot(Target target,Scope child,Scope joinRecipient,Scope resultEscrow,ContentRef escrowRegistration,List<R8MemoryOwnership.CallParcel> parcels,
                                       R8ManagedMeter.Reservation held,ContentRef schedulerStart){
         own(target);proof(schedulerStart);if(child.actor().equals(joinRecipient.actor()))throw fault("Actor root requires distinct actual logical actor");
+        proof(escrowRegistration);if(!resultEscrow.actor().equals(child.actor())||resultEscrow.equals(child)||resultEscrow.kind()!=R8MemoryState.ScopeKind.HEAP_OWNER)throw fault("Actor root requires its independently registered result escrow");
         Map<String,Type> expected=parameterTypes(target);if(expected.size()!=parcels.size())throw fault("Actor root parameter population differs");FrameGeometry geometry=geometry(target);R8MemoryOwnership ownership=authority.ownership(target.graph);if(ownership==null)throw blocked("Actual actor root ownership table unavailable");
         Map<String,Argument> args=new LinkedHashMap<>();List<R8MemoryOwnership.CallParcel> loans=new ArrayList<>();int index=0;for(var entry:expected.entrySet()){var parcel=parcels.get(index++);if(!child.equals(parcel.recipient())||!entry.getValue().equals(parcel.value().type()))throw fault("Actual child argument recipient/TypeId differs");args.put(entry.getKey(),new Argument(entry.getKey(),entry.getValue(),parcel.value(),parcel));if(parcel.mode()==R8MemoryOwnership.BoundaryMode.LOAN)loans.add(parcel);}
-        ContentRef admitted=proof(authority.admitActorRoot(target,child,joinRecipient,parcels,schedulerStart));ContentRef started=startRecord(null,target,child,geometry,admitted,schedulerStart);R8ManagedMeter.Charge charge=observeFrame(held,child.actor(),geometry,started);
-        Frame frame=new Frame(this,null,target,child,null,geometry,ownership,args,loans,charge,admitted,started);frame.actorRecipient=joinRecipient;stack(child.actor()).push(frame);frame.state=FrameState.ACTIVE;return frame;
+        ContentRef admitted=proof(authority.admitActorRoot(target,child,joinRecipient,resultEscrow,escrowRegistration,parcels,schedulerStart));ContentRef started=startRecord(null,target,child,geometry,admitted,schedulerStart);R8ManagedMeter.Charge charge=observeFrame(held,child.actor(),geometry,started);
+        Frame frame=new Frame(this,null,target,child,null,geometry,ownership,args,loans,charge,admitted,started);frame.actorRecipient=resultEscrow;stack(child.actor()).push(frame);frame.state=FrameState.ACTIVE;return frame;
     }
     synchronized Frame beginRoot(Actor actor,Target target,List<Value> values){
         own(target);if(!stack(actor).isEmpty())throw fault("Root frame already exists");Map<String,Type> types=parameterTypes(target);if(types.size()!=values.size())throw fault("Root parameter count differs");
@@ -227,28 +229,34 @@ final class R8CallRuntime implements R8LogicalValue.IdentityAuthority {
     private Exit exit(Frame frame,Step step,Cause cause,Value value,R8MemoryOwnership.Slot source,ContentRef previous){
         ContentRef observed=retain("FRAME_EXIT_PENDING",Json.obj("frame",frame.scope.identity(),"cause",cause.name(),"source_node",step.site.node(),"type_id",value==null?"VOID":value.type().id(),"actual_ref",previous.wire()));frame.state=FrameState.EXIT_PENDING;return new Exit(frame,step,cause,value,source,observed);
     }
+    private static Value actualResultValue(Frame frame,Value declared,Value received){
+        if(declared.type().equals(received.type()))return received;
+        if(declared instanceof R8LogicalValue.Variant variant&&variant.payload()!=null&&variant.payload().type().equals(received.type()))return R8LogicalValue.variant(frame.graph(),variant.type(),variant.tag(),received);
+        throw fault("Actual returned value cannot be reconstructed in the declared result carrier");
+    }
     synchronized Completion finish(Exit exit,ContentRef actualCleanupClosure){
         Frame frame=exit.frame;Step step=exit.step;if(frame.owner!=this||frame.state!=FrameState.EXIT_PENDING||stack(frame.scope.actor()).peek()!=frame)throw fault("Frame exit is absent or already settled");proof(actualCleanupClosure);
         if(exit.cause==Cause.UNKNOWN){ContentRef observed=proof(authority.unknownFrame(frame,exit.evidence));meter.holdReleaseUnknown(frame.charge,observed.artifactId());frame.state=FrameState.UNKNOWN;return new Completion(frame,exit,null,observed);}
-        List<BorrowSettlement> settlements=authority.settleBorrows(step,frame,frame.loans,exit);Set<R8MemoryOwnership.CallParcel> settled=new LinkedHashSet<>();R8MemoryOwnership.CallParcel parcel=null;
+        try{List<BorrowSettlement> settlements=authority.settleBorrows(step,frame,frame.loans,exit);Set<R8MemoryOwnership.CallParcel> settled=new LinkedHashSet<>();R8MemoryOwnership.CallParcel parcel=null;
         for(BorrowSettlement actual:settlements){if(!frame.loans.contains(actual.parcel())||!settled.add(actual.parcel()))throw fault("Call lease settlement population differs");
             if(exit.value!=null&&actual.parcel().boundSlot()!=null&&actual.parcel().boundSlot()==exit.source){
                 RecordValue policy=R8TypedCore.record(R8TypedCore.record(frame.function().syntax().field("attributes")).field("result_policy"));if(!Set.of("RETURN_BORROW","RETURN_SYNC_REFERENCE").contains(R8TypedCore.text(policy,"kind")))throw fault("Returning a call loan requires its exact declared lifetime policy");
-                Scope recipient=frame.actorRecipient!=null?frame.actorRecipient:frame.parent==null?frame.scope:frame.parent.scope;parcel=frame.ownership.returnLoan(step,actual.parcel(),recipient,proof(actual.evidence()),actual.originalLeaseRemainsLive());
-                if(parcel.value()!=exit.value)parcel=parcel.producer().reshapeParcel(parcel,exit.value,exit.evidence);
+                Scope recipient=frame.actorRecipient!=null?frame.actorRecipient:frame.parent==null?frame.scope:frame.parent.scope;parcel=frame.ownership.returnLoan(step,actual.parcel(),recipient,actual.actualReturned(),proof(actual.evidence()),actual.originalLeaseRemainsLive());
+                Value returned=actualResultValue(frame,exit.value,parcel.value());if(parcel.value()!=returned)parcel=parcel.producer().reshapeParcel(parcel,returned,actual.evidence());
             }else frame.ownership.closeBorrowedParcel(actual.parcel(),proof(actual.evidence()),actual.originalLeaseRemainsLive());}
         if(settled.size()!=frame.loans.size())throw blocked("Actual call loan settlement incomplete");
         if(exit.value!=null&&parcel==null){
             if(frame.parent!=null&&exit.carried!=null){ContentRef forwarded=retain("EXCEPTION_FORWARD",Json.obj("frame",frame.scope.identity(),"exit_ref",exit.evidence.wire(),"cleanup_ref",actualCleanupClosure.wire()));parcel=exit.carried.producer().forwardParcel(exit.carried,frame.parent.scope,forwarded);}
+            else if(exit.carried!=null&&frame.actorRecipient!=null){ActorReturn actual=Objects.requireNonNull(authority.transferActorParcelReturn(step,frame,frame.actorRecipient,exit.carried,exit.evidence));if(actual.received().size()!=1)throw fault("Exact actor return parcel successor required");parcel=exit.carried.producer().forwardEscrowParcel(step,exit.carried,frame.actorRecipient,actual.received().get(0),proof(actual.actualTransition()));}
             else if(exit.carried!=null){ContentRef exported=proof(authority.rootResult(step,frame,exit.value));exit.carried.producer().settleExternalParcel(exit.carried,exported);}
             else {R8MemoryOwnership.Slot source=exit.source;Value underlying=source==null?exit.value:frame.ownership.inspect(step,source,List.of());
             Scope recipient=frame.actorRecipient!=null?frame.actorRecipient:frame.parent==null?frame.scope:frame.parent.scope;R8MemoryOwnership.BoundaryMode mode=underlying.type().copyable()?R8MemoryOwnership.BoundaryMode.COPY:R8MemoryOwnership.BoundaryMode.MOVE;
             if(frame.parent==null&&frame.actorRecipient==null)proof(authority.rootResult(step,frame,exit.value));
             R8MemoryOwnership.BoundaryInput input=new R8MemoryOwnership.BoundaryInput(source,underlying,mode);
-            if(frame.actorRecipient!=null){ContentRef actualPlan=proof(authority.planActorReturn(step,frame,recipient,input));var prepared=frame.ownership.prepareActorBoundary(step,frame.scope,recipient,List.of(input),actualPlan);ActorReturn actual=authority.transferActorReturn(step,frame,recipient,input,actualPlan);proof(actual.actualTransition());parcel=frame.ownership.startActorBoundary(prepared,actual.received(),actual.actualTransition()).get(0);if(underlying!=exit.value)parcel=frame.ownership.reshapeParcel(parcel,exit.value,actual.actualTransition());}
+            if(frame.actorRecipient!=null){ContentRef actualPlan=proof(authority.planActorReturn(step,frame,recipient,input));var prepared=frame.ownership.prepareEscrowBoundary(step,frame.scope,recipient,List.of(input),actualPlan);ActorReturn actual=authority.transferActorReturn(step,frame,recipient,input,actualPlan);proof(actual.actualTransition());parcel=frame.ownership.startEscrowBoundary(prepared,actual.received(),actual.actualTransition()).get(0);Value returned=actualResultValue(frame,exit.value,parcel.value());if(parcel.value()!=returned)parcel=frame.ownership.reshapeParcel(parcel,returned,actual.actualTransition());}
             else {var prepared=frame.ownership.prepareBoundary(step,frame.scope,recipient,List.of(input));ContentRef transfer=retain("RETURN_TRANSFER",Json.obj("frame",frame.scope.identity(),"target_frame",recipient.identity(),"cause",exit.cause.name(),"exit_ref",exit.evidence.wire(),"cleanup_ref",actualCleanupClosure.wire()));parcel=frame.ownership.startBoundary(prepared,transfer).get(0);if(underlying!=exit.value)parcel=frame.ownership.reshapeParcel(parcel,exit.value,transfer);}}
         }
-        try{ContentRef retired=proof(authority.retireFrame(step,frame,exit));frame.ownership.retireScope(step,frame.scope);ContentRef closure=retain("FRAME_CLOSED",Json.obj("frame",frame.scope.identity(),"cause",exit.cause.name(),"exit_ref",exit.evidence.wire(),"cleanup_ref",actualCleanupClosure.wire(),"retirement_ref",retired.wire()));meter.releaseConfirmed(frame.charge,closure.artifactId());stack(frame.scope.actor()).pop();frame.state=FrameState.CLOSED;return new Completion(frame,exit,parcel,closure);}
+        ContentRef retired=proof(authority.retireFrame(step,frame,exit));frame.ownership.retireScope(step,frame.scope);ContentRef closure=retain("FRAME_CLOSED",Json.obj("frame",frame.scope.identity(),"cause",exit.cause.name(),"exit_ref",exit.evidence.wire(),"cleanup_ref",actualCleanupClosure.wire(),"retirement_ref",retired.wire()));meter.releaseConfirmed(frame.charge,closure.artifactId());stack(frame.scope.actor()).pop();frame.state=FrameState.CLOSED;return new Completion(frame,exit,parcel,closure);}
         catch(RuntimeException failure){frame.state=FrameState.UNKNOWN;try{meter.holdReleaseUnknown(frame.charge,"private-frame-retirement-unresolved");}catch(RuntimeException ignored){}throw failure;}
     }
     synchronized R8MemoryOwnership.Slot acceptCallResult(Step step,Frame caller,Completion completed,String resultId){

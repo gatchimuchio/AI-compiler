@@ -200,6 +200,14 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
         checkpoint.check();if(handle==null||graph.type(handle.id())!=handle||!Set.of(TypeKind.TASK,TypeKind.THREAD).contains(handle.kind()))throw invalid("Exact accepted actor handle TypeId required");
         return actorTerminalFrame(new R8ResultTypes(graph,null,checkpoint).instantiate("ActorTerminalValue",List.of(handle.field("result_type"))));
     }
+    synchronized FrameShape actorTerminalFrameForEntry(Type entry){
+        checkpoint.check();if(entry==null||graph.type(entry.id())!=entry||entry.kind()!=TypeKind.FUNCTION_REF)throw invalid("Exact actor entry function reference required");
+        var signature=graph.signatures().get(entry.field("signature"));if(signature==null)throw invalid("Exact actor entry signature absent");
+        String result=signature.resultType()==null?"void":signature.resultType().id();String id=R8ResultTypes.helperId("ActorTerminalValue",List.of(result));
+        // A spawn-only or detached caller need not declare a user-facing terminal variant.
+        if(!graph.types().containsKey(id))return null;
+        return actorTerminalFrame(new R8ResultTypes(graph,null,checkpoint).instantiate("ActorTerminalValue",List.of(result)));
+    }
     synchronized FrameShape actorTerminalFrame(Type terminal){
         checkpoint.check();if(terminal==null||graph.types().get(terminal.id())!=terminal||terminal.kind()!=TypeKind.VARIANT)throw invalid("Exact accepted actor terminal TypeId required");
         FrameShape old=actorTerminalFrames.get(terminal.id());if(old!=null)return old;
