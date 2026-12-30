@@ -67,6 +67,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private final Map<String,Object> abi;private final String prefix;private final R8SymbolJson.Checkpoint check;private final Target target;
     private final Map<String,Body> bodies=new LinkedHashMap<>(),logicalBodies=new LinkedHashMap<>();
     private final Map<String,SymbolSpec> globals=new LinkedHashMap<>(),imports=new LinkedHashMap<>(),externals=new LinkedHashMap<>(),labelSymbols=new LinkedHashMap<>();
+    private final Map<String,SymbolSpec> importAddressSlots=new LinkedHashMap<>();
     private final Map<String,Group> globalGroups=new LinkedHashMap<>();
     private final Map<String,ContentRef> globalGroupProofs=new LinkedHashMap<>();
     private ContentRef nativeGlobalLinkPlan;
@@ -211,6 +212,21 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 }
                 registerImport(item,symbol);
                 nativeImportResolutions.put(id,item);
+                if(windows()&&kind.equals("FUNCTION")&&R8TypedCore.text(item.dependency().declaration().syntax(),"kind").equals("SHARED")){
+                    SymbolSpec slotSpec;
+                    if(prior!=null)slotSpec=Objects.requireNonNull(importAddressSlots.get(prior.declaration().id()));
+                    else{
+                        String slotId=symbol.id()+"-iat",slotName="__imp_"+provider.nativeName();
+                        ContentRef slotPlan=evidence("coff-function-import-slot",Json.obj("kind","NATIVE_COFF_IMPORT_POINTER_SLOT","state","COMPILE_PLAN",
+                                "target",target.id,"symbol_id",slotId,"slot_name",slotName,"native_export_name",provider.nativeName(),"import_kind","FUNCTION",
+                                "native_declaration_ref",provider.declaration().wire(),"import_resolution_ref",item.evidence().wire(),"dependency_ref",item.dependency().proof().wire()));
+                        slotSpec=new SymbolSpec(slotId,slotName,"IMPORT",provider.visibility(),"OBJECT",symbol.source(),symbol.dependency(),symbol.signature(),true,
+                                Json.obj("import_id",id,"native_declaration_ref",provider.declaration().wire(),"native_import_pointer_slot",true,
+                                        "native_import_slot_kind","FUNCTION","native_import_slot_ref",slotPlan.wire(),"native_export_name",provider.nativeName()),symbol.abiProfile());
+                        registerExternal(slotSpec);
+                    }
+                    require(importAddressSlots.putIfAbsent(id,slotSpec)==null,"Duplicate actual native function import slot");
+                }
             }
         }
         require(seen.equals(graph.imports().keySet()),"Actual resolved native import population differs from the accepted module");
@@ -352,7 +368,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     boolean supportsDefinedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.FUNCTION)return supportsPrivateFunctionAddress(address);
         if(address.symbolKind()==SymbolKind.IMPORT){
-            SymbolSpec symbol=imports.get(address.symbolId());return address.type().kind()==R8TypedCore.TypeKind.RAW_PTR&&address.moduleId().equals(graph.moduleId())
+            SymbolSpec symbol=importAddressSlots.getOrDefault(address.symbolId(),imports.get(address.symbolId()));return address.type().kind()==R8TypedCore.TypeKind.RAW_PTR&&address.moduleId().equals(graph.moduleId())
                     &&!addressTargets.containsKey(new AddressKey(address.symbolKind(),address.symbolId()))&&symbol!=null
                     &&(symbol.kind().equals("OBJECT")&&Boolean.TRUE.equals(symbol.attributes().get("native_import_pointer_slot"))
                     ||Set.of("OBJECT","FUNCTION").contains(symbol.kind())&&Boolean.TRUE.equals(symbol.attributes().get("native_import_got")));
@@ -370,11 +386,11 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     }
     R8NativeSymbolAddress.Binding definedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.IMPORT){
-            mutable();check.check();require(supportsDefinedAddress(address),"Exact native data import slot required");SymbolSpec symbol=imports.get(address.symbolId());
+            mutable();check.check();require(supportsDefinedAddress(address),"Exact native import slot required");SymbolSpec symbol=importAddressSlots.getOrDefault(address.symbolId(),imports.get(address.symbolId()));
             R8ModuleResolver.Import resolution=Objects.requireNonNull(nativeImportResolutions.get(address.symbolId()));boolean got=Boolean.TRUE.equals(symbol.attributes().get("native_import_got"));
             ContentRef slot=ContentRef.read(symbol.attributes().get(got?"native_import_got_ref":"native_import_slot_ref"));proof(slot);
             var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),symbol.id(),R8NativeSymbolAddress.Route.IMPORT_INDIRECT,
-                    symbol.kind().equals("FUNCTION")?"CODE":"STATIC",address.addend());
+                    imports.get(address.symbolId()).kind().equals("FUNCTION")?"CODE":"STATIC",address.addend());
             ContentRef binding=evidence("native-data-import-address",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
                     "resolution",got?"LINKER_IMPORT_GOT":"REGISTERED_IMPORT_POINTER_SLOT","relocation_symbol_id",symbol.id(),"declaration_ref",symbol.source().wire(),"logical_import_resolution_ref",resolution.evidence().wire(),
                     "symbol_plan_ref",slot.wire(),"linkage_authority_ref",resolution.dependency().proof().wire(),"import_slot_ref",slot.wire()));
@@ -419,6 +435,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         if(actual!=null)return actual.symbol();
         SymbolSpec source=sourceSpec(address.symbolKind(),address.symbolId());
         if(source==null)throw unavailable("Actual native symbol identity unavailable: "+address.symbolId());
+        if(address.symbolKind()==SymbolKind.IMPORT&&importAddressSlots.containsKey(address.symbolId()))throw unavailable("Static data initializer cannot relocate a function IAT slot as the imported function address");
         if(Boolean.TRUE.equals(source.attributes().get("native_import_pointer_slot")))throw unavailable("Static data initializer cannot relocate an IAT slot as the imported data address");
         if(address.symbolKind()==SymbolKind.FUNCTION&&!graph.functions().get(address.symbolId()).signature().abi().equals("DP09-PRIVATE-CALL"))throw unavailable("Native-address function requires actual public ABI wrapper symbol");
         if(address.symbolKind()==SymbolKind.GLOBAL){

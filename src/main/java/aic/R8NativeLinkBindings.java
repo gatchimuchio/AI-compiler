@@ -231,10 +231,11 @@ final class R8NativeLinkBindings {
             ActualLock provider=locks.get(declaration.dependencyId());if(provider==null||!provider.role().equals("LOADER_IMAGE"))continue;
             boolean slot=Boolean.TRUE.equals(declaration.symbol().attributes().get("native_import_pointer_slot"));
             String exported=slot?Json.text(declaration.symbol().attributes().get("native_export_name")):null;
+            boolean functionSlot=slot&&"FUNCTION".equals(declaration.symbol().attributes().get("native_import_slot_kind"));
             if(slot){
                 long matches=Json.array(provider.observation().get("exports")).stream().map(Json::object)
-                        .filter(e->exported.equals(e.get("name"))&&"DATA".equals(e.get("kind"))).count();
-                require(matches==1,"Actual Windows data import lacks a unique named data export in its locked DLL: "+exported);
+                        .filter(e->exported.equals(e.get("name"))&&(functionSlot?"CODE":"DATA").equals(e.get("kind"))).count();
+                require(matches==1,"Actual Windows import lacks a unique named export of the declared kind in its locked DLL: "+exported);
             }
             boolean matched=false;
             for(LockedArtifact candidate:result)if(candidate.role().equals("IMPORT_LIBRARY"))for(Object raw:Json.array(candidate.nativeObservation().get("members"))){
@@ -242,13 +243,13 @@ final class R8NativeLinkBindings {
                 Map<String,Object> binding=Json.object(member.get("import_binding"));ActualLock dll=loaders.get(Json.text(binding.get("dll")).toLowerCase(Locale.ROOT));
                 if(dll!=null&&dll.lock().id().equals(provider.lock().id())&&indexedMember(candidate.nativeObservation(),declaration.symbol().name(),member.get("header_offset"))
                         &&Json.array(member.get("eligible_symbols")).contains(declaration.symbol().name())
-                        &&(!slot||exported.equals(binding.get("imported_name"))&&Set.of("1","2").contains(String.valueOf(binding.get("import_type")))))matched=true;
+                        &&(!slot||exported.equals(binding.get("imported_name"))&&(functionSlot?"0".equals(String.valueOf(binding.get("import_type"))):Set.of("1","2").contains(String.valueOf(binding.get("import_type"))))))matched=true;
             }
             for(LockedArtifact candidate:result)if(candidate.role().equals("IMPORT_LIBRARY"))for(Object raw:Json.array(candidate.nativeObservation().getOrDefault("long_form_import_bindings",List.of()))){
                 Map<String,Object> binding=Json.object(raw);ActualLock dll=loaders.get(Json.text(binding.get("dll")).toLowerCase(Locale.ROOT));
                 if(dll!=null&&dll.lock().id().equals(provider.lock().id())&&indexedMember(candidate.nativeObservation(),declaration.symbol().name(),binding.get("member_header_offset"))
                         &&Json.array(binding.get("eligible_symbols")).contains(declaration.symbol().name())
-                        &&(!slot||declaration.symbol().name().equals(binding.get("pointer_symbol"))&&exported.equals(binding.get("imported_name"))&&binding.get("public_symbol")==null))matched=true;
+                        &&(!slot||declaration.symbol().name().equals(binding.get("pointer_symbol"))&&exported.equals(binding.get("imported_name"))&&(functionSlot||binding.get("public_symbol")==null)))matched=true;
             }
             if(!matched&&declaration.linkage().required())throw unavailable("Required PE DLL declaration lacks actual admitted import-library member binding: "+declaration.symbol().name());
         }
@@ -280,8 +281,9 @@ final class R8NativeLinkBindings {
                 logicalId=selected.declaration().id();row=symbolRow(rows,module,logicalId);logicalName=Json.text(selected.expected().get("name"));
                 if(selected.nativeSymbol()!=null){
                     if(Boolean.TRUE.equals(symbol.attributes().get("native_import_pointer_slot"))){
+                        String slotKind=(String)symbol.attributes().getOrDefault("native_import_slot_kind","DATA");
                         require((target==Target.T_WX||target==Target.T_WA)&&symbol.kind().equals("OBJECT")
-                                        &&"DATA".equals(R8TypedCore.text(selected.declaration().syntax(),"kind"))
+                                        &&Set.of("DATA","FUNCTION").contains(slotKind)&&slotKind.equals(R8TypedCore.text(selected.declaration().syntax(),"kind"))
                                         &&"SHARED".equals(R8TypedCore.text(selected.dependency().declaration().syntax(),"kind"))
                                         &&symbol.name().equals("__imp_"+selected.nativeSymbol().nativeName())
                                         &&selected.nativeSymbol().nativeName().equals(symbol.attributes().get("native_export_name"))
@@ -289,6 +291,7 @@ final class R8NativeLinkBindings {
                         ContentRef slot=ContentRef.read(symbol.attributes().get("native_import_slot_ref"));store.verifyPresent(slot);Map<String,Object> plan=store.readJson(slot);
                         require("NATIVE_COFF_IMPORT_POINTER_SLOT".equals(plan.get("kind"))&&"COMPILE_PLAN".equals(plan.get("state"))
                                         &&target.id.equals(plan.get("target"))&&symbol.id().equals(plan.get("symbol_id"))&&symbol.name().equals(plan.get("slot_name"))
+                                        &&slotKind.equals(plan.getOrDefault("import_kind","DATA"))
                                         &&selected.nativeSymbol().nativeName().equals(plan.get("native_export_name"))
                                         &&selected.nativeSymbol().declaration().wire().equals(plan.get("native_declaration_ref"))
                                         &&selected.evidence().wire().equals(plan.get("import_resolution_ref"))

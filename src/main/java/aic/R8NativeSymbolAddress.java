@@ -41,6 +41,7 @@ final class R8NativeSymbolAddress {
                 Map<String,Object> nativeSymbol=Json.object(primary.get("native_symbol"));String nativeName=Json.text(nativeSymbol.get("native_name"));
                 boolean targetPlan=coff?Set.of(Target.T_WX,Target.T_WA).contains(request.target())&&"NATIVE_COFF_IMPORT_POINTER_SLOT".equals(plan.get("kind"))
                         &&Objects.equals(plan.get("slot_name"),"__imp_"+nativeName)
+                        &&("FUNCTION".equals(plan.getOrDefault("import_kind","DATA"))?"CODE":"STATIC").equals(request.addressSpace())
                         :Set.of(Target.T_LX,Target.T_LA,Target.T_LR,Target.T_MX,Target.T_MA).contains(request.target())&&"NATIVE_IMPORT_GOT_PLAN".equals(plan.get("kind"))
                         &&nativeName.equals(plan.get("native_symbol_name"));
                 if(!targetPlan||!slot.equals(parents.get(1))||!"COMPILE_PLAN".equals(plan.get("state"))
