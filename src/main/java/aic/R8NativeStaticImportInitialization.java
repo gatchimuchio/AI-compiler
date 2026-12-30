@@ -4,11 +4,13 @@ import aic.R8EvidenceStore.ContentRef;
 import aic.R8MachineIR.Label;
 import aic.R8MachineIR.Reg;
 import aic.R8NativeFrameAdmission.Root;
+import aic.R8NativeGuardLowering.NativeContext;
 import aic.R8TypedCore.Graph;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import static aic.R8NativeGuardLowering.*;
@@ -42,14 +44,28 @@ final class R8NativeStaticImportInitialization {
     }
     static final class Plan {
         private final R8ModuleResolver.ResolvedGraph resolved;private final List<Entry> entries;private final ContentRef evidence;
-        private Plan(R8ModuleResolver.ResolvedGraph resolved,List<Entry> entries,ContentRef evidence){
-            this.resolved=resolved;this.entries=List.copyOf(entries);this.evidence=evidence;
+        private final R8NativeSymbolAddress.Binding state;
+        private Plan(R8ModuleResolver.ResolvedGraph resolved,List<Entry> entries,R8NativeSymbolAddress.Binding state,ContentRef evidence){
+            this.resolved=resolved;this.entries=List.copyOf(entries);this.state=state;this.evidence=evidence;
         }
         R8ModuleResolver.ResolvedGraph resolved(){return resolved;}List<Entry> entries(){return entries;}ContentRef evidence(){return evidence;}
+        R8NativeSymbolAddress.Binding state(){return state;}
     }
-    static Plan bind(R8EvidenceStore store,R8ModuleResolver.ResolvedGraph resolved,List<Entry> entries,R8Budget.Profile budget,
+    static Plan bind(R8EvidenceStore store,R8ModuleResolver.ResolvedGraph resolved,List<Entry> entries,R8NativeSymbolAddress.Binding state,R8Budget.Profile budget,
                      String id,R8SymbolJson.Checkpoint check){
         store.verifyPresent(resolved.graphRef());store.verifyPresent(resolved.nativeLinkPlan());
+        if(entries.isEmpty()!=(state==null))throw invalid("Actual static import state population differs");
+        if(state!=null){
+            store.verifyPresent(state.evidence());var request=state.request();var root=resolved.resolution().root();
+            Map<String,Object> binding=store.readJson(state.evidence());ContentRef declaration=ContentRef.read(binding.get("declaration_ref"));
+            store.verifyPresent(declaration);Map<String,Object> actual=store.readJson(declaration);
+            if(request.route()!=R8NativeSymbolAddress.Route.DIRECT_LOCAL||request.addend().signum()!=0
+                    ||!request.moduleId().equals(root.key().moduleId())||!request.target().equals(root.graph().target())
+                    ||!"NATIVE_STATIC_IMPORT_STATE".equals(actual.get("kind"))||!resolved.graphRef().wire().equals(actual.get("resolved_graph_ref"))
+                    ||!root.key().wire().equals(actual.get("module"))||!request.objectSymbolId().equals(actual.get("symbol_id"))
+                    ||!"8".equals(actual.get("size_bytes"))||!"8".equals(actual.get("alignment_bytes"))||!"0".equals(actual.get("initial_state")))
+                throw invalid("Actual private static import state differs");
+        }
         var seen=new LinkedHashSet<String>();
         for(Entry entry:entries){
             check.check();if(resolved.resolution().modules().size()!=1||resolved.resolution().root().graph()!=entry.graph()
@@ -59,22 +75,21 @@ final class R8NativeStaticImportInitialization {
         }
         ContentRef evidence=store.putBytes(id,"application/json",Json.canonicalBytes(Json.obj("kind","NATIVE_STATIC_IMPORT_INITIALIZATION_PLAN",
                 "state","COMPILE_PLAN","resolved_graph_ref",resolved.graphRef().wire(),"native_link_plan_ref",resolved.nativeLinkPlan().wire(),
-                "entries",entries.stream().map(e->e.wire().value()).toList(),"runtime_initialization","NOT_RUN"),
+                "entries",entries.stream().map(e->e.wire().value()).toList(),"state_binding_ref",state==null?null:state.evidence().wire(),
+                "runtime_initialization","NOT_RUN"),
                 budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
-        return new Plan(resolved,entries,evidence);
+        return new Plan(resolved,entries,state,evidence);
     }
-    /** The provider owns protected, once-only admission. Abandoned claims remain unknown and cannot be retried. */
-    record Claim(Reg initialize,Reg token){Claim{Objects.requireNonNull(initialize);Objects.requireNonNull(token);}}
-    interface Authority {
-        Claim beginStaticImports(R8WordBuilder b,Root root,Plan plan,Label denied,Label unknown);
-        Reg completeStaticImports(R8WordBuilder b,Root root,Plan plan,Claim claim,Label unknown);
-    }
-    /** Preflight every loaded address before the first store; publish completion only under the admitted claim. */
-    static void emit(R8WordBuilder b,Root root,Plan plan,Authority authority,Supplier<String> ids,Label denied,Label unknown){
+    /** A private per-image atomic state prevents duplicate initialization, including after an unresolved attempt. */
+    static void emit(R8WordBuilder b,Root root,Plan plan,Supplier<String> ids,Label denied,Label unknown){
         if(plan.entries().isEmpty())return;
-        Claim claim=Objects.requireNonNull(authority.beginStaticImports(b,root,plan,denied,unknown));
-        Label ready=b.label("static-imports-ready"),owner=b.label("static-imports-owner");
-        b.branchZero(claim.initialize(),ready);constant(b,claim.initialize(),1,unknown);nonzero(b,claim.token(),unknown);b.jump(owner);b.mark(owner);
+        Reg absent=b.literal(0);
+        R8NativeFrameAdmission.verifyRoot(b,new NativeContext(root.context(),absent,absent,absent),root,denied);
+        Reg state=b.fresh("static-import-state");R8NativeSymbolAddress.emitPrivate(b,state,plan.state(),ids,unknown);
+        pointer(b,state,8,unknown);
+        Label occupied=b.label("static-imports-occupied"),ready=b.label("static-imports-ready");
+        Reg claimed=compareExchangeStatic(b,state,b.literal(0),b.literal(1));b.branchZero(claimed,occupied);
+        // The owner preflights every address before the first store. Any failure leaves STARTED held.
         List<Reg> destinations=new ArrayList<>(),values=new ArrayList<>();
         for(Entry entry:plan.entries()){
             Reg value=b.fresh("static-import-value"),destination=b.fresh("static-import-destination");
@@ -83,11 +98,18 @@ final class R8NativeStaticImportInitialization {
             if(addend.signum()>0)b.move(value,checkedAdd(b,value,b.literal(addend),unknown));
             else if(addend.signum()<0)b.move(value,checkedSubtract(b,value,b.literal(addend.negate()),unknown));
             nonzero(b,value,unknown);
-            R8NativeSymbolAddress.emitPrivate(b,destination,entry.destination(),ids,unknown);nonzero(b,destination,unknown);
+            R8NativeSymbolAddress.emitPrivate(b,destination,entry.destination(),ids,unknown);pointer(b,destination,8,unknown);
             destinations.add(destination);values.add(value);
         }
         for(int i=0;i<destinations.size();i++)b.storeWord(destinations.get(i),0,values.get(i));
-        Reg completed=Objects.requireNonNull(authority.completeStaticImports(b,root,plan,claim,unknown));nonzero(b,completed,unknown);
+        physicalFence(b);
+        for(int i=0;i<destinations.size();i++)equal(b,loadWord(b,destinations.get(i),0),values.get(i),unknown);
+        physicalFence(b);
+        nonzero(b,compareExchangeStatic(b,state,b.literal(1),b.literal(2)),unknown);b.jump(ready);
+        b.mark(occupied);
+        Reg observed=loadWord(b,state,0);physicalFence(b);
+        // STARTED and unrecognized states are unresolved. Neither may be reset or retried.
+        constant(b,observed,2,unknown);
         b.mark(ready);
     }
     private static AicException invalid(String text){return new AicException("E_ENFORCEMENT_UNAVAILABLE",text);}

@@ -102,6 +102,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private boolean globalsPrepared;
     private final Map<R8ConstantData.Relocation,R8NativeStaticImportInitialization.Entry> deferredStaticImports=new IdentityHashMap<>();
     private R8NativeStaticImportInitialization.Plan staticImportPlan;
+    private R8NativeSymbolAddress.Binding staticImportState;
     private final List<ExportBinding> exportBindings=new ArrayList<>();
     private String tlvBootstrap;private long ordinal,totalLogical,totalPhysical;private R8Lowering.Sections produced;private List<R8ObjectWriter.SymbolInput> finalSymbols;
     R8NativeSectionProducer(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8Budget.Profile budget,Map<String,Object> abiProfile,String prefix,R8SymbolJson.Checkpoint check){
@@ -815,8 +816,24 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             require(deferredStaticImports.putIfAbsent(relocation,entry)==null,"Duplicate actual Windows static import relocation");
             result.add(entry);
         }
+        if(!result.isEmpty()){
+            String stateId="native-static-import-state-"+digest(target.id+"/"+graph.moduleId()+"/"+nativeStaticPlan.sha256());
+            ContentRef stateProof=evidence("static-import-state",Json.obj("kind","NATIVE_STATIC_IMPORT_STATE",
+                    "target",target.id,"resolved_graph_ref",resolved.graphRef().wire(),"module",nativeModule.key().wire(),
+                    "static_data_ref",nativeStaticPlan.wire(),"symbol_id",stateId,"size_bytes","8","alignment_bytes","8","initial_state","0"));
+            SymbolSpec state=internalData(stateId,"OBJECT",stateProof,Json.obj("native_static_import_state",true));
+            registerData(new DataSpec(sectionId("DATA",ORDINARY),"DATA",ORDINARY,8,8,zeroTemplate(8,"static-import-state-zero"),
+                    null,stateProof,List.of(new DataEntity(state,0,8,8)),List.of(),Map.of(),Map.of(),List.of()));
+            var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),stateId,state.id(),
+                    R8NativeSymbolAddress.Route.DIRECT_LOCAL,"STATIC",BigInteger.ZERO);
+            ContentRef binding=evidence("static-import-state-binding",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
+                    "resolution","LOCAL_DEFINITION","declaration_ref",stateProof.wire(),"symbol_plan_ref",stateProof.wire(),
+                    "linkage_authority_ref",nativeGlobalLinkPlan.wire()));
+            staticImportState=R8NativeSymbolAddress.bind(store,request,ignored->binding);
+        }
         return List.copyOf(result);
     }
+    R8NativeSymbolAddress.Binding staticImportState(){return staticImportState;}
     void installStaticImportInitialization(R8NativeStaticImportInitialization.Plan plan){
         mutable();require(staticImportPlan==null&&plan.resolved().resolution().modules().stream().anyMatch(m->m.graph()==graph),
                 "Actual static import initialization plan belongs to another module");

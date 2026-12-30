@@ -370,7 +370,8 @@ final class R8NativeGuardLowering {
     }
     private static Imm immediate(long value,int width){return new Imm(BigInteger.valueOf(value),width,"UNSIGNED");}
     private static Reg fixed(String name,int width){return new Reg(new Register("PHYSICAL",name,"GPR",width));}
-    private static Mem atomicMemory(Reg address,int width){return new Mem(address.register(),null,1,BigInteger.ZERO,width,width/8,"HEAP","BASE_ONLY");}
+    private static Mem atomicMemory(Reg address,int width){return atomicMemory(address,width,"HEAP");}
+    private static Mem atomicMemory(Reg address,int width,String space){return new Mem(address.register(),null,1,BigInteger.ZERO,width,width/8,space,"BASE_ONLY");}
     private static boolean x86(R8WordBuilder b){return switch(b.target()){case T_LX,T_WX,T_MX->true;default->false;};}
     private static boolean a64(R8WordBuilder b){return switch(b.target()){case T_LA,T_WA,T_MA->true;default->false;};}
     /** Internal protected lock; it never issues an AIC synchronization event or source step. */
@@ -406,21 +407,27 @@ final class R8NativeGuardLowering {
     static Reg compareExchange(R8WordBuilder b,Reg address,Reg expected,Reg desired){
         return compareExchange(b,address,expected,desired,List.of(),List.of());
     }
+    static Reg compareExchangeStatic(R8WordBuilder b,Reg address,Reg expected,Reg desired){
+        return compareExchange(b,address,expected,desired,List.of(),List.of(),"STATIC");
+    }
     private static Reg compareExchange(R8WordBuilder b,Reg address,Reg expected,Reg desired,List<String> sources,List<String> charges){
+        return compareExchange(b,address,expected,desired,sources,charges,"HEAP");
+    }
+    private static Reg compareExchange(R8WordBuilder b,Reg address,Reg expected,Reg desired,List<String> sources,List<String> charges,String space){
         Reg success=b.fresh();b.literal(success,0);
         if(x86(b)){
             Reg accumulator=fixed("rax",64);b.move(accumulator,expected);
             if(!charges.isEmpty())b.source(sources,charges);
-            b.direct("atomic.cmpxchg/64",Map.of("location",atomicMemory(address,64),"value",desired));
+            b.direct("atomic.cmpxchg/64",Map.of("location",atomicMemory(address,64,space),"value",desired));
             b.direct("setcc/byte",Map.of("dest",b.view(success,8),"condition",immediate(4,4)));
         }else{
             Reg old=b.fresh(),status=b.fresh();Label mismatch=b.label("cas-mismatch"),done=b.label("cas-done");
-            if(a64(b))b.direct("ldaxr",Map.of("width64",immediate(1,1),"address",atomicMemory(address,64),"rt",old));
-            else b.direct("lr.d",Map.of("rd",old,"address",atomicMemory(address,64),"aq",immediate(1,1),"rl",immediate(0,1)));
+            if(a64(b))b.direct("ldaxr",Map.of("width64",immediate(1,1),"address",atomicMemory(address,64,space),"rt",old));
+            else b.direct("lr.d",Map.of("rd",old,"address",atomicMemory(address,64,space),"aq",immediate(1,1),"rl",immediate(0,1)));
             b.branchZero(eq(b,old,expected),mismatch);
             if(!charges.isEmpty())b.source(sources,charges);
-            if(a64(b))b.direct("stlxr",Map.of("width64",immediate(1,1),"address",atomicMemory(address,64),"rt",desired,"rs",b.view(status,32)));
-            else b.direct("sc.d",Map.of("rd",status,"address",atomicMemory(address,64),"aq",immediate(0,1),"rl",immediate(1,1),"rs2",desired));
+            if(a64(b))b.direct("stlxr",Map.of("width64",immediate(1,1),"address",atomicMemory(address,64,space),"rt",desired,"rs",b.view(status,32)));
+            else b.direct("sc.d",Map.of("rd",status,"address",atomicMemory(address,64,space),"aq",immediate(0,1),"rl",immediate(1,1),"rs2",desired));
             b.move(success,eq(b,status,b.literal(0)));b.jump(done);
             b.mark(mismatch);if(a64(b))b.direct("clrex",Map.of());b.mark(done);
         }

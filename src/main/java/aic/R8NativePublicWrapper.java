@@ -38,7 +38,7 @@ final class R8NativePublicWrapper {
     record Returned(Reg status,Reg evidence){Returned{Objects.requireNonNull(status);Objects.requireNonNull(evidence);}}
     record Finished(Slot value,Reg evidence){Finished{Objects.requireNonNull(evidence);}}
     /** Actual provider controls native caller admission, typed boundary conversion, ownership and terminal settlement. */
-    interface Provider extends R8NativeAbiTransfer.CopyOutAuthority,R8NativeCursorDecode.FixedBoundaryAuthority,R8NativeStaticImportInitialization.Authority {
+    interface Provider extends R8NativeAbiTransfer.CopyOutAuthority,R8NativeCursorDecode.FixedBoundaryAuthority {
         Admission admit(R8WordBuilder b,Binding binding,Root independentlyAdmitted,Label denied,Label unknown);
         Prepared prepare(R8WordBuilder b,Binding binding,Admission admission,R8NativeAbiTransfer.Arguments arguments,List<Slot> decoded,Label denied,Label unknown);
         /** Under the actual common gate, report START before the first custody mutation and commit after the exact argument receipt publication. */
@@ -147,7 +147,7 @@ final class R8NativePublicWrapper {
         Root current=protectedCalls.root(b,null,deny);Admission admission=Objects.requireNonNull(provider.admit(b,binding,current,deny,unknown));
         require(admission.root().equals(current),"Actual wrapper provider must consume independent current-worker root material");
         require(admission.physical().callerContract().equals(binding.exportProof())&&admission.physical().physicalAdmissionPlan().equals(binding.placement()),"Actual native caller authority differs from declared wrapper");
-        R8NativeStaticImportInitialization.emit(b,current,sections.staticImportInitialization(),provider,ids,deny,unknown);
+        R8NativeStaticImportInitialization.emit(b,current,sections.staticImportInitialization(),ids,deny,unknown);
         Reg planAddress=b.fresh("wrapper-private-plan-address");R8NativeSymbolAddress.emitPrivate(b,planAddress,binding.call().address(),ids,deny);
         R8NativeAbiTransfer.Arguments incoming;List<Slot> decoded;
         if(cursor==null){incoming=R8NativeAbiTransfer.read(b,captured,admission.physical(),store,provider,deny,unknown);decoded=R8NativeCursorDecode.decodeFixed(b,entry,incoming,binding.inputConversions(),provider,deny,unknown);}

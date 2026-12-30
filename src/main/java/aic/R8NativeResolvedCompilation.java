@@ -30,7 +30,8 @@ final class R8NativeResolvedCompilation {
         for(Unit unit:ordered)sections.get(unit.legal().graph()).bindResolvedFunctionImports(resolved,sections);
         List<R8NativeStaticImportInitialization.Entry> staticImports=new ArrayList<>();
         for(Unit unit:ordered)staticImports.addAll(sections.get(unit.legal().graph()).prepareStaticImportInitialization(resolved));
-        var staticImportPlan=R8NativeStaticImportInitialization.bind(store,resolved,staticImports,root.compilation().budgetProfile(),
+        var staticImportPlan=R8NativeStaticImportInitialization.bind(store,resolved,staticImports,
+                sections.get(resolved.resolution().root().graph()).staticImportState(),root.compilation().budgetProfile(),
                 root.compilation().resolvedArtifactId("static-import-initialization"),check);
         for(Unit unit:ordered)sections.get(unit.legal().graph()).installStaticImportInitialization(staticImportPlan);
         List<R8NativeCompilerMaterial.OwningCallback> callbacks=new ArrayList<>();for(Unit unit:ordered)callbacks.addAll(unit.compilation().material().publishOwningCallbacks());
