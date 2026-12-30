@@ -229,19 +229,36 @@ final class R8NativeLinkBindings {
         if(target==Target.T_WX||target==Target.T_WA)for(NativeDeclaration declaration:declarations){
             check.check();if(!declaration.symbol().definition().equals("UNDEFINED")||declaration.dependencyId()==null)continue;
             ActualLock provider=locks.get(declaration.dependencyId());if(provider==null||!provider.role().equals("LOADER_IMAGE"))continue;
+            boolean slot=Boolean.TRUE.equals(declaration.symbol().attributes().get("native_import_pointer_slot"));
+            String exported=slot?Json.text(declaration.symbol().attributes().get("native_export_name")):null;
+            if(slot){
+                long matches=Json.array(provider.observation().get("exports")).stream().map(Json::object)
+                        .filter(e->exported.equals(e.get("name"))&&"DATA".equals(e.get("kind"))).count();
+                require(matches==1,"Actual Windows data import lacks a unique named data export in its locked DLL: "+exported);
+            }
             boolean matched=false;
             for(LockedArtifact candidate:result)if(candidate.role().equals("IMPORT_LIBRARY"))for(Object raw:Json.array(candidate.nativeObservation().get("members"))){
                 Map<String,Object> member=Json.object(raw);if(!"SHORT_IMPORT".equals(member.get("member_kind")))continue;
                 Map<String,Object> binding=Json.object(member.get("import_binding"));ActualLock dll=loaders.get(Json.text(binding.get("dll")).toLowerCase(Locale.ROOT));
-                if(dll!=null&&dll.lock().id().equals(provider.lock().id())&&Json.array(member.get("eligible_symbols")).contains(declaration.symbol().name()))matched=true;
+                if(dll!=null&&dll.lock().id().equals(provider.lock().id())&&indexedMember(candidate.nativeObservation(),declaration.symbol().name(),member.get("header_offset"))
+                        &&Json.array(member.get("eligible_symbols")).contains(declaration.symbol().name())
+                        &&(!slot||exported.equals(binding.get("imported_name"))&&Set.of("1","2").contains(String.valueOf(binding.get("import_type")))))matched=true;
             }
             for(LockedArtifact candidate:result)if(candidate.role().equals("IMPORT_LIBRARY"))for(Object raw:Json.array(candidate.nativeObservation().getOrDefault("long_form_import_bindings",List.of()))){
                 Map<String,Object> binding=Json.object(raw);ActualLock dll=loaders.get(Json.text(binding.get("dll")).toLowerCase(Locale.ROOT));
-                if(dll!=null&&dll.lock().id().equals(provider.lock().id())&&Json.array(binding.get("eligible_symbols")).contains(declaration.symbol().name()))matched=true;
+                if(dll!=null&&dll.lock().id().equals(provider.lock().id())&&indexedMember(candidate.nativeObservation(),declaration.symbol().name(),binding.get("member_header_offset"))
+                        &&Json.array(binding.get("eligible_symbols")).contains(declaration.symbol().name())
+                        &&(!slot||declaration.symbol().name().equals(binding.get("pointer_symbol"))&&exported.equals(binding.get("imported_name"))&&binding.get("public_symbol")==null))matched=true;
             }
             if(!matched&&declaration.linkage().required())throw unavailable("Required PE DLL declaration lacks actual admitted import-library member binding: "+declaration.symbol().name());
         }
         return List.copyOf(result);
+    }
+
+    private static boolean indexedMember(Map<String,Object> archive,String symbol,Object offset){
+        if(offset==null)return false;
+        return Json.array(archive.get("primary_index")).stream().map(Json::object)
+                .anyMatch(e->symbol.equals(e.get("symbol"))&&String.valueOf(offset).equals(String.valueOf(e.get("member_header_offset"))));
     }
 
     private static NativeDeclaration declaration(R8EvidenceStore store,Target target,R8ModuleResolver.ResolvedGraph resolved,ObjectEvidence owner,
@@ -261,7 +278,23 @@ final class R8NativeLinkBindings {
             if(symbol.definition().equals("UNDEFINED")&&!imports.isEmpty()){
                 require(imports.size()==1,"Actual emitted import has ambiguous D10 declaration occurrence");R8ModuleResolver.Import selected=imports.get(0);
                 logicalId=selected.declaration().id();row=symbolRow(rows,module,logicalId);logicalName=Json.text(selected.expected().get("name"));
-                if(selected.nativeSymbol()!=null)require(symbol.name().equals(selected.nativeSymbol().nativeName()),"Actual emitted native import name differs from locked native declaration");
+                if(selected.nativeSymbol()!=null){
+                    if(Boolean.TRUE.equals(symbol.attributes().get("native_import_pointer_slot"))){
+                        require((target==Target.T_WX||target==Target.T_WA)&&symbol.kind().equals("OBJECT")
+                                        &&"DATA".equals(R8TypedCore.text(selected.declaration().syntax(),"kind"))
+                                        &&"SHARED".equals(R8TypedCore.text(selected.dependency().declaration().syntax(),"kind"))
+                                        &&symbol.name().equals("__imp_"+selected.nativeSymbol().nativeName())
+                                        &&selected.nativeSymbol().nativeName().equals(symbol.attributes().get("native_export_name"))
+                                        &&selected.nativeSymbol().declaration().wire().equals(symbol.attributes().get("native_declaration_ref")),"Actual emitted Windows data import slot differs from D10");
+                        ContentRef slot=ContentRef.read(symbol.attributes().get("native_import_slot_ref"));store.verifyPresent(slot);Map<String,Object> plan=store.readJson(slot);
+                        require("NATIVE_COFF_IMPORT_POINTER_SLOT".equals(plan.get("kind"))&&"COMPILE_PLAN".equals(plan.get("state"))
+                                        &&target.id.equals(plan.get("target"))&&symbol.id().equals(plan.get("symbol_id"))&&symbol.name().equals(plan.get("slot_name"))
+                                        &&selected.nativeSymbol().nativeName().equals(plan.get("native_export_name"))
+                                        &&selected.nativeSymbol().declaration().wire().equals(plan.get("native_declaration_ref"))
+                                        &&selected.evidence().wire().equals(plan.get("import_resolution_ref"))
+                                        &&selected.dependency().proof().wire().equals(plan.get("dependency_ref")),"Actual emitted Windows data import slot plan differs");
+                    }else require(symbol.name().equals(selected.nativeSymbol().nativeName()),"Actual emitted native import name differs from locked native declaration");
+                }
                 if(selected.dependency().module()==null)require(abi.equals(locks.get(dependencyId(selected.dependency())).lock().abiSha256()),"Actual imported symbol ABI differs from admitted native dependency ABI");
                 dependency=dependencyId(selected.dependency());declaration=selected.evidence();version=version(Json.object(selected.expected().get("symbol_version")));
                 if(input.signature().present())store.verifyPresent(input.signature());else throw unavailable("Actual native imported symbol typed signature/type evidence unavailable");
