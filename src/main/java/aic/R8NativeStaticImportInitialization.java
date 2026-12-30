@@ -7,7 +7,6 @@ import aic.R8NativeFrameAdmission.Root;
 import aic.R8NativeGuardLowering.NativeContext;
 import aic.R8TypedCore.Graph;
 import java.math.BigInteger;
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -111,8 +110,12 @@ final class R8NativeStaticImportInitialization {
                 notRunning=b.label("static-imports-not-running"),publish=b.label("static-imports-publish"),ready=b.label("static-imports-ready");
         b.mark(claim);
         Reg claimed=compareExchangeStatic(b,state,b.literal(0),b.literal(1));b.branchZero(claimed,occupied);
-        // The owner preflights every address before the first store. Any failure leaves STARTED held.
-        List<Reg> destinations=new ArrayList<>(),values=new ArrayList<>();
+        // Retain preflighted addresses in bounded private stack storage, not in one
+        // live virtual register per entry. No process data is changed until all
+        // bindings have been resolved and checked.
+        long bytes=Math.multiplyExact((long)plan.entries().size(),16L);
+        Reg saved=b.scratch(bytes,8).base();
+        long slot=0;
         for(Entry entry:plan.entries()){
             Reg value=b.fresh("static-import-value"),destination=b.fresh("static-import-destination");
             R8NativeSymbolAddress.emitPrivate(b,value,entry.source(),ids,unknown);nonzero(b,value,unknown);
@@ -121,11 +124,23 @@ final class R8NativeStaticImportInitialization {
             else if(addend.signum()<0)b.move(value,checkedSubtract(b,value,b.literal(addend.negate()),unknown));
             nonzero(b,value,unknown);
             R8NativeSymbolAddress.emitPrivate(b,destination,entry.destination(),ids,unknown);pointer(b,destination,8,unknown);
-            destinations.add(destination);values.add(value);
+            b.storeWord(saved,slot,destination);b.storeWord(saved,Math.addExact(slot,8),value);
+            slot=Math.addExact(slot,16);
         }
-        for(int i=0;i<destinations.size();i++)b.storeWord(destinations.get(i),0,values.get(i));
+        Reg destination=b.fresh("static-import-saved-destination"),value=b.fresh("static-import-saved-value");
+        for(long offset=0;offset<bytes;offset=Math.addExact(offset,16)){
+            b.loadWord(destination,saved,offset);
+            b.pointer(destination,plan.entries().get(Math.toIntExact(offset/16)).destination().request().addressSpace());
+            b.loadWord(value,saved,Math.addExact(offset,8));
+            b.storeWord(destination,0,value);
+        }
         physicalFence(b);
-        for(int i=0;i<destinations.size();i++)equal(b,loadWord(b,destinations.get(i),0),values.get(i),unknown);
+        for(long offset=0;offset<bytes;offset=Math.addExact(offset,16)){
+            b.loadWord(destination,saved,offset);
+            b.pointer(destination,plan.entries().get(Math.toIntExact(offset/16)).destination().request().addressSpace());
+            b.loadWord(value,saved,Math.addExact(offset,8));
+            equal(b,loadWord(b,destination,0),value,unknown);
+        }
         physicalFence(b);
         // An exclusive-store reservation may be lost without changing the state.
         // Only the owner may publish; an unexpected state remains unresolved.
