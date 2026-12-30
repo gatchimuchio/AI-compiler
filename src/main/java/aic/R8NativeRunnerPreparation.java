@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
 
 /** Actual worker-side admission of one declared native consumer and guarded input occurrence. */
 final class R8NativeRunnerPreparation {
@@ -23,6 +24,41 @@ final class R8NativeRunnerPreparation {
         LaunchAdmission{Objects.requireNonNull(launch);Objects.requireNonNull(separatePermission);Objects.requireNonNull(expiry);roots=List.copyOf(roots);outputs=List.copyOf(outputs);globalCounters=Map.copyOf(globalCounters);effects=Map.copyOf(effects);controls=List.copyOf(controls);}
     }
     record Prepared(ContentRef admission,R8NativeProcessClient.Plan action,String stdoutSlot,String stderrSlot,R8NativeRunWitnessProducer witnesses){}
+
+    /** Bind the executable actually selected for this launch to its completed link and optional SIGN. */
+    static Map<String,Object> linkEvidence(R8NativeLinkPipeline.Result linked,ContentRef executable,
+            R8Product.Target target,Object identity,Function<ContentRef,Map<String,Object>> read){
+        require(linked.status()==R8StageJournal.Status.PASS&&executable.equals(linked.artifact())
+                &&linked.linkRecord().present()&&linked.contributions().present()&&linked.originalLinkedArtifact().present(),
+                "Actual completed native link for the selected executable is unavailable");
+        Map<String,Object> evidence=Json.obj("link_record_ref",linked.linkRecord().wire(),
+                "contribution_ref",linked.contributions().wire(),"original_image_ref",linked.originalLinkedArtifact().wire(),
+                "sign_record_ref",linked.signRecord().wire(),"final_executable_ref",executable.wire());
+        validateLinkEvidence(evidence,executable,target,identity,read);
+        return evidence;
+    }
+
+    /** Recheck the same evidence at the protected admission boundary using independently retained bytes. */
+    static void validateLinkEvidence(Map<String,Object> evidence,ContentRef executable,R8Product.Target target,
+            Object identity,Function<ContentRef,Map<String,Object>> read){
+        ContentRef linkRef=ContentRef.read(evidence.get("link_record_ref")),contributionRef=ContentRef.read(evidence.get("contribution_ref"));
+        ContentRef original=ContentRef.read(evidence.get("original_image_ref")),signRef=ContentRef.read(evidence.get("sign_record_ref"));
+        require(linkRef.present()&&contributionRef.present()&&original.present()&&executable.present()
+                &&executable.equals(ContentRef.read(evidence.get("final_executable_ref"))),"Actual native link evidence references differ");
+        Map<String,Object> link=read.apply(linkRef),contribution=read.apply(contributionRef);
+        require("AIC.LinkRecord/2".equals(link.get("schema"))&&"PASS".equals(link.get("state"))
+                &&identity.equals(link.get("identity"))&&original.equals(ContentRef.read(link.get("output_ref")))
+                &&contributionRef.equals(ContentRef.read(link.get("relocation_resolution_ref")))
+                &&"NATIVE_LINK_CONTRIBUTION_OBSERVATION".equals(contribution.get("kind"))
+                &&"OBSERVED".equals(contribution.get("state"))&&target.id.equals(contribution.get("target"))
+                &&original.equals(ContentRef.read(contribution.get("image_ref"))),"Actual native linked image and contribution differ");
+        if(signRef.present()){
+            Map<String,Object> sign=read.apply(signRef);
+            require("ACTUAL_NATIVE_SIGN_RECORD".equals(sign.get("kind"))&&"PASS".equals(sign.get("state"))
+                    &&identity.equals(sign.get("identity"))&&original.equals(ContentRef.read(sign.get("original_artifact_ref")))
+                    &&executable.equals(ContentRef.read(sign.get("signed_artifact_ref"))),"Actual signed executable differs from the linked image");
+        }else require(original.equals(executable),"Actual executable differs from the unsigned linked image");
+    }
 
     /** Bind the exact retained input bytes to the admitted stdin path, before the native action. */
     static ContentRef bindStdin(R8EvidenceStore store,ContentRef input,R8HostProviders.Launch launch,R8Budget.Profile profile,String id,R8SymbolJson.Checkpoint check){
@@ -39,7 +75,7 @@ final class R8NativeRunnerPreparation {
     }
 
     static Prepared prepare(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8NativeProcessClient client,R8Policy.Grant grant,
-                            R8Product.ArtifactKind kind,ContentRef artifact,ContentRef executable,ContentRef consumer,List<ContentRef> dependencies,
+                            R8Product.ArtifactKind kind,ContentRef artifact,ContentRef executable,R8NativeLinkPipeline.Result linked,ContentRef consumer,List<ContentRef> dependencies,
                             ContentRef input,Scope scope,LaunchAdmission admitted,String prefix,R8SymbolJson.Checkpoint check){
         check.check();store.checkpointGuarded();require(operation.stage()==R8Product.Stage.EXECUTE&&journal.view(operation).status()==R8StageJournal.Status.READY,"Actual ready native EXECUTE operation required");
         R8Policy.Action permission=grant.operation()==R8Product.Operation.VERIFY?R8Policy.Action.VERIFY:R8Policy.Action.EXECUTE;grant.require(permission);grant.require(R8Policy.Action.WRITE_STAGING);
@@ -62,7 +98,8 @@ final class R8NativeRunnerPreparation {
         R8Policy.Root approved=grant.approvedRoot(R8Policy.RootAccess.CREATE_PRIVATE,launch.approvedRoot(),true);
         ContentRef workdir=evidence(store,grant.profile(),prefix+"-root",Json.obj("kind","ACTUAL_NATIVE_WORKDIR_ROOT","run_id",store.identity().runId(),"authorization_sha256",grant.authorizationDigest(),"approved_root",launch.approvedRoot().toString(),"approved_root_identity",R8Policy.stableFileIdentity(launch.approvedRoot()),"grant_root_identity",approved.stableIdentity(),"working_directory",launch.workingDirectory().toString(),"working_directory_identity",R8Policy.stableFileIdentity(launch.workingDirectory())),check);
         ContentRef env=evidence(store,grant.profile(),prefix+"-environment",Json.obj("kind","ACTUAL_NATIVE_AUTHORIZED_ENVIRONMENT","run_id",store.identity().runId(),"authorization_sha256",grant.authorizationDigest(),"value_sha256",environment),check);
-        ContentRef runner=evidence(store,grant.profile(),prefix+"-runner",Json.obj("kind","ACTUAL_SCOPED_NATIVE_RUNNER","state","ADMITTED_PLAN","execution_kind","LOCAL_NATIVE","target_profile",scope.targetProfile(),"host_profile",scope.hostProfile(),"actual_provider_profile_ref",scope.providerProfile().wire(),"actual_executable_ref",executable.wire(),"input_binding_ref",scope.inputBinding().wire(),"abi_witness_plan_ref",scope.abiWitnessPlan().wire(),"program_path",launch.executionPath().toString()),check);
+        Map<String,Object> linkedEvidence=linkEvidence(linked,executable,grant.target(),store.identity().wire(),store::readJson);
+        ContentRef runner=evidence(store,grant.profile(),prefix+"-runner",Json.obj("kind","ACTUAL_SCOPED_NATIVE_RUNNER","state","ADMITTED_PLAN","execution_kind","LOCAL_NATIVE","target_profile",scope.targetProfile(),"host_profile",scope.hostProfile(),"actual_provider_profile_ref",scope.providerProfile().wire(),"actual_executable_ref",executable.wire(),"native_link_evidence",linkedEvidence,"input_binding_ref",scope.inputBinding().wire(),"abi_witness_plan_ref",scope.abiWitnessPlan().wire(),"program_path",launch.executionPath().toString()),check);
         ContentRef admission=R8NativeRunObservation.retainAdmission(store,prefix+"-admission",new R8NativeRunObservation.Admission(kind,grant.target(),scope.targetProfile(),scope.hostProfile(),runner,artifact,executable,consumer,dependencies,input,argv,env,workdir,scope.authorization(),scope.resourceIdentity(),scope.guard()));
         Set<String> effects=admitted.effects().keySet().stream().map(EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());require(launch.effects().equals(effects),"Exact declared native service effect population differs from launch");
         List<ContentRef> rootRefs=new ArrayList<>();Set<R8GuardChannel.Ref> seen=new HashSet<>();for(RootNeed need:admitted.roots()){
