@@ -48,6 +48,19 @@ final class R8NativeLinkCoordinator {
                   R8NativeToolQualification.Qualification qualification) {
         Result { objects=List.copyOf(objects); }
     }
+    /** A RUN retains the link result even when execution cannot be admitted. */
+    record ExecutableRun(Result link,R8NativeRunCoordinator.Result execution) {}
+
+    static ExecutableRun buildAndRunExecutable(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+            R8ModuleResolver.ResolvedGraph resolved,List<R8NativeObjectPipeline.BuildUnit> units,Inputs link,
+            R8NativeRunCoordinator.Inputs run,R8SymbolJson.Checkpoint check) {
+        require(link.kind()==ArtifactKind.EXE&&link.grant()==run.grant()
+                &&run.grant().operation()==R8Product.Operation.RUN,
+                "An ordinary executable RUN must retain the same link and execution grant");
+        var result=buildAndLink(store,journal,client,resolved,units,link,check);
+        if(result.status()!=R8StageJournal.Status.PASS)return new ExecutableRun(result,null);
+        return new ExecutableRun(result,R8NativeRunCoordinator.runExecutable(store,journal,client,result,run,check));
+    }
     private static void require(boolean value,String detail) {
         if(!value)throw new AicException("E_LINK",detail);
     }
