@@ -26,7 +26,7 @@ final class R8WindowsFileIdentity {
     private static final MemoryAddress NULL = MemoryAddress.NULL;
     private final Path kernel;
     private final String kernelHash;
-    private final MethodHandle createFile, information, closeHandle, readFile, lastError;
+    private final MethodHandle createFile, information, closeHandle, readFile, lastError, finalPath;
 
     R8WindowsFileIdentity(Path kernel, String expectedHash) {
         this.kernel = kernel;
@@ -50,6 +50,9 @@ final class R8WindowsFileIdentity {
                 MethodType.methodType(int.class,MemoryAddress.class,MemoryAddress.class,int.class,MemoryAddress.class,MemoryAddress.class),
                 FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_POINTER,CLinker.C_POINTER));
         lastError=linker.downcallHandle(symbol("GetLastError"),MethodType.methodType(int.class),FunctionDescriptor.of(CLinker.C_INT));
+        finalPath=linker.downcallHandle(symbol("GetFinalPathNameByHandleW"),
+                MethodType.methodType(int.class,MemoryAddress.class,MemoryAddress.class,int.class,int.class),
+                FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_INT));
         verifyKernel(kernel,expectedHash);
     }
 
@@ -157,6 +160,78 @@ final class R8WindowsFileIdentity {
         } catch (IOException | RuntimeException e) {
             try { close(handle); } catch (IOException closeFailure) { e.addSuppressed(closeFailure); }
             throw e;
+        }
+    }
+
+    private String devicePath(MemoryAddress handle) throws IOException {
+        try (ResourceScope scope=ResourceScope.newConfinedScope()) {
+            int capacity=32768;
+            MemorySegment buffer=MemorySegment.allocateNative(2L*capacity,2,scope).fill((byte)0);
+            // VOLUME_NAME_NT | FILE_NAME_NORMALIZED
+            int count=(int)finalPath.invokeExact(handle,buffer.address(),capacity,2);
+            if (count<=0 || count>=capacity) throw osError("GetFinalPathNameByHandleW");
+            StringBuilder result=new StringBuilder(count);
+            for (int i=0;i<count;i++) result.append((char)MemoryAccess.getShortAtOffset(buffer,2L*i));
+            if (result.indexOf("\0")>=0 || result.charAt(0)!='\\') throw new IOException("Invalid actual NT file path");
+            return result.toString();
+        } catch (IOException e) { throw e; }
+        catch (Throwable e) { throw new IOException("Win32 final file path binding unavailable",e); }
+    }
+
+    /** Read and retain the same non-replaceable file handle before native process creation. */
+    final class PinnedImage {
+        private MemoryAddress handle;
+        private final Path path;
+        private final Identity identity;
+        private final String deviceName, sha256;
+        private final long size;
+        private PinnedImage(MemoryAddress handle,Path path,Identity identity,String deviceName,String sha256,long size) {
+            this.handle=handle;this.path=path;this.identity=identity;this.deviceName=deviceName;this.sha256=sha256;this.size=size;
+        }
+        String deviceName() { return deviceName; }
+        String sha256() { return sha256; }
+        long size() { return size; }
+        String fileId() { return identity.volume+":"+identity.id; }
+        synchronized void verify() throws IOException {
+            if (handle==null || !identity.equals(queryIdentity(handle)) || !identity.equals(observe(path))
+                    || !deviceName.equalsIgnoreCase(devicePath(handle)))
+                throw new IOException("Actual pinned native executable identity changed");
+        }
+        synchronized boolean closeKnown() {
+            if (handle==null) return false;
+            MemoryAddress current=handle;handle=null;
+            try { close(current);return true; } catch (IOException failed) { return false; }
+        }
+    }
+
+    PinnedImage pinImage(Path path,String expectedSha256,long maximumBytes) throws IOException {
+        if (!path.isAbsolute() || !path.equals(path.toRealPath()) || expectedSha256==null
+                || !expectedSha256.matches("[0-9a-f]{64}") || maximumBytes<=0)
+            throw new IOException("Exact approved native executable pin required");
+        // Deny write/delete sharing while the launch and guarded observation are in progress.
+        MemoryAddress handle=open(path,GENERIC_READ,1);
+        try {
+            Identity id=queryIdentity(handle);
+            if (id.directory || !id.equals(observe(path))) throw new IOException("Actual executable file identity differs");
+            String name=devicePath(handle);
+            java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+            NativeInput stream=new NativeInput(handle);
+            byte[] buffer=new byte[65536];long count=0;int n;
+            while ((n=stream.read(buffer,0,buffer.length))!=-1) {
+                if (n<=0 || n>maximumBytes-count) throw new IOException("Actual executable exceeds its admitted bound");
+                count+=n;digest.update(buffer,0,n);
+            }
+            String hash=HexFormat.of().formatHex(digest.digest());
+            if (count==0 || !expectedSha256.equals(hash)) throw new IOException("Actual executable digest differs");
+            PinnedImage result=new PinnedImage(handle,path,id,name,hash,count);
+            result.verify();
+            return result; // NativeInput does not own the retained handle separately.
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            try { close(handle); } catch (IOException failure) { impossible.addSuppressed(failure); }
+            throw new IOException("SHA-256 unavailable",impossible);
+        } catch (IOException | RuntimeException failure) {
+            try { close(handle); } catch (IOException closeFailure) { failure.addSuppressed(closeFailure); }
+            throw failure;
         }
     }
 

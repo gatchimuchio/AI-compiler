@@ -64,16 +64,22 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         private final R8GuardActorActivation activation;private final R8ProtectedActorAuthority actorAuthority;private final R8ProtectedActorAuthority.NativeGate proof;
         private final MemoryAddress retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf;
         private final long threadCreation;
+        private final R8WindowsFileIdentity.PinnedImage imagePin;
         private final java.util.concurrent.locks.ReentrantLock access=new java.util.concurrent.locks.ReentrantLock();private volatile boolean closed,closeFailure,handlesClosed,retainedForLive;
-        private NativeRootGate(R8ExecutionGuard.Spec spec,Born born,long creation,RunJob run,GroupJob group,MemoryAddress leaf,String sid,R8GuardActorActivation activation,Map<String,Object> actualGuard)throws R8ExecutionGuard.GuardFailure{
-            this.spec=spec;this.born=born;this.creation=creation;this.run=run;this.group=group;this.leaf=leaf;this.sid=sid;this.activation=activation;
+        private NativeRootGate(R8ExecutionGuard.Spec spec,Born born,long creation,RunJob run,GroupJob group,MemoryAddress leaf,String sid,R8GuardActorActivation activation,R8WindowsFileIdentity.PinnedImage imagePin,Map<String,Object> actualGuard)throws R8ExecutionGuard.GuardFailure{
+            this.spec=spec;this.born=born;this.creation=creation;this.run=run;this.group=group;this.leaf=leaf;this.sid=sid;this.activation=activation;this.imagePin=java.util.Objects.requireNonNull(imagePin);
             actorAuthority=(R8ProtectedActorAuthority)spec.control().get("actualActorAuthority");List<MemoryAddress> retained=new ArrayList<>();
             try{for(MemoryAddress original:List.of(born.process(),born.thread(),run.job,group.job,leaf))retained.add(duplicateGateHandle(original));}
             catch(RuntimeException|R8ExecutionGuard.GuardFailure error){for(MemoryAddress handle:retained)if(api.i("CloseHandle",handle)==0)run.incomplete=true;throw error;}
             retainedProcess=retained.get(0);retainedThread=retained.get(1);retainedRun=retained.get(2);retainedGroup=retained.get(3);retainedLeaf=retained.get(4);
             try{
                 threadCreation=observeInitialThread();
+                verifyNativeImage(retainedProcess);
                 Map<String,Object> facts=new LinkedHashMap<>(actualGuard);facts.put("retained_same_object_noninheritable_handles",5);
+                facts.put("actual_pinned_image_file_id",imagePin.fileId());
+                facts.put("actual_pinned_image_sha256",imagePin.sha256());
+                facts.put("actual_pinned_image_bytes",Long.toString(imagePin.size()));
+                facts.put("actual_process_image_device_path_matches_pin",true);
                 facts.put("actual_primary_thread_id",Long.toUnsignedString(born.threadId()));
                 facts.put("actual_primary_thread_creation_ticks",Long.toUnsignedString(threadCreation));
                 facts.put("actual_primary_thread_owner_pid",Long.toUnsignedString(born.pid()));
@@ -82,6 +88,20 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             }catch(RuntimeException|R8ExecutionGuard.GuardFailure error){for(MemoryAddress handle:retained)if(api.i("CloseHandle",handle)==0)run.incomplete=true;throw error;}
         }
         R8ProtectedActorAuthority.NativeGate proof(){return proof;}
+        /** Compare the actual process image name against the pre-creation file-handle pin. */
+        private void verifyNativeImage(MemoryAddress process)throws R8ExecutionGuard.GuardFailure{
+            try { imagePin.verify(); }
+            catch(IOException failure){throw fail("Actual pinned native image identity unavailable",false);}
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                int capacity=32768;MemorySegment name=mem(2L*capacity,scope);
+                int count=api.i("GetProcessImageFileNameW",process,name.address(),capacity);
+                if(count<=0||count>=capacity)throw fail("Actual native process image device path unavailable",false);
+                StringBuilder observed=new StringBuilder(count);
+                for(int i=0;i<count;i++)observed.append((char)MemoryAccess.getShortAtOffset(name,2L*i));
+                if(observed.indexOf("\0")>=0||!imagePin.deviceName().equalsIgnoreCase(observed.toString()))
+                    throw fail("Actual native process image differs from the retained executable file",false);
+            }
+        }
         private long observeInitialThread()throws R8ExecutionGuard.GuardFailure{
             long owner=Integer.toUnsignedLong(api.i("GetProcessIdOfThread",retainedThread));
             long actualId=Integer.toUnsignedLong(api.i("GetThreadId",retainedThread));
@@ -112,7 +132,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             actorAuthority.verifyLiveWindowsRoot(spec.operationId(),live);
             if(processCreation(retainedProcess)!=creation||!member(retainedProcess,retainedRun)||!member(retainedProcess,retainedGroup)||!member(retainedProcess,retainedLeaf)||api.i("WaitForSingleObject",retainedProcess,0)!=WAIT_TIMEOUT)
                 throw fail("Actual resumed native process generation or nested Jobs differ",false);
-            verifyChild(spec,retainedProcess);verifyAppContainer(api,retainedProcess,sid);
+            verifyChild(spec,retainedProcess);verifyAppContainer(api,retainedProcess,sid);verifyNativeImage(retainedProcess);
         }
         private void verify(R8ActorLedger.ActorRecord root)throws R8ExecutionGuard.GuardFailure{
             if(closed||!proof.root().equals(root)||born.pid()!=root.birth().identity().pid()||!Long.toUnsignedString(creation).equals(root.birth().identity().generation()))throw fail("Actual suspended native root gate differs or closed",false);
@@ -120,7 +140,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             if(processCreation(retainedProcess)!=creation||!member(retainedProcess,retainedRun)||!member(retainedProcess,retainedGroup)||!member(retainedProcess,retainedLeaf)||api.i("WaitForSingleObject",retainedProcess,0)!=WAIT_TIMEOUT||api.i("WaitForSingleObject",retainedThread,0)!=WAIT_TIMEOUT)
                 throw fail("Actual gated native root no longer has its original live generation and nested Jobs",false);
             if(observeInitialThread()!=threadCreation)throw fail("Actual primary thread generation changed",false);
-            verifyChild(spec,retainedProcess);verifyAppContainer(api,retainedProcess,sid);
+            verifyChild(spec,retainedProcess);verifyAppContainer(api,retainedProcess,sid);verifyNativeImage(retainedProcess);
             if(closed)throw fail("Actual native root gate closed during physical verification",false);
         }
         void closeForRelease()throws R8ExecutionGuard.GuardFailure{
@@ -129,7 +149,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         }
         void closeForStop(){closed=true;retainedForLive=false;closeIfIdle();}
         private void closeIfIdle(){if(closed&&!retainedForLive&&access.tryLock())try{closeRetained();}finally{access.unlock();}}
-        private void closeRetained(){if(handlesClosed)return;for(MemoryAddress handle:List.of(retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf))try{if(api.i("CloseHandle",handle)==0)closeFailure=true;}catch(RuntimeException failed){closeFailure=true;}handlesClosed=true;}
+        private void closeRetained(){if(handlesClosed)return;for(MemoryAddress handle:List.of(retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf))try{if(api.i("CloseHandle",handle)==0)closeFailure=true;}catch(RuntimeException failed){closeFailure=true;}if(!imagePin.closeKnown())closeFailure=true;handlesClosed=true;}
         boolean actualHandlesClosed(){return handlesClosed&&!closeFailure;}
     }
     enum SettlementState { KNOWN_COMPLETE, KNOWN_PARTIAL, UNKNOWN }
@@ -184,7 +204,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             bind("GetLastError",I);bind("GetActiveProcessorCount",I,S);
             bind("OpenProcess",P,I,I,I);bind("GetProcessTimes",I,P,P,P,P,P);
             bind("GetThreadId",I,P);bind("GetProcessIdOfThread",I,P);bind("GetThreadTimes",I,P,P,P,P,P);
-            bind("GetProcessMemoryInfo",I,P,P,I);bind("WaitForSingleObject",I,P,I);
+            bind("GetProcessMemoryInfo",I,P,P,I);bind("GetProcessImageFileNameW",I,P,P,I);bind("WaitForSingleObject",I,P,I);
             bind("GetExitCodeProcess",I,P,P);bind("TerminateProcess",I,P,I);
             bind("GetCurrentProcess",P);bind("IsWow64Process2",I,P,P,P);bind("OpenProcessToken",I,P,I,P);
             bind("DuplicateHandle",I,P,P,P,P,I,I,I);bind("CompareObjectHandles",I,P,P);bind("GetHandleInformation",I,P,P);
@@ -726,11 +746,13 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             }
             throw fail("Actual domain admission unavailable: "+e.getMessage(),false);
         }
-        Born born=null;ArmedIsolation armed=null;boolean counted=false,creationInvoked=false;R8GuardActorActivation actor=null;NativeRootGate nativeGate=null;
+        Born born=null;ArmedIsolation armed=null;boolean counted=false,creationInvoked=false;R8GuardActorActivation actor=null;NativeRootGate nativeGate=null;R8WindowsFileIdentity.PinnedImage imagePin=null;
         try {
             Map<String,Object> leafReadback=configure(job,spec.cpuMs(),spec.rssBytes(),spec.processLimit(),cpus);
-            actor=R8GuardActorActivation.beginRootOrCompiler(spec,prep);creationInvoked=true;
-            born=spawn(spec);
+            actor=R8GuardActorActivation.beginRootOrCompiler(spec,prep);
+            if(actor.isNativeRoot())imagePin=R8FileIdentity.pinWindowsExecutable(Path.of(spec.argv().get(0)),text(c,"executableSha256"),
+                    Math.min(268435456L,profile.cap("per_file_bytes")));
+            creationInvoked=true;born=spawn(spec);
             long created=processCreation(born.process());
             if(actor!=null)actor.born(born.pid(),Long.toUnsignedString(created),Map.of("provider",PROVIDER_ID,"pid",Long.toString(born.pid()),"creation_ticks",Long.toUnsignedString(created),"suspended_before_resume",true));
             verifyChild(spec,born.process());verifyAppContainer(api,born.process(),sid);
@@ -748,7 +770,10 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             IsolationVerifier verifier=(IsolationVerifier)c.get("isolationVerifier");
             IsolationDomain domain=new IsolationDomain(spec.runId(),spec.operationId(),PROVIDER_ID,
                     domainIdentity(spec,born.pid(),created,sid),born.pid(),created,sid,spec.approvedRoot());
-            if(actor.isNativeRoot())nativeGate=new NativeRootGate(spec,born,created,run,group,job,sid,actor,Json.obj("provider",PROVIDER_ID,"pid",Long.toString(born.pid()),"creation_ticks",Long.toUnsignedString(created),"actual_domain_identity",domain.identity(),"actual_app_container_sid",sid,"nested_job_membership",true,"created_suspended",true,"leaf_job_readback",leafReadback,"preflight",prep.evidence()));
+            if(actor.isNativeRoot()){
+                nativeGate=new NativeRootGate(spec,born,created,run,group,job,sid,actor,imagePin,Json.obj("provider",PROVIDER_ID,"pid",Long.toString(born.pid()),"creation_ticks",Long.toUnsignedString(created),"actual_domain_identity",domain.identity(),"actual_app_container_sid",sid,"nested_job_membership",true,"created_suspended",true,"leaf_job_readback",leafReadback,"preflight",prep.evidence()));
+                imagePin=null; // ownership transferred to the retained root gate
+            }
             armed=bounded(()->verifier.armActual(admission,domain),5_000_000_000L);
             if(armed==null)throw fail("Effect broker not armed for actual PID",false);
             if(run.sessions==0)run.lastNs=timeNs();
@@ -760,6 +785,8 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             return pending;
         }catch(Exception e){
             boolean stopped=born==null;
+            boolean pinClosed=imagePin==null||imagePin.closeKnown();
+            if(!pinClosed)run.incomplete=true;
             if(nativeGate!=null){nativeGate.closeForStop();if(!nativeGate.actualHandlesClosed())run.incomplete=true;}
             if(armed!=null)try{ArmedIsolation losing=armed;bounded(()->{losing.closeAdmissions();return true;},50_000_000L);}catch(Exception x){run.incomplete=true;}
             if(born!=null){
@@ -778,7 +805,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 for(GroupJob g:run.groups.values())api.close(g.job);
                 api.close(run.job);runs.remove(spec.runId());
             }
-            throw fail("Windows guarded launch unavailable: "+e.getMessage(),!stopped||!actorKnown);
+            throw fail("Windows guarded launch unavailable: "+e.getMessage(),!stopped||!actorKnown||!pinClosed);
         }
     }
 

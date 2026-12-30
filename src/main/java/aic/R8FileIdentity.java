@@ -66,6 +66,11 @@ final class R8FileIdentity {
         catch (IOException e) { throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "Cannot observe publication volume"); }
     }
 
+    static R8WindowsFileIdentity.PinnedImage pinWindowsExecutable(Path path,String sha256,long maximumBytes) throws IOException {
+        if (!isWindows()) throw new IOException("Windows executable custody unavailable");
+        return windows().pinImage(path,sha256,maximumBytes);
+    }
+
     static InputStream openRead(Path path) throws IOException {
         return isWindows() ? windows().openRead(path) : Files.newInputStream(path,StandardOpenOption.READ,NOFOLLOW);
     }
