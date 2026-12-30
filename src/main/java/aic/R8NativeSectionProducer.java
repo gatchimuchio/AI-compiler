@@ -14,6 +14,8 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,6 +61,10 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     record ExportBinding(R8ModuleResolver.ModuleKey declarationModule,String declarationId,String symbolId,String nativeName,ContentRef proof){}
     private record ForeignDataExport(R8ModuleResolver.ModuleKey module,Decl declaration,String importId,String globalId,
                                      String symbolId,ContentRef proof){}
+    private record FunctionReexport(R8ModuleResolver.ModuleKey module,Decl declaration,String importId,String functionId,
+                                    String ownerExportId,ContentRef proof,String name,String binding,String visibility){}
+    private record ForeignFunctionExport(R8ModuleResolver.ModuleKey module,Decl declaration,String importId,String functionId,
+                                         String wrapperBodyId,String symbolId,ContentRef proof){}
     private record Body(String logicalId,String bodyId,SymbolSpec symbol,FrameAuthority frame,Group group){}
     private record Export(String declaration,String actualSymbol,ContentRef proof){}
     private record AddressKey(SymbolKind kind,String logicalId){}
@@ -80,6 +86,10 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private final Map<String,Export> exports=new LinkedHashMap<>();
     private final Map<String,ContentRef> delegatedDataExports=new LinkedHashMap<>();
     private final List<ForeignDataExport> foreignDataExports=new ArrayList<>();
+    private final Map<String,ContentRef> delegatedFunctionExports=new LinkedHashMap<>();
+    private final List<FunctionReexport> pendingFunctionExports=new ArrayList<>();
+    private final Map<String,List<SymbolSpec>> functionAliases=new LinkedHashMap<>();
+    private final List<ForeignFunctionExport> foreignFunctionExports=new ArrayList<>();
     private final Map<AddressKey,AddressTarget> addressTargets=new LinkedHashMap<>();
     private final List<DataSpec> data=new ArrayList<>();private final Map<String,Buffer> sections=new LinkedHashMap<>();
     private final Map<String,BoundSymbol> materialized=new LinkedHashMap<>();private final Map<String,R8BranchPlacement.DataField> fields=new LinkedHashMap<>();
@@ -344,6 +354,87 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             }
             require(delegatedDataExports.putIfAbsent(export.id(),source)==null,"Duplicate delegated native data export");
             owner.foreignDataExports.add(new ForeignDataExport(nativeModule.key(),export,importId,global,symbol.id(),source));
+        }
+    }
+
+    /** Resolve public AIC function re-exports to the exact owning public ABI entry, selected later. */
+    void bindFunctionReexports(R8ModuleResolver.ResolvedGraph resolved,Map<Graph,R8NativeSectionProducer> owners){
+        mutable();require(nativeModule!=null,"Native declarations must precede function re-exports");
+        List<Map<String,Object>> rows=Json.array(store.readJson(resolved.graphRef()).get("symbol_table")).stream().map(Json::object).toList();
+        for(Decl export:graph.exports().values()){
+            check.check();var reference=R8TypedCore.record(export.syntax().field("symbol"));
+            if(!R8TypedCore.text(reference,"kind").equals("IMPORT"))continue;
+            String importId=R8TypedCore.text(reference,"id");var initial=moduleImports.get(importId);
+            if(initial==null||initial.function()==null)continue;
+            Set<R8ModuleResolver.Import> seen=Collections.newSetFromMap(new IdentityHashMap<>());
+            R8ModuleResolver.Import current=initial;Decl terminal;R8NativeSectionProducer owner;
+            while(true){
+                check.check();require(seen.add(current),"Circular actual AIC function re-export");
+                var via=current.dependency().module();require(via!=null,"Actual AIC callable re-export has no module dependency");
+                String name=Json.text(current.expected().get("name"));
+                var matches=via.graph().exports().values().stream().filter(e->name.equals(R8TypedCore.text(e.syntax(),"name"))).toList();
+                require(matches.size()==1,"Actual AIC callable export is absent or ambiguous");
+                terminal=matches.get(0);var symbol=R8TypedCore.record(terminal.syntax().field("symbol"));
+                String kind=R8TypedCore.text(symbol,"kind"),id=R8TypedCore.text(symbol,"id");
+                if(kind.equals("IMPORT")){
+                    var previous=current;
+                    var next=resolved.resolution().imports().stream().filter(i->i.owner()==via.graph()&&i.declaration().id().equals(id)).toList();
+                    require(next.size()==1&&next.get(0).function()==previous.function(),"Actual AIC callable re-export resolution differs");
+                    current=next.get(0);continue;
+                }
+                require(kind.equals("FUNCTION")&&via==initial.module()&&via.graph().functions().get(id)==initial.function(),
+                        "Actual AIC callable export does not own the resolved function");
+                owner=owners.get(via.graph());require(owner!=null&&owner.nativeModule==via&&owner.target==target,
+                        "Actual AIC callable owner differs");break;
+            }
+            var candidates=rows.stream().filter(r->nativeModule.key().moduleId().equals(r.get("module_id"))
+                    &&export.id().equals(r.get("internal_id"))&&initial.evidence().wire().equals(known(r.get("definition")))
+                    &&known(r.get("section"))==null).toList();
+            require(candidates.size()==1,"Actual callable re-export D10 declaration is absent or ambiguous");
+            var row=candidates.get(0);String name=nativeSpelling(R8TypedCore.text(export.syntax(),"name"));
+            String binding=Json.text(row.get("linkage")),visibility=Json.text(row.get("visibility"));
+            require(Set.of("GLOBAL","WEAK").contains(binding)&&name.equals(nativeSpelling(Json.text(known(row.get("external_name")))))
+                    &&visibility.equals(R8TypedCore.text(export.syntax(),"visibility")),"Actual callable re-export name, linkage or visibility differs");
+            if(binding.equals("WEAK")&&mach())throw unavailable("Actual weak callable re-export requires a target-specific coalesced atom plan");
+            ContentRef source=evidence("native-function-reexport",Json.obj("kind","NATIVE_FUNCTION_REEXPORT_DECLARATION",
+                    "resolved_graph_ref",resolved.graphRef().wire(),"declared_module",nativeModule.key().wire(),
+                    "declared_export_id",export.id(),"declared_import_id",importId,"actual_import_resolution_ref",initial.evidence().wire(),
+                    "owner_module",owner.nativeModule.key().wire(),"owner_function_id",initial.function().id(),
+                    "owner_export_id",terminal.id(),"d10_symbol",row));
+            require(delegatedFunctionExports.putIfAbsent(export.id(),source)==null,"Duplicate delegated native callable export");
+            owner.pendingFunctionExports.add(new FunctionReexport(nativeModule.key(),export,importId,initial.function().id(),
+                    terminal.id(),source,name,binding,visibility));
+        }
+    }
+    /** Attach aliases to the actual selected wrapper body once all native public entries have been selected. */
+    private void prepareFunctionExportAliases(){
+        for(FunctionReexport pending:pendingFunctionExports){
+            check.check();proof(pending.proof());Export targetExport=exports.get(pending.ownerExportId());
+            require(targetExport!=null,"Actual owning native public function wrapper was not selected");
+            Body wrapper=bodies.values().stream().filter(b->b.symbol().id().equals(targetExport.actualSymbol())).findFirst().orElse(null);
+            require(wrapper!=null&&wrapper.logicalId()==null&&Boolean.TRUE.equals(wrapper.symbol().attributes().get("native_export_wrapper"))
+                    &&pending.functionId().equals(wrapper.symbol().attributes().get("logical_function_id")),
+                    "Actual re-export target is not its owning native ABI wrapper");
+            List<SymbolSpec> existing=new ArrayList<>(bodies.values().stream().map(Body::symbol).toList());
+            functionAliases.values().forEach(existing::addAll);existing.addAll(globals.values());
+            globalAliases.values().forEach(existing::addAll);
+            var matches=existing.stream().filter(s->s.name().equals(pending.name())).toList();
+            require(matches.size()<=1,"Ambiguous actual callable re-export spelling");SymbolSpec symbol;
+            if(matches.isEmpty()){
+                String key=digest(target.id+"/"+pending.module().sourceSha256()+"/"+pending.module().moduleVersion()+"/reexport/"+pending.declaration().id());
+                symbol=new SymbolSpec("native-function-reexport-"+key,pending.name(),pending.binding(),pending.visibility(),"FUNCTION",
+                        pending.proof(),NONE,wrapper.symbol().signature(),true,
+                        Json.obj("native_export_wrapper",true,"logical_function_id",pending.functionId()),symbolAbi(wrapper.symbol()));
+                functionAliases.computeIfAbsent(wrapper.bodyId(),k->new ArrayList<>()).add(symbol);
+            }else{
+                symbol=matches.get(0);boolean same=symbol.id().equals(wrapper.symbol().id())
+                        ||functionAliases.getOrDefault(wrapper.bodyId(),List.of()).stream().anyMatch(s->s.id().equals(symbol.id()));
+                require(same&&symbol.binding().equals(pending.binding())&&symbol.visibility().equals(pending.visibility())
+                        &&symbol.signature().equals(wrapper.symbol().signature())&&symbolAbi(symbol).equals(symbolAbi(wrapper.symbol())),
+                        "Conflicting actual native callable re-export alias");
+            }
+            foreignFunctionExports.add(new ForeignFunctionExport(pending.module(),pending.declaration(),pending.importId(),
+                    pending.functionId(),wrapper.bodyId(),symbol.id(),pending.proof()));
         }
     }
 
@@ -972,6 +1063,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     List<R8ObjectWriter.SymbolInput> symbols(R8Lowering.Result lowering){
         require(produced!=null&&lowering.sections()==produced&&lowering.legal().graph()==graph,"Final native symbol producer does not bind actual selected section/placement");
         if(finalSymbols!=null)return finalSymbols;
+        prepareFunctionExportAliases();
         var placement=lowering.machine().placement();Map<String,R8ObjectWriter.SymbolInput> output=new LinkedHashMap<>();
         require(lowering.frames().keySet().equals(bodies.keySet()),"Placed native frame population differs from actual body registrations");
         for(Body actual:bodies.values()){
@@ -981,6 +1073,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             Map<String,Object> attrs=Json.obj("function_id",actual.bodyId(),"frame_plan_id",frame.id(),"placed_mir_ref",lowering.machine().mirRef().wire());
             if(actual.logicalId()!=null)attrs.put("logical_function_id",actual.logicalId());
             appendActualSymbol(output,actual.symbol(),"SECTION",begin.sectionId(),begin.offset(),end.offset()-begin.offset(),codeAlignment(),attrs);
+            for(SymbolSpec alias:functionAliases.getOrDefault(actual.bodyId(),List.of()))
+                appendActualSymbol(output,alias,"SECTION",begin.sectionId(),begin.offset(),end.offset()-begin.offset(),codeAlignment(),attrs);
         }
         for(BoundSymbol actual:materialized.values()){
             check.check();Long size=placement.sectionBytes().get(actual.section());require(size!=null&&actual.offset()<=size&&actual.size()<=size-actual.offset(),"Actual native defined data extent escapes placed section");
@@ -1013,6 +1107,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private void validateExportBindings(Map<String,R8ObjectWriter.SymbolInput> output){
         Set<String> declared=new LinkedHashSet<>(exports.keySet());
         for(String id:delegatedDataExports.keySet())require(declared.add(id),"Duplicate local or delegated native export");
+        for(String id:delegatedFunctionExports.keySet())require(declared.add(id),"Duplicate local or delegated native export");
         require(declared.equals(graph.exports().keySet()),"Actual public adapter/export symbol population differs from accepted export declarations");
         for(Export export:exports.values()){
             check.check();Decl declaration=graph.exports().get(export.declaration());var symbol=R8TypedCore.record(declaration.syntax().field("symbol"));String kind=R8TypedCore.text(symbol,"kind"),logical=R8TypedCore.text(symbol,"id");
@@ -1028,6 +1123,26 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             proof(export.proof());
             ContentRef actual=evidence("native-export-binding",Json.obj("kind","NATIVE_EXPORT_BINDING","declared_module",nativeModule.key().wire(),"declared_export_id",export.declaration(),"declared_symbol_kind",kind,"declared_symbol_id",logical,"resolved_owner_global_id",kind.equals("GLOBAL")?logical:null,"actual_symbol_plan",input.planRef().wire(),"actual_binding_proof",export.proof().wire()));
             exportBindings.add(new ExportBinding(nativeModule.key(),export.declaration(),input.symbol().id(),input.symbol().name(),actual));
+        }
+        for(ForeignFunctionExport export:foreignFunctionExports){
+            check.check();proof(export.proof());Map<String,Object> source=store.readJson(export.proof());
+            require("NATIVE_FUNCTION_REEXPORT_DECLARATION".equals(source.get("kind"))
+                    &&export.module().wire().equals(source.get("declared_module"))&&nativeModule.key().wire().equals(source.get("owner_module"))
+                    &&export.functionId().equals(source.get("owner_function_id")),"Actual native callable re-export provenance differs");
+            R8ObjectWriter.SymbolInput input=output.get(export.symbolId());Body wrapper=bodies.get(export.wrapperBodyId());
+            require(input!=null&&wrapper!=null&&input.symbol().kind().equals("FUNCTION")&&input.symbol().definition().equals("SECTION")
+                    &&Boolean.TRUE.equals(input.symbol().attributes().get("native_export_wrapper"))
+                    &&export.functionId().equals(input.symbol().attributes().get("logical_function_id"))
+                    &&export.wrapperBodyId().equals(input.symbol().attributes().get("function_id"))
+                    &&input.symbol().name().equals(nativeSpelling(R8TypedCore.text(export.declaration().syntax(),"name")))
+                    &&input.symbol().visibility().equals(R8TypedCore.text(export.declaration().syntax(),"visibility")),
+                    "Actual native callable re-export does not bind its owning ABI wrapper");
+            ContentRef actual=evidence("native-export-binding",Json.obj("kind","NATIVE_EXPORT_BINDING",
+                    "declared_module",export.module().wire(),"declared_export_id",export.declaration().id(),
+                    "declared_symbol_kind","IMPORT","declared_symbol_id",export.importId(),"resolved_owner_global_id",null,
+                    "resolved_owner_function_id",export.functionId(),"actual_symbol_plan",input.planRef().wire(),
+                    "actual_binding_proof",export.proof().wire()));
+            exportBindings.add(new ExportBinding(export.module(),export.declaration().id(),input.symbol().id(),input.symbol().name(),actual));
         }
         for(ForeignDataExport export:foreignDataExports){
             check.check();proof(export.proof());Map<String,Object> source=store.readJson(export.proof());
