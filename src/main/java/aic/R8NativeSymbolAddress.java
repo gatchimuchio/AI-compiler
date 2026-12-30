@@ -14,7 +14,7 @@ import static aic.R8NativeGuardLowering.*;
 /** Typed symbolic machine-address construction. Logical references stay protected descriptors. */
 final class R8NativeSymbolAddress {
     private R8NativeSymbolAddress(){}
-    enum Route { DIRECT_LOCAL, IMPORT_INDIRECT, GOT_DEFINITION, RESOLVED_MODULE_DIRECT, RESOLVED_MODULE_GOT, RESOLVED_MODULE_FUNCTION, ABSOLUTE_DIRECT, DATA_ABSOLUTE }
+    enum Route { DIRECT_LOCAL, IMPORT_INDIRECT, IMPORT_DIRECT, GOT_DEFINITION, RESOLVED_MODULE_DIRECT, RESOLVED_MODULE_GOT, RESOLVED_MODULE_FUNCTION, ABSOLUTE_DIRECT, DATA_ABSOLUTE }
     record Request(Target target,String moduleId,String logicalSymbolId,String objectSymbolId,Route route,String addressSpace,BigInteger addend){
         Request{Objects.requireNonNull(target);identity(moduleId);identity(logicalSymbolId);identity(objectSymbolId);Objects.requireNonNull(route);if(!Set.of("STATIC","CODE","REGISTERED_EXTERN").contains(addressSpace))throw invalid("Exact symbol address space required");Objects.requireNonNull(addend);if(addend.compareTo(BigInteger.ONE.shiftLeft(63).negate())<0||addend.compareTo(BigInteger.ONE.shiftLeft(63).subtract(BigInteger.ONE))>0)throw invalid("Symbolic addend outside admitted signed64");}
         Map<String,Object> wire(){return Json.obj("target",target.id,"module_id",moduleId,"logical_symbol_id",logicalSymbolId,"object_symbol_id",objectSymbolId,"route",route.name(),"address_space",addressSpace,"logical_addend",addend.toString());}
@@ -33,6 +33,36 @@ final class R8NativeSymbolAddress {
         List<ContentRef> parents=new ArrayList<>();for(String key:List.of("declaration_ref","symbol_plan_ref","linkage_authority_ref")){ContentRef ref=ContentRef.read(proof.get(key));present(store,ref);parents.add(ref);}
         String placement=Json.text(proof.get("resolution"));switch(request.route()){
             case DIRECT_LOCAL->{if(!Set.of("LOCAL_DEFINITION","NONPREEMPTIBLE_DEFINITION").contains(placement))throw invalid("Direct symbol address lacks actual nonpreemptible definition authority");}
+            case IMPORT_DIRECT->{
+                if(!Set.of(Target.T_WX,Target.T_WA).contains(request.target())||!"COFF_STATIC_DEFINITION".equals(placement)
+                        ||!request.objectSymbolId().equals(proof.get("relocation_symbol_id")))throw invalid("Direct native import is outside the admitted COFF static route");
+                ContentRef planRef=ContentRef.read(proof.get("import_slot_ref")),logicalRef=ContentRef.read(proof.get("logical_import_resolution_ref"));
+                present(store,planRef);present(store,logicalRef);
+                Map<String,Object> plan=store.readJson(planRef),primary=store.readJson(parents.get(0)),logical=store.readJson(logicalRef),
+                        dependency=store.readJson(parents.get(2));
+                ContentRef lockRef=ContentRef.read(dependency.get("lock_ref"));present(store,lockRef);
+                Map<String,Object> lock=store.readJson(lockRef),nativeSymbol=Json.object(primary.get("native_symbol"));
+                ContentRef metadataRef=ContentRef.read(dependency.get("native_metadata_ref"));present(store,metadataRef);
+                Map<String,Object> metadata=store.readJson(metadataRef),acquisition=Json.object(dependency.get("actual_acquisition"));
+                if(!planRef.equals(parents.get(1))||!"NATIVE_COFF_STATIC_IMPORT_ADDRESS_PLAN".equals(plan.get("kind"))
+                        ||!"COMPILE_PLAN".equals(plan.get("state"))||!request.target().id.equals(plan.get("target"))
+                        ||!request.objectSymbolId().equals(plan.get("symbol_id"))||!parents.get(0).wire().equals(plan.get("import_resolution_ref"))
+                        ||!parents.get(2).wire().equals(plan.get("dependency_ref"))||!"ResolvedImport".equals(primary.get("kind"))
+                        ||!"ResolvedImport".equals(logical.get("kind"))||!request.moduleId().equals(logical.get("owner_module"))
+                        ||!request.logicalSymbolId().equals(logical.get("import_id"))||!Objects.equals(primary.get("native_symbol"),logical.get("native_symbol"))
+                        ||!Objects.equals(primary.get("expected_symbol"),logical.get("expected_symbol"))
+                        ||!parents.get(2).wire().equals(primary.get("dependency_resolution"))||!parents.get(2).wire().equals(logical.get("dependency_resolution"))
+                        ||!Objects.equals(nativeSymbol.get("native_name"),plan.get("native_symbol_name"))
+                        ||!Objects.equals(nativeSymbol.get("declaration_ref"),plan.get("native_declaration_ref"))
+                        ||!("FUNCTION".equals(plan.get("import_kind"))?"CODE":"STATIC").equals(request.addressSpace())
+                        ||!"DependencyResolution".equals(dependency.get("kind"))||!"DependencyLock".equals(lock.get("kind"))
+                        ||!"STATIC".equals(lock.get("dependency_kind"))||!"NATIVE_ARTIFACT".equals(Json.object(lock.get("identity")).get("kind"))
+                        ||!"NativeDependencyMetadata".equals(metadata.get("kind"))||!metadataRef.wire().equals(lock.get("native_metadata_ref"))
+                        ||!Objects.equals(metadata.get("artifact_ref"),acquisition.get("content_ref"))
+                        ||!Objects.equals(metadata.get("artifact_ref"),lock.get("content_ref")))
+                    throw invalid("Actual COFF static import binding or locked artifact differs");
+                parents.add(planRef);parents.add(logicalRef);parents.add(lockRef);parents.add(metadataRef);
+            }
             case IMPORT_INDIRECT->{
                 boolean got="LINKER_IMPORT_GOT".equals(placement),coff="REGISTERED_IMPORT_POINTER_SLOT".equals(placement);
                 if((!got&&!coff)||!request.objectSymbolId().equals(proof.get("relocation_symbol_id")))throw invalid("Native import address lacks exact registered pointer-slot authority");
