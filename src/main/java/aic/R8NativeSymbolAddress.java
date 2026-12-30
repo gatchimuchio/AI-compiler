@@ -14,7 +14,7 @@ import static aic.R8NativeGuardLowering.*;
 /** Typed symbolic machine-address construction. Logical references stay protected descriptors. */
 final class R8NativeSymbolAddress {
     private R8NativeSymbolAddress(){}
-    enum Route { DIRECT_LOCAL, IMPORT_INDIRECT, GOT_DEFINITION, RESOLVED_MODULE_DIRECT, RESOLVED_MODULE_GOT, ABSOLUTE_DIRECT, DATA_ABSOLUTE }
+    enum Route { DIRECT_LOCAL, IMPORT_INDIRECT, GOT_DEFINITION, RESOLVED_MODULE_DIRECT, RESOLVED_MODULE_GOT, RESOLVED_MODULE_FUNCTION, ABSOLUTE_DIRECT, DATA_ABSOLUTE }
     record Request(Target target,String moduleId,String logicalSymbolId,String objectSymbolId,Route route,String addressSpace,BigInteger addend){
         Request{Objects.requireNonNull(target);identity(moduleId);identity(logicalSymbolId);identity(objectSymbolId);Objects.requireNonNull(route);if(!Set.of("STATIC","CODE","REGISTERED_EXTERN").contains(addressSpace))throw invalid("Exact symbol address space required");Objects.requireNonNull(addend);if(addend.compareTo(BigInteger.ONE.shiftLeft(63).negate())<0||addend.compareTo(BigInteger.ONE.shiftLeft(63).subtract(BigInteger.ONE))>0)throw invalid("Symbolic addend outside admitted signed64");}
         Map<String,Object> wire(){return Json.obj("target",target.id,"module_id",moduleId,"logical_symbol_id",logicalSymbolId,"object_symbol_id",objectSymbolId,"route",route.name(),"address_space",addressSpace,"logical_addend",addend.toString());}
@@ -69,6 +69,40 @@ final class R8NativeSymbolAddress {
                         ||!"KNOWN".equals(name.get("kind"))||!nativeName.equals(plan.get("native_name"))||!Objects.equals(row.get("linkage"),plan.get("binding"))
                         ||!"DEFAULT".equals(row.get("visibility")))throw invalid("Actual GOT definition does not bind the resolved global symbol");
                 parents.add(graphRef);
+            }
+            case RESOLVED_MODULE_FUNCTION->{
+                Map<String,Object> declaration=store.readJson(parents.get(0)),plan=store.readJson(parents.get(1)),link=store.readJson(parents.get(2));
+                if(!"RESOLVED_AIC_FUNCTION_DEFINITION".equals(placement)||!"CODE".equals(request.addressSpace())
+                        ||!"ResolvedImport".equals(declaration.get("kind"))||!request.moduleId().equals(declaration.get("owner_module"))
+                        ||!request.logicalSymbolId().equals(declaration.get("import_id"))
+                        ||!"NATIVE_RESOLVED_AIC_FUNCTION_REFERENCE".equals(plan.get("kind"))||!"COMPILE_PLAN".equals(plan.get("state"))
+                        ||!request.target().id.equals(plan.get("target"))||!request.objectSymbolId().equals(plan.get("symbol_id"))
+                        ||!"NativeLinkDeclarationPlan".equals(link.get("kind")))throw invalid("Actual resolved module code address plan differs");
+                ContentRef graphRef=ContentRef.read(plan.get("resolved_graph_ref")),definition=ContentRef.read(plan.get("owner_definition_ref")),
+                        signature=ContentRef.read(plan.get("owner_signature_ref"));
+                for(ContentRef ref:List.of(graphRef,definition,signature))present(store,ref);
+                Map<String,Object> graph=store.readJson(graphRef),owner=store.readJson(definition);
+                if(!"ResolvedModuleGraph".equals(graph.get("kind"))||!request.target().id.equals(graph.get("target"))
+                        ||!parents.get(2).wire().equals(graph.get("native_link_plan"))||!Objects.equals(declaration.get("actual_module"),plan.get("owner_module"))
+                        ||!Objects.equals(declaration.get("actual_function"),plan.get("owner_function_id")))
+                    throw invalid("Actual resolved module code ownership differs");
+                List<Map<String,Object>> matches=Json.array(plan.get("actual_imports")).stream().map(Json::object)
+                        .filter(i->request.logicalSymbolId().equals(i.get("import_id"))&&parents.get(0).wire().equals(i.get("resolution_ref"))).toList();
+                if(matches.size()!=1||!Objects.equals(declaration.get("dependency_resolution"),matches.get(0).get("dependency_ref"))
+                        ||!Objects.equals(plan.get("owner_function_id"),matches.get(0).get("function_id")))
+                    throw invalid("Actual resolved module code import occurrence differs");
+                boolean local=Boolean.TRUE.equals(plan.get("same_object"));
+                if(local!=Objects.equals(plan.get("caller_module"),plan.get("owner_module")))
+                    throw invalid("Actual resolved module code placement differs");
+                if(local){
+                    if(!"AIC.PrivateFunctionEntry/1".equals(owner.get("schema"))||!plan.get("owner_function_id").equals(owner.get("function_id")))
+                        throw invalid("Actual local function entry differs");
+                }else if(!"NATIVE_PRIVATE_INTERNAL_DEFINITION".equals(owner.get("kind"))||!graphRef.wire().equals(owner.get("resolved_graph_ref"))
+                        ||!Objects.equals(plan.get("owner_module"),owner.get("owner_module"))||!Objects.equals(plan.get("owner_symbol_id"),owner.get("symbol_id"))
+                        ||!signature.wire().equals(owner.get("actual_signature_ref"))
+                        ||!Json.array(owner.get("actual_import_resolution_refs")).contains(parents.get(0).wire()))
+                    throw invalid("Actual nonpreemptible function definition differs");
+                parents.add(graphRef);parents.add(definition);parents.add(signature);
             }
             case RESOLVED_MODULE_DIRECT,RESOLVED_MODULE_GOT->{
                 boolean direct=request.route()==Route.RESOLVED_MODULE_DIRECT;

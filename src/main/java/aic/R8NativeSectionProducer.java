@@ -312,6 +312,56 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         require(addressTargets.putIfAbsent(new AddressKey(kind,logicalId),new AddressTarget(actualSymbolId,proof))==null,"Duplicate actual native symbolic target override");
     }
 
+    private record FunctionAddressImport(R8ModuleResolver.Import resolution,R8NativeSectionProducer owner,Body body){}
+    /** Register actual private code definitions for address-valued AIC imports after owning body preparation. */
+    void bindResolvedFunctionImports(R8ModuleResolver.ResolvedGraph resolved,Map<Graph,R8NativeSectionProducer> owners){
+        mutable();Set<String> used=new LinkedHashSet<>(constantDataImports);
+        for(var image:staticImages.values())for(var relocation:image.relocations()){
+            check.check();var address=relocation.address();
+            if(address.symbolKind()==SymbolKind.IMPORT&&moduleImports.containsKey(address.symbolId()))used.add(address.symbolId());
+        }
+        Map<Body,List<FunctionAddressImport>> groups=new LinkedHashMap<>();
+        for(String id:used){
+            check.check();var item=moduleImports.get(id);if(item.function()==null)continue;
+            var owner=owners.get(item.module().graph());require(owner!=null&&owner.target==target,"Actual AIC code owner differs");
+            var function=item.function();require(function==owner.graph.functions().get(function.id())
+                    &&function.signature().abi().equals("DP09-PRIVATE-CALL"),"Actual AIC code import lacks its private function contract");
+            Body body=owner.logicalBodies.get(function.id());require(body!=null&&body.symbol().kind().equals("FUNCTION"),
+                    "Actual AIC code import has no prepared owning body");
+            groups.computeIfAbsent(body,ignored->new ArrayList<>()).add(new FunctionAddressImport(item,owner,body));
+        }
+        for(var group:groups.entrySet()){
+            check.check();Body body=group.getKey();List<FunctionAddressImport> members=group.getValue();
+            R8NativeSectionProducer owner=members.get(0).owner();boolean local=owner==this;
+            SymbolSpec definition=body.symbol();owner.registered(definition);
+            require(members.stream().allMatch(m->m.owner()==owner),"Actual AIC code definition has inconsistent ownership");
+            if(!local)require(definition.binding().equals("GLOBAL")&&definition.visibility().equals("HIDDEN")
+                    &&Boolean.TRUE.equals(definition.attributes().get("native_private_internal")),
+                    "Actual cross-object AIC code lacks a nonpreemptible owning definition");
+            var ownerModule=resolved.resolution().modules().stream().filter(m->m.graph()==owner.graph).findFirst().orElseThrow();
+            var callerModule=resolved.resolution().modules().stream().filter(m->m.graph()==graph).findFirst().orElseThrow();
+            String refId=local?definition.id():"native-aic-code-ref-"+digest(callerModule.key().sourceSha256()+"/"+definition.id());
+            List<Map<String,Object>> importsProof=new ArrayList<>();
+            for(var member:members){
+                var item=member.resolution();proof(item.evidence());proof(item.dependency().proof());
+                importsProof.add(Json.obj("import_id",item.declaration().id(),"resolution_ref",item.evidence().wire(),
+                    "dependency_ref",item.dependency().proof().wire(),"function_id",item.function().id()));
+            }
+            ContentRef binding=evidence("resolved-function-reference",Json.obj("kind","NATIVE_RESOLVED_AIC_FUNCTION_REFERENCE",
+                "state","COMPILE_PLAN","target",target.id,"resolved_graph_ref",resolved.graphRef().wire(),
+                "caller_module",callerModule.key().wire(),"owner_module",ownerModule.key().wire(),"same_object",local,
+                "symbol_id",refId,"native_name",definition.name(),"owner_symbol_id",definition.id(),
+                "owner_definition_ref",definition.source().wire(),"owner_signature_ref",definition.signature().wire(),
+                "owner_function_id",body.logicalId(),"actual_imports",importsProof));
+            if(!local){
+                var first=members.get(0).resolution();
+                registerExternal(new SymbolSpec(refId,definition.name(),"GLOBAL","DEFAULT","FUNCTION",binding,
+                    first.dependency().proof(),definition.signature(),true,Json.obj("native_aic_function_reference",true),definition.abiProfile()));
+            }
+            for(var member:members)registerAddressTarget(SymbolKind.IMPORT,member.resolution().declaration().id(),refId,binding);
+        }
+    }
+
     private record StaticDataImport(R8ModuleResolver.Import resolution,R8NativeSectionProducer owner,
                                     Export exported,SymbolSpec definition){}
     private final Set<String> constantDataImports=new LinkedHashSet<>();
@@ -477,7 +527,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         if(address.symbolKind()==SymbolKind.IMPORT){
             if(addressTargets.containsKey(new AddressKey(SymbolKind.IMPORT,address.symbolId()))){
                 var imported=moduleImports.get(address.symbolId());return address.type().kind()==R8TypedCore.TypeKind.RAW_PTR
-                    &&address.moduleId().equals(graph.moduleId())&&imported!=null&&imported.data()!=null;
+                    &&address.moduleId().equals(graph.moduleId())&&imported!=null&&(imported.data()!=null||imported.function()!=null);
             }
             SymbolSpec symbol=importAddressSlots.getOrDefault(address.symbolId(),imports.get(address.symbolId()));return address.type().kind()==R8TypedCore.TypeKind.RAW_PTR&&address.moduleId().equals(graph.moduleId())
                     &&!addressTargets.containsKey(new AddressKey(address.symbolKind(),address.symbolId()))&&symbol!=null
@@ -501,10 +551,12 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             AddressTarget selected=addressTargets.get(new AddressKey(SymbolKind.IMPORT,address.symbolId()));
             if(selected!=null){
                 var resolution=Objects.requireNonNull(moduleImports.get(address.symbolId()));proof(selected.proof());proof(nativeGlobalLinkPlan);
-                var route=windows()?R8NativeSymbolAddress.Route.RESOLVED_MODULE_DIRECT:R8NativeSymbolAddress.Route.RESOLVED_MODULE_GOT;
-                var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),selected.symbol(),route,"STATIC",address.addend());
-                ContentRef binding=evidence("resolved-data-address",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
-                    "resolution","RESOLVED_AIC_DATA_DEFINITION","declaration_ref",resolution.evidence().wire(),
+                boolean function=resolution.function()!=null;
+                var route=function?R8NativeSymbolAddress.Route.RESOLVED_MODULE_FUNCTION:
+                    windows()?R8NativeSymbolAddress.Route.RESOLVED_MODULE_DIRECT:R8NativeSymbolAddress.Route.RESOLVED_MODULE_GOT;
+                var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),selected.symbol(),route,function?"CODE":"STATIC",address.addend());
+                ContentRef binding=evidence("resolved-module-address",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
+                    "resolution",function?"RESOLVED_AIC_FUNCTION_DEFINITION":"RESOLVED_AIC_DATA_DEFINITION","declaration_ref",resolution.evidence().wire(),
                     "symbol_plan_ref",selected.proof().wire(),"linkage_authority_ref",nativeGlobalLinkPlan.wire()));
                 return R8NativeSymbolAddress.bind(store,request,ignored->binding);
             }
@@ -821,7 +873,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         Set<String> expectedImports=new LinkedHashSet<>(imports.keySet());for(String imported:serviceImports.keySet())require(expectedImports.add(imported),"Duplicate logical and native import identity");for(String imported:moduleImports.keySet())require(expectedImports.add(imported),"Duplicate AIC and native import identity");require(expectedImports.equals(graph.imports().keySet()),"Actual resolved ordinary/service import population differs");
         for(Decl declaration:graph.imports().values()){
             check.check();SymbolSpec symbol=imports.get(declaration.id());var nativeImport=nativeImportResolutions.get(declaration.id());var module=moduleImports.get(declaration.id());ContentRef proof=nativeImport!=null?nativeImport.evidence():symbol!=null?symbol.source():module!=null?module.evidence():serviceImports.get(declaration.id());
-            List<String> internal=new ArrayList<>();if(module!=null)for(SymbolSpec external:externals.values())if(Boolean.TRUE.equals(external.attributes().get("native_aic_data_reference"))){
+            List<String> internal=new ArrayList<>();if(module!=null)for(SymbolSpec external:externals.values())if(Boolean.TRUE.equals(external.attributes().get("native_aic_data_reference"))||Boolean.TRUE.equals(external.attributes().get("native_aic_function_reference"))){
                 Map<String,Object> source=store.readJson(external.source());
                 if(Json.array(source.get("actual_imports")).stream().map(Json::object).anyMatch(r->declaration.id().equals(r.get("import_id"))&&proof.wire().equals(r.get("resolution_ref"))))internal.add(external.id());
             }else if(Boolean.TRUE.equals(external.attributes().get("native_private_internal_reference"))){

@@ -268,6 +268,7 @@ final class R8NativeLinkBindings {
         Symbol symbol=input.symbol();store.verifyPresent(input.planRef());store.verifyPresent(input.sourceRef());
         require(store.readJson(input.planRef()).equals(R8ObjectWriter.symbolPlan(symbol,input.sourceRef(),input.abiProfile(),input.dependency(),input.signature(),input.required())),"Actual native symbol producer plan differs from emitted symbol/linkage");
         R8Schema.ofAsset("DP02_FinalRequestEnvelope.schema.json").validate("ProfileRef",input.abiProfile());String abi=Json.text(input.abiProfile().get("sha256"));
+        if(Boolean.TRUE.equals(symbol.attributes().get("native_aic_function_reference")))return resolvedFunctionDeclaration(store,resolved,owner,input,abi,locks,allObjects);
         if(Boolean.TRUE.equals(symbol.attributes().get("native_aic_data_reference")))return resolvedDataDeclaration(store,resolved,owner,input,abi,locks,allObjects);
         if(Boolean.TRUE.equals(symbol.attributes().get("native_private_internal"))||Boolean.TRUE.equals(symbol.attributes().get("native_private_internal_reference")))return internalDeclaration(store,resolved,owner,input,abi,locks,allObjects);
         String logicalId=null,logicalName=null,signature=null,version="UNVERSIONED",dependency=null;ContentRef declaration=input.sourceRef();
@@ -360,6 +361,54 @@ final class R8NativeLinkBindings {
         return new NativeDeclaration(owner,symbol,input,logicalId,logicalName,signature,linkage,declaration,dependency);
     }
 
+
+    /** Bind address-only AIC function imports to their actual nonpreemptible owning body. */
+    private static NativeDeclaration resolvedFunctionDeclaration(R8EvidenceStore store,R8ModuleResolver.ResolvedGraph resolved,
+            ObjectEvidence caller,R8ObjectWriter.SymbolInput input,String abi,Map<String,ActualLock> locks,Collection<ObjectEvidence> objects){
+        Symbol symbol=input.symbol();
+        require(caller.module()!=null&&symbol.definition().equals("UNDEFINED")&&symbol.binding().equals("GLOBAL")
+            &&symbol.visibility().equals("DEFAULT")&&symbol.kind().equals("FUNCTION")&&input.required()
+            &&input.signature().present()&&input.dependency().present(),"Actual resolved AIC code reference is not an undefined function");
+        Map<String,Object> plan=store.readJson(input.sourceRef());
+        require("NATIVE_RESOLVED_AIC_FUNCTION_REFERENCE".equals(plan.get("kind"))&&"COMPILE_PLAN".equals(plan.get("state"))
+            &&resolved.graphRef().wire().equals(plan.get("resolved_graph_ref"))&&caller.module().wire().equals(plan.get("caller_module"))
+            &&Boolean.FALSE.equals(plan.get("same_object"))&&symbol.id().equals(plan.get("symbol_id"))
+            &&symbol.name().equals(plan.get("native_name"))&&input.signature().wire().equals(plan.get("owner_signature_ref")),
+            "Actual resolved AIC code reference plan differs");
+        String ownerId=Json.text(plan.get("owner_symbol_id"));Object ownerKey=plan.get("owner_module");
+        var providers=objects.stream().filter(o->o.module()!=null&&o.module().wire().equals(ownerKey)
+            &&o.symbols().stream().anyMatch(x->x.symbol().id().equals(ownerId))).toList();
+        require(providers.size()==1,"Actual resolved AIC code owner is absent or ambiguous");var provider=providers.get(0);
+        var definitions=provider.symbols().stream().filter(x->x.symbol().id().equals(ownerId)).toList();
+        require(definitions.size()==1,"Actual resolved AIC code definition is ambiguous");var definition=definitions.get(0);
+        InternalDefinition actual=verifyInternalDefinition(store,resolved,provider,definition);
+        require(definition.symbol().kind().equals("FUNCTION")&&definition.symbol().name().equals(symbol.name())
+            &&definition.sourceRef().wire().equals(plan.get("owner_definition_ref"))&&definition.signature().equals(input.signature())
+            &&definition.abiProfile().equals(input.abiProfile())&&actual.function().id().equals(plan.get("owner_function_id")),
+            "Actual resolved AIC code symbol differs from owning body");
+        List<Object> imports=Json.array(plan.get("actual_imports"));require(!imports.isEmpty(),"Actual resolved AIC code import population is empty");
+        Set<String> seen=new HashSet<>();String firstDependency=null;
+        for(Object raw:imports){
+            Map<String,Object> item=Json.object(raw);String id=Json.text(item.get("import_id"));
+            require(seen.add(id),"Duplicate actual resolved AIC code import");
+            ContentRef resolution=ContentRef.read(item.get("resolution_ref")),dependency=ContentRef.read(item.get("dependency_ref"));
+            store.verifyPresent(resolution);store.verifyPresent(dependency);
+            var matches=resolved.resolution().imports().stream().filter(i->i.declaration().id().equals(id)
+                &&i.evidence().equals(resolution)&&i.dependency().proof().equals(dependency)&&i.module()==actual.module()
+                &&i.function()==actual.function()&&actual.function().id().equals(item.get("function_id"))
+                &&resolved.resolution().modules().stream().anyMatch(m->m.key().equals(caller.module())&&m.graph()==i.owner())).toList();
+            require(matches.size()==1&&Json.array(actual.registration().get("actual_import_resolution_refs")).contains(resolution.wire()),
+                "Actual resolved AIC code import differs from owning registration");
+            String dep=dependencyId(matches.get(0).dependency());if(firstDependency==null)firstDependency=dep;
+            require(locks.containsKey(dep)&&abi.equals(locks.get(dep).lock().abiSha256())
+                &&locks.get(dep).lock().verifiedObjectProviders().contains(provider.id()),
+                "Actual resolved AIC code import lacks its acquired provider and ABI");
+            if(dep.equals(firstDependency))require(input.dependency().equals(dependency),"Actual resolved AIC code reference dependency differs");
+        }
+        require(firstDependency!=null,"Actual resolved AIC code dependency is absent");String signature=input.signature().sha256();
+        return new NativeDeclaration(caller,symbol,input,null,null,signature,
+            new Linkage("UNVERSIONED",abi,signature,true,false,firstDependency),input.sourceRef(),firstDependency);
+    }
 
     /** Verify a static AIC data relocation against the actual exported object and every D10 import occurrence. */
     private static NativeDeclaration resolvedDataDeclaration(R8EvidenceStore store,R8ModuleResolver.ResolvedGraph resolved,
