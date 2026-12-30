@@ -27,6 +27,82 @@ final class R8NativeObjectPipeline {
     }
     record Written(Encoded encoded,R8StageJournal.Operation operation,R8NativeLinkBindings.ObjectEvidence actual){}
 
+    /** Actual inputs and resource occurrences for the three native object stages of one resolved module. */
+    record BuildUnit(Context context,String attempt,List<R8StageJournal.Dependency> validationDependencies,
+                     ContentRef lowerResource,ContentRef encodeResource,ContentRef writeResource,
+                     ContentRef encodingTable,ContentRef relocationTable,ContentRef encoderBuild,ContentRef writerIdentity,
+                     ObjectProfiles objectProfiles,String objectId,String prefix){
+        BuildUnit{
+            for(Object value:List.of(context,attempt,lowerResource,encodeResource,writeResource,encodingTable,
+                    relocationTable,encoderBuild,writerIdentity,objectProfiles,objectId,prefix))Objects.requireNonNull(value);
+            validationDependencies=List.copyOf(validationDependencies);
+            require(!attempt.isBlank()&&!objectId.isBlank()&&!prefix.isBlank()&&!validationDependencies.isEmpty(),
+                    "Actual native build identity or validation predecessors unavailable");
+        }
+    }
+
+    /** Consume the complete resolved population, closing each real stage before admitting its successor. */
+    static List<Written> buildAll(R8EvidenceStore store,R8StageJournal journal,List<BuildUnit> units,R8SymbolJson.Checkpoint check){
+        require(!units.isEmpty(),"Complete native build population required");
+        Map<R8TypedCore.Graph,BuildUnit> byGraph=new IdentityHashMap<>();Set<String> ids=new HashSet<>(),prefixes=new HashSet<>();
+        String attempt=units.get(0).attempt();
+        for(BuildUnit unit:units){
+            check.check();require(attempt.equals(unit.attempt())&&byGraph.putIfAbsent(unit.context().accepted().graph(),unit)==null
+                    &&ids.add(unit.objectId())&&prefixes.add(unit.prefix()),"Repeated or cross-attempt native build unit");
+        }
+        Map<R8StageJournal.Operation,ContentRef> opened=new LinkedHashMap<>();
+        try{
+            List<LowerRequest> lowerRequests=new ArrayList<>();
+            for(BuildUnit unit:units){
+                var op=start(journal,R8Product.Stage.LOWER,unit.attempt(),unit.prefix()+"-lower-stage",
+                        List.of(unit.context().accepted().typedRef()),unit.validationDependencies(),unit.lowerResource(),opened);
+                lowerRequests.add(new LowerRequest(unit.context(),op,unit.lowerResource(),unit.prefix()));
+            }
+            List<Lowered> lowered=lowerAll(store,journal,lowerRequests,check);
+            for(Lowered lower:lowered)finish(journal,lower.operation(),byGraph.get(lower.context().accepted().graph()).lowerResource());
+            List<Written> result=new ArrayList<>();
+            for(Lowered lower:lowered){
+                check.check();BuildUnit unit=Objects.requireNonNull(byGraph.get(lower.context().accepted().graph()));
+                var encodeOp=start(journal,R8Product.Stage.ENCODE,attempt,unit.prefix()+"-encode-stage",
+                        List.of(lower.actual().machine().mirRef()),List.of(prior(journal,lower.operation())),unit.encodeResource(),opened);
+                Encoded encoded=encode(store,journal,encodeOp,lower,unit.encodeResource(),unit.encodingTable(),unit.relocationTable(),
+                        unit.encoderBuild(),unit.prefix(),check);finish(journal,encodeOp,unit.encodeResource());
+                var writeOp=start(journal,R8Product.Stage.OBJECT_WRITE,attempt,unit.prefix()+"-write-stage",
+                        List.of(encoded.actual().manifestRef()),List.of(prior(journal,encodeOp)),unit.writeResource(),opened);
+                Written written=write(store,journal,writeOp,encoded,unit.objectProfiles(),unit.writeResource(),unit.relocationTable(),
+                        unit.writerIdentity(),unit.objectId(),unit.prefix(),check);finish(journal,writeOp,unit.writeResource());result.add(written);
+            }
+            return List.copyOf(result);
+        }catch(RuntimeException failure){
+            // Close already opened local occurrences without claiming successful construction for unfinished modules.
+            for(var entry:opened.entrySet())try{
+                var op=entry.getKey();var resource=entry.getValue();var status=journal.view(op).status();
+                if(status==R8StageJournal.Status.RUNNING||status==R8StageJournal.Status.READY||status==R8StageJournal.Status.NOT_RUN){
+                    String code=failure instanceof AicException a?a.code():"E_ARTIFACT_CONFLICT";
+                    String reason="Native build batch stopped before this occurrence completed: "+Objects.toString(failure.getMessage(),code);
+                    boolean started=status==R8StageJournal.Status.RUNNING;
+                    var diagnostic=R8StageJournal.Diagnostic.simple(op.stage(),code,"NATIVE_BUILD",R8StageJournal.Severity.ERROR,
+                            reason,resource,started?R8StageJournal.Effects.OBSERVED:R8StageJournal.Effects.NO_EFFECT);
+                    if(started)journal.finishWithBindings(op,R8StageJournal.Status.UNKNOWN,List.of(),List.of(diagnostic),resource);
+                    else journal.refuse(op,R8StageJournal.Status.BLOCKED,List.of(diagnostic),resource);
+                }
+            }catch(RuntimeException unresolved){failure.addSuppressed(unresolved);}
+            throw failure;
+        }
+    }
+    private static R8StageJournal.Dependency prior(R8StageJournal journal,R8StageJournal.Operation operation){
+        return journal.dependency(operation,R8StageJournal.DependencyUse.PRIOR_STAGE,ContentRef.notCreated("Same native build attempt"));
+    }
+    private static R8StageJournal.Operation start(R8StageJournal journal,R8Product.Stage stage,String attempt,String id,
+            List<ContentRef> inputs,List<R8StageJournal.Dependency> dependencies,ContentRef resource,
+            Map<R8StageJournal.Operation,ContentRef> opened){
+        var operation=journal.open(stage,attempt,id,inputs,dependencies);opened.put(operation,resource);
+        journal.ready(operation,inputs,resource);journal.startLocal(operation,resource);return operation;
+    }
+    private static void finish(R8StageJournal journal,R8StageJournal.Operation operation,ContentRef resource){
+        journal.finishWithBindings(operation,R8StageJournal.Status.PASS,List.of(),List.of(),resource);
+    }
+
     static Lowered lower(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,Context context,
                          ContentRef actualResource,String prefix,R8SymbolJson.Checkpoint check){
         return lowerAll(store,journal,List.of(new LowerRequest(context,operation,actualResource,prefix)),check).get(0);
