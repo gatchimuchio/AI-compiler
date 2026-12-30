@@ -25,7 +25,7 @@ final class R8Lowering {
     }
     interface NativeAuthority {
         R8LegalIR.HelperAuthority plans();
-        void prepareStatic(R8AggregateDomain.StaticData data);
+        void prepareStatic(R8AggregateDomain.StaticData data,R8ConstantData.ConstantPool constants);
         R8NativeSelector.Boundary functions(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared);
         List<FunctionBody> helpers(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared);
         Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData data,List<FunctionBody> functions);
@@ -100,7 +100,7 @@ final class R8Lowering {
     }
     private PreparedModule prepare(){
         R8AggregateDomain.StaticData data=domain.retainStatic(accepted,journal,operation,budget,staticLifecycle,resource,profiles,relocations,checkpoint);
-        authority.prepareStatic(data);
+        authority.prepareStatic(data,domain.constants(accepted));
         legal=R8LegalIR.build(store,accepted,domain.layouts(accepted),budget.profile(),resource,authority.plans(),id("legal"),checkpoint);
         R8LoweringPasses.Prepared prepared=R8LoweringPasses.prepare(store,legal,accepted,domain.constants(accepted),budget.profile(),resourceProfile,profile,optimization,id("passes"),checkpoint);
         return new PreparedModule(this,data,prepared);

@@ -14,7 +14,7 @@ import static aic.R8NativeGuardLowering.*;
 /** Typed symbolic machine-address construction. Logical references stay protected descriptors. */
 final class R8NativeSymbolAddress {
     private R8NativeSymbolAddress(){}
-    enum Route { DIRECT_LOCAL, IMPORT_INDIRECT, GOT_DEFINITION, ABSOLUTE_DIRECT, DATA_ABSOLUTE }
+    enum Route { DIRECT_LOCAL, IMPORT_INDIRECT, GOT_DEFINITION, RESOLVED_MODULE_DIRECT, RESOLVED_MODULE_GOT, ABSOLUTE_DIRECT, DATA_ABSOLUTE }
     record Request(Target target,String moduleId,String logicalSymbolId,String objectSymbolId,Route route,String addressSpace,BigInteger addend){
         Request{Objects.requireNonNull(target);identity(moduleId);identity(logicalSymbolId);identity(objectSymbolId);Objects.requireNonNull(route);if(!Set.of("STATIC","CODE","REGISTERED_EXTERN").contains(addressSpace))throw invalid("Exact symbol address space required");Objects.requireNonNull(addend);if(addend.compareTo(BigInteger.ONE.shiftLeft(63).negate())<0||addend.compareTo(BigInteger.ONE.shiftLeft(63).subtract(BigInteger.ONE))>0)throw invalid("Symbolic addend outside admitted signed64");}
         Map<String,Object> wire(){return Json.obj("target",target.id,"module_id",moduleId,"logical_symbol_id",logicalSymbolId,"object_symbol_id",objectSymbolId,"route",route.name(),"address_space",addressSpace,"logical_addend",addend.toString());}
@@ -70,13 +70,45 @@ final class R8NativeSymbolAddress {
                         ||!"DEFAULT".equals(row.get("visibility")))throw invalid("Actual GOT definition does not bind the resolved global symbol");
                 parents.add(graphRef);
             }
+            case RESOLVED_MODULE_DIRECT,RESOLVED_MODULE_GOT->{
+                boolean direct=request.route()==Route.RESOLVED_MODULE_DIRECT;
+                boolean windows=Set.of(Target.T_WX,Target.T_WA).contains(request.target());
+                if(direct!=windows||!"RESOLVED_AIC_DATA_DEFINITION".equals(placement))throw invalid("Resolved module address target route differs");
+                Map<String,Object> declaration=store.readJson(parents.get(0)),plan=store.readJson(parents.get(1)),link=store.readJson(parents.get(2));
+                if(!"ResolvedImport".equals(declaration.get("kind"))||!request.moduleId().equals(declaration.get("owner_module"))
+                        ||!request.logicalSymbolId().equals(declaration.get("import_id"))||!"NATIVE_RESOLVED_AIC_DATA_REFERENCE".equals(plan.get("kind"))
+                        ||!"COMPILE_PLAN".equals(plan.get("state"))||!request.target().id.equals(plan.get("target"))
+                        ||!request.objectSymbolId().equals(plan.get("symbol_id"))||!"NativeLinkDeclarationPlan".equals(link.get("kind")))
+                    throw invalid("Actual resolved module data address plan differs");
+                ContentRef graphRef=ContentRef.read(plan.get("resolved_graph_ref")),definitionRef=ContentRef.read(plan.get("owner_definition_ref")),
+                        signature=ContentRef.read(plan.get("owner_signature_ref"));
+                for(ContentRef ref:List.of(graphRef,definitionRef,signature))present(store,ref);
+                Map<String,Object> graph=store.readJson(graphRef),definition=store.readJson(definitionRef);
+                if(!"ResolvedModuleGraph".equals(graph.get("kind"))||!request.target().id.equals(graph.get("target"))
+                        ||!parents.get(2).wire().equals(graph.get("native_link_plan"))
+                        ||!Set.of("NATIVE_GLOBAL_DECLARATION","NATIVE_GLOBAL_EXPORT_DECLARATION").contains(definition.get("kind"))
+                        ||!graphRef.wire().equals(definition.get("resolved_graph_ref")))
+                    throw invalid("Actual resolved module data definition authority differs");
+                List<Map<String,Object>> matches=Json.array(plan.get("actual_imports")).stream().map(Json::object)
+                        .filter(i->request.logicalSymbolId().equals(i.get("import_id"))&&parents.get(0).wire().equals(i.get("resolution_ref"))).toList();
+                if(matches.size()!=1||!Objects.equals(declaration.get("actual_module"),plan.get("owner_module"))
+                        ||declaration.get("actual_global")==null||!Objects.equals(declaration.get("dependency_resolution"),matches.get(0).get("dependency_ref")))
+                    throw invalid("Actual resolved module data import occurrence differs");
+                ContentRef export=ContentRef.read(matches.get(0).get("owner_export_declaration_ref"));present(store,export);
+                Map<String,Object> exportPlan=store.readJson(export),row=Json.object(exportPlan.get("d10_symbol"));
+                if(!"NATIVE_GLOBAL_EXPORT_DECLARATION".equals(exportPlan.get("kind"))||!graphRef.wire().equals(exportPlan.get("resolved_graph_ref"))
+                        ||!Objects.equals(exportPlan.get("module"),plan.get("owner_module"))
+                        ||!Objects.equals(row.get("internal_id"),matches.get(0).get("owner_export_id")))
+                    throw invalid("Actual resolved module data export differs");
+                parents.add(graphRef);parents.add(definitionRef);parents.add(signature);parents.add(export);
+            }
             case ABSOLUTE_DIRECT->{if(!"AUTHORIZED_ABSOLUTE_CODE_RELOCATION".equals(placement)||!Set.of(Target.T_LX,Target.T_WX).contains(request.target()))throw invalid("Absolute instruction address outside adopted exact route");}
             case DATA_ABSOLUTE->{if(!"AUTHORIZED_TYPED_STATIC_RELOCATION".equals(placement))throw invalid("Static address lacks actual typed data relocation authority");}
         }
         return new Binding(request,actual,parents);
     }
     private static void present(R8EvidenceStore store,ContentRef ref){if(ref==null||!ref.present())throw invalid("Actual symbol evidence unavailable");store.verifyPresent(ref);}
-    private static boolean indirect(Request request){return request.route()==Route.IMPORT_INDIRECT||request.route()==Route.GOT_DEFINITION;}
+    private static boolean indirect(Request request){return request.route()==Route.IMPORT_INDIRECT||request.route()==Route.GOT_DEFINITION||request.route()==Route.RESOLVED_MODULE_GOT;}
     /** Native private pointer for already established protected code/static/foreign binding. */
     static Emission emitPrivate(R8WordBuilder b,Reg destination,Binding binding,Supplier<String> ids,Label invalid){Emission actual=emit(b,destination,binding,ids,invalid);b.pointer(destination,binding.request().addressSpace());return actual;}
     /** Address-valued source constants only. A raw pointer grants no managed region authority. */

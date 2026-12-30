@@ -314,20 +314,43 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
 
     private record StaticDataImport(R8ModuleResolver.Import resolution,R8NativeSectionProducer owner,
                                     Export exported,SymbolSpec definition){}
-    /** Bind only the AIC data imports actually used as physical static pointer relocations. */
-    void bindResolvedStaticImports(R8ModuleResolver.ResolvedGraph resolved,Map<Graph,R8NativeSectionProducer> owners){
+    private final Set<String> constantDataImports=new LinkedHashSet<>();
+    /** Retain only active raw-address leaves of actual source constant uses. */
+    void prepareConstantImports(R8ConstantData.ConstantPool constants){
+        mutable();require(globalsPrepared&&constants.graph()==graph,"Actual native constant pool belongs to another graph");
+        constants.requireComplete();
+        for(var function:graph.functions().values())for(var node:function.nodes().values()){
+            check.check();if(!node.opId().equals("const.value"))continue;
+            require(node.operands().size()==1,"Actual native constant use has invalid operands");
+            var ref=R8TypedCore.record(node.operands().get(0));var value=constants.value(R8TypedCore.text(ref,"id"));
+            java.util.ArrayDeque<R8LogicalValue.Value> pending=new java.util.ArrayDeque<>();pending.add(value);
+            while(!pending.isEmpty()){
+                check.check();var part=pending.removeFirst();
+                if(part instanceof R8LogicalValue.SymbolicAddress address){
+                    if(address.type().kind()==R8TypedCore.TypeKind.RAW_PTR&&address.symbolKind()==SymbolKind.IMPORT
+                            &&moduleImports.containsKey(address.symbolId()))constantDataImports.add(address.symbolId());
+                }else if(part instanceof R8LogicalValue.Sequence sequence)pending.addAll(sequence.values());
+                else if(part instanceof R8LogicalValue.Union union)pending.add(union.payload());
+                else if(part instanceof R8LogicalValue.Variant variant&&variant.payload()!=null)pending.add(variant.payload());
+            }
+        }
+    }
+    /** Bind AIC data imports used by physical static relocations or source constant values. */
+    void bindResolvedDataImports(R8ModuleResolver.ResolvedGraph resolved,Map<Graph,R8NativeSectionProducer> owners){
         mutable();require(globalsPrepared,"Actual native global preparation must precede static import binding");
-        Set<String> used=new LinkedHashSet<>();
+        Set<String> used=new LinkedHashSet<>(constantDataImports),staticUses=new LinkedHashSet<>();
         for(var image:staticImages.values())for(var relocation:image.relocations()){
             check.check();var address=relocation.address();
-            if(address.symbolKind()==SymbolKind.IMPORT&&moduleImports.containsKey(address.symbolId()))used.add(address.symbolId());
+            if(address.symbolKind()==SymbolKind.IMPORT&&moduleImports.containsKey(address.symbolId())){used.add(address.symbolId());staticUses.add(address.symbolId());}
         }
         Map<SymbolSpec,List<StaticDataImport>> groups=new LinkedHashMap<>();
         for(String id:used){
             check.check();var item=moduleImports.get(id);
             if(item.data()==null)continue;
-            if(R8TypedCore.text(item.data().syntax(),"storage").equals("TLS"))
-                throw unavailable("Static AIC import address requires a thread-relative TLS initialization plan: "+id);
+            if(R8TypedCore.text(item.data().syntax(),"storage").equals("TLS")){
+                if(staticUses.contains(id))throw unavailable("Static AIC import address requires a thread-relative TLS initialization plan: "+id);
+                continue;
+            }
             StaticDataImport bound=staticDataImport(resolved,owners,item);
             groups.computeIfAbsent(bound.definition(),ignored->new ArrayList<>()).add(bound);
         }
@@ -345,8 +368,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                     "dependency_ref",item.dependency().proof().wire(),"owner_export_id",member.exported().declaration(),
                     "owner_export_declaration_ref",member.exported().proof().wire()));
             }
-            ContentRef binding=evidence("resolved-static-data-reference",Json.obj("kind","NATIVE_RESOLVED_AIC_DATA_REFERENCE",
-                "state","COMPILE_PLAN","resolved_graph_ref",resolved.graphRef().wire(),"caller_module",callerModule.key().wire(),
+            ContentRef binding=evidence("resolved-data-reference",Json.obj("kind","NATIVE_RESOLVED_AIC_DATA_REFERENCE",
+                "state","COMPILE_PLAN","target",target.id,"resolved_graph_ref",resolved.graphRef().wire(),"caller_module",callerModule.key().wire(),
                 "owner_module",ownerModule.key().wire(),"same_object",local,"symbol_id",refId,
                 "native_name",definition.name(),"owner_symbol_id",definition.id(),"owner_definition_ref",definition.source().wire(),
                 "owner_signature_ref",definition.signature().wire(),"actual_imports",importsProof));
@@ -384,6 +407,9 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             List<SymbolSpec> symbols=new ArrayList<>();symbols.add(owner.globals.get(id));symbols.addAll(owner.globalAliases.getOrDefault(id,List.of()));
             var matches=symbols.stream().filter(Objects::nonNull).filter(s->s.id().equals(binding.actualSymbol())).toList();
             require(matches.size()==1,"Actual native AIC data export symbol differs");
+            var image=owner.staticImages.get(id);require(image!=null,"Actual AIC data storage image is absent");
+            if(!image.fixups().isEmpty()||!image.activeMembers().isEmpty()||image.runtimeInitializer()!=null&&image.storage().equals("RODATA"))
+                throw unavailable("Actual AIC data address requires a distinct initialized region: "+id);
             SymbolSpec definition=matches.get(0);owner.registered(definition);
             require(definition.kind().equals("OBJECT")&&Set.of("GLOBAL","WEAK").contains(definition.binding())
                 &&definition.name().equals(nativeSpelling(name))&&id.equals(definition.attributes().get("global_id")),
@@ -449,6 +475,10 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     boolean supportsDefinedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.FUNCTION)return supportsPrivateFunctionAddress(address);
         if(address.symbolKind()==SymbolKind.IMPORT){
+            if(addressTargets.containsKey(new AddressKey(SymbolKind.IMPORT,address.symbolId()))){
+                var imported=moduleImports.get(address.symbolId());return address.type().kind()==R8TypedCore.TypeKind.RAW_PTR
+                    &&address.moduleId().equals(graph.moduleId())&&imported!=null&&imported.data()!=null;
+            }
             SymbolSpec symbol=importAddressSlots.getOrDefault(address.symbolId(),imports.get(address.symbolId()));return address.type().kind()==R8TypedCore.TypeKind.RAW_PTR&&address.moduleId().equals(graph.moduleId())
                     &&!addressTargets.containsKey(new AddressKey(address.symbolKind(),address.symbolId()))&&symbol!=null
                     &&(symbol.kind().equals("OBJECT")&&Boolean.TRUE.equals(symbol.attributes().get("native_import_pointer_slot"))
@@ -467,7 +497,18 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     }
     R8NativeSymbolAddress.Binding definedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.IMPORT){
-            mutable();check.check();require(supportsDefinedAddress(address),"Exact native import slot required");SymbolSpec symbol=importAddressSlots.getOrDefault(address.symbolId(),imports.get(address.symbolId()));
+            mutable();check.check();require(supportsDefinedAddress(address),"Exact native import slot required");
+            AddressTarget selected=addressTargets.get(new AddressKey(SymbolKind.IMPORT,address.symbolId()));
+            if(selected!=null){
+                var resolution=Objects.requireNonNull(moduleImports.get(address.symbolId()));proof(selected.proof());proof(nativeGlobalLinkPlan);
+                var route=windows()?R8NativeSymbolAddress.Route.RESOLVED_MODULE_DIRECT:R8NativeSymbolAddress.Route.RESOLVED_MODULE_GOT;
+                var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),selected.symbol(),route,"STATIC",address.addend());
+                ContentRef binding=evidence("resolved-data-address",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
+                    "resolution","RESOLVED_AIC_DATA_DEFINITION","declaration_ref",resolution.evidence().wire(),
+                    "symbol_plan_ref",selected.proof().wire(),"linkage_authority_ref",nativeGlobalLinkPlan.wire()));
+                return R8NativeSymbolAddress.bind(store,request,ignored->binding);
+            }
+            SymbolSpec symbol=importAddressSlots.getOrDefault(address.symbolId(),imports.get(address.symbolId()));
             R8ModuleResolver.Import resolution=Objects.requireNonNull(nativeImportResolutions.get(address.symbolId()));boolean got=Boolean.TRUE.equals(symbol.attributes().get("native_import_got"));
             ContentRef slot=ContentRef.read(symbol.attributes().get(got?"native_import_got_ref":"native_import_slot_ref"));proof(slot);
             var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),symbol.id(),R8NativeSymbolAddress.Route.IMPORT_INDIRECT,
