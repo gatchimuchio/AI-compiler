@@ -35,11 +35,9 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
         Views { for (Object value : List.of(live, memoryDirectory, directory, records)) Objects.requireNonNull(value); }
     }
     /** Controller-produced observations, each independently bound to the actual native occurrence. */
-    record Material(Ref tablePublication, Ref acknowledgementReservation, Ref immutablePlanBinding,
-                    List<Ref> phaseBindings) {
+    record Material(Ref immutablePlanBinding, List<Ref> phaseBindings) {
         Material {
-            for (Object value : List.of(tablePublication, acknowledgementReservation, immutablePlanBinding))
-                Objects.requireNonNull(value);
+            Objects.requireNonNull(immutablePlanBinding);
             phaseBindings = List.copyOf(phaseBindings);
         }
     }
@@ -49,17 +47,21 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
     private final R8GuardSupervisor guard;
     private final TargetGrant target;
     private final Ref reservation, admission;
+    private final long reservedAcknowledgementIdentity;
     private final Views views;
     private final Material material;
     private final R8SymbolJson.Checkpoint check;
 
     R8WindowsPrivateReceiptCapture(R8NativeBootstrapHeap heap, R8GuardSupervisor guard, TargetGrant target,
-            Ref reservation, Ref admission, Views views, Material material, R8SymbolJson.Checkpoint check) {
+            Ref reservation, Ref admission, long reservedAcknowledgementIdentity, Views views, Material material,
+            R8SymbolJson.Checkpoint check) {
         this.heap = Objects.requireNonNull(heap);
         this.guard = Objects.requireNonNull(guard);
         this.target = Objects.requireNonNull(target);
         this.reservation = Objects.requireNonNull(reservation);
         this.admission = Objects.requireNonNull(admission);
+        require(reservedAcknowledgementIdentity > 0, "Actual reserved receipt acknowledgement identity unavailable");
+        this.reservedAcknowledgementIdentity = reservedAcknowledgementIdentity;
         this.views = Objects.requireNonNull(views);
         this.material = Objects.requireNonNull(material);
         this.check = Objects.requireNonNull(check);
@@ -77,6 +79,13 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
         same(reserved, "slot_artifact_id", slot);
         ticket(reserved, ticket);
         same(reserved, "actual_before_effect_reservation_observed", true);
+        Map<String,Object> capacity = proof(reservation, "ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_RESERVATION");
+        List<Map<String,Object>> slots = Json.array(capacity.get("actual_reserved_evidence_slots")).stream()
+                .map(Json::object).filter(s -> slot.equals(s.get("slot_artifact_id"))).toList();
+        require(slots.size() == 1, "Actual reserved acknowledgement slot differs");
+        same(slots.get(0), "acknowledgement_id", Long.toString(reservedAcknowledgementIdentity));
+        same(slots.get(0), "maximum_bytes", Long.toString(maximumBytes));
+        same(slots.get(0), "maximum_records", Long.toString(maximumRecords));
         require(maximumBytes > 0 && maximumRecords >= 3L + material.phaseBindings().size(),
                 "Actual Windows receipt capture exceeds its reserved record population");
         long encoded = encodedBytes(R8NativePrivateReceipts.directoryBytes());
@@ -98,13 +107,7 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                         && R8NativeReceiptRetention.read(row, 1040).signum() == 0,
                 "Actual Windows receipt is not an unacknowledged terminal row");
         String rowHash = Archive.sha256(row);
-        Map<String,Object> ack = proof(material.acknowledgementReservation(),
-                "ACTUAL_NATIVE_PRIVATE_CALL_ACKNOWLEDGEMENT_RESERVATION");
-        ticket(ack, ticket);
-        same(ack, "ticket_evidence_reservation_ref", ticketReservation.wire());
-        same(ack, "row_sha256", rowHash);
-        same(ack, "actual_one_shot_reservation_observed", true);
-        BigInteger ackId = positive(ack.get("acknowledgement_id"));
+        BigInteger ackId = BigInteger.valueOf(reservedAcknowledgementIdentity);
         Map<String,Object> plan = proof(material.immutablePlanBinding(),
                 "ACTUAL_NATIVE_PRIVATE_CALL_IMMUTABLE_PLAN_BINDING");
         ticket(plan, ticket);
@@ -141,22 +144,35 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
         }
         require(seen.equals(required.keySet()), "Actual native receipt phase observation population is incomplete");
         observations.sort(Comparator.comparing(Observation::field));
-        Map<String,Object> table = proof(material.tablePublication(), "ACTUAL_NATIVE_PRIVATE_CALL_TABLE_PUBLICATION");
-        same(table, "target_grant_ref", target.observed().wire());
-        same(table, "directory_identity", Long.toString(target.prepared().directoryIdentity()));
-        same(table, "record_table_identity", R8NativeReceiptRetention.read(dir, 80).toString());
-        same(table, "record_table_generation", R8NativeReceiptRetention.read(dir, 88).toString());
-        same(table, "records_base", R8NativeReceiptRetention.read(dir, 104).toString());
-        same(table, "records_capacity", R8NativeReceiptRetention.read(dir, 112).toString());
-        same(table, "records_extent", R8NativeReceiptRetention.read(dir, 128).toString());
-        same(table, "records_charge", R8NativeReceiptRetention.read(dir, 136).toString());
+        // The drain has claimed this slot once. Its identity was reserved before target startup.
+        Ref ackReservation = guard.retainMetadata("native-private-call-acknowledgement-reservation", Json.obj(
+                "kind", "ACTUAL_NATIVE_PRIVATE_CALL_ACKNOWLEDGEMENT_RESERVATION",
+                "identity", heap.binding().plan().identity(), "lease_id", heap.lease().leaseId(),
+                "retention_reservation_ref", reservation.wire(), "slot_artifact_id", slot,
+                "ticket_evidence_reservation_ref", ticketReservation.wire(), "ticket_id", ticket.identity().toString(),
+                "row_generation", ticket.generation().toString(), "row_sha256", rowHash,
+                "acknowledgement_id", ackId.toString(), "actual_slot_reserved_before_target", true,
+                "actual_one_shot_reservation_observed", true));
+        Ref tablePublication = guard.retainMetadata("native-private-call-table-publication", Json.obj(
+                "kind", "ACTUAL_NATIVE_PRIVATE_CALL_TABLE_PUBLICATION",
+                "identity", heap.binding().plan().identity(), "lease_id", heap.lease().leaseId(),
+                "target_grant_ref", target.observed().wire(), "directory_identity", Long.toString(target.prepared().directoryIdentity()),
+                "record_table_identity", R8NativeReceiptRetention.read(dir, 80).toString(),
+                "record_table_generation", R8NativeReceiptRetention.read(dir, 88).toString(),
+                "records_base", R8NativeReceiptRetention.read(dir, 104).toString(),
+                "records_capacity", R8NativeReceiptRetention.read(dir, 112).toString(),
+                "records_extent", R8NativeReceiptRetention.read(dir, 128).toString(),
+                "records_charge", R8NativeReceiptRetention.read(dir, 136).toString(),
+                "actual_directory_sha256", Archive.sha256(dir), "actual_root_birth_ref", views.live().root().birth().observation().wire(),
+                "actual_directory_continuity_ref", views.directory().continuity().wire(),
+                "actual_records_continuity_ref", views.records().continuity().wire(), "actual_initial_table_observed", true));
         Ref captured = guard.retainMetadata("native-private-call-coherent-capture", Json.obj(
                 "kind", "ACTUAL_NATIVE_PRIVATE_CALL_COHERENT_CAPTURE", "identity", heap.binding().plan().identity(),
                 "lease_id", heap.lease().leaseId(), "retention_reservation_ref", reservation.wire(),
                 "retention_admission_ref", admission.wire(), "target_grant_ref", target.observed().wire(),
                 "actual_ticket_evidence_reservation_ref", ticketReservation.wire(),
-                "actual_acknowledgement_reservation_ref", material.acknowledgementReservation().wire(),
-                "actual_table_publication_ref", material.tablePublication().wire(),
+                "actual_acknowledgement_reservation_ref", ackReservation.wire(),
+                "actual_table_publication_ref", tablePublication.wire(),
                 "actual_immutable_plan_binding_ref", material.immutablePlanBinding().wire(),
                 "actual_phase_binding_refs", material.phaseBindings().stream().map(Ref::wire).toList(),
                 "slot_artifact_id", slot, "ticket_id", ticket.identity().toString(),
