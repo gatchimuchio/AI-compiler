@@ -98,11 +98,12 @@ final class R8NativeLinkContribution {
             }
         }
         Map<SymbolKey,SymbolKey> selected=selectedBindings(store,staging);Map<Long,List<Map<String,Object>>> dynamic=dynamic(actual,image.base(),command.target());
+        List<Map<String,Object>> privatePlans=privateCallPlans(store,command.target(),in,image,actual,sources,placements,dynamic,check);
         for(Source source:sources.values())for(Relocation relocation:source.staged().plan().relocations()){
             check.check();relocations.add(relocation(in,image,source,relocation,placements,allSymbols,selected,dynamic));
         }
-        boolean unresolved=coverage.stream().map(Json::object).anyMatch(r->"UNKNOWN".equals(r.get("state")))||sectionRows.stream().map(Json::object).anyMatch(r->Set.of("MAP_DISCARDED","UNKNOWN_MAP_SYMBOL_CONFLICT").contains(r.get("state")))||ranges.stream().map(Json::object).anyMatch(r->!Set.of("MAP_BYTES_OBSERVED","MAP_ZERO_FILL_OBSERVED").contains(r.get("state")))||relocations.stream().map(Json::object).anyMatch(r->!"STATIC_FIELD_OBSERVED".equals(r.get("state"))&&!"DYNAMIC_FIELD_BINDING_OBSERVED".equals(r.get("state")));
-        return Json.obj("kind","NATIVE_LINK_CONTRIBUTION_OBSERVATION","target",command.target().id,"image_ref",imageRef.wire(),"actual_image_observation_ref",imageObservation.wire(),"actual_link_map_ref",mapOutput.wire(),"actual_map_format",nativeMap.format(),"map_state",nativeMap.state(),"map_reason",nativeMap.reason(),"map_groups",nativeMap.groups(),"actual_staged_selection_ref",staging.selection().wire(),"actual_staged_objects",sources.values().stream().map(s->Json.obj("object_id",s.staged().objectId(),"staged_object_ref",s.staged().object().wire(),"original_object_ref",s.staged().original().wire(),"staging_provenance_ref",s.staged().provenance().wire(),"argument_path",s.input().argumentPath().toString())).toList(),"contributions",sectionRows,"section_coverage",coverage,"symbols",symbols,"source_ranges",ranges,"relocations",relocations,"state",unresolved||!"OBSERVED".equals(nativeMap.state())?"UNKNOWN":"OBSERVED");
+        boolean unresolved=privatePlans.stream().anyMatch(r->!"READ_ONLY_BYTES_OBSERVED".equals(r.get("state")))||coverage.stream().map(Json::object).anyMatch(r->"UNKNOWN".equals(r.get("state")))||sectionRows.stream().map(Json::object).anyMatch(r->Set.of("MAP_DISCARDED","UNKNOWN_MAP_SYMBOL_CONFLICT").contains(r.get("state")))||ranges.stream().map(Json::object).anyMatch(r->!Set.of("MAP_BYTES_OBSERVED","MAP_ZERO_FILL_OBSERVED").contains(r.get("state")))||relocations.stream().map(Json::object).anyMatch(r->!"STATIC_FIELD_OBSERVED".equals(r.get("state"))&&!"DYNAMIC_FIELD_BINDING_OBSERVED".equals(r.get("state")));
+        return Json.obj("kind","NATIVE_LINK_CONTRIBUTION_OBSERVATION","target",command.target().id,"image_ref",imageRef.wire(),"actual_image_observation_ref",imageObservation.wire(),"actual_link_map_ref",mapOutput.wire(),"actual_map_format",nativeMap.format(),"map_state",nativeMap.state(),"map_reason",nativeMap.reason(),"map_groups",nativeMap.groups(),"actual_staged_selection_ref",staging.selection().wire(),"actual_staged_objects",sources.values().stream().map(s->Json.obj("object_id",s.staged().objectId(),"staged_object_ref",s.staged().object().wire(),"original_object_ref",s.staged().original().wire(),"staging_provenance_ref",s.staged().provenance().wire(),"argument_path",s.input().argumentPath().toString())).toList(),"contributions",sectionRows,"section_coverage",coverage,"symbols",symbols,"immutable_private_call_plans",privatePlans,"source_ranges",ranges,"relocations",relocations,"state",unresolved||!"OBSERVED".equals(nativeMap.state())?"UNKNOWN":"OBSERVED");
     }
     private static Map<String,Object> observation(Map<String,Object> record){return record.get("actual_observation") instanceof Map<?,?>?Json.object(record.get("actual_observation")):record;}
     private static Map<String,Source> sources(R8EvidenceStore store,R8NativeLinkStaging.Result staging,Command command,R8SymbolJson.Checkpoint check){
@@ -151,6 +152,78 @@ final class R8NativeLinkContribution {
     private static Where where(Map<SectionKey,List<Placement>> placements,SectionKey key,long offset,long size){
         if(size<0)return null;List<Placement> candidates=placements.getOrDefault(key,List.of()).stream().filter(p->p.contains(offset,size)).toList();if(candidates.isEmpty())return null;long address=candidates.get(0).linked(offset);
         if(candidates.stream().anyMatch(p->p.linked(offset)!=address))return null;Placement preferred=candidates.stream().filter(p->p.ownerEvidence()!=null).findFirst().orElse(candidates.get(0));return new Where(preferred,address);
+    }
+    /** Bind every selected immutable CallPlan to its actual linked, non-writable file bytes. */
+    private static List<Map<String,Object>> privateCallPlans(R8EvidenceStore store,Target target,Bytes bytes,Image image,
+            Map<String,Object> observation,Map<String,Source> sources,Map<SectionKey,List<Placement>> placements,
+            Map<Long,List<Map<String,Object>>> dynamic,R8SymbolJson.Checkpoint check){
+        List<Map<String,Object>> result=new ArrayList<>();Map<Long,SymbolKey> addresses=new HashMap<>();
+        boolean pe=target==Target.T_WX||target==Target.T_WA;
+        for(Source source:sources.values())for(Symbol symbol:source.staged().plan().symbols()){
+            check.check();if(!"FUNCTION_CALL_PLAN".equals(symbol.attributes().get("immutable_native_plan")))continue;
+            SymbolKey key=new SymbolKey(source.staged().objectId(),symbol.id());
+            ContentRef pre=ContentRef.read(symbol.attributes().get("preplacement_ref"));store.verifyPresent(pre);
+            Map<String,Object> declaration=store.readJson(pre);
+            require("NATIVE_PREPLACEMENT_SYMBOL_PLAN".equals(declaration.get("kind"))
+                    &&symbol.id().equals(declaration.get("symbol_id"))
+                    &&"FUNCTION_CALL_PLAN".equals(declaration.get("source_kind"))
+                    &&symbol.size()==R8NativeHelperPlans.CALL_PLAN_BYTES,
+                    "Actual immutable private CallPlan declaration differs");
+            ContentRef payload=ContentRef.read(declaration.get("actual_payload_ref"));store.verifyPresent(payload);
+            byte[] expected=store.readVerified(payload);require(expected.length==R8NativeHelperPlans.CALL_PLAN_BYTES,
+                    "Actual immutable private CallPlan payload extent differs");
+            Where at=where(placements,new SectionKey(key.object(),symbol.sectionId()),symbol.offset(),symbol.size());
+            SourceSection section=source.sections().get(symbol.sectionId());String reason=null;Long file=null,address=null;
+            if(at==null||at.place().ownerEvidence()==null||section==null)reason="Actual selected object has no unique owner-bound linked placement";
+            else{
+                address=at.address();NativeSection linked=at.place().nativeSection();
+                if(!linked.material(address,symbol.size()))reason="Actual linked CallPlan is not fully materialized";
+                else{
+                    long coordinate=pe?Math.subtractExact(address,image.base()):address;
+                    List<Map<String,Object>> regions=Json.array(observation.get("regions")).stream().map(Json::object)
+                            .filter(r->{long start=number(r.get("address")),size=number(r.get("file_bytes"));
+                                return coordinate>=start&&coordinate-start<=size&&symbol.size()<=size-(coordinate-start);}).toList();
+                    // Mach-O places __const in the read/execute __TEXT segment, even though
+                    // the section contains data rather than instructions. Require that exact section.
+                    boolean machConst=(target==Target.T_MX||target==Target.T_MA)
+                            &&"RODATA".equals(section.section().kind())&&"__TEXT".equals(linked.segment())
+                            &&"__const".equals(linked.name())&&!linked.execute();
+                    if(!"RODATA".equals(section.section().kind())||regions.size()!=1||!Boolean.TRUE.equals(regions.get(0).get("read"))
+                            ||!Boolean.FALSE.equals(regions.get(0).get("write"))
+                            ||(!machConst&&!Boolean.FALSE.equals(regions.get(0).get("execute"))))
+                        reason="Actual linked CallPlan does not occupy one admitted read-only image region";
+                    else{
+                        Map<String,Object> region=regions.get(0);file=Math.addExact(number(region.get("file_offset")),coordinate-number(region.get("address")));
+                        require(file==linked.fileAt(address),"Actual linked CallPlan section and image region file offsets differ");
+                        long end=Math.addExact(address,symbol.size());
+                        boolean patched=source.staged().plan().relocations().stream().anyMatch(r->r.sectionId().equals(symbol.sectionId())
+                                &&r.offset()<symbol.offset()+symbol.size()&&symbol.offset()<r.offset()+r.patchSpan());
+                        for(var entry:dynamic.entrySet())for(var relocation:entry.getValue()){
+                            long site=entry.getKey(),width=relocation.get("width")==null?32:number(relocation.get("width"));
+                            if(width<=0||width>32)width=32;
+                            if(site<end&&address<Math.addExact(site,width))patched=true;
+                        }
+                        long original=Math.addExact(section.file(),symbol.offset());
+                        bytes.range(file,symbol.size());
+                        boolean sourceRange=!section.section().zeroFill()&&symbol.offset()>=0&&symbol.offset()<=section.raw()-symbol.size()
+                                &&original>=0&&original<=source.bytes().length-symbol.size();
+                        if(patched||!sourceRange
+                                ||!Arrays.equals(expected,Arrays.copyOfRange(source.bytes(),integer(original),integer(original+symbol.size())))
+                                ||!Arrays.equals(expected,Arrays.copyOfRange(bytes.bytes,integer(file),integer(file+symbol.size()))))
+                            reason="Actual staged or linked CallPlan bytes differ or require relocation";
+                        else{
+                            require(addresses.putIfAbsent(address,key)==null,"Actual distinct private CallPlans share a linked address");
+                        }
+                    }
+                }
+            }
+            result.add(Json.obj("object_id",key.object(),"symbol_id",key.symbol(),"preplacement_ref",pre.wire(),
+                    "call_plan_ref",declaration.get("declaration_ref"),"plan_bytes_ref",payload.wire(),
+                    "linked_address",address==null?null:num(address),"image_relative_address",address==null||!pe?null:num(address-image.base()),
+                    "file_offset",file==null?null:num(file),"size_bytes",num(symbol.size()),
+                    "actual_linked_sha256",reason==null?payload.sha256():null,"state",reason==null?"READ_ONLY_BYTES_OBSERVED":"UNKNOWN","reason",reason));
+        }
+        return List.copyOf(result);
     }
     private static Map<SymbolKey,SymbolKey> selectedBindings(R8EvidenceStore store,R8NativeLinkStaging.Result staging){
         Map<SymbolKey,SymbolKey> bindings=new HashMap<>();Map<String,Object> actual=store.readJson(staging.ordersAndSymbols());for(Object item:Json.array(actual.get("original_internal_resolution"))){Map<String,Object> row=Json.object(item);if(row.get("definition") instanceof Map<?,?>){Map<String,Object> source=Json.object(row.get("reference")),target=Json.object(row.get("definition"));bindings.put(new SymbolKey(Json.text(source.get("object_id")),Json.text(source.get("symbol_id"))),new SymbolKey(Json.text(target.get("object_id")),Json.text(target.get("symbol_id"))));}}
