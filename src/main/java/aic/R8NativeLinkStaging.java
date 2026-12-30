@@ -72,7 +72,7 @@ final class R8NativeLinkStaging {
             var found=object.symbols().stream().filter(s->s.symbol().id().equals(export.symbolId())).toList();
             require(found.size()==1,"Declared native export lacks its exact produced symbol");
             var input=found.get(0);var symbol=input.symbol();Map<String,Object> proof=store.readJson(export.proof());
-            require("NATIVE_EXPORT_BINDING".equals(proof.get("kind"))&&export.declarationId().equals(proof.get("declared_export_id"))
+            require("NATIVE_EXPORT_BINDING".equals(proof.get("kind"))&&export.declarationModule().wire().equals(proof.get("declared_module"))&&export.declarationId().equals(proof.get("declared_export_id"))
                     &&input.planRef().wire().equals(proof.get("actual_symbol_plan"))&&symbol.name().equals(export.nativeName())
                     &&symbol.definition().equals("SECTION")&&Set.of("GLOBAL","WEAK").contains(symbol.binding()),
                     "Declared native export differs from its actual object definition");

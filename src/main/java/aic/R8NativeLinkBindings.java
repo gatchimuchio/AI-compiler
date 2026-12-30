@@ -321,12 +321,32 @@ final class R8NativeLinkBindings {
                     store.verifyPresent(export.proof());Map<String,Object> binding=store.readJson(export.proof());
                     require("NATIVE_EXPORT_BINDING".equals(binding.get("kind"))&&export.declarationId().equals(binding.get("declared_export_id"))
                             &&input.planRef().wire().equals(binding.get("actual_symbol_plan"))&&symbol.name().equals(export.nativeName()),"Actual native export proof refers to different typed symbol plan");
-                    Map<String,Object> candidate=symbolRow(rows,module,export.declarationId());String id=Json.text(binding.get("declared_symbol_id")),name=knownText(candidate.get("external_name"));
+                    require(export.declarationModule().wire().equals(binding.get("declared_module"))
+                            &&resolved.resolution().modules().stream().anyMatch(m->m.key().equals(export.declarationModule())),
+                            "Actual native export declaring module differs from D10");
+                    Map<String,Object> candidate=symbolRow(rows,export.declarationModule().moduleId(),export.declarationId());
+                    String kind=Json.text(binding.get("declared_symbol_kind"));
+                    String id=Json.text(kind.equals("IMPORT")?binding.get("resolved_owner_global_id"):binding.get("declared_symbol_id"));
+                    String name=knownText(candidate.get("external_name"));
                     require(name!=null&&nativeName(target,name).equals(symbol.name()),"Actual exported symbol spelling differs from D10 declaration");
+                    if(kind.equals("IMPORT")){
+                        ContentRef route=ContentRef.read(binding.get("actual_binding_proof"));store.verifyPresent(route);Map<String,Object> actual=store.readJson(route);
+                        require("NATIVE_GLOBAL_REEXPORT_DECLARATION".equals(actual.get("kind"))&&resolved.graphRef().wire().equals(actual.get("resolved_graph_ref"))
+                                &&export.declarationModule().wire().equals(actual.get("declared_module"))&&export.declarationId().equals(actual.get("declared_export_id"))
+                                &&owner.module().wire().equals(actual.get("owner_module"))&&id.equals(actual.get("owner_global_id"))
+                                &&id.equals(symbol.attributes().get("global_id"))&&candidate.equals(actual.get("d10_symbol")),
+                                "Actual native data re-export does not bind its owning D10 global");
+                        ContentRef imported=ContentRef.read(actual.get("actual_import_resolution_ref"));store.verifyPresent(imported);
+                        require("KNOWN".equals(Json.object(candidate.get("definition")).get("kind"))&&imported.wire().equals(Json.object(candidate.get("definition")).get("value"))&&resolved.resolution().imports().stream().anyMatch(i->
+                                i.evidence().equals(imported)&&i.declaration().id().equals(actual.get("declared_import_id"))
+                                &&resolved.resolution().modules().stream().anyMatch(m->m.key().equals(export.declarationModule())&&m.graph()==i.owner())
+                                &&i.module()!=null&&i.module().key().equals(owner.module())&&i.data()!=null&&i.data().id().equals(id)),
+                                "Actual native data re-export import resolution differs");
+                    }else require(export.declarationModule().equals(owner.module()),"Direct native export belongs to another object");
                     if(row==null){row=candidate;logicalId=id;logicalName=name;declaration=export.proof();}
                     else require(logicalId.equals(id)&&logicalName.equals(name)&&Objects.equals(row.get("linkage"),candidate.get("linkage"))
-                            &&Objects.equals(row.get("visibility"),candidate.get("visibility"))&&Objects.equals(row.get("type_or_signature"),candidate.get("type_or_signature"))
-                            &&Objects.equals(row.get("abi"),candidate.get("abi"))&&Objects.equals(row.get("definition"),candidate.get("definition")),"Repeated native exports disagree on their actual D10 declaration");
+                            &&Objects.equals(row.get("visibility"),candidate.get("visibility"))&&Objects.equals(Json.object(row.get("type_or_signature")).get("sha256"),Json.object(candidate.get("type_or_signature")).get("sha256"))
+                            &&Objects.equals(row.get("abi"),candidate.get("abi")),"Repeated native exports disagree on their actual D10 declaration");
                 }
             }else{
                 Object id=symbol.attributes().get("logical_function_id");if(id==null)id=symbol.attributes().get("global_id");
@@ -454,7 +474,7 @@ final class R8NativeLinkBindings {
             require("GLOBAL".equals(R8TypedCore.text(target,"kind"))&&actual.data().id().equals(R8TypedCore.text(target,"id")),
                 "Actual resolved AIC data export does not own the imported global");
             ContentRef exportDeclaration=ContentRef.read(item.get("owner_export_declaration_ref"));store.verifyPresent(exportDeclaration);
-            var bindings=provider.exports().stream().filter(e->e.declarationId().equals(exportId)&&e.symbolId().equals(ownerId)).toList();
+            var bindings=provider.exports().stream().filter(e->e.declarationModule().equals(provider.module())&&e.declarationId().equals(exportId)&&e.symbolId().equals(ownerId)).toList();
             require(bindings.size()==1,"Actual resolved AIC data native export binding is absent");
             store.verifyPresent(bindings.get(0).proof());Map<String,Object> binding=store.readJson(bindings.get(0).proof());
             require("NATIVE_EXPORT_BINDING".equals(binding.get("kind"))&&exportId.equals(binding.get("declared_export_id"))
