@@ -7,6 +7,7 @@ import aic.R8ObjectModel.Group;
 import aic.R8ObjectModel.Symbol;
 import aic.R8Product.Target;
 import aic.R8TypedCore.Decl;
+import aic.R8TypedCore.Function;
 import aic.R8TypedCore.Graph;
 import aic.R8LogicalValue.SymbolKind;
 import java.io.ByteArrayOutputStream;
@@ -190,6 +191,34 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private boolean declared(SymbolKind kind,String logical){return switch(kind){case FUNCTION->graph.functions().containsKey(logical);case GLOBAL->graph.globals().containsKey(logical);case IMPORT->graph.imports().containsKey(logical);};}
     private SymbolSpec sourceSpec(SymbolKind kind,String logical){
         return switch(kind){case FUNCTION->{Body b=logicalBodies.get(logical);yield b==null?null:b.symbol();}case GLOBAL->globals.get(logical);case IMPORT->imports.get(logical);};
+    }
+    /** Bind an address of an actual private definition before section placement. */
+    boolean supportsPrivateFunctionAddress(R8LogicalValue.SymbolicAddress address){
+        if(address.type().kind()!=R8TypedCore.TypeKind.RAW_PTR||address.symbolKind()!=SymbolKind.FUNCTION
+                ||!address.moduleId().equals(graph.moduleId())||addressTargets.containsKey(new AddressKey(address.symbolKind(),address.symbolId())))return false;
+        Function function=graph.functions().get(address.symbolId());
+        return function!=null&&function.signature().abi().equals("DP09-PRIVATE-CALL");
+    }
+    R8NativeSymbolAddress.Binding privateFunctionAddress(R8LogicalValue.SymbolicAddress address){
+        mutable();check.check();require(supportsPrivateFunctionAddress(address),"Exact private function address required");
+        Function function=graph.functions().get(address.symbolId());
+        Body body=logicalBodies.get(function.id());
+        if(body==null)throw unavailable("Actual private function definition has not been registered");
+        SymbolSpec symbol=body.symbol();
+        require(symbol.kind().equals("FUNCTION")&&(symbol.binding().equals("LOCAL")
+                ||symbol.binding().equals("GLOBAL")&&symbol.visibility().equals("HIDDEN")
+                &&Boolean.TRUE.equals(symbol.attributes().get("native_private_internal"))),"Private function address lacks a nonpreemptible definition");
+        registered(symbol);proof(body.frame().entryProof());
+        var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),function.id(),symbol.id(),
+                R8NativeSymbolAddress.Route.DIRECT_LOCAL,"CODE",address.addend());
+        ContentRef plan=evidence("private-function-address-plan",Json.obj("kind","NATIVE_PRIVATE_FUNCTION_ADDRESS_PLAN",
+                "state","COMPILE_PLAN","symbol_id",symbol.id(),"native_name",symbol.name(),"binding",symbol.binding(),
+                "visibility",symbol.visibility(),"body_id",body.bodyId(),"typed_ir_ref",accepted.typedRef().wire(),"declaration_ref",symbol.source().wire(),
+                "signature_ref",symbol.signature().wire(),"frame_entry_ref",body.frame().entryProof().wire()));
+        ContentRef binding=evidence("private-function-address-binding",Json.obj("kind","NativeSymbolAddressBinding",
+                "request",request.wire(),"resolution","LOCAL_DEFINITION","declaration_ref",symbol.source().wire(),
+                "symbol_plan_ref",plan.wire(),"linkage_authority_ref",plan.wire()));
+        return R8NativeSymbolAddress.bind(store,request,ignored->binding);
     }
     private String addressId(R8LogicalValue.SymbolicAddress address){
         AddressTarget actual=addressTargets.get(new AddressKey(address.symbolKind(),address.symbolId()));

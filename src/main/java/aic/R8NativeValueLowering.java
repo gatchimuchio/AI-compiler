@@ -10,6 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /** Maps legal source pieces to actual typed registers and numerical/managed lowering bodies. */
 final class R8NativeValueLowering {
@@ -122,11 +124,40 @@ final class R8NativeValueLowering {
     static boolean emitConstant(R8WordBuilder b,Slot destination,R8LogicalValue.Value constant){
         if(!constant.type().id().equals(destination.type().id()))throw defect("Constant TypeId differs from accepted operation");List<BigInteger> words=new ArrayList<>();
         for(var piece:destination.pieces()){
-            BigInteger word=constantWord(constant,piece,destination.pieces());if(word==null)return false;words.add(word);
+            Object word=constantPart(constant,piece,destination.pieces());if(!(word instanceof BigInteger bits))return false;words.add(bits);
         }
         for(int i=0;i<words.size();i++)b.literal(destination.registers().get(i),words.get(i));return true;
     }
-    private static BigInteger constantWord(R8LogicalValue.Value constant,R8LegalIR.Piece piece,List<R8LegalIR.Piece> all){
+    /** Bind every active symbolic leaf before emitting any part of an aggregate constant. */
+    static boolean emitBoundRawFunctions(R8WordBuilder b,Slot destination,R8LogicalValue.Value constant,
+                                         Predicate<R8LogicalValue.SymbolicAddress> supports,
+                                         java.util.function.Function<R8LogicalValue.SymbolicAddress,R8NativeSymbolAddress.Binding> bind,
+                                         Supplier<String> ids,R8MachineIR.Label invalid){
+        if(!constant.type().id().equals(destination.type().id()))throw defect("Constant TypeId differs from accepted operation");
+        List<Object> parts=new ArrayList<>();
+        for(var piece:destination.pieces()){
+            Object part=constantPart(constant,piece,destination.pieces());
+            if(part instanceof R8LogicalValue.SymbolicAddress address){
+                if(address.type().kind()!=TypeKind.RAW_PTR||!piece.type().equals(address.type())||piece.bitWidth()!=64||!supports.test(address))return false;
+                parts.add(address);
+            }else if(part instanceof BigInteger)parts.add(part);
+            else return false;
+        }
+        List<R8NativeSymbolAddress.Binding> bindings=new ArrayList<>();
+        for(Object part:parts)bindings.add(part instanceof R8LogicalValue.SymbolicAddress address?bind.apply(address):null);
+        for(int i=0;i<parts.size();i++){
+            Object part=parts.get(i);Reg register=destination.registers().get(i);
+            if(part instanceof BigInteger word)b.literal(register,word);
+            else{
+                var piece=destination.pieces().get(i);
+                var address=(R8LogicalValue.SymbolicAddress)part;
+                Slot word=new Slot(destination.id(),address.type(),List.of(piece),List.of(register));
+                R8NativeSymbolAddress.emitRawPointer(b,word,address,bindings.get(i),ids,invalid);
+            }
+        }
+        return true;
+    }
+    private static Object constantPart(R8LogicalValue.Value constant,R8LegalIR.Piece piece,List<R8LegalIR.Piece> all){
         Object value=constant;
         for(var step:piece.path()){
             switch(step.kind()){
@@ -140,6 +171,7 @@ final class R8NativeValueLowering {
                 default->throw defect("Unregistered constant component path "+step.kind());
             }
         }
+        if(value instanceof R8LogicalValue.SymbolicAddress)return value;
         BigInteger bits;
         if(value instanceof BigInteger number)bits=number;
         else if(value instanceof R8NumericValue.Scalar scalar)bits=scalar.bits();
