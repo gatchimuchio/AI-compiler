@@ -97,13 +97,54 @@ final class R8NativeLinkContribution {
                 for(Object item:Json.array(raw)){check.check();Map<String,Object> r=Json.object(item);long offset=number(r.get("offset")),length=number(r.get("length"));Where at=where(placements,key,offset,length);ranges.add(Json.obj("object_id",object,"section_id",section.id(),"staged_offset",num(offset),"bytes",num(length),"source_ids",r.get("source_ids"),"kind",r.get("kind"),"state",at==null?"UNKNOWN":at.place().state(),"linked_address",at==null?null:num(at.address()),"linked_section",at==null?null:at.place().nativeSection().name()));}
             }
         }
+        List<Map<String,Object>> publicExports=publicExports(store,command,actual,image,sources,placements,check);
         Map<SymbolKey,SymbolKey> selected=selectedBindings(store,staging);Map<Long,List<Map<String,Object>>> dynamic=dynamic(actual,image.base(),command.target());
         List<Map<String,Object>> privatePlans=privateCallPlans(store,command.target(),in,image,actual,sources,placements,dynamic,check);
         for(Source source:sources.values())for(Relocation relocation:source.staged().plan().relocations()){
             check.check();relocations.add(relocation(in,image,source,relocation,placements,allSymbols,selected,dynamic));
         }
-        boolean unresolved=privatePlans.stream().anyMatch(r->!"READ_ONLY_BYTES_OBSERVED".equals(r.get("state")))||coverage.stream().map(Json::object).anyMatch(r->"UNKNOWN".equals(r.get("state")))||sectionRows.stream().map(Json::object).anyMatch(r->Set.of("MAP_DISCARDED","UNKNOWN_MAP_SYMBOL_CONFLICT").contains(r.get("state")))||ranges.stream().map(Json::object).anyMatch(r->!Set.of("MAP_BYTES_OBSERVED","MAP_ZERO_FILL_OBSERVED").contains(r.get("state")))||relocations.stream().map(Json::object).anyMatch(r->!"STATIC_FIELD_OBSERVED".equals(r.get("state"))&&!"DYNAMIC_FIELD_BINDING_OBSERVED".equals(r.get("state")));
-        return Json.obj("kind","NATIVE_LINK_CONTRIBUTION_OBSERVATION","target",command.target().id,"image_ref",imageRef.wire(),"actual_image_observation_ref",imageObservation.wire(),"actual_link_map_ref",mapOutput.wire(),"actual_map_format",nativeMap.format(),"map_state",nativeMap.state(),"map_reason",nativeMap.reason(),"map_groups",nativeMap.groups(),"actual_staged_selection_ref",staging.selection().wire(),"actual_staged_objects",sources.values().stream().map(s->Json.obj("object_id",s.staged().objectId(),"staged_object_ref",s.staged().object().wire(),"original_object_ref",s.staged().original().wire(),"staging_provenance_ref",s.staged().provenance().wire(),"argument_path",s.input().argumentPath().toString())).toList(),"contributions",sectionRows,"section_coverage",coverage,"symbols",symbols,"immutable_private_call_plans",privatePlans,"source_ranges",ranges,"relocations",relocations,"state",unresolved||!"OBSERVED".equals(nativeMap.state())?"UNKNOWN":"OBSERVED");
+        boolean unresolved=publicExports.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||privatePlans.stream().anyMatch(r->!"READ_ONLY_BYTES_OBSERVED".equals(r.get("state")))||coverage.stream().map(Json::object).anyMatch(r->"UNKNOWN".equals(r.get("state")))||sectionRows.stream().map(Json::object).anyMatch(r->Set.of("MAP_DISCARDED","UNKNOWN_MAP_SYMBOL_CONFLICT").contains(r.get("state")))||ranges.stream().map(Json::object).anyMatch(r->!Set.of("MAP_BYTES_OBSERVED","MAP_ZERO_FILL_OBSERVED").contains(r.get("state")))||relocations.stream().map(Json::object).anyMatch(r->!"STATIC_FIELD_OBSERVED".equals(r.get("state"))&&!"DYNAMIC_FIELD_BINDING_OBSERVED".equals(r.get("state")));
+        return Json.obj("kind","NATIVE_LINK_CONTRIBUTION_OBSERVATION","target",command.target().id,"image_ref",imageRef.wire(),"actual_image_observation_ref",imageObservation.wire(),"actual_link_map_ref",mapOutput.wire(),"actual_map_format",nativeMap.format(),"map_state",nativeMap.state(),"map_reason",nativeMap.reason(),"map_groups",nativeMap.groups(),"actual_staged_selection_ref",staging.selection().wire(),"actual_staged_objects",sources.values().stream().map(s->Json.obj("object_id",s.staged().objectId(),"staged_object_ref",s.staged().object().wire(),"original_object_ref",s.staged().original().wire(),"staging_provenance_ref",s.staged().provenance().wire(),"argument_path",s.input().argumentPath().toString())).toList(),"contributions",sectionRows,"section_coverage",coverage,"symbols",symbols,"public_export_bindings",publicExports,"immutable_private_call_plans",privatePlans,"source_ranges",ranges,"relocations",relocations,"state",unresolved||!"OBSERVED".equals(nativeMap.state())?"UNKNOWN":"OBSERVED");
+    }
+    /** Bind each exported image address to the selected, owner-observed object definition. */
+    private static List<Map<String,Object>> publicExports(R8EvidenceStore store,Command command,Map<String,Object> actual,Image image,
+            Map<String,Source> sources,Map<SectionKey,List<Placement>> placements,R8SymbolJson.Checkpoint check){
+        List<Map<String,Object>> result=new ArrayList<>();Target target=command.target();
+        for(R8NativeLinkCommand.Export export:command.startup().exports()){
+            check.check();store.verifyPresent(export.actualDeclaration());Map<String,Object> proof=store.readJson(export.actualDeclaration());
+            R8NativeLinkCommand.verifyExportDeclaration(export,proof);
+            Map<String,Object> id=Json.object(proof.get("selected_symbol"));
+            String objectId=Json.text(id.get("object_id")),symbolId=Json.text(id.get("symbol_id"));
+            Source source=sources.get(objectId);
+            require(source!=null&&source.staged().object().wire().equals(proof.get("selected_object_ref")),
+                    "Actual public export does not bind the selected staged object");
+            var symbols=source.staged().plan().symbols().stream().filter(s->s.id().equals(symbolId)).toList();
+            require(symbols.size()==1,"Actual public export selected symbol is absent");Symbol symbol=symbols.get(0);
+            require(symbol.definition().equals("SECTION")&&symbol.name().equals(export.targetName())
+                    &&symbol.visibility().equals(proof.get("visibility")),"Actual public export selected definition differs");
+            Where at=where(placements,new SectionKey(objectId,symbol.sectionId()),symbol.offset(),symbol.size());
+            Set<Long> addresses=new LinkedHashSet<>();
+            if(target==Target.T_MX||target==Target.T_MA){
+                for(Object raw:Json.array(actual.get("exports"))){Map<String,Object> row=Json.object(raw);
+                    if(export.name().equals(row.get("name"))&&row.get("address")!=null&&row.get("provider")==null&&row.get("resolver")==null)
+                        addresses.add(number(row.get("address")));
+                }
+            }else{
+                String sourceKind=target==Target.T_WX||target==Target.T_WA?"PE_EXPORT":"ELF_DYNSYM";
+                for(NativeSymbol nativeSymbol:image.symbols())if(nativeSymbol.source().equals(sourceKind)&&nativeSymbol.name().equals(export.name()))
+                    addresses.add(nativeSymbol.address());
+            }
+            String state="UNKNOWN";
+            if(at!=null&&at.place().ownerEvidence()!=null&&addresses.size()==1){
+                require(addresses.contains(at.address()),"Linked public export addresses a different native definition: "+export.name());
+                state="OBSERVED";
+            }
+            result.add(Json.obj("native_name",export.name(),"selected_symbol",id,"declaration_ref",export.actualDeclaration().wire(),
+                    "state",state,"selected_linked_address",at==null?null:num(at.address()),
+                    "observed_export_addresses",addresses.stream().map(value->num(value)).toList(),
+                    "owner_evidence",at==null?null:at.place().ownerEvidence()));
+        }
+        return result;
     }
     private static Map<String,Object> observation(Map<String,Object> record){return record.get("actual_observation") instanceof Map<?,?>?Json.object(record.get("actual_observation")):record;}
     private static Map<String,Source> sources(R8EvidenceStore store,R8NativeLinkStaging.Result staging,Command command,R8SymbolJson.Checkpoint check){

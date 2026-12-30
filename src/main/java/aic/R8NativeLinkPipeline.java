@@ -35,7 +35,7 @@ final class R8NativeLinkPipeline {
                 &&tool.host().grant().authorizationDigest().equals(authorization.sha256())
                 &&resources.sha256().equals(resourceIdentity.get("sha256")),"Actual native link authorization or resources differ");
         var staging=selected.staging();var bindings=selected.bindings();
-        var prepared=R8NativeLinkPreparation.prepare(store,target,kind,staging,bindings,tool,startup,sdk,loader,budget,prefix,check);
+        var prepared=R8NativeLinkPreparation.prepare(store,target,kind,staging,bindings,tool,startup,selected.publicExports(),sdk,loader,budget,prefix,check);
         var command=R8NativeLinkCommand.create(store,target,kind,prepared.tool(),prepared.orderedInputs(),prepared.startup(),destination,mapDestination);
         var evidence=new R8NativeLinkCommand.LinkEvidence(bindings.evidence(),staging.ordersAndSymbols(),staging.sections(),
                 staging.relocations(),runtimeRegistry,resourceIdentity,authorization,guard);

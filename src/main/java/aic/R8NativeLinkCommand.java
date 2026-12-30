@@ -136,7 +136,12 @@ final class R8NativeLinkCommand {
         return renderExports(target,image,exports);
     }
     static void verifyExportDeclaration(Export export,Map<String,Object> declaration){
-        require(export.name().equals(declaration.get("native_name"))&&export.targetName().equals(declaration.get("actual_symbol_name"))&&Objects.equals(export.version(),declaration.get("version"))&&Objects.equals(export.ordinal()==null?null:Integer.toString(export.ordinal()),declaration.get("ordinal"))&&Boolean.valueOf(export.noName()).equals(declaration.get("noname")),"Actual native export declaration differs from retained public linkage");
+        require("ACTUAL_NATIVE_PUBLIC_EXPORT".equals(declaration.get("kind"))&&"SELECTED".equals(declaration.get("state"))
+                &&declaration.get("selected_symbol")!=null&&declaration.get("selected_object_ref")!=null
+                &&declaration.get("actual_selection_ref")!=null&&!Json.array(declaration.get("actual_declarations")).isEmpty()
+                &&export.name().equals(declaration.get("native_name"))&&export.targetName().equals(declaration.get("actual_symbol_name"))
+                &&Objects.equals(export.version(),declaration.get("version"))&&Objects.equals(export.ordinal()==null?null:Integer.toString(export.ordinal()),declaration.get("ordinal"))
+                &&Boolean.valueOf(export.noName()).equals(declaration.get("noname")),"Actual native export declaration differs from retained public linkage");
     }
     static byte[] renderExports(Target target,String image,List<Export> exports){
         atom(image);Set<String> keys=new LinkedHashSet<>();Set<Integer> ordinals=new LinkedHashSet<>();

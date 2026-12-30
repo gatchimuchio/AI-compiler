@@ -22,8 +22,8 @@ final class R8NativeLinkStaging {
                   ContentRef sections, ContentRef relocations, List<Obligation> adapterObligations) {
         Result { objects = List.copyOf(objects); adapterObligations = List.copyOf(adapterObligations); }
     }
-    record Selection(R8NativeLinkBindings.Bound bindings, Result staging) {
-        Selection { Objects.requireNonNull(bindings); Objects.requireNonNull(staging); }
+    record Selection(R8NativeLinkBindings.Bound bindings, Result staging, List<R8NativeLinkCommand.Export> publicExports) {
+        Selection { Objects.requireNonNull(bindings); Objects.requireNonNull(staging); publicExports=List.copyOf(publicExports); }
     }
 
     /** Resolve and stage the actual completed object population against the retained D10 graph. */
@@ -52,7 +52,71 @@ final class R8NativeLinkStaging {
                 bindings.approvedSelections(),bindings.dependencies());
         var selected=R8StaticLinker.resolve(request,check);
         ContentRef proof=evidence(store,budget,prefix+"-selection",selected.wire(),check);
-        return new Selection(bindings,retain(store,selected,proof,sources,budget,prefix+"-staged",check));
+        Result staged=retain(store,selected,proof,sources,budget,prefix+"-staged",check);
+        return new Selection(bindings,staged,publicExports(store,objects,bindings,selected,staged,budget,prefix,check));
+    }
+
+    private record PublicCandidate(SymbolId symbol,R8NativeSectionProducer.ExportBinding binding,
+                                   R8ObjectWriter.SymbolInput input) {}
+
+    /** Project explicitly declared exports onto the actual selected native definitions. */
+    private static List<R8NativeLinkCommand.Export> publicExports(R8EvidenceStore store,
+            List<R8NativeLinkBindings.ObjectEvidence> objects,R8NativeLinkBindings.Bound bindings,
+            R8StaticLinker.Result selected,Result staged,R8Budget.Profile budget,String prefix,Checkpoint check){
+        Map<SymbolId,SymbolBinding> resolutions=new LinkedHashMap<>();
+        for(SymbolBinding binding:selected.symbols())
+            require(resolutions.putIfAbsent(binding.reference(),binding)==null,"Duplicate native selected symbol binding");
+        Map<String,List<PublicCandidate>> byName=new LinkedHashMap<>();
+        for(var object:objects)for(var export:object.exports()){
+            check.check();store.verifyPresent(export.proof());
+            var found=object.symbols().stream().filter(s->s.symbol().id().equals(export.symbolId())).toList();
+            require(found.size()==1,"Declared native export lacks its exact produced symbol");
+            var input=found.get(0);var symbol=input.symbol();Map<String,Object> proof=store.readJson(export.proof());
+            require("NATIVE_EXPORT_BINDING".equals(proof.get("kind"))&&export.declarationId().equals(proof.get("declared_export_id"))
+                    &&input.planRef().wire().equals(proof.get("actual_symbol_plan"))&&symbol.name().equals(export.nativeName())
+                    &&symbol.definition().equals("SECTION")&&Set.of("GLOBAL","WEAK").contains(symbol.binding()),
+                    "Declared native export differs from its actual object definition");
+            SymbolId id=new SymbolId(object.id(),symbol.id());
+            require(bindings.objects().get(object.id()).linkage().containsKey(symbol.id())&&resolutions.containsKey(id),
+                    "Declared native export lacks exact selected linkage");
+            byName.computeIfAbsent(export.nativeName(),unused->new ArrayList<>()).add(new PublicCandidate(id,export,input));
+        }
+        Map<String,Staged> stagedObjects=new LinkedHashMap<>();
+        for(Staged object:staged.objects())require(stagedObjects.putIfAbsent(object.objectId(),object)==null,"Duplicate staged native object");
+        List<R8NativeLinkCommand.Export> result=new ArrayList<>();int ordinal=0;
+        for(var entry:byName.entrySet()){
+            check.check();String name=entry.getKey();SymbolId winner=null;String visibility=null;
+            List<Map<String,Object>> candidates=new ArrayList<>();
+            for(PublicCandidate candidate:entry.getValue()){
+                SymbolBinding resolution=resolutions.get(candidate.symbol());
+                require(resolution.definition()!=null,"Declared native export has no selected definition: "+name);
+                if(winner==null){winner=resolution.definition();visibility=candidate.input().symbol().visibility();}
+                require(winner.equals(resolution.definition())&&visibility.equals(candidate.input().symbol().visibility()),
+                        "Declared native export candidates disagree on selected definition or visibility: "+name);
+                candidates.add(Json.obj("symbol",candidate.symbol().wire(),"declaration_ref",candidate.binding().proof().wire(),
+                        "original_symbol_plan_ref",candidate.input().planRef().wire()));
+            }
+            Staged object=stagedObjects.get(winner.objectId());
+            require(object!=null,"Selected public native definition has no staged object: "+name);
+            SymbolId selectedId=winner;
+            var matches=object.plan().symbols().stream().filter(s->s.id().equals(selectedId.symbolId())).toList();
+            require(matches.size()==1,"Selected public native symbol is absent from staged object: "+name);
+            Symbol symbol=matches.get(0);
+            require(symbol.definition().equals("SECTION")&&Set.of("GLOBAL","WEAK").contains(symbol.binding())
+                    &&name.equals(symbol.name())&&visibility.equals(symbol.visibility()),"Selected native export definition differs: "+name);
+            Linkage linkage=bindings.objects().get(winner.objectId()).linkage().get(winner.symbolId());
+            require(linkage!=null&&linkage.version().equals("UNVERSIONED"),"Declared AIC export has an unexpected native symbol version");
+            // Hidden and internal symbols remain available to the linker without entering the dynamic export table.
+            if(Set.of("HIDDEN","INTERNAL").contains(visibility))continue;
+            require(Set.of("DEFAULT","PROTECTED").contains(visibility),"Unrecognized native export visibility");
+            ContentRef proof=evidence(store,budget,prefix+"-public-export-"+ordinal++,Json.obj(
+                    "kind","ACTUAL_NATIVE_PUBLIC_EXPORT","state","SELECTED","native_name",name,"actual_symbol_name",symbol.name(),
+                    "version",null,"ordinal",null,"noname",false,"visibility",visibility,"selected_symbol",winner.wire(),
+                    "selected_object_ref",object.object().wire(),"selected_object_observation_ref",object.observation().wire(),
+                    "actual_selection_ref",staged.selection().wire(),"actual_declarations",candidates),check);
+            result.add(new R8NativeLinkCommand.Export(name,symbol.name(),null,null,false,proof));
+        }
+        return List.copyOf(result);
     }
 
     private record Span(long oldOffset, long size, long newOffset, String kind, List<String> sources) {

@@ -52,8 +52,8 @@ final class R8NativeLinkPreparation {
     }
     record Loader(String nativePath,PinnedInput file,ContentRef actualQualification){Loader{identity(nativePath);Objects.requireNonNull(file);Objects.requireNonNull(actualQualification);}}
     record StartupOrder(String entry,String imageName,List<String> initialCrt,List<String> runtimeAndLibraries,List<String> finalCrt,
-                        List<Export> exports,ContentRef approvedOrder){
-        StartupOrder{if(entry!=null)identity(entry);if(imageName!=null)identity(imageName);initialCrt=List.copyOf(initialCrt);runtimeAndLibraries=List.copyOf(runtimeAndLibraries);finalCrt=List.copyOf(finalCrt);exports=List.copyOf(exports);Objects.requireNonNull(approvedOrder);}
+                        ContentRef approvedOrder){
+        StartupOrder{if(entry!=null)identity(entry);if(imageName!=null)identity(imageName);initialCrt=List.copyOf(initialCrt);runtimeAndLibraries=List.copyOf(runtimeAndLibraries);finalCrt=List.copyOf(finalCrt);Objects.requireNonNull(approvedOrder);}
     }
     record Prepared(Tool tool,Startup startup,List<Input> orderedInputs,ContentRef actualDependencyOrder,ContentRef preflight){
         Prepared{orderedInputs=List.copyOf(orderedInputs);}
@@ -87,9 +87,10 @@ final class R8NativeLinkPreparation {
     private static FileObservation observation(R8HostProviders.PinnedFile pin,Map<String,Object> value){return new FileObservation(pin.path(),Json.text(value.get("file_identity")),null,pin.sizeBytes(),pin.sha256());}
 
     static Prepared prepare(R8EvidenceStore store,Target target,ArtifactKind kind,R8NativeLinkStaging.Result staging,
-                            R8NativeLinkBindings.Bound dependencies,ToolWitness witness,StartupOrder order,Sdk sdk,Loader loader,
+                            R8NativeLinkBindings.Bound dependencies,ToolWitness witness,StartupOrder order,List<Export> selectedExports,Sdk sdk,Loader loader,
                             R8Budget.Profile budget,String prefix,Checkpoint check){
         check.check();store.checkpointGuarded();identity(prefix);require(kind==ArtifactKind.EXE||kind==ArtifactKind.SHARED_LIBRARY,"Native linker preparation requires EXE or shared library");
+        List<Export> exports=kind==ArtifactKind.SHARED_LIBRARY?List.copyOf(selectedExports):List.of();
         R8Policy.Grant grant=witness.host().grant();require(grant.target()==target&&grant.profile()==budget,"Actual host grant target/resource profile differs from native linker preparation");store.verifyPresent(witness.host().proof());
         grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.WRITE_STAGING);
         for(ContentRef ref:List.of(staging.selection(),staging.groupSelection(),staging.ordersAndSymbols(),staging.sections(),staging.relocations(),dependencies.evidence()))store.verifyPresent(ref);
@@ -122,19 +123,19 @@ final class R8NativeLinkPreparation {
         Input exportFile=null;
         if(kind==ArtifactKind.SHARED_LIBRARY){
             identity(order.imageName());
-            byte[] bytes=R8NativeLinkCommand.exportBytes(store,target,order.imageName(),order.exports());store.requirePayloadCapacity(prefix+"-export-map",MEDIA,bytes.length);
+            byte[] bytes=R8NativeLinkCommand.exportBytes(store,target,order.imageName(),exports);store.requirePayloadCapacity(prefix+"-export-map",MEDIA,bytes.length);
             ContentRef actual=store.putBytes(prefix+"-export-map",MEDIA,bytes);exportFile=retainedInput(store,grant,prefix+"-EXPORT_MAP","EXPORT_MAP",actual,prefix+"-export-map-path",budget,check);
-        }else require(order.exports().isEmpty()&&order.imageName()==null,"Executable startup has unexpected shared export/image identity");
+        }else require(order.imageName()==null,"Executable startup has unexpected shared image identity");
         ContentRef dependencyOrder=evidence(store,budget,prefix+"-dependency-order",Json.obj("kind","ACTUAL_NATIVE_LINK_DEPENDENCY_ORDER","target",target.id,"artifact_kind",kind.name(),
                 "actual_staged_selection_ref",staging.groupSelection().wire(),"actual_d10_binding_ref",dependencies.evidence().wire(),"actual_ordered_input_refs",ordered.stream().map(Input::wire).toList(),
                 "actual_acquired_originals",external.values().stream().map(a->Json.obj("id",a.lock().id(),"role",a.lock().role(),"lock_ref",a.lock().dependencyLock().wire(),"resolution_ref",a.lock().resolution().wire(),"original_readback",a.original().wire())).toList(),
                 "approved_startup_order_ref",order.approvedOrder().wire()),check);
         ContentRef startup=evidence(store,budget,prefix+"-startup-exports",Json.obj("kind","ACTUAL_NATIVE_STARTUP_AND_EXPORT","target",target.id,"artifact_kind",kind.name(),"entry",order.entry(),"image_name",order.imageName(),
                 "initial_crt",order.initialCrt(),"runtime_and_libraries",order.runtimeAndLibraries(),"final_crt",order.finalCrt(),"actual_dependency_order_ref",dependencyOrder.wire(),
-                "actual_sdk_identity_ref",sdkIdentity.identity().wire(),"actual_loader_identity_ref",loaderIdentity.identity().wire(),"actual_tool_identity_ref",tool.identity().wire(),"actual_tool_qualification_ref",tool.actualQualification().wire(),"exports",order.exports().stream().map(Export::wire).toList(),
+                "actual_sdk_identity_ref",sdkIdentity.identity().wire(),"actual_loader_identity_ref",loaderIdentity.identity().wire(),"actual_tool_identity_ref",tool.identity().wire(),"actual_tool_qualification_ref",tool.actualQualification().wire(),"exports",exports.stream().map(Export::wire).toList(),
                 "export_file_ref",exportFile==null?ContentRef.notCreated("Executable has no export-control file").wire():exportFile.artifact().wire(),
                 "export_file_path_binding_ref",exportFile==null?ContentRef.notCreated("Executable has no export-control file path binding").wire():exportFile.pathBinding().wire()),check);
-        Startup actualStartup=new Startup(order.entry(),order.imageName(),sdkIdentity.root(),sdkIdentity.identity(),loaderIdentity.identity(),startup,order.exports(),exportFile);
+        Startup actualStartup=new Startup(order.entry(),order.imageName(),sdkIdentity.root(),sdkIdentity.identity(),loaderIdentity.identity(),startup,exports,exportFile);
         ContentRef preflight=evidence(store,budget,prefix+"-preflight",Json.obj("kind","NATIVE_LINK_PRESTART_INPUT_ADMISSION","state","ADMITTED","target",target.id,"artifact_kind",kind.name(),"actual_tool_identity_ref",tool.identity().wire(),
                 "actual_tool_qualification_ref",tool.actualQualification().wire(),"actual_dependency_order_ref",dependencyOrder.wire(),"actual_startup_and_export_ref",startup.wire(),
                 "actual_group_selection_ref",staging.groupSelection().wire(),"native_link_started",false),check);
