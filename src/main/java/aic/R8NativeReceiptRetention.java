@@ -98,6 +98,13 @@ final class R8NativeReceiptRetention {
             Ref retained=supervisor.writeNativeReceiptSlot(slot.actual,durable);Ack ack=new Ack(ticket,capture.acknowledgementId(),retained,verified.rowSha());acknowledged.put(ticket,ack);return ack;
         }catch(RuntimeException failure){holdUnknown();throw failure;}
     }
+    /** Windows physical capture uses the same one-shot durable drain and reservation checks. */
+    synchronized Ack drainWindows(Ticket ticket,String slotId,Ref actualTicketReservation,
+                                  R8WindowsPrivateReceiptCapture.Views views,R8WindowsPrivateReceiptCapture.Material material){
+        require(state==State.ACTIVE,"Actual private-call target retention admission unavailable");
+        var source=new R8WindowsPrivateReceiptCapture(heap,supervisor,target,reservation,admission,views,material,check);
+        return drain(ticket,slotId,actualTicketReservation,source);
+    }
     private void retainPartial(PartialCapture partial,Ticket ticket,Ref ticketReservation,Slot slot){
         Map<String,Object> proof=proof(partial.actualProof(),"ACTUAL_NATIVE_PRIVATE_CALL_PARTIAL_CAPTURE");same(proof,"retention_reservation_ref",reservation.wire());same(proof,"target_grant_ref",target.observed().wire());same(proof,"actual_ticket_evidence_reservation_ref",ticketReservation.wire());same(proof,"slot_artifact_id",slot.actual.artifact());same(proof,"ticket_id",ticket.identity().toString());same(proof,"row_generation",ticket.generation().toString());same(proof,"actual_coherent_protected_capture",false);
         byte[] directory=partial.directory(),row=partial.row();require(directory.length<=R8NativePrivateReceipts.directoryBytes()&&row.length<=R8NativePrivateReceipts.recordBytes(1),"Actual partial receipt extent exceeds admitted row");same(proof,"directory_sha256",Archive.sha256(directory));same(proof,"row_sha256",Archive.sha256(row));same(proof,"directory_observed_bytes",Long.toString(directory.length));same(proof,"row_observed_bytes",Long.toString(row.length));
@@ -144,7 +151,7 @@ final class R8NativeReceiptRetention {
         }
         require(!requiredEvidence(row).containsValue(acknowledgement),"Actual new acknowledgement identity aliases earlier receipt evidence");
     }
-    private static Map<String,BigInteger> requiredEvidence(byte[] row){
+    static Map<String,BigInteger> requiredEvidence(byte[] row){
         Map<String,BigInteger> ids=new LinkedHashMap<>();Map<String,Object> correction=Json.object(R8Product.current().objectAsset("DP15_PrivateCallReceiptSupplement.json").get("correction"));
         Set<String> required=Set.of("source_authority","source_observation","frame_resource_reservation","physical_stack_grant","cleanup_plan","continuation_plan","variadic_binding","terminal_detail","primary_failure","first_failure_observation","cleanup_outcome_evidence","resource_disposition_evidence","caller_failure_record","terminal_origin");
         for(Object raw:Json.array(Json.object(correction.get("call_record")).get("fields"))){Map<String,Object> field=Json.object(raw);String name=Json.text(field.get("name"));int offset=Integer.parseInt(field.get("offset_bytes").toString());if(required.contains(name)||offset>=840&&offset<=1032)addEvidence(ids,name,read(row,offset));}
@@ -176,7 +183,7 @@ final class R8NativeReceiptRetention {
     private Map<String,Object> proof(Ref ref,String kind){supervisor.verifyControllerNativeProof(ref);Map<String,Object> observation=supervisor.readNativeAdmissionContent(ref);same(observation,"kind",kind);same(observation,"identity",binding.plan().identity());same(observation,"lease_id",heap.lease().leaseId());return observation;}
     private static void same(Map<String,Object> actual,String key,Object expected){require(Objects.equals(actual.get(key),expected),"Actual native receipt evidence differs: "+key);}
     private static void exact(byte[] bytes,int offset,long expected){require(read(bytes,offset).equals(BigInteger.valueOf(expected)),"Actual native receipt field differs at byte "+offset);}
-    private static BigInteger read(byte[] bytes,int offset){require(offset>=0&&offset<=bytes.length-8,"Actual captured receipt field extent differs");byte[] big=new byte[8];for(int i=0;i<8;i++)big[7-i]=bytes[offset+i];return new BigInteger(1,big);}
+    static BigInteger read(byte[] bytes,int offset){require(offset>=0&&offset<=bytes.length-8,"Actual captured receipt field extent differs");byte[] big=new byte[8];for(int i=0;i<8;i++)big[7-i]=bytes[offset+i];return new BigInteger(1,big);}
     private static long base64Length(long bytes){return Math.multiplyExact(Math.addExact(bytes,2)/3,4);}
     private static void positive(BigInteger value){require(value!=null&&value.signum()>0&&value.compareTo(MAX_U64)<=0,"Actual unsigned native receipt identity unavailable");}
     private static void require(boolean actual,String reason){if(!actual)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
