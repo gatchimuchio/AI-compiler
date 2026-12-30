@@ -47,10 +47,15 @@ final class R8NativeLinkPipeline {
             R8NativeProcessClient client,Prepared prepared,R8Policy.Grant grant,ContentRef target,ContentRef resources,
             R8NativeProcessClient.LaunchAdmission admitted,String prefix){
         store.checkpointGuarded();var command=prepared.command();var launch=admitted.launch();
-        require(operation.stage()==R8Product.Stage.LINK&&journal.view(operation).status()==R8StageJournal.Status.READY
-                &&journal.view(operation).inputRefs().contains(prepared.plan()),"Actual ready native LINK plan required");
+        var view=journal.view(operation);
+        require(operation.stage()==R8Product.Stage.LINK&&Set.of(R8StageJournal.Status.READY,R8StageJournal.Status.RUNNING).contains(view.status())
+                &&view.inputRefs().contains(prepared.selected().staging().selection()),"Actual admitted native LINK selection required");
         grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.WRITE_STAGING);
         Map<String,Object> plan=store.readJson(prepared.plan());
+        require(prepared.selected().staging().ordersAndSymbols().wire().equals(plan.get("orders_and_symbols_ref"))
+                &&prepared.selected().staging().sections().wire().equals(plan.get("section_plan_ref"))
+                &&prepared.selected().staging().relocations().wire().equals(plan.get("relocations_ref")),
+                "Frozen native LINK plan differs from the admitted selection");
         R8RequestScope.validateProfile(store,Json.object(plan.get("target_profile")),R8RequestScope.ProfileKind.TARGET,target,grant);
         store.requireGuardedAdmission(ContentRef.read(plan.get("guard_proof_ref")),ContentRef.read(plan.get("authorization_ref")),resources);
         require(grant.target()==command.target()&&grant.authorizationDigest().equals(ContentRef.read(plan.get("authorization_ref")).sha256())
@@ -78,7 +83,7 @@ final class R8NativeLinkPipeline {
         require(expected.size()==4&&expected.equals(actual),"Actual native linker output population differs");
         require(launch.effects().equals(admitted.effects().keySet().stream().map(R8EffectBroker.EffectKey::effectId)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet())),"Actual native linker effect population differs");
-        store.verifyPresent(admitted.separatePermission());
+        if(admitted.separatePermission().present())store.verifyPresent(admitted.separatePermission());
         List<ContentRef> roots=R8NativeProcessClient.scopedRoots(store,grant,admitted.roots());
         ContentRef proposal=client.propose(prefix+"-launch-proposal",operation.id(),launch,admitted.roots(),admitted.outputs(),
                 admitted.globalCounters(),admitted.effects());
@@ -113,6 +118,7 @@ final class R8NativeLinkPipeline {
         require(action.operation()==R8EffectBroker.Operation.LINK&&operation.id().equals(action.operationId())&&java.util.Objects.equals(operation.attemptId(),action.attemptId())&&linkPlan.equals(action.payload()),"Native link action differs from actual stage and frozen link plan");
         store.verifyPresent(view.latestStageRef());store.verifyPresent(staging.selection());store.verifyPresent(buildBasis);for(ContentRef profile:profiles)store.verifyPresent(profile);
         R8NativeProcessClient.Result process=client.execute(action,prefix+"-process",startDeadline,terminalDeadline,(plan,actualAction,start)->journal.recordNativeStart(operation,actualAction,plan.reservation(),start));view=journal.view(operation);
+        R8NativeToolQualification.recordEvents(journal,operation,process);
         ContentRef invocation=absent("No actual native tool invocation"),structure=absent("Linked structure unvalidated"),contribution=absent("Linked contribution unvalidated"),image=absent("No validated native linked artifact"),build=absent("Native build record unavailable");
         R8StageJournal.Status status;List<R8StageJournal.Diagnostic> diagnostics=new ArrayList<>();
         if(process.effect()==R8GuardChannel.Effect.PROVED_UNSTARTED){status=R8StageJournal.Status.BLOCKED;diagnostics.add(diagnostic("E_ENFORCEMENT_UNAVAILABLE","Actual native link process was proved unstarted",process.terminal(),R8StageJournal.Effects.NO_EFFECT));}
@@ -144,7 +150,7 @@ final class R8NativeLinkPipeline {
             try{
                 check.check();SignWork work=Objects.requireNonNull(signing.prepare(original,originalStructure,record));signPlan=work.plan();validateSigningWork(store,operation,action,command,original,originalStructure,work);
                 long signEnd=work.signingTerminalDeadline()==null?terminalDeadline:Math.min(terminalDeadline,work.signingTerminalDeadline());long signStart=work.signingStartDeadline()==null?signEnd:Math.min(signEnd,work.signingStartDeadline());if(signStart-System.nanoTime()<=0)throw new AicException("E_DEADLINE","Required separate SIGN start deadline expired");
-                activationAttempted=true;signProcess=client.execute(work.action(),prefix+"-sign-process",signStart,signEnd,(plan,actualAction,start)->journal.recordNativeStart(operation,actualAction,plan.reservation(),start));check.check();signed=R8NativeSigning.observe(store,budget,prefix+"-sign",signPlan,signProcess,check);signRecord=signed.record();status=signed.status();
+                activationAttempted=true;signProcess=client.execute(work.action(),prefix+"-sign-process",signStart,signEnd,(plan,actualAction,start)->journal.recordNativeStart(operation,actualAction,plan.reservation(),start));R8NativeToolQualification.recordEvents(journal,operation,signProcess);check.check();signed=R8NativeSigning.observe(store,budget,prefix+"-sign",signPlan,signProcess,check);signRecord=signed.record();status=signed.status();
                 Map<String,Object> actualSignTerminal=store.readJson(signProcess.terminal());if("AIC.NativeProcessTerminal/1".equals(actualSignTerminal.get("schema"))&&Boolean.TRUE.equals(actualSignTerminal.get("started")))signInvocation=retainSignInvocation(store,work,original,signProcess,view.latestStageRef(),budget,prefix+"-sign");
                 if(status==R8StageJournal.Status.PASS){require(signInvocation.present(),"Actual successful signer invocation unavailable for build provenance");image=signed.artifact();structure=signed.structure();}
                 else diagnostics.add(diagnostic(status==R8StageJournal.Status.TIMEOUT?"E_DEADLINE":status==R8StageJournal.Status.FAIL?"E_LINK":"E_ENFORCEMENT_UNAVAILABLE","Required separate SIGN observation: "+store.readJson(signRecord).get("reason"),signRecord,status==R8StageJournal.Status.BLOCKED?R8StageJournal.Effects.NO_EFFECT:status==R8StageJournal.Status.UNKNOWN?R8StageJournal.Effects.UNKNOWN:R8StageJournal.Effects.OBSERVED));

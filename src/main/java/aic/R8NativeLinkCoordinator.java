@@ -1,0 +1,150 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8Product.ArtifactKind;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/** Drives one ordinary resolved native build through the guarded executable or shared-image link. */
+final class R8NativeLinkCoordinator {
+    private R8NativeLinkCoordinator() {}
+
+    /** The actual host admission supplies the launch for the frozen command, never an alternative command. */
+    @FunctionalInterface interface LaunchProducer {
+        Launch prepare(R8NativeLinkPipeline.Prepared command, R8StageJournal.Operation operation);
+    }
+    record Launch(R8NativeProcessClient.LaunchAdmission admission,long startDeadline,long terminalDeadline) {
+        Launch {
+            Objects.requireNonNull(admission);
+            require(terminalDeadline-startDeadline>=0,"Native link terminal precedes its start deadline");
+        }
+    }
+    record Inputs(R8Policy.Grant grant,ArtifactKind kind,ContentRef target,Map<String,Object> targetProfile,
+                  ContentRef resources,Map<String,Object> resourceIdentity,ContentRef authorization,ContentRef guard,
+                  ContentRef runtimeRegistry,ContentRef buildBasis,List<ContentRef> profiles,
+                  List<R8NativeLinkBindings.RuntimeRegistration> startupObjects,
+                  R8NativeLinkPreparation.StartupOrder startupOrder,R8NativeLinkPreparation.Sdk sdk,
+                  R8NativeLinkPreparation.Loader loader,ContentRef providerProfile,
+                  R8HostProviders.ApprovedProgram linker,R8NativeToolQualification.ProbeGrant version,
+                  R8NativeToolQualification.ProbeGrant options,Path destination,Path mapDestination,
+                  long logicalBase,long maximumBytes,List<R8NativeDependencyClosure.LockedImage> dependencies,
+                  LaunchProducer launch,R8NativeLinkPipeline.SigningFactory signing,
+                  long startDeadline,long terminalDeadline,String prefix) {
+        Inputs {
+            for(Object value:List.of(grant,kind,target,targetProfile,resources,resourceIdentity,authorization,guard,
+                    runtimeRegistry,buildBasis,startupOrder,sdk,loader,providerProfile,linker,version,options,
+                    destination,mapDestination,launch,prefix))Objects.requireNonNull(value);
+            targetProfile=Map.copyOf(targetProfile);resourceIdentity=Map.copyOf(resourceIdentity);
+            profiles=List.copyOf(profiles);startupObjects=List.copyOf(startupObjects);dependencies=List.copyOf(dependencies);
+            require((kind==ArtifactKind.EXE||kind==ArtifactKind.SHARED_LIBRARY)&&!prefix.isBlank()
+                    &&maximumBytes>0&&terminalDeadline-startDeadline>=0,"Invalid ordinary native link scope");
+        }
+    }
+    record Result(List<R8NativeObjectPipeline.Written> objects,R8StageJournal.Operation operation,
+                  R8StageJournal.Status status,ContentRef stageRecord,R8NativeLinkPipeline.Result linked,
+                  R8NativeToolQualification.Qualification qualification) {
+        Result { objects=List.copyOf(objects); }
+    }
+    private static void require(boolean value,String detail) {
+        if(!value)throw new AicException("E_LINK",detail);
+    }
+    private static R8StageJournal.Diagnostic diagnostic(String code,String detail,ContentRef cause,
+                                                         R8StageJournal.Effects effects) {
+        return R8StageJournal.Diagnostic.simple(R8Product.Stage.LINK,code,"NATIVE_LINK",
+                R8StageJournal.Severity.ERROR,detail==null?"Native link unavailable":detail,cause,effects);
+    }
+    private static ContentRef close(R8StageJournal journal,R8StageJournal.Operation operation,
+                                     R8StageJournal.Status status,List<R8StageJournal.Diagnostic> diagnostics,
+                                     ContentRef resource) {
+        var current=journal.view(operation).status();
+        if(current==R8StageJournal.Status.RUNNING) {
+            if(status==R8StageJournal.Status.UNKNOWN&&diagnostics.stream().noneMatch(d->
+                    d.effects()==R8StageJournal.Effects.UNKNOWN||d.effects()==R8StageJournal.Effects.PARTIAL)) {
+                var incomplete=new ArrayList<>(diagnostics);
+                incomplete.add(diagnostic("E_ENFORCEMENT_UNAVAILABLE","Native link evidence remains incomplete",
+                        journal.view(operation).latestStageRef(),R8StageJournal.Effects.PARTIAL));
+                diagnostics=incomplete;
+            }
+            return journal.finishWithBindings(operation,status,List.of(),diagnostics,resource);
+        }
+        require(current==R8StageJournal.Status.NOT_RUN||current==R8StageJournal.Status.READY,
+                "Native link occurrence already terminal");
+        return journal.refuse(operation,status,diagnostics,resource);
+    }
+    /**
+     * Select the complete actual object population, qualify the installed linker, freeze and authorize
+     * the exact command, then close the same LINK occurrence with its actual result.
+     */
+    static Result buildAndLink(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+                               R8ModuleResolver.ResolvedGraph resolved,List<R8NativeObjectPipeline.BuildUnit> units,
+                               Inputs in,R8SymbolJson.Checkpoint check) {
+        check.check();store.checkpointGuarded();
+        var grant=in.grant();var budget=grant.profile();var target=resolved.resolution().root().graph().target();
+        require(target==grant.target()&&!units.isEmpty(),"Actual resolved native build target differs from grant");
+        store.requireGuardedAdmission(in.guard(),in.authorization(),in.resources());
+        R8RequestScope.validateProfile(store,in.targetProfile(),R8RequestScope.ProfileKind.TARGET,in.target(),grant);
+        for(var unit:units)require(unit.context().actualPlatform().compilerInstallation().resolved()==resolved,
+                "Native build unit belongs to a different resolved graph");
+        var objects=R8NativeObjectPipeline.buildAll(store,journal,units,check);
+        var selected=R8NativeLinkStaging.select(store,journal,resolved,objects,in.startupObjects(),in.logicalBase(),
+                in.maximumBytes(),budget,in.prefix()+"-selection",check);
+        String attempt=units.get(0).attempt();
+        List<R8StageJournal.Dependency> predecessors=new ArrayList<>();
+        var admittedInputs=new java.util.LinkedHashSet<ContentRef>();
+        admittedInputs.addAll(List.of(selected.staging().selection(),in.target(),in.resources(),in.authorization(),in.guard(),in.buildBasis()));
+        admittedInputs.addAll(in.profiles());
+        for(var object:objects) {
+            predecessors.add(journal.dependency(object.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,
+                    ContentRef.notCreated("Actual completed native object in this link attempt")));
+            admittedInputs.add(object.actual().emitted().objectRef());
+        }
+        List<ContentRef> inputs=List.copyOf(admittedInputs);
+        var op=journal.open(R8Product.Stage.LINK,attempt,in.prefix()+"-link-stage",inputs,predecessors);
+        R8NativeToolQualification.Qualification qualification=null;
+        try {
+            journal.ready(op,inputs,in.resources());
+            var host=R8NativeLinkPreparation.hostInputs(store,grant,in.providerProfile());
+            qualification=R8NativeToolQualification.qualify(store,journal,op,client,host,in.linker(),in.target(),
+                    in.version(),in.options(),in.prefix()+"-qualification",check);
+            if(qualification.state()!=R8NativeToolQualification.State.QUALIFIED) {
+                var status=switch(qualification.state()) {
+                    case BLOCKED -> R8StageJournal.Status.BLOCKED;
+                    case FAILED -> R8StageJournal.Status.FAIL;
+                    default -> R8StageJournal.Status.UNKNOWN;
+                };
+                var effects=status==R8StageJournal.Status.UNKNOWN?R8StageJournal.Effects.UNKNOWN:
+                        qualification.observations().isEmpty()?R8StageJournal.Effects.NO_EFFECT:R8StageJournal.Effects.OBSERVED;
+                var terminal=close(journal,op,status,List.of(diagnostic(status==R8StageJournal.Status.FAIL?"E_LINK":
+                        "E_ENFORCEMENT_UNAVAILABLE",qualification.diagnostic(),qualification.cause(),effects)),in.resources());
+                return new Result(objects,op,status,terminal,null,qualification);
+            }
+            var prepared=R8NativeLinkPipeline.prepare(store,selected,target,in.kind(),qualification.witness(),
+                    in.startupOrder(),in.sdk(),in.loader(),in.runtimeRegistry(),in.targetProfile(),in.resourceIdentity(),
+                    in.resources(),in.authorization(),in.guard(),in.destination(),in.mapDestination(),budget,
+                    in.prefix(),check);
+            Launch launch=Objects.requireNonNull(in.launch().prepare(prepared,op));
+            var admitted=R8NativeLinkPipeline.admit(store,journal,op,client,prepared,grant,in.target(),in.resources(),
+                    launch.admission(),in.prefix());
+            long start=Math.min(in.startDeadline(),launch.startDeadline()),end=Math.min(in.terminalDeadline(),launch.terminalDeadline());
+            if(start-System.nanoTime()<=0)throw new AicException("E_DEADLINE","Native link start deadline expired");
+            var linked=R8NativeLinkPipeline.execute(store,journal,op,client,admitted,in.dependencies(),in.buildBasis(),
+                    in.profiles(),budget,in.prefix(),start,end,check,in.signing());
+            var terminal=close(journal,op,linked.status(),linked.diagnostics(),in.resources());
+            return new Result(objects,op,linked.status(),terminal,linked,qualification);
+        } catch(RuntimeException failure) {
+            var view=journal.view(op);
+            if(view.status()!=R8StageJournal.Status.READY&&view.status()!=R8StageJournal.Status.NOT_RUN
+                    &&view.status()!=R8StageJournal.Status.RUNNING)throw failure;
+            boolean started=view.status()==R8StageJournal.Status.RUNNING;
+            String code=failure instanceof AicException a?a.code():"E_ENFORCEMENT_UNAVAILABLE";
+            var status=started?R8StageJournal.Status.UNKNOWN:code.equals("E_DEADLINE")?R8StageJournal.Status.TIMEOUT:
+                    R8StageJournal.Status.BLOCKED;
+            var effects=started?R8StageJournal.Effects.UNKNOWN:R8StageJournal.Effects.NO_EFFECT;
+            var terminal=close(journal,op,status,List.of(diagnostic(code,failure.getMessage(),view.latestStageRef(),effects)),in.resources());
+            return new Result(objects,op,status,terminal,null,qualification);
+        }
+    }
+}

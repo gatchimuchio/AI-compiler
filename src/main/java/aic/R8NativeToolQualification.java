@@ -44,7 +44,8 @@ final class R8NativeToolQualification {
             require(!version.operationId().equals(options.operationId())&&!version.operationId().equals(linkOperation.id())&&!options.operationId().equals(linkOperation.id()),"Each actual qualification requires its own physical effect occurrence");
             require(version.approvedRoot().equals(options.approvedRoot()),"Two probes must use the actual run's same guarded output root");
             distinctOutputs(store,version,options,prefix);preflight(store,host,program,version);preflight(store,host,program,options);
-            store.verifyPresent(host.proof());store.verifyPresent(target);require(grant.target().id.equals(store.readJson(target).get("id")),"Actual selected qualification target reference differs");
+            store.verifyPresent(host.proof());store.verifyPresent(target);Map<String,Object> targetRow=store.readJson(target);
+            require(grant.target().id.equals(targetRow.getOrDefault("target_id",targetRow.get("id"))),"Actual selected qualification target reference differs");
             executable=R8NativeLinkPreparation.linkerExecutable(store,host,program);store.verifyPresent(executable);
             require(executable.sha256().equals(program.file().sha256())&&executable.sizeBytes()==program.file().sizeBytes(),"Actual retained linker executable differs from approved image");
             // Freeze both intended invocations before either guarded process is admitted.
@@ -119,7 +120,7 @@ final class R8NativeToolQualification {
             store.verifyPresent(match);resolved.put(root.scope(),match);
         }return List.copyOf(resolved.values());
     }
-    private static void recordEvents(R8StageJournal journal,R8StageJournal.Operation operation,R8NativeProcessClient.Result actual){
+    static void recordEvents(R8StageJournal journal,R8StageJournal.Operation operation,R8NativeProcessClient.Result actual){
         journal.event(operation,R8StageJournal.EventKind.RESOURCE_RESERVED,actual.reservation());
         journal.event(operation,R8StageJournal.EventKind.EFFECT_OBSERVED,actual.terminal());
         if(actual.settlement().present())journal.event(operation,R8StageJournal.EventKind.RESOURCE_RELEASED,actual.settlement());
