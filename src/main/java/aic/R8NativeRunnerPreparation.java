@@ -51,6 +51,12 @@ final class R8NativeRunnerPreparation {
                 &&"NATIVE_LINK_CONTRIBUTION_OBSERVATION".equals(contribution.get("kind"))
                 &&"OBSERVED".equals(contribution.get("state"))&&target.id.equals(contribution.get("target"))
                 &&original.equals(ContentRef.read(contribution.get("image_ref"))),"Actual native linked image and contribution differ");
+        ContentRef planRef=ContentRef.read(link.get("plan_ref"));
+        require(planRef.present(),"Actual executable link plan unavailable");
+        Map<String,Object> plan=read.apply(planRef);
+        require("AIC.LinkPlan/2".equals(plan.get("schema"))&&identity.equals(plan.get("identity"))
+                &&"EXE".equals(plan.get("artifact_kind"))&&target.id.equals(Json.object(plan.get("target_profile")).get("id")),
+                "Actual native execution requires an executable link for this target");
         if(signRef.present()){
             Map<String,Object> sign=read.apply(signRef);
             require("ACTUAL_NATIVE_SIGN_RECORD".equals(sign.get("kind"))&&"PASS".equals(sign.get("state"))

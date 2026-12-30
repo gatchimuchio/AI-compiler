@@ -26,7 +26,8 @@ final class R8NativeRunPipeline {
         check.check();store.checkpointGuarded();if(operation.stage()!=R8Product.Stage.EXECUTE||!List.of(R8StageJournal.Status.READY,R8StageJournal.Status.RUNNING).contains(journal.view(operation).status()))throw unavailable("Actual admitted native EXECUTE stage required");
         if(!List.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(action.operation())||!action.operationId().equals(operation.id())||!java.util.Objects.equals(action.attemptId(),operation.attemptId())||!admission.equals(action.payload()))throw unavailable("Actual native execution action differs from admitted stage");
         store.verifyPresent(admission);for(ContentRef ref:profiles)store.verifyPresent(ref);
-        R8NativeProcessClient.Result process=client.execute(action,prefix+"-process",startDeadline,terminalDeadline,(plan,actualAction,start)->journal.recordNativeStart(operation,actualAction,plan.reservation(),start));check.check();
+        R8NativeProcessClient.Result process=client.execute(action,prefix+"-process",startDeadline,terminalDeadline,(plan,actualAction,start)->journal.recordNativeStart(operation,actualAction,plan.reservation(),start));
+        R8NativeToolQualification.recordEvents(journal,operation,process);check.check();
         List<R8StageJournal.Diagnostic> diagnostics=new ArrayList<>();ContentRef missing=ContentRef.notCreated("Actual native witness not observed");
         R8NativeRunObservation.Witness observed;
         if(process.effect()==R8GuardChannel.Effect.PROVED_UNSTARTED||process.effect()==R8GuardChannel.Effect.UNKNOWN)observed=new R8NativeRunObservation.Witness(missing,missing,missing,missing,missing,missing);
