@@ -78,6 +78,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     }
     private AicException defect(String message){return new AicException("E_LOWERING",message);}
     private String id(String label){return prefix+"-"+label+"-"+ids.getAndIncrement();}
+    R8NativeSectionProducer sectionsProducer(){return sectionProducer;}
     @Override public R8LegalIR.HelperAuthority plans(){return plans;}
     @Override public void prepareStatic(R8AggregateDomain.StaticData data){sectionProducer.prepareGlobals(installation.resolved(),data);sectionProducer.prepareImports(installation.resolved());}
     @Override public Boundary functions(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared){
