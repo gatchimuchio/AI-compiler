@@ -79,6 +79,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     private AicException defect(String message){return new AicException("E_LOWERING",message);}
     private String id(String label){return prefix+"-"+label+"-"+ids.getAndIncrement();}
     @Override public R8LegalIR.HelperAuthority plans(){return plans;}
+    @Override public void prepareStatic(R8AggregateDomain.StaticData data){sectionProducer.prepareGlobals(installation.resolved(),data);}
     @Override public Boundary functions(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared){
         if(installation.resolved().resolution().modules().size()!=1)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Complete resolved native module preparation required before machine selection");
         return R8NativeResolvedCompilation.prepare(store,List.of(new R8NativeResolvedCompilation.Unit(this,legal,prepared)),checkpoint).get(accepted.graph());
@@ -221,8 +222,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         @Override public void leave(R8WordBuilder b,Function function,NativeContext ctx,Slot result,Admission admission,Continuation continuation,Label invalid){functionOps.leave(b,function,ctx,result,admission,continuation,invalid);}
         @Override public void finalizeFrame(R8WordBuilder b,NativeContext ctx,int status,Label unknown){functionOps.finalizeFrame(b,ctx,status,unknown);}
         @Override public void symbolicConstant(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,R8LogicalValue.Value value,Slot result,Label invalid){
-            if(R8NativeValueLowering.emitBoundRawFunctions(b,result,value,sectionProducer::supportsPrivateFunctionAddress,
-                    sectionProducer::privateFunctionAddress,()->id("private-function-address-fixup"),invalid))return;
+            if(R8NativeValueLowering.emitBoundRawAddresses(b,result,value,sectionProducer::supportsPrivateAddress,
+                    sectionProducer::privateAddress,()->id("private-symbol-address-fixup"),invalid))return;
             platform.symbolicConstant(b,ctx,operation,value,result,invalid);
         }
         @Override public void runtime(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Registers values,Admission admission,Continuation continuation,Label invalid){

@@ -77,6 +77,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private final Map<String,R8ConstantData.NativeRelocationBinding> relocationProfiles=new LinkedHashMap<>();
     private final Map<String,ContentRef> globalProofs=new LinkedHashMap<>();private final List<ContentRef> globalRefs=new ArrayList<>(),importRefs=new ArrayList<>();
     private final Map<String,R8ConstantData.GlobalImage> staticImages=new LinkedHashMap<>();
+    private final Map<String,List<SymbolSpec>> globalAliases=new LinkedHashMap<>();
+    private boolean globalsPrepared;
     private final List<ExportBinding> exportBindings=new ArrayList<>();
     private String tlvBootstrap;private long ordinal,totalLogical,totalPhysical;private R8Lowering.Sections produced;private List<R8ObjectWriter.SymbolInput> finalSymbols;
     R8NativeSectionProducer(R8EvidenceStore store,R8SemanticValidation.Accepted accepted,R8Budget.Profile budget,Map<String,Object> abiProfile,String prefix,R8SymbolJson.Checkpoint check){
@@ -146,6 +148,57 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     void registerExport(String exportId,String actualSymbolId,ContentRef proof){
         mutable();proof(proof);require(graph.exports().containsKey(exportId)&&exports.putIfAbsent(exportId,new Export(exportId,actualSymbolId,proof))==null,"Invalid or duplicate actual export binding");
     }
+    private static Object known(Object value){Map<String,Object> option=Json.object(value);return "KNOWN".equals(option.get("kind"))?option.get("value"):null;}
+    private String nativeSpelling(String name){return mach()?"_"+name:name;}
+    private Map<String,Object> globalDeclaration(List<Map<String,Object>> rows,R8ModuleResolver.Module module,String id,boolean export){
+        List<Map<String,Object>> found=rows.stream().filter(r->id.equals(r.get("internal_id"))&&module.key().moduleId().equals(r.get("module_id"))
+                &&module.canonical().wire().equals(known(r.get("definition")))&&(export?known(r.get("section"))==null:known(r.get("section"))!=null)).toList();
+        require(found.size()==1,"Actual D10 native global/export declaration is absent or ambiguous: "+id);return found.get(0);
+    }
+    private ContentRef declarationType(R8ModuleResolver.ResolvedGraph resolved,Map<String,Object> row){
+        String sha=Json.text(Json.object(row.get("type_or_signature")).get("sha256"));
+        ContentRef ref=resolved.evidence().stream().filter(r->r.present()&&sha.equals(r.sha256())&&MEDIA_TYPE_JSON.equals(r.mediaType())).findFirst().orElse(null);
+        if(ref==null)throw unavailable("Actual retained D10 global type declaration unavailable");proof(ref);return ref;
+    }
+    private static final String MEDIA_TYPE_JSON="application/json";
+    private void nativeGlobalLinkage(String binding){
+        require(Set.of("LOCAL","GLOBAL","WEAK").contains(binding),"Unrecognized D10 global linkage");
+        if(binding.equals("WEAK")&&(mach()||windows()))throw unavailable("Actual weak global requires a target-specific coalesced section plan");
+    }
+    /** Register actual D10 global declarations before any symbolic constant or static relocation is selected. */
+    void prepareGlobals(R8ModuleResolver.ResolvedGraph resolved,R8AggregateDomain.StaticData actual){
+        mutable();check.check();require(!globalsPrepared&&actual.plan().graph()==graph,"Actual native static preparation is repeated or belongs to another graph");
+        List<R8ModuleResolver.Module> modules=resolved.resolution().modules().stream().filter(m->m.graph()==graph).toList();
+        require(modules.size()==1,"Actual resolved native global owner is absent or ambiguous");R8ModuleResolver.Module module=modules.get(0);
+        proof(resolved.graphRef());proof(resolved.nativeLinkPlan());proof(actual.evidence());
+        List<Map<String,Object>> rows=Json.array(store.readJson(resolved.graphRef()).get("symbol_table")).stream().map(Json::object).toList();
+        Map<String,SymbolSpec> named=new LinkedHashMap<>();
+        for(R8ConstantData.GlobalImage image:actual.plan().globals()){
+            check.check();String id=image.global().id();require(graph.globals().get(id)==image.global()&&staticImages.putIfAbsent(id,image)==null,"Actual static image identity differs");
+            Map<String,Object> row=globalDeclaration(rows,module,id,false);require(image.storage().equals(known(row.get("section"))),"Actual global storage differs from D10");
+            String binding=Json.text(row.get("linkage")),visibility=Json.text(row.get("visibility"));Object external=known(row.get("external_name"));
+            boolean privateName=external==null||binding.equals("LOCAL");if(privateName){binding="LOCAL";visibility="DEFAULT";}nativeGlobalLinkage(binding);
+            String key=digest(target.id+"/"+module.key().sourceSha256()+"/"+module.key().moduleVersion()+"/"+id);
+            String name=privateName?nativeSpelling("aic_data_"+key):nativeSpelling(Json.text(external));
+            ContentRef type=declarationType(resolved,row),source=evidence("native-global-declaration",Json.obj("kind","NATIVE_GLOBAL_DECLARATION","resolved_graph_ref",resolved.graphRef().wire(),"module",module.key().wire(),"module_content_ref",module.canonical().wire(),"static_plan_ref",actual.evidence().wire(),"d10_symbol",row));
+            SymbolSpec symbol=new SymbolSpec("native-data-"+key,name,binding,visibility,image.storage().equals("TLS")?"TLS":"OBJECT",source,NONE,type,true,Json.obj("global_id",id),Json.object(row.get("abi")));
+            registerGlobal(id,symbol);require(named.putIfAbsent(name,symbol)==null,"Duplicate actual native global spelling");
+        }
+        require(globals.keySet().equals(graph.globals().keySet()),"Actual native global population differs from accepted graph");
+        for(Decl export:graph.exports().values()){
+            check.check();var targetSymbol=R8TypedCore.record(export.syntax().field("symbol"));if(!R8TypedCore.text(targetSymbol,"kind").equals("GLOBAL"))continue;
+            String id=R8TypedCore.text(targetSymbol,"id"),name=nativeSpelling(R8TypedCore.text(export.syntax(),"name"));SymbolSpec storage=globals.get(id);require(storage!=null,"Actual exported global storage is absent");
+            Map<String,Object> row=globalDeclaration(rows,module,export.id(),true);String binding=Json.text(row.get("linkage")),visibility=Json.text(row.get("visibility"));nativeGlobalLinkage(binding);
+            require(name.equals(nativeSpelling(Json.text(known(row.get("external_name")))))&&visibility.equals(R8TypedCore.text(export.syntax(),"visibility")),"Actual global export name or visibility differs from D10");
+            ContentRef source=evidence("native-global-export-declaration",Json.obj("kind","NATIVE_GLOBAL_EXPORT_DECLARATION","resolved_graph_ref",resolved.graphRef().wire(),"module",module.key().wire(),"d10_symbol",row,"storage_declaration_ref",storage.source().wire()));
+            SymbolSpec symbol=named.get(name);
+            if(symbol==null){String key=digest(target.id+"/"+module.key().sourceSha256()+"/export/"+export.id());symbol=new SymbolSpec("native-data-export-"+key,name,binding,visibility,storage.kind(),source,NONE,declarationType(resolved,row),true,Json.obj("global_id",id),Json.object(row.get("abi")));
+                named.put(name,symbol);globalAliases.computeIfAbsent(id,k->new ArrayList<>()).add(symbol);
+            }else require(id.equals(symbol.attributes().get("global_id"))&&symbol.binding().equals(binding)&&symbol.visibility().equals(visibility),"Conflicting actual native global export spelling");
+            registerExport(export.id(),symbol.id(),source);
+        }
+        globalsPrepared=true;
+    }
     void registerAddressTarget(SymbolKind kind,String logicalId,String actualSymbolId,ContentRef proof){
         mutable();proof(proof);id(actualSymbolId);require(declared(kind,logicalId),"Native address target does not bind accepted declared symbol");
         require(addressTargets.putIfAbsent(new AddressKey(kind,logicalId),new AddressTarget(actualSymbolId,proof))==null,"Duplicate actual native symbolic target override");
@@ -199,7 +252,25 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         Function function=graph.functions().get(address.symbolId());
         return function!=null&&function.signature().abi().equals("DP09-PRIVATE-CALL");
     }
-    R8NativeSymbolAddress.Binding privateFunctionAddress(R8LogicalValue.SymbolicAddress address){
+    boolean supportsPrivateAddress(R8LogicalValue.SymbolicAddress address){
+        if(address.symbolKind()==SymbolKind.FUNCTION)return supportsPrivateFunctionAddress(address);
+        if(address.symbolKind()!=SymbolKind.GLOBAL||address.type().kind()!=R8TypedCore.TypeKind.RAW_PTR
+                ||!address.moduleId().equals(graph.moduleId())||addressTargets.containsKey(new AddressKey(address.symbolKind(),address.symbolId())))return false;
+        R8ConstantData.GlobalImage image=staticImages.get(address.symbolId());SymbolSpec symbol=globals.get(address.symbolId());
+        return image!=null&&symbol!=null&&symbol.binding().equals("LOCAL")&&!image.storage().equals("TLS")
+                &&image.runtimeInitializer()==null&&image.fixups().isEmpty()&&image.activeMembers().isEmpty();
+    }
+    R8NativeSymbolAddress.Binding privateAddress(R8LogicalValue.SymbolicAddress address){
+        if(address.symbolKind()==SymbolKind.GLOBAL){
+            mutable();check.check();require(supportsPrivateAddress(address),"Exact private global address required");SymbolSpec symbol=globals.get(address.symbolId());registered(symbol);
+            var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),symbol.id(),R8NativeSymbolAddress.Route.DIRECT_LOCAL,"STATIC",address.addend());
+            ContentRef plan=evidence("private-global-address-plan",Json.obj("kind","NATIVE_PRIVATE_GLOBAL_ADDRESS_PLAN","state","COMPILE_PLAN",
+                    "symbol_id",symbol.id(),"native_name",symbol.name(),"binding",symbol.binding(),"typed_ir_ref",accepted.typedRef().wire(),
+                    "declaration_ref",symbol.source().wire(),"type_ref",symbol.signature().wire()));
+            ContentRef binding=evidence("private-global-address-binding",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
+                    "resolution","LOCAL_DEFINITION","declaration_ref",symbol.source().wire(),"symbol_plan_ref",plan.wire(),"linkage_authority_ref",plan.wire()));
+            return R8NativeSymbolAddress.bind(store,request,ignored->binding);
+        }
         mutable();check.check();require(supportsPrivateFunctionAddress(address),"Exact private function address required");
         Function function=graph.functions().get(address.symbolId());
         Body body=logicalBodies.get(function.id());
@@ -363,11 +434,11 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         return new Fixup(next("native-data-relocation"),Json.obj("kind","DATA","section_id",section,"data_field_id",field,"field_role",role),absoluteRelocation(),targetSymbol,addend,"ABSOLUTE",null,false);
     }
     private void staticGlobals(R8AggregateDomain.StaticData actual){
-        require(actual.plan().graph()==graph,"Static data plan belongs to another accepted typed graph");proof(actual.evidence());Map<String,Object> document=store.readJson(actual.evidence());
+        require(globalsPrepared&&actual.plan().graph()==graph,"Static data plan was not prepared for this accepted typed graph");proof(actual.evidence());Map<String,Object> document=store.readJson(actual.evidence());
         require(document.get("validated_ir").equals(accepted.typedRef().wire()),"Actual static data evidence belongs to another accepted IR");
         Map<String,Map<String,Object>> retained=new LinkedHashMap<>();for(Object item:Json.array(document.get("globals"))){Map<String,Object> row=Json.object(item);require(retained.putIfAbsent(Json.text(row.get("global_id")),row)==null,"Duplicate actual retained static global");}
         require(retained.keySet().equals(graph.globals().keySet())&&globals.keySet().equals(graph.globals().keySet()),"Native global producer does not cover actual static declaration population");
-        for(R8ConstantData.GlobalImage image:actual.plan().globals())require(staticImages.putIfAbsent(image.global().id(),image)==null,"Duplicate actual global storage image");
+        for(R8ConstantData.GlobalImage image:actual.plan().globals())require(staticImages.get(image.global().id())==image,"Actual global storage image changed after native declaration");
         for(R8ConstantData.GlobalImage image:actual.plan().globals()){
             check.check();String id=image.global().id();Map<String,Object> row=retained.remove(id);require(row!=null&&image.storage().equals(row.get("storage"))&&image.mutability().equals(row.get("mutability"))&&image.initialization().name().equals(row.get("initialization")),"Actual retained static storage/initializer differs");
             long size=R8Budget.unsigned(row.get("logical_size_bytes")),alignment=R8Budget.unsigned(row.get("alignment_bytes"));
@@ -397,7 +468,9 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 typedRelocations.add(pointer(section,field,targetId,relocation.address().addend(),"STATIC_SYMBOL_ADDRESS"));
             }
             SymbolSpec nativeStorage=mach()&&tls?internalData(storageSymbol,"TLS",staticProof,Json.obj("global_id",id,"native_metadata_role","TLS_TEMPLATE")):withAttributes(registered,Json.obj("global_id",id,"static_source_ref",staticProof.wire(),"runtime_initialization_pending",runtime));
-            contribute(new DataSpec(section,kind,ORDINARY,alignment,size,payload,group,staticProof,List.of(new DataEntity(nativeStorage,0,size,alignment)),List.of(),fieldMap,Map.of(),typedRelocations));
+            List<DataEntity> entities=new ArrayList<>();entities.add(new DataEntity(nativeStorage,0,size,alignment));
+            if(!(mach()&&tls))for(SymbolSpec alias:globalAliases.getOrDefault(id,List.of()))entities.add(new DataEntity(withAttributes(alias,Json.obj("global_id",id,"static_source_ref",staticProof.wire(),"runtime_initialization_pending",runtime)),0,size,alignment));
+            contribute(new DataSpec(section,kind,ORDINARY,alignment,size,payload,group,staticProof,entities,List.of(),fieldMap,Map.of(),typedRelocations));
             List<Map<String,Object>> backingSymbols=new ArrayList<>();
             for(int j=0;j<image.fixups().size();j++){
                 check.check();R8ConstantData.Fixup fix=image.fixups().get(j);Map<String,Object> retainedFix=Json.object(protectedFixups.get(j));
@@ -436,7 +509,11 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         List<Fixup> relocations=List.of(pointer(section,thunk,helper.id(),BigInteger.ZERO,"MACH_TLV_BOOTSTRAP"),pointer(section,dataField,template,BigInteger.ZERO,"MACH_TLV_TEMPLATE"));
         Map<String,Object> attributes=new LinkedHashMap<>(identity);attributes.put("native_metadata_role","TLS_DESCRIPTOR");attributes.put("template_symbol_id",template);
         SymbolSpec actual=withAttributes(declared,attributes);
-        if(identity.containsKey("global_id"))contribute(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),null,source,List.of(new DataEntity(actual,0,24,8)),List.of(),dataFields,Map.of(),relocations));
+        if(identity.containsKey("global_id")){
+            List<DataEntity> entities=new ArrayList<>();entities.add(new DataEntity(actual,0,24,8));
+            for(SymbolSpec alias:globalAliases.getOrDefault(Json.text(identity.get("global_id")),List.of()))entities.add(new DataEntity(withAttributes(alias,attributes),0,24,8));
+            contribute(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),null,source,entities,List.of(),dataFields,Map.of(),relocations));
+        }
         else registerData(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),null,source,List.of(new DataEntity(actual,0,24,8)),List.of(),dataFields,Map.of(),relocations));
     }
     private void validateBody(FunctionBody body,Body actual){

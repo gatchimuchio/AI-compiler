@@ -129,7 +129,7 @@ final class R8NativeValueLowering {
         for(int i=0;i<words.size();i++)b.literal(destination.registers().get(i),words.get(i));return true;
     }
     /** Bind every active symbolic leaf before emitting any part of an aggregate constant. */
-    static boolean emitBoundRawFunctions(R8WordBuilder b,Slot destination,R8LogicalValue.Value constant,
+    static boolean emitBoundRawAddresses(R8WordBuilder b,Slot destination,R8LogicalValue.Value constant,
                                          Predicate<R8LogicalValue.SymbolicAddress> supports,
                                          java.util.function.Function<R8LogicalValue.SymbolicAddress,R8NativeSymbolAddress.Binding> bind,
                                          Supplier<String> ids,R8MachineIR.Label invalid){

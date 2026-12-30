@@ -265,11 +265,17 @@ final class R8NativeLinkBindings {
                 dependency=dependencyId(selected.dependency());declaration=selected.evidence();version=version(Json.object(selected.expected().get("symbol_version")));
                 if(input.signature().present())store.verifyPresent(input.signature());else throw unavailable("Actual native imported symbol typed signature/type evidence unavailable");
             }else if(!exports.isEmpty()){
-                require(exports.size()==1,"One native symbol has ambiguous actual export registration");var export=exports.get(0);store.verifyPresent(export.proof());
-                Map<String,Object> binding=store.readJson(export.proof());require("NATIVE_EXPORT_BINDING".equals(binding.get("kind"))&&export.declarationId().equals(binding.get("declared_export_id"))
-                                &&input.planRef().wire().equals(binding.get("actual_symbol_plan"))&&symbol.name().equals(export.nativeName()),"Actual native export proof refers to different typed symbol plan");
-                row=symbolRow(rows,module,export.declarationId());logicalId=Json.text(binding.get("declared_symbol_id"));logicalName=knownText(row.get("external_name"));
-                require(logicalName!=null&&nativeName(target,logicalName).equals(symbol.name()),"Actual exported symbol spelling differs from D10 declaration");declaration=export.proof();
+                for(var export:exports){
+                    store.verifyPresent(export.proof());Map<String,Object> binding=store.readJson(export.proof());
+                    require("NATIVE_EXPORT_BINDING".equals(binding.get("kind"))&&export.declarationId().equals(binding.get("declared_export_id"))
+                            &&input.planRef().wire().equals(binding.get("actual_symbol_plan"))&&symbol.name().equals(export.nativeName()),"Actual native export proof refers to different typed symbol plan");
+                    Map<String,Object> candidate=symbolRow(rows,module,export.declarationId());String id=Json.text(binding.get("declared_symbol_id")),name=knownText(candidate.get("external_name"));
+                    require(name!=null&&nativeName(target,name).equals(symbol.name()),"Actual exported symbol spelling differs from D10 declaration");
+                    if(row==null){row=candidate;logicalId=id;logicalName=name;declaration=export.proof();}
+                    else require(logicalId.equals(id)&&logicalName.equals(name)&&Objects.equals(row.get("linkage"),candidate.get("linkage"))
+                            &&Objects.equals(row.get("visibility"),candidate.get("visibility"))&&Objects.equals(row.get("type_or_signature"),candidate.get("type_or_signature"))
+                            &&Objects.equals(row.get("abi"),candidate.get("abi"))&&Objects.equals(row.get("definition"),candidate.get("definition")),"Repeated native exports disagree on their actual D10 declaration");
+                }
             }else{
                 Object id=symbol.attributes().get("logical_function_id");if(id==null)id=symbol.attributes().get("global_id");
                 if(id instanceof String logical){
