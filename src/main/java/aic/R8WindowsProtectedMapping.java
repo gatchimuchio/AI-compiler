@@ -11,6 +11,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.lang.invoke.VarHandle;
 import java.math.BigInteger;
+import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -18,6 +19,7 @@ import java.util.*;
 import jdk.incubator.foreign.CLinker;
 import jdk.incubator.foreign.FunctionDescriptor;
 import jdk.incubator.foreign.MemoryAccess;
+import jdk.incubator.foreign.MemoryHandles;
 import jdk.incubator.foreign.MemoryAddress;
 import jdk.incubator.foreign.MemoryLayout;
 import jdk.incubator.foreign.MemorySegment;
@@ -35,6 +37,7 @@ final class R8WindowsProtectedMapping {
     private static final int READ_CONTROL=0x20000,SECTION_OWNER_ACCESS=READ_CONTROL|1|2|4,PROTECTED_DACL=0x1000;
     private static final BigInteger MAX=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
     private static final Set<String> SYSTEM_MODULES=Set.of("kernel32.dll","kernelbase.dll","advapi32.dll","sechost.dll","ntdll.dll");
+    private static final VarHandle DIRECTORY_LOCK=MemoryHandles.varHandle(int.class,ByteOrder.LITTLE_ENDIAN);
     private enum State { ALLOCATED, CLAIMED, LOCALLY_PUBLISHED, RETIRING, UNKNOWN, RETIRED }
     private enum PeerState { NONE, DELEGATING, MAPPING, MAPPED, NEVER_MAPPED, UNMAPPING, RETIRED, UNKNOWN }
 
@@ -142,6 +145,7 @@ final class R8WindowsProtectedMapping {
     private BigInteger peerAddress;private TargetView peerView;private boolean peerMappingInvoked,peerUnmappingInvoked;
     private Ref freshRole,gatedPublication;private String freshHash,gatedHash;private Thread gatedInitializationThread;
     private InitializedTargetView initializedPeer;
+    private int liveReadPins;
     private Ref rootAccountingTransaction,rootAccountingTarget;
     private R8WindowsProtectedMapping(Request request,Authority authority,Native api,HostMaterial host,Reservation reservation,Observation actual,Committed commit,Allocation allocation,ResourceScope scope,MemorySegment memory){
         this.request=request;this.authority=authority;this.api=api;this.host=host;this.reservation=reservation;this.actual=actual;this.commit=commit;this.allocation=allocation;this.scope=scope;this.memory=memory;
@@ -192,6 +196,82 @@ final class R8WindowsProtectedMapping {
     /** Actual local supervisor mapping only; encoded pointers require separate target-loader address proof. */
     synchronized Allocation localAllocation(){require(state!=State.UNKNOWN&&state!=State.RETIRED,"Actual live local Windows mapping unavailable");return allocation;}
     synchronized Region localRegion(long offset,long bytes){require((state==State.ALLOCATED||state==State.CLAIMED)&&offset>=0&&bytes>0&&offset<=allocation.mappedBytes()-bytes,"Unadmitted local Windows mapping subregion");return new Region(allocation,allocation.base().add(BigInteger.valueOf(offset)),bytes);}
+
+    /** Pin only a known, still-delegated bootstrap DATA view. The source proves live custody again after release. */
+    synchronized LiveReadPin pinLiveRead(R8NativeBootstrapHeap heap,R8GuardSupervisor guard,Region exact,Ref role,Ref view,
+                 R8ProtectedActorAuthority.LiveWindowsRoot live,Ref continuity,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(heap);Objects.requireNonNull(guard);Objects.requireNonNull(exact);Objects.requireNonNull(role);Objects.requireNonNull(view);Objects.requireNonNull(live);Objects.requireNonNull(continuity);Objects.requireNonNull(check);
+        require(heap.binding().equals(request.binding())&&exact.allocation().equals(allocation)&&peer==PeerState.MAPPED&&peerRoot.equals(live.root().birth().identity())
+                &&peerGate.equals(live.gate().evidence())&&freshRole!=null&&freshRole.equals(role)&&peerView!=null
+                &&((state==State.ALLOCATED&&initializedPeer==null&&peerView.observed().equals(view))||(state==State.LOCALLY_PUBLISHED&&initializedPeer!=null&&initializedPeer.observed().equals(view))),"Actual shared Windows live DATA mapping differs or is retired");
+        guard.nativeActorAuthority().verifyLiveWindowsRoot(request.binding().plan().operationId(),live);
+        heap.verifyWindowsLiveTargetView(allocation,role,view,live,continuity);
+        guard.verifyControllerNativeProof(role);Map<String,Object> assignment=guard.readNativeAdmissionContent(role);String roleName=Json.text(assignment.get("role"));
+        require(Set.of("MEMORY_DIRECTORY","PRIVATE_CALL_DIRECTORY","PRIVATE_CALL_RECORDS","PRIVATE_CALL_RETENTION","SERVICE_TERMINAL_DIRECTORY_AND_TABLES").contains(roleName),"Actual mapping role does not admit live receipt DATA observation");
+        if("MEMORY_DIRECTORY".equals(roleName))require(exact.address().equals(allocation.base())&&exact.bytes()==1600,"Actual live memory directory prefix/table geometry differs");
+        else if(roleName.startsWith("PRIVATE_CALL_")){
+            Map<String,Object> backing=Json.object(assignment.get("backing"));long admitted=Long.parseLong(Json.text(backing.get("extent")));
+            require(allocation.receipt().wire().equals(backing.get("allocation_ref"))&&admitted>0&&admitted<=allocation.mappedBytes()
+                    &&exact.address().compareTo(allocation.base())>=0&&exact.address().add(BigInteger.valueOf(exact.bytes())).compareTo(allocation.base().add(BigInteger.valueOf(admitted)))<=0,
+                    "Actual live private receipt DATA exceeds the assigned backing");
+        }else{
+            long admitted=Long.parseLong(Json.text(assignment.get("directory_extent")));
+            require(admitted>0&&exact.address().equals(allocation.base())&&exact.bytes()==admitted,"Actual live service directory DATA exceeds its assigned header");
+        }
+        observe(check);LiveReadPin pin=new LiveReadPin(exact,roleName,live,role,view,continuity,heap,guard);
+        liveReadPins=Math.addExact(liveReadPins,1);return pin;
+    }
+    final class LiveReadPin implements AutoCloseable {
+        private final Region region;private final String roleName;private final R8ProtectedActorAuthority.LiveWindowsRoot live;
+        private final Ref role,view,continuity;private final R8NativeBootstrapHeap heap;private final R8GuardSupervisor guard;
+        private final Thread owner=Thread.currentThread();private final long baseOffset;private boolean active=true,gateHeld,gateUnresolved;
+        private LiveReadPin(Region region,String roleName,R8ProtectedActorAuthority.LiveWindowsRoot live,Ref role,Ref view,Ref continuity,R8NativeBootstrapHeap heap,R8GuardSupervisor guard){
+            this.region=region;this.roleName=roleName;this.live=live;this.role=role;this.view=view;this.continuity=continuity;this.heap=heap;this.guard=guard;baseOffset=region.address().subtract(allocation.base()).longValueExact();
+        }
+        private void own(){require(active&&Thread.currentThread()==owner,"Actual live mapping pin is not held on this observation thread");}
+        private long lockOffset(){require("MEMORY_DIRECTORY".equals(roleName),"Actual memory directory alone owns the native metadata lock");return Math.addExact(baseOffset,R8NativeSidecars.fieldOffset("MemoryDirectoryPrefix","directory_lock"));}
+        /** Single native lock acquisition attempt. No call, file operation, or blocking wait while held. */
+        boolean tryAcquireDirectory()throws R8ExecutionGuard.GuardFailure{
+            own();require(!gateHeld&&!gateUnresolved,"Actual directory metadata lock already owned or unresolved");long offset=lockOffset();
+            try{
+                int value=(int)DIRECTORY_LOCK.getVolatile(memory,offset);if(value!=0&&value!=1)throw unavailable("Actual protected directory lock word is invalid",true);
+                if(!DIRECTORY_LOCK.compareAndSet(memory,offset,0,1))return false;
+                gateHeld=true;return true;
+            }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){gateUnresolved=true;var lost=unavailable("Actual live protected memory directory lock acquisition unresolved",true);lost.addSuppressed(failure);throw lost;}
+        }
+        /** No write access to payload bytes is exposed. Copies are confined to the pre-admitted local region. */
+        void copyInto(LiveReadPin directory,long offset,byte[] output,int destination,int count)throws R8ExecutionGuard.GuardFailure{
+            own();directory.own();require(directory.gateHeld&&!directory.gateUnresolved&&"MEMORY_DIRECTORY".equals(directory.roleName)&&directory.live.equals(live)&&directory.heap==heap
+                    &&offset>=0&&count>0&&offset<=region.bytes()-count&&destination>=0&&destination<=output.length-count,"Actual coherent live capture extent or exact directory ownership differs");
+            try{MemorySegment.ofArray(output).asSlice(destination,count).copyFrom(memory.asSlice(Math.addExact(baseOffset,offset),count));}
+            catch(RuntimeException|LinkageError failure){var error=unavailable("Actual bounded shared DATA capture failed",true);error.addSuppressed(failure);throw error;}
+        }
+        /** Release exactly one acquired lock. Never retry an ambiguous release or force an unlocked value. */
+        void releaseDirectory()throws R8ExecutionGuard.GuardFailure{
+            own();require(gateHeld&&!gateUnresolved,"Actual protected directory lock ownership unavailable for release");long offset=lockOffset();
+            try{if(!DIRECTORY_LOCK.compareAndSet(memory,offset,1,0))throw unavailable("Actual directory lock ownership changed before release",true);gateHeld=false;}
+            catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){gateHeld=false;gateUnresolved=true;var lost=unavailable("Actual live protected memory directory lock release unresolved",true);lost.addSuppressed(failure);throw lost;}
+        }
+        boolean gateUnresolved(){own();return gateUnresolved;}
+        /** Verify the protected local backing and actual current custody after the metadata lock is released. */
+        void verifyAfter(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            own();require(!gateHeld&&!gateUnresolved,"Actual directory lock has no known release");
+            synchronized(R8WindowsProtectedMapping.this){
+                require((state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED)&&peer==PeerState.MAPPED&&scope.isAlive()&&liveReadPins>0,"Actual live pinned mapping is no longer available");
+                heap.verifyWindowsLiveTargetView(allocation,role,view,live,continuity);guard.nativeActorAuthority().verifyLiveWindowsRoot(request.binding().plan().operationId(),live);observe(check);
+            }
+        }
+        @Override public void close()throws R8ExecutionGuard.GuardFailure{
+            own();
+            try{if(gateHeld)releaseDirectory();}
+            finally{
+                synchronized(R8WindowsProtectedMapping.this){
+                    active=false;require(liveReadPins>0,"Actual live backing pin accounting differs");liveReadPins--;
+                    if(gateUnresolved)R8WindowsProtectedMapping.this.hold();
+                }
+            }
+        }
+    }
     /** Local physical extent delegate for R8NativeSidecars.Authority.protectedExtent. */
     synchronized void verifyProtectedExtent(BigInteger address,BigInteger extent,int alignment,BigInteger charge){require((state==State.ALLOCATED||state==State.CLAIMED)&&charge.equals(BigInteger.valueOf(allocation.charge()))&&alignment>0&&(alignment&(alignment-1))==0&&address.mod(BigInteger.valueOf(alignment)).signum()==0&&extent.signum()>0&&address.compareTo(allocation.base())>=0&&address.add(extent).compareTo(end(allocation.base(),allocation.mappedBytes()))<=0,"Actual charged Windows mapping extent differs");}
     synchronized void begin(Claim claim,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -493,7 +573,7 @@ final class R8WindowsProtectedMapping {
     }
     synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED||state==State.UNKNOWN)return;state=State.UNKNOWN;holdPeer();authority.holdUnknown(request,reservation,custody());}
     synchronized void retire(Ref retirement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
-        require(state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED,"Actual mapping retirement requires known state");Objects.requireNonNull(retirement);
+        require((state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED)&&liveReadPins==0,"Actual mapping retirement requires known state and no active live observation");Objects.requireNonNull(retirement);
         try{
             observe(check);authority.verifyRetirement(request,reservation,actual,retirement);
             if(peer!=PeerState.NONE){peerRetirement=retirement;peer=PeerState.RETIRED;}

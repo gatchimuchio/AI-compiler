@@ -19,11 +19,21 @@ final class R8NativeServiceTerminalRegistry {
             "helper_signature_identity","guard_binding_identity","target_profile_identity","runtime_profile_identity",
             "provider_artifact_identity","registration_receipt_id","adopted_count_unit_identity",
             "typed_projection_registry_identity","typed_projection_registry_generation","endpoint_registry_identity");
-    record Provider(long registration,long generation,Map<String,Long> immutable){
+    private static final Set<String> PROVIDER_PINNED_REFS=Set.of("service_binding_ref","selected_recipe_ref","helper_signature_ref","guard_binding_ref","target_profile_ref","runtime_profile_ref","provider_artifact_ref","adopted_count_unit_ref","typed_projection_registry_ref","endpoint_registry_ref");
+    /** Immutable compilation lineage, never a guessed identifier from a future runtime heap. */
+    record Provider(ContentRef installation,Map<String,ContentRef> registryRefs){
         Provider{
-            immutable=Map.copyOf(immutable);
-            if(registration<=0||generation<=0||!immutable.keySet().equals(Set.copyOf(PROVIDER_IMMUTABLE_FIELDS)))throw invalid("Exact native service provider registration identity unavailable");
-            for(var item:immutable.entrySet())if(item.getValue()<0||item.getValue()==0&&!item.getKey().equals("adopted_count_unit_identity"))throw invalid("Missing immutable native service provider identity "+item.getKey());
+            Objects.requireNonNull(installation);registryRefs=Map.copyOf(registryRefs);
+            if(!installation.present()||!registryRefs.keySet().equals(PROVIDER_PINNED_REFS))throw invalid("Exact native service provider installation/immutable registration unavailable");
+            for(var item:registryRefs.entrySet())if(!item.getKey().equals("adopted_count_unit_ref")&&!item.getValue().present())throw invalid("Missing immutable native service provider reference "+item.getKey());
+        }
+        Map<String,Object> wire(){Map<String,Object> result=new LinkedHashMap<>();result.put("installation_ref",installation.wire());registryRefs.forEach((name,ref)->result.put(name,ref.wire()));return result;}
+    }
+    /** Actual per-run numeric mapping independently resolved from the installed, protected per-site provider registry. */
+    record RuntimeProvider(Reg registration,Reg generation,Map<String,Reg> immutable,Reg errorProjection,Reg normalProjection,Reg partialProjection,Reg normalLayout,Reg partialLayout){
+        RuntimeProvider{
+            for(Reg value:List.of(registration,generation,errorProjection,normalProjection,partialProjection,normalLayout,partialLayout))Objects.requireNonNull(value);immutable=Map.copyOf(immutable);
+            if(!immutable.keySet().equals(Set.copyOf(PROVIDER_IMMUTABLE_FIELDS)))throw invalid("Actual runtime provider immutable identity population differs");
         }
     }
     /** The actual admission producer must allocate these identities before dispatching the original service. */
@@ -46,11 +56,13 @@ final class R8NativeServiceTerminalRegistry {
         Region rootBackingLocked(R8WordBuilder b,Root root,Label unresolved);
         Region backingLocked(R8WordBuilder b,Root root,String role,Reg receipt,Label unresolved);
         void verifyDirectoryLocked(R8WordBuilder b,Root root,Fields directory,Label unresolved);
+        /** Resolve the expected per-run registered IDs from independently admitted per-site material; the candidate provider row is not supplied. */
+        RuntimeProvider resolveProviderLocked(R8WordBuilder b,Root root,Prepared prepared,Provider pinned,Reg sourceSite,Label unresolved);
         void verifyTableLocked(R8WordBuilder b,Root root,String role,Extent table,Label unresolved);
         Reg providerAdmissionReceiptLocked(R8WordBuilder b,Root root,Ticket ticket,Label unresolved);
         Reg eventIdentityReceiptLocked(R8WordBuilder b,Root root,Ticket ticket,Reg actualEvent,Label unresolved);
         /** Independently resolve actual origin/capture receipt through the admitted provider/guard registry. */
-        void verifyOriginLocked(R8WordBuilder b,Root root,Prepared prepared,Provider provider,Ticket ticket,String role,Receipt row,Label unresolved);
+        void verifyOriginLocked(R8WordBuilder b,Root root,Prepared prepared,Provider provider,RuntimeProvider actualProvider,Ticket ticket,String role,Receipt row,Label unresolved);
     }
     record Fields(Map<String,Reg> values){
         Fields{values=Collections.unmodifiableMap(new LinkedHashMap<>(values));}
@@ -61,7 +73,7 @@ final class R8NativeServiceTerminalRegistry {
         Table table(){return new Table(identity,base,used,capacity,extent,"native-service-terminal",Math.toIntExact(stride));}
     }
     /** Retained register words only. The protected row address and table cursor must not be used outside the gate. */
-    record Locked(Fields directory,Fields provider,Fields ticket,Extent receipts,Reg ticketAddress){}
+    record Locked(Fields directory,Fields provider,RuntimeProvider actualProvider,Fields ticket,Extent receipts,Reg ticketAddress){}
 
     static Ticket reserve(R8WordBuilder b,NativeContext context,Root root,Prepared prepared,Provider provider,
                           PhysicalRegistry physical,IdentityCurrent current,R8NativeServiceTerminalReceipt.Snapshot snapshot,Label unavailable){
@@ -84,7 +96,7 @@ final class R8NativeServiceTerminalRegistry {
     static Locked lookupLocked(R8WordBuilder b,Root root,Prepared prepared,Provider provider,PhysicalRegistry physical,
                                IdentityCurrent current,R8NativeServiceTerminalReceipt.Snapshot snapshot,Ticket actual,String phase,Label bad){
         Region backing=Objects.requireNonNull(physical.rootBackingLocked(b,root,bad));
-        verifyRegion(b,root,backing,b.literal(R8NativeServiceTerminalGeometry.layout(DIRECTORY).bytes()),8,bad);
+        verifyAdmittedRegionLocked(b,root,backing,b.literal(R8NativeServiceTerminalGeometry.layout(DIRECTORY).bytes()),8,bad);
         equal(b,backing.address(),root.services(),bad);b.pointer(root.services(),backing.space());
         Fields directory=read(b,root.services(),DIRECTORY);
         constant(b,directory.get("magic"),0x0032455453434941L,bad);constant(b,directory.get("version"),2,bad);
@@ -94,17 +106,18 @@ final class R8NativeServiceTerminalRegistry {
         equal(b,directory.get("process_scope"),root.processScope(),bad);equal(b,directory.get("directory_gate"),directoryLock(b,root.directory()),bad);
         for(String name:List.of("directory_identity","directory_generation","root_publication_receipt_id"))nonzero(b,directory.get(name),bad);
         physical.verifyDirectoryLocked(b,root,directory,bad);
+        RuntimeProvider expected=Objects.requireNonNull(physical.resolveProviderLocked(b,root,prepared,provider,snapshot.sourceSite(),bad));verifyRuntimeProvider(b,prepared,provider,expected,bad);
         Extent providers=extent(b,root,physical,directory,"provider",PROVIDER,"PROVIDER_TABLE",bad);
-        Reg row=providerLookup(b,providers,provider,bad);Fields selected=read(b,row,PROVIDER);
-        constant(b,selected.get("provider_registration_id"),provider.registration(),bad);constant(b,selected.get("provider_generation"),provider.generation(),bad);
+        Reg row=providerLookup(b,providers,expected,bad);Fields selected=read(b,row,PROVIDER);
+        equal(b,selected.get("provider_registration_id"),expected.registration(),bad);equal(b,selected.get("provider_generation"),expected.generation(),bad);
         constant(b,selected.get("state"),1,bad);equal(b,selected.get("source_site"),snapshot.sourceSite(),bad);
-        provider.immutable().forEach((name,value)->constant(b,selected.get(name),value,bad));
+        expected.immutable().forEach((name,value)->equal(b,selected.get(name),value,bad));
         constant(b,selected.get("count_unit_code"),prepared.countUnit().code(),bad);
         Region providerRoot=Objects.requireNonNull(physical.backingLocked(b,root,"PROVIDER_ROOT",selected.get("provider_root_backing_receipt"),bad));
         equal(b,providerRoot.receipt(),selected.get("provider_root_backing_receipt"),bad);equal(b,providerRoot.allocation(),selected.get("provider_root_allocation_id"),bad);
         equal(b,providerRoot.generation(),selected.get("provider_root_generation"),bad);equal(b,providerRoot.offset(),selected.get("provider_root_offset"),bad);
         equal(b,providerRoot.charge(),selected.get("provider_root_charge_id"),bad);
-        verifyRegion(b,root,providerRoot,selected.get("provider_root_extent"),8,bad);
+        verifyAdmittedRegionLocked(b,root,providerRoot,selected.get("provider_root_extent"),8,bad);
         Extent tickets=extent(b,root,physical,selected,"ticket",TICKET,"TICKET_TABLE",bad);
         Extent receipts=extent(b,root,physical,selected,"receipt",RECEIPT,"RECEIPT_TABLE",bad);
         Reg ticketRow=lookupUnique(b,tickets,actual.id(),bad);Fields ticket=read(b,ticketRow,TICKET);
@@ -119,8 +132,15 @@ final class R8NativeServiceTerminalRegistry {
         equal(b,ticket.get("source_token_id"),snapshot.token(),bad);equal(b,ticket.get("provider_admission_id"),actual.providerAdmission(),bad);
         equal(b,ticket.get("reservation_receipt_id"),actual.reservationReceipt(),bad);equal(b,ticket.get("retention_ticket_id"),actual.retentionTicket(),bad);
         constant(b,ticket.get("phase"),R8NativeServiceTerminalGeometry.phase(phase),bad);
-        return new Locked(directory,selected,ticket,receipts,ticketRow);
+        return new Locked(directory,selected,expected,ticket,receipts,ticketRow);
     }
+    private static void verifyRuntimeProvider(R8WordBuilder b,Prepared prepared,Provider pinned,RuntimeProvider actual,Label bad){
+        nonzero(b,actual.registration(),bad);nonzero(b,actual.generation(),bad);nonzero(b,actual.errorProjection(),bad);
+        actual.immutable().forEach((name,value)->{if(!name.equals("adopted_count_unit_identity"))nonzero(b,value,bad);});
+        Reg countIdentity=actual.immutable().get("adopted_count_unit_identity");if(pinned.registryRefs().get("adopted_count_unit_ref").present())nonzero(b,countIdentity,bad);else constant(b,countIdentity,0,bad);
+        verifyProjection(b,prepared.normal().present(),actual.normalProjection(),actual.normalLayout(),bad);verifyProjection(b,prepared.partial().present(),actual.partialProjection(),actual.partialLayout(),bad);
+    }
+    private static void verifyProjection(R8WordBuilder b,boolean present,Reg identity,Reg layout,Label bad){if(present){nonzero(b,identity,bad);nonzero(b,layout,bad);}else{constant(b,identity,0,bad);constant(b,layout,0,bad);}}
 
     private static Extent extent(R8WordBuilder b,Root root,PhysicalRegistry physical,Fields row,String prefix,String kind,String role,Label bad){
         long stride=R8NativeServiceTerminalGeometry.layout(kind).stride();
@@ -130,12 +150,12 @@ final class R8NativeServiceTerminalRegistry {
         for(Reg value:List.of(identity,generation,capacity,charge,receipt))nonzero(b,value,bad);
         atMost(b,used,capacity,bad);equal(b,checkedMultiply(b,capacity,stride,bad),extent,bad);
         Region actual=Objects.requireNonNull(physical.backingLocked(b,root,role,receipt,bad));equal(b,actual.receipt(),receipt,bad);
-        equal(b,actual.address(),base,bad);equal(b,actual.charge(),charge,bad);verifyRegion(b,root,actual,extent,8,bad);b.pointer(base,actual.space());
+        equal(b,actual.address(),base,bad);equal(b,actual.charge(),charge,bad);verifyAdmittedRegionLocked(b,root,actual,extent,8,bad);b.pointer(base,actual.space());
         Extent result=new Extent(identity,generation,base,used,capacity,extent,charge,receipt,stride);physical.verifyTableLocked(b,root,role,result,bad);return result;
     }
 
-    private static Reg providerLookup(R8WordBuilder b,Extent actual,Provider provider,Label bad){
-        Reg registration=b.literal(provider.registration()),generation=b.literal(provider.generation()),low=b.fresh(),high=b.fresh();
+    private static Reg providerLookup(R8WordBuilder b,Extent actual,RuntimeProvider provider,Label bad){
+        Reg registration=provider.registration(),generation=provider.generation(),low=b.fresh(),high=b.fresh();
         b.literal(low,0);b.move(high,actual.used());Label loop=b.label("terminal-provider-lower-bound"),candidate=b.label("terminal-provider-candidate"),right=b.label("terminal-provider-right"),again=b.label("terminal-provider-next");
         b.mark(loop);b.branchZero(ult(b,low,high),candidate);Reg mid=add(b,low,binary(b,"LSHR",sub(b,high,low),b.literal(1)));Reg row=row(b,actual.table(),mid,bad);
         Reg key=word(b,row,PROVIDER,"provider_registration_id"),gen=word(b,row,PROVIDER,"provider_generation");
@@ -172,7 +192,7 @@ final class R8NativeServiceTerminalRegistry {
         Reg present=fields.get("provider_observation_sequence_present");atMost(b,present,b.literal(1),bad);
         Label sequencePresent=b.label("terminal-provider-sequence-present");b.branchZero(not(b,present),sequencePresent);constant(b,fields.get("provider_observation_sequence"),0,bad);b.mark(sequencePresent);
         Label notRetained=b.label("terminal-receipt-not-durable");b.branchZero(eq(b,fields.get("state"),b.literal(3)),notRetained);nonzero(b,fields.get("controller_registry_entry_id"),bad);nonzero(b,fields.get("durable_ack_id"),bad);b.mark(notRetained);
-        physical.verifyOriginLocked(b,root,prepared,provider,actual,role,receipt,bad);
+        physical.verifyOriginLocked(b,root,prepared,provider,locked.actualProvider(),actual,role,receipt,bad);
         return receipt;
     }
 
@@ -189,7 +209,7 @@ final class R8NativeServiceTerminalRegistry {
         constant(b,tuple.get("space_code"),actual.space().equals("HEAP")?1:2,bad);
         if(ordinal<=4){constant(b,tuple.get("space_code"),1,bad);constant(b,tuple.get("retirement_kind"),1,bad);}
         else require(b,b.binary("OR",eq(b,tuple.get("retirement_kind"),b.literal(1)),eq(b,tuple.get("retirement_kind"),b.literal(2))),bad);
-        verifyRegion(b,root,actual,b.literal(bytes),alignment,bad);return actual;
+        verifyAdmittedRegionLocked(b,root,actual,b.literal(bytes),alignment,bad);return actual;
     }
     static Fields role(R8WordBuilder b,Locked locked,int ordinal,Label bad){
         if(ordinal<1||ordinal>10)throw invalid("Invalid adopted terminal backing role");
@@ -203,7 +223,7 @@ final class R8NativeServiceTerminalRegistry {
         Reg end=checkedAdd(b,first.address(),first.extent(),bad),other=checkedAdd(b,second.address(),second.extent(),bad);
         constant(b,and(b,ult(b,first.address(),other),ult(b,second.address(),end)),0,bad);
     }
-    private static void verifyRegion(R8WordBuilder b,Root root,Region actual,Reg extent,long alignment,Label bad){
+    static void verifyAdmittedRegionLocked(R8WordBuilder b,Root root,Region actual,Reg extent,long alignment,Label bad){
         for(Reg value:List.of(actual.receipt(),actual.allocation(),actual.generation(),actual.charge(),actual.owner(),actual.scope(),actual.scopeIdentity(),actual.lifetime(),extent))nonzero(b,value,bad);
         equal(b,actual.extent(),extent,bad);pointer(b,actual.address(),alignment,bad);b.pointer(actual.address(),actual.space());
         Reg allocation=lookup(b,table(b,root.directory(),ALLOCATION,bad),actual.allocation(),bad);

@@ -96,17 +96,17 @@ final class R8NativeSymbolAddress {
         release(b,lock);b.jump(ready);b.mark(bad);release(b,lock);b.jump(invalid);b.mark(ready);b.move(destination.registers().get(0),descriptorId);
     }
     static void emitFunctionRef(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Slot destination,Reg descriptorId,long typeIndex,R8NativeHelperPlans.FunctionRegistry registry,Reg moduleGeneration,Label invalid){
-        requireFunctionShape(operation,destination);emitFunctionRef(b,context,operation,destination,descriptorId,typeIndex,registry.functionIndex(R8TypedCore.text(operation.node().attributes(),"function_id")),moduleGeneration,invalid);
+        requireFunctionShape(operation,destination);emitFunctionRef(b,context,operation,destination,descriptorId,typeIndex,registry.codeIndex(R8TypedCore.text(operation.node().attributes(),"function_id")),moduleGeneration,invalid);
     }
     /** Resolve the unique preprovisioned descriptor when the immutable plan contains its code identity rather than descriptor ID. */
     static void lookupFunctionRef(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Slot destination,long typeIndex,long codeIdentity,Reg moduleGeneration,Label invalid){
         requireFunctionShape(operation,destination);lookupFunctionDescriptor(b,context,destination,typeIndex,codeIdentity,moduleGeneration,invalid);
     }
     static void lookupFunctionRef(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Slot destination,long typeIndex,R8NativeHelperPlans.FunctionRegistry registry,Reg moduleGeneration,Label invalid){
-        requireFunctionShape(operation,destination);lookupFunctionDescriptor(b,context,destination,typeIndex,registry.functionIndex(R8TypedCore.text(operation.node().attributes(),"function_id")),moduleGeneration,invalid);
+        requireFunctionShape(operation,destination);lookupFunctionDescriptor(b,context,destination,typeIndex,registry.codeIndex(R8TypedCore.text(operation.node().attributes(),"function_id")),moduleGeneration,invalid);
     }
     static void emitSymbolicFunctionConstant(R8WordBuilder b,NativeContext context,Slot destination,R8LogicalValue.SymbolicAddress value,Binding binding,long typeIndex,R8NativeHelperPlans.FunctionRegistry registry,Reg moduleGeneration,Label invalid){
-        Request request=binding.request();if(request.target()!=b.target()||value.type().kind()!=TypeKind.FUNCTION_REF||!value.type().equals(destination.type())||destination.registers().size()!=1||value.addend().signum()!=0||request.addend().signum()!=0||!value.moduleId().equals(request.moduleId())||!value.symbolId().equals(request.logicalSymbolId()))throw invalid("Exact accepted symbolic function reference differs");lookupFunctionDescriptor(b,context,destination,typeIndex,registry.functionIndex(value.symbolId()),moduleGeneration,invalid);
+        Request request=binding.request();if(request.target()!=b.target()||value.type().kind()!=TypeKind.FUNCTION_REF||!value.type().equals(destination.type())||destination.registers().size()!=1||value.addend().signum()!=0||request.addend().signum()!=0||!value.moduleId().equals(request.moduleId())||!value.symbolId().equals(request.logicalSymbolId()))throw invalid("Exact accepted symbolic function reference differs");lookupFunctionDescriptor(b,context,destination,typeIndex,registry.codeIndex(value.symbolId()),moduleGeneration,invalid);
     }
     private static void lookupFunctionDescriptor(R8WordBuilder b,NativeContext context,Slot destination,long typeIndex,long codeIdentity,Reg moduleGeneration,Label invalid){
         if(typeIndex<0||codeIdentity<=0)throw invalid("Missing actual function/type registry identity");nonzero(b,moduleGeneration,invalid);Reg root=directory(b,context,invalid),lock=directoryLock(b,root),result=b.literal(0),index=b.literal(0);

@@ -247,6 +247,36 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     private final Map<String,NativeReceiptSlot> nativeReceiptSlots=new LinkedHashMap<>();
     private final Set<R8GuardChannel.Ref> nativeReceiptRetentions=new HashSet<>();
+    private final Map<R8GuardChannel.Ref,NativeReceiptSlot> nativeServiceEvidenceReservations=new LinkedHashMap<>();
+    synchronized void registerNativeServiceEvidenceReservation(R8GuardChannel.Ref reservation,NativeReceiptSlot slot){
+        verifyNativeReceiptSlot(slot);verifyControllerNativeProof(reservation);
+        Map<String,Object> proof=readNativeAdmissionContent(reservation);
+        if(!"ACTUAL_NATIVE_SERVICE_OBSERVATION_RESERVATION".equals(proof.get("kind"))||!slot.artifact().equals(proof.get("slot_artifact_id"))
+                ||!Boolean.TRUE.equals(proof.get("actual_write_reserved"))||slot.state!=NativeReceiptSlot.State.RESERVED
+                ||nativeServiceEvidenceReservations.containsValue(slot)||nativeServiceEvidenceReservations.putIfAbsent(reservation,slot)!=null)
+            throw blocked("Actual native service observation reservation is already registered or incomplete");
+    }
+    synchronized void settleNativeServiceEvidenceReservation(R8GuardChannel.Ref reservation,R8GuardChannel.Ref settlement){
+        NativeReceiptSlot slot=nativeServiceEvidenceReservations.get(reservation);if(slot==null)throw blocked("Actual native service evidence reservation unavailable");
+        verifyControllerNativeProof(settlement);Map<String,Object> actual=readNativeAdmissionContent(settlement);
+        if(!reservation.wire().equals(actual.get("actual_observation_reservation_ref")))throw blocked("Actual service evidence settlement belongs to another reservation");
+        if("ACTUAL_NATIVE_SERVICE_OBSERVATION_DURABLE_ACK".equals(actual.get("kind"))){
+            R8GuardChannel.Ref observed=R8GuardChannel.Ref.read(actual.get("service_observation_ref"));
+            verifyControllerNativeProof(observed);
+            if(slot.state!=NativeReceiptSlot.State.WRITTEN||!slot.artifact().equals(observed.artifactId())||!observed.sha256().equals(actual.get("verified_sha256"))
+                    ||!Long.toString(observed.sizeBytes()).equals(actual.get("verified_size_bytes"))||!Boolean.TRUE.equals(actual.get("actual_force_and_independent_readback")))
+                throw blocked("Actual native service observation durable acknowledgement differs");
+        }else if(!"ACTUAL_NATIVE_SERVICE_OBSERVATION_UNUSED_SETTLEMENT".equals(actual.get("kind"))||slot.state!=NativeReceiptSlot.State.CANCELLED
+                ||!slot.artifact().equals(actual.get("slot_artifact_id"))||!Boolean.TRUE.equals(actual.get("actual_no_artifact_created"))){
+            throw blocked("Actual native service observation unused settlement differs");
+        }
+        nativeServiceEvidenceReservations.remove(reservation);
+    }
+    synchronized void holdNativeServiceEvidenceReservation(R8GuardChannel.Ref reservation){
+        NativeReceiptSlot slot=nativeServiceEvidenceReservations.get(reservation);
+        if(slot==null)throw blocked("Actual native service evidence reservation custody unavailable");
+        holdNativeReceiptSlot(slot);stopRequested=true;
+    }
     synchronized void registerNativeReceiptRetention(R8GuardChannel.Ref reservation){
         verifyControllerNativeProof(reservation);Map<String,Object> source=readNativeAdmissionContent(reservation);if(!"ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_RESERVATION".equals(source.get("kind"))||!nativeReceiptRetentions.add(reservation))throw blocked("Actual private-call retention reservation unavailable or already registered");
     }
@@ -290,7 +320,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     private void holdOutstandingNativeReceiptSlots(){
         for(NativeReceiptSlot slot:nativeReceiptSlots.values())if(slot.state==NativeReceiptSlot.State.RESERVED||slot.state==NativeReceiptSlot.State.WRITING){holdNativeReceiptSlot(slot);stopRequested=true;}
-        if(!nativeReceiptRetentions.isEmpty())stopRequested=true;
+        if(!nativeReceiptRetentions.isEmpty()||!nativeServiceEvidenceReservations.isEmpty())stopRequested=true;
     }
     synchronized void bindRestrictedEvidenceStage(R8PrivateStage restricted,R8Policy.Grant retention,R8Budget retentionBudget) {
         if(monitor!=null||restrictedEvidence!=null||retention==grant||retentionBudget==budget||retention.profile()!=retentionBudget.profile())

@@ -73,9 +73,12 @@ final class R8NativeHelperPlans implements R8LegalIR.HelperAuthority {
         FrameShape terminalWordFrame(String role,List<String> wordIds){return owner.serviceTerminalWords(this,role,wordIds);}
         FrameShape terminalTypedFrame(String role,Type type){return owner.serviceTerminalTyped(this,role,type);}
     }
-    record FunctionRegistry(Map<String,Long> functionIndices,long normalKind,long typedExceptionKind,ContentRef registryRef){
-        FunctionRegistry{functionIndices=Map.copyOf(functionIndices);distinctIndices(functionIndices);if(functionIndices.values().stream().anyMatch(n->n<=0)||normalKind<=0||typedExceptionKind<=0||normalKind==typedExceptionKind)throw invalid("Actual positive distinct protected function/outcome indices required");Objects.requireNonNull(registryRef);}
+    record FunctionRegistry(Map<String,Long> functionIndices,Map<String,Long> importCodeIndices,long normalKind,long typedExceptionKind,ContentRef registryRef){
+        FunctionRegistry(Map<String,Long> functionIndices,long normalKind,long typedExceptionKind,ContentRef registryRef){this(functionIndices,Map.of(),normalKind,typedExceptionKind,registryRef);}
+        FunctionRegistry{functionIndices=Map.copyOf(functionIndices);importCodeIndices=Map.copyOf(importCodeIndices);distinctIndices(functionIndices);distinctIndices(importCodeIndices);Set<Long> functionValues=new HashSet<>(functionIndices.values());if(functionIndices.values().stream().anyMatch(n->n<=0)||importCodeIndices.values().stream().anyMatch(n->n<=0||functionValues.contains(n))||normalKind<=0||typedExceptionKind<=0||normalKind==typedExceptionKind)throw invalid("Actual positive distinct protected function/import/outcome indices required");Objects.requireNonNull(registryRef);}
         long functionIndex(String id){Long index=functionIndices.get(id);if(index==null)throw invalid("Actual private function registry entry unavailable: "+id);return index;}
+        long importCodeIndex(String id){Long index=importCodeIndices.get(id);if(index==null)throw invalid("Actual resolved function import code identity unavailable: "+id);return index;}
+        long codeIndex(String id){Long local=functionIndices.get(id),imported=importCodeIndices.get(id);if((local==null)==(imported==null))throw invalid("Exact distinct function or import code identity required: "+id);return local==null?imported:local;}
     }
     static final class FunctionEntry {
         private final R8NativeHelperPlans owner;private final Function function;private final long functionIndex;private final FunctionRegistry registry;private final ContentRef signature,ref;private final FrameShape args,result;

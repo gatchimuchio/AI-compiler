@@ -1,5 +1,6 @@
 package aic;
 
+import aic.R8EvidenceStore.ContentRef;
 import aic.R8MachineIR.Label;
 import aic.R8MachineIR.Reg;
 import aic.R8NativeFrameAdmission.*;
@@ -28,6 +29,7 @@ final class R8NativeProtectedCalls {
     record Calling(Frames frames,FrameTicket ticket){Calling{Objects.requireNonNull(frames);Objects.requireNonNull(ticket);}}
     record HelperEntering(Frames frames,Reg planAddress,Reg frameReservation,Reg sourceSite,Reg sourceSlot,Reg sourceOrdinal){}
     record HelperCalling(Frames frames,Reg reservation,Reg originalSite,Reg originalSlot,Reg originalOrdinal){}
+    record FunctionAddressPlan(String logicalId,long codeIdentity,R8TypedCore.Function function,R8ModuleResolver.Import imported,ContentRef registry){FunctionAddressPlan{Objects.requireNonNull(logicalId);Objects.requireNonNull(function);Objects.requireNonNull(registry);}}
     record PublicEntry(R8NativePublicWrapper.Binding binding,R8NativePublicWrapper.Provider provider){PublicEntry{Objects.requireNonNull(binding);Objects.requireNonNull(provider);}}
     record PhaseEvidence(Reg observation,Map<String,Reg> fields){
         PhaseEvidence{Objects.requireNonNull(observation);fields=Map.copyOf(fields);}
@@ -203,6 +205,15 @@ final class R8NativeProtectedCalls {
     boolean importedFunctionAlias(R8LegalIR.Operation operation){
         return producer.sourceCalls(operation).isEmpty()&&producer.externalCalls(operation).size()==1;
     }
+    FunctionAddressPlan functionAddressPlan(R8LegalIR.Operation operation,R8TypedCore.Signature signature){
+        require(operation.node()!=null&&operation.opcode().equals("function.address")&&operation.source().module().equals(graph.moduleId()),"Actual function.address source differs");String id=R8TypedCore.text(operation.node().attributes(),"function_id");var local=graph.functions().get(id);R8ModuleResolver.Import imported=null;R8TypedCore.Function selected=local;
+        if(local==null){var matches=producer.resolvedGraph().resolution().imports().stream().filter(i->i.owner()==graph&&i.declaration().id().equals(id)&&i.module()!=null&&i.function()!=null).toList();require(matches.size()==1,"Actual function.address AIC import resolution unavailable");imported=matches.get(0);selected=imported.function();producer.store().verifyPresent(imported.evidence());}
+        require(R8ForeignBinding.signatureHash(signature,check).equals(R8ForeignBinding.signatureHash(selected.signature(),check)),"Actual function.address exact resolved signature differs");long index=producer.registry().functions().codeIndex(id);return new FunctionAddressPlan(id,index,selected,imported,producer.registry().functions().registryRef());
+    }
+    void verifyFunctionAddress(R8WordBuilder b,R8NativeManagedLowering.Environment caller,Slot destination,FunctionAddressPlan plan,R8NativeActorResultTransport.FunctionGrant actual,Label unknown){
+        require(caller.graph()==graph&&plan.registry().equals(producer.registry().functions().registryRef())&&destination.type().kind()==R8TypedCore.TypeKind.FUNCTION_REF&&destination.registers().size()==1,"Actual function.address descriptor target or registry differs");var value=new R8NativeManagedLowering.ValueShape(destination.type(),List.of(new R8NativeManagedLowering.Piece(actual.descriptor(),0,64)));Reg directory=R8NativeGuardLowering.directory(b,caller.context(),unknown),gate=directoryLock(b,directory);Label bad=b.label("function-address-protected-descriptor-invalid"),ready=b.label("function-address-protected-descriptor-verified");acquire(b,gate);
+        R8NativeActorResultTransport.function(b,caller,directory,value,actual,bad);constant(b,actual.code(),plan.codeIdentity(),bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,actual.module(),"MODULE",graph.moduleId(),bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,actual.function(),plan.imported()==null?"FUNCTION":"IMPORT",plan.logicalId(),bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);b.move(destination.registers().get(0),actual.descriptor());
+    }
     Resolution resolve(R8WordBuilder b,R8LegalIR.Operation operation,String kind,Resolution observed,Label unknown){
         List<R8NativePlanProducer.Call> local=producer.sourceCalls(operation);List<FunctionCall> external=producer.externalCalls(operation);
         if(kind.equals("FUNCTION")&&!local.isEmpty()){
@@ -213,17 +224,30 @@ final class R8NativeProtectedCalls {
         for(var call:local){long count=observed.candidates().stream().filter(c->c.plan()==call.actual()).count();require(count==1,"Actual selected local private callee absent from complete source registry");candidates.add(producer.candidate(call));}
         for(FunctionCall call:external){List<Candidate> matching=observed.candidates().stream().filter(c->c.plan()==call).toList();require(matching.size()==1,"Actual selected imported private callee absent from complete source registry");var link=Objects.requireNonNull(material.externalPrivateLink(call),"Actual imported semantic code/immutable plan linkage absent");var observedCandidate=matching.get(0);require(observedCandidate.planAddress().evidence().equals(link.plan().evidence()),"Actual imported immutable CallPlan address differs from product internal linkage");candidates.add(new Candidate(call,observedCandidate.target(),link.plan()));}
         require(candidates.size()==observed.candidates().size(),"Actual observed callee population exceeds immutable admitted module registry");
-        if(kind.equals("VALUE")){require(observed.selectedIndex()!=null&&observed.selectedOrdinal()!=null&&observed.selectedPlanAddress()!=null,"Actual protected function-ref selection missing");for(int i=0;i<candidates.size();i++)require(candidates.get(i).plan()==observed.candidates().get(i).plan(),"Actual selected ordinal belongs to another immutable ordered candidate population");nonzero(b,observed.selectedIndex(),unknown);nonzero(b,observed.selectedOrdinal(),unknown);nonzero(b,observed.selectedPlanAddress(),unknown);return new Resolution(candidates,observed.selectedIndex(),observed.selectedOrdinal(),observed.selectedPlanAddress());}
+        if(kind.equals("VALUE")){require(observed.selectedIndex()!=null&&observed.selectedOrdinal()!=null&&observed.selectedPlanAddress()!=null&&observed.indirectIdentity()!=null,"Actual protected function-ref selection missing");for(int i=0;i<candidates.size();i++)require(candidates.get(i).plan()==observed.candidates().get(i).plan(),"Actual selected ordinal belongs to another immutable ordered candidate population");nonzero(b,observed.selectedIndex(),unknown);nonzero(b,observed.selectedOrdinal(),unknown);nonzero(b,observed.selectedPlanAddress(),unknown);return new Resolution(candidates,observed.selectedIndex(),observed.selectedOrdinal(),observed.selectedPlanAddress(),observed.indirectIdentity());}
         require(candidates.size()==1,"Actual fixed imported private target population differs");
         if(observed.selectedIndex()!=null)constant(b,observed.selectedIndex(),candidates.get(0).plan().entry().functionIndex(),unknown);
         return new Resolution(candidates,null);
     }
-    Reservation reserve(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Reg planAddress,Admission admission,Label refused){
+    /** Reobserve the exact protected descriptor and selected owning function, including the admitted D10 import alias. */
+    void verifyIndirect(R8WordBuilder b,R8NativeManagedLowering.Environment caller,R8NativeManagedLowering.ValueShape descriptor,Candidate selected,R8NativeFunctionTransport.IndirectIdentity identity,Label unknown){
+        require(caller.graph()==graph&&identity!=null,"Actual indirect callable descriptor source differs");var grant=identity.descriptor();var entry=selected.plan().entry();Reg directory=R8NativeGuardLowering.directory(b,caller.context(),unknown),gate=directoryLock(b,directory);Label bad=b.label("private-indirect-function-unresolved"),ready=b.label("private-indirect-function-verified");acquire(b,gate);
+        R8NativeActorResultTransport.function(b,caller,directory,descriptor,grant,bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,identity.calleeModule(),"MODULE",entry.graph().moduleId(),bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,identity.calleeFunction(),"FUNCTION",entry.function().id(),bad);
+        Table identities=table(b,directory,"IdentityRecord",bad);Reg selectedFunction=lookup(b,identities,identity.calleeFunction(),bad),selectedGeneration=lookup(b,identities,identity.calleeGeneration(),bad);equal(b,field(b,selectedFunction,"IdentityRecord","module_index"),identity.calleeModule(),bad);expectedField(b,selectedGeneration,"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","MODULE_GENERATION"),bad);equal(b,field(b,selectedGeneration,"IdentityRecord","module_index"),identity.calleeModule(),bad);
+        if(entry.graph()==graph){equal(b,grant.module(),identity.calleeModule(),bad);equal(b,grant.function(),identity.calleeFunction(),bad);equal(b,grant.moduleGeneration(),identity.calleeGeneration(),bad);constant(b,grant.code(),entry.functionIndex(),bad);}
+        else{
+            var link=Objects.requireNonNull(material.externalPrivateLink(selected.plan()),"Actual caller-side indirect import linkage absent");String importId=Json.text(producer.store().readJson(link.proof()).get("actual_import_id"));Reg descriptorIdentity=lookup(b,identities,grant.function(),bad);Label imported=b.label("private-indirect-import-alias"),matched=b.label("private-indirect-owner-matched");b.branchZero(eq(b,field(b,descriptorIdentity,"IdentityRecord","namespace_kind"),b.literal(R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","FUNCTION"))),imported);
+            equal(b,grant.module(),identity.calleeModule(),bad);equal(b,grant.function(),identity.calleeFunction(),bad);equal(b,grant.moduleGeneration(),identity.calleeGeneration(),bad);constant(b,grant.code(),entry.functionIndex(),bad);b.jump(matched);
+            b.mark(imported);R8NativeActorWorkerThunk.exactIdentity(b,directory,grant.module(),"MODULE",graph.moduleId(),bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,grant.function(),"IMPORT",importId,bad);equal(b,field(b,descriptorIdentity,"IdentityRecord","module_index"),grant.module(),bad);constant(b,grant.code(),producer.registry().functions().importCodeIndex(importId),bad);b.mark(matched);
+        }
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+    }
+    Reservation reserve(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Reg planAddress,Admission admission,R8NativeFunctionTransport.IndirectIdentity selectedIdentity,Label refused){
         Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,caller.context(),refused);
         Calling actual=Objects.requireNonNull(material.call(b,caller,root,operation,selected,prepared,admission,refused));equal(b,actual.ticket().ticket(),prepared.actualTicket(),refused);
         FunctionEntry entry=selected.plan().entry();R8NativeValueFrame.validateRegisters(b,entry.graph(),entry.args(),prepared.arguments(),refused);
         ReceiptMaterial provider=receipts();var proof=Objects.requireNonNull(provider.outgoing(b,caller,root,operation,selected,prepared,actual,planAddress,admission,refused));
-        equal(b,proof.ticket().id(),prepared.actualTicket(),refused);
+        equal(b,proof.ticket().id(),prepared.actualTicket(),refused);if(selectedIdentity!=null){equal(b,proof.callee().module(),selectedIdentity.calleeModule(),refused);equal(b,proof.callee().moduleGeneration(),selectedIdentity.calleeGeneration(),refused);}
         Reservation reservation=reserveActual(b,caller,root,selected.plan(),actual,planAddress,proof,R8NativePrivateReceipts.SourceKind.SEMANTIC_CALL,refused);
         Map<String,Reservation> current=callers.computeIfAbsent(b,ignored->new LinkedHashMap<>());
         require(current.putIfAbsent(prepared.actualTicket().register().name(),reservation)==null,"Duplicate actual outgoing private frame reservation construction");return reservation;

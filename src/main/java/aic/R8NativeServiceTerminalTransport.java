@@ -22,9 +22,6 @@ import static aic.R8NativeServiceTerminalRegistry.*;
 /** Actual adopted D15 service-terminal frame decoding, typed witness custody and publication binding. */
 final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAssembler.Authority {
     private static final int COMPLETED=0,KNOWN_ERROR=1,PARTIAL=2,NOT_STARTED=3,UNKNOWN=4;
-    record ProjectionIdentities(long error,long normal,long partial,long normalLayout,long partialLayout){
-        ProjectionIdentities{if(error<=0||normal<0||partial<0||normalLayout<0||partialLayout<0)throw invalid("Invalid actual service terminal projection identities");}
-    }
     /** Installed native observer operations, each with independent actual provenance. No method constructs terminal facts. */
     interface Physical extends PhysicalRegistry {
         void verifyDiagnosticLocked(R8WordBuilder b,Root root,Prepared prepared,Provider provider,Ticket ticket,Fields evidence,Label unresolved);
@@ -47,31 +44,26 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
     private final Prepared prepared;
     private final ContentRef registration;
     private final Provider provider;
-    private final ProjectionIdentities projections;
     private final Physical physical;
     private final Map<R8WordBuilder,Witness> emitted=new IdentityHashMap<>();
 
-    private R8NativeServiceTerminalTransport(Prepared prepared,ContentRef registration,Provider provider,ProjectionIdentities projections,Physical physical){
-        this.prepared=Objects.requireNonNull(prepared);this.registration=Objects.requireNonNull(registration);this.provider=Objects.requireNonNull(provider);this.projections=Objects.requireNonNull(projections);this.physical=Objects.requireNonNull(physical);
+    private R8NativeServiceTerminalTransport(Prepared prepared,ContentRef registration,Provider provider,Physical physical){
+        this.prepared=Objects.requireNonNull(prepared);this.registration=Objects.requireNonNull(registration);this.provider=Objects.requireNonNull(provider);this.physical=Objects.requireNonNull(physical);
     }
-    static Source bind(Prepared prepared,ContentRef registration,Provider provider,ProjectionIdentities projections,Physical physical){
-        return new Source(registration,new R8NativeServiceTerminalTransport(prepared,registration,provider,projections,physical));
+    static Source bind(Prepared prepared,ContentRef registration,Provider provider,Physical physical){
+        return new Source(registration,new R8NativeServiceTerminalTransport(prepared,registration,provider,physical));
     }
     @Override public void verifyRegistration(Context context,SelectedRecipe recipe,Source selected){
         if(context!=prepared.context()||!recipe.equals(prepared.recipe())||selected.authority()!=this||!registration.equals(selected.registration()))throw invalid("Actual terminal observer belongs to another accepted compiler occurrence");
         context.store().verifyPresent(registration);context.store().verifyPresent(prepared.reference());
         Map<String,Object> doc=context.store().readJson(registration);
         if(!prepared.reference().wire().equals(doc.get("terminal_layout_ref"))||!Archive.sha256(R8Product.current().asset(R8NativeServiceTerminalGeometry.ASSET)).equals(doc.get("adopted_transport_sha256")))throw invalid("Actual service observer registration lacks adopted terminal transport layout");
-        Map<String,Object> actual=new LinkedHashMap<>();actual.put("provider_registration_id",Long.toString(provider.registration()));actual.put("provider_generation",Long.toString(provider.generation()));
-        provider.immutable().forEach((key,value)->actual.put(key,Long.toString(value)));
-        actual.put("error_projection_identity",Long.toString(projections.error()));actual.put("normal_projection_identity",Long.toString(projections.normal()));actual.put("partial_projection_identity",Long.toString(projections.partial()));
-        actual.put("normal_layout_identity",Long.toString(projections.normalLayout()));actual.put("partial_layout_identity",Long.toString(projections.partialLayout()));
-        if(!actual.equals(doc.get("terminal_provider_identity")))throw invalid("Actual service terminal observer projection/provider registration differs");
-        checkProjectionIdentity(prepared.normal(),projections.normal(),projections.normalLayout());checkProjectionIdentity(prepared.partial(),projections.partial(),projections.partialLayout());
+        if(!provider.wire().equals(doc.get("terminal_provider_identity")))throw invalid("Actual service terminal observer immutable provider registration differs");
+        Map<String,ContentRef> refs=provider.registryRefs();context.store().verifyPresent(provider.installation());for(ContentRef ref:refs.values())if(ref.present())context.store().verifyPresent(ref);
+        Map<String,ContentRef> expected=Map.of("service_binding_ref",context.binding().ref(),"selected_recipe_ref",recipe.recipeRef(),"helper_signature_ref",context.helper().signature(),"guard_binding_ref",context.guard(),"runtime_profile_ref",context.runtimeProfile());
+        expected.forEach((name,value)->{if(!value.equals(refs.get(name)))throw invalid("Actual terminal observer pinned lineage differs "+name);});
+        ContentRef count=refs.get("adopted_count_unit_ref"),specialization=prepared.countSpecialization();if(count.present()!=(specialization!=null&&specialization.present())||count.present()&&!count.equals(specialization))throw invalid("Actual terminal observer count specialization reference differs");
         physical.verifyInstallation(prepared,registration,provider);
-    }
-    private static void checkProjectionIdentity(Projection projection,long identity,long layout){
-        if(projection.present()!=(identity>0)||projection.present()!=(layout>0))throw invalid("Actual terminal projection layout identity presence differs");
     }
     @Override public Snapshot reserve(R8WordBuilder b,NativeContext caller,Root root,IdentityCurrent current,Snapshot source,Label unavailable){
         Ticket actual=R8NativeServiceTerminalRegistry.reserve(b,caller,root,prepared,provider,physical,current,source,unavailable);
@@ -147,7 +139,7 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
     }
     private void verifyEvidence(R8WordBuilder b,Locked locked,Fields control,Fields words,Snapshot source,Reg tag,Reg rawError,Label bad){
         constant(b,words.get("format_version"),1,bad);constant(b,words.get("detail_kind"),prepared.profile().code(),bad);constant(b,words.get("detail_word_count"),prepared.detailWords(),bad);
-        constant(b,words.get("error_word_count"),prepared.error().words(),bad);constant(b,words.get("error_projection_identity"),projections.error(),bad);constant(b,words.get("count_unit_code"),prepared.countUnit().code(),bad);
+        constant(b,words.get("error_word_count"),prepared.error().words(),bad);equal(b,words.get("error_projection_identity"),locked.actualProvider().errorProjection(),bad);constant(b,words.get("count_unit_code"),prepared.countUnit().code(),bad);
         for(String field:List.of("ticket_id","record_generation","provider_registration_id","provider_generation","runtime_instance","run_ledger_identity","ledger_generation","authority_id","actor_id","actor_generation","actor_scope","worker_id","worker_generation","source_site","semantic_sequence","admission_ordinal","semantic_outcome_reservation_id","semantic_outcome_sequence","reservation_receipt_id","provider_admission_id","terminal_receipt_id"))equal(b,words.get(field),locked.ticket().get(field),bad);
         equal(b,words.get("terminal_observation_id"),locked.ticket().get("transition_observation_id"),bad);equal(b,words.get("provider_terminal_commit_receipt_id"),locked.ticket().get("terminal_commit_receipt_id"),bad);
         equal(b,words.get("service_observation_retention_ticket_id"),locked.ticket().get("retention_ticket_id"),bad);equal(b,words.get("start_observation_receipt_id"),control.get("start_observation_id"),bad);
@@ -211,14 +203,14 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
     private void readCarrier(R8WordBuilder b,Root root,Ticket actual,Locked locked,Fields words,Reg tag,List<Region> common,List<Reg> normal,List<Reg> partial,Label bad){
         Reg kind=words.get("result_carrier_kind");atMost(b,kind,b.literal(3),bad);Label done=b.label("terminal-carrier-verified"),other=b.label("terminal-carrier-non-completed"),noPayload=b.label("terminal-carrier-no-payload");
         b.branchZero(eq(b,tag,b.literal(COMPLETED)),other);
-        if(prepared.normal().present()){carrier(b,root,actual,locked,words,prepared.normal(),projections.normal(),projections.normalLayout(),common,normal,bad);b.jump(done);}else b.jump(noPayload);
+        if(prepared.normal().present()){carrier(b,root,actual,locked,words,prepared.normal(),locked.actualProvider().normalProjection(),locked.actualProvider().normalLayout(),common,normal,bad);b.jump(done);}else b.jump(noPayload);
         b.mark(other);b.branchZero(eq(b,tag,b.literal(PARTIAL)),noPayload);
-        if(prepared.partial().present()){carrier(b,root,actual,locked,words,prepared.partial(),projections.partial(),projections.partialLayout(),common,partial,bad);b.jump(done);}else b.jump(bad);
+        if(prepared.partial().present()){carrier(b,root,actual,locked,words,prepared.partial(),locked.actualProvider().partialProjection(),locked.actualProvider().partialLayout(),common,partial,bad);b.jump(done);}else b.jump(bad);
         b.mark(noPayload);constant(b,kind,0,bad);for(String name:List.of("result_carrier_identity","result_carrier_generation","result_carrier_layout_identity","result_type_registry_index","result_projection_identity","carrier_observation_receipt_id"))constant(b,words.get(name),0,bad);
         absentRole(b,locked,5,bad);absentRole(b,locked,6,bad);b.mark(done);
     }
-    private void carrier(R8WordBuilder b,Root root,Ticket actual,Locked locked,Fields words,Projection projection,long projectionId,long layoutId,List<Region> common,List<Reg> destination,Label bad){
-        Reg kind=words.get("result_carrier_kind"),event=words.get("effect_event_id");nonzero(b,kind,bad);constant(b,words.get("result_projection_identity"),projectionId,bad);
+    private void carrier(R8WordBuilder b,Root root,Ticket actual,Locked locked,Fields words,Projection projection,Reg projectionId,Reg layoutId,List<Region> common,List<Reg> destination,Label bad){
+        Reg kind=words.get("result_carrier_kind"),event=words.get("effect_event_id");nonzero(b,kind,bad);equal(b,words.get("result_projection_identity"),projectionId,bad);
         constant(b,words.get("result_type_registry_index"),projection.frame().slots().get(0).typeIndex(),bad);
         checkedReceipt(b,root,actual,locked,words,"carrier_observation_receipt_id","TYPED_RESULT",event,bad);
         Label physicalCarrier=b.label("terminal-physical-typed-carrier"),done=b.label("terminal-typed-carrier-captured");b.branchZero(eq(b,kind,b.literal(3)),physicalCarrier);
@@ -227,7 +219,7 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
             List<Reg> projected=closedWords(projection,words);Slot value=typed(projection,projected);R8NativeValueFrame.validateCanonicalInactiveRegisters(b,prepared.context().accepted().graph(),projection.frame(),List.of(value),bad);
             physical.verifyTypedValueLocked(b,root,prepared,provider,actual,"CLOSED_EVIDENCE_PROJECTION",value,words.get("typed_result_receipt_id"),bad);R8NativeValueLowering.copy(b,destination,projected);b.jump(done);
         }else b.jump(bad);
-        b.mark(physicalCarrier);nonzero(b,words.get("result_carrier_identity"),bad);nonzero(b,words.get("result_carrier_generation"),bad);constant(b,words.get("result_carrier_layout_identity"),layoutId,bad);
+        b.mark(physicalCarrier);nonzero(b,words.get("result_carrier_identity"),bad);nonzero(b,words.get("result_carrier_generation"),bad);equal(b,words.get("result_carrier_layout_identity"),layoutId,bad);
         Region frame=role(b,root,actual,locked,5,"CARRIER_FRAME",projection.frame(),false,bad),bitmap=null;
         if(projection.frame().initBitmapBytes()>0){bitmap=role(b,root,actual,locked,6,"CARRIER_BITMAP",projection.frame(),true,bad);disjoint(b,frame,bitmap,bad);}else absentRole(b,locked,6,bad);
         for(Region r:common){disjoint(b,r,frame,bad);if(bitmap!=null)disjoint(b,r,bitmap,bad);}

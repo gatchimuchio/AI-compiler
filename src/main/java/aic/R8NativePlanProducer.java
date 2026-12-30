@@ -67,11 +67,11 @@ final class R8NativePlanProducer {
         registry=buildRegistry();
     }
     private Registry buildRegistry(){
-        Map<String,Long> opcodes=indices(R8Product.current().opcodeIds().stream().sorted().toList(),0),types,functions;ContentRef resolvedProof;
-        if(resolved==null){types=indices(accepted.graph().types().keySet().stream().sorted().toList(),1);functions=indices(accepted.graph().functions().keySet().stream().sorted().toList(),1);resolvedProof=ContentRef.notCreated("Standalone single-module registry");}
-        else{var population=R8NativeResolvedIndices.build(store,resolved,accepted.graph(),budget,id("resolved-native-registry"),check);types=population.local().types();functions=population.local().functions();resolvedProof=population.proof();}
-        ContentRef actual=evidence("native-registry",Json.obj("kind","NATIVE_COMPILED_IDENTITY_REGISTRY","state","COMPILE_PLAN","typed_ir_ref",accepted.typedRef().wire(),"runtime_profile_ref",runtimeProfile.wire(),"target_abi",abi,"target_abi_ref",abiRef.wire(),"resolved_protected_population_ref",resolvedProof.wire(),"opcode_ordinals",decimal(opcodes),"type_indices",decimal(types),"function_indices",decimal(functions),"packet_kinds",Json.obj("NORMAL_RESULT","1","TYPED_EXCEPTION","2"),"runtime_registration","NOT_RUN"));
-        return new Registry(new R8NativeHelperPlans.RegistryBinding(opcodes,types,abi,actual),new R8NativeHelperPlans.FunctionRegistry(functions,1,2,actual),actual);
+        Map<String,Long> opcodes=indices(R8Product.current().opcodeIds().stream().sorted().toList(),0),types,functions,importCodes;ContentRef resolvedProof;
+        if(resolved==null){types=indices(accepted.graph().types().keySet().stream().sorted().toList(),1);functions=indices(accepted.graph().functions().keySet().stream().sorted().toList(),1);importCodes=Map.of();resolvedProof=ContentRef.notCreated("Standalone single-module registry");}
+        else{var population=R8NativeResolvedIndices.build(store,resolved,accepted.graph(),budget,id("resolved-native-registry"),check);types=population.local().types();functions=population.local().functions();importCodes=population.local().importCodes();resolvedProof=population.proof();}
+        ContentRef actual=evidence("native-registry",Json.obj("kind","NATIVE_COMPILED_IDENTITY_REGISTRY","state","COMPILE_PLAN","typed_ir_ref",accepted.typedRef().wire(),"runtime_profile_ref",runtimeProfile.wire(),"target_abi",abi,"target_abi_ref",abiRef.wire(),"resolved_protected_population_ref",resolvedProof.wire(),"opcode_ordinals",decimal(opcodes),"type_indices",decimal(types),"function_indices",decimal(functions),"import_code_indices",decimal(importCodes),"packet_kinds",Json.obj("NORMAL_RESULT","1","TYPED_EXCEPTION","2"),"runtime_registration","NOT_RUN"));
+        return new Registry(new R8NativeHelperPlans.RegistryBinding(opcodes,types,abi,actual),new R8NativeHelperPlans.FunctionRegistry(functions,importCodes,1,2,actual),actual);
     }
     private static Map<String,Long> indices(List<String> identities,long first){
         Map<String,Long> out=new LinkedHashMap<>();long next=first;for(String id:identities)require(out.putIfAbsent(id,next++)==null,"Duplicate exact native registry identity");return out;

@@ -8,7 +8,7 @@ import java.util.*;
 
 /** Independent controller custody of actual native service-terminal evidence and its D19 slot. */
 final class R8NativeServiceEvidenceRegistry {
-    private enum State { RESERVED, RETAINING, RETAINED, UNKNOWN }
+    private enum State { RESERVED, RETAINING, RETAINED, CANCELLED, UNKNOWN }
     record Key(BigInteger provider,BigInteger providerGeneration,BigInteger ticket,BigInteger generation,
                BigInteger site,BigInteger semanticSequence,long ordinal,BigInteger outcomeReservation,
                BigInteger outcomeSequence,BigInteger retentionTicket){
@@ -79,12 +79,13 @@ final class R8NativeServiceEvidenceRegistry {
             Ref reservation=supervisor.retainMetadata("native-service-observation-reservation",Json.obj("kind","ACTUAL_NATIVE_SERVICE_OBSERVATION_RESERVATION","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"runtime_identity",runtime(),
                     "key",key.wire(),"actual_ticket_reservation_ref",a.actualTicketReservation().wire(),"slot_artifact_id",slot.artifact(),
                     "maximum_bytes",Long.toString(maximumBytes),"maximum_write_bytes",Long.toString(maximumWriteBytes),"actual_write_reserved",true));
+            supervisor.registerNativeServiceEvidenceReservation(reservation,slot);
             Ticket result=new Ticket(a,slot,reservation);tickets.put(key,result);ticketIds.add(key.ticket());return result;
         }catch(RuntimeException failure){supervisor.holdNativeReceiptSlot(slot);throw failure;}
     }
     synchronized Registered register(Ticket ticket,Capture capture){
         own(ticket);
-        try{return registerActual(ticket,capture);}catch(RuntimeException failure){ticket.state=State.UNKNOWN;supervisor.holdNativeReceiptSlot(ticket.slot);throw failure;}
+        try{return registerActual(ticket,capture);}catch(RuntimeException failure){ticket.state=State.UNKNOWN;supervisor.holdNativeServiceEvidenceReservation(ticket.reservation);throw failure;}
     }
     private Registered registerActual(Ticket ticket,Capture capture){
         Admission a=ticket.admission;Key key=a.key();
@@ -122,7 +123,7 @@ final class R8NativeServiceEvidenceRegistry {
     /** Durable canonical bytes are accepted only from the independently captured typed observation. */
     synchronized Retained retain(Ticket ticket,Ref actualProjection,Ref actualBody,Map<Integer,BigInteger> roles,Ref predecessor){
         own(ticket);ticket.state=State.RETAINING;
-        try{return retainActual(ticket,actualProjection,actualBody,roles,predecessor);}catch(RuntimeException failure){ticket.state=State.UNKNOWN;supervisor.holdNativeReceiptSlot(ticket.slot);throw failure;}
+        try{return retainActual(ticket,actualProjection,actualBody,roles,predecessor);}catch(RuntimeException failure){ticket.state=State.UNKNOWN;supervisor.holdNativeServiceEvidenceReservation(ticket.reservation);throw failure;}
     }
     private Retained retainActual(Ticket ticket,Ref actualProjection,Ref actualBody,Map<Integer,BigInteger> roles,Ref predecessor){
         Admission a=ticket.admission;Key key=a.key();
@@ -194,11 +195,26 @@ final class R8NativeServiceEvidenceRegistry {
                 "service_observation_ref",stored.wire(),"source_receipt_registry_entries",selected,"parents",parents.stream().map(ContentRef::wire).toList(),
                 "verified_size_bytes",Long.toString(stored.sizeBytes()),"verified_sha256",stored.sha256(),
                 "actual_force_and_independent_readback",true));
+        supervisor.settleNativeServiceEvidenceReservation(ticket.reservation,ack);
         ticket.state=State.RETAINED;events.put(ticket.event,stored);
         return new Retained(ackId,ack,stored,content(stored),List.copyOf(parents));
     }
+    synchronized Ref cancelUnstarted(Ticket ticket,Ref actualUnused){
+        own(ticket);
+        try{
+            Map<String,Object> actual=proof(actualUnused,"ACTUAL_NATIVE_SERVICE_OBSERVATION_PROVED_UNUSED",ticket.admission.key());
+            same(actual,"actual_observation_reservation_ref",ticket.reservation.wire());
+            same(actual,"slot_artifact_id",ticket.slot.artifact());
+            same(actual,"actual_ticket_never_started",true);same(actual,"actual_no_result_visibility",true);
+            require(ticket.receipts.isEmpty()&&ticket.event==null,"Actual service ticket has receipt or effect observation");
+            supervisor.cancelUnusedNativeReceiptSlot(ticket.slot);
+            Ref settlement=supervisor.retainMetadata("native-service-observation-unused-settlement",Json.obj("kind","ACTUAL_NATIVE_SERVICE_OBSERVATION_UNUSED_SETTLEMENT","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"runtime_identity",runtime(),
+                    "key",ticket.admission.key().wire(),"actual_observation_reservation_ref",ticket.reservation.wire(),"actual_unused_proof_ref",actualUnused.wire(),"slot_artifact_id",ticket.slot.artifact(),"actual_no_artifact_created",true));
+            supervisor.settleNativeServiceEvidenceReservation(ticket.reservation,settlement);ticket.state=State.CANCELLED;return settlement;
+        }catch(RuntimeException failure){ticket.state=State.UNKNOWN;supervisor.holdNativeServiceEvidenceReservation(ticket.reservation);throw failure;}
+    }
     synchronized void holdUnknown(Ticket ticket){
-        own(ticket);ticket.state=State.UNKNOWN;supervisor.holdNativeReceiptSlot(ticket.slot);
+        own(ticket);ticket.state=State.UNKNOWN;supervisor.holdNativeServiceEvidenceReservation(ticket.reservation);
     }
     private long nextIdentity(){long id=nextControllerIdentity;nextControllerIdentity=Math.addExact(id,1);return id;}
     private void own(Ticket ticket){require(ticket!=null&&tickets.get(ticket.admission.key())==ticket&&ticket.state==State.RESERVED,"Actual native service terminal evidence ticket unavailable");}
