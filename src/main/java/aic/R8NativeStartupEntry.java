@@ -37,7 +37,7 @@ final class R8NativeStartupEntry {
     /** Actual retained typed user/initialization disposition and process exit-intent evidence. */
     record Primary(Reg observation,Reg exitIntent){}
     record Finished(Reg exitCode,Reg observation,Reg logicalRetirementStatus,Reg logicalRetirementObservation){}
-    interface Provider extends R8NativeRuntimeTablesBootstrap.StartupSource {
+    interface Provider extends R8NativeRuntimeTablesBootstrap.StartupSource,R8NativeStaticImportInitialization.Authority {
         MainAdmission admitMain(R8WordBuilder b,Binding binding,NativeInput input,Label refused,Label unknown);
         Reg initializeStatic(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Label unknown);
         R8NativeLifecycleRegistry.Authority lifecycleAuthority();
@@ -92,6 +92,7 @@ final class R8NativeStartupEntry {
         for(Reg proof:List.of(admitted.startupObservation(),admitted.physicalStackGrant(),admitted.actualInputBank(),admitted.inputObservation()))nonzero(b,proof,refused);
         Root root=calls.initializeStartupRoot(b,provider,admitted.startupObservation(),unknown);
         Reg absent=b.literal(0);NativeContext context=new NativeContext(root.context(),absent,absent,absent);
+        R8NativeStaticImportInitialization.emit(b,root,sections.staticImportInitialization(),provider,ids,refused,unknown);
         Reg staticReady=Objects.requireNonNull(provider.initializeStatic(b,binding,root,admitted,unknown));nonzero(b,staticReady,unknown);
         var instance=R8NativeLifecycleRegistry.initialize(b,context,root,lifecycle,provider.lifecycleAuthority(),unknown,unknown);
         require((reaper!=null)==R8NativeActorReaperThunk.required(lifecycle.resolved),"Actual complete root graph reaper registration differs");

@@ -28,6 +28,11 @@ final class R8NativeResolvedCompilation {
         for(Unit unit:ordered)unit.compilation().prepareEntries(unit.legal(),unit.passes(),sites,siteCatalog);List<R8NativeExternalIncomingMaterial.Peer> peers=ordered.stream().map(u->u.compilation().peer()).toList();
         for(Unit unit:ordered)unit.compilation().prepareOwned(peers.stream().filter(p->p.legal().graph()!=unit.legal().graph()).toList());
         for(Unit unit:ordered)sections.get(unit.legal().graph()).bindResolvedFunctionImports(resolved,sections);
+        List<R8NativeStaticImportInitialization.Entry> staticImports=new ArrayList<>();
+        for(Unit unit:ordered)staticImports.addAll(sections.get(unit.legal().graph()).prepareStaticImportInitialization(resolved));
+        var staticImportPlan=R8NativeStaticImportInitialization.bind(store,resolved,staticImports,root.compilation().budgetProfile(),
+                root.compilation().resolvedArtifactId("static-import-initialization"),check);
+        for(Unit unit:ordered)sections.get(unit.legal().graph()).installStaticImportInitialization(staticImportPlan);
         List<R8NativeCompilerMaterial.OwningCallback> callbacks=new ArrayList<>();for(Unit unit:ordered)callbacks.addAll(unit.compilation().material().publishOwningCallbacks());
         List<SemanticCall> semantic=new ArrayList<>();for(Unit unit:ordered)semantic.addAll(semanticCalls(store,resolved,unit,byGraph,check));
         Map<Graph,R8NativeSelector.Boundary> selected=new IdentityHashMap<>();for(Unit unit:ordered){check.check();Graph caller=unit.legal().graph();var compilation=unit.compilation();var lifecycle=new LinkedHashMap<String,LifecycleCall>();if(caller==resolved.resolution().root().graph()&&compilation.requiresExternalLifecycle())for(var occurrences:List.of(resolved.lifecycle().init(),resolved.lifecycle().fini()))for(var occurrence:occurrences)if(occurrence.module().graph()!=caller){var owner=byGraph.get(occurrence.module().graph());var plan=owner.compilation().material().owningLifecycle(occurrence);var actual=new LifecycleCall(occurrence,plan,owner.compilation().publishOwningLifecycle(occurrence,plan));if(lifecycle.putIfAbsent(occurrence.occurrenceId(),actual)!=null)throw invalid("Duplicate actual dependency lifecycle occurrence");}
