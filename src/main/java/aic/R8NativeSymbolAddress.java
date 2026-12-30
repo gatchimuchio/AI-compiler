@@ -34,17 +34,24 @@ final class R8NativeSymbolAddress {
         String placement=Json.text(proof.get("resolution"));switch(request.route()){
             case DIRECT_LOCAL->{if(!Set.of("LOCAL_DEFINITION","NONPREEMPTIBLE_DEFINITION").contains(placement))throw invalid("Direct symbol address lacks actual nonpreemptible definition authority");}
             case IMPORT_INDIRECT->{
-                if(!"REGISTERED_IMPORT_POINTER_SLOT".equals(placement)||!request.objectSymbolId().equals(proof.get("relocation_symbol_id")))throw invalid("Native import address lacks exact registered pointer-slot authority");
+                boolean got="LINKER_IMPORT_GOT".equals(placement),coff="REGISTERED_IMPORT_POINTER_SLOT".equals(placement);
+                if((!got&&!coff)||!request.objectSymbolId().equals(proof.get("relocation_symbol_id")))throw invalid("Native import address lacks exact registered pointer-slot authority");
                 ContentRef slot=ContentRef.read(proof.get("import_slot_ref")),logical=ContentRef.read(proof.get("logical_import_resolution_ref"));present(store,slot);present(store,logical);
                 Map<String,Object> plan=store.readJson(slot),primary=store.readJson(parents.get(0)),alias=store.readJson(logical);
-                if(!Set.of(Target.T_WX,Target.T_WA).contains(request.target())||!slot.equals(parents.get(1))||!"NATIVE_COFF_IMPORT_POINTER_SLOT".equals(plan.get("kind"))
+                Map<String,Object> nativeSymbol=Json.object(primary.get("native_symbol"));String nativeName=Json.text(nativeSymbol.get("native_name"));
+                boolean targetPlan=coff?Set.of(Target.T_WX,Target.T_WA).contains(request.target())&&"NATIVE_COFF_IMPORT_POINTER_SLOT".equals(plan.get("kind"))
+                        &&Objects.equals(plan.get("slot_name"),"__imp_"+nativeName)
+                        :Set.of(Target.T_LX,Target.T_LA,Target.T_LR,Target.T_MX,Target.T_MA).contains(request.target())&&"NATIVE_IMPORT_GOT_PLAN".equals(plan.get("kind"))
+                        &&nativeName.equals(plan.get("native_symbol_name"));
+                if(!targetPlan||!slot.equals(parents.get(1))||!"COMPILE_PLAN".equals(plan.get("state"))
                         ||!request.target().id.equals(plan.get("target"))||!request.objectSymbolId().equals(plan.get("symbol_id"))
                         ||!parents.get(0).wire().equals(plan.get("import_resolution_ref"))||!parents.get(2).wire().equals(plan.get("dependency_ref"))
                         ||!"ResolvedImport".equals(primary.get("kind"))||!"ResolvedImport".equals(alias.get("kind"))
                         ||!request.moduleId().equals(alias.get("owner_module"))||!request.logicalSymbolId().equals(alias.get("import_id"))
                         ||!Objects.equals(primary.get("native_symbol"),alias.get("native_symbol"))||!Objects.equals(primary.get("expected_symbol"),alias.get("expected_symbol"))
                         ||!parents.get(2).wire().equals(alias.get("dependency_resolution"))||!parents.get(2).wire().equals(primary.get("dependency_resolution"))
-                        ||!Objects.equals(plan.get("slot_name"),"__imp_"+Json.text(plan.get("native_export_name"))))throw invalid("Actual Windows import pointer-slot authority differs");
+                        ||!Objects.equals(nativeSymbol.get("declaration_ref"),plan.get("native_declaration_ref"))
+                        ||coff&&!nativeName.equals(plan.get("native_export_name")))throw invalid("Actual native import pointer-slot authority differs");
                 parents.add(slot);parents.add(logical);
             }
             case GOT_DEFINITION->{

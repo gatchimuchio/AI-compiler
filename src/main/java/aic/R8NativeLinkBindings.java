@@ -293,7 +293,19 @@ final class R8NativeLinkBindings {
                                         &&selected.nativeSymbol().declaration().wire().equals(plan.get("native_declaration_ref"))
                                         &&selected.evidence().wire().equals(plan.get("import_resolution_ref"))
                                         &&selected.dependency().proof().wire().equals(plan.get("dependency_ref")),"Actual emitted Windows data import slot plan differs");
-                    }else require(symbol.name().equals(selected.nativeSymbol().nativeName()),"Actual emitted native import name differs from locked native declaration");
+                    }else {
+                        require(symbol.name().equals(selected.nativeSymbol().nativeName()),"Actual emitted native import name differs from locked native declaration");
+                        if(Boolean.TRUE.equals(symbol.attributes().get("native_import_got"))){
+                            require(target!=Target.T_WX&&target!=Target.T_WA&&symbol.kind().equals("OBJECT")&&symbol.visibility().equals("DEFAULT")
+                                            &&"DATA".equals(R8TypedCore.text(selected.declaration().syntax(),"kind")),"Actual native data import GOT target or kind differs");
+                            ContentRef got=ContentRef.read(symbol.attributes().get("native_import_got_ref"));store.verifyPresent(got);Map<String,Object> plan=store.readJson(got);
+                            require("NATIVE_IMPORT_GOT_PLAN".equals(plan.get("kind"))&&"COMPILE_PLAN".equals(plan.get("state"))&&target.id.equals(plan.get("target"))
+                                            &&symbol.id().equals(plan.get("symbol_id"))&&symbol.name().equals(plan.get("native_symbol_name"))
+                                            &&selected.nativeSymbol().declaration().wire().equals(plan.get("native_declaration_ref"))
+                                            &&selected.evidence().wire().equals(plan.get("import_resolution_ref"))
+                                            &&selected.dependency().proof().wire().equals(plan.get("dependency_ref")),"Actual native data import GOT plan differs from D10");
+                        }
+                    }
                 }
                 if(selected.dependency().module()==null)require(abi.equals(locks.get(dependencyId(selected.dependency())).lock().abiSha256()),"Actual imported symbol ABI differs from admitted native dependency ABI");
                 dependency=dependencyId(selected.dependency());declaration=selected.evidence();version=version(Json.object(selected.expected().get("symbol_version")));
