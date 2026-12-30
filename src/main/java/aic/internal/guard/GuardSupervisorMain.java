@@ -2,11 +2,10 @@ package aic.internal.guard;
 
 import aic.R8GuardAssembly;
 
-/** Fixed private same-JAR supervisor entrypoint. */
+/** Fixed same-JAR entry for the private guarded supervisor. */
 public final class GuardSupervisorMain {
     private GuardSupervisorMain() {}
     public static void main(String[] args) {
-        int result=R8GuardAssembly.runPrivate(args);
-        if(result!=0)System.exit(result);
+        System.exit(R8GuardAssembly.runPrivate(args));
     }
 }
