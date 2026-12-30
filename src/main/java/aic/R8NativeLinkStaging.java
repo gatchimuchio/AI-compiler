@@ -22,6 +22,38 @@ final class R8NativeLinkStaging {
                   ContentRef sections, ContentRef relocations, List<Obligation> adapterObligations) {
         Result { objects = List.copyOf(objects); adapterObligations = List.copyOf(adapterObligations); }
     }
+    record Selection(R8NativeLinkBindings.Bound bindings, Result staging) {
+        Selection { Objects.requireNonNull(bindings); Objects.requireNonNull(staging); }
+    }
+
+    /** Resolve and stage the actual completed object population against the retained D10 graph. */
+    static Selection select(R8EvidenceStore store,R8StageJournal journal,R8ModuleResolver.ResolvedGraph resolved,
+            List<R8NativeObjectPipeline.Written> written,List<R8NativeLinkBindings.RuntimeRegistration> startup,
+            long logicalBase,long maximumBytes,R8Budget.Profile budget,String prefix,Checkpoint check){
+        check.check();store.checkpointGuarded();require(!written.isEmpty()&&maximumBytes>0
+                &&maximumBytes<=budget.cap("total_artifact_bytes"),"Actual native object selection population or bound differs");
+        var target=resolved.resolution().root().graph().target();
+        List<R8NativeLinkBindings.ObjectEvidence> objects=new ArrayList<>();List<Source> sources=new ArrayList<>();
+        Set<String> exports=new LinkedHashSet<>();
+        for(var item:written){
+            check.check();var actual=item.actual();
+            require(journal.view(item.operation()).status()==R8StageJournal.Status.PASS
+                    &&item.encoded().lower().context().actualPlatform().compilerInstallation().resolved()==resolved
+                    &&journal.requireOutput(item.operation(),R8StageJournal.Role.OBJECT,"ACTUAL_OBJECT_BYTES").equals(actual.emitted().objectRef()),
+                    "Actual native object is not the completed selected build occurrence");
+            objects.add(actual);var output=actual.emitted();
+            sources.add(new Source(actual.id(),output.objectRef(),output.formatRef(),output.sourceMap()));
+            for(var export:actual.exports())exports.add(export.nativeName());
+        }
+        var bindings=R8NativeLinkBindings.bind(store,target,resolved,objects,startup,budget,prefix+"-bindings",check);
+        List<R8StaticLinker.Input> inputs=bindings.objects().values().stream()
+                .map(R8StaticLinker.ObjectInput::new).map(x->(R8StaticLinker.Input)x).toList();
+        var request=new R8StaticLinker.Request(target,inputs,List.copyOf(exports),false,logicalBase,maximumBytes,
+                bindings.approvedSelections(),bindings.dependencies());
+        var selected=R8StaticLinker.resolve(request,check);
+        ContentRef proof=evidence(store,budget,prefix+"-selection",selected.wire(),check);
+        return new Selection(bindings,retain(store,selected,proof,sources,budget,prefix+"-staged",check));
+    }
 
     private record Span(long oldOffset, long size, long newOffset, String kind, List<String> sources) {
         Span { sources = List.copyOf(sources); }
