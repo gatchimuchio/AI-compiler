@@ -12,6 +12,14 @@ import java.util.Set;
 /** Worker-side native action client. Every external effect uses the exact private supervisor protocol. */
 final class R8NativeProcessClient {
     private static final String PROTOCOL="DP20_RevisedProviderProtocol.schema.json";
+    record LaunchAdmission(R8HostProviders.Launch launch,List<R8EffectBroker.RootNeed> roots,
+            List<R8NativeProcessBrokerProvider.Output> outputs,Map<String,Long> globalCounters,
+            Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effects,List<String> controls,
+            ContentRef separatePermission,java.time.Instant expiry){
+        LaunchAdmission{Objects.requireNonNull(launch);Objects.requireNonNull(separatePermission);Objects.requireNonNull(expiry);
+            roots=List.copyOf(roots);outputs=List.copyOf(outputs);globalCounters=Map.copyOf(globalCounters);
+            effects=Map.copyOf(effects);controls=List.copyOf(controls);}
+    }
     record Plan(String operationId,String actorId,String attemptId,R8EffectBroker.Operation operation,ContentRef payload,
                 ContentRef target,ContentRef reservation,ContentRef permission,List<ContentRef> roots,List<String> controls,Instant expires){
         Plan{for(Object value:List.of(operationId,actorId,operation,payload,target,reservation,permission,expires))Objects.requireNonNull(value);roots=List.copyOf(roots);controls=List.copyOf(controls);if(!Set.of(R8EffectBroker.Operation.LINK,R8EffectBroker.Operation.SIGN,R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(operation))throw invalid("Unsupported native process action");}
@@ -24,6 +32,18 @@ final class R8NativeProcessClient {
     private final R8GuardWorker.Session worker;private final R8EvidenceStore store;
     R8NativeProcessClient(R8GuardWorker.Session worker,R8EvidenceStore store){this.worker=Objects.requireNonNull(worker);this.store=Objects.requireNonNull(store);}
     String physicalActorId(){return worker.physicalActorId();}
+    static List<ContentRef> scopedRoots(R8EvidenceStore store,R8Policy.Grant grant,List<R8EffectBroker.RootNeed> roots){
+        List<ContentRef> result=new ArrayList<>();Set<R8GuardChannel.Ref> seen=new java.util.HashSet<>();
+        for(var need:roots){grant.requireRoot(need.access(),need.path(),need.existing());
+            if(seen.add(need.scope())){
+                ContentRef ref=store.references().stream().filter(ContentRef::present)
+                        .filter(r->r.artifactId().equals(need.scope().artifactId())&&store.guardRef(r).equals(need.scope()))
+                        .findFirst().orElseThrow(()->invalid("Actual native root scope is not registered"));
+                store.verifyPresent(ref);result.add(ref);
+            }
+        }
+        return List.copyOf(result);
+    }
     private static AicException invalid(String reason){return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
     private static void require(boolean condition,String reason){if(!condition)throw invalid(reason);}
     private static void same(Object expected,Object actual,String what){require(Objects.equals(expected,actual),"Actual native "+what+" differs");}

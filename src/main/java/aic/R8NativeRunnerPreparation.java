@@ -19,10 +19,6 @@ final class R8NativeRunnerPreparation {
                  ContentRef abiWitnessPlan,ContentRef inputBinding){
         Scope{for(Object value:List.of(target,targetProfile,hostProfile,providerProfile,resourceProfile,resourceIdentity,authorization,guard,abiWitnessPlan,inputBinding))Objects.requireNonNull(value);targetProfile=Map.copyOf(targetProfile);hostProfile=Map.copyOf(hostProfile);resourceIdentity=Map.copyOf(resourceIdentity);}
     }
-    record LaunchAdmission(R8HostProviders.Launch launch,List<RootNeed> roots,List<Output> outputs,Map<String,Long> globalCounters,
-                           Map<EffectKey,Usage> effects,List<String> controls,ContentRef separatePermission,Instant expiry){
-        LaunchAdmission{Objects.requireNonNull(launch);Objects.requireNonNull(separatePermission);Objects.requireNonNull(expiry);roots=List.copyOf(roots);outputs=List.copyOf(outputs);globalCounters=Map.copyOf(globalCounters);effects=Map.copyOf(effects);controls=List.copyOf(controls);}
-    }
     record Prepared(ContentRef admission,R8NativeProcessClient.Plan action,String stdoutSlot,String stderrSlot,R8NativeRunWitnessProducer witnesses){
         Prepared{for(Object value:List.of(admission,action,stdoutSlot,stderrSlot,witnesses))Objects.requireNonNull(value);
             require(admission.equals(action.payload())&&!stdoutSlot.equals(stderrSlot),"Actual prepared native execution bindings differ");}
@@ -79,7 +75,7 @@ final class R8NativeRunnerPreparation {
 
     static Prepared prepare(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8NativeProcessClient client,R8Policy.Grant grant,
                             R8Product.ArtifactKind kind,ContentRef artifact,ContentRef executable,R8NativeLinkPipeline.Result linked,ContentRef consumer,List<ContentRef> dependencies,
-                            ContentRef input,Scope scope,LaunchAdmission admitted,String prefix,R8SymbolJson.Checkpoint check){
+                            ContentRef input,Scope scope,R8NativeProcessClient.LaunchAdmission admitted,String prefix,R8SymbolJson.Checkpoint check){
         check.check();store.checkpointGuarded();require(operation.stage()==R8Product.Stage.EXECUTE&&journal.view(operation).status()==R8StageJournal.Status.READY,"Actual ready native EXECUTE operation required");
         R8Policy.Action permission=grant.operation()==R8Product.Operation.VERIFY?R8Policy.Action.VERIFY:R8Policy.Action.EXECUTE;grant.require(permission);grant.require(R8Policy.Action.WRITE_STAGING);
         store.requireGuardedAdmission(scope.guard(),scope.authorization(),scope.resourceProfile());store.requireGuardProviderProfile(scope.providerProfile());
@@ -105,9 +101,7 @@ final class R8NativeRunnerPreparation {
         ContentRef runner=evidence(store,grant.profile(),prefix+"-runner",Json.obj("kind","ACTUAL_SCOPED_NATIVE_RUNNER","state","ADMITTED_PLAN","execution_kind","LOCAL_NATIVE","target_profile",scope.targetProfile(),"host_profile",scope.hostProfile(),"actual_provider_profile_ref",scope.providerProfile().wire(),"actual_executable_ref",executable.wire(),"native_link_evidence",linkedEvidence,"input_binding_ref",scope.inputBinding().wire(),"abi_witness_plan_ref",scope.abiWitnessPlan().wire(),"program_path",launch.executionPath().toString()),check);
         ContentRef admission=R8NativeRunObservation.retainAdmission(store,prefix+"-admission",new R8NativeRunObservation.Admission(kind,grant.target(),scope.targetProfile(),scope.hostProfile(),runner,artifact,executable,consumer,dependencies,input,argv,env,workdir,scope.authorization(),scope.resourceIdentity(),scope.guard()));
         Set<String> effects=admitted.effects().keySet().stream().map(EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());require(launch.effects().equals(effects),"Exact declared native service effect population differs from launch");
-        List<ContentRef> rootRefs=new ArrayList<>();Set<R8GuardChannel.Ref> seen=new HashSet<>();for(RootNeed need:admitted.roots()){
-            grant.requireRoot(need.access(),need.path(),need.existing());if(seen.add(need.scope())){ContentRef ref=store.references().stream().filter(ContentRef::present).filter(r->r.artifactId().equals(need.scope().artifactId())&&store.guardRef(r).equals(need.scope())).findFirst().orElseThrow(()->invalid("Actual native root scope is not registered"));store.verifyPresent(ref);rootRefs.add(ref);}
-        }
+        List<ContentRef> rootRefs=R8NativeProcessClient.scopedRoots(store,grant,admitted.roots());
         Output stdout=stream(admitted.outputs(),launch.approvedRoot(),launch.stdout()),stderr=stream(admitted.outputs(),launch.approvedRoot(),launch.stderr());require(!stdout.slot().equals(stderr.slot()),"Native stdout/stderr must use distinct admitted output slots");
         ContentRef proposal=client.propose(prefix+"-launch-proposal",operation.id(),launch,admitted.roots(),admitted.outputs(),admitted.globalCounters(),admitted.effects());
         var action=new R8NativeProcessClient.Plan(operation.id(),client.physicalActorId(),operation.attemptId(),R8EffectBroker.Operation.valueOf(permission.name()),admission,scope.target(),proposal,admitted.separatePermission(),rootRefs,admitted.controls(),admitted.expiry());
