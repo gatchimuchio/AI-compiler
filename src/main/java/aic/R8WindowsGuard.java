@@ -10,6 +10,7 @@ import jdk.incubator.foreign.ResourceScope;
 import jdk.incubator.foreign.SymbolLookup;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.nio.file.Files;
@@ -121,6 +122,75 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             if(!access.tryLock())throw fail("Actual suspended root already has a protected mapping operation",false);
             try{verify(root);T result=operation.perform(retainedProcess,proof.evidence());verify(root);return result;}finally{access.unlock();closeIfIdle();}
         }
+        private record ImagePage(BigInteger base,BigInteger allocation,long size,int protection,int state,int type) {}
+        record ImagePlanObservation(BigInteger address,long rva,String imageSha256,String fileId,aic.R8GuardChannel.Ref gate,
+                                    Map<String,Object> page,byte[] bytes) {
+            ImagePlanObservation { page=Map.copyOf(page);bytes=bytes.clone(); }
+            @Override public byte[] bytes(){return bytes.clone();}
+        }
+        private BigInteger unsignedAddress(MemoryAddress address){
+            return new BigInteger(Long.toUnsignedString(address.toRawLongValue()));
+        }
+        private ImagePage imagePage(MemoryAddress process,BigInteger at)throws R8ExecutionGuard.GuardFailure{
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment value=mem(48,scope);
+                if(api.l("VirtualQueryEx",process,MemoryAddress.ofLong(at.longValue()),value.address(),48L)!=48L)
+                    throw fail("Actual native image page geometry unavailable",false);
+                return new ImagePage(unsignedAddress(getP(value,0)),unsignedAddress(getP(value,8)),getJ(value,24),
+                        getI(value,36),getI(value,32),getI(value,40));
+            }
+        }
+        private String mappedImageName(MemoryAddress process,BigInteger at)throws R8ExecutionGuard.GuardFailure{
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                int capacity=32768;MemorySegment value=mem(2L*capacity,scope);
+                int count=api.i("GetMappedFileNameW",process,MemoryAddress.ofLong(at.longValue()),value.address(),capacity);
+                if(count<=0||count>=capacity)throw fail("Actual native image mapping name unavailable",false);
+                StringBuilder result=new StringBuilder(count);
+                for(int i=0;i<count;i++)result.append((char)MemoryAccess.getShortAtOffset(value,2L*i));
+                if(result.indexOf("\0")>=0)throw fail("Actual native image mapping name invalid",false);
+                return result.toString();
+            }
+        }
+        private byte[] readImagePlan(MemoryAddress process,BigInteger at)throws R8ExecutionGuard.GuardFailure{
+            int size=R8NativeHelperPlans.CALL_PLAN_BYTES;
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment value=mem(size,scope),count=mem(8,scope);
+                api.ok("ReadProcessMemory",process,MemoryAddress.ofLong(at.longValue()),value.address(),(long)size,count.address());
+                if(getJ(count,0)!=size)throw fail("Actual native CallPlan read was partial",true);
+                return value.toByteArray();
+            }
+        }
+        /** Observe only the linked immutable CallPlan in the retained root executable. */
+        ImagePlanObservation observeLiveImagePlan(R8ProtectedActorAuthority.LiveWindowsRoot live,BigInteger at,
+                long expectedRva,String expectedImageSha256,byte[] expected,R8SymbolJson.Checkpoint check)
+                throws R8ExecutionGuard.GuardFailure {
+            if(at==null||at.signum()<=0||at.bitLength()>64||expectedRva<0||expectedRva>0xffffffffL
+                    ||expected==null||expected.length!=R8NativeHelperPlans.CALL_PLAN_BYTES)
+                throw fail("Exact linked native CallPlan geometry required",false);
+            byte[] requested=expected.clone();
+            return withLiveRoot(live,(process,gate)->{
+                check.check();
+                if(!imagePin.sha256().equals(expectedImageSha256))throw fail("Actual linked image differs from retained executable",false);
+                ImagePage before=imagePage(process,at);
+                BigInteger end=at.add(BigInteger.valueOf(requested.length));
+                if(before.size()<=0||before.base().compareTo(at)>0
+                        ||end.compareTo(before.base().add(BigInteger.valueOf(before.size())))>0
+                        ||!at.subtract(before.allocation()).equals(BigInteger.valueOf(expectedRva))
+                        ||before.protection()!=2||before.state()!=0x1000||before.type()!=0x1000000)
+                    throw fail("Actual native CallPlan is not in its read-only image region",false);
+                if(!imagePin.deviceName().equalsIgnoreCase(mappedImageName(process,at)))
+                    throw fail("Actual native CallPlan mapping differs from retained executable",false);
+                byte[] first=readImagePlan(process,at);check.check();
+                byte[] second=readImagePlan(process,at);ImagePage after=imagePage(process,at);
+                if(!before.equals(after)||!imagePin.deviceName().equalsIgnoreCase(mappedImageName(process,at))
+                        ||!Arrays.equals(requested,first)||!Arrays.equals(first,second))
+                    throw fail("Actual native CallPlan bytes or image mapping changed",false);
+                return new ImagePlanObservation(at,expectedRva,imagePin.sha256(),imagePin.fileId(),gate,
+                        Json.obj("allocation_base",before.allocation().toString(),"region_base",before.base().toString(),
+                                "region_bytes",Long.toString(before.size()),"protection",before.protection(),
+                                "state",before.state(),"type",before.type()),first);
+            });
+        }
         /** Reobserve the guard-owned process after resume without exposing a reusable process handle. */
         <T> T withLiveRoot(R8ProtectedActorAuthority.LiveWindowsRoot live,R8WindowsProtectedMapping.LiveOperation<T> operation)throws R8ExecutionGuard.GuardFailure{
             if(!access.tryLock())throw fail("Actual live native root already has a protected observation",false);
@@ -204,7 +274,9 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             bind("GetLastError",I);bind("GetActiveProcessorCount",I,S);
             bind("OpenProcess",P,I,I,I);bind("GetProcessTimes",I,P,P,P,P,P);
             bind("GetThreadId",I,P);bind("GetProcessIdOfThread",I,P);bind("GetThreadTimes",I,P,P,P,P,P);
-            bind("GetProcessMemoryInfo",I,P,P,I);bind("GetProcessImageFileNameW",I,P,P,I);bind("WaitForSingleObject",I,P,I);
+            bind("GetProcessMemoryInfo",I,P,P,I);bind("GetProcessImageFileNameW",I,P,P,I);
+            bind("GetMappedFileNameW",I,P,P,P,I);bind("VirtualQueryEx",J,P,P,P,J);bind("ReadProcessMemory",I,P,P,P,J,P);
+            bind("WaitForSingleObject",I,P,I);
             bind("GetExitCodeProcess",I,P,P);bind("TerminateProcess",I,P,I);
             bind("GetCurrentProcess",P);bind("IsWow64Process2",I,P,P,P);bind("OpenProcessToken",I,P,I,P);
             bind("DuplicateHandle",I,P,P,P,P,I,I,I);bind("CompareObjectHandles",I,P,P);bind("GetHandleInformation",I,P,P);
@@ -238,6 +310,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             catch(Throwable e){throw new IllegalStateException("Win32 invocation failed: "+name,e);}
         }
         int i(String name,Object... args){return (int)call(name,args);}
+        long l(String name,Object... args){return (long)call(name,args);}
         MemoryAddress p(String name,Object... args){return (MemoryAddress)call(name,args);}
         void ok(String name,Object... args) throws R8ExecutionGuard.GuardFailure {
             if(i(name,args)==0)throw fail(name+" Win32 error "+Integer.toUnsignedString(i("GetLastError")),false);

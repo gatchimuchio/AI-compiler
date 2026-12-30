@@ -34,10 +34,12 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
     record Views(R8ProtectedActorAuthority.LiveWindowsRoot live, View memoryDirectory, View directory, View records) {
         Views { for (Object value : List.of(live, memoryDirectory, directory, records)) Objects.requireNonNull(value); }
     }
-    /** Controller-produced observations, each independently bound to the actual native occurrence. */
-    record Material(Ref immutablePlanBinding, List<Ref> phaseBindings) {
+    /** Actual linked output and the selected plan, with independent phase observations. */
+    record Material(Ref linkRecord, Ref linkedContribution, Ref planBytes, String objectId, String symbolId,
+                    List<Ref> phaseBindings) {
         Material {
-            Objects.requireNonNull(immutablePlanBinding);
+            for (Object value : List.of(linkRecord, linkedContribution, planBytes, objectId, symbolId))
+                Objects.requireNonNull(value);
             phaseBindings = List.copyOf(phaseBindings);
         }
     }
@@ -108,20 +110,66 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 "Actual Windows receipt is not an unacknowledged terminal row");
         String rowHash = Archive.sha256(row);
         BigInteger ackId = BigInteger.valueOf(reservedAcknowledgementIdentity);
-        Map<String,Object> plan = proof(material.immutablePlanBinding(),
-                "ACTUAL_NATIVE_PRIVATE_CALL_IMMUTABLE_PLAN_BINDING");
-        ticket(plan, ticket);
-        same(plan, "target_grant_ref", target.observed().wire());
-        same(plan, "native_process_birth_ref", views.live().root().birth().observation().wire());
-        same(plan, "actual_immutable_call_plan_address", R8NativeReceiptRetention.read(row, 216).toString());
-        same(plan, "actual_target_bytes_observed", true);
-        Ref planBytes = Ref.read(plan.get("actual_call_plan_bytes_ref"));
+        Ref planBytes = material.planBytes();
         require(planBytes.sizeBytes() == R8NativeHelperPlans.CALL_PLAN_BYTES
                         && planBytes.mediaType().equals("application/octet-stream"),
                 "Actual immutable native CallPlan byte extent differs");
-        byte[] call = guard.readNativeAdmissionBytes(planBytes);
-        require(Arrays.equals(Arrays.copyOfRange(row, 224, 256), Arrays.copyOfRange(call, 120, 152)),
+        byte[] expected = guard.readNativeAdmissionBytes(planBytes);
+        Map<String,Object> link = guard.readNativeAdmissionContent(material.linkRecord());
+        Map<String,Object> contribution = guard.readNativeAdmissionContent(material.linkedContribution());
+        require("AIC.LinkRecord/2".equals(link.get("schema")) && "PASS".equals(link.get("state"))
+                        && heap.binding().plan().identity().get("run_id").equals(Json.object(link.get("identity")).get("run_id"))
+                        && "NATIVE_LINK_CONTRIBUTION_OBSERVATION".equals(contribution.get("kind"))
+                        && "OBSERVED".equals(contribution.get("state"))
+                        && Set.of("T-WX", "T-WA").contains(contribution.get("target")),
+                "Actual Windows linked CallPlan provenance differs");
+        var linked = R8EvidenceStore.ContentRef.read(link.get("relocation_resolution_ref"));
+        var image = R8EvidenceStore.ContentRef.read(link.get("output_ref"));
+        require(linked.present() && linked.sha256().equals(material.linkedContribution().sha256())
+                        && linked.sizeBytes() == material.linkedContribution().sizeBytes()
+                        && image.present() && image.equals(R8EvidenceStore.ContentRef.read(contribution.get("image_ref"))),
+                "Actual linked CallPlan image or contribution differs from the link record");
+        List<Map<String,Object>> plans = Json.array(contribution.get("immutable_private_call_plans")).stream()
+                .map(Json::object).filter(p -> material.objectId().equals(p.get("object_id"))
+                        && material.symbolId().equals(p.get("symbol_id"))).toList();
+        require(plans.size() == 1 && "READ_ONLY_BYTES_OBSERVED".equals(plans.get(0).get("state")),
+                "Actual selected linked CallPlan is not uniquely observed");
+        Map<String,Object> selected = plans.get(0);
+        var payload = R8EvidenceStore.ContentRef.read(selected.get("plan_bytes_ref"));
+        require(payload.present() && payload.sha256().equals(planBytes.sha256())
+                        && payload.sizeBytes() == planBytes.sizeBytes()
+                        && payload.sha256().equals(selected.get("actual_linked_sha256"))
+                        && Long.toString(planBytes.sizeBytes()).equals(selected.get("size_bytes")),
+                "Actual linked CallPlan payload differs");
+        long rva = R8Budget.unsigned(selected.get("image_relative_address"));
+        BigInteger address = R8NativeReceiptRetention.read(row, 216);
+        R8WindowsGuard.NativeRootGate gate = guard.nativeActorAuthority()
+                .liveWindowsGate(heap.binding().plan().operationId(), views.live());
+        R8WindowsGuard.NativeRootGate.ImagePlanObservation observed;
+        try {
+            observed = gate.observeLiveImagePlan(views.live(), address, rva, image.sha256(), expected, check);
+        } catch (R8ExecutionGuard.GuardFailure failure) {
+            var error = new AicException("E_ENFORCEMENT_UNAVAILABLE", "Actual Windows native CallPlan image observation unavailable");
+            error.addSuppressed(failure);
+            throw error;
+        }
+        byte[] call = observed.bytes();
+        require(observed.gate().equals(views.live().gate().evidence())
+                        && Arrays.equals(Arrays.copyOfRange(row, 224, 256), Arrays.copyOfRange(call, 120, 152)),
                 "Actual native receipt and immutable CallPlan authority digest differ");
+        Ref planBinding = guard.retainMetadata("native-private-call-immutable-plan-binding", Json.obj(
+                "kind", "ACTUAL_NATIVE_PRIVATE_CALL_IMMUTABLE_PLAN_BINDING", "identity", heap.binding().plan().identity(),
+                "lease_id", heap.lease().leaseId(), "ticket_id", ticket.identity().toString(),
+                "row_generation", ticket.generation().toString(), "target_grant_ref", target.observed().wire(),
+                "native_process_birth_ref", views.live().root().birth().observation().wire(),
+                "actual_root_gate_ref", observed.gate().wire(), "actual_link_record_ref", material.linkRecord().wire(),
+                "actual_linked_contribution_ref", material.linkedContribution().wire(),
+                "object_id", material.objectId(), "symbol_id", material.symbolId(),
+                "image_sha256", observed.imageSha256(), "image_file_id", observed.fileId(),
+                "image_relative_address", Long.toString(observed.rva()), "actual_image_page", observed.page(),
+                "actual_immutable_call_plan_address", observed.address().toString(),
+                "actual_call_plan_bytes_ref", planBytes.wire(), "actual_target_sha256", Archive.sha256(call),
+                "actual_target_bytes_observed", true));
         Map<String,BigInteger> required = R8NativeReceiptRetention.requiredEvidence(row);
         Set<String> seen = new HashSet<>();
         List<Observation> observations = new ArrayList<>();
@@ -173,7 +221,7 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 "actual_ticket_evidence_reservation_ref", ticketReservation.wire(),
                 "actual_acknowledgement_reservation_ref", ackReservation.wire(),
                 "actual_table_publication_ref", tablePublication.wire(),
-                "actual_immutable_plan_binding_ref", material.immutablePlanBinding().wire(),
+                "actual_immutable_plan_binding_ref", planBinding.wire(),
                 "actual_phase_binding_refs", material.phaseBindings().stream().map(Ref::wire).toList(),
                 "slot_artifact_id", slot, "ticket_id", ticket.identity().toString(),
                 "row_generation", ticket.generation().toString(), "acknowledgement_id", ackId.toString(),
