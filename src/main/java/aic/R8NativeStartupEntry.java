@@ -92,7 +92,7 @@ final class R8NativeStartupEntry {
         for(Reg proof:List.of(admitted.startupObservation(),admitted.physicalStackGrant(),admitted.actualInputBank(),admitted.inputObservation()))nonzero(b,proof,refused);
         Root root=calls.initializeStartupRoot(b,provider,admitted.startupObservation(),unknown);
         Reg absent=b.literal(0);NativeContext context=new NativeContext(root.context(),absent,absent,absent);
-        R8NativeStaticImportInitialization.emit(b,root,sections.staticImportInitialization(),ids,refused,unknown);
+        R8NativeStaticImportInitialization.emit(b,root,sections.staticImportInitialization(),legal.graph(),ids,refused,unknown);
         Reg staticReady=Objects.requireNonNull(provider.initializeStatic(b,binding,root,admitted,unknown));nonzero(b,staticReady,unknown);
         var instance=R8NativeLifecycleRegistry.initialize(b,context,root,lifecycle,provider.lifecycleAuthority(),unknown,unknown);
         require((reaper!=null)==R8NativeActorReaperThunk.required(lifecycle.resolved),"Actual complete root graph reaper registration differs");

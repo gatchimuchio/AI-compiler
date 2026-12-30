@@ -51,6 +51,16 @@ final class R8NativeStaticImportInitialization {
         R8ModuleResolver.ResolvedGraph resolved(){return resolved;}List<Entry> entries(){return entries;}ContentRef evidence(){return evidence;}
         R8NativeSymbolAddress.Binding state(){return state;}
     }
+    /** Root-local initialization may precede all entries only when no other module has a public function wrapper. */
+    static boolean rootEntryOnly(R8ModuleResolver.ResolvedGraph resolved,R8SymbolJson.Checkpoint check){
+        Graph root=resolved.resolution().root().graph();
+        for(var module:resolved.resolution().modules())if(module.graph()!=root)
+            for(var export:module.graph().exports().values()){
+                check.check();var symbol=R8TypedCore.record(export.syntax().field("symbol"));
+                if(R8TypedCore.text(symbol,"kind").equals("FUNCTION"))return false;
+            }
+        return true;
+    }
     static Plan bind(R8EvidenceStore store,R8ModuleResolver.ResolvedGraph resolved,List<Entry> entries,R8NativeSymbolAddress.Binding state,R8Budget.Profile budget,
                      String id,R8SymbolJson.Checkpoint check){
         store.verifyPresent(resolved.graphRef());store.verifyPresent(resolved.nativeLinkPlan());
@@ -66,9 +76,10 @@ final class R8NativeStaticImportInitialization {
                     ||!"8".equals(actual.get("size_bytes"))||!"8".equals(actual.get("alignment_bytes"))||!"0".equals(actual.get("initial_state")))
                 throw invalid("Actual private static import state differs");
         }
+        if(!entries.isEmpty()&&!rootEntryOnly(resolved,check))throw invalid("Static import initialization requires root-only public function entries");
         var seen=new LinkedHashSet<String>();
         for(Entry entry:entries){
-            check.check();if(resolved.resolution().modules().size()!=1||resolved.resolution().root().graph()!=entry.graph()
+            check.check();if(resolved.resolution().root().graph()!=entry.graph()
                     ||!seen.add(entry.globalId()+"/"+entry.offset()))throw invalid("Actual static import initialization population differs");
             for(ContentRef ref:List.of(entry.source().evidence(),entry.destination().evidence(),entry.staticSource(),entry.slotPlan(),entry.importResolution(),entry.dependency()))
                 store.verifyPresent(ref);
@@ -81,8 +92,10 @@ final class R8NativeStaticImportInitialization {
         return new Plan(resolved,entries,state,evidence);
     }
     /** A private per-image atomic state prevents duplicate initialization, including after an unresolved attempt. */
-    static void emit(R8WordBuilder b,Root root,Plan plan,Supplier<String> ids,Label denied,Label unknown){
+    static void emit(R8WordBuilder b,Root root,Plan plan,Graph emittingModule,Supplier<String> ids,Label denied,Label unknown){
         if(plan.entries().isEmpty())return;
+        if(plan.resolved().resolution().root().graph()!=emittingModule)
+            throw invalid("Static import initializer cannot reference root-local symbols from another object");
         Reg absent=b.literal(0);
         R8NativeFrameAdmission.verifyRoot(b,new NativeContext(root.context(),absent,absent,absent),root,denied);
         Reg state=b.fresh("static-import-state");R8NativeSymbolAddress.emitPrivate(b,state,plan.state(),ids,unknown);

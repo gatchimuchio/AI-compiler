@@ -778,6 +778,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     List<R8NativeStaticImportInitialization.Entry> prepareStaticImportInitialization(R8ModuleResolver.ResolvedGraph resolved){
         mutable();require(globalsPrepared&&staticImportPlan==null&&deferredStaticImports.isEmpty(),"Actual static import initialization preparation differs");
         if(!windows())return List.of();
+        boolean rootEntriesOnly=resolved.resolution().root().graph()==graph&&R8NativeStaticImportInitialization.rootEntryOnly(resolved,check);
         List<R8NativeStaticImportInitialization.Entry> result=new ArrayList<>();
         for(var image:staticImages.values())for(var relocation:image.relocations()){
             check.check();var address=relocation.address();
@@ -786,11 +787,13 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             SymbolSpec slot=importAddressSlots.getOrDefault(imported,imports.get(imported));
             if(resolution==null||slot==null||!Boolean.TRUE.equals(slot.attributes().get("native_import_pointer_slot")))continue;
             String id=image.global().id();SymbolSpec destination=globals.get(id);
+            // Only the root may own this initializer. Every public function entry must pass through it.
             // Public, read-only and TLS storage need distinct loader or thread initialization contracts.
-            if(resolved.resolution().modules().size()!=1||!image.storage().equals("DATA")||!image.mutability().equals("mutable")
+            if(resolved.resolution().root().graph()!=graph||!rootEntriesOnly
+                    ||!image.storage().equals("DATA")||!image.mutability().equals("mutable")
                     ||destination==null||!destination.binding().equals("LOCAL")||!globalAliases.getOrDefault(id,List.of()).isEmpty()
                     ||image.alignment().compareTo(BigInteger.valueOf(8))<0)
-                throw unavailable("Windows static import address requires private aligned process data in a single resolved module: "+id);
+                throw unavailable("Windows static import address requires root-private aligned process data and root-only public function entries: "+id);
             long offset=relocation.offset().longValueExact(),size=image.layout().size().longValueExact();
             require(relocation.width()==8&&offset>=0&&offset%8==0&&size>=8&&offset<=size-8,"Actual Windows static import pointer extent differs");
             ContentRef slotPlan=ContentRef.read(slot.attributes().get("native_import_slot_ref"));proof(slotPlan);

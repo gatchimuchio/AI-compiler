@@ -147,7 +147,7 @@ final class R8NativePublicWrapper {
         Root current=protectedCalls.root(b,null,deny);Admission admission=Objects.requireNonNull(provider.admit(b,binding,current,deny,unknown));
         require(admission.root().equals(current),"Actual wrapper provider must consume independent current-worker root material");
         require(admission.physical().callerContract().equals(binding.exportProof())&&admission.physical().physicalAdmissionPlan().equals(binding.placement()),"Actual native caller authority differs from declared wrapper");
-        R8NativeStaticImportInitialization.emit(b,current,sections.staticImportInitialization(),ids,deny,unknown);
+        R8NativeStaticImportInitialization.emit(b,current,sections.staticImportInitialization(),legal.graph(),ids,deny,unknown);
         Reg planAddress=b.fresh("wrapper-private-plan-address");R8NativeSymbolAddress.emitPrivate(b,planAddress,binding.call().address(),ids,deny);
         R8NativeAbiTransfer.Arguments incoming;List<Slot> decoded;
         if(cursor==null){incoming=R8NativeAbiTransfer.read(b,captured,admission.physical(),store,provider,deny,unknown);decoded=R8NativeCursorDecode.decodeFixed(b,entry,incoming,binding.inputConversions(),provider,deny,unknown);}
