@@ -131,7 +131,9 @@ final class R8NativeLinkContribution {
             if(!section.name().equals(".CRT$XIU")||!section.kind().equals("INIT_ARRAY"))continue;
             String object=source.staged().objectId();Where field=where(placements,new SectionKey(object,section.id()),0,8);
             List<Relocation> fixups=source.staged().plan().relocations().stream().filter(r->r.sectionId().equals(section.id())).toList();
-            boolean valid=section.logicalSize()==8&&fixups.size()==1&&field!=null&&field.place().ownerEvidence()!=null
+            List<Symbol> slots=source.staged().plan().symbols().stream().filter(s->section.id().equals(s.sectionId())
+                    &&Boolean.TRUE.equals(s.attributes().get("native_windows_crt_initializer_slot"))).toList();
+            boolean valid=slots.size()==1&&slots.get(0).offset()==0&&slots.get(0).size()==8&&section.logicalSize()==8&&fixups.size()==1&&field!=null&&field.place().ownerEvidence()!=null
                     &&first!=null&&last!=null&&start!=null&&first.address()<last.address()
                     &&field.address()>=first.address()&&field.address()<=last.address()-8&&(field.address()-first.address())%8==0
                     &&image.section(first.address(),last.address()-first.address(),null,null)!=null;
@@ -142,6 +144,7 @@ final class R8NativeLinkContribution {
                 List<Map<String,Object>> observed=relocations.stream().map(Json::object)
                         .filter(r->object.equals(r.get("object_id"))&&section.id().equals(r.get("source_section_id"))&&fix.id().equals(r.get("intent_id"))).toList();
                 valid=fix.offset()==0&&fix.width()==64&&fix.addend().signum()==0&&symbol!=null&&symbol.kind().equals("FUNCTION")
+                        &&symbol!=null&&Boolean.TRUE.equals(symbol.attributes().get("native_windows_crt_initializer"))
                         &&target!=null&&target.section()!=null&&target.section().execute()&&observed.size()==1;
                 if(valid){
                     Map<String,Object> row=observed.get(0);callback=target.value().longValueExact();
@@ -152,7 +155,7 @@ final class R8NativeLinkContribution {
                             &&"DIR64".equals(Json.object(dynamic.get(0)).get("type"));
                 }
             }
-            result.add(Json.obj("object_id",object,"section_id",section.id(),"state",valid?"OBSERVED":"UNKNOWN",
+            result.add(Json.obj("object_id",object,"section_id",section.id(),"slot_symbol_id",slots.size()==1?slots.get(0).id():null,"state",valid?"OBSERVED":"UNKNOWN",
                     "linked_field_address",field==null?null:num(field.address()),"callback_address",callback==null?null:num(callback),
                     "crt_xi_begin",first==null?null:num(first.address()),"crt_xi_end",last==null?null:num(last.address()),
                     "approved_entry_address",start==null?null:num(start.address()),"startup_plan_ref",command.startup().startupAndExport().wire(),

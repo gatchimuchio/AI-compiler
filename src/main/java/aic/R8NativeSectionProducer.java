@@ -102,7 +102,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private boolean globalsPrepared;
     private final Map<R8ConstantData.Relocation,R8NativeStaticImportInitialization.Entry> deferredStaticImports=new IdentityHashMap<>();
     private R8NativeStaticImportInitialization.Plan staticImportPlan;
-    private boolean staticImportLoaderRequired;
+    private boolean staticImportLoaderRequired;private String staticImportLoaderBody;
     private R8NativeSymbolAddress.Binding staticImportState;
     private final List<ExportBinding> exportBindings=new ArrayList<>();
     private String tlvBootstrap;private long ordinal,totalLogical,totalPhysical;private R8Lowering.Sections produced;private List<R8ObjectWriter.SymbolInput> finalSymbols;
@@ -1000,12 +1000,15 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     }
     /** Publish one exact MSVC C-initializer contribution for externally reachable process data. */
     void registerStaticImportLoader(String bodyId,SymbolSpec symbol,FrameAuthority frame){
-        mutable();require(windows()&&staticImportLoaderRequired&&staticImportPlan!=null&&staticImportPlan.loaderRequired()
-                &&symbol.signature().present()&&symbol.source().equals(staticImportPlan.evidence()),"Actual Windows static import loader binding differs");
-        registerBody(null,bodyId,symbol,frame);
+        mutable();require(windows()&&staticImportLoaderRequired&&staticImportLoaderBody==null&&staticImportPlan!=null&&staticImportPlan.loaderRequired()
+                &&symbol.signature().present()&&symbol.source().equals(staticImportPlan.evidence())
+                &&Boolean.TRUE.equals(symbol.attributes().get("native_windows_crt_initializer")),"Actual Windows static import loader binding differs");
+        registerBody(null,bodyId,symbol,frame);staticImportLoaderBody=bodyId;
         String section=sectionId("INIT_ARRAY","CRT_XIU"),field=next("static-import-crt-field");
+        SymbolSpec slot=internalData("static-import-crt-slot-"+staticImportPlan.evidence().sha256(),"OBJECT",staticImportPlan.evidence(),
+                Json.obj("native_windows_crt_initializer_slot",true));
         registerData(new DataSpec(section,"INIT_ARRAY","CRT_XIU",8,8,zeroTemplate(8,"static-import-crt-zero"),null,staticImportPlan.evidence(),
-                List.of(),List.of(),Map.of(field,new R8BranchPlacement.DataField(section,0,64,8,"UNSIGNED")),Map.of(),
+                List.of(new DataEntity(slot,0,8,8)),List.of(),Map.of(field,new R8BranchPlacement.DataField(section,0,64,8,"UNSIGNED")),Map.of(),
                 List.of(pointer(section,field,symbol.id(),BigInteger.ZERO,"WINDOWS_CRT_INIT"))));
     }
     private ContentRef zeroTemplate(long size,String role){
@@ -1139,6 +1142,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         return new R8Lowering.FrameRequirements(entry,f.stackBound(),f.pageBytes(),f.outgoingBytes(),f.outgoingAlignment(),f.entryProof(),f.cleanup(),f.continuation(),f.probe(),f.framePointer());
     }
     R8Lowering.Sections sections(R8LegalIR.Result legal,R8AggregateDomain.StaticData staticData,List<FunctionBody> functions){
+        require(staticImportLoaderRequired==(staticImportLoaderBody!=null),"Actual required Windows CRT initializer body was not registered");
         mutable();require(legal.graph()==graph&&logicalBodies.keySet().equals(graph.functions().keySet()),"Registered native function population does not cover actual legalization");
         Set<String> actualIds=new LinkedHashSet<>();
         for(FunctionBody body:functions){
