@@ -222,8 +222,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         @Override public void leave(R8WordBuilder b,Function function,NativeContext ctx,Slot result,Admission admission,Continuation continuation,Label invalid){functionOps.leave(b,function,ctx,result,admission,continuation,invalid);}
         @Override public void finalizeFrame(R8WordBuilder b,NativeContext ctx,int status,Label unknown){functionOps.finalizeFrame(b,ctx,status,unknown);}
         @Override public void symbolicConstant(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,R8LogicalValue.Value value,Slot result,Label invalid){
-            if(R8NativeValueLowering.emitBoundRawAddresses(b,result,value,sectionProducer::supportsPrivateAddress,
-                    sectionProducer::privateAddress,()->id("private-symbol-address-fixup"),invalid))return;
+            if(R8NativeValueLowering.emitBoundRawAddresses(b,result,value,sectionProducer::supportsDefinedAddress,
+                    sectionProducer::definedAddress,()->id("defined-symbol-address-fixup"),invalid))return;
             platform.symbolicConstant(b,ctx,operation,value,result,invalid);
         }
         @Override public void runtime(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Registers values,Admission admission,Continuation continuation,Label invalid){

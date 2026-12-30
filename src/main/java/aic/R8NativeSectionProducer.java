@@ -68,6 +68,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private final Map<String,Body> bodies=new LinkedHashMap<>(),logicalBodies=new LinkedHashMap<>();
     private final Map<String,SymbolSpec> globals=new LinkedHashMap<>(),imports=new LinkedHashMap<>(),externals=new LinkedHashMap<>(),labelSymbols=new LinkedHashMap<>();
     private final Map<String,Group> globalGroups=new LinkedHashMap<>();
+    private final Map<String,ContentRef> globalGroupProofs=new LinkedHashMap<>();
     private final Map<String,ContentRef> serviceImports=new LinkedHashMap<>(),exceptionRefs=new LinkedHashMap<>();
     private final Map<String,Export> exports=new LinkedHashMap<>();private final Map<AddressKey,AddressTarget> addressTargets=new LinkedHashMap<>();
     private final List<DataSpec> data=new ArrayList<>();private final Map<String,Buffer> sections=new LinkedHashMap<>();
@@ -163,7 +164,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private static final String MEDIA_TYPE_JSON="application/json";
     private void nativeGlobalLinkage(String binding){
         require(Set.of("LOCAL","GLOBAL","WEAK").contains(binding),"Unrecognized D10 global linkage");
-        if(binding.equals("WEAK")&&(mach()||windows()))throw unavailable("Actual weak global requires a target-specific coalesced section plan");
+        if(binding.equals("WEAK")&&mach())throw unavailable("Actual weak global requires a target-specific coalesced atom plan");
     }
     /** Register actual D10 global declarations before any symbolic constant or static relocation is selected. */
     void prepareGlobals(R8ModuleResolver.ResolvedGraph resolved,R8AggregateDomain.StaticData actual){
@@ -196,6 +197,19 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 named.put(name,symbol);globalAliases.computeIfAbsent(id,k->new ArrayList<>()).add(symbol);
             }else require(id.equals(symbol.attributes().get("global_id"))&&symbol.binding().equals(binding)&&symbol.visibility().equals(visibility),"Conflicting actual native global export spelling");
             registerExport(export.id(),symbol.id(),source);
+        }
+        if(windows())for(var entry:globals.entrySet()){
+            check.check();String id=entry.getKey();List<SymbolSpec> symbols=new ArrayList<>();symbols.add(entry.getValue());symbols.addAll(globalAliases.getOrDefault(id,List.of()));
+            List<SymbolSpec> weak=symbols.stream().filter(s->s.binding().equals("WEAK")).toList();if(weak.isEmpty())continue;
+            if(weak.size()!=1||symbols.stream().anyMatch(s->!s.binding().equals("LOCAL")&&!s.binding().equals("WEAK")))
+                throw unavailable("Independent public weak aliases require distinct COFF COMDAT keys: "+id);
+            SymbolSpec key=weak.get(0);String groupId="coff-weak-data-"+digest(target.id+"/"+module.key().sourceSha256()+"/"+id);
+            Group group=new Group(groupId,"ANY",key.id(),null);require(globalGroups.putIfAbsent(id,group)==null,"Duplicate actual native global group");
+            ContentRef plan=evidence("coff-weak-global-group",Json.obj("kind","NATIVE_COFF_WEAK_GLOBAL_GROUP","target",target.id,"global_id",id,
+                    "group_id",group.id(),"selection",group.selection(),"key_symbol_id",key.id(),"native_name",key.name(),
+                    "key_declaration_ref",key.source().wire(),"resolved_graph_ref",resolved.graphRef().wire(),"native_link_plan_ref",resolved.nativeLinkPlan().wire(),
+                    "static_plan_ref",actual.evidence().wire(),"member_symbol_ids",symbols.stream().map(SymbolSpec::id).toList()));
+            globalGroupProofs.put(id,plan);
         }
         globalsPrepared=true;
     }
@@ -252,23 +266,32 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         Function function=graph.functions().get(address.symbolId());
         return function!=null&&function.signature().abi().equals("DP09-PRIVATE-CALL");
     }
-    boolean supportsPrivateAddress(R8LogicalValue.SymbolicAddress address){
+    private SymbolSpec globalAddressSymbol(String id){
+        SymbolSpec declared=globals.get(id);Group group=globalGroups.get(id);if(!windows()||group==null)return declared;
+        List<SymbolSpec> symbols=new ArrayList<>();symbols.add(declared);symbols.addAll(globalAliases.getOrDefault(id,List.of()));
+        return symbols.stream().filter(s->s.id().equals(group.keySymbolId())).findFirst().orElseThrow(()->unavailable("Actual COFF global COMDAT key is unavailable"));
+    }
+    boolean supportsDefinedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.FUNCTION)return supportsPrivateFunctionAddress(address);
         if(address.symbolKind()!=SymbolKind.GLOBAL||address.type().kind()!=R8TypedCore.TypeKind.RAW_PTR
                 ||!address.moduleId().equals(graph.moduleId())||addressTargets.containsKey(new AddressKey(address.symbolKind(),address.symbolId())))return false;
-        R8ConstantData.GlobalImage image=staticImages.get(address.symbolId());SymbolSpec symbol=globals.get(address.symbolId());
-        return image!=null&&symbol!=null&&symbol.binding().equals("LOCAL")&&!image.storage().equals("TLS")
+        R8ConstantData.GlobalImage image=staticImages.get(address.symbolId());SymbolSpec symbol=globalAddressSymbol(address.symbolId());
+        boolean bound=symbol!=null&&(symbol.binding().equals("LOCAL")||windows()&&symbol.visibility().equals("DEFAULT")
+                &&(symbol.binding().equals("GLOBAL")||symbol.binding().equals("WEAK")&&globalGroupProofs.containsKey(address.symbolId())));
+        return image!=null&&bound&&!image.storage().equals("TLS")
                 &&image.runtimeInitializer()==null&&image.fixups().isEmpty()&&image.activeMembers().isEmpty();
     }
-    R8NativeSymbolAddress.Binding privateAddress(R8LogicalValue.SymbolicAddress address){
+    R8NativeSymbolAddress.Binding definedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.GLOBAL){
-            mutable();check.check();require(supportsPrivateAddress(address),"Exact private global address required");SymbolSpec symbol=globals.get(address.symbolId());registered(symbol);
+            mutable();check.check();require(supportsDefinedAddress(address),"Exact native global address required");SymbolSpec symbol=globalAddressSymbol(address.symbolId());registered(symbol);
+            boolean local=symbol.binding().equals("LOCAL");ContentRef groupProof=globalGroupProofs.get(address.symbolId());if(groupProof!=null)proof(groupProof);
             var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),symbol.id(),R8NativeSymbolAddress.Route.DIRECT_LOCAL,"STATIC",address.addend());
-            ContentRef plan=evidence("private-global-address-plan",Json.obj("kind","NATIVE_PRIVATE_GLOBAL_ADDRESS_PLAN","state","COMPILE_PLAN",
-                    "symbol_id",symbol.id(),"native_name",symbol.name(),"binding",symbol.binding(),"typed_ir_ref",accepted.typedRef().wire(),
-                    "declaration_ref",symbol.source().wire(),"type_ref",symbol.signature().wire()));
-            ContentRef binding=evidence("private-global-address-binding",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
-                    "resolution","LOCAL_DEFINITION","declaration_ref",symbol.source().wire(),"symbol_plan_ref",plan.wire(),"linkage_authority_ref",plan.wire()));
+            ContentRef plan=evidence("global-address-plan",Json.obj("kind","NATIVE_GLOBAL_ADDRESS_PLAN","state","COMPILE_PLAN",
+                    "symbol_id",symbol.id(),"native_name",symbol.name(),"binding",symbol.binding(),"visibility",symbol.visibility(),"typed_ir_ref",accepted.typedRef().wire(),
+                    "declaration_ref",symbol.source().wire(),"type_ref",symbol.signature().wire(),"coff_group_ref",groupProof==null?null:groupProof.wire(),
+                    "resolution",local?"LOCAL_DEFINITION":"COFF_LINKER_RESOLVED_DEFINITION"));
+            ContentRef binding=evidence("global-address-binding",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
+                    "resolution",local?"LOCAL_DEFINITION":"NONPREEMPTIBLE_DEFINITION","declaration_ref",symbol.source().wire(),"symbol_plan_ref",plan.wire(),"linkage_authority_ref",plan.wire()));
             return R8NativeSymbolAddress.bind(store,request,ignored->binding);
         }
         mutable();check.check();require(supportsPrivateFunctionAddress(address),"Exact private function address required");
@@ -302,7 +325,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             require(image!=null,"Actual target static storage image is absent");
             if(image.runtimeInitializer()!=null&&image.storage().equals("RODATA")||!image.fixups().isEmpty()||!image.activeMembers().isEmpty())throw unavailable("Native raw address requires actual initialized region symbol distinct from a protected template");
         }
-        return source.id();
+        return (address.symbolKind()==SymbolKind.GLOBAL?globalAddressSymbol(address.symbolId()):source).id();
     }
     private String absoluteRelocation(){return switch(target){case T_LX->"R_X86_64_64";case T_LA->"R_AARCH64_ABS64";case T_LR->"R_RISCV_64";case T_WX->"IMAGE_REL_AMD64_ADDR64";case T_WA->"IMAGE_REL_ARM64_ADDR64";case T_MX->"X86_64_RELOC_UNSIGNED";case T_MA->"ARM64_RELOC_UNSIGNED";};}
     @Override public R8ConstantData.NativeRelocationBinding resolve(Graph actual,R8ConstantData.GlobalImage global,R8ConstantData.Relocation relocation,R8SymbolJson.Checkpoint checkpoint){
@@ -454,7 +477,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             Group group=globalGroups.get(id);if(mach()&&tls&&group!=null)throw unavailable("Mach native weak TLV template and descriptor need actual admitted coalesced atom binding");
             String section=group==null?sectionId(kind,ORDINARY):"native-group-"+digest(kind+"/"+group.id()+"/"+id);
             SymbolSpec registered=globals.get(id);String storageSymbol=mach()&&tls?tlsTemplateSymbolId(id):registered.id();
-            ContentRef staticProof=evidence("native-static-source",Json.obj("kind","NATIVE_STATIC_TEMPLATE_SOURCE","static_data_plan_ref",actual.evidence().wire(),"global_id",id,"actual_global",row,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"section_id",section,"runtime_registration_required",runtime,"native_initialization_state",runtime?"PENDING_TRUSTED_INITIALIZATION":"TYPED_TEMPLATE"));
+            ContentRef groupProof=globalGroupProofs.get(id);if(group!=null&&windows())proof(groupProof);
+            ContentRef staticProof=evidence("native-static-source",Json.obj("kind","NATIVE_STATIC_TEMPLATE_SOURCE","static_data_plan_ref",actual.evidence().wire(),"global_id",id,"actual_global",row,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"section_id",section,"native_group_ref",groupProof==null?null:groupProof.wire(),"runtime_registration_required",runtime,"native_initialization_state",runtime?"PENDING_TRUSTED_INITIALIZATION":"TYPED_TEMPLATE"));
             globalProofs.put(id,staticProof);
             ContentRef payload=zero?null:initialized?backing:zeroTemplate(size,"static-preinitialization-template");
             Map<String,R8BranchPlacement.DataField> fieldMap=new LinkedHashMap<>();List<Fixup> typedRelocations=new ArrayList<>();
