@@ -34,15 +34,12 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
     record Views(R8ProtectedActorAuthority.LiveWindowsRoot live, View memoryDirectory, View directory, View records) {
         Views { for (Object value : List.of(live, memoryDirectory, directory, records)) Objects.requireNonNull(value); }
     }
-    /** Actual linked output and the selected plan, with independent phase observations. */
-    record Material(Ref linkRecord, Ref linkedContribution, Ref planBytes, String objectId, String symbolId,
-                    List<Ref> phaseBindings) {
-        Material {
-            for (Object value : List.of(linkRecord, linkedContribution, planBytes, objectId, symbolId))
-                Objects.requireNonNull(value);
-            phaseBindings = List.copyOf(phaseBindings);
-        }
+    /** The selected symbol and phase proofs; linked bytes are resolved from the protected launch admission. */
+    record Selection(String objectId, String symbolId, List<Ref> phaseBindings) {
+        Selection { Objects.requireNonNull(objectId); Objects.requireNonNull(symbolId); phaseBindings = List.copyOf(phaseBindings); }
     }
+    private record Material(Ref linkRecord, Ref linkedContribution, Ref planBytes, String objectId, String symbolId,
+                            List<Ref> phaseBindings) { }
     private record Snapshot(long ordinal, byte[] directory, byte[] row) {}
 
     private final R8NativeBootstrapHeap heap;
@@ -51,11 +48,11 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
     private final Ref reservation, admission;
     private final long reservedAcknowledgementIdentity;
     private final Views views;
-    private final Material material;
+    private final Selection selection;
     private final R8SymbolJson.Checkpoint check;
 
     R8WindowsPrivateReceiptCapture(R8NativeBootstrapHeap heap, R8GuardSupervisor guard, TargetGrant target,
-            Ref reservation, Ref admission, long reservedAcknowledgementIdentity, Views views, Material material,
+            Ref reservation, Ref admission, long reservedAcknowledgementIdentity, Views views, Selection selection,
             R8SymbolJson.Checkpoint check) {
         this.heap = Objects.requireNonNull(heap);
         this.guard = Objects.requireNonNull(guard);
@@ -65,7 +62,7 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
         require(reservedAcknowledgementIdentity > 0, "Actual reserved receipt acknowledgement identity unavailable");
         this.reservedAcknowledgementIdentity = reservedAcknowledgementIdentity;
         this.views = Objects.requireNonNull(views);
-        this.material = Objects.requireNonNull(material);
+        this.selection = Objects.requireNonNull(selection);
         this.check = Objects.requireNonNull(check);
     }
 
@@ -75,6 +72,7 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
         check.check();
         require(actual == target && checkpoint == check && target.prepared().binding().equals(heap.binding()),
                 "Actual Windows receipt capture scope differs");
+        Material material = linkedMaterial();
         Map<String,Object> reserved = proof(ticketReservation, "ACTUAL_NATIVE_PRIVATE_CALL_TICKET_EVIDENCE_RESERVATION");
         same(reserved, "retention_reservation_ref", reservation.wire());
         same(reserved, "target_grant_ref", target.observed().wire());
@@ -147,7 +145,8 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 .liveWindowsGate(heap.binding().plan().operationId(), views.live());
         R8WindowsGuard.NativeRootGate.ImagePlanObservation observed;
         try {
-            observed = gate.observeLiveImagePlan(views.live(), address, rva, image.sha256(), expected, check);
+            var executable = nativeExecutable();
+            observed = gate.observeLiveImagePlan(views.live(), address, rva, executable.sha256(), expected, check);
         } catch (R8ExecutionGuard.GuardFailure failure) {
             var error = new AicException("E_ENFORCEMENT_UNAVAILABLE", "Actual Windows native CallPlan image observation unavailable");
             error.addSuppressed(failure);
@@ -240,6 +239,42 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 "call_plan_sha256", Archive.sha256(call), "actual_coherent_protected_capture", true,
                 "actual_observation_population", observations.stream().map(Observation::descriptor).toList()));
         return new Capture(captured, snapshot.ordinal(), ackId, dir, row, call, observations);
+    }
+
+    private static Ref guarded(R8EvidenceStore.ContentRef ref) {
+        require(ref.present(), "Actual protected native link reference unavailable");
+        return new Ref(ref.artifactId(), ref.sha256(), ref.sizeBytes(), ref.mediaType(), ref.location());
+    }
+
+    /** Read the same protected native admission that authorized the currently retained process. */
+    private Map<String,Object> nativeAdmission() {
+        Map<String,Object> row = guard.readNativeAdmissionContent(heap.binding().plan().payload());
+        require("AIC.NativeAdmission/2".equals(row.get("schema"))
+                && heap.binding().plan().identity().equals(row.get("identity"))
+                && heap.binding().grant().target().id.equals(Json.object(row.get("target_profile")).get("id")),
+                "Actual protected native launch admission differs");
+        return row;
+    }
+    private R8EvidenceStore.ContentRef nativeExecutable() {
+        return R8EvidenceStore.ContentRef.read(nativeAdmission().get("executable_or_loader_ref"));
+    }
+    private Material linkedMaterial() {
+        Map<String,Object> admitted = nativeAdmission();
+        var executable = R8EvidenceStore.ContentRef.read(admitted.get("executable_or_loader_ref"));
+        Map<String,Object> runner = guard.readNativeAdmissionContent(guarded(R8EvidenceStore.ContentRef.read(admitted.get("runner_ref"))));
+        Map<String,Object> evidence = Json.object(runner.get("native_link_evidence"));
+        R8NativeRunnerPreparation.validateLinkEvidence(evidence, executable, heap.binding().grant().target(),
+                heap.binding().plan().identity(), ref -> guard.readNativeAdmissionContent(guarded(ref)));
+        Ref link = guarded(R8EvidenceStore.ContentRef.read(evidence.get("link_record_ref")));
+        Ref contribution = guarded(R8EvidenceStore.ContentRef.read(evidence.get("contribution_ref")));
+        Map<String,Object> catalog = guard.readNativeAdmissionContent(contribution);
+        List<Map<String,Object>> plans = Json.array(catalog.get("immutable_private_call_plans")).stream()
+                .map(Json::object).filter(p -> selection.objectId().equals(p.get("object_id"))
+                        && selection.symbolId().equals(p.get("symbol_id"))
+                        && "READ_ONLY_BYTES_OBSERVED".equals(p.get("state"))).toList();
+        require(plans.size() == 1, "Actual selected protected linked CallPlan is not unique");
+        Ref bytes = guarded(R8EvidenceStore.ContentRef.read(plans.get(0).get("plan_bytes_ref")));
+        return new Material(link, contribution, bytes, selection.objectId(), selection.symbolId(), selection.phaseBindings());
     }
 
     /** Capture the header and unique row while the same native directory gate is held. */

@@ -23,7 +23,10 @@ final class R8NativeRunnerPreparation {
                            Map<EffectKey,Usage> effects,List<String> controls,ContentRef separatePermission,Instant expiry){
         LaunchAdmission{Objects.requireNonNull(launch);Objects.requireNonNull(separatePermission);Objects.requireNonNull(expiry);roots=List.copyOf(roots);outputs=List.copyOf(outputs);globalCounters=Map.copyOf(globalCounters);effects=Map.copyOf(effects);controls=List.copyOf(controls);}
     }
-    record Prepared(ContentRef admission,R8NativeProcessClient.Plan action,String stdoutSlot,String stderrSlot,R8NativeRunWitnessProducer witnesses){}
+    record Prepared(ContentRef admission,R8NativeProcessClient.Plan action,String stdoutSlot,String stderrSlot,R8NativeRunWitnessProducer witnesses){
+        Prepared{for(Object value:List.of(admission,action,stdoutSlot,stderrSlot,witnesses))Objects.requireNonNull(value);
+            require(admission.equals(action.payload())&&!stdoutSlot.equals(stderrSlot),"Actual prepared native execution bindings differ");}
+    }
 
     /** Bind the executable actually selected for this launch to its completed link and optional SIGN. */
     static Map<String,Object> linkEvidence(R8NativeLinkPipeline.Result linked,ContentRef executable,

@@ -106,12 +106,12 @@ final class R8NativeReceiptRetention {
     }
     /** Windows physical capture uses the same one-shot durable drain and reservation checks. */
     synchronized Ack drainWindows(Ticket ticket,String slotId,Ref actualTicketReservation,
-                                  R8WindowsPrivateReceiptCapture.Views views,R8WindowsPrivateReceiptCapture.Material material){
+                                  R8WindowsPrivateReceiptCapture.Views views,R8WindowsPrivateReceiptCapture.Selection selection){
         require(state==State.ACTIVE,"Actual private-call target retention admission unavailable");
         List<Slot> selected=slots.stream().filter(s->s.actual.artifact().equals(slotId)).toList();
         require(selected.size()==1&&!selected.get(0).attempted,"Actual Windows receipt slot is not available");
         var source=new R8WindowsPrivateReceiptCapture(heap,supervisor,target,reservation,admission,
-                selected.get(0).acknowledgementIdentity,views,material,check);
+                selected.get(0).acknowledgementIdentity,views,selection,check);
         return drain(ticket,slotId,actualTicketReservation,source);
     }
     private void retainPartial(PartialCapture partial,Ticket ticket,Ref ticketReservation,Slot slot){

@@ -18,8 +18,11 @@ final class R8NativeRunPipeline {
     private R8NativeRunPipeline(){ }
     private static AicException unavailable(String reason){return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
     static Result execute(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8NativeProcessClient client,
-                          R8NativeProcessClient.Plan action,ContentRef admission,WitnessProducer witnesses,String stdoutSlot,String stderrSlot,
+                          R8NativeRunnerPreparation.Prepared prepared,
                           List<ContentRef> profiles,String prefix,long startDeadline,long terminalDeadline,R8SymbolJson.Checkpoint check){
+        java.util.Objects.requireNonNull(prepared);
+        R8NativeProcessClient.Plan action=prepared.action();ContentRef admission=prepared.admission();
+        WitnessProducer witnesses=prepared.witnesses();String stdoutSlot=prepared.stdoutSlot(),stderrSlot=prepared.stderrSlot();
         check.check();store.checkpointGuarded();if(operation.stage()!=R8Product.Stage.EXECUTE||!List.of(R8StageJournal.Status.READY,R8StageJournal.Status.RUNNING).contains(journal.view(operation).status()))throw unavailable("Actual admitted native EXECUTE stage required");
         if(!List.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(action.operation())||!action.operationId().equals(operation.id())||!java.util.Objects.equals(action.attemptId(),operation.attemptId())||!admission.equals(action.payload()))throw unavailable("Actual native execution action differs from admitted stage");
         store.verifyPresent(admission);for(ContentRef ref:profiles)store.verifyPresent(ref);
