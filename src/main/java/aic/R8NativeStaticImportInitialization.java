@@ -44,18 +44,18 @@ final class R8NativeStaticImportInitialization {
     }
     static final class Plan {
         private final R8ModuleResolver.ResolvedGraph resolved;private final Graph owner;private final List<Entry> entries;private final ContentRef evidence;
-        private final R8NativeSymbolAddress.Binding state;
-        private Plan(R8ModuleResolver.ResolvedGraph resolved,Graph owner,List<Entry> entries,R8NativeSymbolAddress.Binding state,ContentRef evidence){
-            this.resolved=resolved;this.owner=owner;this.entries=List.copyOf(entries);this.state=state;this.evidence=evidence;
+        private final R8NativeSymbolAddress.Binding state;private final boolean loaderRequired;
+        private Plan(R8ModuleResolver.ResolvedGraph resolved,Graph owner,List<Entry> entries,R8NativeSymbolAddress.Binding state,boolean loaderRequired,ContentRef evidence){
+            this.resolved=resolved;this.owner=owner;this.entries=List.copyOf(entries);this.state=state;this.loaderRequired=loaderRequired;this.evidence=evidence;
         }
         R8ModuleResolver.ResolvedGraph resolved(){return resolved;}Graph owner(){return owner;}List<Entry> entries(){return entries;}ContentRef evidence(){return evidence;}
-        R8NativeSymbolAddress.Binding state(){return state;}
+        R8NativeSymbolAddress.Binding state(){return state;} boolean loaderRequired(){return loaderRequired;}
     }
-    static Plan bind(R8EvidenceStore store,R8ModuleResolver.ResolvedGraph resolved,Graph owner,List<Entry> entries,R8NativeSymbolAddress.Binding state,R8Budget.Profile budget,
+    static Plan bind(R8EvidenceStore store,R8ModuleResolver.ResolvedGraph resolved,Graph owner,List<Entry> entries,R8NativeSymbolAddress.Binding state,boolean loaderRequired,R8Budget.Profile budget,
                      String id,R8SymbolJson.Checkpoint check){
         store.verifyPresent(resolved.graphRef());store.verifyPresent(resolved.nativeLinkPlan());
         var modules=resolved.resolution().modules().stream().filter(m->m.graph()==owner).toList();
-        if(modules.size()!=1||entries.isEmpty()!=(state==null))throw invalid("Actual static import owner or state population differs");
+        if(modules.size()!=1||entries.isEmpty()!=(state==null)||loaderRequired&&entries.isEmpty())throw invalid("Actual static import owner or state population differs");
         var module=modules.get(0);
         if(state!=null){
             store.verifyPresent(state.evidence());var request=state.request();
@@ -77,10 +77,10 @@ final class R8NativeStaticImportInitialization {
         }
         ContentRef evidence=store.putBytes(id,"application/json",Json.canonicalBytes(Json.obj("kind","NATIVE_STATIC_IMPORT_INITIALIZATION_PLAN",
                 "state","COMPILE_PLAN","resolved_graph_ref",resolved.graphRef().wire(),"module",module.key().wire(),"native_link_plan_ref",resolved.nativeLinkPlan().wire(),
-                "entries",entries.stream().map(e->e.wire().value()).toList(),"state_binding_ref",state==null?null:state.evidence().wire(),
+                "entries",entries.stream().map(e->e.wire().value()).toList(),"state_binding_ref",state==null?null:state.evidence().wire(),"loader_required",loaderRequired,
                 "runtime_initialization","NOT_RUN"),
                 budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
-        return new Plan(resolved,owner,entries,state,evidence);
+        return new Plan(resolved,owner,entries,state,loaderRequired,evidence);
     }
     /** A private per-image atomic state prevents duplicate initialization, including after an unresolved attempt. */
     static void emit(R8WordBuilder b,Root root,Plan plan,Graph emittingModule,Supplier<String> ids,Label denied,Label unknown){
@@ -91,6 +91,18 @@ final class R8NativeStaticImportInitialization {
         R8NativeFrameAdmission.verifyRoot(b,new NativeContext(root.context(),absent,absent,absent),root,denied);
         Reg state=b.fresh("static-import-state");R8NativeSymbolAddress.emitPrivate(b,state,plan.state(),ids,unknown);
         pointer(b,state,8,unknown);
+        if(plan.loaderRequired()){
+            constant(b,loadWord(b,state,0),2,unknown);physicalFence(b);return;
+        }
+        initialize(b,plan,state,ids,unknown,false);
+    }
+    /** Bounded CRT initialization runs before externally reachable process data is published. */
+    static void emitLoader(R8WordBuilder b,Plan plan,Supplier<String> ids,Label unknown){
+        if(!plan.loaderRequired()||plan.entries().isEmpty())throw invalid("Actual Windows static import loader plan missing");
+        Reg state=b.fresh("static-import-loader-state");R8NativeSymbolAddress.emitPrivate(b,state,plan.state(),ids,unknown);
+        pointer(b,state,8,unknown);initialize(b,plan,state,ids,unknown,true);
+    }
+    private static void initialize(R8WordBuilder b,Plan plan,Reg state,Supplier<String> ids,Label unknown,boolean loader){
         Label claim=b.label("static-imports-claim"),occupied=b.label("static-imports-occupied"),
                 notRunning=b.label("static-imports-not-running"),publish=b.label("static-imports-publish"),ready=b.label("static-imports-ready");
         b.mark(claim);
@@ -118,16 +130,21 @@ final class R8NativeStaticImportInitialization {
         Reg committed=compareExchangeStatic(b,state,b.literal(1),b.literal(2));b.branchZero(committed,published);
         b.jump(ready);
         b.mark(published);
-        constant(b,loadWord(b,state,0),1,unknown);b.jump(publish);
+        if(loader)b.jump(unknown);
+        else {constant(b,loadWord(b,state,0),1,unknown);b.jump(publish);}
         b.mark(occupied);
         Reg observed=loadWord(b,state,0);physicalFence(b);
-        // A lost reservation can leave EMPTY. STARTED is never reset or reclaimed.
-        // Wait for the owner under the mandatory process guard; READY is read-only.
-        b.branchZero(observed,claim);
-        b.branchZero(eq(b,observed,b.literal(1)),notRunning);
-        b.jump(occupied);
-        b.mark(notRunning);
-        constant(b,observed,2,unknown);
+        if(loader){
+            // The loader callback must never wait while the loader lock is held.
+            constant(b,observed,2,unknown);
+        }else{
+            // A lost reservation can leave EMPTY. STARTED is never reset or reclaimed.
+            b.branchZero(observed,claim);
+            b.branchZero(eq(b,observed,b.literal(1)),notRunning);
+            b.jump(occupied);
+            b.mark(notRunning);
+            constant(b,observed,2,unknown);
+        }
         b.mark(ready);
     }
     private static AicException invalid(String text){return new AicException("E_ENFORCEMENT_UNAVAILABLE",text);}

@@ -338,6 +338,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             }if(op.node().terminator()){if(!inlineControlPlans.containsKey(op.id()))throw defect("Actual original runtime control plan has no product-owned inline body");continue;}
             for(ContentRef ref:op.helpers())result.add(R8NativeHelperBody.select(legal,accepted,op,plans.compiled(ref),environment,checkpoint));
         }
+        if(sectionProducer.staticImportLoaderRequired())result.add(R8NativeWindowsStaticInitializer.select(legal,sectionProducer,
+                compilerMaterial.compilerPreflight(),accepted.typedRef(),()->id("static-import-loader"),checkpoint));
         result.addAll(protectedCalls.publicWrappers(legal,functionEntries));
         result.addAll(protectedCalls.actorWorkerBodies(legal));
         if(protectedCalls.startupRequired()&&lifecycle==null){

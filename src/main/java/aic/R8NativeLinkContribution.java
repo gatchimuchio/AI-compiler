@@ -103,8 +103,75 @@ final class R8NativeLinkContribution {
         for(Source source:sources.values())for(Relocation relocation:source.staged().plan().relocations()){
             check.check();relocations.add(relocation(in,image,source,relocation,placements,allSymbols,selected,dynamic));
         }
-        boolean unresolved=publicExports.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||privatePlans.stream().anyMatch(r->!"READ_ONLY_BYTES_OBSERVED".equals(r.get("state")))||coverage.stream().map(Json::object).anyMatch(r->"UNKNOWN".equals(r.get("state")))||sectionRows.stream().map(Json::object).anyMatch(r->Set.of("MAP_DISCARDED","UNKNOWN_MAP_SYMBOL_CONFLICT").contains(r.get("state")))||ranges.stream().map(Json::object).anyMatch(r->!Set.of("MAP_BYTES_OBSERVED","MAP_ZERO_FILL_OBSERVED").contains(r.get("state")))||relocations.stream().map(Json::object).anyMatch(r->!"STATIC_FIELD_OBSERVED".equals(r.get("state"))&&!"DYNAMIC_FIELD_BINDING_OBSERVED".equals(r.get("state")));
-        return Json.obj("kind","NATIVE_LINK_CONTRIBUTION_OBSERVATION","target",command.target().id,"image_ref",imageRef.wire(),"actual_image_observation_ref",imageObservation.wire(),"actual_link_map_ref",mapOutput.wire(),"actual_map_format",nativeMap.format(),"map_state",nativeMap.state(),"map_reason",nativeMap.reason(),"map_groups",nativeMap.groups(),"actual_staged_selection_ref",staging.selection().wire(),"actual_staged_objects",sources.values().stream().map(s->Json.obj("object_id",s.staged().objectId(),"staged_object_ref",s.staged().object().wire(),"original_object_ref",s.staged().original().wire(),"staging_provenance_ref",s.staged().provenance().wire(),"argument_path",s.input().argumentPath().toString())).toList(),"contributions",sectionRows,"section_coverage",coverage,"symbols",symbols,"public_export_bindings",publicExports,"immutable_private_call_plans",privatePlans,"source_ranges",ranges,"relocations",relocations,"state",unresolved||!"OBSERVED".equals(nativeMap.state())?"UNKNOWN":"OBSERVED");
+        List<Map<String,Object>> crtInitializers=windowsCrtInitializers(store,command,actual,image,nativeMap,sources,placements,allSymbols,selected,relocations,check);
+        boolean unresolved=crtInitializers.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||publicExports.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||privatePlans.stream().anyMatch(r->!"READ_ONLY_BYTES_OBSERVED".equals(r.get("state")))||coverage.stream().map(Json::object).anyMatch(r->"UNKNOWN".equals(r.get("state")))||sectionRows.stream().map(Json::object).anyMatch(r->Set.of("MAP_DISCARDED","UNKNOWN_MAP_SYMBOL_CONFLICT").contains(r.get("state")))||ranges.stream().map(Json::object).anyMatch(r->!Set.of("MAP_BYTES_OBSERVED","MAP_ZERO_FILL_OBSERVED").contains(r.get("state")))||relocations.stream().map(Json::object).anyMatch(r->!"STATIC_FIELD_OBSERVED".equals(r.get("state"))&&!"DYNAMIC_FIELD_BINDING_OBSERVED".equals(r.get("state")));
+        return Json.obj("kind","NATIVE_LINK_CONTRIBUTION_OBSERVATION","target",command.target().id,"image_ref",imageRef.wire(),"actual_image_observation_ref",imageObservation.wire(),"actual_link_map_ref",mapOutput.wire(),"actual_map_format",nativeMap.format(),"map_state",nativeMap.state(),"map_reason",nativeMap.reason(),"map_groups",nativeMap.groups(),"actual_staged_selection_ref",staging.selection().wire(),"actual_staged_objects",sources.values().stream().map(s->Json.obj("object_id",s.staged().objectId(),"staged_object_ref",s.staged().object().wire(),"original_object_ref",s.staged().original().wire(),"staging_provenance_ref",s.staged().provenance().wire(),"argument_path",s.input().argumentPath().toString())).toList(),"contributions",sectionRows,"section_coverage",coverage,"symbols",symbols,"public_export_bindings",publicExports,"windows_crt_initializers",crtInitializers,"immutable_private_call_plans",privatePlans,"source_ranges",ranges,"relocations",relocations,"state",unresolved||!"OBSERVED".equals(nativeMap.state())?"UNKNOWN":"OBSERVED");
+    }
+    /** Bind each generated C initializer to its actual linked XI range and approved CRT entry. */
+    private static List<Map<String,Object>> windowsCrtInitializers(R8EvidenceStore store,Command command,Map<String,Object> actual,
+            Image image,NativeMap map,Map<String,Source> sources,Map<SectionKey,List<Placement>> placements,
+            Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,List<Object> relocations,R8SymbolJson.Checkpoint check){
+        if(command.target()!=Target.T_WX&&command.target()!=Target.T_WA)return List.of();
+        List<Map<String,Object>> result=new ArrayList<>();
+        Map<String,Object> startup=store.readJson(command.startup().startupAndExport());
+        require("ACTUAL_NATIVE_STARTUP_AND_EXPORT".equals(startup.get("kind"))&&command.target().id.equals(startup.get("target"))
+                &&Objects.equals(command.startup().entry(),startup.get("entry")),"Actual Windows CRT startup plan differs");
+        Set<String> approved=new HashSet<>();
+        for(String key:List.of("initial_crt","runtime_and_libraries","final_crt"))
+            for(Object id:Json.array(startup.get(key)))approved.add(Json.text(id));
+        MapSymbol first=crtMapSymbol(store,command,map,approved,"__xi_a",null);
+        MapSymbol last=crtMapSymbol(store,command,map,approved,"__xi_z",null);
+        Object rawEntry=actual.get("entry");
+        if(rawEntry==null&&actual.get("loader") instanceof Map<?,?> loader)rawEntry=loader.get("dll_entry_rva");
+        Long entry=rawEntry==null?null:add(image.base(),number(rawEntry));
+        MapSymbol start=entry==null||command.startup().entry()==null?null:
+                crtMapSymbol(store,command,map,approved,command.startup().entry(),entry);
+        for(Source source:sources.values())for(SourceSection material:source.sections().values()){
+            check.check();Section section=material.section();
+            if(!section.name().equals(".CRT$XIU")||!section.kind().equals("INIT_ARRAY"))continue;
+            String object=source.staged().objectId();Where field=where(placements,new SectionKey(object,section.id()),0,8);
+            List<Relocation> fixups=source.staged().plan().relocations().stream().filter(r->r.sectionId().equals(section.id())).toList();
+            boolean valid=section.logicalSize()==8&&fixups.size()==1&&field!=null&&field.place().ownerEvidence()!=null
+                    &&first!=null&&last!=null&&start!=null&&first.address()<last.address()
+                    &&field.address()>=first.address()&&field.address()<=last.address()-8&&(field.address()-first.address())%8==0
+                    &&image.section(first.address(),last.address()-first.address(),null,null)!=null;
+            Long callback=null;
+            if(valid){
+                Relocation fix=fixups.get(0);Symbol symbol=symbols.get(new SymbolKey(object,fix.targetId()));
+                TargetValue target=target(source,fix.targetId(),placements,symbols,selected);
+                List<Map<String,Object>> observed=relocations.stream().map(Json::object)
+                        .filter(r->object.equals(r.get("object_id"))&&section.id().equals(r.get("source_section_id"))&&fix.id().equals(r.get("intent_id"))).toList();
+                valid=fix.offset()==0&&fix.width()==64&&fix.addend().signum()==0&&symbol!=null&&symbol.kind().equals("FUNCTION")
+                        &&target!=null&&target.section()!=null&&target.section().execute()&&observed.size()==1;
+                if(valid){
+                    Map<String,Object> row=observed.get(0);callback=target.value().longValueExact();
+                    List<Object> dynamic=Json.array(row.get("actual_dynamic_site_records"));
+                    valid="DYNAMIC_FIELD_BINDING_OBSERVED".equals(row.get("state"))
+                            &&Long.toString(field.address()).equals(row.get("linked_field_address"))
+                            &&target.value().toString().equals(row.get("actual_target_address"))&&dynamic.size()==1
+                            &&"DIR64".equals(Json.object(dynamic.get(0)).get("type"));
+                }
+            }
+            result.add(Json.obj("object_id",object,"section_id",section.id(),"state",valid?"OBSERVED":"UNKNOWN",
+                    "linked_field_address",field==null?null:num(field.address()),"callback_address",callback==null?null:num(callback),
+                    "crt_xi_begin",first==null?null:num(first.address()),"crt_xi_end",last==null?null:num(last.address()),
+                    "approved_entry_address",start==null?null:num(start.address()),"startup_plan_ref",command.startup().startupAndExport().wire(),
+                    "reason",valid?"Actual linked pointer and approved CRT XI range and entry observed":"Actual CRT entry, range, pointer or base relocation unresolved"));
+        }
+        return List.copyOf(result);
+    }
+    private static MapSymbol crtMapSymbol(R8EvidenceStore store,Command command,NativeMap map,Set<String> approved,String name,Long address){
+        List<MapSymbol> candidates=map.symbols().stream().filter(s->!s.discarded()&&s.name().equals(name)
+                &&(address==null||s.address()==address)).toList();
+        if(candidates.size()!=1)return null;MapSymbol symbol=candidates.get(0);String owner=winPath(symbol.owner());
+        List<Input> matches=new ArrayList<>();
+        for(Input input:command.orderedInputs()){
+            if(!approved.contains(input.id())||!Set.of("CRT","LOCKED_LIBRARY").contains(input.role()))continue;
+            String path=winPath(input.argumentPath().toString()),base=winPath(input.argumentPath().getFileName().toString());
+            String stem=base.endsWith(".lib")?base.substring(0,base.length()-4):base;
+            if(owner.equals(path)||owner.equals(base)||owner.startsWith(stem+":")||owner.startsWith(base+":"))matches.add(input);
+        }
+        if(matches.size()!=1)return null;store.verifyPresent(matches.get(0).artifact());store.verifyPresent(matches.get(0).pathBinding());return symbol;
     }
     /** Bind each exported image address to the selected, owner-observed object definition. */
     private static List<Map<String,Object>> publicExports(R8EvidenceStore store,Command command,Map<String,Object> actual,Image image,

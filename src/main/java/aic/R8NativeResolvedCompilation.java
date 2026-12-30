@@ -31,7 +31,7 @@ final class R8NativeResolvedCompilation {
         for(Unit unit:ordered){
             check.check();Graph owner=unit.legal().graph();var section=sections.get(owner);
             var entries=section.prepareStaticImportInitialization(resolved);
-            var plan=R8NativeStaticImportInitialization.bind(store,resolved,owner,entries,section.staticImportState(),
+            var plan=R8NativeStaticImportInitialization.bind(store,resolved,owner,entries,section.staticImportState(),section.staticImportLoaderRequired(),
                     unit.compilation().budgetProfile(),unit.compilation().resolvedArtifactId("static-import-initialization"),check);
             section.installStaticImportInitialization(plan);
         }

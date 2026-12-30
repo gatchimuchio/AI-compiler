@@ -102,6 +102,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private boolean globalsPrepared;
     private final Map<R8ConstantData.Relocation,R8NativeStaticImportInitialization.Entry> deferredStaticImports=new IdentityHashMap<>();
     private R8NativeStaticImportInitialization.Plan staticImportPlan;
+    private boolean staticImportLoaderRequired;
     private R8NativeSymbolAddress.Binding staticImportState;
     private final List<ExportBinding> exportBindings=new ArrayList<>();
     private String tlvBootstrap;private long ordinal,totalLogical,totalPhysical;private R8Lowering.Sections produced;private List<R8ObjectWriter.SymbolInput> finalSymbols;
@@ -124,7 +125,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private Map<String,Object> profile(Map<String,Object> p){R8Schema.ofAsset("DP02_FinalRequestEnvelope.schema.json").validate("ProfileRef",p);return p;}
     private Map<String,Object> symbolAbi(SymbolSpec s){return s.abiProfile()==null?abi:profile(s.abiProfile());}
     private void registered(SymbolSpec s){proof(s.source());if(s.signature().present())proof(s.signature());if(s.dependency().present())proof(s.dependency());symbolAbi(s);}
-    private ContentRef evidence(String part,Object value){check.check();return store.putBytes(next(part),"application/json",Json.canonicalBytes(value,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));}
+    ContentRef evidence(String part,Object value){check.check();return store.putBytes(next(part),"application/json",Json.canonicalBytes(value,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));}
+    Map<String,Object> nativeAbi(){return abi;}
     private boolean mach(){return target==Target.T_MX||target==Target.T_MA;}
     private boolean windows(){return target==Target.T_WX||target==Target.T_WA;}
     private long codeAlignment(){return target==Target.T_LX||target==Target.T_MX||target==Target.T_WX?1:4;}
@@ -788,9 +790,9 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             String id=image.global().id();SymbolSpec destination=globals.get(id);
             // Public, read-only and TLS storage need distinct loader or thread initialization contracts.
             if(!image.storage().equals("DATA")||!image.mutability().equals("mutable")
-                    ||destination==null||!destination.binding().equals("LOCAL")||!globalAliases.getOrDefault(id,List.of()).isEmpty()
+                    ||destination==null||!Set.of("LOCAL","GLOBAL").contains(destination.binding())||globalGroups.containsKey(id)
                     ||image.alignment().compareTo(BigInteger.valueOf(8))<0)
-                throw unavailable("Windows static import address requires private aligned process data: "+id);
+                throw unavailable("Windows static import address requires aligned mutable non-group process data: "+id);
             long offset=relocation.offset().longValueExact(),size=image.layout().size().longValueExact();
             require(relocation.width()==8&&offset>=0&&offset%8==0&&size>=8&&offset<=size-8,"Actual Windows static import pointer extent differs");
             ContentRef slotPlan=ContentRef.read(slot.attributes().get("native_import_slot_ref"));proof(slotPlan);
@@ -802,13 +804,14 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             var source=definedAddress(zeroAddress);
             var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),id,destination.id(),
                     R8NativeSymbolAddress.Route.DIRECT_LOCAL,"STATIC",BigInteger.valueOf(offset));
+            String placement=destination.binding().equals("LOCAL")?"LOCAL_DEFINITION":"NONPREEMPTIBLE_DEFINITION";
             ContentRef destinationPlan=evidence("static-import-destination",Json.obj("kind","NATIVE_GLOBAL_ADDRESS_PLAN",
                     "state","COMPILE_PLAN","target",target.id,"route","DIRECT_LOCAL","symbol_id",destination.id(),
                     "native_name",destination.name(),"binding",destination.binding(),"visibility",destination.visibility(),
                     "typed_ir_ref",accepted.typedRef().wire(),"declaration_ref",destination.source().wire(),
-                    "type_ref",destination.signature().wire(),"coff_group_ref",null,"resolution","LOCAL_DEFINITION"));
+                    "type_ref",destination.signature().wire(),"coff_group_ref",null,"resolution",placement));
             ContentRef destinationBinding=evidence("static-import-destination-binding",Json.obj("kind","NativeSymbolAddressBinding",
-                    "request",request.wire(),"resolution","LOCAL_DEFINITION","declaration_ref",destination.source().wire(),
+                    "request",request.wire(),"resolution",placement,"declaration_ref",destination.source().wire(),
                     "symbol_plan_ref",destinationPlan.wire(),"linkage_authority_ref",destinationPlan.wire()));
             var targetBinding=R8NativeSymbolAddress.bind(store,request,ignored->destinationBinding);
             var entry=new R8NativeStaticImportInitialization.Entry(graph,id,destination.id(),offset,address.addend(),imported,
@@ -817,7 +820,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             result.add(entry);
         }
         if(!result.isEmpty()){
-            rejectExposedDeferredImports(result);
+            staticImportLoaderRequired=requiresLoaderInitialization(result);
             String stateId="native-static-import-state-"+digest(target.id+"/"+graph.moduleId()+"/"+nativeStaticPlan.sha256());
             ContentRef stateProof=evidence("static-import-state",Json.obj("kind","NATIVE_STATIC_IMPORT_STATE",
                     "target",target.id,"resolved_graph_ref",resolved.graphRef().wire(),"module",nativeModule.key().wire(),
@@ -835,7 +838,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         return List.copyOf(result);
     }
     /** A native data consumer can read exported storage without entering a generated function. */
-    private void rejectExposedDeferredImports(List<R8NativeStaticImportInitialization.Entry> entries){
+    private boolean requiresLoaderInitialization(List<R8NativeStaticImportInitialization.Entry> entries){
         Set<String> deferred=new LinkedHashSet<>();for(var entry:entries){check.check();deferred.add(entry.globalId());}
         List<String> pending=new ArrayList<>();Set<String> visited=new LinkedHashSet<>();
         for(var global:globals.entrySet()){
@@ -845,7 +848,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         }
         for(int index=0;index<pending.size();index++){
             check.check();String id=pending.get(index);if(!visited.add(id))continue;
-            if(deferred.contains(id))throw unavailable("Exported native data can reach a static import before module initialization: "+id);
+            if(deferred.contains(id))return true;
             var image=staticImages.get(id);if(image==null)continue;
             for(var relocation:image.relocations())enqueueLocalGlobal(relocation.address(),pending);
             for(var fixup:image.fixups()){
@@ -860,10 +863,12 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 }
             }
         }
+        return false;
     }
     private void enqueueLocalGlobal(R8LogicalValue.SymbolicAddress address,List<String> pending){
         if(address!=null&&address.symbolKind()==SymbolKind.GLOBAL&&address.moduleId().equals(graph.moduleId()))pending.add(address.symbolId());
     }
+    boolean staticImportLoaderRequired(){return staticImportLoaderRequired;}
     R8NativeSymbolAddress.Binding staticImportState(){return staticImportState;}
     void installStaticImportInitialization(R8NativeStaticImportInitialization.Plan plan){
         mutable();require(staticImportPlan==null&&plan.owner()==graph,
@@ -993,6 +998,16 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             }
         }
     }
+    /** Publish one exact MSVC C-initializer contribution for externally reachable process data. */
+    void registerStaticImportLoader(String bodyId,SymbolSpec symbol,FrameAuthority frame){
+        mutable();require(windows()&&staticImportLoaderRequired&&staticImportPlan!=null&&staticImportPlan.loaderRequired()
+                &&symbol.signature().present()&&symbol.source().equals(staticImportPlan.evidence()),"Actual Windows static import loader binding differs");
+        registerBody(null,bodyId,symbol,frame);
+        String section=sectionId("INIT_ARRAY","CRT_XIU"),field=next("static-import-crt-field");
+        registerData(new DataSpec(section,"INIT_ARRAY","CRT_XIU",8,8,zeroTemplate(8,"static-import-crt-zero"),null,staticImportPlan.evidence(),
+                List.of(),List.of(),Map.of(field,new R8BranchPlacement.DataField(section,0,64,8,"UNSIGNED")),Map.of(),
+                List.of(pointer(section,field,symbol.id(),BigInteger.ZERO,"WINDOWS_CRT_INIT"))));
+    }
     private ContentRef zeroTemplate(long size,String role){
         if(size>Integer.MAX_VALUE||size>budget.cap("compile_peak_memory")-totalPhysical)throw limit("Native zero template exceeds compiler bound");
         String id=next(role);store.requirePayloadCapacity(id,MEDIA,size);return store.putBytes(id,MEDIA,new byte[Math.toIntExact(size)]);
@@ -1099,6 +1114,10 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         Map<String,Object> signature=store.readJson(body.function().signatureRef());String schema=String.valueOf(signature.get("schema"));
         if(actual.logicalId()!=null){
             require(schema.equals("AIC.PrivateFunctionSignature/1")&&actual.logicalId().equals(signature.get("function_id"))&&accepted.typedRef().wire().equals(signature.get("typed_ir_ref"))&&symbolAbi(actual.symbol()).equals(signature.get("target_abi"))&&!Boolean.TRUE.equals(actual.symbol().attributes().get("native_export_wrapper")),"Actual private function body is not its retained FunctionEntry signature occurrence");
+        }else if(schema.equals("AIC.NativeWindowsCrtInitializerSignature/1")){
+            require(windows()&&staticImportLoaderRequired&&staticImportPlan!=null&&staticImportPlan.evidence().wire().equals(signature.get("static_import_plan_ref"))
+                    &&accepted.typedRef().wire().equals(signature.get("typed_ir_ref"))&&symbolAbi(actual.symbol()).equals(signature.get("target_abi"))
+                    &&List.of().equals(signature.get("arguments"))&&"I32".equals(signature.get("result")),"Actual Windows CRT initializer signature differs");
         }else if(schema.equals("AIC.NativeHelperSignature/1"))require(accepted.typedRef().wire().equals(signature.get("accepted_typed_ir"))&&symbolAbi(actual.symbol()).equals(signature.get("target_abi")),"Actual generated helper body signature does not bind accepted typed operation and target ABI");
         long outgoing=Math.max(actual.frame().outgoingBytes(),R8NativePrivateCalls.homeBytes(target));
         long scratchOffset=body.cursorPlan()==null?align(outgoing,16):R8NativeCursorEntry.layout(body.cursorPlan(),outgoing).scratchOffset();
