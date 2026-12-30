@@ -14,7 +14,7 @@ import static aic.R8NativeGuardLowering.*;
 /** Typed symbolic machine-address construction. Logical references stay protected descriptors. */
 final class R8NativeSymbolAddress {
     private R8NativeSymbolAddress(){}
-    enum Route { DIRECT_LOCAL, IMPORT_INDIRECT, ABSOLUTE_DIRECT, DATA_ABSOLUTE }
+    enum Route { DIRECT_LOCAL, IMPORT_INDIRECT, GOT_DEFINITION, ABSOLUTE_DIRECT, DATA_ABSOLUTE }
     record Request(Target target,String moduleId,String logicalSymbolId,String objectSymbolId,Route route,String addressSpace,BigInteger addend){
         Request{Objects.requireNonNull(target);identity(moduleId);identity(logicalSymbolId);identity(objectSymbolId);Objects.requireNonNull(route);if(!Set.of("STATIC","CODE","REGISTERED_EXTERN").contains(addressSpace))throw invalid("Exact symbol address space required");Objects.requireNonNull(addend);if(addend.compareTo(BigInteger.ONE.shiftLeft(63).negate())<0||addend.compareTo(BigInteger.ONE.shiftLeft(63).subtract(BigInteger.ONE))>0)throw invalid("Symbolic addend outside admitted signed64");}
         Map<String,Object> wire(){return Json.obj("target",target.id,"module_id",moduleId,"logical_symbol_id",logicalSymbolId,"object_symbol_id",objectSymbolId,"route",route.name(),"address_space",addressSpace,"logical_addend",addend.toString());}
@@ -34,12 +34,28 @@ final class R8NativeSymbolAddress {
         String placement=Json.text(proof.get("resolution"));switch(request.route()){
             case DIRECT_LOCAL->{if(!Set.of("LOCAL_DEFINITION","NONPREEMPTIBLE_DEFINITION").contains(placement))throw invalid("Direct symbol address lacks actual nonpreemptible definition authority");}
             case IMPORT_INDIRECT->{if(!"REGISTERED_IMPORT_POINTER_SLOT".equals(placement))throw invalid("Native import address lacks exact registered pointer-slot authority");if(!request.objectSymbolId().equals(proof.get("relocation_symbol_id")))throw invalid("Actual import pointer-slot relocation symbol differs");ContentRef slot=ContentRef.read(proof.get("import_slot_ref"));present(store,slot);parents.add(slot);}
+            case GOT_DEFINITION->{
+                if(!Set.of(Target.T_LX,Target.T_LA,Target.T_LR,Target.T_MX,Target.T_MA).contains(request.target())||!"LINKER_GOT_DEFINITION".equals(placement))throw invalid("GOT definition route outside admitted target");
+                Map<String,Object> plan=store.readJson(parents.get(1)),declaration=store.readJson(parents.get(0)),link=store.readJson(parents.get(2));
+                if(!"NATIVE_GLOBAL_ADDRESS_PLAN".equals(plan.get("kind"))||!request.target().id.equals(plan.get("target"))||!request.route().name().equals(plan.get("route"))
+                        ||!request.objectSymbolId().equals(plan.get("symbol_id"))||!"DEFAULT".equals(plan.get("visibility"))||!Set.of("GLOBAL","WEAK").contains(plan.get("binding"))
+                        ||!parents.get(0).wire().equals(plan.get("declaration_ref"))||!"NATIVE_GLOBAL_DECLARATION".equals(declaration.get("kind"))
+                        ||!"NativeLinkDeclarationPlan".equals(link.get("kind")))throw invalid("Actual GOT definition plan or declaration differs");
+                ContentRef graphRef=ContentRef.read(declaration.get("resolved_graph_ref"));present(store,graphRef);Map<String,Object> graph=store.readJson(graphRef),row=Json.object(declaration.get("d10_symbol"));
+                Map<String,Object> name=Json.object(row.get("external_name"));String logical=Json.text(name.get("value"));String nativeName=request.target()==Target.T_MX||request.target()==Target.T_MA?"_"+logical:logical;
+                if(!"ResolvedModuleGraph".equals(graph.get("kind"))||!request.target().id.equals(graph.get("target"))||!parents.get(2).wire().equals(graph.get("native_link_plan"))
+                        ||!Json.array(graph.get("symbol_table")).contains(row)||!request.moduleId().equals(row.get("module_id"))||!request.logicalSymbolId().equals(row.get("internal_id"))
+                        ||!"KNOWN".equals(name.get("kind"))||!nativeName.equals(plan.get("native_name"))||!Objects.equals(row.get("linkage"),plan.get("binding"))
+                        ||!"DEFAULT".equals(row.get("visibility")))throw invalid("Actual GOT definition does not bind the resolved global symbol");
+                parents.add(graphRef);
+            }
             case ABSOLUTE_DIRECT->{if(!"AUTHORIZED_ABSOLUTE_CODE_RELOCATION".equals(placement)||!Set.of(Target.T_LX,Target.T_WX).contains(request.target()))throw invalid("Absolute instruction address outside adopted exact route");}
             case DATA_ABSOLUTE->{if(!"AUTHORIZED_TYPED_STATIC_RELOCATION".equals(placement))throw invalid("Static address lacks actual typed data relocation authority");}
         }
         return new Binding(request,actual,parents);
     }
     private static void present(R8EvidenceStore store,ContentRef ref){if(ref==null||!ref.present())throw invalid("Actual symbol evidence unavailable");store.verifyPresent(ref);}
+    private static boolean indirect(Request request){return request.route()==Route.IMPORT_INDIRECT||request.route()==Route.GOT_DEFINITION;}
     /** Native private pointer for already established protected code/static/foreign binding. */
     static Emission emitPrivate(R8WordBuilder b,Reg destination,Binding binding,Supplier<String> ids,Label invalid){Emission actual=emit(b,destination,binding,ids,invalid);b.pointer(destination,binding.request().addressSpace());return actual;}
     /** Address-valued source constants only. A raw pointer grants no managed region authority. */
@@ -55,11 +71,11 @@ final class R8NativeSymbolAddress {
     }
     private static void emitX86(R8WordBuilder b,Reg base,Request request,Supplier<String> ids,List<String> fixes){
         Target target=request.target();String symbol=request.objectSymbolId(),id=ids.get();if(request.route()==Route.ABSOLUTE_DIRECT){String relocation=target==Target.T_LX?"R_X86_64_64":"IMAGE_REL_AMD64_ADDR64";fix(b,"mov.imm/64/opcode_reg",Map.of("dest",base,"value",new Symbol(symbol,id)),"value",relocation,symbol,id,"ABSOLUTE",null,BigInteger.ZERO,fixes);return;}
-        boolean imported=request.route()==Route.IMPORT_INDIRECT;String form=imported?"mov.r_rm/64/RM":"lea/64",role=imported?"src":"addr",relocation=switch(target){case T_LX->imported?"R_X86_64_GOTPCREL":"R_X86_64_PC32";case T_MX->imported?"X86_64_RELOC_GOT_LOAD":"X86_64_RELOC_SIGNED";case T_WX->"IMAGE_REL_AMD64_REL32";default->throw invalid("Actual x64 target differs");};
+        boolean imported=indirect(request);String form=imported?"mov.r_rm/64/RM":"lea/64",role=imported?"src":"addr",relocation=switch(target){case T_LX->imported?"R_X86_64_GOTPCREL":"R_X86_64_PC32";case T_MX->imported?"X86_64_RELOC_GOT_LOAD":"X86_64_RELOC_SIGNED";case T_WX->"IMAGE_REL_AMD64_REL32";default->throw invalid("Actual x64 target differs");};
         Mem memory=new Mem(null,null,1,BigInteger.ZERO,64,imported?8:1,imported?"STATIC":request.addressSpace(),"RIP_REL");fix(b,form,Map.of("dest",base,role,memory),role,relocation,symbol,id,"NEXT_INSTRUCTION",null,BigInteger.ZERO,fixes);
     }
     private static String emitA64(R8WordBuilder b,Reg base,Request request,Supplier<String> ids,List<String> fixes){
-        if(request.route()==Route.ABSOLUTE_DIRECT)throw invalid("A64 address requires exact page+lo12 pair");boolean imported=request.route()==Route.IMPORT_INDIRECT;String symbol=request.objectSymbolId(),pair=ids.get(),hi=ids.get(),lo=ids.get();String high,low;switch(request.target()){
+        if(request.route()==Route.ABSOLUTE_DIRECT)throw invalid("A64 address requires exact page+lo12 pair");boolean imported=indirect(request);String symbol=request.objectSymbolId(),pair=ids.get(),hi=ids.get(),lo=ids.get();String high,low;switch(request.target()){
             case T_LA->{high=imported?"R_AARCH64_ADR_GOT_PAGE":"R_AARCH64_ADR_PREL_PG_HI21";low=imported?"R_AARCH64_LD64_GOT_LO12_NC":"R_AARCH64_ADD_ABS_LO12_NC";}
             case T_WA->{high="IMAGE_REL_ARM64_PAGEBASE_REL21";low=imported?"IMAGE_REL_ARM64_PAGEOFFSET_12L":"IMAGE_REL_ARM64_PAGEOFFSET_12A";}
             case T_MA->{high=imported?"ARM64_RELOC_GOT_LOAD_PAGE21":"ARM64_RELOC_PAGE21";low=imported?"ARM64_RELOC_GOT_LOAD_PAGEOFF12":"ARM64_RELOC_PAGEOFF12";}
@@ -70,7 +86,7 @@ final class R8NativeSymbolAddress {
         else fix(b,"add.imm",Map.of("sf",u(1,1),"sh",u(0,1),"imm12",new Symbol(symbol,lo),"rn",base,"rd",base),"imm12",low,symbol,lo,"INSTRUCTION_START",pair,BigInteger.ZERO,fixes);return pair;
     }
     private static String emitRv(R8WordBuilder b,Reg base,Request request,Supplier<String> ids,List<String> fixes){
-        if(request.target()!=Target.T_LR||request.route()==Route.ABSOLUTE_DIRECT)throw invalid("RV64 address requires exact protected PC-relative pair");boolean imported=request.route()==Route.IMPORT_INDIRECT;Label anchor=b.label("address-hi-anchor");b.mark(anchor);String group=anchor.labelId(),symbol=request.objectSymbolId(),hi=ids.get(),lo=ids.get();
+        if(request.target()!=Target.T_LR||request.route()==Route.ABSOLUTE_DIRECT)throw invalid("RV64 address requires exact protected PC-relative pair");boolean imported=indirect(request);Label anchor=b.label("address-hi-anchor");b.mark(anchor);String group=anchor.labelId(),symbol=request.objectSymbolId(),hi=ids.get(),lo=ids.get();
         fix(b,"auipc",Map.of("rd",base,"address_high",new Symbol(symbol,hi)),"address_high",imported?"R_RISCV_GOT_HI20":"R_RISCV_PCREL_HI20",symbol,hi,"PAIRED_ANCHOR",group,BigInteger.ZERO,fixes);
         if(imported)fix(b,"ld",Map.of("rd",base,"address",new Mem(base.register(),null,1,BigInteger.ZERO,64,8,"STATIC","BASE_ONLY")),"address","R_RISCV_PCREL_LO12_I",anchor.labelId(),lo,"PAIRED_ANCHOR",group,BigInteger.ZERO,fixes);
         else fix(b,"addi",Map.of("rd",base,"rs1",base,"imm12",new Symbol(anchor.labelId(),lo)),"imm12","R_RISCV_PCREL_LO12_I",anchor.labelId(),lo,"PAIRED_ANCHOR",group,BigInteger.ZERO,fixes);return group;

@@ -69,6 +69,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private final Map<String,SymbolSpec> globals=new LinkedHashMap<>(),imports=new LinkedHashMap<>(),externals=new LinkedHashMap<>(),labelSymbols=new LinkedHashMap<>();
     private final Map<String,Group> globalGroups=new LinkedHashMap<>();
     private final Map<String,ContentRef> globalGroupProofs=new LinkedHashMap<>();
+    private ContentRef nativeGlobalLinkPlan;
     private final Map<String,ContentRef> serviceImports=new LinkedHashMap<>(),exceptionRefs=new LinkedHashMap<>();
     private final Map<String,Export> exports=new LinkedHashMap<>();private final Map<AddressKey,AddressTarget> addressTargets=new LinkedHashMap<>();
     private final List<DataSpec> data=new ArrayList<>();private final Map<String,Buffer> sections=new LinkedHashMap<>();
@@ -171,7 +172,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         mutable();check.check();require(!globalsPrepared&&actual.plan().graph()==graph,"Actual native static preparation is repeated or belongs to another graph");
         List<R8ModuleResolver.Module> modules=resolved.resolution().modules().stream().filter(m->m.graph()==graph).toList();
         require(modules.size()==1,"Actual resolved native global owner is absent or ambiguous");R8ModuleResolver.Module module=modules.get(0);
-        proof(resolved.graphRef());proof(resolved.nativeLinkPlan());proof(actual.evidence());
+        proof(resolved.graphRef());proof(resolved.nativeLinkPlan());proof(actual.evidence());nativeGlobalLinkPlan=resolved.nativeLinkPlan();
         List<Map<String,Object>> rows=Json.array(store.readJson(resolved.graphRef()).get("symbol_table")).stream().map(Json::object).toList();
         Map<String,SymbolSpec> named=new LinkedHashMap<>();
         for(R8ConstantData.GlobalImage image:actual.plan().globals()){
@@ -276,22 +277,27 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         if(address.symbolKind()!=SymbolKind.GLOBAL||address.type().kind()!=R8TypedCore.TypeKind.RAW_PTR
                 ||!address.moduleId().equals(graph.moduleId())||addressTargets.containsKey(new AddressKey(address.symbolKind(),address.symbolId())))return false;
         R8ConstantData.GlobalImage image=staticImages.get(address.symbolId());SymbolSpec symbol=globalAddressSymbol(address.symbolId());
-        boolean bound=symbol!=null&&(symbol.binding().equals("LOCAL")||windows()&&symbol.visibility().equals("DEFAULT")
-                &&(symbol.binding().equals("GLOBAL")||symbol.binding().equals("WEAK")&&globalGroupProofs.containsKey(address.symbolId())));
+        boolean publicBinding=symbol!=null&&(symbol.binding().equals("GLOBAL")||symbol.binding().equals("WEAK"));
+        boolean visibility=symbol!=null&&(symbol.visibility().equals("DEFAULT")||!windows()&&symbol.visibility().equals("HIDDEN")
+                ||!windows()&&!mach()&&Set.of("INTERNAL","PROTECTED").contains(symbol.visibility()));
+        boolean bound=symbol!=null&&(symbol.binding().equals("LOCAL")||publicBinding&&visibility
+                &&(!windows()||symbol.binding().equals("GLOBAL")||globalGroupProofs.containsKey(address.symbolId())));
         return image!=null&&bound&&!image.storage().equals("TLS")
                 &&image.runtimeInitializer()==null&&image.fixups().isEmpty()&&image.activeMembers().isEmpty();
     }
     R8NativeSymbolAddress.Binding definedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.GLOBAL){
             mutable();check.check();require(supportsDefinedAddress(address),"Exact native global address required");SymbolSpec symbol=globalAddressSymbol(address.symbolId());registered(symbol);
-            boolean local=symbol.binding().equals("LOCAL");ContentRef groupProof=globalGroupProofs.get(address.symbolId());if(groupProof!=null)proof(groupProof);
-            var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),symbol.id(),R8NativeSymbolAddress.Route.DIRECT_LOCAL,"STATIC",address.addend());
+            boolean local=symbol.binding().equals("LOCAL"),got=!local&&!windows()&&symbol.visibility().equals("DEFAULT");ContentRef groupProof=globalGroupProofs.get(address.symbolId());if(groupProof!=null)proof(groupProof);
+            if(got)proof(nativeGlobalLinkPlan);
+            var route=got?R8NativeSymbolAddress.Route.GOT_DEFINITION:R8NativeSymbolAddress.Route.DIRECT_LOCAL;
+            var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),symbol.id(),route,"STATIC",address.addend());
             ContentRef plan=evidence("global-address-plan",Json.obj("kind","NATIVE_GLOBAL_ADDRESS_PLAN","state","COMPILE_PLAN",
-                    "symbol_id",symbol.id(),"native_name",symbol.name(),"binding",symbol.binding(),"visibility",symbol.visibility(),"typed_ir_ref",accepted.typedRef().wire(),
+                    "target",target.id,"route",route.name(),"symbol_id",symbol.id(),"native_name",symbol.name(),"binding",symbol.binding(),"visibility",symbol.visibility(),"typed_ir_ref",accepted.typedRef().wire(),
                     "declaration_ref",symbol.source().wire(),"type_ref",symbol.signature().wire(),"coff_group_ref",groupProof==null?null:groupProof.wire(),
-                    "resolution",local?"LOCAL_DEFINITION":"COFF_LINKER_RESOLVED_DEFINITION"));
+                    "resolution",local?"LOCAL_DEFINITION":got?"LINKER_GOT_DEFINITION":"NONPREEMPTIBLE_DEFINITION"));
             ContentRef binding=evidence("global-address-binding",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
-                    "resolution",local?"LOCAL_DEFINITION":"NONPREEMPTIBLE_DEFINITION","declaration_ref",symbol.source().wire(),"symbol_plan_ref",plan.wire(),"linkage_authority_ref",plan.wire()));
+                    "resolution",local?"LOCAL_DEFINITION":got?"LINKER_GOT_DEFINITION":"NONPREEMPTIBLE_DEFINITION","declaration_ref",symbol.source().wire(),"symbol_plan_ref",plan.wire(),"linkage_authority_ref",got?nativeGlobalLinkPlan.wire():plan.wire()));
             return R8NativeSymbolAddress.bind(store,request,ignored->binding);
         }
         mutable();check.check();require(supportsPrivateFunctionAddress(address),"Exact private function address required");
