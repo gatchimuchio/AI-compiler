@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Construct the guarded physical launch for the exact linked executable and declared input route. */
-final class R8NativeExecutableLaunch implements R8NativeRunCoordinator.LaunchProducer {
+final class R8NativeExecutableLaunch {
     record Profiles(ContentRef target,Map<String,Object> targetProfile,Map<String,Object> hostProfile,
                     ContentRef provider,ContentRef resources,Map<String,Object> resourceIdentity,
                     ContentRef authorization,ContentRef guard,ContentRef abiPlan) {
@@ -21,18 +21,18 @@ final class R8NativeExecutableLaunch implements R8NativeRunCoordinator.LaunchPro
             targetProfile=Map.copyOf(targetProfile);hostProfile=Map.copyOf(hostProfile);resourceIdentity=Map.copyOf(resourceIdentity);
         }
     }
-    record Settings(Profiles profiles,Path executable,Path root,Path directory,List<String> arguments,
+    record Settings(Profiles profiles,Path root,Path directory,List<String> arguments,
                     ContentRef argumentPlan,Map<String,String> environment,List<R8EffectBroker.RootNeed> roots,
                     Output stdout,Output stderr,Map<String,Long> counters,Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effects,
                     List<String> controls,ContentRef permission,Instant expiry,long wallMs,long cpuMs,long rssBytes,
                     int processLimit,long outputLimit,R8MacGuard.HostIsolation macIsolation,long startDeadline,long terminalDeadline,
                     String prefix) {
         Settings {
-            for(Object value:List.of(profiles,executable,root,directory,argumentPlan,stdout,stderr,permission,expiry,prefix))
+            for(Object value:List.of(profiles,root,directory,argumentPlan,stdout,stderr,permission,expiry,prefix))
                 Objects.requireNonNull(value);
             arguments=List.copyOf(arguments);environment=Map.copyOf(environment);roots=List.copyOf(roots);
             counters=Map.copyOf(counters);effects=Map.copyOf(effects);controls=List.copyOf(controls);
-            require(executable.isAbsolute()&&executable.equals(executable.normalize())&&root.isAbsolute()
+            require(root.isAbsolute()
                     &&root.equals(root.normalize())&&directory.isAbsolute()&&directory.equals(directory.normalize())
                     &&directory.startsWith(root)&&!prefix.isBlank()&&!roots.isEmpty()&&!controls.isEmpty()
                     &&wallMs>0&&cpuMs>0&&rssBytes>0&&processLimit>0&&outputLimit>0&&terminalDeadline-startDeadline>=0,
@@ -57,7 +57,7 @@ final class R8NativeExecutableLaunch implements R8NativeRunCoordinator.LaunchPro
         grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,path,false);
         return path;
     }
-    @Override public R8NativeRunCoordinator.Launch prepare(R8StageJournal.Operation operation,ContentRef executable,ContentRef input) {
+    R8NativeRunCoordinator.Launch prepare(R8StageJournal.Operation operation,ContentRef executable,ContentRef input) {
         check.check();store.checkpointGuarded();store.verifyPresent(executable);store.verifyPresent(input);
         require(operation.stage()==R8Product.Stage.EXECUTE&&grant.operation()==R8Product.Operation.RUN
                 &&grant.target()!=null,"Actual ordinary native execution scope required");
@@ -70,7 +70,8 @@ final class R8NativeExecutableLaunch implements R8NativeRunCoordinator.LaunchPro
         require("AIC.GuardProviderProfile/1".equals(provider.get("schema"))&&grant.host().id.equals(provider.get("host_id")),
                 "Actual executable launch provider differs");
         var architecture=R8HostProviders.Architecture.valueOf(Json.text(provider.get("architecture")));
-        grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,settings.executable(),true);
+        Path executablePath=store.bundleRoot().resolve(R8EvidenceStore.relative(executable.location())).normalize();
+        grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,executablePath,true);
         grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,settings.root(),true);
         grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,settings.directory(),true);
         for(var root:settings.roots())grant.requireRoot(root.access(),root.path(),root.existing());
@@ -79,10 +80,10 @@ final class R8NativeExecutableLaunch implements R8NativeRunCoordinator.LaunchPro
         Path stdout=output(settings.stdout()),stderr=output(settings.stderr());
         require(!stdout.equals(stderr)&&!settings.stdout().artifactId().equals(settings.stderr().artifactId()),
                 "Native output slots must be distinct");
-        var pin=new R8HostProviders.PinnedFile(settings.executable(),executable.sha256(),executable.sizeBytes());
+        var pin=new R8HostProviders.PinnedFile(executablePath,executable.sha256(),executable.sizeBytes());
         Set<String> effects=settings.effects().keySet().stream().map(R8EffectBroker.EffectKey::effectId).collect(Collectors.toUnmodifiableSet());
         var launch=new R8HostProviders.Launch(store.identity().runId(),operation.id(),R8HostProviders.LaunchKind.NATIVE_ARTIFACT,
-                R8ExecutionGuard.Domain.NATIVE,pin,settings.executable(),architecture,settings.arguments(),settings.directory(),stdin,
+                R8ExecutionGuard.Domain.NATIVE,pin,executablePath,architecture,settings.arguments(),settings.directory(),stdin,
                 stdout,stderr,settings.environment(),settings.root(),effects,settings.wallMs(),settings.cpuMs(),settings.rssBytes(),
                 settings.processLimit(),settings.outputLimit(),settings.macIsolation());
         ContentRef binding=stdin!=null?R8NativeRunnerPreparation.bindStdin(store,input,launch,grant.profile(),settings.prefix()+"-input",check)

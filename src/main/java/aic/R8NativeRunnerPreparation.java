@@ -91,6 +91,8 @@ final class R8NativeRunnerPreparation {
         Map<String,Object> provider=store.readJson(scope.providerProfile());require("AIC.GuardProviderProfile/1".equals(provider.get("schema"))&&grant.host().id.equals(provider.get("host_id")),"Actual guarded native runner host identity differs");
         R8HostProviders.Launch launch=admitted.launch();require(launch.kind()==R8HostProviders.LaunchKind.NATIVE_ARTIFACT&&launch.domain()==R8ExecutionGuard.Domain.NATIVE&&launch.runId().equals(store.identity().runId())&&launch.operationId().equals(operation.id())&&launch.processArchitecture().name().equals(provider.get("architecture")),"Exact native executable launch or target architecture differs");
         require(executable.sha256().equals(launch.executable().sha256())&&executable.sizeBytes()==launch.executable().sizeBytes()&&launch.executable().path().equals(launch.executionPath()),"Actual native executable occurrence differs from exact program pin");
+        require(store.bundleRoot().resolve(R8EvidenceStore.relative(executable.location())).normalize().equals(launch.executionPath()),
+                "Actual native execution must use the retained linked executable occurrence");
         require(Instant.now().isBefore(admitted.expiry())&&!admitted.expiry().isAfter(grant.expiry()),"Actual native execution authorization expired or outside approved scope");
         grant.requireRoot(permission==R8Policy.Action.VERIFY?R8Policy.RootAccess.READ_ONLY:R8Policy.RootAccess.CREATE_PRIVATE,launch.executable().path(),true);
         grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,launch.approvedRoot(),true);grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,launch.workingDirectory(),true);

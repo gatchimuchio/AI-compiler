@@ -9,9 +9,6 @@ import java.util.Objects;
 final class R8NativeRunCoordinator {
     private R8NativeRunCoordinator() {}
 
-    @FunctionalInterface interface LaunchProducer {
-        Launch prepare(R8StageJournal.Operation operation,ContentRef executable,ContentRef input);
-    }
     record Launch(R8NativeRunnerPreparation.Scope scope,R8NativeProcessClient.LaunchAdmission admission,
                   long startDeadline,long terminalDeadline) {
         Launch {
@@ -20,7 +17,7 @@ final class R8NativeRunCoordinator {
         }
     }
     record Inputs(R8Policy.Grant grant,ContentRef resources,ContentRef input,List<ContentRef> profiles,
-                  LaunchProducer launch,long startDeadline,long terminalDeadline,String prefix) {
+                  R8NativeExecutableLaunch.Settings launch,long startDeadline,long terminalDeadline,String prefix) {
         Inputs {
             for(Object value:List.of(grant,resources,input,launch,prefix))Objects.requireNonNull(value);
             profiles=List.copyOf(profiles);
@@ -61,7 +58,7 @@ final class R8NativeRunCoordinator {
         var operation=journal.open(R8Product.Stage.EXECUTE,linked.operation().attemptId(),in.prefix()+"-execute-stage",
                 List.copyOf(inputs),predecessors);
         try {
-            Launch launch=Objects.requireNonNull(in.launch().prepare(operation,image,in.input()));
+            Launch launch=new R8NativeExecutableLaunch(store,grant,in.launch(),check).prepare(operation,image,in.input());
             var scope=launch.scope();
             require(in.resources().equals(scope.resourceProfile()),"Native execution resource scope differs");
             inputs.addAll(List.of(scope.target(),scope.providerProfile(),scope.authorization(),scope.guard(),
