@@ -34,9 +34,19 @@ final class R8NativeWindowsStaticInitializer {
         var symbol=new R8NativeSectionProducer.SymbolSpec(body,"aic_"+plan.evidence().sha256(),
                 "LOCAL","DEFAULT","FUNCTION",plan.evidence(),aic.R8EvidenceStore.ContentRef.notCreated("No native dependency"),
                 signature,true,Json.obj("native_windows_crt_initializer",true));
-        List<String> sources=plan.entries().stream().map(e->legal.operations().stream()
-                .filter(o->o.opcode().equals("global.declare")&&o.source().original().equals(e.globalId()))
-                .findFirst().orElseThrow(()->invalid("Actual static import global declaration missing")).id()).distinct().toList();
+        Map<String,String> declarations=new java.util.LinkedHashMap<>();
+        for(var operation:legal.operations()){
+            check.check();
+            if(operation.opcode().equals("global.declare"))
+                require(declarations.putIfAbsent(operation.source().original(),operation.id())==null,
+                        "Duplicate actual static import global declaration");
+        }
+        var sourceIds=new java.util.LinkedHashSet<String>();
+        for(var entry:plan.entries()){
+            check.check();String declaration=declarations.get(entry.globalId());
+            require(declaration!=null,"Actual static import global declaration missing");sourceIds.add(declaration);
+        }
+        List<String> sources=List.copyOf(sourceIds);
         Label epilogue=new Label(body+"-return",section,null),unknown=new Label(body+"-unresolved",section,null);
         Reg scratch=new Reg(new Register("VIRTUAL",body+"-scratch","GPR",64)),status=R8NativePrivateCalls.status(target);
         R8WordBuilder b=new R8WordBuilder(target,body,section,sources,scratch,status,epilogue,null,null,check);

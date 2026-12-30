@@ -45,11 +45,15 @@ final class R8NativeStaticImportInitialization {
     static final class Plan {
         private final R8ModuleResolver.ResolvedGraph resolved;private final Graph owner;private final List<Entry> entries;private final ContentRef evidence;
         private final R8NativeSymbolAddress.Binding state;private final boolean loaderRequired;
+        private final java.util.Set<Entry> entryIdentities;
         private Plan(R8ModuleResolver.ResolvedGraph resolved,Graph owner,List<Entry> entries,R8NativeSymbolAddress.Binding state,boolean loaderRequired,ContentRef evidence){
             this.resolved=resolved;this.owner=owner;this.entries=List.copyOf(entries);this.state=state;this.loaderRequired=loaderRequired;this.evidence=evidence;
+            var identities=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Entry,Boolean>());
+            identities.addAll(entries);this.entryIdentities=java.util.Collections.unmodifiableSet(identities);
         }
         R8ModuleResolver.ResolvedGraph resolved(){return resolved;}Graph owner(){return owner;}List<Entry> entries(){return entries;}ContentRef evidence(){return evidence;}
         R8NativeSymbolAddress.Binding state(){return state;} boolean loaderRequired(){return loaderRequired;}
+        boolean containsEntry(Entry entry){return entryIdentities.contains(entry);}
     }
     static Plan bind(R8EvidenceStore store,R8ModuleResolver.ResolvedGraph resolved,Graph owner,List<Entry> entries,R8NativeSymbolAddress.Binding state,boolean loaderRequired,R8Budget.Profile budget,
                      String id,R8SymbolJson.Checkpoint check){

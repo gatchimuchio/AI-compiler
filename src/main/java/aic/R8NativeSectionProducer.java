@@ -1054,7 +1054,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 var profile=relocationProfile(absoluteRelocation());require(profile.profile().equals(retainedField.get("native_relocation_profile")),"Actual static native relocation profile differs from retained plan");
                 Map<String,Object> address=Json.object(retainedField.get("address"));require(address.equals(Json.obj("symbol",Json.obj("kind",relocation.address().symbolKind().name(),"id",relocation.address().symbolId()),"addend",relocation.address().addend().toString(),"type",relocation.address().type().id())),"Actual static symbolic address differs from retained plan");
                 if(deferredStaticImports.containsKey(relocation)){
-                    require(staticImportInitialization().entries().contains(deferredStaticImports.get(relocation)),
+                    require(staticImportInitialization().containsEntry(deferredStaticImports.get(relocation)),
                             "Actual deferred static import is absent from the startup initialization plan");
                     continue;
                 }
