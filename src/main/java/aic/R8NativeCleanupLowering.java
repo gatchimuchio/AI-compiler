@@ -104,8 +104,9 @@ final class R8NativeCleanupLowering {
     record Token(Reg descriptor,Reg entry,Reg generation){}
     record Capture(Key key,Reg resource,Reg signatureProfile,Reg mode,Reg conditions,Reg handlerScope,Reg controlDescriptor,Reg immutableCapture,Reg callee,Reg calleeGeneration,Reg proof){}
     record PreparedDisarm(Reg preparation,Reg observation){}
-    record CallbackCandidate(R8NativeHelperPlans.FunctionCall call,R8NativePrivateCalls.CallTarget target,Reg capturePlan,Reg callee,Reg moduleGeneration){
-        CallbackCandidate{Objects.requireNonNull(call);Objects.requireNonNull(target);Objects.requireNonNull(capturePlan);Objects.requireNonNull(callee);Objects.requireNonNull(moduleGeneration);}
+    record CallbackCandidate(R8NativeHelperPlans.FunctionCall call,R8NativePrivateCalls.CallTarget target,Reg capturePlan,Reg callee,Reg moduleGeneration,
+                             R8NativeFunctionTransport.IndirectIdentity owner){
+        CallbackCandidate{Objects.requireNonNull(call);Objects.requireNonNull(target);Objects.requireNonNull(capturePlan);Objects.requireNonNull(callee);Objects.requireNonNull(moduleGeneration);Objects.requireNonNull(owner);}
     }
     record CallbackPopulation(List<CallbackCandidate> candidates,Reg evidence){
         CallbackPopulation{candidates=List.copyOf(candidates);Objects.requireNonNull(evidence);}
@@ -403,14 +404,15 @@ final class R8NativeCleanupLowering {
         PreparedCall prepared=Objects.requireNonNull(runtime.reserveCall(b,env,frame,captured,candidate,f.denied,f.unknown));
         equal(b,prepared.capturePlan(),captured.immutableCapture(),f.unknown);equal(b,prepared.ticket().parentScope(),frame.frameScope(),f.unknown);
         var root=calls.root(b,env.context().context(),f.unknown);equal(b,root.actor(),frame.actor(),f.unknown);equal(b,root.actorGeneration(),frame.actorGeneration(),f.unknown);
-        var reservation=calls.reserveAdapter(b,env.context(),root,candidate.call(),prepared.frames(),prepared.ticket(),prepared.planAddress(),
-                R8NativePrivateReceipts.SourceKind.ADMITTED_CLEANUP_CALL,captured.proof(),captured.calleeGeneration(),prepared.arguments(),f.unknown);
+        var reservation=calls.reserveCallback(b,env.context(),root,candidate.call(),prepared.frames(),prepared.ticket(),prepared.planAddress(),
+                R8NativePrivateReceipts.SourceKind.ADMITTED_CLEANUP_CALL,captured.proof(),candidate.owner(),prepared.arguments(),f.unknown);
         Label deniedLocked=b.label("cleanup-call-unstarted-locked"),unknownLocked=b.label("cleanup-call-unknown-locked"),unknown=b.label("cleanup-call-held");
         var receipt=calls.argumentReceipt(b,env.context(),reservation,unknown);acquire(b,f.gate);
         Reg row=entry(b,f.directory,captured.key().entry(),captured.key().generation(),frame.frameScope(),deniedLocked,unknownLocked),resource=resource(b,f.directory,row,unknownLocked);
         capture(b,frame,row,resource,captured,unknownLocked);runtime.checkCapturedOwnerLocked(b,env,frame,captured,f.directory,resource,deniedLocked,unknownLocked);
         signatureProfile(b,f.directory,captured.signatureProfile(),entry.function().signature(),deniedLocked);
         equal(b,captured.immutableCapture(),candidate.capturePlan(),unknownLocked);equal(b,captured.callee(),candidate.callee(),unknownLocked);equal(b,captured.calleeGeneration(),candidate.moduleGeneration(),unknownLocked);
+        calls.verifyCallbackOwnerLocked(b,f.directory,candidate.call(),candidate.owner(),captured.callee(),captured.calleeGeneration(),unknownLocked);
         CommittedArguments committed=startLocked(b,runtime,env,frame,row,captured,prepared,f,receipt,deniedLocked,unknownLocked);release(b,f.gate);
         R8NativeValueFrame.validateRegisters(b,entry.graph(),entry.args(),committed.arguments(),unknown);
         for(int j=0;j<committed.arguments().size();j++)R8NativeFunctionTransport.preserveBits(b,entry.graph(),prepared.arguments().get(j),committed.arguments().get(j),unknown);

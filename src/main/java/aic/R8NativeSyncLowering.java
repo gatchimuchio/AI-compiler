@@ -46,8 +46,9 @@ final class R8NativeSyncLowering {
     record CreatedCapability(Reg status,Reg handle){CreatedCapability{Objects.requireNonNull(status);Objects.requireNonNull(handle);}}
     record WaitReturn(Reg status,Reg actualSpuriousObservation){WaitReturn{Objects.requireNonNull(status);Objects.requireNonNull(actualSpuriousObservation);}}
     record InitializerResult(Reg state,Reg completionObservation){InitializerResult{Objects.requireNonNull(state);Objects.requireNonNull(completionObservation);}}
-    record InitializerCandidate(R8NativeHelperPlans.FunctionCall call,R8NativePrivateCalls.CallTarget target,Reg codeIdentity,Reg moduleGeneration){
-        InitializerCandidate{Objects.requireNonNull(call);Objects.requireNonNull(target);Objects.requireNonNull(codeIdentity);Objects.requireNonNull(moduleGeneration);}
+    record InitializerCandidate(R8NativeHelperPlans.FunctionCall call,R8NativePrivateCalls.CallTarget target,Reg codeIdentity,Reg moduleGeneration,
+                                R8NativeFunctionTransport.IndirectIdentity owner){
+        InitializerCandidate{Objects.requireNonNull(call);Objects.requireNonNull(target);Objects.requireNonNull(codeIdentity);Objects.requireNonNull(moduleGeneration);Objects.requireNonNull(owner);}
     }
     record InitializerPopulation(List<InitializerCandidate> candidates,Reg evidence){
         InitializerPopulation{candidates=List.copyOf(candidates);Objects.requireNonNull(evidence);}
@@ -252,13 +253,14 @@ final class R8NativeSyncLowering {
         Runtime runtime=f.runtime;Request request=f.request;Admission admission=f.admission;var function=candidate.call().entry();
         InitializerPrepared prepared=Objects.requireNonNull(runtime.reserveInitializer(b,request,admission,candidate,f.denied,f.postUnknown));
         var root=calls.root(b,request.context().context(),f.postUnknown);equal(b,root.actor(),admission.actor(),f.postUnknown);equal(b,root.actorGeneration(),admission.actorGeneration(),f.postUnknown);
-        var reservation=calls.reserveAdapter(b,request.context(),root,candidate.call(),prepared.frames(),prepared.ticket(),prepared.planAddress(),
-                R8NativePrivateReceipts.SourceKind.ADMITTED_CALLBACK,prepared.sourceObservation(),candidate.moduleGeneration(),List.of(),f.postUnknown);
+        var reservation=calls.reserveCallback(b,request.context(),root,candidate.call(),prepared.frames(),prepared.ticket(),prepared.planAddress(),
+                R8NativePrivateReceipts.SourceKind.ADMITTED_CALLBACK,prepared.sourceObservation(),candidate.owner(),List.of(),f.postUnknown);
         Label cancel=b.label("once-unstarted-callback-cancel"),unknownLocked=b.label("once-initializer-locked-unresolved"),unknown=b.label("once-initializer-held");
         f.reacquire();validate(b,admission,admission.object(),Kind.ONCE,unknownLocked);
         Reg canClaim=and(b,eq(b,read(b,state,"lifecycle"),b.literal(code("LIFECYCLE","LIVE"))),eq(b,read(b,state,"once_state"),b.literal(code("ONCE","UNINITIALIZED"))));
         b.branchZero(canClaim,cancel);expired(b,runtime,admission,false,cancel,unknownLocked);
         FunctionIdentity current=initializerIdentity(b,request,environment,unknownLocked);equal(b,current.code(),candidate.codeIdentity(),unknownLocked);equal(b,current.generation(),candidate.moduleGeneration(),unknownLocked);
+        calls.verifyCallbackOwner(b,request.context(),candidate.call(),candidate.owner(),current.code(),current.generation(),unknownLocked);
         constant(b,read(b,state,"owner_actor"),0,unknownLocked);constant(b,read(b,state,"once_claim_event"),0,unknownLocked);constant(b,read(b,state,"once_terminal_event"),0,unknownLocked);constant(b,read(b,state,"once_terminal_clock"),0,unknownLocked);
         WaitRemoval removal=prepareRemoval(b,admission,state,waiter,unknownLocked);PreparedEvent begin=prepare(b,runtime,admission,request,"ONCE_CLAIM",List.of(),unknownLocked);
         applyRemoval(b,state,removal);write(b,state,"once_state",b.literal(code("ONCE","RUNNING")));setOwner(b,admission,state);write(b,state,"once_claim_event",begin.clock().eventId());

@@ -792,8 +792,8 @@ final class R8NativeActorServices {
         NativeContext context=request.environment().context();var root=calls.root(b,context.context(),tlsUnresolved);
         equal(b,root.actor(),worker.admission().actor(),tlsUnresolved);equal(b,root.actorGeneration(),worker.admission().actorGeneration(),tlsUnresolved);equal(b,root.worker(),worker.workerId(),tlsUnresolved);equal(b,root.workerGeneration(),worker.workerGeneration(),tlsUnresolved);
         equal(b,actual.ticket().parentScope(),worker.admission().actorScope(),tlsUnresolved);
-        var reservation=calls.reserveAdapter(b,context,root,actual.call(),actual.frames(),actual.ticket(),actual.planAddress(),
-                R8NativePrivateReceipts.SourceKind.ADMITTED_CALLBACK,source.actorEnterObservation(),actual.moduleGeneration(),actual.arguments(),tlsUnresolved);
+        var reservation=calls.reserveActorCallback(b,context,root,actual.call(),actual.frames(),actual.ticket(),actual.planAddress(),
+                source.actorEnterObservation(),actual.moduleGeneration(),actual.arguments(),tlsUnresolved);
         Label unknown=b.label("actor-private-callback-held"),normal=b.label("actor-private-callback-return"),trap=b.label("actor-private-callback-trap"),blocked=b.label("actor-private-callback-refused"),unresolved=b.label("actor-private-callback-unknown");
         var frames=reservation.frames();WorkerArguments custody=Objects.requireNonNull(runtime.transferCallbackArguments(b,request,worker,entry,actual,frames,calls.argumentReceipt(b,context,reservation,unknown),unknown));
         R8NativeValueFrame.validateRegisters(b,function.graph(),function.args(),custody.arguments(),unknown);for(int i=0;i<custody.arguments().size();i++)R8NativeFunctionTransport.preserveBits(b,function.graph(),actual.arguments().get(i),custody.arguments().get(i),unknown);

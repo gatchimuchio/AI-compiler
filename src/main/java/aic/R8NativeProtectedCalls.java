@@ -232,15 +232,31 @@ final class R8NativeProtectedCalls {
     /** Reobserve the exact protected descriptor and selected owning function, including the admitted D10 import alias. */
     void verifyIndirect(R8WordBuilder b,R8NativeManagedLowering.Environment caller,R8NativeManagedLowering.ValueShape descriptor,Candidate selected,R8NativeFunctionTransport.IndirectIdentity identity,Label unknown){
         require(caller.graph()==graph&&identity!=null,"Actual indirect callable descriptor source differs");var grant=identity.descriptor();var entry=selected.plan().entry();Reg directory=R8NativeGuardLowering.directory(b,caller.context(),unknown),gate=directoryLock(b,directory);Label bad=b.label("private-indirect-function-unresolved"),ready=b.label("private-indirect-function-verified");acquire(b,gate);
-        R8NativeActorResultTransport.function(b,caller,directory,descriptor,grant,bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,identity.calleeModule(),"MODULE",entry.graph().moduleId(),bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,identity.calleeFunction(),"FUNCTION",entry.function().id(),bad);
+        R8NativeActorResultTransport.function(b,caller,directory,descriptor,grant,bad);verifyOwnerLocked(b,directory,selected.plan(),identity,bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+    }
+    /** A captured import may name the caller's alias generation. The private receipt must use the resolved owner's generation. */
+    void verifyCallbackOwnerLocked(R8WordBuilder b,Reg directory,FunctionCall call,R8NativeFunctionTransport.IndirectIdentity identity,Reg sourceCode,Reg sourceGeneration,Label bad){
+        var grant=identity.descriptor();equal(b,grant.code(),sourceCode,bad);equal(b,grant.moduleGeneration(),sourceGeneration,bad);
+        for(Reg proof:List.of(grant.descriptor(),grant.codeEvidence(),grant.moduleLiveness(),grant.receipt()))nonzero(b,proof,bad);
+        var signature=call.entry().function().signature();R8NativeActorWorkerThunk.exactIdentity(b,directory,grant.signature(),"CALL_SIGNATURE",signature.id(),bad);
+        R8NativeActorWorkerThunk.exactIdentity(b,directory,grant.abi(),"PROFILE",signature.abi(),bad);
+        verifyOwnerLocked(b,directory,call,identity,bad);
+    }
+    void verifyCallbackOwner(R8WordBuilder b,NativeContext caller,FunctionCall call,R8NativeFunctionTransport.IndirectIdentity identity,Reg sourceCode,Reg sourceGeneration,Label unknown){
+        Reg directory=R8NativeGuardLowering.directory(b,caller,unknown),gate=directoryLock(b,directory);Label bad=b.label("callback-owner-unresolved"),ready=b.label("callback-owner-verified");acquire(b,gate);
+        verifyCallbackOwnerLocked(b,directory,call,identity,sourceCode,sourceGeneration,bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+    }
+    private void verifyOwnerLocked(R8WordBuilder b,Reg directory,FunctionCall call,R8NativeFunctionTransport.IndirectIdentity identity,Label bad){
+        var grant=identity.descriptor();var entry=call.entry();R8NativeActorWorkerThunk.exactIdentity(b,directory,identity.calleeModule(),"MODULE",entry.graph().moduleId(),bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,identity.calleeFunction(),"FUNCTION",entry.function().id(),bad);
         Table identities=table(b,directory,"IdentityRecord",bad);Reg selectedFunction=lookup(b,identities,identity.calleeFunction(),bad),selectedGeneration=lookup(b,identities,identity.calleeGeneration(),bad);equal(b,field(b,selectedFunction,"IdentityRecord","module_index"),identity.calleeModule(),bad);expectedField(b,selectedGeneration,"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","MODULE_GENERATION"),bad);equal(b,field(b,selectedGeneration,"IdentityRecord","module_index"),identity.calleeModule(),bad);
         if(entry.graph()==graph){equal(b,grant.module(),identity.calleeModule(),bad);equal(b,grant.function(),identity.calleeFunction(),bad);equal(b,grant.moduleGeneration(),identity.calleeGeneration(),bad);constant(b,grant.code(),entry.functionIndex(),bad);}
         else{
-            var link=Objects.requireNonNull(material.externalPrivateLink(selected.plan()),"Actual caller-side indirect import linkage absent");String importId=Json.text(producer.store().readJson(link.proof()).get("actual_import_id"));Reg descriptorIdentity=lookup(b,identities,grant.function(),bad);Label imported=b.label("private-indirect-import-alias"),matched=b.label("private-indirect-owner-matched");b.branchZero(eq(b,field(b,descriptorIdentity,"IdentityRecord","namespace_kind"),b.literal(R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","FUNCTION"))),imported);
+            var link=Objects.requireNonNull(material.externalPrivateLink(call),"Actual caller-side indirect import linkage absent");require(link.owning().actual()==call,"Actual imported callable owner differs from its native linkage");String importId=Json.text(producer.store().readJson(link.proof()).get("actual_import_id"));Reg descriptorIdentity=lookup(b,identities,grant.function(),bad);Label imported=b.label("private-indirect-import-alias"),matched=b.label("private-indirect-owner-matched");b.branchZero(eq(b,field(b,descriptorIdentity,"IdentityRecord","namespace_kind"),b.literal(R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","FUNCTION"))),imported);
             equal(b,grant.module(),identity.calleeModule(),bad);equal(b,grant.function(),identity.calleeFunction(),bad);equal(b,grant.moduleGeneration(),identity.calleeGeneration(),bad);constant(b,grant.code(),entry.functionIndex(),bad);b.jump(matched);
             b.mark(imported);R8NativeActorWorkerThunk.exactIdentity(b,directory,grant.module(),"MODULE",graph.moduleId(),bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,grant.function(),"IMPORT",importId,bad);equal(b,field(b,descriptorIdentity,"IdentityRecord","module_index"),grant.module(),bad);constant(b,grant.code(),producer.registry().functions().importCodeIndex(importId),bad);b.mark(matched);
         }
-        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
     Reservation reserve(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Reg planAddress,Admission admission,R8NativeFunctionTransport.IndirectIdentity selectedIdentity,Label refused){
         Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,caller.context(),refused);
@@ -255,10 +271,20 @@ final class R8NativeProtectedCalls {
     /** Same four physical places for each explicitly admitted non-semantic adapter; no synthetic ordinary call occurrence. */
     Reservation reserveAdapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Frames backing,FrameTicket ticket,Reg plan,
                                R8NativePrivateReceipts.SourceKind kind,Reg sourceObservation,List<Slot> arguments,Label refused){
-        return reserveAdapter(b,caller,root,call,backing,ticket,plan,kind,sourceObservation,null,arguments,refused);
+        return reserveAdapter(b,caller,root,call,backing,ticket,plan,kind,sourceObservation,null,null,arguments,refused);
     }
-    Reservation reserveAdapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Frames backing,FrameTicket ticket,Reg plan,
-                               R8NativePrivateReceipts.SourceKind kind,Reg sourceObservation,Reg expectedModuleGeneration,List<Slot> arguments,Label refused){
+    Reservation reserveCallback(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Frames backing,FrameTicket ticket,Reg plan,
+                                R8NativePrivateReceipts.SourceKind kind,Reg sourceObservation,R8NativeFunctionTransport.IndirectIdentity owner,List<Slot> arguments,Label refused){
+        require(kind==R8NativePrivateReceipts.SourceKind.ADMITTED_CALLBACK||kind==R8NativePrivateReceipts.SourceKind.ADMITTED_CLEANUP_CALL,"Actual callback source kind differs");
+        Objects.requireNonNull(owner);return reserveAdapter(b,caller,root,call,backing,ticket,plan,kind,sourceObservation,owner.calleeModule(),owner.calleeGeneration(),arguments,refused);
+    }
+    /** Actor dispatch already carries the owning generation selected by its protected worker thunk. */
+    Reservation reserveActorCallback(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Frames backing,FrameTicket ticket,Reg plan,
+                                     Reg sourceObservation,Reg ownerGeneration,List<Slot> arguments,Label refused){
+        return reserveAdapter(b,caller,root,call,backing,ticket,plan,R8NativePrivateReceipts.SourceKind.ADMITTED_CALLBACK,sourceObservation,null,Objects.requireNonNull(ownerGeneration),arguments,refused);
+    }
+    private Reservation reserveAdapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Frames backing,FrameTicket ticket,Reg plan,
+                                       R8NativePrivateReceipts.SourceKind kind,Reg sourceObservation,Reg expectedModule,Reg expectedModuleGeneration,List<Slot> arguments,Label refused){
         require(kind!=R8NativePrivateReceipts.SourceKind.SEMANTIC_CALL,"Actual provider adapter source must be explicit");
         if(call.entry().graph()==graph){
             Reg actualPlan=b.fresh("admitted-adapter-plan-address");R8NativeSymbolAddress.emitPrivate(b,actualPlan,producer.call(call).address(),ids,refused);equal(b,actualPlan,plan,refused);
@@ -268,6 +294,7 @@ final class R8NativeProtectedCalls {
         Calling actual=new Calling(backing,ticket);R8NativeValueFrame.validateRegisters(b,call.entry().graph(),call.entry().args(),arguments,refused);
         var proof=Objects.requireNonNull(receipts().adapter(b,caller,root,call,actual,plan,kind,sourceObservation,refused));
         equal(b,proof.source().observation(),sourceObservation,refused);
+        if(expectedModule!=null)equal(b,proof.callee().module(),expectedModule,refused);
         if(expectedModuleGeneration!=null)equal(b,proof.callee().moduleGeneration(),expectedModuleGeneration,refused);
         return reserveActual(b,caller,root,call,actual,plan,proof,kind,refused);
     }
