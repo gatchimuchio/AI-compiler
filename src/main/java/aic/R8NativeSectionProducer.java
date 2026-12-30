@@ -778,7 +778,6 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     List<R8NativeStaticImportInitialization.Entry> prepareStaticImportInitialization(R8ModuleResolver.ResolvedGraph resolved){
         mutable();require(globalsPrepared&&staticImportPlan==null&&deferredStaticImports.isEmpty(),"Actual static import initialization preparation differs");
         if(!windows())return List.of();
-        boolean rootEntriesOnly=resolved.resolution().root().graph()==graph&&R8NativeStaticImportInitialization.rootEntryOnly(resolved,check);
         List<R8NativeStaticImportInitialization.Entry> result=new ArrayList<>();
         for(var image:staticImages.values())for(var relocation:image.relocations()){
             check.check();var address=relocation.address();
@@ -787,13 +786,11 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             SymbolSpec slot=importAddressSlots.getOrDefault(imported,imports.get(imported));
             if(resolution==null||slot==null||!Boolean.TRUE.equals(slot.attributes().get("native_import_pointer_slot")))continue;
             String id=image.global().id();SymbolSpec destination=globals.get(id);
-            // Only the root may own this initializer. Every public function entry must pass through it.
             // Public, read-only and TLS storage need distinct loader or thread initialization contracts.
-            if(resolved.resolution().root().graph()!=graph||!rootEntriesOnly
-                    ||!image.storage().equals("DATA")||!image.mutability().equals("mutable")
+            if(!image.storage().equals("DATA")||!image.mutability().equals("mutable")
                     ||destination==null||!destination.binding().equals("LOCAL")||!globalAliases.getOrDefault(id,List.of()).isEmpty()
                     ||image.alignment().compareTo(BigInteger.valueOf(8))<0)
-                throw unavailable("Windows static import address requires root-private aligned process data and root-only public function entries: "+id);
+                throw unavailable("Windows static import address requires private aligned process data: "+id);
             long offset=relocation.offset().longValueExact(),size=image.layout().size().longValueExact();
             require(relocation.width()==8&&offset>=0&&offset%8==0&&size>=8&&offset<=size-8,"Actual Windows static import pointer extent differs");
             ContentRef slotPlan=ContentRef.read(slot.attributes().get("native_import_slot_ref"));proof(slotPlan);
@@ -820,6 +817,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             result.add(entry);
         }
         if(!result.isEmpty()){
+            rejectExposedDeferredImports(result);
             String stateId="native-static-import-state-"+digest(target.id+"/"+graph.moduleId()+"/"+nativeStaticPlan.sha256());
             ContentRef stateProof=evidence("static-import-state",Json.obj("kind","NATIVE_STATIC_IMPORT_STATE",
                     "target",target.id,"resolved_graph_ref",resolved.graphRef().wire(),"module",nativeModule.key().wire(),
@@ -836,9 +834,39 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         }
         return List.copyOf(result);
     }
+    /** A native data consumer can read exported storage without entering a generated function. */
+    private void rejectExposedDeferredImports(List<R8NativeStaticImportInitialization.Entry> entries){
+        Set<String> deferred=new LinkedHashSet<>();for(var entry:entries){check.check();deferred.add(entry.globalId());}
+        List<String> pending=new ArrayList<>();Set<String> visited=new LinkedHashSet<>();
+        for(var global:globals.entrySet()){
+            check.check();String id=global.getKey();
+            if(!global.getValue().binding().equals("LOCAL")||globalAliases.getOrDefault(id,List.of()).stream().anyMatch(a->!a.binding().equals("LOCAL")))
+                pending.add(id);
+        }
+        for(int index=0;index<pending.size();index++){
+            check.check();String id=pending.get(index);if(!visited.add(id))continue;
+            if(deferred.contains(id))throw unavailable("Exported native data can reach a static import before module initialization: "+id);
+            var image=staticImages.get(id);if(image==null)continue;
+            for(var relocation:image.relocations())enqueueLocalGlobal(relocation.address(),pending);
+            for(var fixup:image.fixups()){
+                check.check();enqueueLocalGlobal(fixup.address(),pending);
+                List<R8LogicalValue.Value> values=new ArrayList<>();if(fixup.backing()!=null)values.add(fixup.backing());
+                for(int i=0;i<values.size();i++){
+                    check.check();var value=values.get(i);
+                    if(value instanceof R8LogicalValue.SymbolicAddress address)enqueueLocalGlobal(address,pending);
+                    else if(value instanceof R8LogicalValue.Sequence sequence)values.addAll(sequence.values());
+                    else if(value instanceof R8LogicalValue.Union union)values.add(union.payload());
+                    else if(value instanceof R8LogicalValue.Variant variant&&variant.payload()!=null)values.add(variant.payload());
+                }
+            }
+        }
+    }
+    private void enqueueLocalGlobal(R8LogicalValue.SymbolicAddress address,List<String> pending){
+        if(address!=null&&address.symbolKind()==SymbolKind.GLOBAL&&address.moduleId().equals(graph.moduleId()))pending.add(address.symbolId());
+    }
     R8NativeSymbolAddress.Binding staticImportState(){return staticImportState;}
     void installStaticImportInitialization(R8NativeStaticImportInitialization.Plan plan){
-        mutable();require(staticImportPlan==null&&plan.resolved().resolution().modules().stream().anyMatch(m->m.graph()==graph),
+        mutable();require(staticImportPlan==null&&plan.owner()==graph,
                 "Actual static import initialization plan belongs to another module");
         staticImportPlan=plan;
     }

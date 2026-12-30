@@ -212,7 +212,14 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     }
     private final class SourceBoundary implements Boundary {
         @Override public FunctionBinding function(Function function){return functionOps.binding(function);}
-        @Override public void enter(R8WordBuilder b,Function function,Registers values,NativeContext ctx,Label refused,Label unknown){functionOps.enter(b,function,values,ctx,refused,unknown);}
+        @Override public void enter(R8WordBuilder b,Function function,Registers values,NativeContext ctx,Label refused,Label unknown){
+            functionOps.enter(b,function,values,ctx,refused,unknown);
+            var plan=sectionProducer.staticImportInitialization();
+            if(!plan.entries().isEmpty()){
+                var root=protectedCalls.root(b,ctx.context(),unknown);
+                R8NativeStaticImportInitialization.emit(b,root,plan,accepted.graph(),()->id("static-import"),refused,unknown);
+            }
+        }
         @Override public StepSlot step(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Label invalid){return actors.step(b,ctx,operation,invalid);}
         @Override public Reg cooperativeCheckpoint(R8WordBuilder b,NativeContext ctx,Admission admission,Label unknown){return R8NativeActorServices.cooperativeCheckpoint(b,ctx,actualLegal,admission,protectedCalls.cooperativeCheckpointAllowed(b),actors,Objects.requireNonNull(platform.taskCheckpoint(admission.operation())),unknown);}
         @Override public Reg observation(R8WordBuilder b,NativeContext ctx,Admission admission,String outcome,String diagnostic,Reg lane,Label invalid){return actors.observation(b,ctx,admission,outcome,diagnostic,lane,invalid);}
