@@ -19,13 +19,38 @@ final class R8NativeObjectPipeline {
     }
     record LowerRequest(Context context,R8StageJournal.Operation operation,ContentRef resource,String prefix){LowerRequest{for(Object v:List.of(context,operation,resource,prefix))Objects.requireNonNull(v);}}
     private record PreparedLower(Context context,R8StageJournal.Operation operation,R8NativeCompilation authority,R8Lowering.PreparedModule module){}
-    record Lowered(Context context,R8StageJournal.Operation operation,R8Lowering.Result actual){}
+    record Lowered(Context context,R8StageJournal.Operation operation,R8Lowering.Result actual,ContentRef registry){}
     record Encoded(Lowered lower,R8StageJournal.Operation operation,R8DirectEncoder.Result actual){}
     record ObjectProfiles(Map<String,Object> format,ContentRef formatRef,Map<String,Object> abi,ContentRef abiRef,
                           ContentRef sdk,ContentRef bigObj,ContentRef atom,Map<String,R8FrameMetadata.LanguagePlan> language){
         ObjectProfiles{format=Map.copyOf(format);abi=Map.copyOf(abi);language=Map.copyOf(language);for(ContentRef ref:List.of(formatRef,abiRef,sdk,bigObj,atom))Objects.requireNonNull(ref);}
     }
     record Written(Encoded encoded,R8StageJournal.Operation operation,R8NativeLinkBindings.ObjectEvidence actual){}
+
+    /** Retain the exact compile-time identity registries actually consumed by each lowered module. */
+    static ContentRef registry(R8EvidenceStore store,List<Written> objects,R8ModuleResolver.ResolvedGraph resolved,
+                               R8Budget.Profile budget,String id,R8SymbolJson.Checkpoint check) {
+        require(!objects.isEmpty(),"Complete actual native registry population required");
+        List<Map<String,Object>> rows=new ArrayList<>();Set<R8ModuleResolver.ModuleKey> seen=new HashSet<>();
+        for(var object:objects) {
+            check.check();var lower=object.encoded().lower();var context=lower.context();ContentRef proof=lower.registry();
+            require(context.actualPlatform().compilerInstallation().resolved()==resolved&&seen.add(context.module()),
+                    "Repeated or unrelated actual native registry");
+            store.verifyPresent(proof);Map<String,Object> row=store.readJson(proof);
+            require("NATIVE_COMPILED_IDENTITY_REGISTRY".equals(row.get("kind"))
+                    &&context.accepted().typedRef().wire().equals(row.get("typed_ir_ref"))
+                    &&"COMPILE_PLAN".equals(row.get("state")),"Actual native registry differs from its accepted module");
+            rows.add(Json.obj("module",context.module().wire(),"object_id",object.actual().id(),
+                    "typed_ir_ref",context.accepted().typedRef().wire(),"registry_ref",proof.wire(),
+                    "object_ref",object.actual().emitted().objectRef().wire()));
+        }
+        require(seen.equals(new HashSet<>(resolved.resolution().modules().stream().map(R8ModuleResolver.Module::key).toList())),
+                "Actual native registry population does not cover the resolved modules");
+        check.check();return store.putBytes(id,"application/json",Json.canonicalBytes(Json.obj(
+                "kind","ACTUAL_NATIVE_COMPILED_REGISTRY_POPULATION","state","COMPILE_PLAN",
+                "resolved_graph_ref",resolved.graphRef().wire(),"modules",rows),budget.cap("per_file_bytes"),
+                Math.toIntExact(budget.cap("parse_depth")),check::check));
+    }
 
     /** Actual inputs and resource occurrences for the three native object stages of one resolved module. */
     record BuildUnit(Context context,String attempt,List<R8StageJournal.Dependency> validationDependencies,
@@ -125,7 +150,7 @@ final class R8NativeObjectPipeline {
         var context=prepared.context();var operation=prepared.operation();R8Lowering.Result actual=prepared.module().select(boundary);
         require(actual.legal().graph()==context.accepted().graph()&&actual.machine().mirRef().equals(journal.actualBoundOutput(operation,R8StageJournal.Role.MIR,"LEGALIZED_IR")),"Actual LOWER output differs from accepted module occurrence");
         // Finalize exact native object symbol and export plans while the actual selected placement is available.
-        context.sections().symbols(actual);return new Lowered(context,operation,actual);
+        context.sections().symbols(actual);return new Lowered(context,operation,actual,prepared.authority().registryProof());
     }
 
     static Encoded encode(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,Lowered lower,

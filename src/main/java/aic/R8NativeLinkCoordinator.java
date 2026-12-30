@@ -24,7 +24,7 @@ final class R8NativeLinkCoordinator {
     }
     record Inputs(R8Policy.Grant grant,ArtifactKind kind,ContentRef target,Map<String,Object> targetProfile,
                   ContentRef resources,Map<String,Object> resourceIdentity,ContentRef authorization,ContentRef guard,
-                  ContentRef runtimeRegistry,ContentRef buildBasis,List<ContentRef> profiles,
+                  ContentRef buildBasis,List<ContentRef> profiles,
                   List<R8NativeLinkBindings.RuntimeRegistration> startupObjects,
                   R8NativeLinkPreparation.StartupOrder startupOrder,R8NativeLinkPreparation.Sdk sdk,
                   R8NativeLinkPreparation.Loader loader,ContentRef providerProfile,
@@ -35,7 +35,7 @@ final class R8NativeLinkCoordinator {
                   long startDeadline,long terminalDeadline,String prefix) {
         Inputs {
             for(Object value:List.of(grant,kind,target,targetProfile,resources,resourceIdentity,authorization,guard,
-                    runtimeRegistry,buildBasis,startupOrder,sdk,loader,providerProfile,linker,version,options,
+                    buildBasis,startupOrder,sdk,loader,providerProfile,linker,version,options,
                     destination,mapDestination,launch,prefix))Objects.requireNonNull(value);
             targetProfile=Map.copyOf(targetProfile);resourceIdentity=Map.copyOf(resourceIdentity);
             profiles=List.copyOf(profiles);startupObjects=List.copyOf(startupObjects);dependencies=List.copyOf(dependencies);
@@ -51,12 +51,12 @@ final class R8NativeLinkCoordinator {
     private static void require(boolean value,String detail) {
         if(!value)throw new AicException("E_LINK",detail);
     }
-    private static R8StageJournal.Diagnostic diagnostic(String code,String detail,ContentRef cause,
+    static R8StageJournal.Diagnostic diagnostic(String code,String detail,ContentRef cause,
                                                          R8StageJournal.Effects effects) {
         return R8StageJournal.Diagnostic.simple(R8Product.Stage.LINK,code,"NATIVE_LINK",
                 R8StageJournal.Severity.ERROR,detail==null?"Native link unavailable":detail,cause,effects);
     }
-    private static ContentRef close(R8StageJournal journal,R8StageJournal.Operation operation,
+    static ContentRef close(R8StageJournal journal,R8StageJournal.Operation operation,
                                      R8StageJournal.Status status,List<R8StageJournal.Diagnostic> diagnostics,
                                      ContentRef resource) {
         var current=journal.view(operation).status();
@@ -89,12 +89,13 @@ final class R8NativeLinkCoordinator {
         for(var unit:units)require(unit.context().actualPlatform().compilerInstallation().resolved()==resolved,
                 "Native build unit belongs to a different resolved graph");
         var objects=R8NativeObjectPipeline.buildAll(store,journal,units,check);
+        ContentRef registry=R8NativeObjectPipeline.registry(store,objects,resolved,budget,in.prefix()+"-registry",check);
         var selected=R8NativeLinkStaging.select(store,journal,resolved,objects,in.startupObjects(),in.logicalBase(),
                 in.maximumBytes(),budget,in.prefix()+"-selection",check);
         String attempt=units.get(0).attempt();
         List<R8StageJournal.Dependency> predecessors=new ArrayList<>();
         var admittedInputs=new java.util.LinkedHashSet<ContentRef>();
-        admittedInputs.addAll(List.of(selected.staging().selection(),in.target(),in.resources(),in.authorization(),in.guard(),in.buildBasis()));
+        admittedInputs.addAll(List.of(selected.staging().selection(),registry,in.target(),in.resources(),in.authorization(),in.guard(),in.buildBasis()));
         admittedInputs.addAll(in.profiles());
         for(var object:objects) {
             predecessors.add(journal.dependency(object.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,
@@ -122,7 +123,7 @@ final class R8NativeLinkCoordinator {
                 return new Result(objects,op,status,terminal,null,qualification);
             }
             var prepared=R8NativeLinkPipeline.prepare(store,selected,target,in.kind(),qualification.witness(),
-                    in.startupOrder(),in.sdk(),in.loader(),in.runtimeRegistry(),in.targetProfile(),in.resourceIdentity(),
+                    in.startupOrder(),in.sdk(),in.loader(),registry,in.targetProfile(),in.resourceIdentity(),
                     in.resources(),in.authorization(),in.guard(),in.destination(),in.mapDestination(),budget,
                     in.prefix(),check);
             Launch launch=Objects.requireNonNull(in.launch().prepare(prepared,op));

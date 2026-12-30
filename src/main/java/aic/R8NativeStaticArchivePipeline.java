@@ -15,6 +15,98 @@ final class R8NativeStaticArchivePipeline {
         Prepared{Objects.requireNonNull(plan);Objects.requireNonNull(order);members=List.copyOf(members);Objects.requireNonNull(outputArtifactId);Objects.requireNonNull(outputSlot);Objects.requireNonNull(target);}
     }
     record Result(ContentRef archive,ContentRef observation,ContentRef linkRecord,ContentRef buildRecord,ContentRef memberPreservation){}
+    record BuildResult(List<R8NativeObjectPipeline.Written> objects,R8StageJournal.Operation operation,
+                       R8StageJournal.Status status,ContentRef stageRecord,Result archive) {
+        BuildResult { objects=List.copyOf(objects); }
+    }
+    record BuildInputs(R8Policy.Grant grant,ContentRef target,Map<String,Object> targetProfile,ContentRef resources,
+                       Map<String,Object> resourceIdentity,ContentRef authorization,ContentRef guard,ContentRef buildBasis,
+                       List<ContentRef> profiles,String outputArtifactId,String outputSlot,String prefix) {
+        BuildInputs {
+            for(Object value:List.of(grant,target,targetProfile,resources,resourceIdentity,authorization,guard,buildBasis,
+                    outputArtifactId,outputSlot,prefix))Objects.requireNonNull(value);
+            targetProfile=Map.copyOf(targetProfile);resourceIdentity=Map.copyOf(resourceIdentity);profiles=List.copyOf(profiles);
+            require(!prefix.isBlank()&&resources.sha256().equals(resourceIdentity.get("sha256")),
+                    "Actual archive resource identity differs");
+        }
+    }
+
+    /** Build and archive the complete resolved population without discarding or rewriting member relocations. */
+    static BuildResult buildAndArchive(R8EvidenceStore store,R8StageJournal journal,R8ModuleResolver.ResolvedGraph resolved,
+            List<R8NativeObjectPipeline.BuildUnit> units,BuildInputs in,R8SymbolJson.Checkpoint check) {
+        check.check();store.checkpointGuarded();var grant=in.grant();var budget=grant.profile();
+        grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.WRITE_STAGING);
+        store.requireGuardedAdmission(in.guard(),in.authorization(),in.resources());
+        R8RequestScope.validateProfile(store,in.targetProfile(),R8RequestScope.ProfileKind.TARGET,in.target(),grant);
+        require(!units.isEmpty()&&resolved.resolution().root().graph().target()==grant.target(),"Actual archive build target differs");
+        for(var unit:units)require(unit.context().actualPlatform().compilerInstallation().resolved()==resolved,
+                "Native archive build unit belongs to a different resolved graph");
+        store.payloadCapacity(in.outputArtifactId(),MEDIA);
+        var objects=R8NativeObjectPipeline.buildAll(store,journal,units,check);
+        ContentRef registry=R8NativeObjectPipeline.registry(store,objects,resolved,budget,in.prefix()+"-registry",check);
+        var bound=R8NativeLinkBindings.bind(store,grant.target(),resolved,objects.stream().map(R8NativeObjectPipeline.Written::actual).toList(),
+                List.of(),budget,in.prefix()+"-bindings",check);
+        List<Member> members=new ArrayList<>();List<Map<String,Object>> order=new ArrayList<>(),sections=new ArrayList<>(),relocations=new ArrayList<>();
+        for(var written:objects) {
+            check.check();var object=written.actual();var emitted=object.emitted();var plan=emitted.plan();
+            require(journal.view(written.operation()).status()==R8StageJournal.Status.PASS&&
+                    journal.requireOutput(written.operation(),R8StageJournal.Role.OBJECT,"ACTUAL_OBJECT_BYTES").equals(emitted.objectRef()),
+                    "Actual archive member has no completed object stage");
+            String name="member-"+members.size()+((grant.target()==Target.T_WX||grant.target()==Target.T_WA)?".obj":".o");
+            members.add(new Member(object.id(),name,object));
+            order.add(Json.obj("object_id",object.id(),"module",object.module().wire(),"object_ref",emitted.objectRef().wire(),
+                    "format_ref",emitted.formatRef().wire(),"observation_ref",emitted.observation().wire()));
+            List<Map<String,Object>> memberSections=new ArrayList<>(),memberRelocations=new ArrayList<>();
+            for(var section:plan.sections()) {
+                check.check();byte[] raw=section.raw();var group=section.group();
+                memberSections.add(Json.obj("id",section.id(),"name",section.name(),"segment",section.segment(),"kind",section.kind(),
+                        "alignment",Long.toString(section.alignment()),"size",Long.toString(section.logicalSize()),
+                        "sha256",raw==null?null:Archive.sha256(raw),"permissions",section.permissions().stream().sorted().toList(),
+                        "group",group==null?null:Json.obj("id",group.id(),"selection",group.selection(),
+                                "key_symbol",group.keySymbolId(),"parent_section",group.parentSectionId()),"attributes",section.attributes()));
+            }
+            for(var relocation:plan.relocations()) {
+                check.check();memberRelocations.add(Json.obj("id",relocation.id(),"section_id",relocation.sectionId(),
+                        "target_id",relocation.targetId(),"kind",relocation.kind(),"offset",Long.toString(relocation.offset()),
+                        "addend",relocation.addend().toString(),"intent",relocation.intent(),"encoding",relocation.row()));
+            }
+            sections.add(Json.obj("object_id",object.id(),"object_ref",emitted.objectRef().wire(),"sections",memberSections));
+            relocations.add(Json.obj("object_id",object.id(),"format_ref",emitted.formatRef().wire(),"relocations",memberRelocations));
+        }
+        ContentRef ordered=evidence(store,budget,in.prefix()+"-original-order",Json.obj("kind","ACTUAL_NATIVE_ARCHIVE_INPUT_ORDER",
+                "resolved_graph_ref",resolved.graphRef().wire(),"objects",order,"bindings_ref",bound.evidence().wire()),check);
+        ContentRef sectionProof=evidence(store,budget,in.prefix()+"-original-sections",Json.obj("kind","ACTUAL_NATIVE_ARCHIVE_SECTIONS",
+                "input_order_ref",ordered.wire(),"objects",sections),check);
+        ContentRef relocationProof=evidence(store,budget,in.prefix()+"-original-relocations",Json.obj("kind","ACTUAL_NATIVE_ARCHIVE_RELOCATIONS",
+                "input_order_ref",ordered.wire(),"objects",relocations),check);
+        var links=new R8NativeLinkCommand.LinkEvidence(bound.evidence(),ordered,sectionProof,relocationProof,registry,
+                in.resourceIdentity(),in.authorization(),in.guard());
+        var prepared=prepare(store,grant,in.resources(),in.targetProfile(),links,members,in.outputArtifactId(),in.outputSlot(),in.prefix(),check);
+        List<R8StageJournal.Dependency> predecessors=new ArrayList<>();
+        var inputs=new LinkedHashSet<ContentRef>(List.of(prepared.plan(),registry,in.target(),in.resources(),in.authorization(),in.guard(),in.buildBasis()));
+        inputs.addAll(in.profiles());
+        for(var object:objects) {
+            predecessors.add(journal.dependency(object.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,
+                    ContentRef.notCreated("Actual completed object in this archive attempt")));
+            inputs.add(object.actual().emitted().objectRef());
+        }
+        var op=journal.open(R8Product.Stage.LINK,units.get(0).attempt(),in.prefix()+"-link-stage",List.copyOf(inputs),predecessors);
+        try {
+            journal.ready(op,List.copyOf(inputs),in.resources());
+            var archive=execute(store,journal,op,prepared,grant,in.resources(),in.buildBasis(),in.profiles(),in.prefix(),check);
+            var terminal=R8NativeLinkCoordinator.close(journal,op,R8StageJournal.Status.PASS,List.of(),in.resources());
+            return new BuildResult(objects,op,R8StageJournal.Status.PASS,terminal,archive);
+        } catch(RuntimeException failure) {
+            var view=journal.view(op);boolean started=view.status()==R8StageJournal.Status.RUNNING;
+            if(!started&&view.status()!=R8StageJournal.Status.READY&&view.status()!=R8StageJournal.Status.NOT_RUN)throw failure;
+            String code=failure instanceof AicException a?a.code():"E_ENFORCEMENT_UNAVAILABLE";
+            var status=started?R8StageJournal.Status.UNKNOWN:R8StageJournal.Status.BLOCKED;
+            var diagnostic=R8NativeLinkCoordinator.diagnostic(code,failure.getMessage(),view.latestStageRef(),
+                    started?R8StageJournal.Effects.PARTIAL:R8StageJournal.Effects.NO_EFFECT);
+            var terminal=R8NativeLinkCoordinator.close(journal,op,status,List.of(diagnostic),in.resources());
+            return new BuildResult(objects,op,status,terminal,null);
+        }
+    }
 
     static Prepared prepare(R8EvidenceStore store,R8Policy.Grant grant,ContentRef actualResourceProfile,Map<String,Object> targetProfile,
                             R8NativeLinkCommand.LinkEvidence links,List<Member> members,String outputArtifactId,String outputSlot,String prefix,R8SymbolJson.Checkpoint check){
