@@ -249,6 +249,11 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
     synchronized void verifyLiveWindowsRoot(String operation,LiveWindowsRoot root){
         require(liveWindowsRoot(operation).equals(root),"Actual live Windows root occurrence differs");
     }
+    synchronized R8WindowsGuard.NativeRootGate liveWindowsGate(String operation,LiveWindowsRoot root){
+        verifyLiveWindowsRoot(operation,root);NativeState n=nativeState(activeNativeAdmission(operation));
+        require(n.hostGateAccess instanceof R8WindowsGuard.NativeRootGate,"Actual live Windows guard handle custody unavailable");
+        return (R8WindowsGuard.NativeRootGate)n.hostGateAccess;
+    }
     /** Trusted host provider must reserve each actual native child before creation. */
     synchronized ChildReservation nativeChildReserve(NativeAdmission slice,LaunchIntent intent,Ref preflight){
         NativeState n=nativeState(slice);verifyPreflight(intent,preflight);

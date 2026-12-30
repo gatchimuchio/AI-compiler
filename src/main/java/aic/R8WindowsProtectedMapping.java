@@ -73,6 +73,7 @@ final class R8WindowsProtectedMapping {
     }
     /** Only the actual guard-created, not-yet-resumed root supplies its owned handle under its exclusive gate. */
     @FunctionalInterface interface SuspendedOperation<T>{T perform(MemoryAddress process,Ref gateProof)throws R8ExecutionGuard.GuardFailure;}
+    @FunctionalInterface interface LiveOperation<T>{T perform(MemoryAddress process,Ref gateProof)throws R8ExecutionGuard.GuardFailure;}
     @FunctionalInterface interface GatedInitialization<T>{T perform()throws R8ExecutionGuard.GuardFailure;}
     interface Authority {
         void verifyHost(Request request,HostObservation actual)throws R8ExecutionGuard.GuardFailure;
@@ -218,8 +219,16 @@ final class R8WindowsProtectedMapping {
             long admitted=Long.parseLong(Json.text(assignment.get("directory_extent")));
             require(admitted>0&&exact.address().equals(allocation.base())&&exact.bytes()==admitted,"Actual live service directory DATA exceeds its assigned header");
         }
-        observe(check);LiveReadPin pin=new LiveReadPin(exact,roleName,live,role,view,continuity,heap,guard);
+        observeLiveTarget(guard,live,check);LiveReadPin pin=new LiveReadPin(exact,roleName,live,role,view,continuity,heap,guard);
         liveReadPins=Math.addExact(liveReadPins,1);return pin;
+    }
+    /** Physical geometry is reobserved on the retained process handle. This alone does not prove backing continuity. */
+    private void observeLiveTarget(R8GuardSupervisor guard,R8ProtectedActorAuthority.LiveWindowsRoot live,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(peer==PeerState.MAPPED&&peerRoot.equals(live.root().birth().identity())&&peerGate.equals(live.gate().evidence()),"Actual live target mapping belongs to another root gate");
+        guard.nativeActorAuthority().liveWindowsGate(request.binding().plan().operationId(),live).withLiveRoot(live,(process,gateProof)->{
+            check.check();require(peerGate.equals(gateProof),"Actual live target gate differs");targetIdentity(process,peerRoot);View before=exactTargetView(process);
+            observe(check);targetIdentity(process,peerRoot);require(before.equals(exactTargetView(process)),"Actual live target view geometry changed during observation");return null;
+        });
     }
     final class LiveReadPin implements AutoCloseable {
         private final Region region;private final String roleName;private final R8ProtectedActorAuthority.LiveWindowsRoot live;
@@ -258,7 +267,7 @@ final class R8WindowsProtectedMapping {
             own();require(!gateHeld&&!gateUnresolved,"Actual directory lock has no known release");
             synchronized(R8WindowsProtectedMapping.this){
                 require((state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED)&&peer==PeerState.MAPPED&&scope.isAlive()&&liveReadPins>0,"Actual live pinned mapping is no longer available");
-                heap.verifyWindowsLiveTargetView(allocation,role,view,live,continuity);guard.nativeActorAuthority().verifyLiveWindowsRoot(request.binding().plan().operationId(),live);observe(check);
+                heap.verifyWindowsLiveTargetView(allocation,role,view,live,continuity);observeLiveTarget(guard,live,check);
             }
         }
         @Override public void close()throws R8ExecutionGuard.GuardFailure{
