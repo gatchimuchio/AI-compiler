@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.Objects;
 
 /** The ordinary guarded LINK stage for executable and shared images. */
 final class R8NativeLinkPipeline {
@@ -16,6 +17,27 @@ final class R8NativeLinkPipeline {
                   ContentRef contributions,ContentRef buildRecord,List<R8StageJournal.Diagnostic> diagnostics,
                   ContentRef originalLinkedArtifact,ContentRef signRecord,ContentRef signInvocation){
         Result{diagnostics=List.copyOf(diagnostics);}
+    }
+    record Prepared(R8NativeLinkCommand.Command command,ContentRef plan,R8NativeLinkStaging.Selection selected){
+        Prepared{Objects.requireNonNull(command);Objects.requireNonNull(plan);Objects.requireNonNull(selected);}
+    }
+    /** Freeze the actual selected objects, independently qualified toolchain and authorized native command. */
+    static Prepared prepare(R8EvidenceStore store,R8NativeLinkStaging.Selection selected,R8Product.Target target,
+            R8Product.ArtifactKind kind,R8NativeLinkPreparation.ToolWitness tool,R8NativeLinkPreparation.StartupOrder startup,
+            R8NativeLinkPreparation.Sdk sdk,R8NativeLinkPreparation.Loader loader,ContentRef runtimeRegistry,
+            Map<String,Object> targetProfile,Map<String,Object> resourceIdentity,ContentRef resources,ContentRef authorization,
+            ContentRef guard,Path destination,Path mapDestination,R8Budget.Profile budget,String prefix,R8SymbolJson.Checkpoint check){
+        check.check();store.requireGuardedAdmission(guard,authorization,resources);
+        require(tool.host().grant().target()==target&&tool.host().grant().profile()==budget
+                &&tool.host().grant().authorizationDigest().equals(authorization.sha256())
+                &&resources.sha256().equals(resourceIdentity.get("sha256")),"Actual native link authorization or resources differ");
+        var staging=selected.staging();var bindings=selected.bindings();
+        var prepared=R8NativeLinkPreparation.prepare(store,target,kind,staging,bindings,tool,startup,sdk,loader,budget,prefix,check);
+        var command=R8NativeLinkCommand.create(store,target,kind,prepared.tool(),prepared.orderedInputs(),prepared.startup(),destination,mapDestination);
+        var evidence=new R8NativeLinkCommand.LinkEvidence(bindings.evidence(),staging.ordersAndSymbols(),staging.sections(),
+                staging.relocations(),runtimeRegistry,resourceIdentity,authorization,guard);
+        ContentRef plan=R8NativeLinkCommand.retainPlan(store,prefix+"-link-plan",command,targetProfile,evidence);
+        return new Prepared(command,plan,selected);
     }
     @FunctionalInterface interface SigningFactory {SignWork prepare(ContentRef linkedImage,ContentRef linkedStructure,ContentRef actualLinkRecord);}
     record SignWork(ContentRef plan,R8NativeProcessClient.Plan action,ContentRef toolIdentity,Path destination,Long signingStartDeadline,Long signingTerminalDeadline){
@@ -27,16 +49,17 @@ final class R8NativeLinkPipeline {
     private static void require(boolean condition,String reason){if(!condition)throw new AicException("E_LINK",reason);}
     private static ContentRef retain(R8EvidenceStore store,R8Budget.Profile budget,String id,Object value){return store.putBytes(id,"application/json",Json.canonicalBytes(value,budget.cap("per_file_bytes")));}
     static Result execute(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8NativeProcessClient client,
-                          R8NativeProcessClient.Plan action,R8NativeLinkCommand.Command command,ContentRef linkPlan,R8NativeLinkStaging.Result staging,
+                          R8NativeProcessClient.Plan action,Prepared prepared,
                           List<R8NativeDependencyClosure.LockedImage> allowedDependencies,ContentRef buildBasis,List<ContentRef> profiles,
                           R8Budget.Profile budget,String prefix,long startDeadline,long terminalDeadline,R8SymbolJson.Checkpoint check){
-        return execute(store,journal,operation,client,action,command,linkPlan,staging,allowedDependencies,buildBasis,profiles,budget,prefix,startDeadline,terminalDeadline,check,null);
+        return execute(store,journal,operation,client,action,prepared,allowedDependencies,buildBasis,profiles,budget,prefix,startDeadline,terminalDeadline,check,null);
     }
     /** The optional signer is supplied only for an explicitly required and separately authorized SIGN action. */
     static Result execute(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,R8NativeProcessClient client,
-                          R8NativeProcessClient.Plan action,R8NativeLinkCommand.Command command,ContentRef linkPlan,R8NativeLinkStaging.Result staging,
+                          R8NativeProcessClient.Plan action,Prepared prepared,
                           List<R8NativeDependencyClosure.LockedImage> allowedDependencies,ContentRef buildBasis,List<ContentRef> profiles,
                           R8Budget.Profile budget,String prefix,long startDeadline,long terminalDeadline,R8SymbolJson.Checkpoint check,SigningFactory signing){
+        Objects.requireNonNull(prepared);var command=prepared.command();var linkPlan=prepared.plan();var staging=prepared.selected().staging();
         check.check();store.checkpointGuarded();R8StageJournal.StageView view=journal.view(operation);
         require(operation.stage()==R8Product.Stage.LINK&&java.util.Set.of(R8StageJournal.Status.READY,R8StageJournal.Status.RUNNING).contains(view.status()),"Actual admitted LINK operation required");
         require(action.operation()==R8EffectBroker.Operation.LINK&&operation.id().equals(action.operationId())&&java.util.Objects.equals(operation.attemptId(),action.attemptId())&&linkPlan.equals(action.payload()),"Native link action differs from actual stage and frozen link plan");
