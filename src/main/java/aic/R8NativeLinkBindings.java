@@ -255,8 +255,9 @@ final class R8NativeLinkBindings {
         Map<String,Object> row=null;
         if(owner.module()!=null){
             String module=owner.module().moduleId();List<R8NativeSectionProducer.ExportBinding> exports=owner.exports().stream().filter(e->e.symbolId().equals(symbol.id())).toList();
-            List<R8ModuleResolver.Import> imports=resolved.resolution().imports().stream().filter(i->i.owner().moduleId().equals(module)
-                    &&(i.evidence().equals(input.sourceRef())||i.dependency().proof().equals(input.dependency())&&i.nativeSymbol()!=null&&i.nativeSymbol().nativeName().equals(symbol.name()))).toList();
+            List<R8ModuleResolver.Import> imports=resolved.resolution().imports().stream().filter(i->i.owner().moduleId().equals(module)&&i.evidence().equals(input.sourceRef())).toList();
+            if(imports.isEmpty())imports=resolved.resolution().imports().stream().filter(i->i.owner().moduleId().equals(module)
+                    &&i.dependency().proof().equals(input.dependency())&&i.nativeSymbol()!=null&&i.nativeSymbol().nativeName().equals(symbol.name())).toList();
             if(symbol.definition().equals("UNDEFINED")&&!imports.isEmpty()){
                 require(imports.size()==1,"Actual emitted import has ambiguous D10 declaration occurrence");R8ModuleResolver.Import selected=imports.get(0);
                 logicalId=selected.declaration().id();row=symbolRow(rows,module,logicalId);logicalName=Json.text(selected.expected().get("name"));

@@ -71,6 +71,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private final Map<String,ContentRef> globalGroupProofs=new LinkedHashMap<>();
     private ContentRef nativeGlobalLinkPlan;
     private final Map<String,ContentRef> serviceImports=new LinkedHashMap<>(),exceptionRefs=new LinkedHashMap<>();
+    private final Map<String,R8ModuleResolver.Import> moduleImports=new LinkedHashMap<>();
+    private final Map<String,R8ModuleResolver.Import> nativeImportResolutions=new LinkedHashMap<>();
     private final Map<String,Export> exports=new LinkedHashMap<>();private final Map<AddressKey,AddressTarget> addressTargets=new LinkedHashMap<>();
     private final List<DataSpec> data=new ArrayList<>();private final Map<String,Buffer> sections=new LinkedHashMap<>();
     private final Map<String,BoundSymbol> materialized=new LinkedHashMap<>();private final Map<String,R8BranchPlacement.DataField> fields=new LinkedHashMap<>();
@@ -137,6 +139,51 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     }
     void registerServiceImport(String importId,ContentRef resolution){
         mutable();proof(resolution);Decl actual=graph.imports().get(importId);require(actual!=null&&R8TypedCore.text(actual.syntax(),"kind").equals("SERVICE")&&serviceImports.putIfAbsent(importId,resolution)==null,"Invalid or duplicate actual service import resolution");
+    }
+    /** Retain the D10 import population without inventing native symbols for logical services or AIC bodies. */
+    void prepareImports(R8ModuleResolver.ResolvedGraph resolved){
+        mutable();require(globalsPrepared,"Actual global declarations must precede native import preparation");proof(resolved.graphRef());
+        List<Map<String,Object>> rows=Json.array(store.readJson(resolved.graphRef()).get("symbol_table")).stream().map(Json::object).toList();
+        Set<String> seen=new LinkedHashSet<>();
+        for(R8ModuleResolver.Import item:resolved.resolution().imports()){
+            if(item.owner()!=graph)continue;check.check();String id=item.declaration().id();
+            require(graph.imports().get(id)==item.declaration()&&seen.add(id),"Actual D10 native import identity is duplicated or differs");
+            proof(item.evidence());proof(item.dependency().proof());Map<String,Object> evidence=store.readJson(item.evidence());
+            require("ResolvedImport".equals(evidence.get("kind"))&&id.equals(evidence.get("import_id"))&&graph.moduleId().equals(evidence.get("owner_module"))
+                    &&item.dependency().proof().wire().equals(evidence.get("dependency_resolution")),"Actual native import resolution evidence differs");
+            String kind=R8TypedCore.text(item.declaration().syntax(),"kind"),dependency=item.dependency().identityKind();
+            List<Map<String,Object>> matches=rows.stream().filter(r->id.equals(r.get("internal_id"))&&graph.moduleId().equals(r.get("module_id"))
+                    &&item.evidence().wire().equals(known(r.get("definition")))&&"IMPORT".equals(r.get("linkage"))).toList();
+            require(matches.size()==1,"Actual D10 native import symbol row is absent or ambiguous: "+id);Map<String,Object> row=matches.get(0);
+            if(kind.equals("SERVICE")){
+                require(dependency.equals("OS_SERVICE")&&item.nativeSymbol()!=null&&item.module()==null,"Actual logical service import lacks its D10 service resolution");
+                registerServiceImport(id,item.evidence());
+            }else if(dependency.equals("AIC_MODULE")){
+                require(item.module()!=null&&item.nativeSymbol()==null&&(item.function()!=null) != (item.data()!=null)
+                        &&item.module().graph().target()==target,"Actual AIC import lacks its unique resolved body");
+                require(moduleImports.putIfAbsent(id,item)==null,"Duplicate actual AIC module import");
+            }else{
+                require(dependency.equals("NATIVE_ARTIFACT")&&item.nativeSymbol()!=null&&item.module()==null,"Actual native import lacks its locked provider");
+                if(windows()&&kind.equals("DATA")&&R8TypedCore.text(item.dependency().declaration().syntax(),"kind").equals("SHARED"))
+                    throw unavailable("Actual Windows shared data import requires an admitted IAT slot plan: "+id);
+                R8ModuleResolver.NativeSymbol provider=item.nativeSymbol();proof(provider.declaration());
+                require(Set.of("FUNCTION","DATA").contains(kind)&&provider.visibility().equals(row.get("visibility"))
+                        &&provider.name().equals(known(row.get("external_name")))&&provider.name().equals(item.expected().get("name")),"Actual native import spelling, visibility or kind differs from D10");
+                String key=digest(target.id+"/"+graph.moduleId()+"/"+id+"/"+item.evidence().sha256());
+                SymbolSpec symbol=new SymbolSpec("native-import-"+key,provider.nativeName(),"IMPORT",provider.visibility(),kind.equals("DATA")?"OBJECT":"FUNCTION",
+                        item.evidence(),item.dependency().proof(),declarationType(resolved,row),true,
+                        Json.obj("import_id",id,"native_declaration_ref",provider.declaration().wire()),Json.object(row.get("abi")));
+                R8ModuleResolver.Import prior=nativeImportResolutions.values().stream().filter(i->i.nativeSymbol().nativeName().equals(provider.nativeName())).findFirst().orElse(null);
+                if(prior!=null){
+                    SymbolSpec shared=imports.get(prior.declaration().id());require(prior.dependency()==item.dependency()&&prior.expected().equals(item.expected())
+                            &&prior.nativeSymbol().equals(provider)&&shared.kind().equals(symbol.kind())&&shared.signature().sha256().equals(symbol.signature().sha256())
+                            &&shared.abiProfile().equals(symbol.abiProfile()),"Conflicting native import declarations use the same symbol: "+provider.nativeName());symbol=shared;
+                }
+                registerImport(item,symbol);
+                nativeImportResolutions.put(id,item);
+            }
+        }
+        require(seen.equals(graph.imports().keySet()),"Actual resolved native import population differs from the accepted module");
     }
     void registerExternal(SymbolSpec symbol){
         mutable();registered(symbol);require(Set.of("IMPORT","GLOBAL","WEAK").contains(symbol.binding())&&symbol.dependency().present()&&symbol.signature().present(),"Actual external native symbol lacks typed dependency/signature");require(externals.putIfAbsent(symbol.id(),symbol)==null,"Duplicate native external symbol");
@@ -584,10 +631,13 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         }
         require(actualIds.equals(bodies.keySet())&&actualIds.containsAll(exceptionRefs.keySet()),"Native registered body/exception population differs from actual selected MIR");
         staticGlobals(staticData);for(DataSpec contribution:data)contribute(contribution);
-        Set<String> expectedImports=new LinkedHashSet<>(imports.keySet());for(String imported:serviceImports.keySet())require(expectedImports.add(imported),"Duplicate logical and native import identity");require(expectedImports.equals(graph.imports().keySet()),"Actual resolved ordinary/service import population differs");
+        Set<String> expectedImports=new LinkedHashSet<>(imports.keySet());for(String imported:serviceImports.keySet())require(expectedImports.add(imported),"Duplicate logical and native import identity");for(String imported:moduleImports.keySet())require(expectedImports.add(imported),"Duplicate AIC and native import identity");require(expectedImports.equals(graph.imports().keySet()),"Actual resolved ordinary/service import population differs");
         for(Decl declaration:graph.imports().values()){
-            check.check();SymbolSpec symbol=imports.get(declaration.id());ContentRef proof=symbol==null?serviceImports.get(declaration.id()):symbol.source();
-            importRefs.add(evidence("native-import",Json.obj("kind","NATIVE_IMPORT_PLAN","import_id",declaration.id(),"resolved_source_ref",proof.wire(),"symbol_id",symbol==null?null:symbol.id(),"dependency_ref",symbol==null?NONE.wire():symbol.dependency().wire(),"signature_ref",symbol==null?NONE.wire():symbol.signature().wire())));
+            check.check();SymbolSpec symbol=imports.get(declaration.id());var nativeImport=nativeImportResolutions.get(declaration.id());var module=moduleImports.get(declaration.id());ContentRef proof=nativeImport!=null?nativeImport.evidence():symbol!=null?symbol.source():module!=null?module.evidence():serviceImports.get(declaration.id());
+            List<String> internal=new ArrayList<>();if(module!=null)for(SymbolSpec external:externals.values())if(Boolean.TRUE.equals(external.attributes().get("native_private_internal_reference"))){
+                Map<String,Object> source=store.readJson(external.source());if(declaration.id().equals(source.get("actual_import_id"))&&proof.wire().equals(source.get("actual_resolution_ref")))internal.add(external.id());
+            }
+            importRefs.add(evidence("native-import",Json.obj("kind","NATIVE_IMPORT_PLAN","import_id",declaration.id(),"resolved_source_ref",proof.wire(),"symbol_id",symbol==null?null:symbol.id(),"dependency_ref",symbol==null?NONE.wire():symbol.dependency().wire(),"signature_ref",symbol==null?NONE.wire():symbol.signature().wire(),"actual_internal_reference_ids",internal,"resolution_scope",module!=null?"AIC_MODULE_RESOLUTION":symbol!=null?"NATIVE_SYMBOL":"OS_SERVICE_RESOLUTION")));
         }
         if(sections.isEmpty())buffer(sectionId("CODE",ORDINARY),"CODE",ORDINARY,codeAlignment(),null);
         List<R8DirectEncoder.SectionInput> plans=new ArrayList<>();Map<String,Long> sizes=new LinkedHashMap<>();
@@ -633,7 +683,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             check.check();Long size=placement.sectionBytes().get(actual.section());require(size!=null&&actual.offset()<=size&&actual.size()<=size-actual.offset(),"Actual native defined data extent escapes placed section");
             appendActualSymbol(output,actual.spec(),"SECTION",actual.section(),actual.offset(),actual.size(),actual.alignment(),Map.of());
         }
-        for(SymbolSpec actual:imports.values())appendActualSymbol(output,actual,"UNDEFINED",null,0,0,1,Map.of());
+        for(SymbolSpec actual:new LinkedHashSet<>(imports.values()))appendActualSymbol(output,actual,"UNDEFINED",null,0,0,1,Map.of());
         for(SymbolSpec actual:externals.values())appendActualSymbol(output,actual,"UNDEFINED",null,0,0,1,Map.of());
         for(var entry:labelSymbols.entrySet()){
             var label=placement.labelSites().get(entry.getKey());require(label!=null,"Registered native local label was not actually placed");
