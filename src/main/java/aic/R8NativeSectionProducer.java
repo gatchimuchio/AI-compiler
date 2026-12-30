@@ -168,13 +168,15 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 if(Boolean.TRUE.equals(symbol.attributes().get("native_import_static"))){
                     ContentRef ref=ContentRef.read(symbol.attributes().get("native_import_static_ref"));proof(ref);
                     Map<String,Object> plan=store.readJson(ref);
-                    require(windows()&&"STATIC".equals(R8TypedCore.text(resolution.dependency().declaration().syntax(),"kind"))
-                            &&"NATIVE_COFF_STATIC_IMPORT_ADDRESS_PLAN".equals(plan.get("kind"))
+                    require((windows()||!mach()&&Set.of("HIDDEN","PROTECTED").contains(resolution.nativeSymbol().visibility()))
+                            &&"STATIC".equals(R8TypedCore.text(resolution.dependency().declaration().syntax(),"kind"))
+                            &&"NATIVE_STATIC_IMPORT_ADDRESS_PLAN".equals(plan.get("kind"))
+                            &&resolution.nativeSymbol().visibility().equals(plan.get("native_visibility"))
                             &&target.id.equals(plan.get("target"))&&symbol.id().equals(plan.get("symbol_id"))
                             &&symbol.name().equals(plan.get("native_symbol_name"))&&symbol.source().wire().equals(plan.get("import_resolution_ref"))
                             &&resolution.dependency().proof().wire().equals(plan.get("dependency_ref"))
                             &&resolution.nativeSymbol().declaration().wire().equals(plan.get("native_declaration_ref")),
-                            "Actual Windows static import address plan differs");
+                            "Actual static import address plan differs");
                 }
                 if(Boolean.TRUE.equals(symbol.attributes().get("native_import_got"))){
                     ContentRef got=ContentRef.read(symbol.attributes().get("native_import_got_ref"));proof(got);Map<String,Object> plan=store.readJson(got);
@@ -233,10 +235,11 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                             "symbol_id",symbolId,"native_symbol_name",nativeName,"native_declaration_ref",provider.declaration().wire(),
                             "import_resolution_ref",item.evidence().wire(),"dependency_ref",item.dependency().proof().wire()));
                     attributes=Json.obj("import_id",id,"native_declaration_ref",provider.declaration().wire(),"native_import_got",true,"native_import_got_ref",gotPlan.wire());
-                }else if(windows()&&"STATIC".equals(R8TypedCore.text(item.dependency().declaration().syntax(),"kind"))){
-                    ContentRef staticPlan=evidence("coff-static-import-address",Json.obj("kind","NATIVE_COFF_STATIC_IMPORT_ADDRESS_PLAN",
+                }else if((windows()||!mach()&&Set.of("HIDDEN","PROTECTED").contains(provider.visibility()))
+                        &&"STATIC".equals(R8TypedCore.text(item.dependency().declaration().syntax(),"kind"))){
+                    ContentRef staticPlan=evidence("static-import-address",Json.obj("kind","NATIVE_STATIC_IMPORT_ADDRESS_PLAN",
                             "state","COMPILE_PLAN","target",target.id,"symbol_id",symbolId,"native_symbol_name",nativeName,
-                            "import_kind",kind,"native_declaration_ref",provider.declaration().wire(),
+                            "import_kind",kind,"native_visibility",provider.visibility(),"native_declaration_ref",provider.declaration().wire(),
                             "import_resolution_ref",item.evidence().wire(),"dependency_ref",item.dependency().proof().wire()));
                     attributes=Json.obj("import_id",id,"native_declaration_ref",provider.declaration().wire(),
                             "native_import_static",true,"native_import_static_ref",staticPlan.wire());
@@ -744,7 +747,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                     direct?R8NativeSymbolAddress.Route.IMPORT_DIRECT:R8NativeSymbolAddress.Route.IMPORT_INDIRECT,
                     imports.get(address.symbolId()).kind().equals("FUNCTION")?"CODE":"STATIC",address.addend());
             ContentRef binding=evidence("native-data-import-address",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
-                    "resolution",direct?"COFF_STATIC_DEFINITION":got?"LINKER_IMPORT_GOT":"REGISTERED_IMPORT_POINTER_SLOT",
+                    "resolution",direct?"STATIC_NATIVE_DEFINITION":got?"LINKER_IMPORT_GOT":"REGISTERED_IMPORT_POINTER_SLOT",
                     "relocation_symbol_id",symbol.id(),"declaration_ref",symbol.source().wire(),"logical_import_resolution_ref",resolution.evidence().wire(),
                     "symbol_plan_ref",slot.wire(),"linkage_authority_ref",resolution.dependency().proof().wire(),"import_slot_ref",slot.wire()));
             return R8NativeSymbolAddress.bind(store,request,ignored->binding);

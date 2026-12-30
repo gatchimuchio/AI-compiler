@@ -34,8 +34,8 @@ final class R8NativeSymbolAddress {
         String placement=Json.text(proof.get("resolution"));switch(request.route()){
             case DIRECT_LOCAL->{if(!Set.of("LOCAL_DEFINITION","NONPREEMPTIBLE_DEFINITION").contains(placement))throw invalid("Direct symbol address lacks actual nonpreemptible definition authority");}
             case IMPORT_DIRECT->{
-                if(!Set.of(Target.T_WX,Target.T_WA).contains(request.target())||!"COFF_STATIC_DEFINITION".equals(placement)
-                        ||!request.objectSymbolId().equals(proof.get("relocation_symbol_id")))throw invalid("Direct native import is outside the admitted COFF static route");
+                if(!"STATIC_NATIVE_DEFINITION".equals(placement)
+                        ||!request.objectSymbolId().equals(proof.get("relocation_symbol_id")))throw invalid("Direct native import is outside the admitted static route");
                 ContentRef planRef=ContentRef.read(proof.get("import_slot_ref")),logicalRef=ContentRef.read(proof.get("logical_import_resolution_ref"));
                 present(store,planRef);present(store,logicalRef);
                 Map<String,Object> plan=store.readJson(planRef),primary=store.readJson(parents.get(0)),logical=store.readJson(logicalRef),
@@ -44,13 +44,18 @@ final class R8NativeSymbolAddress {
                 Map<String,Object> lock=store.readJson(lockRef),nativeSymbol=Json.object(primary.get("native_symbol"));
                 ContentRef metadataRef=ContentRef.read(dependency.get("native_metadata_ref"));present(store,metadataRef);
                 Map<String,Object> metadata=store.readJson(metadataRef),acquisition=Json.object(dependency.get("actual_acquisition"));
-                if(!planRef.equals(parents.get(1))||!"NATIVE_COFF_STATIC_IMPORT_ADDRESS_PLAN".equals(plan.get("kind"))
+                boolean windows=Set.of(Target.T_WX,Target.T_WA).contains(request.target());
+                boolean elf=Set.of(Target.T_LX,Target.T_LA,Target.T_LR).contains(request.target());
+                if(!(windows||elf&&Set.of("HIDDEN","PROTECTED").contains(plan.get("native_visibility")))
+                        ||!Set.of("FUNCTION","DATA").contains(plan.get("import_kind"))
+                        ||!planRef.equals(parents.get(1))||!"NATIVE_STATIC_IMPORT_ADDRESS_PLAN".equals(plan.get("kind"))
                         ||!"COMPILE_PLAN".equals(plan.get("state"))||!request.target().id.equals(plan.get("target"))
                         ||!request.objectSymbolId().equals(plan.get("symbol_id"))||!parents.get(0).wire().equals(plan.get("import_resolution_ref"))
                         ||!parents.get(2).wire().equals(plan.get("dependency_ref"))||!"ResolvedImport".equals(primary.get("kind"))
                         ||!"ResolvedImport".equals(logical.get("kind"))||!request.moduleId().equals(logical.get("owner_module"))
                         ||!request.logicalSymbolId().equals(logical.get("import_id"))||!Objects.equals(primary.get("native_symbol"),logical.get("native_symbol"))
                         ||!Objects.equals(primary.get("expected_symbol"),logical.get("expected_symbol"))
+                        ||!Objects.equals(Json.object(primary.get("expected_symbol")).get("visibility"),plan.get("native_visibility"))
                         ||!parents.get(2).wire().equals(primary.get("dependency_resolution"))||!parents.get(2).wire().equals(logical.get("dependency_resolution"))
                         ||!Objects.equals(nativeSymbol.get("native_name"),plan.get("native_symbol_name"))
                         ||!Objects.equals(nativeSymbol.get("declaration_ref"),plan.get("native_declaration_ref"))
@@ -60,7 +65,7 @@ final class R8NativeSymbolAddress {
                         ||!"NativeDependencyMetadata".equals(metadata.get("kind"))||!metadataRef.wire().equals(lock.get("native_metadata_ref"))
                         ||!Objects.equals(metadata.get("artifact_ref"),acquisition.get("content_ref"))
                         ||!Objects.equals(metadata.get("artifact_ref"),lock.get("content_ref")))
-                    throw invalid("Actual COFF static import binding or locked artifact differs");
+                    throw invalid("Actual static import binding or locked artifact differs");
                 parents.add(planRef);parents.add(logicalRef);parents.add(lockRef);parents.add(metadataRef);
             }
             case IMPORT_INDIRECT->{
