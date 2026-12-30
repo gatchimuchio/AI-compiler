@@ -87,7 +87,9 @@ final class R8NativeStaticImportInitialization {
         R8NativeFrameAdmission.verifyRoot(b,new NativeContext(root.context(),absent,absent,absent),root,denied);
         Reg state=b.fresh("static-import-state");R8NativeSymbolAddress.emitPrivate(b,state,plan.state(),ids,unknown);
         pointer(b,state,8,unknown);
-        Label occupied=b.label("static-imports-occupied"),ready=b.label("static-imports-ready");
+        Label claim=b.label("static-imports-claim"),occupied=b.label("static-imports-occupied"),
+                notRunning=b.label("static-imports-not-running"),publish=b.label("static-imports-publish"),ready=b.label("static-imports-ready");
+        b.mark(claim);
         Reg claimed=compareExchangeStatic(b,state,b.literal(0),b.literal(1));b.branchZero(claimed,occupied);
         // The owner preflights every address before the first store. Any failure leaves STARTED held.
         List<Reg> destinations=new ArrayList<>(),values=new ArrayList<>();
@@ -105,10 +107,22 @@ final class R8NativeStaticImportInitialization {
         physicalFence(b);
         for(int i=0;i<destinations.size();i++)equal(b,loadWord(b,destinations.get(i),0),values.get(i),unknown);
         physicalFence(b);
-        nonzero(b,compareExchangeStatic(b,state,b.literal(1),b.literal(2)),unknown);b.jump(ready);
+        // An exclusive-store reservation may be lost without changing the state.
+        // Only the owner may publish; an unexpected state remains unresolved.
+        b.mark(publish);
+        Label published=b.label("static-imports-published");
+        Reg committed=compareExchangeStatic(b,state,b.literal(1),b.literal(2));b.branchZero(committed,published);
+        b.jump(ready);
+        b.mark(published);
+        constant(b,loadWord(b,state,0),1,unknown);b.jump(publish);
         b.mark(occupied);
         Reg observed=loadWord(b,state,0);physicalFence(b);
-        // STARTED and unrecognized states are unresolved. Neither may be reset or retried.
+        // A lost reservation can leave EMPTY. STARTED is never reset or reclaimed.
+        // Wait for the owner under the mandatory process guard; READY is read-only.
+        b.branchZero(observed,claim);
+        b.branchZero(eq(b,observed,b.literal(1)),notRunning);
+        b.jump(occupied);
+        b.mark(notRunning);
         constant(b,observed,2,unknown);
         b.mark(ready);
     }
