@@ -123,7 +123,7 @@ final class R8TypedCore {
             out.put(e.getKey(),new Decl(e.getKey(),kind,t,null,syntax));
         }return out;
     }
-    private static Signature signature(RecordValue s,Map<String,Type> types,R8Product.Target target,boolean service){
+    static Signature signature(RecordValue s,Map<String,Type> types,R8Product.Target target,boolean service){
         String abi=text(s,"abi"),convention=text(s,"calling_convention");boolean legal=service?abi.equals("AIC.service.logical.1")&&convention.equals("SERVICE_DISPATCH"):
                 (abi.equals("DP09-PRIVATE-CALL")||abi.equals("DP09-ABI-"+target.id))&&abi.equals(convention);
         if(!legal)throw error("E_ABI","DECLARED_ABI",s.field("abi"),"Exact signature ABI/calling convention is incompatible with target or declaration role");

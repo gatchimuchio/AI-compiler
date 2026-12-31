@@ -38,9 +38,14 @@ final class R8RequestOracle {
     }
     record Parameter(String id,String typeId){Parameter{nonempty(id);nonempty(typeId);}}
     record SignatureProof(ContentRef signatureRef,ContentRef canonicalRef,String entryId,Map<String,Object> canonicalSignature,
-                          List<Parameter> actualArguments,Check check){
+                          List<Parameter> actualArguments,Check check,Map<String,Map<String,Object>> typeDeclarations,
+                          Map<String,Map<String,Object>> nestedSignatures){
         SignatureProof{present(signatureRef);present(canonicalRef);nonempty(entryId);canonicalSignature=immutable(canonicalSignature);
-            actualArguments=List.copyOf(actualArguments);Objects.requireNonNull(check);}
+            actualArguments=List.copyOf(actualArguments);Objects.requireNonNull(check);typeDeclarations=immutableDeclarations(typeDeclarations);nestedSignatures=immutableDeclarations(nestedSignatures);}
+        SignatureProof(ContentRef signatureRef,ContentRef canonicalRef,String entryId,Map<String,Object> canonicalSignature,List<Parameter> actualArguments,Check check){
+            this(signatureRef,canonicalRef,entryId,canonicalSignature,actualArguments,check,Map.of(),Map.of());}
+        private static Map<String,Map<String,Object>> immutableDeclarations(Map<String,Map<String,Object>> declarations){
+            Map<String,Map<String,Object>> result=new LinkedHashMap<>();declarations.forEach((id,body)->result.put(id,immutable(body)));return Map.copyOf(result);}
     }
     record ProfileProof(Map<String,Object> profile,ContentRef actualProfile,Check check){
         ProfileProof{profile=immutable(profile);Objects.requireNonNull(actualProfile);Objects.requireNonNull(check);}
@@ -49,6 +54,9 @@ final class R8RequestOracle {
     interface TypedInputResolver {
         Check inputDomain(ContentRef domain,Context context);
         SignatureProof signature(ContentRef signature,String entryId,ContentRef domain,Map<String,Object> semanticProfile);
+        default SignatureProof signature(ContentRef signature,String entryId,ContentRef domain,Map<String,Object> semanticProfile,List<Map<String,Object>> arguments){
+            return signature(signature,entryId,domain,semanticProfile);
+        }
         Check typedValue(ContentRef actualValue,String typeId,ValueUse use,SignatureProof signature,ContentRef domain);
         Check initialState(Map<String,Object> declaredState,SignatureProof signature,ContentRef domain);
         Check inputOrigin(String originKind,ContentRef origin,ContentRef rawRequest,String inputId,boolean ordinaryRaw);
@@ -59,6 +67,9 @@ final class R8RequestOracle {
         Check property(ContentRef contract,ContentRef registry,ContentRef domain,Map<String,Object> comparisonPolicy);
         Check independentAlgorithm(ContentRef algorithm,Map<String,Object> executionProfile,Map<String,Object> priorObservation);
         Check failureContract(R8Product.Stage stage,Set<String> diagnosticIds,ContentRef effectContract);
+        /** Keep the exact approved policy bytes/hash, while using the actual
+         * guarded occurrences of its embedded external content declarations. */
+        default Map<String,Object> actualComparison(Map<String,Object> original){return original;}
     }
     record OriginClaim(String oracleId,String originKind,Map<String,Object> claimedAuthor,ContentRef rawRequest,
                        List<ContentRef> sourceRefs,List<ContentRef> independenceRefs,List<String> independentOf,
@@ -202,16 +213,16 @@ final class R8RequestOracle {
         readiness=merge(readiness,profile(store,context.semanticProfile(),ProfileUse.SEMANTIC,resolver));
         if(resolver==null)readiness=merge(readiness,Readiness.UNKNOWN);
         else if(readiness==Readiness.READY)readiness=requiredCheck(store,resolver.inputDomain(domain,context));
-        Set<String> seen=new HashSet<>();List<Input> entries=new ArrayList<>();
+        Readiness domainReadiness=readiness;Set<String> seen=new HashSet<>();List<Input> entries=new ArrayList<>();
         for(Map<String,Object> row:rows(wire.get("entries"))){
             String id=text(row,"input_id"),entry=text(row,"entry_id"),originKind=text(row,"origin_kind");require(seen.add(id),"Duplicate input bank input ID");
             ContentRef sig=ref(row,"signature_ref"),origin=ref(row,"origin_ref");Map<String,Object> state=map(row,"initial_state_ref");
             List<Map<String,Object>> args=rows(row.get("arguments"));Set<String> argumentIds=new HashSet<>();
             for(Map<String,Object> arg:args)require(argumentIds.add(text(arg,"parameter_id")),"Duplicate input argument parameter ID");
             Readiness inputReady=merge(occurrence(store,sig),occurrence(store,origin));SignatureProof proof=null;
-            if(resolver!=null&&inputReady==Readiness.READY&&occurrence(store,domain)==Readiness.READY){
+            if(resolver!=null&&inputReady==Readiness.READY&&domainReadiness==Readiness.READY){
                 inputReady=merge(inputReady,requiredCheck(store,resolver.inputOrigin(originKind,origin,context.rawRequest(),id,context.ordinaryRaw())));
-                proof=resolver.signature(sig,entry,domain,context.semanticProfile());inputReady=merge(inputReady,signature(store,sig,entry,proof,args));
+                proof=resolver.signature(sig,entry,domain,context.semanticProfile(),args);inputReady=merge(inputReady,signature(store,sig,entry,proof,args));
             }else inputReady=merge(inputReady,Readiness.UNKNOWN);
             for(Map<String,Object> arg:args){
                 ContentRef value=ref(arg,"typed_value_ref");Readiness v=occurrence(store,value);
@@ -463,7 +474,7 @@ final class R8RequestOracle {
         equal(requested,actual.profile(),"Actual comparison policy identity differs");Readiness state=occurrence(store,actual.actualProfile());
         if(state!=Readiness.READY)return new Comparison(state,actual.actualProfile(),Map.of());
         equal(text(requested,"sha256"),actual.actualProfile().sha256(),"Actual comparison policy hash differs");
-        Map<String,Object> policy=read(store,actual.actualProfile(),POLICY,"ComparisonPolicy");String kind=text(policy,"kind");
+        Map<String,Object> policy=resolver.actualComparison(read(store,actual.actualProfile(),POLICY,"ComparisonPolicy"));String kind=text(policy,"kind");
         require(method.name().equals(kind)||method==Method.EXACT_VALUE&&kind.equals("FP_EXPLICIT_TOLERANCE"),"Comparison method differs from fixed oracle kind");
         state=requiredCheck(store,actual.check());
         for(String key:List.of("type_ref","state_schema_ref","projection_ref","predicate_ref","input_domain_ref","independent_evaluator_ref","comparison_ref","expected_outcome","predeclared_policy_ref"))
@@ -627,7 +638,7 @@ final class R8RequestOracle {
             Map<String,Object> requested=map(r,"comparison_policy");ProfileProof policy=resolver.profile(requested,ProfileUse.COMPARISON);
             if(policy!=null&&occurrence(store,policy.actualProfile())==Readiness.READY){
                 equal(requested,policy.profile(),"Actual reference comparator profile differs");equal(text(requested,"sha256"),policy.actualProfile().sha256(),"Actual reference comparator hash differs");
-                Map<String,Object> body=read(store,policy.actualProfile(),POLICY,"ComparisonPolicy");String kind=text(body,"kind");
+                Map<String,Object> body=resolver.actualComparison(read(store,policy.actualProfile(),POLICY,"ComparisonPolicy"));String kind=text(body,"kind");
                 require(Set.of("EXACT_VALUE","EXACT_BYTES","EXACT_STATE","EXPECTED_FAILURE").contains(kind),"Symbol/native reference comparison must use an exact policy");
                 if(kind.equals("EXACT_VALUE"))equal("EXACT_BITS",text(body,"float_rule"),"Symbol/native reference comparison requires exact floating bits");
                 if(timeline.referenceFixation(bank.ref(),plan,policy.actualProfile())==null)readiness=merge(readiness,Readiness.UNKNOWN);

@@ -41,9 +41,11 @@ final class R8NativeObjectPipeline {
             require("NATIVE_COMPILED_IDENTITY_REGISTRY".equals(row.get("kind"))
                     &&context.accepted().typedRef().wire().equals(row.get("typed_ir_ref"))
                     &&"COMPILE_PLAN".equals(row.get("state")),"Actual native registry differs from its accepted module");
+            require(context.actualPlatform() instanceof R8InstalledNativePlatform,"Actual installed native runtime startup source unavailable");
+            ContentRef startup=((R8InstalledNativePlatform)context.actualPlatform()).runtimeStartupSource();store.verifyPresent(startup);
             rows.add(Json.obj("module",context.module().wire(),"object_id",object.actual().id(),
                     "typed_ir_ref",context.accepted().typedRef().wire(),"registry_ref",proof.wire(),
-                    "object_ref",object.actual().emitted().objectRef().wire()));
+                    "object_ref",object.actual().emitted().objectRef().wire(),"runtime_startup_source_ref",startup.wire()));
         }
         require(seen.equals(new HashSet<>(resolved.resolution().modules().stream().map(R8ModuleResolver.Module::key).toList())),
                 "Actual native registry population does not cover the resolved modules");

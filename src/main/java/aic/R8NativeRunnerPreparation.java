@@ -146,12 +146,21 @@ final class R8NativeRunnerPreparation {
             }else require(originalObject.equals(stagedObjects.get(objectId)),"Actual original native object differs from its observed linked contribution");
         }
         Set<String> registryObjects=new HashSet<>();
+        ContentRef sharedCatalog=null;
         for(Object raw:Json.array(registryRow.get("modules"))){
             Map<String,Object> module=Json.object(raw);String objectId=Json.text(module.get("object_id"));
             Map<String,Object> moduleRegistry=read.apply(ContentRef.read(module.get("registry_ref")));
             require(registryObjects.add(objectId)&&ContentRef.read(module.get("object_ref")).equals(originalObjects.get(objectId))
                     &&"NATIVE_COMPILED_IDENTITY_REGISTRY".equals(moduleRegistry.get("kind"))&&"COMPILE_PLAN".equals(moduleRegistry.get("state"))
                     &&Objects.equals(module.get("typed_ir_ref"),moduleRegistry.get("typed_ir_ref")),"Actual native runtime registry does not bind the linked object population");
+            ContentRef startupRef=ContentRef.read(module.get("runtime_startup_source_ref"));require(startupRef.present(),"Actual linked runtime startup compilation source unavailable");
+            Map<String,Object> startupSource=read.apply(startupRef);require("NATIVE_RUNTIME_STARTUP_COMPILE_SOURCE".equals(startupSource.get("kind"))&&"COMPILE_PLAN".equals(startupSource.get("state"))
+                    &&Objects.equals(module.get("module"),startupSource.get("module_key"))&&Objects.equals(module.get("typed_ir_ref"),startupSource.get("typed_ir_ref"))
+                    &&Objects.equals(module.get("registry_ref"),startupSource.get("native_registry_ref"))&&Objects.equals(registryRow.get("resolved_graph_ref"),startupSource.get("resolved_graph_ref"))
+                    &&Objects.equals(moduleRegistry.get("runtime_profile_ref"),startupSource.get("runtime_profile_ref"))&&Objects.equals(moduleRegistry.get("target_abi_ref"),startupSource.get("abi_profile_ref"))
+                    &&"NOT_RUN".equals(startupSource.get("runtime_registration"))&&Archive.sha256(R8Product.current().asset(R8ServiceRegistry.ASSET)).equals(startupSource.get("service_registry_sha256")),"Actual linked runtime startup source differs from its compiled module");
+            ContentRef catalog=ContentRef.read(startupSource.get("semantic_site_catalog_ref"));require(catalog.present()&&(sharedCatalog==null||sharedCatalog.equals(catalog)),"Actual linked module runtime startup catalogs differ");sharedCatalog=catalog;
+            Map<String,Object> sites=read.apply(catalog);require("NativeSemanticSiteCatalog".equals(sites.get("kind"))&&Objects.equals(sites.get("resolved_graph_ref"),registryRow.get("resolved_graph_ref"))&&Json.array(sites.get("actual_modules")).stream().map(Json::object).anyMatch(m->Objects.equals(m.get("module_key"),module.get("module"))&&Objects.equals(m.get("actual_legal_ir_ref"),startupSource.get("legal_ir_ref"))&&Objects.equals(m.get("actual_charge_map_ref"),startupSource.get("charge_map_ref"))),"Actual runtime startup source lacks exact legal population in semantic catalog");
         }
         require(!registryObjects.isEmpty(),"Actual native runtime registry has no linked modules");
         ContentRef finalStructure=ContentRef.read(evidence.get("final_structure_ref"));

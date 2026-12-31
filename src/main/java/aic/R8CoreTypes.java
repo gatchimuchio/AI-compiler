@@ -22,8 +22,11 @@ final class R8CoreTypes {
     private static final Set<String> BUILTINS=Set.of("void","bool","i8","i16","i32","i64","i128","u8","u16","u32","u64","u128","f32","f64");
     private static final Set<TypeKind> BY_VALUE=Set.of(TypeKind.VECTOR,TypeKind.ARRAY,TypeKind.RECORD,TypeKind.TUPLE,TypeKind.UNION,TypeKind.VARIANT);
     static Map<String,Type> build(RecordValue module,Checkpoint checkpoint){
+        return build(records(module,"types"),checkpoint);
+    }
+    static Map<String,Type> build(List<RecordValue> typeDeclarations,Checkpoint checkpoint){
         Map<String,Declared> declarations=new LinkedHashMap<>();
-        for(RecordValue syntax:records(module,"types")){
+        for(RecordValue syntax:typeDeclarations){
             checkpoint.check();String id=text(syntax,"id");TypeKind kind=TypeKind.from(text(syntax,"kind"));RecordValue definition=record(syntax.field("definition"));
             Declared d=new Declared(id,kind,syntax,definition,components(kind,definition));Declared previous=declarations.putIfAbsent(id,d);
             if(previous!=null)throw new R8TypedCore.Fault("E_TYPE","DUPLICATE_TYPE_ID","Duplicate exact TypeId "+id,syntax.field("id").span(),previous.syntax().field("id").span(),null);

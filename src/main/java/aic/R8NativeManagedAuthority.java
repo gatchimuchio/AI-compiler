@@ -15,6 +15,14 @@ final class R8NativeManagedAuthority implements R8NativeProcessAuthority.Managed
     @FunctionalInterface interface AdmissionProducer {
         Registration admit(R8EffectBroker.Plan plan,R8HostProviders.Launch launch,R8Policy.Grant grant,Map<String,Long> verifiedBounds,List<R8EffectBroker.FileAllowance> verifiedFiles,Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> verifiedEffects,long deadline);
     }
+    record LinuxSelection(Binding binding,R8LinuxStartupCoordinator.InstalledSource source){LinuxSelection{Objects.requireNonNull(binding);Objects.requireNonNull(source);}}
+    @FunctionalInterface interface LinuxSelectionProducer {
+        LinuxSelection admit(R8EffectBroker.Plan plan,R8HostProviders.Launch launch,R8Policy.Grant grant,Map<String,Long> bounds,List<R8EffectBroker.FileAllowance> files,Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effects,long deadline);
+    }
+    static AdmissionProducer linux(Supplier<R8GuardSupervisor> supervisor,R8HostProviders.Bound host,LinuxSelectionProducer installed){
+        Objects.requireNonNull(supervisor);Objects.requireNonNull(host);Objects.requireNonNull(installed);require(host.grant.host()==R8Product.Host.LINUX,"Actual Linux runtime installation host differs");
+        return (plan,launch,grant,bounds,files,effects,deadline)->{LinuxSelection selected=Objects.requireNonNull(installed.admit(plan,launch,grant,bounds,files,effects,deadline));require(selected.binding().plan().equals(plan)&&selected.binding().grant()==grant&&grant==host.grant,"Actual Linux protected runtime selection differs from native effect");return new Registration(selected.binding(),new R8LinuxStartupCoordinator(selected.binding(),Objects.requireNonNull(supervisor.get()),host,selected.source()));};
+    }
     record WindowsSelection(Binding binding,WindowsLeaseSource actualLeaseSource){WindowsSelection{Objects.requireNonNull(binding);Objects.requireNonNull(actualLeaseSource);}}
     @FunctionalInterface interface WindowsSelectionProducer {
         WindowsSelection admit(R8EffectBroker.Plan plan,R8HostProviders.Launch launch,R8Policy.Grant grant,Map<String,Long> verifiedBounds,List<R8EffectBroker.FileAllowance> verifiedFiles,Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> verifiedEffects,long deadline);

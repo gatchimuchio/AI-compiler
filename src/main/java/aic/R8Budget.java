@@ -236,6 +236,7 @@ final class R8Budget {
         long cap = profile.cap(field), taken = used.getOrDefault(field,0L);
         return taken >= cap ? 0 : Math.max(0,cap-taken-reserved.getOrDefault(field,0L));
     }
+    synchronized BigDecimal remainingModelCost(){return profile.modelCost().subtract(usedCost).subtract(reservedCost).max(BigDecimal.ZERO);}
 
     synchronized void consume(Reservation r, String field, long amount) {
         requireActive(r);
@@ -288,6 +289,23 @@ final class R8Budget {
         r.settlement = outcome;
         activeReservations.remove(r);
         if (actualCost.compareTo(r.heldCostBound) > 0) { violation = true; throw exceeded("observed model cost"); }
+    }
+
+    /** A completed, independently bounded model operation can release unused non-cost
+     * capacity while its actual bill remains unavailable. Keep the whole unresolved
+     * charge ceiling against both run and cohort; never record it as a paid charge. */
+    synchronized void settleBoundedModelBill(Reservation r,BigDecimal knownCost,BigDecimal unsettledUpper) {
+        requireActive(r);
+        if(knownCost.signum()<0||unsettledUpper.signum()<=0||knownCost.add(unsettledUpper).compareTo(r.heldCostBound)>0)
+            throw new AicException("E_LIMIT","Actual bounded model billing settlement exceeds reservation");
+        for(Map.Entry<String,Long> entry:r.remaining.entrySet())
+            reserved.put(entry.getKey(),reserved.get(entry.getKey())-entry.getValue());
+        BigDecimal released=r.heldCostBound.subtract(unsettledUpper);
+        reservedCost=reservedCost.subtract(released);
+        usedCost=usedCost.add(knownCost);
+        if(cohort!=null)cohort.settle(released,knownCost);
+        r.settlement=Settlement.KNOWN_COMPLETE;
+        activeReservations.remove(r);
     }
 
     private void requireActive(Reservation r) {

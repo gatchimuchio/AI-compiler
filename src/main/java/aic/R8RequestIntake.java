@@ -37,6 +37,12 @@ final class R8RequestIntake {
     interface SourceAuthority {
         SourceObservation observe(RunIdentity identity,ContentRef source,ContentRef identityEvidence);
         void verifyAdvanced(RunIdentity identity,ContentRef envelope,ContentRef acquisition,ContentRef original);
+        default List<ContentRef> admittedSources(){return List.of();}
+        default List<ContentRef> referenceProjection(ContentRef actual){return List.of();}
+        default ContentRef prepareRawContext(Operation operation,ContentRef raw,ContentRef context){return context;}
+        /** An installed authority may bind an immutable supplied envelope to this
+         * run's actual guarded occurrences while preserving its original bytes. */
+        default ContentRef prepareAdvanced(Operation operation,ContentRef envelope){return envelope;}
     }
     record SourceObservation(ContentRef source,ContentRef identityEvidence,Map<String,Object> actor,Instant acquiredAt){
         SourceObservation{
@@ -103,7 +109,7 @@ final class R8RequestIntake {
     Acquired acquireRaw(Operation op,ContentRef source,ContentRef context,ContentRef sourceIdentityProof,SourceAuthority authority,
                         ContentRef resource,List<ContentRef> profileRefs){
         requireCheck(op);validate("RawInput",Json.obj("raw_source_ref",source.wire(),"context_ref",context.wire()));
-        start(op,parents(source,context,sourceIdentityProof),profileRefs,resource);
+        start(op,parents(source,context,sourceIdentityProof,authority==null?List.of():authority.admittedSources()),profileRefs,resource);
         byte[] bytes=null;ContentRef raw=none("Original source not acquired"),receipt=none("Acquisition not established"),event=none("Source event not observed");
         try{
             require(authority!=null,"E_ENFORCEMENT_UNAVAILABLE","Actual protected source authority unavailable");
@@ -113,9 +119,12 @@ final class R8RequestIntake {
             store.verifyPresent(sourceIdentityProof);bytes=store.readVerified(source);
             require(source.sizeBytes()==bytes.length&&source.sha256().equals(Archive.sha256(bytes)),"E_INPUT","Actual original source digest differs");
             boolean validUtf8=true;try{strictUtf8(bytes);}catch(AicException invalid){validUtf8=false;}
-            raw=store.putBytes(id(op,"stored-original"),validUtf8?source.mediaType():"application/octet-stream",bytes);
+            // The already acquired immutable guarded source is the exact stored
+            // original. A second copy would make every source ref in the
+            // independently supplied context/input bank denote a different occurrence.
+            raw=source;
             require(raw.sha256().equals(source.sha256())&&raw.sizeBytes()==source.sizeBytes(),"E_INPUT","Original source copy differs");
-            journal.bind(op,Role.RAW_REQUEST,"STORED_ORIGINAL",raw,parents(source,sourceIdentityProof),profileRefs);
+            journal.bind(op,Role.RAW_REQUEST,"STORED_ORIGINAL",raw,parents(context,sourceIdentityProof),profileRefs);
             event=lastEvent(op);
             Instant observed=Instant.parse(string(object(store.readJson(event).get("observed_at")),"value"));
             require(!observation.acquiredAt().isAfter(observed),"E_INPUT","Actual acquisition occurred after its source observation event");
@@ -124,8 +133,9 @@ final class R8RequestIntake {
                     "source_identity_evidence_ref",sourceIdentityProof.wire(),"acquired_at",observation.acquiredAt().toString(),
                     "acquisition_event_seq",eventSeq(event),"origin_actor_ref",observation.actor());
             receipt=store.putJson(id(op,"source-acquisition"),SCHEMA,"SourceAcquisition",acquisition);
-            journal.bind(op,Role.RAW_REQUEST,"SOURCE_ACQUISITION",receipt,parents(source,raw,sourceIdentityProof,event),profileRefs);
+            journal.bind(op,Role.RAW_REQUEST,"SOURCE_ACQUISITION",receipt,parents(raw,sourceIdentityProof,event),profileRefs);
             require(validUtf8,"E_INPUT","Original source is not strict UTF8");
+            context=authority.prepareRawContext(op,raw,context);
             Map<String,Object> contextData=readBoundedJson(context);validate("RawContext",contextData);
             Set<ContentRef> explicitSources=contextSources(context,contextData);
             validateRawCapabilities(contextData,source,raw,explicitSources);
@@ -232,7 +242,8 @@ final class R8RequestIntake {
             checkContextConsistency(acquired,finalEnvelope);
             verifyEnvelope(acquired,finalEnvelope,profiles,confirmedSources);
             envelope=store.putJson(id(op,"request-envelope"),SCHEMA,"RequestEnvelope",finalEnvelope);
-            journal.bind(op,Role.CLAUSES,"REQUEST_ENVELOPE",envelope,parents(acquired.rawRef(),acquired.acquisitionRef(),acquired.contextRef(),clauseMap,confirmation),profileRefs);
+            List<ContentRef> projected=authority instanceof SourceAuthority actualSource?actualSource.referenceProjection(acquired.contextRef()):List.of();
+            journal.bind(op,Role.CLAUSES,"REQUEST_ENVELOPE",envelope,parents(acquired.rawRef(),acquired.acquisitionRef(),acquired.contextRef(),clauseMap,confirmation,projected),profileRefs);
             return new Fixed(acquired,candidateRef,confirmation,clauseMap,envelope,none("Decision follows actual plan"),finalEnvelope,
                     finalClauses,questions,List.of(),Status.RUNNING,op,false);
         }catch(AicException e){
@@ -252,10 +263,12 @@ final class R8RequestIntake {
     Fixed readAdvanced(Operation op,ContentRef envelope,SourceAuthority authority,R8RequestScope.Profiles profiles,
                        List<ContentRef> profileRefs,ContentRef resource){
         requireCheck(op);present(envelope,"Actual advanced /2 envelope");
-        start(op,parents(envelope),profileRefs,resource);
+        start(op,parents(envelope,authority==null?List.of():authority.admittedSources()),profileRefs,resource);
         ContentRef raw=none("Advanced original unavailable"),acqRef=none("Advanced acquisition unavailable"),context=none("No declared context"),clauseRef=none("No clause map");
         Acquired acquired=null;Map<String,Object> value=Map.of();List<Map<String,Object>> clauses=List.of();
         try{
+            require(authority!=null,"E_ENFORCEMENT_UNAVAILABLE","Actual advanced source authority unavailable");
+            envelope=authority.prepareAdvanced(op,envelope);
             value=readBoundedJson(envelope);validate("RequestEnvelope",value);sameIdentity(value);
             raw=ref(value,"original_request");Map<String,Object> origin=object(value.get("origin"));acqRef=ref(origin,"acquisition_ref");
             Map<String,Object> acquisition=readBoundedJson(acqRef);validate("SourceAcquisition",acquisition);sameIdentity(acquisition);
@@ -271,7 +284,8 @@ final class R8RequestIntake {
             strictUtf8(bytes);context=valueRef(origin.get("context_ref"));Map<String,Object> data=Map.of();Set<ContentRef> explicit=Set.of();
             if(context.present()){data=readBoundedJson(context);validate("RawContext",data);explicit=contextSources(context,data);}
             acquired=new Acquired(source,raw,context,acqRef,none("Original acquisition event retained by actual source authority"),bytes,data,explicit,Status.PASS,List.of());
-            journal.bind(op,Role.RAW_REQUEST,"STORED_ORIGINAL",raw,source.equals(raw)?parents(acqRef):parents(acqRef,source),profileRefs);
+            if(!journal.view(op).outputRefs().contains(raw))journal.bind(op,Role.RAW_REQUEST,"STORED_ORIGINAL",raw,source.equals(raw)?parents(acqRef):parents(acqRef,source),profileRefs);
+            else require(raw.equals(journal.actualBoundOutput(op,Role.RAW_REQUEST,"STORED_ORIGINAL")),"E_ARTIFACT_CONFLICT","Advanced source authority bound another original");
             journal.bind(op,Role.RAW_REQUEST,"SOURCE_ACQUISITION",acqRef,parents(source,raw,ref(acquisition,"source_identity_evidence_ref")),profileRefs);
             clauses=objects(value.get("clauses"));verifyEnvelope(acquired,value,profiles,explicit);
             if(context.present())checkContextConsistency(acquired,value);
@@ -280,7 +294,7 @@ final class R8RequestIntake {
             clauseData.put("context_ref",origin.get("context_ref"));
             clauseRef=store.putJson(id(op,"clause-map"),SCHEMA,"ClauseMap",clauseData);
             journal.bind(op,Role.CLAUSES,"CONFIRMED_CLAUSE_MAP",clauseRef,parents(envelope,raw,acqRef,context),profileRefs);
-            journal.bind(op,Role.CLAUSES,"REQUEST_ENVELOPE",envelope,parents(raw,acqRef,context),profileRefs);
+            journal.bind(op,Role.CLAUSES,"REQUEST_ENVELOPE",envelope,parents(raw,acqRef,context,authority.referenceProjection(envelope)),profileRefs);
             return new Fixed(acquired,none("Advanced route has no intake candidate"),none("Advanced route has no new intake confirmation"),clauseRef,envelope,
                     none("Decision follows actual plan"),value,clauses,List.of(),List.of(),Status.RUNNING,op,true);
         }catch(AicException e){

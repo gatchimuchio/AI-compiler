@@ -36,7 +36,7 @@ final class R8LinuxManagerChannel implements AutoCloseable {
     private static final Set<String> UINT32_PROPERTIES=Set.of("MainPID","ControlPID");
     private static final Set<String> INT32_PROPERTIES=Set.of("ExecMainCode","ExecMainStatus");
     private static final Set<String> UINT64_PROPERTIES=Set.of("MemoryMax","TasksMax","LimitFSIZE","LimitFSIZESoft","ExecMainStartTimestampMonotonic");
-    private static final Set<String> SUPPORTED_PROPERTIES=Set.of("Id","ActiveState","SubState","InvocationID","BindsTo","After","ControlGroup","MainPID","ControlPID","MemoryMax","TasksMax","Restart","RemainAfterExit","NoNewPrivileges","ProtectControlGroups","RootDirectory","PrivateNetwork","PrivateDevices","PrivateMounts","PrivatePIDs","RestrictNamespaces","RestrictSUIDSGID","Delegate","User","KillMode","ProtectSystem","CapabilityBoundingSet","AmbientCapabilities","BindPaths","ReadWritePaths","MemoryOOMGroup","LimitFSIZE","LimitFSIZESoft","ExecMainCode","ExecMainStatus","ExecMainStartTimestampMonotonic","Result","Type","PAMName");
+    private static final Set<String> SUPPORTED_PROPERTIES=Set.of("Id","ActiveState","SubState","InvocationID","BindsTo","After","ControlGroup","MainPID","ControlPID","MemoryMax","TasksMax","Restart","RemainAfterExit","NoNewPrivileges","ProtectControlGroups","RootDirectory","PrivateNetwork","PrivateDevices","PrivateMounts","PrivatePIDs","RestrictNamespaces","RestrictSUIDSGID","Delegate","User","KillMode","ProtectSystem","CapabilityBoundingSet","AmbientCapabilities","BindPaths","ReadWritePaths","MemoryOOMGroup","LimitFSIZE","LimitFSIZESoft","ExecMainCode","ExecMainStatus","ExecMainStartTimestampMonotonic","Result","Type","PAMName","OpenFile");
     private final SocketChannel socket;
     private final Selector selector;
     private final Map<String,Object> socketIdentity;
@@ -129,11 +129,12 @@ final class R8LinuxManagerChannel implements AutoCloseable {
      * ExecStartPre/Post/Stop helper: the only process created by the unit is the native root. */
     synchronized String startNativeRoot(String name,String slice,String user,Path isolation,Path root,Path working,
                                         List<String> gateArgv,int cpus,long wallMs,long memory,long tasks,long extent,
-                                        String supervisorUnit,boolean bindLifetime)throws IOException{
+                                        String supervisorUnit,boolean bindLifetime,List<R8LinuxProtectedMapping.ManagerTransfer> transfers)throws IOException{
         require(name.matches("aic-r8-[0-9a-f]{32}\\.service")&&slice.matches("[A-Za-z0-9_.-]+[.]slice")
                 &&user.matches("[A-Za-z_][A-Za-z0-9_-]*")&&!user.equals("root")&&isolation.isAbsolute()&&root.isAbsolute()
                 &&working.startsWith(root)&&!gateArgv.isEmpty()&&Path.of(gateArgv.get(0)).isAbsolute()
-                &&cpus>0&&wallMs>0&&memory>0&&tasks>0&&extent>0,"Actual native transient unit scope unavailable");
+                &&cpus>0&&wallMs>0&&memory>0&&tasks>0&&extent>0&&!transfers.isEmpty()&&transfers.size()<=2
+                &&transfers.stream().allMatch(t->t.source().toString().matches("/proc/"+ProcessHandle.current().pid()+"/fd/[0-9]+")),"Actual native transient unit scope unavailable");
         checkManager();Writer body=new Writer();body.string(name);body.string("fail");
         body.array(8,()->{
             body.property("Slice","s",()->body.string(slice));body.property("Type","s",()->body.string("exec"));
@@ -147,6 +148,10 @@ final class R8LinuxManagerChannel implements AutoCloseable {
             for(String field:List.of("CapabilityBoundingSet","AmbientCapabilities","RestrictNamespaces"))body.property(field,"t",()->body.u64(0));
             body.property("KillMode","s",()->body.string("control-group"));body.property("Restart","s",()->body.string("no"));
             body.property("StandardInput","s",()->body.string("null"));body.property("StandardOutput","s",()->body.string("null"));body.property("StandardError","s",()->body.string("null"));
+            // systemd OpenFile opens the exact anonymous backing through the controller's live procfd
+            // before the private root/namespace transition, then passes it as fd 3. No descriptor
+            // from the worker or an independently opened arbitrary host path is accepted.
+            body.property("OpenFile","a(sst)",()->body.array(8,()->{for(var transfer:transfers){body.align(8);body.string(transfer.source().toString());body.string(transfer.name());body.u64(0);}}));
             body.property("CPUQuotaPerSecUSec","t",()->body.u64(Math.multiplyExact((long)cpus,1_000_000L)));
             body.property("CPUQuotaPeriodUSec","t",()->body.u64(100_000));body.property("RuntimeMaxUSec","t",()->body.u64(Math.multiplyExact(wallMs,1000L)));
             body.property("MemoryMax","t",()->body.u64(memory));body.property("MemorySwapMax","t",()->body.u64(0));body.property("TasksMax","t",()->body.u64(tasks));
@@ -211,6 +216,11 @@ final class R8LinuxManagerChannel implements AutoCloseable {
     private static String stringReply(Message message,String signature) throws IOException {require(signature.equals(message.signature()),"Actual manager return type differs");Reader r=message.bodyReader();String s=r.string();r.end();return s;}
     private static long unsignedReply(Message message) throws IOException {require("u".equals(message.signature()),"Actual bus identity return type differs");Reader r=message.bodyReader();long p=r.u32();r.end();return p;}
     private static String property(String name,String signature,Reader r) throws IOException {
+        if(name.equals("OpenFile")){
+            require(signature.equals("a(sst)"),"Actual manager OpenFile type differs");List<String> files=new ArrayList<>();int end=r.arrayEnd(8);
+            while(r.position()<end){r.align(8);files.add(r.string()+":"+r.string()+":"+Long.toUnsignedString(r.u64()));}
+            require(r.position()==end,"Actual manager descriptor population differs");return String.join(" ",files);
+        }
         if(name.equals("InvocationID")){require(signature.equals("ay"),"Actual invocation property type differs");byte[] bytes=r.byteArray();require(bytes.length==16,"Actual invocation identity extent differs");return HexFormat.of().formatHex(bytes);}
         if(Set.of("BindsTo","After","ReadWritePaths").contains(name)){require(signature.equals("as"),"Actual manager string array type differs");return String.join(" ",r.strings());}
         if(name.equals("BindPaths")){

@@ -68,12 +68,21 @@ final class R8RequestScope {
         Map<String,Object> wire(){return Json.obj("representation_kind",representation.name(),"payload_ref",payload.wire(),"causal_diagnostic_ref",causalDiagnostic.wire());}
     }
 
+    interface SourceProjection {
+        ContentRef original(ContentRef actual);
+        Map<String,Object> original(Map<String,Object> actual);
+    }
+
     record Input(Phase phase,ContentRef raw,ContentRef acquisition,ContentRef context,ContentRef request,ContentRef plan,
                  ContentRef authorization,ContentRef approval,ContentRef guard,Profiles profiles,
-                 ModelScope model,String operationId,DirectEditInput directEdit) {
+                 ModelScope model,String operationId,DirectEditInput directEdit,SourceProjection sourceProjection) {
         Input(Phase phase,ContentRef raw,ContentRef acquisition,ContentRef context,ContentRef request,ContentRef plan,
               ContentRef authorization,ContentRef approval,ContentRef guard,Profiles profiles,ModelScope model,String operationId){
-            this(phase,raw,acquisition,context,request,plan,authorization,approval,guard,profiles,model,operationId,null);
+            this(phase,raw,acquisition,context,request,plan,authorization,approval,guard,profiles,model,operationId,null,null);
+        }
+        Input(Phase phase,ContentRef raw,ContentRef acquisition,ContentRef context,ContentRef request,ContentRef plan,
+              ContentRef authorization,ContentRef approval,ContentRef guard,Profiles profiles,ModelScope model,String operationId,DirectEditInput directEdit){
+            this(phase,raw,acquisition,context,request,plan,authorization,approval,guard,profiles,model,operationId,directEdit,null);
         }
         Input{
             Objects.requireNonNull(phase);Objects.requireNonNull(raw);Objects.requireNonNull(acquisition);
@@ -388,6 +397,17 @@ final class R8RequestScope {
         authScope.put("actual_actions",grant.permittedActions().stream().map(Enum::name).sorted().toList());
         conditions.put("authorization_scope",authScope);conditions.put("actual_model_selection",modelSelection);
         long cap=grant.profile().cap("per_file_bytes");
+        // The independently approved digest of external source conditions is
+        // stable across runs. A trusted acquisition projection recovers the
+        // original declarations only for this digest, while every actual
+        // authority, profile, plan and operation check above uses retained refs.
+        SourceProjection projection=input.sourceProjection();
+        if(projection!=null){
+            if(context!=null)context=projection.original(context);
+            if(envelope!=null)envelope=projection.original(envelope);
+            conditions=projection.original(conditions);
+            originalSource=projection.original(originalSource);
+        }
         Object contextDigest=context==null?R8EvidenceStore.na("No context in fixed advanced request"):
                 Archive.sha256(Json.canonicalBytes(withoutAuthorization(context),cap));
         Object confirmedDigest=envelope==null?R8EvidenceStore.na("Raw interpretation not confirmed"):

@@ -28,6 +28,11 @@ public final class AICompiler {
         return invoke("RUN", () -> Runner.run(request, resultDirectory));
     }
 
+    /** Ordinary R8 raw or confirmed request under the actual scoped guard. */
+    public static RunResult run(RunRequest request) {
+        return R8RunController.run(request);
+    }
+
     public static Invocation inspect(Path result) {
         return invoke("INSPECT", () -> Runner.inspect(result));
     }

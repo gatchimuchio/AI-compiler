@@ -43,6 +43,7 @@ public final class Main {
 
     private static int normal(String[] args) {
         String command = args[0].toUpperCase(Locale.ROOT);
+        if(command.equals("RUN")&&r8RunSelected(args))return runR8(args);
         var required = switch (command) {
             case "RUN" -> Set.of("--request", "--result-dir");
             case "INSPECT" -> Set.of("--result");
@@ -65,6 +66,31 @@ public final class Main {
             default -> AICompiler.verify(paths.get("--result"), paths.get("--execution-profile"));
         };
         return printInvocation(invocation);
+    }
+
+    private static boolean r8RunSelected(String[] args){
+        for(int i=1;i<args.length;i++)if(Set.of("--request-text","--context","--authorization","--api-version").contains(args[i]))return true;
+        for(int i=1;i+1<args.length;i+=2)if(args[i].equals("--request")){
+            try{return R8RunController.recognizedEnvelope(Path.of(args[i+1]));}catch(InvalidPathException failure){return false;}
+        }
+        return false;
+    }
+    private static int runR8(String[] args){
+        Set<String> accepted=Set.of("--request","--request-text","--context","--result-dir","--authorization","--api-version");
+        Map<String,String> options=new HashMap<>();
+        for(int i=1;i<args.length;i+=2){
+            if(!accepted.contains(args[i])||i+1>=args.length||args[i+1].isEmpty()||args[i+1].startsWith("--")||options.putIfAbsent(args[i],args[i+1])!=null)
+                return printRunResult(R8RunController.invalidUsage("Unexpected, duplicate or incomplete R8 RUN option"));
+        }
+        boolean raw=options.containsKey("--request-text")||options.containsKey("--context");
+        if(!options.containsKey("--result-dir")||!"2".equals(options.getOrDefault("--api-version","2"))
+                ||raw&&(!options.containsKey("--request-text")||!options.containsKey("--context")||options.containsKey("--request"))
+                ||!raw&&!options.containsKey("--request"))return printRunResult(R8RunController.invalidUsage("R8 RUN requires one raw/context or confirmed request input and a result directory"));
+        return printRunResult(R8RunController.cli(options));
+    }
+    private static int printRunResult(RunResult result){
+        for(Map<String,Object> diagnostic:result.diagnostics())print(new AicException(Json.text(diagnostic.get("code")),Json.text(diagnostic.get("message"))));
+        System.out.writeBytes(Json.bytes(result.response()));System.out.println();return result.exitCode();
     }
 
     private static int printInvocation(AICompiler.Invocation invocation) {

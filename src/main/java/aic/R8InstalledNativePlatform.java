@@ -28,6 +28,7 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     private R8NativePlanProducer.Registry registry;
     private R8NativeActorLowering actors;
     private R8NativeActorLowering.Catalog catalog;
+    private ContentRef retainedSiteCatalog,runtimeStartup;
     private R8LegalIR.Result legal;
     private R8InstalledNativeOperations operations;
 
@@ -58,7 +59,7 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     }
     @Override public void registerSemanticSites(ContentRef ref,R8NativeActorLowering.Catalog actual){
         require(catalog==null&&actual.resolved()==installation.resolved(),"Installed semantic site catalog differs");
-        store.verifyPresent(ref);require(store.readJson(ref).equals(actual.wire()),"Retained semantic site catalog differs");catalog=actual;
+        store.verifyPresent(ref);require(store.readJson(ref).equals(actual.wire()),"Retained semantic site catalog differs");catalog=actual;retainedSiteCatalog=ref;
     }
     @Override public Sources privateSources(R8LegalIR.Result actual,R8NativeActorLowering actors,R8NativeHelperPlans plans,
             Map<String,FunctionEntry> entries,R8NativePlanProducer.Registry registry,R8NativePlanProducer producer,List<R8NativeExternalIncomingMaterial.Peer> peers){
@@ -77,6 +78,18 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
         for(var binding:bindings)require(binding.sourceGraph()==accepted.graph(),"Actor terminal source belongs to another module");
     }
     @Override public void installActorTerminalCatalog(R8NativeActorTerminalCatalog actual){store.verifyPresent(actual.proof());}
+    /** Immutable compiler/guard transfer of the actual module's accepted legal
+     * population. The supervisor must derive its own admitted runtime rows and
+     * physical observation from these retained sources. */
+    synchronized ContentRef runtimeStartupSource(){
+        require(legal!=null&&catalog!=null&&registry!=null&&retainedSiteCatalog!=null,"Actual native runtime startup compile source unavailable");
+        if(runtimeStartup!=null){store.verifyPresent(runtimeStartup);return runtimeStartup;}
+        var resolved=installation.resolved();var module=resolved.resolution().modules().stream().filter(m->m.graph()==legal.graph()).findFirst().orElseThrow(()->missing("Actual resolved native startup module unavailable"));
+        List<ContentRef> parents=List.of(accepted.typedRef(),accepted.reportRef(),legal.ref(),legal.layoutMap(),legal.helperMap(),legal.sourceMap(),legal.chargeMap(),retainedSiteCatalog,registry.proof(),resolved.graphRef(),installation.runtime(),installation.target(),installation.abi(),installation.guard(),installation.authorization(),resources,installation.root().loaderContract(),installation.root().installedProvider(),installation.installedReceiptProvider(),installation.stack().actualTargetPage(),installation.stack().installedTargetRuntime());
+        for(ContentRef parent:parents)store.verifyPresent(parent);
+        var serviceRows=catalog.serviceEntries().stream().filter(site->site.legal()==legal).map(site->Json.obj("numeric_id",Long.toString(site.numericId()),"operation_id",site.operation().id(),"source",site.operation().source().wire(),"service_id",R8ServiceRegistry.selected(site.operation().node()),"exact_attributes_ref",site.operation().attributes().wire())).toList();
+        var profile=installation.grant().profile();runtimeStartup=store.putBytes(ids.get(),"application/json",Json.canonicalBytes(Json.obj("kind","NATIVE_RUNTIME_STARTUP_COMPILE_SOURCE","state","COMPILE_PLAN","module_key",module.key().wire(),"typed_ir_ref",accepted.typedRef().wire(),"validation_ref",accepted.reportRef().wire(),"legal_ir_ref",legal.ref().wire(),"layout_map_ref",legal.layoutMap().wire(),"helper_map_ref",legal.helperMap().wire(),"source_map_ref",legal.sourceMap().wire(),"charge_map_ref",legal.chargeMap().wire(),"semantic_site_catalog_ref",retainedSiteCatalog.wire(),"native_registry_ref",registry.proof().wire(),"resolved_graph_ref",resolved.graphRef().wire(),"runtime_profile_ref",installation.runtime().wire(),"target_profile_ref",installation.target().wire(),"abi_profile_ref",installation.abi().wire(),"guard_ref",installation.guard().wire(),"authorization_ref",installation.authorization().wire(),"resource_profile_ref",resources.wire(),"actual_loader_contract_ref",installation.root().loaderContract().wire(),"actual_root_provider_ref",installation.root().installedProvider().wire(),"actual_receipt_provider_ref",installation.installedReceiptProvider().wire(),"actual_target_page_ref",installation.stack().actualTargetPage().wire(),"actual_installed_target_runtime_ref",installation.stack().installedTargetRuntime().wire(),"service_registry_sha256",Archive.sha256(R8Product.current().asset(R8ServiceRegistry.ASSET)),"service_sites",serviceRows,"runtime_registration","NOT_RUN"),profile.cap("per_file_bytes"),Math.toIntExact(profile.cap("parse_depth")),store::checkpointGuarded));return runtimeStartup;
+    }
     @Override public Environment functionEnvironment(R8LegalIR.Result actual,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries){
         sameLegal(actual);require(actors==this.actors,"Native function actor authority differs");return null;
     }

@@ -15,7 +15,8 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
         Ref completeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8MacProtectedMapping.TargetView originalLedger,R8MacRootLedgerAccounting.Result rootAccounting,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
     }
     interface LinuxBootstrap extends Bootstrap {
-        Ref completeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8LinuxGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        R8LinuxStartupBank inputBank();
+        Ref completeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8LinuxProtectedMapping.TargetView commonLedger,R8LinuxRootLedgerAccounting.Result rootAccounting,R8LinuxGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         LinuxTerminal terminal(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,Map<String,Object> actualKernelExit,Map<String,Long> actualStreamAndFileCounters,Map<String,Long> actualFileEntries)throws R8ExecutionGuard.GuardFailure;
     }
     record LinuxTerminal(Ref actualLedger,Map<String,Long> commonCounters,Map<String,Long> managedCounters,Map<String,Long> managedFiles,Map<String,Object> nativeFacts,boolean unusedProved){
@@ -41,12 +42,21 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     boolean supportsWindowsStartup(){return bootstrap instanceof R8WindowsStartupCoordinator||bootstrap instanceof WindowsBootstrap;}
     boolean supportsDarwinStartup(){return bootstrap instanceof DarwinBootstrap;}
     boolean supportsLinuxStartup(){return bootstrap instanceof LinuxBootstrap;}
+    synchronized List<R8LinuxProtectedMapping.ManagerTransfer> beginLinuxManagerTransfer(LeaseIdentity actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        own(actual);require(!uncertain&&!settlementAttempted&&!linuxStartupAttempted&&supportsLinuxStartup()&&prepared.mapping().localView() instanceof R8NativeMappedLedgerFactory.LinuxView,"Actual reserved Linux common ledger unavailable");
+        try{var common=((R8NativeMappedLedgerFactory.LinuxView)prepared.mapping().localView()).actual().beginManagerTransfer(prepared.heap(),prepared.supervisor(),check);R8LinuxStartupBank bank=((LinuxBootstrap)bootstrap).inputBank();return bank==null?List.of(common):List.of(common,bank.beginTransfer(check));}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
+    }
     synchronized Ref prepareLinuxTarget(LeaseIdentity actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
         own(actual);require(!uncertain&&!settlementAttempted&&!linuxStartupAttempted&&supportsLinuxStartup()&&binding.grant().host()==R8Product.Host.LINUX&&prepared.supervisor().nativeActorAuthority()==authority&&prepared.mapping().localView() instanceof R8NativeMappedLedgerFactory.LinuxView,"Actual protected Linux startup source or common ledger unavailable");
         launchCheck.check();var slice=authority.activeNativeAdmission(actual.operationId());var root=authority.actualNativeRoot(slice);var gate=authority.currentNativeGate(actual.operationId());Object access=authority.nativeGateAccess(actual.operationId());
         require(access instanceof R8LinuxGuard.NativeRootGate&&gate.root().equals(root)&&"SUSPENDED_LINUX_IMAGE".equals(gate.phase()),"Actual Linux post-exec root gate unavailable");var linux=(R8LinuxGuard.NativeRootGate)access;
         Map<String,Object> armed=pending.evidence();require(linux.proof().equals(gate)&&gate.evidence().wire().equals(armed.get("actualNativeRootGate"))&&Boolean.TRUE.equals(armed.get("actualNativeImageSuspended"))&&Boolean.FALSE.equals(armed.get("payloadReleased")),"Actual pending Linux gate differs from protected managed root");
-        linuxStartupAttempted=true;try{Ref endpoint=Objects.requireNonNull(((LinuxBootstrap)bootstrap).completeTarget(prepared,actual,local,linux,root,launchCheck));launchCheck.check();prepared.supervisor().verifyControllerNativeProof(endpoint);authority.verifyNativeGate(actual.operationId(),gate);authority.registerLinuxStartup(gate,endpoint);return endpoint;}catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
+        linuxStartupAttempted=true;try{
+            R8LinuxProtectedMapping mapping=((R8NativeMappedLedgerFactory.LinuxView)prepared.mapping().localView()).actual();
+            var commonLedger=mapping.mapTarget(prepared.heap(),prepared.supervisor(),linux,launchCheck);
+            var rootAccounting=R8LinuxRootLedgerAccounting.consume(binding,prepared.heap(),prepared.supervisor(),prepared.ledger(),mapping,commonLedger,local,linux,launchCheck);
+            Ref endpoint=Objects.requireNonNull(((LinuxBootstrap)bootstrap).completeTarget(prepared,actual,local,commonLedger,rootAccounting,linux,root,launchCheck));launchCheck.check();prepared.supervisor().verifyControllerNativeProof(endpoint);authority.verifyNativeGate(actual.operationId(),gate);authority.registerLinuxStartup(gate,endpoint);return endpoint;
+        }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
     }
     synchronized LinuxTerminal linuxTerminal(LeaseIdentity actual,Map<String,Object> exit,Map<String,Long> counters,Map<String,Long> files)throws R8ExecutionGuard.GuardFailure{
         own(actual);require(!uncertain&&!settlementAttempted&&linuxStartupAttempted&&!linuxTerminalAttempted&&supportsLinuxStartup(),"Actual protected Linux terminal source unavailable");linuxTerminalAttempted=true;
@@ -83,6 +93,7 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     }
     synchronized R8NativeBootstrapHeap.RootAccountingResult observedRootAccounting(LeaseIdentity actual){
         own(actual);R8WindowsStartupCoordinator installed=windowsCoordinator();if(installed!=null)return installed.observedRootAccounting();
+        if(supportsLinuxStartup()&&prepared!=null)return prepared.heap().observedLinuxRootAccounting(prepared.mapping().allocation());
         return supportsDarwinStartup()&&prepared!=null?prepared.heap().observedDarwinRootAccounting(prepared.mapping().allocation()):null;
     }
 

@@ -33,6 +33,8 @@ public final class R8GuardAssembly {
         RequiredControlScope requiredScope(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant);
         R8GuardEvidence.ActualControl control(R8ControlInventory.Definition definition,R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8GuardEvidence.Retainer retain);
         R8EffectBroker.Provider effectProvider(R8Policy.Grant grant,R8Budget budget);
+        /** Installed measured model actor, with real egress control and a protected credential source. */
+        default R8InstalledModelAuthority.MeasuredActor modelMeasuredActor(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){return null;}
         /** Host installation supplies the actual protected native runtime admission producer when present. */
         default R8NativeManagedAuthority.WindowsSelectionProducer windowsManagedAdmission(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){return null;}
         default R8NativeManagedAuthority.AdmissionProducer nativeManagedAdmission(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){
@@ -231,6 +233,10 @@ public final class R8GuardAssembly {
         sources.add(workerGrant.wire());sources.add(targets.wire());sources.add(guardProtocol.wire());
         sources.addAll(R8NativeTargetInstallation.publish(host,targets,retained));
         sources.addAll(R8InstalledDependencyRegistry.publish(ledger,auth,retained));
+        if(grant.operation()==R8Product.Operation.RUN){
+            sources.addAll(R8InstalledRequestAuthority.publish(ledger,auth,retained));
+            sources.addAll(R8InstalledModelSources.publish(ledger,auth,retained,boot.installation().supervisorJar()));
+        }
         if(grant.permittedActions().contains(R8Policy.Action.COMMIT_ARTIFACT)){
             grant.require(R8Policy.Action.COMMIT_ARTIFACT);
             Path bundle=stage.directory(),marker=bundle.resolve(Archive.MANIFEST);
@@ -294,6 +300,8 @@ public final class R8GuardAssembly {
                 inventory.bindScope(spec.operationId(),required.fields(),required.stages(),d->runtime.control(d,spec,grant,retain)),retain,runtime::stop,runtime.streamBudget());
         R8GuardSupervisor supervisor=new R8GuardSupervisor(scope,grant,budget,stage,provider,spec,admission,binding->{
             R8EffectBroker.Provider effects=runtime.effectProvider(grant,budget);
+            if(grant.operation()==R8Product.Operation.RUN)
+                effects=new R8ModelBrokerProvider(new R8InstalledModelAuthority(()->holder[0],grant,runtime.modelMeasuredActor(verified,grant,host,stage,()->holder[0])),effects);
             R8NativeProcessBrokerProvider.Authority nativeAuthority=runtime.nativeProcessAuthority(verified,grant,host,stage,()->holder[0]);
             if(nativeAuthority!=null)effects=new R8NativeProcessBrokerProvider(host,()->holder[0],stage,nativeAuthority,effects);
             return new R8EffectBroker(request.identity(),binding,authorization,profile,grant,budget,effects);

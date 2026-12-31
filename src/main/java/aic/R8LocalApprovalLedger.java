@@ -159,6 +159,14 @@ final class R8LocalApprovalLedger implements R8Policy.ApprovalResolver {
 
     /** Enumerate only independently installed lock approvals for the exact current authorization. */
     List<DependencyApproval> dependencyApprovals(byte[] authorization){
+        return scopedApprovals(authorization,Set.of("DEPENDENCY_LOCK:"));
+    }
+    /** Retain only independently acquired approval records applicable to this
+     * authorization. Request scope roles are already defined by DP02. */
+    List<DependencyApproval> requestApprovals(byte[] authorization){
+        return scopedApprovals(authorization,Set.of("REQUEST_SCOPE:","REQUEST_SOURCE:","ORACLE_SOURCE:"));
+    }
+    List<DependencyApproval> scopedApprovals(byte[] authorization,Set<String> roles){
         String digest=Archive.sha256(authorization);List<DependencyApproval> result=new java.util.ArrayList<>();
         try{
             verifyOwned(root,true);verifyOwned(index,false);
@@ -170,7 +178,7 @@ final class R8LocalApprovalLedger implements R8Policy.ApprovalResolver {
             if(!"AIC.OwnerApprovalLedger/1".equals(ledger.get("schema")))throw denied("Unsupported independently provisioned approval ledger version");
             for(Object value:Json.array(ledger.get("records"))){
                 Map<String,Object> row=fields(value,"record_id","sha256","authority","approval_purpose","authorization_sha256","scope_role","task_id","request_revision","subject","request_purpose","member","source_identity");
-                String role=str(row,"scope_role");if(!digest.equals(row.get("authorization_sha256"))||!role.startsWith("DEPENDENCY_LOCK:"))continue;
+                String role=str(row,"scope_role");if(!digest.equals(row.get("authorization_sha256"))||roles.stream().noneMatch(role::startsWith))continue;
                 var key=new R8Policy.ApprovalKey(str(row,"record_id"),str(row,"sha256"),str(row,"authority"),str(row,"approval_purpose"));
                 result.add(new DependencyApproval(key,role,resolveLocated(key,authorization,role)));
             }

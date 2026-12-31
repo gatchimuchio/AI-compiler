@@ -95,9 +95,48 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         private boolean nativeRoot(){return entry.spec().domain()==R8ExecutionGuard.Domain.NATIVE;}
         private <T>T gateCall(Callable<T> action)throws IOException{need(nativeRoot()&&!nativeReleased&&!closed&&!done.isDone(),"Actual Linux native exec-stop is unavailable");actualExec();CompletableFuture<T> result=new CompletableFuture<>();gateRequests.add(new GateRequest<>(action,result));return await(result,deadline);}
         Map<String,Object> nativeRegisters()throws IOException{return gateCall(()->{live();return R8LinuxSyscallTrace.registers(pid);});}
+        long nativePrimaryThread()throws IOException{return gateCall(()->{live();try(var tasks=Files.list(proc.resolve("task"))){List<Path> observed=tasks.toList();need(observed.size()==1&&observed.get(0).getFileName().toString().equals(Integer.toString(pid)),"Actual Linux native primary thread population differs");return (long)pid;}});}
         String nativeMappings()throws IOException{return gateCall(()->{live();return text(proc.resolve("maps"));});}
         byte[] nativeRead(long address,int length)throws IOException{return gateCall(()->{live();return R8LinuxSyscallTrace.read(pid,address,length);});}
         void nativeWrite(long address,byte[] bytes)throws IOException{byte[] exact=bytes.clone();gateCall(()->{live();need(address>0&&exact.length>0&&address<=Long.MAX_VALUE-exact.length,"Actual native memory extent differs");boolean matched=false;for(String row:text(proc.resolve("maps")).lines().toList()){String[] a=row.split("\\s+",3),range=a[0].split("-");if(range.length!=2||a.length<2)continue;long lo=Long.parseUnsignedLong(range[0],16),hi=Long.parseUnsignedLong(range[1],16);if(lo>=0&&hi>=0&&address>=lo&&address+exact.length<=hi&&a[1].startsWith("rw-")&&!a[1].contains("x")){matched=true;break;}}need(matched,"Actual writable nonexecutable target map unavailable");R8LinuxSyscallTrace.write(pid,address,exact);return null;});}
+        private boolean execBoundaryNormalized;private final Map<Integer,R8LinuxProtectedMapping.ManagerTransfer> protectedBackings=new HashMap<>();
+        Map<String,Object> mapNativeLedger(R8LinuxProtectedMapping.ManagerTransfer transfer)throws IOException{
+            return gateCall(()->{
+                live();need(protectedBackings.putIfAbsent(transfer.descriptor(),transfer)==null,"Actual Linux shared backing mapping already attempted");
+                try{
+                    Path fd=proc.resolve("fd/"+transfer.descriptor());R8LinuxProtectedMapping.verifyTransferredDescriptor(fd,transfer.device(),transfer.inode(),transfer.bytes());
+                    long pc=R8LinuxSyscallTrace.programCounter(pid);String before=text(proc.resolve("maps"));boolean executable=false;
+                    for(String row:before.lines().toList()){
+                        String[] c=row.trim().split("\\s+",6),bounds=c[0].split("-");if(bounds.length!=2||c.length<5)continue;
+                        long lo=Long.parseUnsignedLong(bounds[0],16),hi=Long.parseUnsignedLong(bounds[1],16);
+                        if(lo>=0&&hi>=0&&pc>=lo&&pc<=hi-16&&"r-xp".equals(c[1])&&c.length==6&&c[5].startsWith("/"))executable=true;
+                        need(lo<0||hi<0||transfer.address()>=hi||Math.addExact(transfer.address(),transfer.bytes())<=lo,"Actual target ledger address collides with an existing mapping");
+                    }
+                    need(executable,"Actual stopped executable instruction extent unavailable");
+                    if(!execBoundaryNormalized){R8LinuxSyscallTrace.normalizeExecStop(pid,deadline);execBoundaryNormalized=true;}Map<String,Object> normalized=R8LinuxSyscallTrace.registers(pid);
+                    long result=R8LinuxSyscallTrace.mapSharedLedger(pid,transfer.address(),transfer.bytes(),transfer.descriptor(),deadline);
+                    need(result==transfer.address(),"Actual kernel fixed-no-replace shared mapping unavailable: "+result);
+                    R8LinuxProtectedMapping.verifyTransferredDescriptor(fd,transfer.device(),transfer.inode(),transfer.bytes());
+                    long closedDescriptor=R8LinuxSyscallTrace.closeLedgerDescriptor(pid,transfer.descriptor(),deadline);need(closedDescriptor==0&&Files.notExists(fd,NOFOLLOW),"Actual kernel backing descriptor retirement unavailable");
+                    live();Map<String,Object> restored=R8LinuxSyscallTrace.registers(pid);need(normalized.equals(restored),"Actual native entry register restoration differs");
+                    String after=text(proc.resolve("maps"));return Json.obj("actual_shared_mmap_result",Long.toString(result),"actual_descriptor_close_result",Long.toString(closedDescriptor),"actual_maps_before",before,"actual_maps_after",after,"actual_normalized_entry_registers",normalized,"actual_restored_entry_registers",restored);
+                }catch(IOException|RuntimeException failure){try{kill();}catch(IOException stop){failure.addSuppressed(stop);}throw failure;}
+            });
+        }
+        Map<String,Object> sealNativeBank(R8LinuxProtectedMapping.ManagerTransfer transfer)throws IOException{
+            return gateCall(()->{
+                live();need(transfer.descriptor()==4&&transfer.equals(protectedBackings.get(4)),"Actual startup bank mapping not observed");
+                try{
+                    long result=R8LinuxSyscallTrace.protectReadOnly(pid,transfer.address(),transfer.bytes(),deadline);need(result==0,"Actual native startup bank read-only protection unavailable");
+                    String maps=text(proc.resolve("maps"));boolean exact=false;for(String row:maps.lines().toList()){
+                        String[] c=row.trim().split("\\s+",6),bounds=c[0].split("-");if(c.length<5||bounds.length!=2)continue;
+                        long lo=Long.parseUnsignedLong(bounds[0],16),hi=Long.parseUnsignedLong(bounds[1],16);
+                        if(lo==transfer.address()&&hi==Math.addExact(lo,transfer.bytes())){String[] dev=c[3].split(":");String device=Long.toHexString(Long.parseLong(dev[0],16))+":"+Long.toHexString(Long.parseLong(dev[1],16));need("r--s".equals(c[1])&&new java.math.BigInteger(c[2],16).signum()==0&&device.equals(transfer.device())&&c[4].equals(transfer.inode()),"Actual sealed input bank VMA differs");exact=true;}
+                    }
+                    need(exact,"Actual sealed input bank VMA absent");return Json.obj("actual_mprotect_result",Long.toString(result),"actual_maps",maps,"actual_protection","LINUX_MAP_SHARED_READ_ONLY_NX");
+                }catch(IOException|RuntimeException failure){try{kill();}catch(IOException stop){failure.addSuppressed(stop);}throw failure;}
+            });
+        }
         void releaseNative()throws IOException{gateCall(()->{nativeReleased=true;return null;});await(nativeResume,deadline);}
         Map<String,Object> kernelExit(){if(!done.isDone())return null;return exitObservation;}
         Map<String,Object> awaitNativeExit()throws IOException{await(done,System.nanoTime()+500_000_000L);return exitObservation;}
@@ -191,7 +230,12 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 Slot slot=knownSlot(syscall(n,87,-1)?pathSlot(-100,R8LinuxSyscallTrace.string(pid,a[0],4096)):pathSlot(number(a[0]),R8LinuxSyscallTrace.string(pid,a[1],4096)));
                 admit(slot!=null&&slot.identity!=null&&!absent(slot.path)&&(syscall(n,87,-1)||a[2]==0),"Actual LINK removal outside its exact output slot");return new Pending("UNLINK",slot,0,true,Files.size(slot.path),-1);
             }
-            if(syscall(n,9,222)){admit((a[3]&0x0f)==2||(a[3]&0x20)!=0&&a[4]==-1,"Actual file-shared mapping would bypass cumulative output metering");return passive("PRIVATE_MAP");}
+            if(syscall(n,9,222)){admit((a[3]&0x0f)==2||(a[3]&0x20)!=0&&a[4]==-1,"Actual file-shared mapping would bypass cumulative output metering");if(nativeRoot()&&(a[3]&(0x10|0x100000))!=0)admit(!overlapsProtected(a[0],a[1]),"Actual fixed mapping would replace a protected native backing");return passive("PRIVATE_MAP");}
+            if(nativeRoot()&&(syscall(n,10,226)||syscall(n,11,215)||syscall(n,28,233)||syscall(n,25,216))){
+                admit(!overlapsProtected(a[0],a[1]),"Actual native memory operation would modify protected backing custody");
+                if(syscall(n,25,216)&&(a[3]&2)!=0)admit(!overlapsProtected(a[4],a[2]),"Actual native remapping would replace a protected backing");
+                return passive("PRIVATE_MEMORY_CONTROL");
+            }
             if(syscall(n,72,25)){admit(Set.of(0L,1L,2L,3L,4L,1030L).contains(a[1]),"Actual unadmitted LINK fcntl mutation");return passive("FD_CONTROL");}
             if(syscall(n,16,29)){admit(a[1]==0x5401L||a[1]==0x541bL||a[1]==0x5413L,"Actual unadmitted LINK ioctl");return passive("FD_QUERY");}
             if(syscall(n,302,261)){admit(a[2]==0&&(a[0]==0||a[0]==pid),"Actual LINK resource limit mutation denied");return passive("LIMIT_QUERY");}
@@ -199,6 +243,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             // arbitrary ioctls and unidentified future syscalls never pass this entry gate.
             Set<Long> allowed=x64?SAFE_X64:SAFE_A64;admit(allowed.contains(n),"Actual LINK syscall not admitted before execution: "+n);return passive(syscall(n,60,93)||syscall(n,231,94)?"EXIT":"READ_OR_LOCAL");
         }
+        private boolean overlapsProtected(long address,long bytes){if(address<0||bytes<0||address>Long.MAX_VALUE-bytes)return true;long end=address+bytes;return protectedBackings.values().stream().anyMatch(t->address<Math.addExact(t.address(),t.bytes())&&t.address()<end);}
         private static final Set<Long> SAFE_X64=Set.of(0L,3L,4L,5L,6L,7L,8L,10L,11L,12L,13L,14L,15L,17L,19L,21L,23L,24L,25L,28L,32L,33L,35L,39L,60L,63L,79L,89L,96L,97L,98L,99L,102L,104L,107L,108L,110L,131L,137L,138L,158L,186L,202L,204L,217L,218L,228L,229L,231L,262L,267L,269L,273L,292L,318L,332L,334L,439L);
         private static final Set<Long> SAFE_A64=Set.of(23L,24L,48L,57L,61L,62L,63L,65L,67L,78L,79L,80L,93L,94L,96L,98L,99L,101L,113L,114L,132L,134L,135L,139L,160L,163L,165L,168L,169L,172L,173L,174L,175L,176L,177L,178L,179L,214L,215L,216L,226L,233L,278L,291L,293L,439L);
         private void after(Pending action,R8LinuxSyscallTrace.Syscall observation)throws IOException{

@@ -91,6 +91,9 @@ final class R8EffectBroker {
             throw invalid("Counter source does not support independently proved unused release");
         }
         void settle(R8Budget.Settlement state, BigDecimal actualCost);
+        default void settleBoundedModelBill(BigDecimal knownCost,BigDecimal unsettledUpper){
+            throw invalid("Counter source does not support bounded model billing uncertainty");
+        }
     }
 
     /** Actual native implementation supplies a protected shared-ledger reservation, not a Java stand-in. */
@@ -203,13 +206,22 @@ final class R8EffectBroker {
             actualEffects = copyMap(actualEffects); writes = List.copyOf(writes);
         }
     }
+    record ModelBillBound(BigDecimal knownCost,BigDecimal unsettledUpper){
+        ModelBillBound{if(knownCost.signum()<0||unsettledUpper.signum()<=0)throw invalid("Invalid bounded model bill");}
+    }
     record SettlementObservation(String observationId, String runId, String operationId, String actionId,
                                  String leaseId, String actorId, String guardIdentity, String terminalObservationId,
-                                 R8GuardChannel.Effect effect, boolean unusedProved, BigDecimal actualCost) {
+                                 R8GuardChannel.Effect effect, boolean unusedProved, BigDecimal actualCost,ModelBillBound billBound) {
+        SettlementObservation(String observationId,String runId,String operationId,String actionId,String leaseId,String actorId,
+                              String guardIdentity,String terminalObservationId,R8GuardChannel.Effect effect,boolean unusedProved,BigDecimal actualCost){
+            this(observationId,runId,operationId,actionId,leaseId,actorId,guardIdentity,terminalObservationId,effect,unusedProved,actualCost,null);
+        }
         SettlementObservation {
             for (String s : List.of(observationId,runId,operationId,actionId,leaseId,actorId,guardIdentity,terminalObservationId)) nonempty(s);
             Objects.requireNonNull(effect);
             if (actualCost != null && actualCost.signum() < 0) throw invalid("Negative actual cost");
+            if(billBound!=null&&(actualCost!=null||!unusedProved||effect!=R8GuardChannel.Effect.COMPLETED&&effect!=R8GuardChannel.Effect.PARTIAL))
+                throw invalid("Bounded bill needs known terminal effect and independent unused capacity proof");
         }
     }
 
@@ -221,6 +233,7 @@ final class R8EffectBroker {
         Observation observe(Lease lease, R8GuardChannel.Ref eventRef, R8GuardChannel.Effect expected);
         SettlementObservation finalizeSettlement(Lease lease, R8GuardChannel.Ref settlementRef);
         default R8GuardChannel.Ref observeNativeProcess(Lease lease,String phase,long deadline){throw invalid("Actual native process observation provider unavailable");}
+        default R8GuardChannel.Ref observeModel(Lease lease,long deadline){throw invalid("Actual model observation provider unavailable");}
         void closeAdmissions(String reason);
     }
 
@@ -237,7 +250,7 @@ final class R8EffectBroker {
         private final Map<String, Long> actualCounters = new LinkedHashMap<>(), actualFiles = new LinkedHashMap<>();
         private final Map<String, Long> childHeld = new LinkedHashMap<>();
         private final Set<ModelDispatchSlice> modelSlices = new HashSet<>();
-        private BigDecimal childCostHeld=BigDecimal.ZERO, childCostUsed=BigDecimal.ZERO;
+        private BigDecimal childCostHeld=BigDecimal.ZERO, childCostUsed=BigDecimal.ZERO,childCostUnsettled=BigDecimal.ZERO;
         private final Map<String,Long> releasedCounters=new LinkedHashMap<>();
         private BigDecimal releasedCost=BigDecimal.ZERO;
         private final Map<String, Long> managedCounters = new LinkedHashMap<>(), managedFiles = new LinkedHashMap<>();
@@ -249,6 +262,7 @@ final class R8EffectBroker {
         private String terminalObservationId;
         private String settlementObservationId;
         private BigDecimal actualCost;
+        private ModelBillBound billBound;
         private Boolean unusedProved;
         private boolean intentObserved, settling, settled, unknown, knownViolation;
         private boolean nativeProcessActivation;
@@ -455,6 +469,9 @@ final class R8EffectBroker {
                     throw failure;
                 }
             }
+            @Override public void settleBoundedModelBill(BigDecimal knownCost,BigDecimal unsettledUpper){
+                budget.settleBoundedModelBill(actual,knownCost,unsettledUpper);
+            }
         };
     }
 
@@ -478,7 +495,7 @@ final class R8EffectBroker {
             if (admitted==null || used>admitted || held>admitted-used || e.getValue()>admitted-used-held)
                 throw new AicException("E_LIMIT","Logical attempt's physical slice exhausted");
         }
-        if (logicalAttempt.childCostUsed.add(logicalAttempt.childCostHeld).add(costBound).compareTo(logicalAttempt.reservation.maximumCost().subtract(logicalAttempt.releasedCost))>0)
+        if (logicalAttempt.childCostUsed.add(logicalAttempt.childCostHeld).add(logicalAttempt.childCostUnsettled).add(costBound).compareTo(logicalAttempt.reservation.maximumCost().subtract(logicalAttempt.releasedCost))>0)
             throw new AicException("E_LIMIT","Logical attempt's cost slice exhausted");
         ModelDispatchSlice slice=new ModelDispatchSlice(logicalAttempt,endpoint,bounds,costBound);
         bounds.forEach((field,n)->logicalAttempt.childHeld.merge(field,n,R8EffectBroker::sum));
@@ -549,6 +566,16 @@ final class R8EffectBroker {
                 parent.childCostHeld=parent.childCostHeld.subtract(maxCost);parent.childCostUsed=parent.childCostUsed.add(cost);
                 settled=true;
                 if (cost.compareTo(maxCost)>0) { parent.knownViolation=true;closeAdmissions("Actual physical dispatch cost exceeds its slice");writeSliceViolation(); }
+            }
+        }
+        @Override public void settleBoundedModelBill(BigDecimal knownCost,BigDecimal unsettledUpper){
+            synchronized(R8EffectBroker.this){
+                if(!claimed||settled||knownCost.signum()!=0||unsettledUpper.compareTo(maxCost)!=0)
+                    throw invalid("Physical model billing hold differs from the actual reservation ceiling");
+                releaseCounts(true);
+                parent.childCostHeld=parent.childCostHeld.subtract(maxCost);
+                parent.childCostUnsettled=parent.childCostUnsettled.add(unsettledUpper);
+                settled=true;
             }
         }
     }
@@ -769,6 +796,15 @@ final class R8EffectBroker {
         if(lease.localActivationUnstarted)return Objects.requireNonNull(lease.localActivationEvidence);
         return Objects.requireNonNull(provider.observeNativeProcess(lease,phase,deadline));
     }
+    R8GuardChannel.Ref observeModel(Lease lease,long deadline){
+        synchronized(this){
+            own(lease);requireDeadline(deadline);
+            if(!Set.of(Operation.MODEL_DISPATCH,Operation.MODEL_INTAKE,Operation.MODEL_GENERATE,Operation.MODEL_EDIT,Operation.MODEL_REPAIR).contains(lease.plan.operation())
+                    ||!Set.of(State.STARTED,State.UNSTARTED).contains(lease.state)||lease.settled)throw invalid("Model terminal observation is outside actual active lease");
+        }
+        if(lease.localActivationUnstarted)return Objects.requireNonNull(lease.localActivationEvidence);
+        return Objects.requireNonNull(provider.observeModel(lease,deadline));
+    }
 
     private void apply(Lease lease, Observation actual) {
         try {
@@ -968,7 +1004,7 @@ final class R8EffectBroker {
         synchronized(this) {
             try {
                 checkSettlement(lease,actual);
-                lease.settlementObservationId=actual.observationId();lease.actualCost=actual.actualCost();lease.unusedProved=actual.unusedProved();
+                lease.settlementObservationId=actual.observationId();lease.actualCost=actual.actualCost();lease.billBound=actual.billBound();lease.unusedProved=actual.unusedProved();
                 if (actual.effect()==R8GuardChannel.Effect.UNKNOWN || !actual.unusedProved()) {
                     markUnknown(lease,actual.observationId());
                     return new SettlementResult(R8GuardChannel.Effect.UNKNOWN,leaseEvidence(lease));
@@ -979,7 +1015,7 @@ final class R8EffectBroker {
                     // Only observed known unused reservations return; known consumption remains charged.
                     if (lease.managed!=null) lease.managed.finishKnownUnused(actual.observationId());
                     for (R8Budget.FileReservation file:lease.files.values()) budget.settleFileEntries(file,result);
-                    try { lease.counters.settle(result,actual.actualCost()); }
+                    try { if(actual.billBound()!=null)lease.counters.settleBoundedModelBill(actual.billBound().knownCost(),actual.billBound().unsettledUpper());else lease.counters.settle(result,actual.actualCost()); }
                     catch(ObservedViolation violation) { lease.knownViolation=true;closeAdmissions("Actual observed settlement overrun"); }
                     lease.reservation.effects().forEach((key,bound)-> {
                         Usage observed=lease.actualEffects.getOrDefault(key,new Usage(0,0));EffectCounter count=effectCounters.get(key.effectId());
@@ -1003,9 +1039,15 @@ final class R8EffectBroker {
         if (observations.containsKey(actual.observationId()) || !settlements.add(actual.observationId())) throw invalid("Duplicate actual settlement");
         if (actual.effect()==R8GuardChannel.Effect.UNKNOWN) return;
         same(lease.terminalEffect,actual.effect(),"settlement outcome");
-        if (actual.actualCost()==null) throw invalid("Actual cost or known zero is required");
+        if(actual.billBound()!=null){
+            if(!remoteLogical(lease)&&lease.plan.operation()!=Operation.MODEL_DISPATCH)throw invalid("Non-model action cannot hold bounded bill");
+            if(actual.billBound().knownCost().add(actual.billBound().unsettledUpper()).compareTo(lease.reservation.maximumCost().subtract(lease.releasedCost))>0)
+                throw invalid("Bounded bill exceeds retained model reservation");
+        }else if (actual.actualCost()==null) throw invalid("Actual cost or known zero is required");
         if (!actual.unusedProved()) return;
-        if (lease.modelSlices.stream().anyMatch(slice->!slice.settled) || actual.actualCost().compareTo(lease.childCostUsed)<0)
+        if (lease.modelSlices.stream().anyMatch(slice->!slice.settled) ||
+                (actual.billBound()==null?lease.childCostUnsettled.signum()!=0||actual.actualCost().compareTo(lease.childCostUsed)<0:
+                 remoteLogical(lease)&&(actual.billBound().knownCost().compareTo(lease.childCostUsed)!=0||actual.billBound().unsettledUpper().compareTo(lease.childCostUnsettled)!=0)))
             throw invalid("Logical attempt cannot settle before actual dispatch slice settlement and cost reconciliation");
         if (actual.effect()==R8GuardChannel.Effect.PROVED_UNSTARTED) {
             if (anyActual(lease.actualCounters,lease.actualFiles,lease.actualEffects) || actual.actualCost().signum()!=0
@@ -1099,6 +1141,8 @@ final class R8EffectBroker {
                 "terminal_effect",lease.terminalEffect==null?R8GuardChannel.unknown("No terminal observation"):R8GuardChannel.known(lease.terminalEffect.name()),
                 "settlement_observation_id",lease.settlementObservationId==null?R8GuardChannel.unknown("No settlement observation"):R8GuardChannel.known(lease.settlementObservationId),
                 "actual_cost_usd",lease.actualCost==null?R8GuardChannel.unknown("Actual cost not settled"):R8GuardChannel.known(lease.actualCost.toPlainString()),
+                "known_cost_portion_usd",lease.billBound==null?R8GuardChannel.na("No bounded unsettled bill"):R8GuardChannel.known(lease.billBound.knownCost().toPlainString()),
+                "unsettled_cost_upper_usd",lease.billBound==null?R8GuardChannel.na("No bounded unsettled bill"):R8GuardChannel.known(lease.billBound.unsettledUpper().toPlainString()),
                 "unused_reservation_proved",lease.unusedProved==null?R8GuardChannel.unknown("Unused reservation evidence unavailable"):R8GuardChannel.known(lease.unusedProved),
                 "unknown",lease.unknown,"released_unused_counters",decimalMap(lease.releasedCounters),"released_unused_cost_usd",lease.releasedCost.toPlainString(),"actual_counters",decimalMap(lease.actualCounters),"actual_file_entries",decimalMap(lease.actualFiles),
                 "actual_managed_counters",decimalMap(lease.managedCounters),"actual_managed_file_entries",decimalMap(lease.managedFiles),

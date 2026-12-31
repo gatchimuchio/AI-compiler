@@ -41,11 +41,33 @@ final class R8ModelEvidence {
         same(actualLease.plan.attemptId(),request.identity().get("attempt_id"),"Model reservation attempt differs");
         same(actualLease.plan.operationId(),request.identity().get("operation_id"),"Model reservation operation differs");
         same(actualLease.reservation.guardIdentity(),spec.guardIdentity(),"Model guard identity differs");
-        Map<String,Long> held=actualLease.reservation.counters();
+        return ready(store,spec,admission,actualLease.reservation.counters(),actualLease.reservation.maximumCost());
+    }
+
+    /** Worker receives the independently retained reservation record, not an in-process lease object. */
+    static Preflight readyFromGuard(R8EvidenceStore store,LogicalSpec spec,Admission admission,ContentRef leaseRef){
+        RequestBytes request=spec.request();verify(store,leaseRef,admission.reservation(),admission.guard());
+        Map<String,Object> lease=store.readJson(leaseRef),reservation=store.readJson(admission.reservation());
+        R8Schema.ofAsset("DP20_RevisedProviderProtocol.schema.json").validate("EffectLease",lease);
+        same("RESERVED",lease.get("state"),"Preflight lease not reserved");
+        same(store.guardRef(admission.reservation()).wire(),lease.get("reservation_ref"),"Actual reservation differs");
+        same(store.guardRef(admission.guard()).wire(),lease.get("binding_ref"),"Actual worker binding differs");
+        same(request.identity().get("identity"),reservation.get("identity"),"Actual reservation run differs");
+        same(request.identity().get("operation_id"),lease.get("operation_id"),"Actual model operation differs");
+        same(request.identity().get("operation_id"),reservation.get("operation_id"),"Actual reserved operation differs");
+        same(spec.guardIdentity(),reservation.get("guard_identity"),"Actual model guard differs");
+        same(lease.get("lease_id"),reservation.get("lease_id"),"Actual lease identity differs");
+        Map<String,Long> counters=new LinkedHashMap<>();Json.object(reservation.get("reserved_counters")).forEach((k,v)->counters.put(k,R8Budget.unsigned(v)));
+        return ready(store,spec,admission,counters,new BigDecimal(Json.text(reservation.get("reserved_cost_usd"))));
+    }
+    private static Preflight ready(R8EvidenceStore store,LogicalSpec spec,Admission admission,Map<String,Long> held,BigDecimal upper){
+        RequestBytes request=spec.request();
+        verify(store,request.prepared(),request.settings(),request.authorizationRef(),request.resourceProfileRef(),request.scopeRef(),
+                request.qualification().capabilitySnapshot(),request.qualification().dispatchContract(),spec.price().ref(),admission.guard(),admission.reservation(),spec.count().endpointRef(),spec.generation().endpointRef());
+        store.requireGuardedAdmission(admission.guard(),request.authorizationRef(),request.resourceProfileRef());
         same(1L,held.get("model_logical_attempts"),"Logical reservation differs");same(2L,held.get("model_physical_requests"),"Physical reservation differs");
         same(2L,held.get("network_request_count"),"Network request reservation differs");
         same(request.inputAllowance(),held.get("model_input_tokens"),"Input reservation differs");same(request.outputAllowance(),held.get("model_output_tokens"),"Output reservation differs");
-        BigDecimal upper=actualLease.reservation.maximumCost();
         BigDecimal exact=spec.price().limit(Purpose.COUNT_INPUT_TOKENS,request.inputAllowance(),request.outputAllowance())
                 .add(spec.price().limit(Purpose.INVOKE_MODEL,request.inputAllowance(),request.outputAllowance()));
         if(upper.compareTo(exact)!=0||upper.compareTo(admission.runRemaining())>0||admission.cohortRemaining()!=null&&upper.compareTo(admission.cohortRemaining())>0)

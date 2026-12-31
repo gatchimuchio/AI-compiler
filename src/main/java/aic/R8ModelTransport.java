@@ -116,6 +116,20 @@ final class R8ModelTransport {
         ContentRef promptRef=ref(prepared,"prompt_ref");verify(store,promptRef);verify(store,ref(prepared,"request_content_ref"));
         verify(store,ref(prepared,"scoped_meaning_render_ref"));verify(store,ref(prepared,"prompt_projection_ref"));verify(store,ref(prepared,"scope_binding_ref"));
         Map<String,Object> prompt=store.readJson(promptRef);require(prompt.keySet().equals(Set.of("messages")),"E_SCHEMA","Actual prepared prompt message envelope differs");
+        WirePair pair=pair(prompt,settings,q,remainingInput,remainingOutput,maximumRequestBytes,secretAccess);
+        byte[] countBytes=pair.count(),generationBytes=pair.generation();
+        String key="model-"+text(identity,"attempt_id")+"-"+text(identity,"operation_id");
+        ContentRef projectionRef=store.putBytes(key+"-input-projection","application/json",countBytes);
+        ContentRef countRef=store.putBytes(key+"-count-request","application/json",countBytes);
+        ContentRef generationRef=store.putBytes(key+"-generation-request","application/json",generationBytes);
+        same(projectionRef.sha256(),countRef.sha256(),"Count body and generation input projection");
+        return new RequestBytes(preparedRef,settingsRef,ref(prepared,"request_ref"),ref(requested,"authorization_ref"),ref(requested,"resource_profile_ref"),ref(prepared,"scope_binding_ref"),countRef,generationRef,projectionRef,countBytes,generationBytes,remainingInput,remainingOutput,identity,model,settings,q);
+    }
+
+    private record WirePair(byte[] count,byte[] generation){}
+    private static WirePair pair(Map<String,Object> prompt,Map<String,Object> settings,Qualification q,long remainingInput,long remainingOutput,long maximumRequestBytes,SecretAccess secrets){
+        require(remainingInput>0&&remainingInput<=16384&&remainingOutput>=q.minimumOutputTokens()&&remainingOutput<=8192&&maximumRequestBytes>0&&maximumRequestBytes<=MAX_REMOTE_BODY,"E_LIMIT","Actual model request reservation unavailable");
+        require(prompt.keySet().equals(Set.of("messages")),"E_SCHEMA","Actual prepared prompt envelope differs");
         List<Map<String,Object>> input=new ArrayList<>();for(Map<String,Object> message:rows(prompt.get("messages"))){
             require(message.keySet().equals(Set.of("role","content")),"E_SCHEMA","Unexpected prepared message field");Message exact=new Message(text(message,"role"),text(message,"content"));
             input.add(Json.obj("role",exact.role(),"content",exact.content()));
@@ -134,13 +148,30 @@ final class R8ModelTransport {
         require(q.generationFields().containsAll(generation.keySet()),"E_MODEL_CONFIG","Generation endpoint does not support the configured exact request fields");
         byte[] countBytes=Json.boundedBytes(projection,maximumRequestBytes),generationBytes=Json.boundedBytes(generation,maximumRequestBytes);
         require((long)countBytes.length+generationBytes.length<=maximumRequestBytes,"E_LIMIT","Both physical request bodies exceed their admitted directional bytes");
-        verifySecretFree(secretAccess,countBytes);verifySecretFree(secretAccess,generationBytes);
-        String key="model-"+text(identity,"attempt_id")+"-"+text(identity,"operation_id");
-        ContentRef projectionRef=store.putBytes(key+"-input-projection","application/json",countBytes);
-        ContentRef countRef=store.putBytes(key+"-count-request","application/json",countBytes);
-        ContentRef generationRef=store.putBytes(key+"-generation-request","application/json",generationBytes);
-        same(projectionRef.sha256(),countRef.sha256(),"Count body and generation input projection");
-        return new RequestBytes(preparedRef,settingsRef,ref(prepared,"request_ref"),ref(requested,"authorization_ref"),ref(requested,"resource_profile_ref"),ref(prepared,"scope_binding_ref"),countRef,generationRef,projectionRef,countBytes,generationBytes,remainingInput,remainingOutput,identity,model,settings,q);
+        verifySecretFree(secrets,countBytes);verifySecretFree(secrets,generationBytes);
+        return new WirePair(countBytes,generationBytes);
+    }
+
+    /** Reconstruct both request bodies from actual retained occurrences at the independent guard,
+     * never trust the proposing worker's body extent or unqualified settings. */
+    interface ActualContent { Map<String,Object> json(ContentRef ref); byte[] bytes(ContentRef ref); }
+    static RequestBytes restore(ActualContent actual,ContentRef preparedRef,ContentRef settingsRef,Qualification q,
+                                ContentRef projectionRef,ContentRef countRef,ContentRef generationRef,long remainingInput,long remainingOutput,
+                                long maximumRequestBytes,SecretAccess secrets){
+        Map<String,Object> prepared=actual.json(preparedRef),settings=actual.json(settingsRef);
+        R8Schema.ofAsset(SCHEMA).validate("PreparedPrompt",prepared);R8Schema.ofAsset(SCHEMA).validate("ProviderSettings",settings);
+        Map<String,Object> identity=map(prepared,"identity"),model=map(prepared,"model");
+        same("REAL_REMOTE",model.get("origin_kind"),"Real remote adapter");same(ADAPTER,model.get("adapter_id"),"Adapter");
+        same(PROVIDER,knownText(model.get("provider_id")),"Provider");same(MODEL,knownText(model.get("model_id")),"Model");
+        same(settingsRef,ref(model,"configuration_ref"),"Model configuration");same(q.modelProfile(),map(settings,"profile"),"Model profile");
+        same("STANDARD",settings.get("service_tier"),"Service tier");same(COUNT_ENDPOINT,settings.get("input_count_endpoint"),"Count endpoint");same(GENERATION_ENDPOINT,settings.get("generation_endpoint"),"Generation endpoint");same(map(settings,"model_revision"),model.get("model_revision"),"Model revision");
+        for(String k:List.of("decoder_policy_ref","sampler_policy_ref","request_api_version_ref","request_schema_ref"))actual.bytes(ref(settings,k));
+        ContentRef requestRef=ref(prepared,"request_ref");Map<String,Object> requested=actual.json(requestRef);R8Schema.ofAsset(SCHEMA).validate("ModelRequest",requested);
+        same(identity,requested.get("identity"),"Model request identity");same(model,requested.get("model"),"Model request model");same(q.modelProfile(),map(requested,"model_profile"),"Model request profile");
+        for(String k:List.of("request_content_ref","scoped_meaning_render_ref","prompt_projection_ref","scope_binding_ref"))actual.bytes(ref(prepared,k));
+        WirePair pair=pair(actual.json(ref(prepared,"prompt_ref")),settings,q,remainingInput,remainingOutput,maximumRequestBytes,secrets);
+        require(Arrays.equals(pair.count(),actual.bytes(projectionRef))&&Arrays.equals(pair.count(),actual.bytes(countRef))&&Arrays.equals(pair.generation(),actual.bytes(generationRef)),"E_ARTIFACT_CONFLICT","Actual counted or generated request bytes differ from frozen prompt");
+        return new RequestBytes(preparedRef,settingsRef,requestRef,ref(requested,"authorization_ref"),ref(requested,"resource_profile_ref"),ref(prepared,"scope_binding_ref"),countRef,generationRef,projectionRef,pair.count(),pair.generation(),remainingInput,remainingOutput,identity,model,settings,q);
     }
 
     static final class Price {
@@ -175,11 +206,14 @@ final class R8ModelTransport {
     private static Instant time(Map<String,Object> m,String field){String v=knownText(m.get(field));require(v!=null,"E_MODEL_CONFIG","Actual price validity time unavailable");return Instant.parse(v);}
     static BigDecimal outward(BigDecimal amount){return amount.setScale(6,RoundingMode.CEILING);}
     static Price price(R8EvidenceStore store,ContentRef priceRef,RequestBytes request,Instant now){
-        Map<String,Object> wire=read(store,priceRef,"ProviderPriceSnapshot");Qualification q=request.qualification();
+        return price(new ActualContent(){public Map<String,Object> json(ContentRef ref){return store.readJson(ref);}public byte[] bytes(ContentRef ref){return store.readVerified(ref);}},priceRef,request,now);
+    }
+    static Price price(ActualContent actual,ContentRef priceRef,RequestBytes request,Instant now){
+        Map<String,Object> wire=actual.json(priceRef);R8Schema.ofAsset(SCHEMA).validate("ProviderPriceSnapshot",wire);Qualification q=request.qualification();
         same("VERIFIED_BOUND",wire.get("review_state"),"Actual price review");same(PROVIDER,wire.get("provider_id"),"Price provider");same(MODEL,wire.get("model_id"),"Price model");
         same(request.settingsWire().get("model_revision"),wire.get("model_revision"),"Price model revision scope");same("STANDARD",wire.get("service_tier"),"Price service tier");
         require(q.billingCategoriesComplete(),"E_MODEL_CONFIG","Actual complete charge composition unavailable");same(q.billingContract(),ref(wire,"billing_contract_ref"),"Actual billing contract");
-        Set<ContentRef> official=new HashSet<>(refs(wire.get("official_source_refs")));require(!official.isEmpty(),"E_MODEL_CONFIG","Official price source unavailable");for(ContentRef r:official)verify(store,r);
+        Set<ContentRef> official=new HashSet<>(refs(wire.get("official_source_refs")));require(!official.isEmpty(),"E_MODEL_CONFIG","Official price source unavailable");for(ContentRef r:official)actual.bytes(r);
         Set<String> ids=new HashSet<>();for(Map<String,Object> c:rows(wire.get("categories"))){
             require(ids.add(text(c,"category_id"))&&official.contains(ref(c,"source_ref")),"E_MODEL_CONFIG","Price category is duplicated or outside the verified source set");
             require(q.tokenFields().containsKey(text(c,"token_field")),"E_MODEL_CONFIG","Price token category is outside the verified billing contract");Price.rate(c);

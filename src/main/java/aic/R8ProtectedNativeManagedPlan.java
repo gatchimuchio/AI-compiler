@@ -112,6 +112,10 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
     boolean supportsWindowsStartup(){return binding.grant().host()==R8Product.Host.WINDOWS&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsWindowsStartup();}
     boolean supportsDarwinStartup(){return binding.grant().host()==R8Product.Host.MACOS&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsDarwinStartup();}
     boolean supportsLinuxStartup(){return binding.grant().host()==R8Product.Host.LINUX&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsLinuxStartup();}
+    List<R8LinuxProtectedMapping.ManagerTransfer> beginLinuxManagerTransfer(Lease actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(supportsLinuxStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Linux manager transfer managed plan or lease differs");
+        return ((R8NativeManagedLedgerBacking)backing).beginLinuxManagerTransfer(leaseIdentity(actual),check);
+    }
     R8GuardChannel.Ref prepareLinuxTarget(Lease actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
         require(supportsLinuxStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Linux startup managed plan or lease differs");return ((R8NativeManagedLedgerBacking)backing).prepareLinuxTarget(leaseIdentity(actual),authority,pending,launchCheck);
     }

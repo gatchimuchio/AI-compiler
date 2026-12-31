@@ -88,6 +88,7 @@ final class R8NativeProcessBrokerProvider implements Provider {
     private static Observation observation(Lease lease,long sequence,R8GuardChannel.Effect effect,Map<String,Long> counters,Map<String,Long> files,Map<EffectKey,Usage> effects,List<R8GuardedWriteReceipt> writes){
         return new Observation(lease.id+"-native-"+sequence,Json.text(lease.plan.identity().get("run_id")),lease.plan.operationId(),lease.plan.ref().artifactId(),lease.id,lease.plan.actorId(),lease.reservation.guardIdentity(),sequence,effect,counters,files,effects,writes,null);
     }
+    @Override public R8GuardChannel.Ref observeModel(Lease lease,long deadline){return delegate().observeModel(lease,deadline);}
     @Override public R8GuardChannel.Ref observeNativeProcess(Lease lease,String phase,long deadline){
         if(!supported(lease.plan.operation()))return delegate().observeNativeProcess(lease,phase,deadline);
         Active actual=active(lease);

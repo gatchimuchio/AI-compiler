@@ -276,6 +276,13 @@ final class R8EvidenceStore {
         if(worker==null||!"AIC.NativeLaunchProposal/1".equals(payload.get("schema")))throw invalid("Native launch proposal requires guarded worker control metadata");
         same(identity.wire(),payload.get("identity"),"native launch proposal identity");return putMetadata(artifactId,Json.canonicalBytes(payload,profile.cap("per_file_bytes")),null);
     }
+    synchronized ContentRef putModelControl(String artifactId,Map<String,Object> payload){
+        checkpointGuarded();
+        if(worker==null||!Set.of("AIC.ModelLogicalProposal/1","AIC.ModelDispatchProposal/1","AIC.ModelObservationScope/1","AIC.ModelCapacityScope/1").contains(payload.get("schema")))throw invalid("Unregistered guarded model control occurrence");
+        same(identity.wire(),payload.get("identity"),"model control run identity");
+        same(worker.scope().workerBinding().wire(),payload.get("binding_ref"),"model control worker identity");
+        return putMetadata(artifactId,Json.canonicalBytes(payload,profile.cap("per_file_bytes")),null);
+    }
     synchronized ContentRef putNativeToolQualification(String artifactId,Map<String,Object> payload){
         checkpointGuarded();
         if(!payload.keySet().equals(Set.of("kind","identity","program_sha256","argv"))||!"NATIVE_TOOL_QUALIFICATION".equals(payload.get("kind")))throw invalid("Unregistered native tool qualification metadata shape");

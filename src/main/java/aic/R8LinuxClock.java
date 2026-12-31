@@ -47,6 +47,10 @@ final class R8LinuxClock {
             FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_INT));
     private static final MethodHandle CLOSE_RANGE=sym("close_range",MethodType.methodType(int.class,int.class,int.class,int.class),
             FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_INT,CLinker.C_INT));
+    private static final MethodHandle FCNTL_SET=sym("fcntl",MethodType.methodType(int.class,int.class,int.class,int.class),
+            FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_INT,CLinker.asVarArg(CLinker.C_INT)));
+    private static final MethodHandle FCNTL_GET=sym("fcntl",MethodType.methodType(int.class,int.class,int.class),
+            FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_INT));
     private static final MethodHandle GETTID=sym("gettid",MethodType.methodType(int.class),FunctionDescriptor.of(CLinker.C_INT));
     private static final MethodHandle SECCOMP_SYSCALL=sym("syscall",MethodType.methodType(long.class,long.class,long.class,long.class,MemoryAddress.class),
             FunctionDescriptor.of(CLinker.C_LONG,CLinker.C_LONG,CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_POINTER)));
@@ -184,12 +188,21 @@ final class R8LinuxClock {
     }
     /** Exact same-process executable transition for a separately admitted compiler tool. */
     static void execCompilerTool(String directory,List<String> argv,Map<String,String> env,String stdin,String stdout,String stderr)throws Exception{
+        execTool(directory,argv,env,stdin,stdout,stderr,0);
+    }
+    /** fd3 is exclusively the independently verified manager ledger descriptor. All
+     * other inherited descriptors remain close-on-exec, including additional JVM FDs. */
+    static void execNativeWithLedger(String directory,List<String> argv,Map<String,String> env,String stdin,String stdout,String stderr,int backingCount)throws Exception{
+        if(backingCount<1||backingCount>2)throw new IllegalStateException("Actual native backing descriptor count differs");execTool(directory,argv,env,stdin,stdout,stderr,backingCount);
+    }
+    private static void execTool(String directory,List<String> argv,Map<String,String> env,String stdin,String stdout,String stderr,int backingCount)throws Exception{
         try(ResourceScope s=ResourceScope.newConfinedScope()){
             if((int)CHDIR.invokeExact(CLinker.toCString(directory,s).address())!=0)throw new IllegalStateException("Tool directory not established");
             redirect(s,stdin.isEmpty()?"/dev/null":stdin,0,0|0x20000);
             redirect(s,stdout,1,1|64|128|0x20000);
             redirect(s,stderr,2,1|64|128|0x20000);
             if((int)CLOSE_RANGE.invokeExact(3,-1,4)!=0)throw new IllegalStateException("CLOEXEC tool descriptor boundary unavailable");
+            for(int fd=3;fd<3+backingCount;fd++){int flags=(int)FCNTL_GET.invokeExact(fd,1);if(flags!=1||(int)FCNTL_SET.invokeExact(fd,2,0)!=0||(int)FCNTL_GET.invokeExact(fd,1)!=0)throw new IllegalStateException("Actual protected native backing exec transfer unavailable");}
             List<String> values=env.entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toList();
             int rc=(int)EXEC.invokeExact(CLinker.toCString(argv.get(0),s).address(),vector(argv,s),vector(values,s));
             throw new IllegalStateException("Guarded tool exec returned "+rc);

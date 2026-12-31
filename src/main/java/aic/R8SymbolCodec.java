@@ -54,9 +54,14 @@ final class R8SymbolCodec {
     }
     /** The adopted canonical literal codec is also used by independently acquired typed inputs. */
     static Value decodeLiteral(Node raw,String semanticVersion,Limits limits,Checkpoint checkpoint){
+        return decodeCanonicalDefinition("LiteralValue",raw,semanticVersion,limits,checkpoint);
+    }
+    /** Independently fixed declarative signatures and types use the very same
+     * canonical D04 descriptor rules as the complete symbol reader. */
+    static Value decodeCanonicalDefinition(String name,Node raw,String semanticVersion,Limits limits,Checkpoint checkpoint){
         Objects.requireNonNull(raw);Objects.requireNonNull(limits);Objects.requireNonNull(checkpoint);checkpoint.check();
         Decoder decoder=new Decoder(R8Product.Format.CANONICAL,semanticVersion,limits,checkpoint);
-        Value result=decoder.read(decoder.registry.definition("LiteralValue"),raw,List.of());checkpoint.check();return result;
+        Value result=decoder.read(decoder.registry.definition(name),raw,List.of());checkpoint.check();return result;
     }
     static Value content(Value v){while(v instanceof VariantValue||v instanceof RefValue){if(v instanceof VariantValue branch)v=branch.value();else v=((RefValue)v).value();}return v;}
     static String string(Value v){v=content(v);if(!(v instanceof ScalarValue s)||s.kind()==ScalarKind.BOOLEAN)throw new IllegalArgumentException("Expected typed text syntax value");return s.text();}

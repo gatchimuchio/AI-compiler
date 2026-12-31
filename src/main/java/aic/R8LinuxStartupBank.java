@@ -1,0 +1,46 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8GuardChannel.Ref;
+import java.nio.file.Path;
+import java.util.Objects;
+
+/** Physical read-only target input-bank backed by a separately precharged memfd. */
+final class R8LinuxStartupBank {
+    private final R8NativeBootstrapHeap heap;
+    private final R8GuardSupervisor supervisor;
+    private final R8LinuxProtectedMapping storage;
+    private final R8NativeStartupBank.Material material;
+    private final Ref materialRef;
+    private final long frameOffset,bitmapOffset,observation;
+    private boolean transferred,published;
+    private R8LinuxStartupBank(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8LinuxProtectedMapping storage,R8NativeStartupBank.Material material,Ref materialRef,long frameOffset,long bitmapOffset,long observation){this.heap=heap;this.supervisor=supervisor;this.storage=storage;this.material=material;this.materialRef=materialRef;this.frameOffset=frameOffset;this.bitmapOffset=bitmapOffset;this.observation=observation;}
+    private static Ref guarded(Object raw){ContentRef ref=ContentRef.read(raw);require(ref.present(),"Actual native startup source content unavailable");return new Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());}
+    /** Read the exact worker-selected typed material through the actual action's
+     * confirmed input binding. No oracle expectation enters the target bank. */
+    static Ref materialRef(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor){
+        var lease=heap.lease();var plan=heap.binding().plan();require(plan.ref().equals(lease.action()),"Actual startup argument plan lease differs");
+        var admit=supervisor.readNativeAdmissionContent(plan.payload());var runner=supervisor.readNativeAdmissionContent(guarded(admit.get("runner_ref")));var input=supervisor.readNativeAdmissionContent(guarded(runner.get("input_binding_ref")));
+        var argument=supervisor.readNativeAdmissionContent(guarded(input.get("typed_argument_plan_ref")));require("ACTUAL_NATIVE_ARGUMENT_MATERIALIZATION".equals(argument.get("kind"))&&Objects.equals(admit.get("input_ref"),argument.get("input_ref"))&&Objects.equals(admit.get("argv"),argument.get("argv")),"Actual startup argument materialization differs from the admitted native input");
+        Ref material=guarded(argument.get("startup_bank_ref"));var row=supervisor.readNativeAdmissionContent(material);require(Objects.equals(row.get("entry_ref"),argument.get("entry_ref"))&&Objects.equals(row.get("signature_ref"),argument.get("signature_ref")),"Actual startup bank entry/signature scope differs");return material;
+    }
+    /** Called before initializing the common ledger, so all bank pages are charged
+     * in its actual initial native heap accounting. */
+    static R8LinuxStartupBank prepare(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8HostProviders.Bound host,Path root,Ref rootProof,Ref pinProof,
+                                      R8HostProviders.PinnedFile libc,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Ref ref=materialRef(heap,supervisor);var material=R8NativeStartupBank.readMaterial(ContentRef.present(ref.artifactId(),ref.mediaType(),ref.sizeBytes(),ref.sha256(),ref.location()),supervisor.readNativeAdmissionContent(ref));
+        if(material.absent())return null;
+        long extent=Math.addExact(Math.addExact(material.frameBytes(),material.bitmapBytes()),material.alignment()-1);Ref admission=R8NativeMappingAuthorities.retainHostAdmission(heap,supervisor,host,root,rootProof,pinProof);
+        var action=R8Policy.Action.valueOf(heap.binding().plan().operation().name());var request=new R8LinuxProtectedMapping.Request(heap.binding(),action,root,libc,admission,extent,R8LinuxProtectedMapping.roundedCharge(extent));
+        R8LinuxProtectedMapping mapping=R8LinuxProtectedMapping.create(request,R8NativeMappingAuthorities.linux(heap,supervisor,host),check);var allocated=mapping.localAllocation();long base=allocated.base().longValueExact(),offset=(-base)&(material.alignment()-1),bitmap=Math.addExact(offset,material.frameBytes());
+        require(Math.addExact(bitmap,material.bitmapBytes())<=allocated.mappedBytes(),"Actual allocated input bank alignment/extent unavailable");
+        Ref role=supervisor.retainMetadata("linux-native-startup-bank-role",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"allocation_ref",allocated.receipt().wire(),"role","STARTUP_INPUT_BANK","startup_bank_ref",ref.wire(),"actual_precharged_bytes",Long.toString(allocated.chargedBytes())));heap.assignBootstrapRole(heap.reservationFor(allocated),role);
+        return new R8LinuxStartupBank(heap,supervisor,mapping,material,ref,offset,bitmap,heap.allocateIdentity());
+    }
+    synchronized R8LinuxProtectedMapping.ManagerTransfer beginTransfer(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(!transferred,"Actual startup bank manager transfer already attempted");transferred=true;return storage.beginInputBankTransfer(heap,supervisor,check);}
+    synchronized Ref publish(R8LinuxGuard.NativeRootGate gate,R8NativeRuntimeTablesBootstrap.WorkerRoot root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(transferred&&!published,"Actual startup bank transfer not available");published=true;Ref actual=storage.publishInputBank(heap,supervisor,gate,root,material,materialRef,frameOffset,bitmapOffset,check);
+        return R8NativeStartupBank.observeMapping(supervisor,gate.proof(),root,heap.binding().runtime().runtimeInstance(),materialRef,actual,observation,(address,bytes)->{try{byte[] data=new byte[Math.toIntExact(bytes)];for(int offset=0;offset<data.length;){check.check();int count=Math.min(65536,data.length-offset);byte[] read=gate.read(Math.addExact(address,offset),count);System.arraycopy(read,0,data,offset,count);offset+=count;}return data;}catch(java.io.IOException failure){var error=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual startup bank held-process readback unavailable",true);error.addSuppressed(failure);throw error;}},check);
+    }
+    private static void require(boolean valid,String reason){if(!valid)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
+}

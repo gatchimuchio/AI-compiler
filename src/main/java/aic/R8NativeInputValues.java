@@ -24,6 +24,12 @@ final class R8NativeInputValues {
         for(ContentRef ref:proof.check().evidence())store.verifyPresent(ref);
         Map<String,Object> canonical=store.readJson(proof.canonicalRef());
         require(canonical.equals(proof.canonicalSignature())&&canonical.equals(R8ForeignBinding.wire(function.signature().syntax())),"Independently declared signature differs from actual accepted entry signature");
+        for(var declared:proof.typeDeclarations().entrySet()){
+            check.check();var actual=graph.types().get(declared.getKey());require(actual!=null&&declared.getValue().equals(R8ForeignBinding.wire(actual.syntax())),"Actual accepted input/result type declaration differs from independent domain: "+declared.getKey());
+        }
+        for(var declared:proof.nestedSignatures().entrySet()){
+            check.check();var actual=graph.signatures().get(declared.getKey());require(actual!=null&&declared.getValue().equals(R8ForeignBinding.wire(actual.syntax())),"Actual accepted nested signature differs from independent domain: "+declared.getKey());
+        }
         require(input.arguments().size()==proof.actualArguments().size(),"Exact typed input argument population differs");
         require(input.initialState().get("state").equals("NOT_APPLICABLE"),"Actual typed initial runtime state requires its separate admitted initialization provider");
         store.verifyPresent(input.origin());List<R8LogicalValue.Value> result=new ArrayList<>();

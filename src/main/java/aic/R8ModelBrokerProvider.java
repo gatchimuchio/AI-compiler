@@ -81,7 +81,7 @@ final class R8ModelBrokerProvider implements R8EffectBroker.Provider {
     }
     private static final class Physical {
         final Plan plan;final Logical parent;final DispatchSpec spec;final CounterSlice slice;
-        Lease lease;volatile StartedDispatch active;Observation start,terminal;volatile Terminal record;BigDecimal knownCharge;
+        Lease lease;volatile StartedDispatch active;Observation start,terminal;volatile Terminal record;BigDecimal knownCharge;BigDecimal unsettledBound;
         boolean starting,finishing;volatile boolean lateStopUnestablished;
         Physical(Plan plan,Logical parent,DispatchSpec spec,CounterSlice slice){this.plan=plan;this.parent=parent;this.spec=spec;this.slice=slice;}
     }
@@ -181,7 +181,7 @@ final class R8ModelBrokerProvider implements R8EffectBroker.Provider {
                 DispatchResult notStarted=new DispatchResult(p.spec.purpose(),p.spec.dispatchId(),TransportState.NOT_STARTED,null,null,null,null,0,0,null,false,false,false,null,"Actual worker proved no HTTP handoff");
                 CountResult c=p.spec.purpose()==Purpose.COUNT_INPUT_TOKENS?new CountResult(CountState.NOT_RUN,null,null,"Actual count dispatch did not start"):null;
                 ContentRef missing=ContentRef.notCreated("Actual physical dispatch proved unstarted");
-                R8GuardChannel.Ref receipt=authority.retainActualObservation(p.terminal,Json.obj("dispatch_id",p.spec.dispatchId(),"purpose",p.spec.purpose().name(),"transport_state","NOT_STARTED"));
+                R8GuardChannel.Ref receipt=authority.retainActualObservation(p.terminal,terminalEvidence(notStarted,missing,missing,false));
                 p.record=new Terminal(p.spec.purpose(),p.spec.dispatchId(),notStarted,c,null,missing,missing,receipt,R8GuardChannel.Effect.PROVED_UNSTARTED);
                 return p.terminal;
             }
@@ -232,13 +232,26 @@ final class R8ModelBrokerProvider implements R8EffectBroker.Provider {
             boolean knownTerminal=network!=null&&network.complete()&&network.quiescent()&&allCounters&&!p.lateStopUnestablished;
             R8GuardChannel.Effect effect=knownTerminal?(result.fullyObserved()?R8GuardChannel.Effect.COMPLETED:R8GuardChannel.Effect.PARTIAL):R8GuardChannel.Effect.UNKNOWN;
             p.terminal=observation(p.lease,1,effect,counters);
-            Map<String,Object> evidence=Json.obj("raw_ref",raw.wire(),"adapter_content_ref",adapter.wire(),"dispatch_id",result.dispatchId(),"purpose",result.purpose().name(),
-                    "transport_state",result.state().name(),"actual_start",result.startedAt().toString(),"actual_network_ref",network==null?ContentRef.notCreated("No actual network evidence").wire():network.evidence().wire(),
-                    "late_protective_stop_unestablished",p.lateStopUnestablished,"known_limit",result.knownLimit()||generation!=null&&generation.knownLimit()||count!=null&&count.state()==CountState.LIMIT_EXCEEDED);
+            Map<String,Object> evidence=terminalEvidence(result,raw,adapter,p.lateStopUnestablished);
             R8GuardChannel.Ref observationRef=authority.retainActualObservation(p.terminal,evidence);
             p.record=new Terminal(result.purpose(),result.dispatchId(),result,count,generation,raw,adapter,observationRef,effect);
             p.finishing=false;return p.record;
         }
+    }
+    private static Map<String,Object> terminalEvidence(DispatchResult result,ContentRef raw,ContentRef adapter,boolean lateStop){
+        NetworkObservation network=result.network();Map<String,Object> details=network==null?null:Json.obj("run_id",network.runId(),"operation_id",network.operationId(),"actor_id",network.actorId(),"dispatch_id",network.dispatchId(),
+                "physical_starts",network.physicalStarts()==null?null:Long.toString(network.physicalStarts()),"out_bytes",network.networkOutBytes()==null?null:Long.toString(network.networkOutBytes()),"in_bytes",network.networkInBytes()==null?null:Long.toString(network.networkInBytes()),
+                "complete",network.complete(),"quiescent",network.quiescent(),"violation",network.violation(),"evidence_ref",network.evidence().wire());
+        return Json.obj("raw_ref",raw.wire(),"adapter_content_ref",adapter.wire(),"dispatch_id",result.dispatchId(),"purpose",result.purpose().name(),"transport_state",result.state().name(),
+                "actual_start",result.startedAt()==null?null:result.startedAt().toString(),"actual_completed",result.completedAt()==null?null:result.completedAt().toString(),"http_status",result.httpStatus(),"provider_request_id",result.providerRequestId(),
+                "body_bytes_handed",Long.toString(result.bodyBytesHanded()),"body_bytes_received",Long.toString(result.bodyBytesReceived()),"full_body",result.fullBody(),"secret_detected",result.secretDetected(),"known_limit",result.knownLimit(),"network",details,"late_protective_stop_unestablished",lateStop,"diagnostic",result.diagnostic());
+    }
+    @Override public R8GuardChannel.Ref observeModel(Lease lease,long deadline){
+        if(!logical(lease.plan.operation())&&lease.plan.operation()!=Operation.MODEL_DISPATCH)return delegate().observeModel(lease,deadline);
+        if(deadline-System.nanoTime()<=0)throw new AicException("E_DEADLINE","Actual model observation deadline expired");
+        if(logical(lease.plan.operation()))return finishLogical(lease.id);
+        Physical p=Objects.requireNonNull(physicalLeases.get(lease.id));
+        if(p.record!=null)return p.record.observationRef();return finishPhysical(lease.id,()->{if(deadline-System.nanoTime()<=0)throw new AicException("E_DEADLINE","Actual model terminal parsing deadline expired");}).observationRef();
     }
     private void releaseGeneration(Logical l){
         if(l.generation!=null)throw invalid("Generation already transferred before failed count");
@@ -276,20 +289,36 @@ final class R8ModelBrokerProvider implements R8EffectBroker.Provider {
 
     @Override public synchronized SettlementObservation finalizeSettlement(Lease lease,R8GuardChannel.Ref settlementRef){
         if(!logical(lease.plan.operation())&&lease.plan.operation()!=Operation.MODEL_DISPATCH)return delegate().finalizeSettlement(lease,settlementRef);
-        authority.verifySettlementRef(lease,settlementRef);Observation terminal;BigDecimal actual;
+        authority.verifySettlementRef(lease,settlementRef);Observation terminal;BigDecimal actual;ModelBillBound bound=null;
         if(logical(lease.plan.operation())){
             Logical l=Objects.requireNonNull(logicalLeases.get(lease.id));terminal=l.terminal;
             actual=l.count!=null&&l.count.knownCharge!=null&&(l.generation==null||l.generation.knownCharge!=null)
                     ?l.count.knownCharge.add(l.generation==null?BigDecimal.ZERO:l.generation.knownCharge):null;l.knownCharge=actual;
+            if(actual==null&&l.count!=null&&terminal!=null&&terminal.effect()!=R8GuardChannel.Effect.UNKNOWN){
+                BigDecimal known=BigDecimal.ZERO,held=BigDecimal.ZERO;
+                for(Physical p:new Physical[]{l.count,l.generation})if(p!=null){
+                    if(p.knownCharge!=null)known=known.add(p.knownCharge);
+                    else if(p.unsettledBound!=null)held=held.add(p.unsettledBound);
+                    else throw invalid("Physical billing settlement lacks independently bounded evidence");
+                }
+                if(held.signum()>0)bound=new ModelBillBound(known,held);
+            }
         }else{
             Physical p=Objects.requireNonNull(physicalLeases.get(lease.id));terminal=p.terminal;
             actual=p.terminal.effect()==R8GuardChannel.Effect.PROVED_UNSTARTED||p.spec.purpose()==Purpose.COUNT_INPUT_TOKENS&&p.parent.spec.price().countUncharged()
                     ?BigDecimal.ZERO:authority.settledCharge(lease,settlementRef,p.record.transport(),p.parent.spec.price());p.knownCharge=actual;
+            if(actual==null&&terminal!=null&&Set.of(R8GuardChannel.Effect.COMPLETED,R8GuardChannel.Effect.PARTIAL).contains(terminal.effect())
+                    &&p.record.transport().network()!=null&&p.record.transport().network().complete()&&p.record.transport().network().quiescent()
+                    &&!p.record.transport().knownLimit()){
+                BigDecimal ceiling=p.slice.costBound();
+                if(ceiling.signum()==0){p.knownCharge=BigDecimal.ZERO;actual=BigDecimal.ZERO;}
+                else {p.unsettledBound=ceiling;bound=new ModelBillBound(BigDecimal.ZERO,ceiling);}
+            }
         }
         if(terminal==null)throw invalid("No actual terminal settlement reference");
         return new SettlementObservation(lease.id+"-model-settlement",Json.text(lease.plan.identity().get("run_id")),lease.plan.operationId(),
                 lease.plan.ref().artifactId(),lease.id,lease.plan.actorId(),lease.reservation.guardIdentity(),terminal.observationId(),
-                actual==null?R8GuardChannel.Effect.UNKNOWN:terminal.effect(),actual!=null,actual);
+                actual==null&&bound==null?R8GuardChannel.Effect.UNKNOWN:terminal.effect(),actual!=null||bound!=null,actual,bound);
     }
 
     @Override public R8GuardChannel.Ref observeNativeProcess(Lease lease,String phase,long deadline){return delegate().observeNativeProcess(lease,phase,deadline);}
