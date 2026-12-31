@@ -574,7 +574,7 @@
     "Observe Mach-O re-export terminals by public name, provider name, one-based provider ordinal, and exact dependency-command identity; do not claim native link execution or product quality."
   ],
   "mandatory_unimplemented": [
-    "Linux T-LX/T-LA/T-LR ELF external native-artifact re-export publication remains unimplemented; other unsupported re-export shapes remain unimplemented.",
+    "Runtime and protected descriptor/active-member global initialization for read-only, TLS, and grouped cases remain unimplemented. Linux T-LX/T-LA/T-LR ELF external native-artifact re-export publication and other unsupported re-export shapes remain unimplemented.",
     "Concrete authorized installed runtime/platform, physical provider and effect isolation/metering, native terminal source/receipt registration, independent live backing continuity, and construction of actual validated native build inputs remain to be connected.",
     "Dynamic receipt table capture, full signed-image and shared-library runtime plan binding, Linux/macOS actual post-exec gated mapping and actor chain, RV common file accounting, and cross-host/target native runtime remain unimplemented.",
     "Normal guarded public worker/controller, selected SDK/CRT/dependency loader/independent native consumer and signing, R7 migration public consumer remain. Required quality is NOT_RUN.",
@@ -582,5 +582,5 @@
   ],
   "implementation_handoff": "NOT_CREATED",
   "quality": "NOT_RUN",
-  "resume": "Continue DI15 construction. The Linux ELF external native-artifact re-export route remains unresolved. Guarded startup/global initialization, actual installed runtime/platform/provider isolation and metering, native terminal receipt registration, cross-host runtime, and actual validated native build inputs also remain. Product execution and independent quality are NOT_RUN. Formal ImplementationHandoff remains NOT_CREATED."
+  "resume": "Continue DI15 construction. Runtime and protected descriptor/active-member global initialization for read-only, TLS and grouped cases, and Linux ELF external native-artifact re-export remain unresolved. The installed runtime/platform/provider isolation and metering, native terminal receipt registration, cross-host runtime, and actual validated native build inputs also remain. Product execution and independent quality are NOT_RUN. Formal ImplementationHandoff remains NOT_CREATED."
 }
