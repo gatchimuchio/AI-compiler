@@ -212,18 +212,21 @@ public final class R8GuardAssembly {
             }
         };
         R8GuardChannel.Ref workerGrant=storeJson(stage,pre,"actual-worker-grant",R8Policy.workerProjection(grant,authorization,profile));
-        grant.require(R8Policy.Action.COMMIT_ARTIFACT);
-        Path bundle=stage.directory(),marker=bundle.resolve(Archive.MANIFEST);
-        R8Policy.Root create=grant.approvedRoot(R8Policy.RootAccess.CREATE_PRIVATE,bundle,true);
-        R8Policy.Root commit=grant.approvedRoot(R8Policy.RootAccess.COMMIT_DESTINATION,marker,false);
-        R8EvidenceStore.Origin origin=new R8EvidenceStore.Origin(new R8EvidenceStore.RunIdentity(request.taskId(),request.revision(),request.runId()),
-                bundle,R8FileIdentity.identity(bundle),Files.getOwner(bundle,java.nio.file.LinkOption.NOFOLLOW_LINKS).getName(),
-                create.path(),create.stableIdentity(),commit.path(),commit.stableIdentity(),Archive.MANIFEST,
-                R8EvidenceManifest.guardRef(authorization.wire()));
-        R8GuardChannel.Ref runOrigin=storeJson(stage,pre,"run-origin",origin.wire());
         Map<String,Object> providerDocument=new java.util.LinkedHashMap<>(host.providerProfile(retained));
         List<Object> sources=new ArrayList<>(Json.array(providerDocument.get("source_evidence_refs")));
-        sources.add(workerGrant.wire());sources.add(runOrigin.wire());providerDocument.put("source_evidence_refs",List.copyOf(sources));
+        sources.add(workerGrant.wire());sources.add(targets.wire());
+        if(grant.permittedActions().contains(R8Policy.Action.COMMIT_ARTIFACT)){
+            grant.require(R8Policy.Action.COMMIT_ARTIFACT);
+            Path bundle=stage.directory(),marker=bundle.resolve(Archive.MANIFEST);
+            R8Policy.Root create=grant.approvedRoot(R8Policy.RootAccess.CREATE_PRIVATE,bundle,true);
+            R8Policy.Root commit=grant.approvedRoot(R8Policy.RootAccess.COMMIT_DESTINATION,marker,false);
+            R8EvidenceStore.Origin origin=new R8EvidenceStore.Origin(new R8EvidenceStore.RunIdentity(request.taskId(),request.revision(),request.runId()),
+                    bundle,R8FileIdentity.identity(bundle),Files.getOwner(bundle,java.nio.file.LinkOption.NOFOLLOW_LINKS).getName(),
+                    create.path(),create.stableIdentity(),commit.path(),commit.stableIdentity(),Archive.MANIFEST,
+                    R8EvidenceManifest.guardRef(authorization.wire()));
+            sources.add(storeJson(stage,pre,"run-origin",origin.wire()).wire());
+        }
+        providerDocument.put("source_evidence_refs",List.copyOf(sources));
         R8Schema.ofAsset("DP20_RevisedProviderProtocol.schema.json").validate("ProviderProfile",providerDocument);
         R8GuardChannel.Ref providerProfile=storeJson(stage,pre,"provider-profile",providerDocument);
         R8GuardChannel.Ref reservationEvidence=store(stage,pre,"control-reservation",ledger.readProtectedRef(boot.controlAdmission().reservation()),"application/json",true);

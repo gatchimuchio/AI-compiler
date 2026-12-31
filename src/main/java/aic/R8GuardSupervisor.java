@@ -1049,7 +1049,14 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     private Reply stageBoundary(R8GuardChannel.Request q,long deadline) {
         before(deadline);Map<String,Object> b=q.body();String op=text(b,"operation_id");
-        R8Product.Stage stage=R8Product.Stage.valueOf(text(b,"stage"));admission.requireStage(stage);SamplePoint p=current();
+        R8Product.Stage stage=R8Product.Stage.valueOf(text(b,"stage"));admission.requireStage(stage);
+        R8GuardChannel.Ref snapshot=ref(b,"stage_snapshot_ref");
+        Map<String,Object> actualStage=metadata(snapshot,R8EvidenceStore.EVIDENCE_SCHEMA,"StageRecord");
+        same(controller.identity(),actualStage.get("identity"),"Actual stage snapshot run");same(op,actualStage.get("operation_id"),"Actual stage snapshot operation");same(stage.name(),actualStage.get("stage"),"Actual stage snapshot stage");
+        R8StageJournal.Status actualStatus=R8StageJournal.Status.valueOf(text(actualStage,"status"));
+        if("ENTER".equals(b.get("transition"))?actualStatus!=R8StageJournal.Status.READY:!actualStatus.terminal())throw rejected("Actual stage snapshot does not establish the requested boundary");
+        R8GuardChannel.Ref managed=optionalRef(b.get("managed_ledger_ref"));if(managed!=null)verifyReference(managed,controller);
+        SamplePoint p=current();
         if("ENTER".equals(b.get("transition"))){
             if(stages.containsKey(op))throw rejected("Stage duplicated");
             Stage active=stages.values().stream().findFirst().orElse(null);
@@ -1083,7 +1090,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         }
         R8GuardChannel.Ref sample=retainSample(p.sample());
         R8GuardChannel.Ref event=retainMetadata("guard-stage-boundary",Json.obj("operation_id",op,"stage",stage.name(),
-                "transition",text(b,"transition"),"actual_sample_ref",sample.wire(),"observed_at",now()));
+                "transition",text(b,"transition"),"stage_snapshot_ref",snapshot.wire(),"actual_sample_ref",sample.wire(),"observed_at",now()));
         return ack(q,Json.obj("boundary_observation_ref",event.wire(),"resource_sample_ref",sample.wire()),event);
     }
     private Reply reserveAction(R8GuardChannel.Request q,long deadline){
