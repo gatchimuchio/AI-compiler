@@ -39,8 +39,7 @@ final class R8InstalledNativeStartup implements Provider {
     }
     static StartupAdapter create(R8EvidenceStore store,Installation installation,Expected expected,R8InstalledPrivateFrames frames,Supplier<String> ids){
         var entry=expected.entry();var signature=entry.function().signature();
-        if(signature.parameters().size()!=entry.args().slots().size()||signature.parameters().stream().anyMatch(p->!"COPY".equals(p.passMode()))
-                ||!R8NativeStartupBank.valueOnly(entry.args())||!R8NativeStartupBank.valueOnly(entry.result()))
+        if(!R8NativeStartupBank.entryArguments(entry)||!R8NativeStartupBank.valueOnly(entry.result()))
             throw missing("Actual startup managed/non-copy value transport requires protected custody");
         var result=signature.resultType();
         var kind=entry.graph().target().id;
@@ -126,8 +125,8 @@ final class R8InstalledNativeStartup implements Provider {
     }
     @Override public Started transferEntryArguments(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Prepared actual,Reg plan,EntryFrames staged,
                                                    R8NativeCallBorrow.ArgumentReceipt receipt,Label unknown){
-        FrameTicket started=frames.startAdapter(b,new NativeContext(root.context(),plan,actual.frames().arguments().address(),actual.frames().result().address()),actual.ticket(),receipt,unknown);
-        return new Started(actual.arguments(),started.startObservation(),started.argumentsObservation());
+        var started=frames.startStartupAdapter(b,new NativeContext(root.context(),plan,actual.frames().arguments().address(),actual.frames().result().address()),actual.ticket(),actual.arguments(),receipt,unknown);
+        return new Started(started.arguments(),started.ticket().startObservation(),started.ticket().argumentsObservation());
     }
     @Override public Primary observeEntry(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Prepared actual,Cause cause,Reg physicalStatus,PacketChoice choice,PacketHeader packet,Slot payload,Label unknown){
         if(cause!=Cause.NORMAL_RETURN||packet==null||choice==null)return unresolved(b);

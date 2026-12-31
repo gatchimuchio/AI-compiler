@@ -2,17 +2,25 @@ package aic;
 
 import aic.R8EvidenceStore.ContentRef;
 import aic.R8NativeHelperPlans.FrameShape;
+import aic.R8NativeHelperPlans.FunctionEntry;
+import aic.R8MachineIR.Label;
+import aic.R8MachineIR.Reg;
+import aic.R8NativeFrameAdmission.FrameTicket;
+import aic.R8NativeFrameAdmission.Root;
+import aic.R8NativeValueLowering.Slot;
 import aic.R8TypedCore.TypeKind;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import static aic.R8NativeGuardLowering.*;
 
 /** Materialize the actual independently fixed typed values into the selected private argument frame.
  * The result has no target pointer. The protected native loader supplies the actual mapped address,
@@ -39,6 +47,88 @@ final class R8NativeStartupBank {
             for(var piece:slot.pieces())if(!piece.activeIdentity()&&!VALUE_LEAVES.contains(piece.piece().type().kind()))return false;
         }
         return true;
+    }
+
+    /** A startup token is a direct linear entry operand, never a copy or an address literal. */
+    static boolean entryArguments(FunctionEntry entry){
+        var parameters=entry.function().signature().parameters();var slots=entry.args().slots();
+        if(parameters.size()!=slots.size())return false;
+        for(int i=0;i<slots.size();i++){
+            var parameter=parameters.get(i);var slot=slots.get(i);
+            if(parameter.type().kind()==TypeKind.EFFECT_TOKEN){
+                if(!parameter.passMode().equals("MOVE")||slot.pieces().size()!=1||slot.pieces().get(0).piece().bitWidth()!=64||!slot.pieces().get(0).piece().representation().equals("PROTECTED_DESCRIPTOR"))return false;
+            }else if(!parameter.passMode().equals("COPY")||!R8NativeFunctionTransport.plainType(entry.graph(),parameter.type()))return false;
+        }
+        return true;
+    }
+
+    private static final String DESCRIPTOR="DescriptorHeader",TOKEN="EffectTokenPayload",IDENTITY="IdentityRecord",OWNER="OwnerScopeRecord";
+    record TokenMove(Reg original,Reg successor,Reg type,Reg payload,Reg domain){}
+    record TokenTransfer(List<Slot> arguments,List<TokenMove> moves,R8NativeMemoryTransaction.PreparedInsertion insertion){
+        TokenTransfer{arguments=List.copyOf(arguments);moves=List.copyOf(moves);}
+    }
+    static long tokenCount(FunctionEntry entry){return entry.function().signature().parameters().stream().filter(p->p.type().kind()==TypeKind.EFFECT_TOKEN).count();}
+
+    /** Preflight every actual startup descriptor under the directory gate before publishing any
+     * argument START. The read-only bank selects a descriptor but its bits alone grant no token. */
+    static TokenTransfer prepareTokenTransfer(R8WordBuilder b,Root root,FrameTicket ticket,FunctionEntry entry,List<Slot> decoded,
+                                               R8NativeArenaAllocator.IdentityRange ids,Label unknown){
+        require(entryArguments(entry)&&decoded.size()==entry.args().slots().size()&&tokenCount(entry)>0,"Actual protected entry token shape differs");
+        Reg directory=root.directory();Table descriptors=table(b,directory,DESCRIPTOR,unknown);
+        Reg recipient=lookup(b,table(b,directory,OWNER,unknown),ticket.recipientScope(),unknown);
+        equal(b,field(b,recipient,OWNER,"actor_id"),root.actor(),unknown);equal(b,field(b,recipient,OWNER,"lifetime_id"),ticket.recipientLifetime(),unknown);
+        expectedField(b,recipient,OWNER,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),unknown);
+        Reg parent=lookup(b,table(b,directory,OWNER,unknown),ticket.parentScope(),unknown);
+        equal(b,field(b,parent,OWNER,"actor_id"),root.actor(),unknown);expectedField(b,parent,OWNER,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","THREAD"),unknown);
+        Reg live=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE")),held=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"));
+        Reg kind=b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE","effect_token"));
+        List<Slot> transferred=new ArrayList<>(decoded);List<TokenMove> moves=new ArrayList<>();List<R8NativeMemoryTransaction.NewRecord> records=new ArrayList<>();
+        for(int i=0;i<decoded.size();i++){
+            Slot source=decoded.get(i);if(source.type().kind()!=TypeKind.EFFECT_TOKEN)continue;
+            Reg id=source.registers().get(0),type=b.literal(entry.args().slots().get(i).typeIndex());
+            Reg original=valueDescriptor(b,directory,id,"effect_token",type,unknown);
+            equal(b,field(b,original,DESCRIPTOR,"owner_actor_id"),root.actor(),unknown);equal(b,field(b,original,DESCRIPTOR,"scope_id"),ticket.parentScope(),unknown);
+            Reg payload=fixedPayload(b,directory,original,"EFFECT_TOKEN_PAYLOAD",unknown),domain=field(b,payload,TOKEN,"domain");
+            constant(b,field(b,payload,TOKEN,"sequence"),0,unknown);constant(b,field(b,payload,TOKEN,"predecessor"),0,unknown);
+            byte[] name=source.type().field("effect_domain").getBytes(StandardCharsets.US_ASCII);
+            require(name.length>0&&source.type().field("effect_domain").equals(new String(name,StandardCharsets.US_ASCII)),"Exact entry token domain is unavailable");
+            Reg domainRow=lookup(b,table(b,directory,IDENTITY,unknown),domain,unknown);
+            expectedField(b,domainRow,IDENTITY,"namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","EFFECT_DOMAIN"),unknown);
+            constant(b,field(b,domainRow,IDENTITY,"byte_count"),name.length,unknown);
+            Table text=slice(b,directory,field(b,domainRow,IDENTITY,"exact_ascii_bytes"),"BYTE",unknown);constant(b,text.used(),name.length,unknown);
+            for(int n=0;n<name.length;n++)constant(b,loadByte(b,text.base(),n),name[n]&255,unknown);
+            for(TokenMove prior:moves){constant(b,eq(b,original,prior.original()),0,unknown);constant(b,eq(b,domain,prior.domain()),0,unknown);}
+            Reg cursor=b.literal(0);Label scan=b.label("startup-token-chain-scan"),next=b.label("startup-token-chain-next"),done=b.label("startup-token-chain-checked");
+            b.mark(scan);b.branchZero(ult(b,cursor,descriptors.used()),done);Reg candidate=row(b,descriptors,cursor,unknown);
+            b.branchZero(eq(b,field(b,candidate,DESCRIPTOR,"value_kind"),kind),next);b.branchZero(eq(b,field(b,candidate,DESCRIPTOR,"owner_actor_id"),root.actor()),next);
+            Reg state=field(b,candidate,DESCRIPTOR,"state");constant(b,eq(b,state,held),0,unknown);b.branchZero(eq(b,state,live),next);
+            Reg other=fixedPayload(b,directory,candidate,"EFFECT_TOKEN_PAYLOAD",unknown);b.branchZero(eq(b,field(b,other,TOKEN,"domain"),domain),next);equal(b,candidate,original,unknown);
+            b.mark(next);b.move(cursor,checkedAdd(b,cursor,b.literal(1),unknown));b.jump(scan);b.mark(done);
+            Reg replacement=ids.next(b,unknown),originalPayload=field(b,original,DESCRIPTOR,"payload_ref");
+            // Monotone append preserves unchanged row addresses through a multi-token move.
+            Reg last=row(b,descriptors,checkedSubtract(b,descriptors.used(),b.literal(1),unknown),unknown);R8NativeGuardLowering.require(b,ult(b,field(b,last,DESCRIPTOR,"descriptor_id"),replacement),unknown);
+            records.add(new R8NativeMemoryTransaction.NewRecord(DESCRIPTOR,Map.of("descriptor_id",replacement,"value_kind",kind,"type_registry_index",type,"state",held,
+                    "owner_actor_id",root.actor(),"scope_id",ticket.recipientScope(),"payload_ref",originalPayload,"charge_id",field(b,descriptors.descriptor(),"TableDescriptor","charge_id"))));
+            moves.add(new TokenMove(original,replacement,type,originalPayload,domain));transferred.set(i,new Slot(source.id(),source.type(),source.pieces(),List.of(replacement)));
+        }
+        var insertion=R8NativeMemoryTransaction.prepareInsertion(b,descriptors,List.of("descriptor_id"),records,unknown);return new TokenTransfer(transferred,moves,insertion);
+    }
+
+    /** START has already been observed. MOVE publishes the exact same chain with a new
+     * descriptor and recipient scope before the caller's actual argument receipt commits. */
+    static void commitTokenTransfer(R8WordBuilder b,Root root,FrameTicket ticket,TokenTransfer transfer,Label unknown){
+        Reg held=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"));
+        for(TokenMove move:transfer.moves())setField(b,move.original(),DESCRIPTOR,"state",held);
+        physicalFence(b);R8NativeMemoryTransaction.applyInsertion(b,transfer.insertion());
+        Table descriptors=table(b,root.directory(),DESCRIPTOR,unknown);List<Reg> replacements=new ArrayList<>();
+        for(TokenMove move:transfer.moves()){
+            Reg replacement=lookup(b,descriptors,move.successor(),unknown);
+            equal(b,field(b,replacement,DESCRIPTOR,"state"),held,unknown);equal(b,field(b,replacement,DESCRIPTOR,"owner_actor_id"),root.actor(),unknown);
+            equal(b,field(b,replacement,DESCRIPTOR,"scope_id"),ticket.recipientScope(),unknown);equal(b,field(b,replacement,DESCRIPTOR,"type_registry_index"),move.type(),unknown);
+            equal(b,field(b,replacement,DESCRIPTOR,"payload_ref"),move.payload(),unknown);replacements.add(replacement);
+        }
+        for(TokenMove move:transfer.moves())setField(b,move.original(),DESCRIPTOR,"state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED")));
+        physicalFence(b);for(Reg replacement:replacements)setField(b,replacement,DESCRIPTOR,"state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE")));physicalFence(b);
     }
     private static AicException invalid(String detail){return new AicException("E_ENFORCEMENT_UNAVAILABLE",detail);}
     private static void require(boolean ok,String detail){if(!ok)throw invalid(detail);}

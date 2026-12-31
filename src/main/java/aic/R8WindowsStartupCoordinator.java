@@ -10,7 +10,7 @@ import java.util.*;
 
 /** Compose the actual Windows pre-payload startup stages for one protected native execution lease. */
 final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.Bootstrap {
-    enum State { NEW, LOCAL_PREPARING, LOCAL_INITIALIZED, RESERVATION_OBSERVED, TARGET_INITIALIZING, TARGET_READY, UNKNOWN }
+    enum State { NEW, LOCAL_PREPARING, LOCAL_INITIALIZED, RESERVATION_OBSERVED, TARGET_INITIALIZING, TARGET_READY, CLOSED, UNKNOWN }
 
     record LocalPlan(R8WindowsStartupAllocator.ReceiptSelection receipts,long directoryMaximumCharge,List<R8WindowsMemoryBootstrapController.TableSelection> memoryTables,
                      R8WindowsRuntimeTablesController.Selection runtime,R8WindowsServiceTerminalBootstrap.Selection serviceTerminals,
@@ -200,6 +200,24 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         @Override public Receipt holdUnknown(LeaseIdentity actualLease,String nativeReservation,String observationId,Ref priorReceipt){return actual.holdUnknown(actualLease,nativeReservation,observationId,priorReceipt);}
         @Override public void verifyPhysicalTransaction(LeaseIdentity actualLease,Binding requested,Receipt receipt){actual.verifyPhysicalTransaction(actualLease,requested,receipt);}
         @Override public NativeCapture capture(LeaseIdentity actualLease,Ref snapshot){return actual.capture(actualLease,snapshot);}
+        @Override public void acceptVerifiedSettlement(LeaseIdentity actualLease,Receipt settlement)throws R8ExecutionGuard.GuardFailure{
+            synchronized(R8WindowsStartupCoordinator.this){
+                require(lease.equals(actualLease)&&reservation!=null&&settlement.transition()==Transition.SETTLE&&(state==State.RESERVATION_OBSERVED||state==State.TARGET_READY),"Actual Windows startup settlement occurrence unavailable");
+                try{
+                    if(state==State.RESERVATION_OBSERVED){
+                        require(material==null&&reservation.receipt().evidence().equals(settlement.priorReceipt())&&settlement.admittedSteps()==0,"Actual unexposed Windows reservation settlement differs");
+                        allocator.closeSettledBeforeRoot(settlement.evidence(),baseCheck);
+                    }else{
+                        Ref history=supervisor.nativeActorAuthority().closedNativeHistory(lease.operationId(),material.scope().root());
+                        // The actual runtime transaction source owns its receipt retention endpoint.
+                        // Keep all startup backings charged until it has closed that endpoint.
+                        actual.acceptVerifiedSettlement(actualLease,settlement);
+                        allocator.closeSettledTarget(history,settlement.evidence(),baseCheck);
+                    }
+                    state=State.CLOSED;
+                }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){state=State.UNKNOWN;throw guard("Actual Windows startup settlement closeout unresolved",true,failure);}
+            }
+        }
     }
 
     /** Invoked by the actual Windows controller only after its protected native-root birth and gate. */

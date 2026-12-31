@@ -12,6 +12,7 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     interface WindowsBootstrap extends Bootstrap {R8WindowsStartupCoordinator coordinator();}
     /** Actual installed Darwin bootstrap must supply and finish the other mapped runtime roots. */
     interface DarwinBootstrap extends Bootstrap {
+        R8MacRuntimeBackings runtimeBackings();
         Ref completeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8MacProtectedMapping.TargetView originalLedger,R8MacRootLedgerAccounting.Result rootAccounting,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
     }
     interface LinuxBootstrap extends Bootstrap {
@@ -98,8 +99,9 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
             R8MacProtectedMapping mapping=((R8NativeMappedLedgerFactory.DarwinView)prepared.mapping().localView()).actual();
             var target=mapping.mapTarget(mac,root,launchCheck);
             var accounting=R8MacRootLedgerAccounting.consume(binding,prepared.heap(),prepared.supervisor(),prepared.ledger(),mapping,local,mac,root,launchCheck);
-            Ref endpoint=Objects.requireNonNull(((DarwinBootstrap)bootstrap).completeTarget(prepared,actual,local,target,accounting,mac,root,launchCheck));
-            launchCheck.check();prepared.supervisor().verifyControllerNativeProof(endpoint);authority.verifyNativeGate(actual.operationId(),gate);authority.registerDarwinStartup(gate,endpoint);return endpoint;
+            DarwinBootstrap darwin=(DarwinBootstrap)bootstrap;R8MacRuntimeBackings physical=Objects.requireNonNull(darwin.runtimeBackings());physical.mapTargets(mac,root,launchCheck);
+            Ref endpoint=Objects.requireNonNull(darwin.completeTarget(prepared,actual,local,target,accounting,mac,root,launchCheck));
+            launchCheck.check();prepared.supervisor().verifyControllerNativeProof(endpoint);Map<String,Object> publication=prepared.supervisor().readNativeAdmissionContent(endpoint);require(physical.custody().wire().equals(publication.get("actual_ledger_custody_ref"))&&physical.meterBinding().wire().equals(publication.get("actual_actor_meter_binding_ref"))&&physical.meterPrior().wire().equals(publication.get("actual_actor_meter_prior_ref")),"Actual Darwin startup endpoint omitted complete runtime mapping custody or actor meter");authority.verifyNativeGate(actual.operationId(),gate);authority.registerDarwinStartup(gate,endpoint);return endpoint;
         }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
     }
     synchronized R8NativeBootstrapHeap.RootAccountingResult observedRootAccounting(LeaseIdentity actual){

@@ -22,14 +22,14 @@ final class R8LinuxServiceRuntimeRoot {
     static final long DIRECTORY_BYTES=160;
     enum Role { DIRECTORY,PROVIDER_TABLE,INDEX,PROVIDER_ROOT,TICKET_TABLE,RECEIPT_TABLE,
         ADAPTER_ARGUMENTS,ADAPTER_ARGUMENT_BITMAP,ADAPTER_RESULT,ADAPTER_RESULT_BITMAP,
-        CONTROL_FRAME,CONTROL_BITMAP,EVIDENCE_FRAME,EVIDENCE_BITMAP,CAPTURE_FRAME,CAPTURE_BITMAP }
+        CONTROL_FRAME,CONTROL_BITMAP,EVIDENCE_FRAME,EVIDENCE_BITMAP,CAPTURE_FRAME,CAPTURE_BITMAP,CARRIER_FRAME,CARRIER_BITMAP }
     private static final int REGION_WORDS=13,REGION_BYTES=REGION_WORDS*8;
     private static final long MAGIC=ByteBuffer.wrap("AICLSP1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong();
     static final List<String> IMMUTABLE_FIELDS=List.of("service_binding_identity","selected_recipe_identity","helper_signature_identity","guard_binding_identity","target_profile_identity","runtime_profile_identity","provider_artifact_identity","registration_receipt_id","adopted_count_unit_identity","typed_projection_registry_identity","typed_projection_registry_generation","endpoint_registry_identity");
     static final List<String> PINS=List.of("installation_ref","service_binding_ref","selected_recipe_ref","helper_signature_ref","guard_binding_ref","target_profile_ref","runtime_profile_ref","provider_artifact_ref","adopted_count_unit_ref","typed_projection_registry_ref","endpoint_registry_ref");
     private static final List<Role> HEADER_REGIONS=List.of(Role.DIRECTORY,Role.PROVIDER_TABLE,Role.INDEX);
     private static final List<Role> SITE_REGIONS=List.of(Role.PROVIDER_ROOT,Role.TICKET_TABLE,Role.RECEIPT_TABLE,Role.ADAPTER_ARGUMENTS,Role.ADAPTER_ARGUMENT_BITMAP,Role.ADAPTER_RESULT,Role.ADAPTER_RESULT_BITMAP,
-            Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP);
+            Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,Role.CARRIER_FRAME,Role.CARRIER_BITMAP);
     static final int HEADER_BYTES=16*8+HEADER_REGIONS.size()*REGION_BYTES;
     static final int ROW_BYTES=27*8+PINS.size()*32+SITE_REGIONS.size()*REGION_BYTES;
     record Backing(Region region,BigInteger registeredBase,long receipt,long owner,long scope,long scopeIdentity,long lifetime,long contract){

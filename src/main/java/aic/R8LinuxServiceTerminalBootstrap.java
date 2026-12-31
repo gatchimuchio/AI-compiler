@@ -17,11 +17,14 @@ import java.util.function.BiConsumer;
 /** Linux protected, physically populated terminal tables and registered adapter
  * frames. Executable callback installation remains an actual loader-gate action. */
 final class R8LinuxServiceTerminalBootstrap {
-    record Installation(Site site,Ref physicalRegistration){
+    record Installation(Site site,Ref physicalRegistration,Region providerRow,long directoryGeneration,long directoryGate,byte[] providerImage){
+        Installation{providerImage=providerImage.clone();}
+        @Override public byte[] providerImage(){return providerImage.clone();}
         R8NativeRetainedServicePlan.Callback callback(){return site.source().plan().callback();}
     }
     record Result(Endpoint endpoint,Ref publication,List<Installation> installations){Result{installations=List.copyOf(installations);}}
     private static final Set<String> SUPPORTED=Set.of("io.file.open","file.identity.observe","io.file.delete","io.stream.read","io.stream.write","io.stream.seek","io.stream.flush","io.handle.close");
+    private static final List<Role> TERMINAL_BACKINGS=List.of(Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,Role.CARRIER_FRAME,Role.CARRIER_BITMAP);
     private final Binding binding;
     private final R8NativeBootstrapHeap heap;
     private final R8GuardSupervisor supervisor;
@@ -75,6 +78,7 @@ final class R8LinuxServiceTerminalBootstrap {
             frame(regions,source.numericId(),Role.CONTROL_FRAME,Role.CONTROL_BITMAP,reference(terminalLayout,"control_frame_ref"),register,check);
             frame(regions,source.numericId(),Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,reference(terminalLayout,"evidence_frame_ref"),register,check);
             frame(regions,source.numericId(),Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,reference(helper,"result_layout_ref"),register,check);
+            if(source.service().equals("io.stream.seek")&&plan.normalProjection())frame(regions,source.numericId(),Role.CARRIER_FRAME,Role.CARRIER_BITMAP,reference(Json.object(terminalLayout.get("normal_projection")),"frame_ref"),register,check);
             Map<String,Long> immutable=new LinkedHashMap<>();for(String field:R8LinuxServiceRuntimeRoot.IMMUTABLE_FIELDS)immutable.put(field,field.equals("adopted_count_unit_identity")&&!plan.pinned().containsKey("adopted_count_unit_ref")?0L:id());
             rows.add(new Site(source,id(),id(),plan.countUnit(),immutable,id(),plan.normalProjection()?id():0,plan.partialProjection()?id():0,plan.normalProjection()?id():0,plan.partialProjection()?id():0,new Table(id(),id(),tickets),new Table(id(),id(),receipts),regions));
         }
@@ -90,7 +94,7 @@ final class R8LinuxServiceTerminalBootstrap {
         Map<Region,byte[]> records=new LinkedHashMap<>();records.put(directory,directoryImage);records.put(index,indexImage);long stride=R8NativeServiceTerminalGeometry.layout("provider_row").stride();
         List<Region> allocations=new ArrayList<>();allocations.add(backing);
         for(int i=0;i<sites.size();i++){Site site=sites.get(i);records.put(sub(providers,Math.multiplyExact((long)i,stride),stride),providerRow(site));allocations.add(site.regions().get(Role.PROVIDER_ROOT).region());
-            for(Role role:List.of(Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP)){
+            for(Role role:TERMINAL_BACKINGS){
                 Backing actual=site.regions().get(role);if(actual!=null)allocations.add(actual.region());
             }
         }
@@ -99,14 +103,15 @@ final class R8LinuxServiceTerminalBootstrap {
         for(var entry:records.entrySet())require(Arrays.equals(entry.getValue(),physical.read(entry.getKey(),0,entry.getValue().length)),"Actual populated Linux service registry readback differs");
         if(sites.isEmpty())verifyZero(providers,check);
         for(Site site:sites){verifyZero(site.regions().get(Role.TICKET_TABLE).region(),check);verifyZero(site.regions().get(Role.RECEIPT_TABLE).region(),check);verifyZero(site.regions().get(Role.PROVIDER_ROOT).region(),check);
-            for(Role role:List.of(Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP)){Backing actual=site.regions().get(role);if(actual!=null)verifyZero(actual.region(),check);}
+            for(Role role:TERMINAL_BACKINGS){Backing actual=site.regions().get(role);if(actual!=null)verifyZero(actual.region(),check);}
         }
         var actual=physical.publish(claim,check);List<Installation> installed=new ArrayList<>();List<Service> services=new ArrayList<>();
-        for(Site site:sites){
+        for(int i=0;i<sites.size();i++){
+            Site site=sites.get(i);
             var source=site.source();var plan=source.plan();var root=site.regions().get(Role.PROVIDER_ROOT);var view=actual.targetViews().get(root.region().allocation());require(view!=null,"Actual provider root readback unavailable");
             Map<String,Object> registryWords=new LinkedHashMap<>(),pinnedRefs=new LinkedHashMap<>();site.immutable().forEach((name,value)->registryWords.put(name,Long.toString(value)));plan.pinned().forEach((name,ref)->pinnedRefs.put(name,ref.wire()));
             Ref registration=supervisor.retainMetadata("linux-native-service-provider-registration",body("ACTUAL_NATIVE_SERVICE_TERMINAL_PROVIDER_REGISTRATION","actual_gate_ref",gate.evidence().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_initialization_ref",actual.publication().wire(),"actual_provider_root_ref",root.region().allocation().receipt().wire(),"actual_provider_root_view_ref",view.observed().wire(),"actual_service_plan_ref",plan.plan().wire(),"actual_provider_ref",plan.provider().wire(),"actual_guard_ref",plan.guard().wire(),"actual_callback_registration_ref",plan.callback().registration().wire(),"actual_callback_transport_ref",plan.callback().transport().wire(),"source_site",Long.toString(source.numericId()),"provider_registration_id",Long.toString(site.registration()),"provider_generation",Long.toString(site.generation()),"actual_registry_words",registryWords,"actual_pinned_refs",pinnedRefs,"actual_installation_ref",plan.installation().wire(),"actual_installation_index_sha256",Archive.sha256(indexImage),"projection_ids",List.of(Long.toString(site.errorProjection()),Long.toString(site.normalProjection()),Long.toString(site.partialProjection()),Long.toString(site.normalLayout()),Long.toString(site.partialLayout())),"callback_installation_state","PENDING_LOADER_GATE","actual_protected_registry_readback_verified",true,"regions",site.regions().entrySet().stream().map(e->Json.obj("role",e.getKey().name(),"backing",e.getValue().wire())).toList()));
-            installed.add(new Installation(site,registration));services.add(new Service(source.numericId(),source.module(),source.operation(),source.service(),plan.plan(),plan.provider(),plan.guard()));
+            installed.add(new Installation(site,registration,sub(providers,Math.multiplyExact((long)i,stride),stride),directoryGeneration,fields.get("directory_gate"),providerRow(site)));services.add(new Service(source.numericId(),source.module(),source.operation(),source.service(),plan.plan(),plan.provider(),plan.guard()));
         }
         Ref layout=supervisor.retainMetadata("linux-native-service-terminal-layout",body("ACTUAL_NATIVE_SERVICE_TERMINAL_LAYOUT","supplement_sha256",R8Product.DP15_SERVICE_TERMINAL_TRANSPORT_SUPPLEMENT_SHA256,"directory_bytes",Long.toString(directory.bytes()),"provider_stride",Long.toString(stride),"actual_installation_index_bytes",Long.toString(index.bytes()),"actual_installation_index_sha256",Archive.sha256(indexImage)));
         Ref publication=supervisor.retainMetadata("linux-native-service-terminal-publication",body("ACTUAL_NATIVE_SERVICE_TERMINAL_DIRECTORY_PUBLICATION","actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",target.root().birth().observation().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_initialization_ref",actual.publication().wire(),"actual_layout_ref",layout.wire(),"actual_source_catalog_ref",sources.catalog().wire(),"provider_registration_refs",installed.stream().map(i->i.physicalRegistration().wire()).toList(),"directory_address",directory.address().toString(),"directory_identity",Long.toString(directoryIdentity),"directory_generation",Long.toString(directoryGeneration),"root_publication_receipt_id",Long.toString(publicationIdentity),"callback_installation_state",sites.isEmpty()?"NOT_REQUIRED":"PENDING_LOADER_GATE"));

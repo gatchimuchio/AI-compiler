@@ -316,6 +316,7 @@ final class R8NativeReceiptRetention {
     private static void addEvidence(Map<String,BigInteger> ids,String field,BigInteger value){if(value.signum()!=0)require(ids.putIfAbsent(field,value)==null,"Duplicate adopted receipt observation field");}
 
     /** Release only actual unused reserved slots after independent complete native retention closure. */
+    synchronized boolean closed(){return state==State.CLOSED;}
     synchronized void finishKnown(Ref actualClosure){
         check.check();require(state==State.ACTIVE,"Actual receipt retention session not active");
         try{

@@ -237,7 +237,7 @@ final class R8WindowsStartupAllocator {
     synchronized Closeout closeBeforeRoot(R8SymbolJson.Checkpoint check){
         Objects.requireNonNull(check);require(!targetAttempted&&state!=State.NEW&&state!=State.CLOSED,"Actual pre-root startup closeout unavailable");
         var snapshot=supervisor.nativeActorAuthority().ledger().snapshot();
-        require(snapshot.runId().equals(heap.lease().runId())&&!snapshot.nativeDelegated()&&!snapshot.unresolved()&&snapshot.actors().stream().noneMatch(row->row.actor().admission().intent().domain()==R8ActorLedger.Domain.NATIVE),"Actual pre-root no-native-birth scope unavailable");
+        require(snapshot.runId().equals(heap.lease().runId())&&!snapshot.nativeDelegated()&&!snapshot.unresolved()&&snapshot.actors().stream().noneMatch(row->row.actor().admission().intent().domain()==R8ActorLedger.Domain.NATIVE&&(row.state()!=R8ActorLedger.State.RETIRED||row.actor().admission().intent().operationId().equals(heap.lease().operationId()))),"Actual pre-root no-native-birth scope unavailable");
         cancelRetention(null,check);
         for(LocalReceipt local:receipts.values())retireLocal(local.backing().allocation(),local.mapping(),null,check);
         growthAllocations.forEach((allocation,mapping)->retireLocal(allocation,mapping,null,check));
@@ -248,6 +248,42 @@ final class R8WindowsStartupAllocator {
                 try{if(ledger.retireUnexposed(check))retired.add(ledger.allocation());}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){unresolved.add("Actual common ledger local retirement unresolved");}
         }
         return closeout();
+    }
+
+    /** The managed settlement owner has independently accepted the unused reservation. */
+    synchronized Closeout closeSettledBeforeRoot(Ref settlement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Closeout prior=closeBeforeRoot(check);
+        require(prior.unresolved().isEmpty()&&prior.retentionClosed()&&ledger!=null&&prior.retained().equals(List.of(ledger.allocation())),"Actual local startup backing retirement incomplete before common ledger release");
+        require(ledger.retireUnexposed(check),"Actual local common ledger retirement incomplete");
+        Closeout done=closeout();require(done.complete(),"Actual local startup closeout incomplete");
+        heap.completeWindowsRetirement(null,settlement);return done;
+    }
+
+    /** Retire the observed shared sections only after the entire target actor population and
+     * receipt retention have closed, and the actual managed settlement has been verified. */
+    synchronized Closeout closeSettledTarget(Ref actualHistory,Ref settlement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(state==State.TARGET_MAPPED&&actualGate!=null&&ledger!=null&&retention!=null&&retention.closed(),"Actual Windows target retention or mapping custody remains open");
+        supervisor.nativeActorAuthority().verifyClosedNativeHistory(actualHistory,binding.plan().operationId(),actualGate.root());
+        Map<Allocation,R8WindowsProtectedMapping> mappings=new LinkedHashMap<>();
+        for(LocalReceipt local:receipts.values())mappings.put(local.backing().allocation(),local.mapping());
+        growthAllocations.forEach((allocation,mapping)->require(mappings.putIfAbsent(allocation,mapping)==null,"Duplicate actual receipt growth allocation"));
+        additional.forEach((allocation,mapping)->require(mappings.putIfAbsent(allocation,mapping)==null,"Duplicate actual additional allocation"));
+        require(!mappings.containsKey(ledger.allocation()),"Actual common ledger appears in other mapping roles");
+        Set<Allocation> all=new HashSet<>(mappings.keySet());all.add(ledger.allocation());
+        require(all.equals(new HashSet<>(heap.initialAccounting().allocations())),"Actual target allocation population differs from bootstrap custody");
+        retentionClosed=true;
+        try{
+            for(var entry:mappings.entrySet()){
+                check.check();Ref proof=entry.getValue().retireTargetAfterExit(actualHistory);
+                entry.getValue().retire(proof,check);retired.add(entry.getKey());
+            }
+            commonLedgerTargetRetirement=ledgerWindows().retireTargetAfterExit(actualHistory);
+            require(ledger.retireKnown(commonLedgerTargetRetirement,check),"Actual settled common ledger retirement incomplete");
+            Closeout done=closeout();require(done.complete(),"Actual Windows target physical closeout incomplete");
+            heap.completeWindowsRetirement(actualHistory,settlement);return done;
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){
+            state=State.UNKNOWN;unresolved.add("Actual Windows terminal physical closeout unresolved");throw guard("Actual Windows terminal physical closeout unresolved",true,failure);
+        }
     }
 
     /** A known failed target batch can be unwound only under its exact still-unopened native gate. */

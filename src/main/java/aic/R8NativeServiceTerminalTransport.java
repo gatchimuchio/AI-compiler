@@ -298,7 +298,9 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
         Locked observed=lookupLocked(b,witness.root(),prepared,provider,physical,witness.current(),witness.snapshot(),ticket,"RESULT_PUBLISHED",bad);
         equal(b,observed.ticket().get("consumer_claim_receipt_id"),witness.claim().identity(),bad);equal(b,observed.ticket().get("typed_projection_capture_receipt_id"),witness.claim().projectionCapture(),bad);
         equal(b,observed.ticket().get("result_publication_receipt_id"),publication,bad);constant(b,observed.ticket().get("suppression_receipt_id"),0,bad);
-        receiptLocked(b,witness.root(),prepared,provider,physical,ticket,observed,publication,"PUBLICATION",witness.evidence().get("effect_event_id"),bad);
+        Receipt publicationReceipt=receiptLocked(b,witness.root(),prepared,provider,physical,ticket,observed,publication,"PUBLICATION",witness.evidence().get("effect_event_id"),bad);
+        Label ackPending=b.label("terminal-publication-ack-pending");b.branchZero(eq(b,observed.ticket().get("phase"),b.literal(R8NativeServiceTerminalGeometry.phase("DURABLY_RETAINED"))),ackPending);
+        constant(b,publicationReceipt.get("state"),3,bad);equal(b,publicationReceipt.get("durable_ack_id"),observed.ticket().get("durable_ack_id"),bad);b.mark(ackPending);
         release(b,gate);b.jump(done);b.mark(bad);release(b,gate);b.jump(unresolved);b.mark(done);
     }
 }

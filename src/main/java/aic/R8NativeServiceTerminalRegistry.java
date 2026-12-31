@@ -131,7 +131,12 @@ final class R8NativeServiceTerminalRegistry {
         equal(b,ticket.get("semantic_outcome_reservation_id"),snapshot.semanticReservation().identity(),bad);equal(b,ticket.get("semantic_outcome_sequence"),snapshot.semanticReservation().sequence(),bad);
         equal(b,ticket.get("source_token_id"),snapshot.token(),bad);equal(b,ticket.get("provider_admission_id"),actual.providerAdmission(),bad);
         equal(b,ticket.get("reservation_receipt_id"),actual.reservationReceipt(),bad);equal(b,ticket.get("retention_ticket_id"),actual.retentionTicket(),bad);
-        constant(b,ticket.get("phase"),R8NativeServiceTerminalGeometry.phase(phase),bad);
+        if("RESULT_PUBLISHED".equals(phase)){
+            Label ordinary=b.label("terminal-publication-before-durable-ack"),verified=b.label("terminal-publication-phase-verified");
+            b.branchZero(eq(b,ticket.get("phase"),b.literal(R8NativeServiceTerminalGeometry.phase("DURABLY_RETAINED"))),ordinary);
+            nonzero(b,ticket.get("durable_ack_id"),bad);b.jump(verified);
+            b.mark(ordinary);constant(b,ticket.get("phase"),R8NativeServiceTerminalGeometry.phase(phase),bad);b.mark(verified);
+        }else constant(b,ticket.get("phase"),R8NativeServiceTerminalGeometry.phase(phase),bad);
         return new Locked(directory,selected,expected,ticket,receipts,ticketRow);
     }
     private static void verifyRuntimeProvider(R8WordBuilder b,Prepared prepared,Provider pinned,RuntimeProvider actual,Label bad){

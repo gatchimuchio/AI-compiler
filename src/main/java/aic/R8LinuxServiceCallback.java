@@ -17,6 +17,30 @@ final class R8LinuxServiceCallback {
     private static final long WORD_FRAME_HEADER=64L<<32|1;
     private static final long CONTEXT_MAGIC=ByteBuffer.wrap("AICRT\0\1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong();
     @FunctionalInterface interface ReadMemory {byte[] read(long address,int count)throws IOException;}
+    record Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
+                  long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
+                  long token,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef){
+        Source{for(Object v:List.of(evidence,typedIr,siteIdentity,effect,handle,inputValues,authority))Objects.requireNonNull(v);canonicalToken=Map.copyOf(canonicalToken);}
+    }
+    record Successor(long token,long originalState,Ref evidence,Map<String,Object> canonicalToken){
+        Successor{Objects.requireNonNull(evidence);canonicalToken=Map.copyOf(canonicalToken);}
+    }
+    interface SourceAuthority {
+        Source observe(Invocation actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
+        long identity(R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
+        Ref begin(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
+        Successor settle(Source actual,long event,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
+        Ref verifyPublication(Source actual,Invocation publication,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
+    }
+    static final class Controller implements R8LinuxLinkMeter.CallbackHandler {
+        private final R8LinuxServiceTerminalPublisher publisher;
+        Controller(R8LinuxStartupCoordinator.Target target,R8EffectBroker.Lease lease,R8NativeServiceEvidenceRegistry registry,R8LinuxServiceEffects backend,
+                   R8LinuxServiceTerminalBootstrap.Installation installation,Bound bound,SourceAuthority authority,long deadline){
+            publisher=new R8LinuxServiceTerminalPublisher(target,lease,registry,backend,installation,bound,authority,deadline);
+        }
+        List<R8LinuxLinkMeter.CallbackRegion> writable(){return publisher.writable();}
+        @Override public R8LinuxLinkMeter.CallbackResult invoke(R8LinuxLinkMeter.CallbackEntry actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{return publisher.invoke(actual,memory);}
+    }
     record Region(long address,long extent){
         Region{require(address>0&&extent>0&&Math.addExact(address,extent)>address,"Actual callback registered region unavailable");}
         long end(){return Math.addExact(address,extent);}
@@ -63,10 +87,11 @@ final class R8LinuxServiceCallback {
         List<String> resultWords(){return bound.result.ids();}
         Ref transport(){return bound.transport;}
         long sourceSite(){return bound.site.numericId();}
-        long phase(){return word(this,"phase");}
-        BigInteger ticket(){return unsigned(word(this,"ticket"));}
-        long frame(){return word(this,"frame");}
-        long bitmap(){return word(this,"bitmap");}
+        long word(String key){return R8LinuxServiceCallback.word(this,key);}
+        long phase(){return word("phase");}
+        BigInteger ticket(){return unsigned(word("ticket"));}
+        long frame(){return word("frame");}
+        long bitmap(){return word("bitmap");}
         /** Retain the actual non-owning typed staging frame before any SSA
          * publication. The protected placement is independently registered at
          * bootstrap; the target's callback arguments cannot select a substitute. */
@@ -87,7 +112,7 @@ final class R8LinuxServiceCallback {
             require(Arrays.equals(frameImage,memory.read(frame(),frameImage.length))&&Arrays.equals(bitmapImage,memory.read(bitmap(),bitmapImage.length)),"Actual stopped typed capture changed during observation");
             Ref frameRef=supervisor.retainNativeWitnessBytes("linux-service-projection-frame","application/octet-stream",frameImage);
             Ref bitmapRef=supervisor.retainNativeWitnessBytes("linux-service-projection-bitmap","application/octet-stream",bitmapImage);
-            return supervisor.retainMetadata("linux-native-service-projection-readback",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_PROJECTION_FRAME_READBACK","actual_ticket_reservation_ref",actualTicket.wire(),"actual_provider_registration_ref",installed.physicalRegistration().wire(),"actual_layout_ref",layout.wire(),"actual_frame_ref",frameRef.wire(),"actual_bitmap_ref",bitmapRef.wire(),"actual_frame_backing_receipt",Long.toString(frameBacking.receipt()),"actual_bitmap_backing_receipt",Long.toString(bitmapBacking.receipt()),"actual_effect_event_id",Long.toUnsignedString(word(this,"event")),"actual_result_tag",Long.toUnsignedString(word(this,"tag")),"actual_raw_non_owning_readback",true));
+            return supervisor.retainMetadata("linux-native-service-projection-readback",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_PROJECTION_FRAME_READBACK","actual_ticket_reservation_ref",actualTicket.wire(),"actual_provider_registration_ref",installed.physicalRegistration().wire(),"actual_layout_ref",layout.wire(),"actual_frame_ref",frameRef.wire(),"actual_bitmap_ref",bitmapRef.wire(),"actual_frame_backing_receipt",Long.toString(frameBacking.receipt()),"actual_bitmap_backing_receipt",Long.toString(bitmapBacking.receipt()),"actual_effect_event_id",Long.toUnsignedString(word("event")),"actual_result_tag",Long.toUnsignedString(word("tag")),"actual_raw_non_owning_readback",true));
         }
         /** Publish only complete independently retained controller words. The
          * payload is made visible before the initialization bitmap. A failed
@@ -95,6 +120,8 @@ final class R8LinuxServiceCallback {
         Ref publish(R8GuardSupervisor supervisor,R8LinuxLinkMeter.CallbackAccess memory,Map<String,Long> words,Ref actualPhase)throws IOException{
             require(!published&&words.keySet().equals(new LinkedHashSet<>(bound.result.ids())),"Actual callback response population differs or was already published");
             supervisor.verifyControllerNativeProof(actualPhase);
+            String lease=Json.text(supervisor.readNativeAdmissionContent(actualPhase).get("lease_id"));
+            require(!lease.isEmpty(),"Actual callback phase lease unavailable");
             Placement p=bound.placement;byte[] response=resultBytes.clone(),bitmap=resultBitmap.clone();
             ByteBuffer payload=buffer(response);for(int i=0;i<bound.result.ids().size();i++)payload.putLong(64+8*i,words.get(bound.result.ids().get(i)));
             Arrays.fill(bitmap,(byte)0xff);
@@ -106,7 +133,7 @@ final class R8LinuxServiceCallback {
             byte[] actual=read(memory::read,p.result()),actualBitmap=read(memory::read,p.resultBitmap());
             require(Arrays.equals(response,actual)&&Arrays.equals(bitmap,actualBitmap),"Actual callback response publication readback differs");
             verifyFrame(bound.result,actual,actualBitmap,p.resultBitmap(),p.instance(),true);
-            return supervisor.retainMetadata("linux-native-service-callback-response",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_RESPONSE","source_site",Long.toString(sourceSite()),"actual_callback_registration_ref",bound.callbackRegistration.wire(),"actual_transport_ref",bound.transport.wire(),"actual_phase_ref",actualPhase.wire(),"actual_result_address",Long.toString(p.result().address()),"actual_result_bitmap_address",Long.toString(p.resultBitmap().address()),"actual_result_sha256",Archive.sha256(actual),"actual_bitmap_sha256",Archive.sha256(actualBitmap),"actual_publication_readback_verified",true));
+            return supervisor.retainMetadata("linux-native-service-callback-response",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_RESPONSE","lease_id",lease,"source_site",Long.toString(sourceSite()),"actual_callback_registration_ref",bound.callbackRegistration.wire(),"actual_transport_ref",bound.transport.wire(),"actual_phase_ref",actualPhase.wire(),"actual_result_address",Long.toString(p.result().address()),"actual_result_bitmap_address",Long.toString(p.resultBitmap().address()),"actual_result_sha256",Archive.sha256(actual),"actual_bitmap_sha256",Archive.sha256(actualBitmap),"actual_publication_readback_verified",true));
         }
     }
 

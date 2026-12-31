@@ -365,6 +365,15 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         slice.reconcile(history,meterProcesses,meterChildren);reconciledNativeHistories.add(history);nativeState=null;return history;
     }
     synchronized void verifyClosedNativeHistory(Ref actualHistory,String operation,ActorRecord initialRoot){History history=history(actualHistory);Map<String,Object> proof=read(actualHistory);require(reconciledNativeHistories.contains(actualHistory)&&"ACTUAL_NATIVE_ACTOR_HISTORY".equals(proof.get("kind"))&&operation.equals(proof.get("operation_id"))&&initialRoot.priorAdmission().wire().equals(proof.get("native_admission_ref"))&&history.complete()&&history.quiescent()&&history.actors().stream().allMatch(a->a.terminal()!=null)&&history.actors().stream().anyMatch(a->a.admission().equals(initialRoot.admission())&&a.priorAdmission().equals(initialRoot.priorAdmission())&&a.birth().equals(initialRoot.birth())),"Actual reconciled native actor retirement history differs from protected root");}
+    synchronized Ref closedNativeHistory(String operation,ActorRecord initialRoot){
+        List<Ref> matching=new ArrayList<>();
+        for(Ref candidate:reconciledNativeHistories){
+            Map<String,Object> actual=read(candidate);
+            if(operation.equals(actual.get("operation_id"))&&initialRoot.priorAdmission().wire().equals(actual.get("native_admission_ref")))matching.add(candidate);
+        }
+        require(matching.size()==1,"Exact reconciled native actor retirement history unavailable");
+        Ref result=matching.get(0);verifyClosedNativeHistory(result,operation,initialRoot);return result;
+    }
     synchronized void nativeUnstarted(NativeAdmission slice,NoCreationObservation actual){
         NativeState n=nativeState(slice);require(n.root==null&&n.children.isEmpty()&&n.actors.isEmpty(),"Native creation already observed or unresolved");
         Ref affirmative=publishUnstarted(rootKey(slice,n.source),slice.priorAdmission(),actual);
