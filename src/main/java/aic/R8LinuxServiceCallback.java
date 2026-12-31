@@ -19,10 +19,10 @@ final class R8LinuxServiceCallback {
     @FunctionalInterface interface ReadMemory {byte[] read(long address,int count)throws IOException;}
     record Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
                   long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
-                  long token,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef){
+                  long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef){
         Source{for(Object v:List.of(evidence,typedIr,siteIdentity,effect,handle,inputValues,authority))Objects.requireNonNull(v);canonicalToken=Map.copyOf(canonicalToken);}
     }
-    record Successor(long token,long originalState,Ref evidence,Map<String,Object> canonicalToken){
+    record Successor(long token,long tokenPayload,long originalState,Ref evidence,Map<String,Object> canonicalToken){
         Successor{Objects.requireNonNull(evidence);canonicalToken=Map.copyOf(canonicalToken);}
     }
     interface SourceAuthority {

@@ -122,11 +122,11 @@ final class R8LinuxServiceTerminalPublisher {
         for(Ref ref:List.of(source.evidence(),source.inputValues(),source.authority()))supervisor.verifyControllerNativeProof(ref);
         supervisor.verifyNativeAdmissionReference(source.typedIr());
         require(source.effect().serviceId().equals(site.source().service())&&lease.reservation.effects().containsKey(source.effect())&&source.handleDescriptor()==call.word("handle")&&source.token()==call.word("effect"),"Actual seek operands or effect lease differ");
-        for(long id:new long[]{source.actor(),source.actorGeneration(),source.scope(),source.worker(),source.workerGeneration(),source.semanticSequence(),source.ordinal(),source.outcomeReservation(),source.outcomeSequence(),source.token(),source.domain(),source.handleDescriptor()})require(id>0,"Actual active service occurrence identity unavailable");
+        for(long id:new long[]{source.actor(),source.actorGeneration(),source.scope(),source.worker(),source.workerGeneration(),source.semanticSequence(),source.ordinal(),source.outcomeReservation(),source.outcomeSequence(),source.token(),source.tokenPayload(),source.domain(),source.handleDescriptor()})require(id>0,"Actual active service occurrence identity unavailable");
         require(source.sequence()>=0&&source.predecessor()>=0&&source.scope()>0&&source.actor()==backing(Role.CONTROL_FRAME).owner(),"Actual owner of ticket-controlled roles differs");
         require((source.predecessorRef()==null)==(source.predecessor()==0),"Actual input token predecessor availability differs");
         if(source.predecessorRef()!=null)supervisor.verifyControllerNativeProof(source.predecessorRef());
-        require(token(source.token(),source.sequence()).equals(source.canonicalToken()),"Actual canonical input token differs");
+        require(token(source.tokenPayload(),source.sequence()).equals(source.canonicalToken()),"Actual canonical input token differs");
     }
     private void initialiseTicket(long id,long generation,long providerAdmission,long reservationId,long retention){
         var run=target.local().binding().runtime();
@@ -146,7 +146,7 @@ final class R8LinuxServiceTerminalPublisher {
         position=Long.parseLong(Json.text(result.facts().get("actual_position")));long originBase=Long.parseLong(Json.text(result.facts().get("actual_origin_base")));
         require(position>=0&&originBase>=0&&position==Math.addExact(originBase,call.word("offset")),"Actual completed seek position differs");
         successor=Objects.requireNonNull(authority.settle(source,event,result,m));supervisor.verifyControllerNativeProof(successor.evidence());
-        require(successor.token()>0&&successor.token()!=source.token()&&token(successor.token(),Math.addExact(source.sequence(),1)).equals(successor.canonicalToken())&&Set.of(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"),R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED"),R8NativeSidecars.enumCode("ENUM_VALUE_STATE","CLOSED")).contains(successor.originalState()),"Actual seek continuation token is not a committed successor");
+        require(successor.token()>0&&successor.token()!=source.token()&&successor.tokenPayload()>0&&successor.tokenPayload()!=source.tokenPayload()&&token(successor.tokenPayload(),Math.addExact(source.sequence(),1)).equals(successor.canonicalToken())&&Set.of(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"),R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED"),R8NativeSidecars.enumCode("ENUM_VALUE_STATE","CLOSED")).contains(successor.originalState()),"Actual seek continuation token is not a committed successor");
         transitionObservation=identity(m);
         receipt(m,"EVENT_IDENTITY_PUBLICATION",identity(m),event,intent,null,true);
         Registered started=receipt(m,"START",identity(m),event,terminalSource,null,true);control.put("start_observation_id",started.bindingId().longValueExact());transition(m,"START_OBSERVED",Map.of());

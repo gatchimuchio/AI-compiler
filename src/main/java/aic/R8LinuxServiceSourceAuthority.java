@@ -85,7 +85,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         require(predecessor!=0,"Actual trusted initial token issuance has not been retained");
         Ref predecessorRef=registry.retainedEvent(n(predecessor));require(predecessorRef!=null,"Actual predecessor effect observation is not durably retained");
         var before=supervisor.readNativeAdmissionContent(predecessorRef);Map<String,Object> continuation=Json.object(before.get("token_out"));
-        Map<String,Object> canonical=canonicalToken(occurrence,domain,call.word("effect"),sequence);
+        long tokenPayload=token.word("payload_ref");Map<String,Object> canonical=canonicalToken(occurrence,domain,tokenPayload,sequence);
         require("KNOWN".equals(continuation.get("kind"))&&canonical.equals(continuation.get("value")),"Actual predecessor did not issue the selected live token");
         Map<String,Object> attrs=Json.object(Json.object(attributes.get("source_syntax")).get("attrs"));Map<String,Object> budget=Json.object(attrs.getOrDefault("declared_limit",attrs.get("budget_ref")));
         var effect=backend.seekEffect(handleKey,Json.text(budget.get("effect_permission_ref")));var origin=R8LinuxServiceEffects.Origin.values()[Math.toIntExact(call.word("origin"))];
@@ -93,7 +93,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         Ref physical=evidence("linux-service-source-readback","ACTUAL_LINUX_SERVICE_SOURCE_READBACK","actual_occurrence_ref",occurrence.proof().wire(),"actual_handle_descriptor_ref",retainBytes("linux-service-handle-descriptor",handle.bytes()).wire(),"actual_capability_payload_ref",retainBytes("linux-service-handle-payload",capability.bytes()).wire(),"actual_token_descriptor_ref",retainBytes("linux-service-token-descriptor",token.bytes()).wire(),"actual_token_payload_ref",retainBytes("linux-service-token-payload",effectToken.bytes()).wire(),"actual_predecessor_ref",predecessorRef.wire(),"actual_handle_admission_ref",actualHandle.evidence().wire());
         Ref values=evidence("linux-service-input-values","ACTUAL_LINUX_SERVICE_INPUT_VALUES","actual_source_ref",physical.wire(),"handle_descriptor",Long.toString(call.word("handle")),"handle",capability.word("handle"),"handle_generation",capability.word("generation"),"offset",Long.toString(call.word("offset")),"origin",origin.name(),"effect_token",canonical);
         Ref authority=evidence("linux-service-input-authority","ACTUAL_LINUX_SERVICE_INPUT_AUTHORITY","actual_source_ref",physical.wire(),"actual_service_binding_ref",service.wire(),"actual_effect_id",effect.effectId(),"actual_effect_resource_id",effect.resourceId(),"actual_handle_admission_ref",actualHandle.evidence().wire(),"actual_authorization_ref",lease.plan.authorization().wire());
-        return new Source(physical,typed,identity,effect,handleKey,call.word("handle"),occurrence.actor(),occurrence.generation(),occurrence.scope(),occurrence.worker(),occurrence.workerGeneration(),occurrence.sequence(),occurrence.ordinal(),occurrence.reservation(),occurrence.outcomeSequence(),call.word("effect"),domainId,sequence,predecessor,canonical,values,authority,predecessorRef);
+        return new Source(physical,typed,identity,effect,handleKey,call.word("handle"),occurrence.actor(),occurrence.generation(),occurrence.scope(),occurrence.worker(),occurrence.workerGeneration(),occurrence.sequence(),occurrence.ordinal(),occurrence.reservation(),occurrence.outcomeSequence(),call.word("effect"),tokenPayload,domainId,sequence,predecessor,canonical,values,authority,predecessorRef);
     }
 
     @Override public synchronized long identity(CallbackAccess access)throws IOException{
@@ -104,7 +104,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     @Override public synchronized Ref begin(Source source,CallbackAccess access)throws IOException{
         require(!pending.containsKey(source.token())&&!settled.containsKey(source.token())&&nextSlot<pool.slots().size(),"Actual successor backing or token already reserved");
         Table table=table(access,DESCRIPTOR);require(table.used()<table.grant().capacity(),"Actual protected continuation descriptor table exhausted");
-        Row prior=find(access,table,source.token());require(prior.word("state")==code("ENUM_VALUE_STATE","LIVE")&&prior.word("owner_actor_id")==source.actor()&&prior.word("scope_id")==source.scope(),"Actual pre-start token custody changed");
+        Row prior=find(access,table,source.token());require(prior.word("state")==code("ENUM_VALUE_STATE","LIVE")&&prior.word("owner_actor_id")==source.actor()&&prior.word("scope_id")==source.scope()&&prior.word("payload_ref")==source.tokenPayload(),"Actual pre-start token custody changed");
         long successor=identity(access);if(table.used()>0)require(rowAt(access,table,table.used()-1).word("descriptor_id")<successor,"Actual successor descriptor identity is not monotone");
         Slot slot=pool.slots().get(nextSlot);Row payload=find(access,table(access,SLICE),slot.id());require(payload.word("generation")==slot.generation()&&payload.word("base")==slot.address()&&payload.word("charge_id")==pool.backing().charge()&&Arrays.equals(access.read(slot.address(),24),new byte[24]),"Actual successor payload reservation differs");
         long address=Math.addExact(table.grant().backing().address().longValueExact(),Math.multiplyExact(table.used(),64));require(Arrays.equals(access.read(address,64),new byte[64]),"Actual successor descriptor slot is not virgin");
@@ -124,15 +124,15 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
             access.compareAndWrite(Math.addExact(prior.address(),24),word(code("ENUM_VALUE_STATE","UNKNOWN")),word(code("ENUM_VALUE_STATE","MOVED")));
             access.compareAndWrite(Math.addExact(successorAddress,24),word(code("ENUM_VALUE_STATE","UNKNOWN")),word(code("ENUM_VALUE_STATE","LIVE")));
         });
-        Map<String,Object> canonical=new LinkedHashMap<>(source.canonicalToken());canonical.put("token_id","token-"+reserved.replacement());canonical.put("sequence",Long.toString(nextSequence));
+        Map<String,Object> canonical=new LinkedHashMap<>(source.canonicalToken());canonical.put("token_id","token-"+reserved.slot().id());canonical.put("sequence",Long.toString(nextSequence));
         Ref proof=evidence("linux-service-token-settlement","ACTUAL_LINUX_SERVICE_TOKEN_SETTLEMENT","actual_source_ref",source.evidence().wire(),"actual_kernel_terminal_ref",terminal.evidence().wire(),"actual_event",Long.toString(event),"actual_original_descriptor_ref",retainBytes("linux-service-original-retired",access.read(prior.address(),64)).wire(),"actual_successor_descriptor_ref",retainBytes("linux-service-successor-live",access.read(successorAddress,64)).wire(),"actual_successor_payload_ref",retainBytes("linux-service-successor-payload",access.read(reserved.slot().address(),24)).wire());
-        Successor successor=new Successor(reserved.replacement(),code("ENUM_VALUE_STATE","MOVED"),proof,canonical);pending.remove(source.token());settled.put(source.token(),successor);return successor;
+        Successor successor=new Successor(reserved.replacement(),reserved.slot().id(),code("ENUM_VALUE_STATE","MOVED"),proof,canonical);pending.remove(source.token());settled.put(source.token(),successor);return successor;
     }
     @Override public synchronized Ref verifyPublication(Source source,Invocation call,CallbackAccess access)throws IOException{
         var successor=Objects.requireNonNull(settled.get(source.token()),"Actual settled successor unavailable");Occurrence actual=occurrence(call.sourceSite(),access);
         require(actual.actor()==source.actor()&&actual.generation()==source.actorGeneration()&&actual.scope()==source.scope()&&actual.sequence()==source.semanticSequence()&&actual.ordinal()==source.ordinal()&&actual.reservation()==source.outcomeReservation(),"Actual publication occurrence differs");
         Table table=table(access,DESCRIPTOR);Row prior=find(access,table,source.token()),next=find(access,table,successor.token());
-        require(prior.word("state")==code("ENUM_VALUE_STATE","MOVED")&&next.word("state")==code("ENUM_VALUE_STATE","LIVE")&&next.word("scope_id")==source.scope()&&next.word("owner_actor_id")==source.actor(),"Actual publication token custody differs");
+        require(prior.word("state")==code("ENUM_VALUE_STATE","MOVED")&&prior.word("payload_ref")==source.tokenPayload()&&next.word("state")==code("ENUM_VALUE_STATE","LIVE")&&next.word("scope_id")==source.scope()&&next.word("owner_actor_id")==source.actor()&&next.word("payload_ref")==successor.tokenPayload(),"Actual publication token custody differs");
         return evidence("linux-service-publication-custody","ACTUAL_LINUX_SERVICE_PUBLICATION_CUSTODY","actual_source_ref",source.evidence().wire(),"actual_successor_ref",successor.evidence().wire(),"actual_occurrence_ref",actual.proof().wire());
     }
 
@@ -189,7 +189,8 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     private void locked(CallbackAccess access,Write action)throws IOException{byte[] zero=new byte[4],one={1,0,0,0};require(Arrays.equals(access.read(Math.addExact(directoryGate(),4),4),zero),"Actual directory lock upper word differs");access.compareAndWrite(directoryGate(),zero,one);try{action.run();}finally{access.compareAndWrite(directoryGate(),one,zero);}}
     private Ref retainBytes(String role,byte[] bytes){return supervisor.retainNativeWitnessBytes(role,"application/octet-stream",bytes);}
     private Ref evidence(String role,String kind,Object... fields){Map<String,Object> body=new LinkedHashMap<>(Json.obj("kind",kind,"identity",lease.plan.identity(),"lease_id",lease.id));for(int i=0;i<fields.length;i+=2)body.put((String)fields[i],fields[i+1]);return supervisor.retainMetadata(role,body);}
-    private Map<String,Object> canonicalToken(Occurrence source,String domain,long token,long sequence){return Json.obj("run",lease.plan.identity(),"actor_id",Long.toString(source.actor()),"actor_generation",Long.toString(source.generation()),"domain",domain,"token_id","token-"+token,"sequence",Long.toString(sequence));}
+    // MOVE changes descriptor custody while preserving the immutable token payload identity.
+    private Map<String,Object> canonicalToken(Occurrence source,String domain,long tokenPayload,long sequence){return Json.obj("run",lease.plan.identity(),"actor_id",Long.toString(source.actor()),"actor_generation",Long.toString(source.generation()),"domain",domain,"token_id","token-"+tokenPayload,"sequence",Long.toString(sequence));}
     private static long actorWord(byte[] data,String kind,String name){return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getLong(Math.toIntExact(R8NativeActorLowering.offset(kind,name)));}
     private static byte[] word(long v){return words(v);}
     private static byte[] words(long... values){ByteBuffer b=ByteBuffer.allocate(Math.multiplyExact(values.length,8)).order(ByteOrder.LITTLE_ENDIAN);for(long value:values)b.putLong(value);return b.array();}
