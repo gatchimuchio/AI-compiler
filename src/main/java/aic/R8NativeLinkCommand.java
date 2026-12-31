@@ -136,6 +136,30 @@ final class R8NativeLinkCommand {
         return renderExports(target,image,exports);
     }
     static void verifyExportDeclaration(Export export,Map<String,Object> declaration){
+        if("ACTUAL_NATIVE_PE_FORWARDER_EXPORT".equals(declaration.get("kind"))){
+            Map<String,Object> artifact=Json.object(declaration.get("provider_artifact_ref"));
+            Map<String,Object> providerExport=Json.object(declaration.get("provider_native_export"));
+            List<Object> actual=Json.array(declaration.get("actual_declarations"));
+            require("SELECTED".equals(declaration.get("state"))&&Set.of("T-WX","T-WA").contains(declaration.get("target"))
+                    &&export.name().equals(declaration.get("native_name"))&&export.targetName().equals(declaration.get("actual_symbol_name"))
+                    &&export.targetName().equals(declaration.get("forwarder_target"))
+                    &&export.targetName().equals(declaration.get("forwarder_module")+"."+declaration.get("forwarder_name"))
+                    &&Objects.equals(export.version(),declaration.get("version"))&&export.version()==null&&export.ordinal()==null
+                    &&declaration.get("ordinal")==null&&!export.noName()&&Boolean.FALSE.equals(declaration.get("noname"))
+                    &&declaration.get("selected_symbol")!=null&&declaration.get("selected_object_ref")!=null
+                    &&declaration.get("selected_object_observation_ref")!=null&&declaration.get("actual_selection_ref")!=null
+                    &&actual.size()==1&&Objects.equals(Json.object(actual.get(0)).get("symbol"),declaration.get("selected_symbol"))
+                    &&Json.object(actual.get(0)).get("declaration_ref")!=null&&Json.object(actual.get(0)).get("original_symbol_plan_ref")!=null
+                    &&declaration.get("provider_dependency_id") instanceof String dependency&&!dependency.isBlank()
+                    &&declaration.get("provider_resolution_ref")!=null&&declaration.get("provider_dependency_lock_ref")!=null
+                    &&declaration.get("import_library_ref")!=null&&declaration.get("import_library_resolution_ref")!=null
+                    &&declaration.get("d10_forwarder_declaration_ref")!=null&&declaration.get("provider_native_declaration_ref")!=null
+                    &&Objects.equals(artifact.get("sha256"),declaration.get("provider_sha256"))
+                    &&Objects.equals(declaration.get("forwarder_name"),providerExport.get("name"))
+                    &&Set.of("CODE","DATA").contains(providerExport.get("kind")),
+                    "Actual PE forwarder export proof does not bind one selected declaration to one locked direct provider export");
+            return;
+        }
         require("ACTUAL_NATIVE_PUBLIC_EXPORT".equals(declaration.get("kind"))&&"SELECTED".equals(declaration.get("state"))
                 &&declaration.get("selected_symbol")!=null&&declaration.get("selected_object_ref")!=null
                 &&declaration.get("actual_selection_ref")!=null&&!Json.array(declaration.get("actual_declarations")).isEmpty()

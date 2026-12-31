@@ -22,6 +22,7 @@ final class R8NativeResolvedCompilation {
         Map<Graph,R8NativeSectionProducer> sections=new IdentityHashMap<>();for(Unit unit:ordered)sections.put(unit.legal().graph(),unit.compilation().sectionsProducer());
         for(Unit unit:ordered)sections.get(unit.legal().graph()).bindDataReexports(resolved,sections);
         for(Unit unit:ordered)sections.get(unit.legal().graph()).bindFunctionReexports(resolved,sections);
+        for(Unit unit:ordered)sections.get(unit.legal().graph()).bindNativeArtifactReexports(resolved);
         for(Unit unit:ordered)sections.get(unit.legal().graph()).prepareGlobalGroups(resolved);
         for(Unit unit:ordered)sections.get(unit.legal().graph()).bindResolvedDataImports(resolved,sections);
         Unit root=byGraph.get(resolved.resolution().root().graph());var sites=new R8NativeActorLowering.Catalog(resolved,ordered.stream().map(Unit::legal).toList());ContentRef siteCatalog=store.putBytes(root.compilation().resolvedArtifactId("semantic-site-catalog"),"application/json",Json.canonicalBytes(sites.wire(),root.compilation().budgetProfile().cap("per_file_bytes"),Math.toIntExact(root.compilation().budgetProfile().cap("parse_depth")),check::check));

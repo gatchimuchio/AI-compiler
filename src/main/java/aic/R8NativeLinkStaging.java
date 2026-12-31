@@ -2,6 +2,7 @@ package aic;
 
 import aic.R8EvidenceStore.ContentRef;
 import aic.R8ObjectModel.*;
+import aic.R8Product.Target;
 import aic.R8StaticLinker.*;
 import aic.R8SymbolJson.Checkpoint;
 
@@ -43,7 +44,12 @@ final class R8NativeLinkStaging {
                     "Actual native object is not the completed selected build occurrence");
             objects.add(actual);var output=actual.emitted();
             sources.add(new Source(actual.id(),output.objectRef(),output.formatRef(),output.sourceMap()));
-            for(var export:actual.exports())exports.add(export.nativeName());
+            for(var export:actual.exports()){
+                if(!export.peForwarder()){exports.add(export.nativeName());continue;}
+                var symbol=actual.symbols().stream().filter(s->s.symbol().id().equals(export.symbolId())).toList();
+                require(symbol.size()==1,"PE forwarder export lacks its exact emitted import symbol");
+                exports.add(symbol.get(0).symbol().name());
+            }
         }
         var bindings=R8NativeLinkBindings.bind(store,target,resolved,objects,startup,budget,prefix+"-bindings",check);
         List<R8StaticLinker.Input> inputs=bindings.objects().values().stream()
@@ -58,6 +64,9 @@ final class R8NativeLinkStaging {
 
     private record PublicCandidate(SymbolId symbol,R8NativeSectionProducer.ExportBinding binding,
                                    R8ObjectWriter.SymbolInput input) {}
+    private record PeForwarder(String module,String targetName,R8NativeLinkBindings.LockedArtifact provider,
+                               R8NativeLinkBindings.LockedArtifact importLibrary,Map<String,Object> export,
+                               Map<String,Object> importBinding,long memberOffset) {}
 
     /** Project explicitly declared exports onto the actual selected native definitions. */
     private static List<R8NativeLinkCommand.Export> publicExports(R8EvidenceStore store,
@@ -67,23 +76,66 @@ final class R8NativeLinkStaging {
         for(SymbolBinding binding:selected.symbols())
             require(resolutions.putIfAbsent(binding.reference(),binding)==null,"Duplicate native selected symbol binding");
         Map<String,List<PublicCandidate>> byName=new LinkedHashMap<>();
+        Map<String,Staged> stagedObjects=new LinkedHashMap<>();
+        for(Staged object:staged.objects())require(stagedObjects.putIfAbsent(object.objectId(),object)==null,"Duplicate staged native object");
+        List<R8NativeLinkCommand.Export> result=new ArrayList<>();
+        var target=objects.get(0).emitted().plan().target();
         for(var object:objects)for(var export:object.exports()){
             check.check();store.verifyPresent(export.proof());
             var found=object.symbols().stream().filter(s->s.symbol().id().equals(export.symbolId())).toList();
             require(found.size()==1,"Declared native export lacks its exact produced symbol");
             var input=found.get(0);var symbol=input.symbol();Map<String,Object> proof=store.readJson(export.proof());
             require("NATIVE_EXPORT_BINDING".equals(proof.get("kind"))&&export.declarationModule().wire().equals(proof.get("declared_module"))&&export.declarationId().equals(proof.get("declared_export_id"))
-                    &&input.planRef().wire().equals(proof.get("actual_symbol_plan"))&&symbol.name().equals(export.nativeName())
-                    &&symbol.definition().equals("SECTION")&&Set.of("GLOBAL","WEAK").contains(symbol.binding()),
-                    "Declared native export differs from its actual object definition");
+                    &&input.planRef().wire().equals(proof.get("actual_symbol_plan")),"Declared native export differs from its actual typed symbol plan");
             SymbolId id=new SymbolId(object.id(),symbol.id());
-            require(bindings.objects().get(object.id()).linkage().containsKey(symbol.id())&&resolutions.containsKey(id),
-                    "Declared native export lacks exact selected linkage");
+            if(export.peForwarder()){
+                require((target==Target.T_WX||target==Target.T_WA)&&symbol.definition().equals("UNDEFINED")
+                        &&Objects.equals(export.forwarderProviderName(),proof.get("native_forwarder_provider_name"))
+                        &&Objects.equals(export.forwarderDependencyId(),proof.get("native_forwarder_dependency_id")),
+                        "Declared PE forwarder differs from its exact native import binding");
+                Linkage linkage=bindings.objects().get(object.id()).linkage().get(symbol.id());
+                SymbolBinding resolution=resolutions.get(id);
+                require(linkage!=null&&export.forwarderDependencyId().equals(linkage.dependencyId())&&resolution!=null
+                        &&resolution.state().equals("NATIVE_DEPENDENCY_REQUIRED")&&resolution.definition()==null
+                        &&export.forwarderDependencyId().equals(resolution.dependencyId()),
+                        "Declared PE forwarder does not retain its exact unresolved native dependency");
+                Map<String,Object> route=store.readJson(ContentRef.read(proof.get("actual_binding_proof")));
+                require("NATIVE_PE_FORWARDER_REEXPORT_DECLARATION".equals(route.get("kind"))
+                        &&target.id.equals(route.get("target"))&&export.forwarderProviderName().equals(route.get("provider_native_name"))
+                        &&export.forwarderDependencyId().equals(route.get("provider_dependency_id")),
+                        "Declared PE forwarder source differs from the selected D10 provider");
+                String providerKind=Json.text(route.get("provider_kind"));
+                PeForwarder forwarder=peForwarder(store,bindings,linkage,export.forwarderProviderName(),symbol.name(),providerKind,check);
+                Staged selectedObject=stagedObjects.get(object.id());
+                require(selectedObject!=null,"Selected PE forwarder import has no actual staged source object");
+                String visibility=Json.text(Json.object(route.get("d10_export_symbol")).get("visibility"));
+                if(Set.of("HIDDEN","INTERNAL").contains(visibility))continue;
+                require(Set.of("DEFAULT","PROTECTED").contains(visibility),"Unrecognized PE re-export visibility");
+                String name=export.nativeName(),targetName=forwarder.targetName();
+                ContentRef publicProof=evidence(store,budget,prefix+"-pe-forwarder-export-"+result.size(),Json.obj(
+                        "kind","ACTUAL_NATIVE_PE_FORWARDER_EXPORT","state","SELECTED","target",target.id,"native_name",name,"actual_symbol_name",targetName,
+                        "version",null,"ordinal",null,"noname",false,"selected_symbol",id.wire(),
+                        "selected_object_ref",selectedObject.object().wire(),"selected_object_observation_ref",selectedObject.observation().wire(),
+                        "actual_selection_ref",staged.selection().wire(),
+                        "actual_declarations",List.of(Json.obj("symbol",id.wire(),"declaration_ref",export.proof().wire(),"original_symbol_plan_ref",input.planRef().wire())),
+                        "forwarder_module",forwarder.module(),"forwarder_name",export.forwarderProviderName(),"forwarder_target",targetName,
+                        "provider_dependency_id",linkage.dependencyId(),"provider_artifact_ref",forwarder.provider().artifact().wire(),
+                        "provider_resolution_ref",forwarder.provider().resolution().wire(),"provider_dependency_lock_ref",forwarder.provider().dependencyLock().wire(),
+                        "provider_sha256",forwarder.provider().artifact().sha256(),"provider_native_export",forwarder.export(),
+                        "provider_native_declaration_ref",route.get("provider_native_declaration_ref"),
+                        "import_library_ref",forwarder.importLibrary().artifact().wire(),"import_library_resolution_ref",forwarder.importLibrary().resolution().wire(),
+                        "import_member_header_offset",forwarder.memberOffset(),"import_binding",forwarder.importBinding(),
+                        "d10_forwarder_declaration_ref",ContentRef.read(proof.get("actual_binding_proof")).wire(),
+                        "d10_export_symbol",route.get("d10_export_symbol")),check);
+                result.add(new R8NativeLinkCommand.Export(name,targetName,null,null,false,publicProof));
+                continue;
+            }
+            require(symbol.name().equals(export.nativeName())&&symbol.definition().equals("SECTION")&&Set.of("GLOBAL","WEAK").contains(symbol.binding())
+                    &&bindings.objects().get(object.id()).linkage().containsKey(symbol.id())&&resolutions.containsKey(id),
+                    "Declared native export lacks exact selected native definition");
             byName.computeIfAbsent(export.nativeName(),unused->new ArrayList<>()).add(new PublicCandidate(id,export,input));
         }
-        Map<String,Staged> stagedObjects=new LinkedHashMap<>();
-        for(Staged object:staged.objects())require(stagedObjects.putIfAbsent(object.objectId(),object)==null,"Duplicate staged native object");
-        List<R8NativeLinkCommand.Export> result=new ArrayList<>();int ordinal=0;
+        int ordinal=0;
         for(var entry:byName.entrySet()){
             check.check();String name=entry.getKey();SymbolId winner=null;String visibility=null;
             List<Map<String,Object>> candidates=new ArrayList<>();
@@ -117,6 +169,56 @@ final class R8NativeLinkStaging {
             result.add(new R8NativeLinkCommand.Export(name,symbol.name(),null,null,false,proof));
         }
         return List.copyOf(result);
+    }
+
+    /** Resolve the exact PE module token through a locked import-library member and its locked DLL. */
+    private static PeForwarder peForwarder(R8EvidenceStore store,R8NativeLinkBindings.Bound bindings,Linkage linkage,
+            String providerName,String importSymbol,String providerKind,Checkpoint check){
+        require(Set.of("FUNCTION","DATA").contains(providerKind)&&linkage.dependencyId()!=null,
+                "PE forwarder lacks a typed native provider dependency");
+        List<R8NativeLinkBindings.LockedArtifact> providers=bindings.nativeArtifacts().stream()
+                .filter(a->a.id().equals(linkage.dependencyId())&&a.role().equals("LOADER_IMAGE")).toList();
+        require(providers.size()==1,"PE forwarder provider is not one exact locked loader image");
+        var provider=providers.get(0);store.verifyPresent(provider.artifact());store.verifyPresent(provider.resolution());
+        List<Map<String,Object>> providerExports=Json.array(provider.nativeObservation().get("exports")).stream().map(Json::object)
+                .filter(e->providerName.equals(e.get("name"))&&(providerKind.equals("FUNCTION")?"CODE":"DATA").equals(e.get("kind"))).toList();
+        require(providerExports.size()==1,"Locked PE provider lacks one direct named export of the requested kind");
+        Map<String,Object> resolution=store.readJson(provider.resolution());
+        Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition"));
+        String absolute=Json.text(acquisition.get("absolute_path"));
+        String base=java.nio.file.Path.of(absolute).getFileName().toString();
+        Map<String,Object> loader=Json.object(provider.nativeObservation().get("loader"));
+        Set<String> moduleNames=new LinkedHashSet<>();moduleNames.add(base.toLowerCase(Locale.ROOT));
+        if(loader.get("export_library") instanceof String exported&&!exported.isBlank())moduleNames.add(exported.toLowerCase(Locale.ROOT));
+        List<PeForwarder> matches=new ArrayList<>();
+        for(var library:bindings.nativeArtifacts()){
+            check.check();if(!library.role().equals("IMPORT_LIBRARY")||!library.loaderProviders().contains(provider.id()))continue;
+            for(Object raw:Json.array(library.nativeObservation().get("members"))){
+                Map<String,Object> member=Json.object(raw);if(!"SHORT_IMPORT".equals(member.get("member_kind")))continue;
+                Map<String,Object> binding=Json.object(member.get("import_binding"));String dll=Json.text(binding.get("dll"));
+                String importType=String.valueOf(binding.get("import_type"));boolean typed=providerKind.equals("FUNCTION")?importType.equals("0")
+                        :Set.of("1","2").contains(importType);
+                if(moduleNames.contains(dll.toLowerCase(Locale.ROOT))&&providerName.equals(binding.get("imported_name"))&&typed
+                        &&Json.array(member.get("eligible_symbols")).contains(importSymbol))
+                    matches.add(new PeForwarder(dll,dll+"."+providerName,provider,library,providerExports.get(0),binding,
+                            exactJsonLong(member.get("header_offset"))));
+            }
+            for(Object raw:Json.array(library.nativeObservation().getOrDefault("long_form_import_bindings",List.of()))){
+                Map<String,Object> binding=Json.object(raw);String dll=Json.text(binding.get("dll"));
+                boolean symbolMatch=providerKind.equals("FUNCTION")?importSymbol.equals(binding.get("public_symbol"))
+                        :importSymbol.equals(binding.get("pointer_symbol"))&&binding.get("public_symbol")==null;
+                if(moduleNames.contains(dll.toLowerCase(Locale.ROOT))&&providerName.equals(binding.get("imported_name"))&&symbolMatch)
+                    matches.add(new PeForwarder(dll,dll+"."+providerName,provider,library,providerExports.get(0),binding,
+                            exactJsonLong(binding.get("member_header_offset"))));
+            }
+        }
+        require(matches.size()==1,"PE forwarder lacks one exact locked import-library-to-DLL symbol binding");
+        return matches.get(0);
+    }
+
+    private static long exactJsonLong(Object value){
+        if(!(value instanceof java.math.BigDecimal number))throw invalid("PE forwarder import-library member offset is not an exact JSON integer");
+        try{return number.longValueExact();}catch(ArithmeticException failure){throw invalid("PE forwarder import-library member offset exceeds the supported range");}
     }
 
     private record Span(long oldOffset, long size, long newOffset, String kind, List<String> sources) {
