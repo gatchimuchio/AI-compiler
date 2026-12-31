@@ -49,10 +49,23 @@ final class R8NativePrivateFrameStorage {
         var active=R8NativeActorLowering.privateFrameRows(b,context,unknown);
         Runtime runtime=runtime(b,context,root,active.activeScope(),unknown);
         int roles=roleCount(entry.args(),entry.result());
-        // Ordinary private calls originate in an actual semantic occurrence. Startup/adapter calls
-        // have a different (non-semantic) evidence reservation and must use their installed route.
         if(!parentKind.equals("FUNCTION_FRAME"))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Nonsemantic private frame allocation requires its admitted adapter reservation");
         MemoryRun events=memoryEvents(b,runtime,roles,refused,unknown);
+        return reservePacket(b,root,entry,parentKind,identities,beforeEffectObservation,immutablePlan,active,runtime,events,refused,unknown);
+    }
+    /** Root adapters have an actual THREAD owner, with canonical absent semantic occurrence. */
+    static Reservation reserveAdapter(R8WordBuilder b,NativeContext context,Root root,FunctionEntry entry,
+                                     CallIdentity identities,Reg beforeEffectObservation,Reg immutablePlan,Reg sourceSite,Label refused,Label unknown){
+        R8NativeFrameAdmission.verifyRoot(b,context,root,unknown);nonzero(b,beforeEffectObservation,refused);
+        var active=R8NativeActorLowering.privateFrameRows(b,context,unknown);Runtime runtime=runtime(b,context,root,active.activeScope(),unknown);
+        int count=roleCount(entry.args(),entry.result());
+        MemoryRun events=R8NativeOperationEvents.reserveAdapterMemory(b,runtime,R8NativeOperationEvents.roots(b,context,unknown),root,sourceSite,count,refused,unknown);
+        return reservePacket(b,root,entry,"THREAD",identities,beforeEffectObservation,immutablePlan,active,runtime,events,refused,unknown);
+    }
+    private static Reservation reservePacket(R8WordBuilder b,Root root,FunctionEntry entry,String parentKind,CallIdentity identities,
+                                             Reg beforeEffectObservation,Reg immutablePlan,R8NativeActorLowering.PrivateFrameRows active,Runtime runtime,
+                                             MemoryRun events,Label refused,Label unknown){
+        int roles=roleCount(entry.args(),entry.result());
         // Reserve all identities before taking the directory gate. A consumed but unused identity is
         // never reissued; no ledger lock is acquired while the memory directory is held.
         var ids=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(3L+roles),refused);
@@ -167,8 +180,19 @@ final class R8NativePrivateFrameStorage {
         var roots=R8NativeOperationEvents.roots(b,context,unknown);var current=R8NativeActorLowering.cleanupIdentity(b,context,unknown);
         equal(b,current.actorScope(),role.region().scope(),unknown);
         Reg occurrence=R8NativeActorLowering.privateFrameOccurrence(b,context,current.frameDepth(),unknown),site=field(b,occurrence,"StepOccurrenceRecord","semantic_site");nonzero(b,site,unknown);
-        MemoryRun event=R8NativeOperationEvents.reserveMemory(b,runtime,roots,current,site,1,unknown,unknown);Reg release=loadWord(b,event.first(),0);
-        releaseRole(b,context,root,role,release,unknown);Reg gate=directoryLock(b,root.directory());Label bad=b.label("private-release-observation-invalid"),done=b.label("private-release-observation-ready");acquire(b,gate);
+        MemoryRun event=R8NativeOperationEvents.reserveMemory(b,runtime,roots,current,site,1,unknown,unknown);
+        return releaseObserved(b,context,root,role,event,unknown);
+    }
+    /** Root caller is still admitted after the child has restored its actual depth. */
+    static Reg releaseAdapterRole(R8WordBuilder b,NativeContext context,Root root,RoleBacking role,Reg site,Label unknown){
+        R8NativeFrameAdmission.verifyRoot(b,context,root,unknown);Runtime runtime=runtime(b,context,root,role.region().scope(),unknown);
+        var roots=R8NativeOperationEvents.roots(b,context,unknown);
+        MemoryRun event=R8NativeOperationEvents.reserveAdapterMemory(b,runtime,roots,root,site,1,unknown,unknown);
+        return releaseObserved(b,context,root,role,event,unknown);
+    }
+    private static Reg releaseObserved(R8WordBuilder b,NativeContext context,Root root,RoleBacking role,MemoryRun event,Label unknown){
+        Reg release=loadWord(b,event.first(),0);releaseRole(b,context,root,role,release,unknown);
+        Reg gate=directoryLock(b,root.directory());Label bad=b.label("private-release-observation-invalid"),done=b.label("private-release-observation-ready");acquire(b,gate);
         Reg row=R8NativeOperationEvents.memoryRow(b,event,bad),allocation=lookup(b,table(b,root.directory(),"AllocationHeader",bad),role.region().allocation(),bad);
         constant(b,field(b,allocation,"AllocationHeader","state"),R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","RETIRED"),bad);
         R8NativeOperationEvents.publishMemory(b,event,row,8,List.of(role.region().allocation(),role.region().generation(),role.exclusiveReservation(),role.region().receipt(),role.region().address(),b.literal(role.extent()),role.region().charge()),bad);

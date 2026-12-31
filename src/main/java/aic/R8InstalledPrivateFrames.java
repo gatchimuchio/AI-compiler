@@ -35,6 +35,9 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
     private final Map<R8WordBuilder,Reg> retirementEvidence=new IdentityHashMap<>();
     private record PhysicalPreparation(R8NativeSemanticReceiptAdmission.Facts facts,Reg retention,CallIdentity identities,R8NativePlanProducer.Call compiled){}
     private final Map<R8WordBuilder,Map<String,PhysicalPreparation>> physicalPreparations=new IdentityHashMap<>();
+    private record AdapterPreparation(Root root,R8NativePlanProducer.Call compiled,Reg plan,SourceKind kind,Reg sourceObservation,
+                                      R8NativeAdapterReceiptAdmission.Facts facts,Reg retention,R8NativePrivateFrameStorage.Reservation storage){}
+    private final Map<R8WordBuilder,Map<String,AdapterPreparation>> adapterPreparations=new IdentityHashMap<>();
     private R8NativePrivateReceiptStartup startup;
 
     R8InstalledPrivateFrames(R8NativeCompilerMaterial.Installation installation,R8EvidenceStore store){
@@ -50,7 +53,7 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
     @Override public void registerOwningExternalSemanticCall(FunctionCall actual,ContentRef registration){throw unavailable("Actual external semantic receipt grant unavailable");}
     @Override public void registerOwningExternalLifecycle(FunctionCall actual,ContentRef registration){throw unavailable("Actual external lifecycle receipt grant unavailable");}
     @Override public Map<Role,EntryRegion> entryRegions(FunctionEntry entry){
-        EnumMap<Role,EntryRegion> roles=new EnumMap<>(Role.class);EntryRegion kind=new EntryRegion("HEAP","FUNCTION_FRAME");
+        EnumMap<Role,EntryRegion> roles=new EnumMap<>(Role.class);EntryRegion kind=new EntryRegion("HEAP","CALLER");
         roles.put(Role.ARGUMENT_FRAME,kind);roles.put(Role.RESULT_FRAME,kind);
         if(entry.args().initBitmapBytes()>0)roles.put(Role.ARGUMENT_BITMAP,kind);
         if(entry.result().initBitmapBytes()>0)roles.put(Role.RESULT_BITMAP,kind);return Map.copyOf(roles);
@@ -189,7 +192,113 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
         return new R8NativePrivateReceipts.Reservation(new Ticket(prepared.actualTicket(),physical.generation()),actual.ticket(),origin,callee,
                 facts.stackGrant(),admitted.retention(),physical.backing());
     }
-    @Override public R8NativePrivateReceipts.Reservation adapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg plan,SourceKind kind,Reg observation,Label refused){throw unavailable("Actual adapter source receipt reservation unavailable");}
+    /** Exact source-bound precharged root native adapter. The emitted function is still invoked through the ordinary protected CallPlan. */
+    Calling prepareAdapter(R8WordBuilder b,Root root,R8NativePlanProducer.Call call,Reg plan,SourceKind kind,Reg sourceObservation,Label refused,Label unknown){
+        if(startup==null)throw unavailable("Actual native receipt endpoint unavailable");
+        long lifecyclePhase=verifyAdapterPlan(call.actual(),kind);
+        FunctionEntry entry=call.actual().entry();
+        if(java.util.stream.Stream.concat(entry.args().slots().stream(),entry.result().slots().stream()).anyMatch(slot->!R8NativeFunctionTransport.plainType(entry.graph(),slot.type())))
+            throw unavailable("Actual native adapter argument/result custody provider unavailable");
+        Reg zero=b.literal(0);NativeContext caller=new NativeContext(root.context(),plan,zero,zero);
+        var ids=R8NativePrivateFrameStorage.callIdentity(b,caller,root,refused);
+        var facts=R8NativeAdapterReceiptAdmission.observe(b,caller,root,call,plan,kind,lifecyclePhase,sourceObservation,ids,refused);
+        Reg retention=R8NativePrivatePhaseRetention.reserveAdapter(b,caller,root,grant(b,root,refused),ids,sourceObservation,kind,facts.observation(),
+                identities(b,root,R8NativePrivatePhaseRetention.ticketBytes()/EVENT,refused),refused);
+        var storage=R8NativePrivateFrameStorage.reserveAdapter(b,caller,root,entry,ids,retention,plan,facts.observation(),refused,unknown);
+        var pending=adapterPreparations.computeIfAbsent(b,ignored->new LinkedHashMap<>());
+        if(pending.putIfAbsent(ids.ticket().register().name(),new AdapterPreparation(root,call,plan,kind,sourceObservation,facts,retention,storage))!=null)
+            throw unavailable("Repeated native adapter frame reservation");
+        return storage.calling();
+    }
+    private long verifyAdapterPlan(FunctionCall call,SourceKind kind){
+        store.verifyPresent(call.authority().source());Map<String,Object> actual=store.readJson(call.authority().source());
+        boolean admitted=switch(kind){
+            case ADMITTED_NATIVE_EXPORT,ADMITTED_STARTUP_ENTRY->"AIC.NativeRegisteredIncoming/1".equals(actual.get("schema"))
+                    &&"COMPILE_PLAN".equals(actual.get("state"))
+                    &&(kind==SourceKind.ADMITTED_NATIVE_EXPORT?"NATIVE_EXPORT_WRAPPER":"STARTUP").equals(actual.get("kind"))
+                    &&call.authority().siteId().equals(actual.get("site_id"))
+                    &&call.entry().function().id().equals(actual.get("function_id"))&&call.entry().ref().wire().equals(actual.get("function_entry_ref"));
+            case ADMITTED_MODULE_LIFECYCLE->call.authority().siteId().equals(actual.get("occurrence_id"))
+                    &&call.entry().function().id().equals(actual.get("function_id"))&&call.entry().function().signature().id().equals(actual.get("signature_id"))
+                    &&Set.of("INIT","FINI").contains(actual.get("phase"));
+            default->false;
+        };
+        if(!admitted)throw unavailable("Actual registered typed root adapter CallPlan source differs from selected source");
+        return kind==SourceKind.ADMITTED_MODULE_LIFECYCLE?("INIT".equals(actual.get("phase"))?1:2):0;
+    }
+    private AdapterPreparation prepared(R8WordBuilder b,Reg ticket){
+        var pending=adapterPreparations.get(b);var actual=pending==null?null:pending.get(ticket.register().name());
+        if(actual==null)throw unavailable("Actual installed root adapter reservation unavailable");
+        return actual;
+    }
+    @Override public R8NativePrivateReceipts.Reservation adapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg plan,SourceKind kind,Reg observation,Label refused){
+        var prepared=prepared(b,actual.ticket().ticket());var facts=prepared.facts();var physical=prepared.storage();
+        if(prepared.compiled().actual()!=call||prepared.kind()!=kind||!physical.calling().equals(actual))
+            throw unavailable("Actual root adapter and admitted backing differ");
+        equal(b,root.context(),prepared.root().context(),refused);equal(b,plan,prepared.plan(),refused);
+        equal(b,observation,prepared.sourceObservation(),refused);equal(b,physical.module(),facts.module(),refused);
+        Reg zero=b.literal(0);FrameTicket frame=actual.ticket();
+        var origin=new Source(kind,facts.authority(),facts.observation(),zero,zero,zero,observation,zero,physical.parentIdentity(),physical.parentLifetime());
+        var callee=new Callee(call,plan,facts.module(),facts.generation(),facts.cleanup(),facts.continuation(),zero);
+        return new R8NativePrivateReceipts.Reservation(new Ticket(frame.ticket(),physical.generation()),frame,origin,callee,facts.stackGrant(),prepared.retention(),physical.backing());
+    }
+    /** A fixed, copyable argument packet has no managed custody mutation. Both observations still
+     * come from the exact reserved protected ticket phase log and are published under its existing gate. */
+    FrameTicket startAdapter(R8WordBuilder b,NativeContext context,FrameTicket ticket,R8NativeCallBorrow.ArgumentReceipt receipt,Label unknown){
+        var actual=prepared(b,ticket.ticket());Root root=actual.root();Handle handle=startup.current(b,root,unknown);
+        equal(b,context.context(),root.context(),unknown);equal(b,context.plan(),actual.plan(),unknown);
+        Reg gate=handle.gate();Label bad=b.label("adapter-argument-custody-unresolved"),ready=b.label("adapter-argument-custody-known");acquire(b,gate);
+        Ticket selected=new Ticket(ticket.ticket(),actual.storage().generation());var g=grant(b,root,bad);
+        Reg start=R8NativePrivatePhaseRetention.adapterArgumentObservationLocked(b,handle,g,context,selected,Phase.DEPTH_RESERVED,bad);
+        receipt.observe(b,root.directory(),gate,true,start,bad);
+        Reg committed=R8NativePrivatePhaseRetention.adapterArgumentObservationLocked(b,handle,g,context,selected,Phase.ARGUMENT_START,bad);
+        receipt.observe(b,root.directory(),gate,false,committed,bad);
+        Reg row=R8NativePrivateReceipts.observationRowLocked(b,handle,selected,bad);
+        equal(b,R8NativePrivateReceipts.observationWord(b,row,"argument_start"),start,bad);
+        equal(b,R8NativePrivateReceipts.observationWord(b,row,"argument_custody_committed"),committed,bad);
+        equal(b,R8NativePrivateReceipts.observationWord(b,row,"phase"),R8NativePrivateReceipts.phaseValue(b,Phase.ARGUMENTS_COMMITTED),bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        return new FrameTicket(ticket.ticket(),ticket.reservation(),start,committed,ticket.parentScope(),ticket.recipientScope(),ticket.recipientIdentity(),ticket.recipientLifetime(),ticket.parentDepth(),ticket.reservedBefore(),ticket.unknownHold());
+    }
+    /** The wrapper may consume only the actual one-shot claimed terminal observation. */
+    Reg observeAdapterReturn(R8WordBuilder b,Root root,FrameTicket ticket,Reg status,Label unknown){
+        var actual=prepared(b,ticket.ticket());equal(b,root.context(),actual.root().context(),unknown);
+        Handle handle=startup.current(b,root,unknown);Reg gate=handle.gate();Label bad=b.label("adapter-callee-terminal-unresolved"),ready=b.label("adapter-callee-terminal-observed");acquire(b,gate);
+        Reg row=R8NativePrivateReceipts.observationRowLocked(b,handle,new Ticket(ticket.ticket(),actual.storage().generation()),bad);
+        equal(b,R8NativePrivateReceipts.observationWord(b,row,"phase"),R8NativePrivateReceipts.phaseValue(b,Phase.CALLER_RECONCILE_PENDING),bad);
+        equal(b,R8NativePrivateReceipts.observationWord(b,row,"terminal_status"),status,bad);
+        Reg terminal=R8NativePrivateReceipts.observationWord(b,row,"callee_terminal");nonzero(b,terminal,bad);
+        nonzero(b,R8NativePrivateReceipts.observationWord(b,row,"caller_claim"),bad);
+        nonzero(b,R8NativePrivateReceipts.observationWord(b,row,"caller_reconciliation_start"),bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return terminal;
+    }
+    /** Fixed-value caller reconciliation retains an exact readback of the claimed typed packet
+     * before protected release starts. The source is a native boundary event, not a semantic step. */
+    Reg finishAdapter(R8WordBuilder b,Root root,FrameTicket ticket,Reg origin,Reg expectedTerminal,Label unknown){
+        var actual=prepared(b,ticket.ticket());equal(b,root.context(),actual.root().context(),unknown);
+        Frames frames=actual.storage().calling().frames();var entry=actual.compiled().actual().entry();
+        NativeContext context=new NativeContext(root.context(),actual.plan(),frames.arguments().address(),frames.result().address());
+        var runtime=new R8NativeArenaAllocator.Runtime(context,R8NativeOperationGuardRoot.validatedArenaDirectory(b,context,unknown),root.actor(),ticket.parentScope());
+        var events=R8NativeOperationEvents.reserveAdapterMemory(b,runtime,R8NativeOperationEvents.roots(b,context,unknown),root,actual.facts().observation(),1,unknown,unknown);
+        var handle=startup.current(b,root,unknown);Reg gate=handle.gate();Label bad=b.label("adapter-return-reconciliation-unresolved"),ready=b.label("adapter-return-reconciled");acquire(b,gate);
+        Reg row=R8NativePrivateReceipts.observationRowLocked(b,handle,new Ticket(ticket.ticket(),actual.storage().generation()),bad);
+        equal(b,R8NativePrivateReceipts.observationWord(b,row,"phase"),R8NativePrivateReceipts.phaseValue(b,Phase.CALLER_RECONCILE_PENDING),bad);
+        constant(b,R8NativePrivateReceipts.observationWord(b,row,"terminal_status"),0,bad);
+        equal(b,R8NativePrivateReceipts.observationWord(b,row,"callee_terminal"),expectedTerminal,bad);nonzero(b,expectedTerminal,bad);
+        equal(b,R8NativePrivateReceipts.observationWord(b,row,"terminal_origin"),origin,bad);
+        Reg staged=R8NativePrivateReceipts.observationWord(b,row,"result_packet_staged");nonzero(b,staged,bad);
+        var result=frames.result();var bitmap=frames.resultBitmap();
+        R8NativeFrameAdmission.verifyBackingLocked(b,root,result,entry.result().totalBytes(),entry.result().alignment(),true,bad);
+        if(bitmap!=null)R8NativeFrameAdmission.verifyBackingLocked(b,root,bitmap,entry.result().initBitmapBytes(),1,true,bad);
+        var packet=R8NativeValueFrame.bindFrame(b,entry.result(),result.address(),root.instance(),result.space(),bitmap==null?result.space():bitmap.space(),bad);
+        if(bitmap!=null)equal(b,packet.bitmap(),bitmap.address(),bad);else constant(b,packet.bitmap(),0,bad);
+        var header=R8NativeValueFrame.readPacketHeader(b,packet,bad);equal(b,header.origin(),origin,bad);
+        Reg event=R8NativeOperationEvents.memoryRow(b,events,bad),observation=loadWord(b,event,0);
+        R8NativeOperationEvents.publishMemory(b,events,event,R8NativeOperationEvents.PRIVATE_ADAPTER_RECONCILIATION,
+                List.of(ticket.ticket(),ticket.reservation(),expectedTerminal,staged,origin,result.allocation(),result.address(),
+                        b.literal(entry.result().totalBytes()),header.kind(),header.typeIndex()),bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return observation;
+    }
     Reg reserveTicketRetention(R8WordBuilder b,NativeContext context,Root root,R8NativePrivateFrameStorage.CallIdentity ids,Reg sourceObservation,Label refused){
         return R8NativePrivatePhaseRetention.reserve(b,context,root,grant(b,root,refused),ids,sourceObservation,identities(b,root,R8NativePrivatePhaseRetention.ticketBytes()/EVENT,refused),refused);
     }
@@ -204,5 +313,10 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
     @Override public void transitionLocked(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Phase to,Reg observation,Map<String,Reg> observed,Label unknown){R8NativePrivatePhaseRetention.transitionLocked(b,handle,grant(b,handle.root(),unknown),ticket,from,to,observation,observed,unknown);}
     @Override public void holdUnknownLocked(R8WordBuilder b,Handle handle,Ticket ticket,Reg prior,Reg observation,Map<String,Reg> observed,Label unknown){R8NativePrivatePhaseRetention.holdLocked(b,handle,grant(b,handle.root(),unknown),ticket,prior,observation,observed,unknown);}
     @Override public void roleReleaseLocked(R8WordBuilder b,Handle handle,Ticket ticket,Role role,Reg observation,Label unknown){R8NativePrivatePhaseRetention.releaseLocked(b,handle,grant(b,handle.root(),unknown),ticket,role,observation,unknown);}
-    @Override public Reg releaseRole(R8WordBuilder b,NativeContext context,Root root,Ticket ticket,RoleBacking role,Label unknown){throw unavailable("Actual adapter backing release authority unavailable");}
+    @Override public Reg releaseRole(R8WordBuilder b,NativeContext context,Root root,Ticket ticket,RoleBacking role,Label unknown){
+        var actual=prepared(b,ticket.id());
+        if(!actual.storage().backing().contains(role))throw unavailable("Actual installed adapter release role differs from its reservation");
+        equal(b,root.context(),actual.root().context(),unknown);equal(b,ticket.generation(),actual.storage().generation(),unknown);
+        return R8NativePrivateFrameStorage.releaseAdapterRole(b,context,root,role,actual.facts().observation(),unknown);
+    }
 }

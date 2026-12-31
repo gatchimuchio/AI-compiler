@@ -98,8 +98,11 @@ final class R8NativeTargetInstallation {
         if(!(parsed instanceof Map<?,?>))return List.copyOf(refs);
         Object selection=Json.object(parsed).get("native_target_installation");if(selection==null)return List.copyOf(refs);
         Map<String,Object> selected=Json.object(selection);
-        require(selected.keySet().equals(Set.of("target_id","page_observation","stack_bound_bytes","frame_pointer_policy","resolver","stack_probe")),"Malformed actual selected target SDK installation");
+        Set<String> required=Set.of("target_id","page_observation","stack_bound_bytes","frame_pointer_policy","resolver","stack_probe");
+        Set<String> allowed=new LinkedHashSet<>(required);allowed.add("export_conversion_sources");
+        require(selected.keySet().containsAll(required)&&allowed.containsAll(selected.keySet()),"Malformed actual selected target SDK installation");
         same(t.id,selected.get("target_id"),"Selected SDK installation target differs");
+        if(selected.containsKey("export_conversion_sources"))publishExportSources(host,retain,refs,Json.array(selected.get("export_conversion_sources")),target);
         long bound=R8Budget.unsigned(selected.get("stack_bound_bytes"));require(bound>0&&bound<=host.grant.profile().compilationNativeCap("native_memory"),"Target SDK compile-time stack bound exceeds adopted geometry");
         String frame=text(selected,"frame_pointer_policy");require(Set.of("REQUIRED","WHEN_NEEDED").contains(frame),"Exact target frame-pointer policy unavailable");
         byte[] pageBytes=R8GuardLauncher.readPinnedMetadata(pin(selected.get("page_observation")));
@@ -122,6 +125,27 @@ final class R8NativeTargetInstallation {
             metadata(retain,refs,SDK_PROOF,Json.obj("kind","SDK_IDENTITY","status","ADMITTED","target_profile",target,"actual_observation_ref",observation.wire()));
         }
         return List.copyOf(refs);
+    }
+    /** Import only exact conversion/declaration/related evidence pins selected by the independently
+     * approved installed target SDK identity. An IR reference never authorizes reading a path. */
+    private static void publishExportSources(R8HostProviders.Bound host,R8HostProviders.ProviderEvidence retain,
+                                             List<Map<String,Object>> refs,List<Object> selected,Map<String,Object> target){
+        var budget=host.grant.profile();
+        require(selected.size()<=budget.cap("record_count")&&selected.size()<=budget.cap("total_file_count"),"Actual selected native export source population exceeds the admitted limits");
+        Set<String> digests=new HashSet<>();long total=0;
+        for(Object value:selected){
+            var pinned=pin(value);
+            require(digests.add(pinned.sha256()),"Repeated independently selected native export source digest");
+            require(pinned.sizeBytes()<=budget.cap("per_file_bytes"),"Actual selected native export source exceeds admitted file limit");
+            total=Math.addExact(total,pinned.sizeBytes());
+            require(total<=budget.cap("aggregate_input_bytes"),"Actual selected native export sources exceed admitted input bound");
+            byte[] exactBytes=R8GuardLauncher.readPinnedMetadata(pinned);Map<String,Object> document=Json.object(Json.parse(exactBytes));
+            if("NativeAbiLayoutDeclaration".equals(document.get("kind")))
+                same(target,document.get("target_profile"),"Actual approved native export layout target differs");
+            Ref actual=exact(retain,refs,"native-target-export-"+pinned.sha256(),exactBytes);
+            same(pinned.sha256(),actual.sha256(),"Actual guarded native export evidence digest differs");
+            require(pinned.sizeBytes()==actual.sizeBytes(),"Actual guarded native export evidence extent differs");
+        }
     }
     private static ContentRef source(R8EvidenceStore store,Map<String,Object> provider,String id,String mediaType,boolean optional){
         List<Ref> selected=Json.array(provider.get("source_evidence_refs")).stream().map(Ref::read).filter(x->id.equals(x.artifactId())).toList();

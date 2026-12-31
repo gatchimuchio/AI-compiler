@@ -133,6 +133,17 @@ final class R8NativeProtectedCalls {
         if(R8NativeActorReaperThunk.required(lifecycle.resolved)){reaper=R8NativeActorReaperThunk.register(producer,legal,lifecycle,startupSelection,Objects.requireNonNull(material.runtimeReaper(lifecycle.resolved)),ids,check);bodies.add(R8NativeActorReaperThunk.select(reaper,this,ids,check));}
         bodies.add(R8NativeStartupEntry.select(legal,producer,this,startupSelection,lifecycle,environment,reaper,ids,check));return List.copyOf(bodies);
     }
+    record StartupRoot(R8NativeRuntimeRoot.WorkerSlot slot,R8NativeRuntimeTablesBootstrap.StartupMaterial material){}
+    StartupRoot startupRootAdmission(R8WordBuilder b,R8NativeRuntimeTablesBootstrap.StartupSource source,Label refused){
+        var slot=R8NativeRuntimeRoot.slot(b,endpoint,rootAuthority,ids,refused);
+        var actual=Objects.requireNonNull(source.initialization(b,endpoint,slot,refused));
+        return new StartupRoot(slot,actual);
+    }
+    Root initializeStartupRoot(R8WordBuilder b,StartupRoot actual,Label unknown){
+        Root root=actual.material().root();
+        R8NativeRuntimeRoot.initialize(b,endpoint,actual.slot(),root,actual.material().context(),unknown);
+        receiptStartup.initializeProcess(b,root,root.observation(),unknown);return root;
+    }
     Root initializeStartupRoot(R8WordBuilder b,R8NativeRuntimeTablesBootstrap.StartupSource source,Reg guardedStartup,Label unknown){
         Root root=R8NativeRuntimeTablesBootstrap.emitInitialize(b,endpoint,source,ids,unknown);
         receiptStartup.initializeProcess(b,root,guardedStartup,unknown);return root;

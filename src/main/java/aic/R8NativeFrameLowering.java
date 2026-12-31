@@ -29,6 +29,7 @@ final class R8NativeFrameLowering {
     /** A separate function entry prevents a body backedge from executing the prologue twice. */
     static Applied apply(MachineFunction allocated,Plan plan,ProbeBinding probe,Supplier<String> ids,R8SymbolJson.Checkpoint checkpoint,String bodyEntry){
         if(!allocated.id().equals(plan.request().functionId())||allocated.blocks().isEmpty())throw invalid("Physical function/frame identity differs");
+        allocated=bindFrameExtents(allocated,plan,checkpoint);
         Emission emission=emit(plan,probe,ids,checkpoint);String begin=plan.request().beginLabel(),end=plan.request().endLabel();if(begin.equals(bodyEntry)||end.equals(bodyEntry))throw invalid("Frame and body entry/exit labels must be distinct");
         List<Block> body=new ArrayList<>();Block entry=null;Map<String,Block> exits=new LinkedHashMap<>();for(Block block:allocated.blocks()){
             checkpoint.check();if(block.labels().contains(begin)||block.labels().contains(end))throw invalid("Reserved frame boundary label already used by body");
@@ -40,6 +41,41 @@ final class R8NativeFrameLowering {
         String entryEdge=ids.get();Block physicalEntry=body.get(0);List<String> incoming=new ArrayList<>(physicalEntry.incomingEdges());incoming.add(entryEdge);body.set(0,new Block(physicalEntry.id(),physicalEntry.sectionId(),physicalEntry.labels(),incoming,physicalEntry.successorEdges(),physicalEntry.instructions()));
         List<Block> blocks=new ArrayList<>();blocks.add(new Block(ids.get(),entry.sectionId(),List.of(begin),List.of(),List.of(entryEdge),emission.prologue()));blocks.addAll(body);
         blocks.add(new Block(ids.get(),entry.sectionId(),List.of(end),List.of(),List.of(),List.of()));return new Applied(allocated.withBlocks(allocated.frameRef(),blocks),emission);
+    }
+    /** Bind only the exact compiler-owned late literal sequence. Allocation/spills may
+     * insert physical instructions between parts, so keep every actual register operand,
+     * definition, use, source and instruction ID; replace the validated immediate alone. */
+    private static MachineFunction bindFrameExtents(MachineFunction function,Plan plan,R8SymbolJson.Checkpoint check){
+        var pattern=java.util.regex.Pattern.compile("^(.+-frame-extent-[0-9]+-part-)([0-9]+)$");
+        Map<String,Integer> parts=new LinkedHashMap<>();
+        Reg dummy=new Reg(new Register("VIRTUAL","frame-extent-binding", "GPR",64));
+        var counter=new java.util.concurrent.atomic.AtomicInteger();
+        List<Instruction> zero=R8MirForms.expand(plan.request().target(),"LITERAL",Map.of("d",dummy,"value",new Imm(BigInteger.ZERO,64,"BIT_PATTERN")),()->"frame-zero-"+counter.getAndIncrement(),List.of(),List.of());
+        List<Instruction> actual=R8MirForms.expand(plan.request().target(),"LITERAL",Map.of("d",dummy,"value",new Imm(BigInteger.valueOf(plan.nativeBytes()),64,"BIT_PATTERN")),()->"frame-value-"+counter.getAndIncrement(),List.of(),List.of());
+        if(zero.size()!=actual.size())throw invalid("Native frame extent literal population differs");
+        List<Block> blocks=new ArrayList<>();
+        for(Block block:function.blocks()){
+            List<Instruction> instructions=new ArrayList<>();
+            for(Instruction instruction:block.instructions()){
+                check.check();var marker=pattern.matcher(instruction.id());
+                if(!marker.matches()){instructions.add(instruction);continue;}
+                String key=marker.group(1);int part=Integer.parseInt(marker.group(2));
+                if(part!=parts.getOrDefault(key,0)||part>=zero.size())throw invalid("Incomplete or reordered native frame extent literal");
+                Instruction before=zero.get(part),after=actual.get(part);
+                if(!instruction.opcodeId().equals(before.opcodeId())||!before.opcodeId().equals(after.opcodeId())||instruction.operands().size()!=before.operands().size()||before.operands().size()!=after.operands().size())throw invalid("Actual frame extent literal opcode differs");
+                List<Operand> operands=new ArrayList<>();
+                for(int i=0;i<instruction.operands().size();i++){
+                    Operand selected=instruction.operands().get(i),original=before.operands().get(i),bound=after.operands().get(i);
+                    if(original instanceof Imm){if(!original.equals(selected)||!(bound instanceof Imm))throw invalid("Actual frame extent literal placeholder differs");operands.add(bound);}
+                    else{if(!(original instanceof Reg)||!(selected instanceof Reg)||!(bound instanceof Reg))throw invalid("Actual frame extent literal physical operand differs");operands.add(selected);}
+                }
+                instructions.add(new Instruction(instruction.id(),instruction.mnemonic(),instruction.opcodeId(),operands,instruction.features(),instruction.defs(),instruction.uses(),instruction.implicitEffects(),instruction.sourceIds(),instruction.chargeSiteIds()));
+                parts.put(key,part+1);
+            }
+            blocks.add(block.withInstructions(instructions));
+        }
+        for(int count:parts.values())if(count!=zero.size())throw invalid("Native frame extent literal was not fully retained");
+        return function.withBlocks(function.frameRef(),blocks);
     }
     private static AicException invalid(String reason){return new AicException("E_ARTIFACT_CONFLICT",reason);}
     private static AicException blocked(String reason){return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}

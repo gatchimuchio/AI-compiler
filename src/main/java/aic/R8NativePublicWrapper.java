@@ -39,8 +39,8 @@ final class R8NativePublicWrapper {
     record Finished(Slot value,Reg evidence){Finished{Objects.requireNonNull(evidence);}}
     /** Actual provider controls native caller admission, typed boundary conversion, ownership and terminal settlement. */
     interface Provider extends R8NativeAbiTransfer.CopyOutAuthority,R8NativeCursorDecode.FixedBoundaryAuthority {
-        Admission admit(R8WordBuilder b,Binding binding,Root independentlyAdmitted,Label denied,Label unknown);
-        Prepared prepare(R8WordBuilder b,Binding binding,Admission admission,R8NativeAbiTransfer.Arguments arguments,List<Slot> decoded,Label denied,Label unknown);
+        Admission admit(R8WordBuilder b,Binding binding,Root independentlyAdmitted,Reg actualPlan,Reg frameBase,Reg frameExtent,Label denied,Label unknown);
+        Prepared prepare(R8WordBuilder b,Binding binding,Admission admission,Reg actualPlan,R8NativeAbiTransfer.Arguments arguments,List<Slot> decoded,Label denied,Label unknown);
         /** Under the actual common gate, report START before the first custody mutation and commit after the exact argument receipt publication. */
         Started start(R8WordBuilder b,Binding binding,Admission admission,Prepared prepared,NativeContext context,EntryFrames frames,R8NativeCallBorrow.ArgumentReceipt receipt,Label unknown);
         Returned observeReturn(R8WordBuilder b,Binding binding,Admission admission,Prepared prepared,Started start,NativeContext context,Reg actualStatus,Label unknown);
@@ -144,11 +144,12 @@ final class R8NativePublicWrapper {
         R8WordBuilder b=new R8WordBuilder(graph.target(),prefix,fn.section(),List.of(source),scratch,status,epilogue,null,null,check);
         long outgoing=Math.max(fn.outgoingBytes(),R8NativePrivateCalls.homeBytes(graph.target()));var cursorLayout=cursor==null?null:R8NativeCursorEntry.layout(cursor.plan(),outgoing);long scratchOffset=cursorLayout==null?Math.addExact(outgoing,15)&-16L:cursorLayout.scratchOffset();
         scratchBase(b,scratch,scratchOffset);var captured=cursor==null?R8NativeAbiTransfer.capture(b,binding.abi()):R8NativeAbiTransfer.captureCursor(b,cursor.plan());
-        Root current=protectedCalls.root(b,null,deny);Admission admission=Objects.requireNonNull(provider.admit(b,binding,current,deny,unknown));
+        Root current=protectedCalls.root(b,null,deny);
+        Reg planAddress=b.fresh("wrapper-private-plan-address");R8NativeSymbolAddress.emitPrivate(b,planAddress,binding.call().address(),ids,deny);
+        Admission admission=Objects.requireNonNull(provider.admit(b,binding,current,planAddress,captured.actualSp(),b.frameExtent(),deny,unknown));
         require(admission.root().equals(current),"Actual wrapper provider must consume independent current-worker root material");
         require(admission.physical().callerContract().equals(binding.exportProof())&&admission.physical().physicalAdmissionPlan().equals(binding.placement()),"Actual native caller authority differs from declared wrapper");
         R8NativeStaticImportInitialization.emit(b,current,sections.staticImportInitialization(),legal.graph(),ids,deny,unknown);
-        Reg planAddress=b.fresh("wrapper-private-plan-address");R8NativeSymbolAddress.emitPrivate(b,planAddress,binding.call().address(),ids,deny);
         R8NativeAbiTransfer.Arguments incoming;List<Slot> decoded;
         if(cursor==null){incoming=R8NativeAbiTransfer.read(b,captured,admission.physical(),store,provider,deny,unknown);decoded=R8NativeCursorDecode.decodeFixed(b,entry,incoming,binding.inputConversions(),provider,deny,unknown);}
         else{
@@ -164,7 +165,7 @@ final class R8NativePublicWrapper {
             if(pack.dynamic()||pack.countTarget()!=null||pack.sequenceTarget()!=null)materialized=Objects.requireNonNull(selected.materializeCursorPack(b,binding,admission,environment,pack,unknown,unknown));
             decoded=R8NativeCursorPack.complete(b,environment,pack,actualFixed,cursor.bindingPlan(),materialized,store,unknown);
         }
-        Prepared prepared=Objects.requireNonNull(provider.prepare(b,binding,admission,incoming,decoded,unknown,unknown));
+        Prepared prepared=Objects.requireNonNull(provider.prepare(b,binding,admission,planAddress,incoming,decoded,unknown,unknown));
         R8NativeValueFrame.validateRegisters(b,graph,entry.args(),prepared.arguments(),unknown);
         for(int i=0;i<decoded.size();i++)preserve(b,graph,decoded.get(i),prepared.arguments().get(i),false,unknown);
         NativeContext context=new NativeContext(admission.root().context(),planAddress,prepared.frames().arguments().address(),prepared.frames().result().address());
@@ -206,15 +207,15 @@ final class R8NativePublicWrapper {
                 String parameter=binding.abi().hiddenReturn()!=null?binding.abi().hiddenReturn().paramId():binding.abi().returns().isEmpty()?"result":binding.abi().returns().get(0).paramId();
                 var image=R8NativeCursorDecode.encodeFixed(b,entry,parameter,binding.resultConversion(),mapped,provider,unknown,unknown);
                 R8NativeAbiTransfer.publish(b,incoming,image,layout,provider,store,unknown,unknown);b.jump(epilogue);
-            }else{provider.terminate(b,binding,header.origin(),"UNMAPPED_TYPED_EXCEPTION");b.jump(guardStop);}
+            }else{provider.terminate(b,binding,header.origin(),"UNMAPPED_TYPED_EXCEPTION");if(!b.terminated())b.jump(guardStop);}
             b.mark(next);
         }
-        b.jump(unknown);b.mark(noncomplete);provider.terminate(b,binding,observed,"PRIVATE_NONCOMPLETE");b.jump(guardStop);
-        b.mark(deny);provider.terminate(b,binding,b.literal(3),"ENTRY_ADMISSION_DENIED");b.jump(guardStop);
-        b.mark(unknown);provider.terminate(b,binding,b.literal(2),"ENTRY_OR_COMPLETION_UNKNOWN");b.jump(guardStop);
+        b.jump(unknown);b.mark(noncomplete);provider.terminate(b,binding,observed,"PRIVATE_NONCOMPLETE");if(!b.terminated())b.jump(guardStop);
+        b.mark(deny);provider.terminate(b,binding,b.literal(3),"ENTRY_ADMISSION_DENIED");if(!b.terminated())b.jump(guardStop);
+        b.mark(unknown);provider.terminate(b,binding,b.literal(2),"ENTRY_OR_COMPLETION_UNKNOWN");if(!b.terminated())b.jump(guardStop);
         // A provider violating its admitted nonreturning contract cannot return normally or be retried.
         // The mandatory independent guard records UNKNOWN and settles the forced-stop request. The hold itself gives no success evidence.
-        b.mark(guardStop);provider.unexpectedTerminalReturn(b,binding);Label hold=b.label("guard-stop-pending");b.jump(hold);b.mark(hold);b.jump(hold);
+        b.mark(guardStop);provider.unexpectedTerminalReturn(b,binding);if(!b.terminated()){Label hold=b.label("guard-stop-pending");b.jump(hold);b.mark(hold);b.jump(hold);}
         b.mark(epilogue);b.terminate();R8WordBuilder.Output output=b.finish();long scratchBytes=Math.max(16,output.scratchBytes());
         if(Math.addExact(scratchOffset,scratchBytes)>binding.scratchBound())throw new AicException("E_LIMIT","Actual selected wrapper scratch exceeds admitted frame plan bound");
         var selected=new R8NativeSelector.FunctionBody(new MachineFunction(binding.machineId(),fn.signature(),fn.abi(),fn.frameRequirements(),output.blocks()),scratchBytes,scratchOffset,output.fixups(),Map.of(),prefix+"-entry",epilogue.labelId(),cursor==null?null:cursor.plan());

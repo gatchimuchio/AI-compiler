@@ -70,6 +70,16 @@ final class R8WordBuilder {
         if(bits.compareTo(MODULUS.negate())<0||bits.compareTo(MODULUS)>=0)throw invalid("Word literal outside one exact 64-bit representation");
         word("LITERAL",Map.of("d",view(destination,64),"value",new Imm(bits.and(MASK),64,"BIT_PATTERN")));pointerSpaces.remove(destination.register().name());
     }
+    /** The exact native prologue extent is only known after register allocation. Emit the
+     * ordinary target literal now; pass 07 binds its tagged immediate parts to the final plan. */
+    Reg frameExtent(){
+        Reg destination=fresh("entry-frame-extent");
+        String marker=prefix+"-frame-extent-"+nextInstruction+++"-part-";
+        java.util.concurrent.atomic.AtomicInteger part=new java.util.concurrent.atomic.AtomicInteger();
+        emit(R8MirForms.expand(target,"LITERAL",Map.of("d",destination,"value",new Imm(BigInteger.ZERO,64,"BIT_PATTERN")),
+                ()->marker+part.getAndIncrement(),sourceIds,pendingCharges));
+        return destination;
+    }
     Reg binary(String macro,Reg a,Reg b){Reg result=fresh(macro.toLowerCase(java.util.Locale.ROOT));binary(macro,result,a,b);return result;}
     void binary(String macro,Reg destination,Reg a,Reg b){
         if(!Set.of("ADD","SUB","AND","OR","XOR","SHL","LSHR","ASHR","ULT","SLT","EQ","MULLO").contains(macro))throw invalid("Unregistered binary word primitive: "+macro);
@@ -100,6 +110,7 @@ final class R8WordBuilder {
     void status(int actual){if(status==null||epilogue==null||actual<0||actual>3)throw invalid("Actual private helper status path unavailable");literal(status,actual);jump(epilogue);}
     void callHelper(String key,List<Reg> args,List<Reg> results){if(calls==null)throw invalid("Actual native helper ABI/target unavailable: "+key);calls.emit(this,key,List.copyOf(args),List.copyOf(results));}
     void fixup(Fixup actual){if(fixups.stream().anyMatch(f->f.id().equals(actual.id())))throw invalid("Duplicate symbolic fixup");fixups.add(actual);}
+    boolean terminated(){return current!=null&&current.terminal;}
     void terminate(){open();current.terminal=true;}
     Output finish(){
         checkpoint.check();if(current==null||!current.terminal||!pendingCharges.isEmpty())throw invalid("Actual machine body has unclosed control or unbound charge");

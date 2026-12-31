@@ -67,7 +67,8 @@ final class R8NativePrivateReceipts {
     private static Reg part(R8WordBuilder b,Reg tuple,String name){return read(b,tuple,contract().backing,name);}
     private static void put(R8WordBuilder b,Reg row,String name,Reg value){write(b,row,contract().record,name,value);}
     private static Reg phase(R8WordBuilder b,Phase value){return b.literal(contract().phases.get(value));}
-    private static Reg sourceKind(R8WordBuilder b,SourceKind value){return b.literal(contract().sources.get(value));}
+    static long sourceCode(SourceKind value){return contract().sources.get(value);}
+    private static Reg sourceKind(R8WordBuilder b,SourceKind value){return b.literal(sourceCode(value));}
     private static String roleField(Role role){return switch(role){case ARGUMENT_FRAME->"argument_frame";case ARGUMENT_BITMAP->"argument_bitmap";case RESULT_FRAME->"result_frame";case RESULT_BITMAP->"result_bitmap";};}
     private static Reg tuple(R8WordBuilder b,Reg row,Role role,Label bad){Field field=contract().record.field(roleField(role));shape(field.width()==contract().backing.stride(),"Actual role receipt geometry differs");Reg actual=checkedAdd(b,row,b.literal(field.offset()),bad);b.pointer(actual,"HEAP");return actual;}
     private static void fencePhase(R8WordBuilder b,Reg row,Phase next){physicalFence(b);put(b,row,"phase",phase(b,next));physicalFence(b);}
@@ -189,7 +190,7 @@ final class R8NativePrivateReceipts {
 
     /** Emission-time address-space selection from the installed frame provider. Geometry is taken only from FunctionEntry. */
     record EntryRegion(String space,String scopeKind){
-        EntryRegion{shape(Set.of("STACK","HEAP").contains(space)&&Set.of("FUNCTION_FRAME","THREAD","MODULE","HEAP_OWNER").contains(scopeKind),"Actual entry storage kind unavailable");}
+        EntryRegion{shape(Set.of("STACK","HEAP").contains(space)&&Set.of("FUNCTION_FRAME","THREAD","MODULE","HEAP_OWNER","CALLER").contains(scopeKind),"Actual entry storage kind unavailable");}
     }
     record EntrySnapshot(Frames frames,FrameTicket ticket,Reg planAddress,Reg functionIndex){}
 
@@ -222,7 +223,14 @@ final class R8NativePrivateReceipts {
         for(Role role:Role.values()){
             long size=extent(entry.args(),entry.result(),role),align=alignment(entry.args(),entry.result(),role);Reg tuple=tuple(b,selected,role,bad);
             if(size==0){for(String name:contract().backing.fields().keySet())constant(b,part(b,tuple,name),0,bad);continue;}
-            EntryRegion kind=regions.get(role);Region region=new Region(kind.space(),kind.scopeKind(),part(b,tuple,"physical_subrange"),part(b,tuple,"allocation_id"),part(b,tuple,"allocation_generation"),part(b,tuple,"expected_owner_scope"),part(b,tuple,"expected_scope_identity"),part(b,tuple,"expected_lifetime"),part(b,tuple,"charge"),part(b,tuple,"arena_region_contract"),part(b,tuple,"admission_observation"));
+            EntryRegion kind=regions.get(role);Reg admittedKind=null;
+            if(kind.scopeKind().equals("CALLER")){
+                admittedKind=part(b,tuple,"expected_scope_kind");Reg want=b.literal(R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","THREAD"));
+                Label rootCaller=b.label("private-entry-root-caller"),kindReady=b.label("private-entry-caller-kind-ready");
+                b.branchZero(depth,rootCaller);b.literal(want,R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"));b.jump(kindReady);b.mark(rootCaller);b.jump(kindReady);b.mark(kindReady);
+                equal(b,admittedKind,want,bad);
+            }
+            Region region=new Region(kind.space(),kind.scopeKind(),part(b,tuple,"physical_subrange"),part(b,tuple,"allocation_id"),part(b,tuple,"allocation_generation"),part(b,tuple,"expected_owner_scope"),part(b,tuple,"expected_scope_identity"),part(b,tuple,"expected_lifetime"),part(b,tuple,"charge"),part(b,tuple,"arena_region_contract"),part(b,tuple,"admission_observation"),admittedKind);
             Reg exclusive=part(b,tuple,"exclusive_frame_reservation");nonzero(b,exclusive,bad);RoleBacking material=new RoleBacking(role,region,size,align,part(b,tuple,"expected_rights"),exclusive);
             exactRoleLocked(b,handle,selected,role,material,bad);decoded.put(role,region);
         }
@@ -332,7 +340,7 @@ final class R8NativePrivateReceipts {
         return Map.ofEntries(Map.entry("role",b.literal(backing.role().ordinal()+1)),Map.entry("allocation_id",region.allocation()),Map.entry("allocation_generation",region.generation()),
             Map.entry("physical_subrange",region.address()),Map.entry("extent_bytes",b.literal(backing.extent())),Map.entry("alignment_bytes",b.literal(backing.alignment())),
             Map.entry("allocation_kind",b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND",region.space()))),Map.entry("expected_owner_actor",root.actor()),Map.entry("expected_owner_scope",region.scope()),
-            Map.entry("expected_scope_kind",b.literal(R8NativeSidecars.enumCode("ENUM_SCOPE_KIND",region.scopeKind()))),Map.entry("expected_scope_identity",region.scopeIdentity()),Map.entry("expected_lifetime",region.lifetime()),
+            Map.entry("expected_scope_kind",region.scopeCode(b)),Map.entry("expected_scope_identity",region.scopeIdentity()),Map.entry("expected_lifetime",region.lifetime()),
             Map.entry("expected_rights",backing.rights()),Map.entry("charge",region.charge()),Map.entry("arena_region_contract",region.regionContract()),Map.entry("exclusive_frame_reservation",backing.exclusiveReservation()),Map.entry("admission_observation",region.receipt()));
     }
     private static void digest(R8WordBuilder b,Reg row,FunctionCall actual,boolean writing,Label bad){
@@ -437,7 +445,7 @@ final class R8NativePrivateReceipts {
             if(region==null){for(String field:contract().backing.fields().keySet())constant(b,part(b,actual,field),0,bad);continue;}
             constant(b,part(b,actual,"role"),role.getKey().ordinal()+1,bad);equal(b,part(b,actual,"physical_subrange"),region.address(),bad);equal(b,part(b,actual,"allocation_id"),region.allocation(),bad);equal(b,part(b,actual,"allocation_generation"),region.generation(),bad);
             equal(b,part(b,actual,"expected_owner_actor"),root.actor(),bad);equal(b,part(b,actual,"expected_owner_scope"),region.scope(),bad);equal(b,part(b,actual,"expected_scope_identity"),region.scopeIdentity(),bad);equal(b,part(b,actual,"expected_lifetime"),region.lifetime(),bad);
-            expectedFieldForRole(b,actual,"allocation_kind","ENUM_ALLOCATION_KIND",region.space(),bad);expectedFieldForRole(b,actual,"expected_scope_kind","ENUM_SCOPE_KIND",region.scopeKind(),bad);
+            expectedFieldForRole(b,actual,"allocation_kind","ENUM_ALLOCATION_KIND",region.space(),bad);equal(b,part(b,actual,"expected_scope_kind"),region.scopeCode(b),bad);
             equal(b,part(b,actual,"charge"),region.charge(),bad);equal(b,part(b,actual,"arena_region_contract"),region.regionContract(),bad);equal(b,part(b,actual,"admission_observation"),region.receipt(),bad);nonzero(b,part(b,actual,"exclusive_frame_reservation"),bad);
         }
         for(int j=0;j<4;j++)equal(b,loadWord(b,received.plan(),120+8L*j),loadWord(b,row,contract().record.field("callsite_authority_digest").offset()+8L*j),bad);

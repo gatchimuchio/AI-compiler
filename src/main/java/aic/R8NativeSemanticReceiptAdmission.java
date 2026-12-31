@@ -68,7 +68,7 @@ final class R8NativeSemanticReceiptAdmission {
 
     /** Static resolved module must have one exact installed generation; a replacement or
      * ambiguous generation cannot be selected by guessing an index. */
-    private static Reg moduleGeneration(R8WordBuilder b,Reg directory,Reg module,Label unknown){
+    static Reg moduleGeneration(R8WordBuilder b,Reg directory,Reg module,Label unknown){
         String kind="IdentityRecord";
         Table table=table(b,directory,kind,unknown);
         Reg cursor=b.literal(0),found=b.literal(0);

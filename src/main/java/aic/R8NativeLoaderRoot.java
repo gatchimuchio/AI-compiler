@@ -22,13 +22,13 @@ import static aic.R8NativeGuardLowering.*;
  * is invented by compilation. A missing loader publication always rejects before TLS dereference. */
 final class R8NativeLoaderRoot implements R8NativeRuntimeTablesBootstrap.StartupSource {
     private static final long MAGIC=word("AICLRG1\0".getBytes(StandardCharsets.US_ASCII),0);
-    static final int MAX_WORKERS=16, HEADER=128, WORDS=40, ROW_BYTES=8*WORDS, BYTES=HEADER+MAX_WORKERS*ROW_BYTES;
+    static final int MAX_WORKERS=16, HEADER=128, WORDS=41, ROW_BYTES=8*WORDS, BYTES=HEADER+MAX_WORKERS*ROW_BYTES;
     enum Field {
         WORKER,WORKER_GENERATION,NATIVE_IDENTITY,RESOLVER_OBSERVATION,TLS_INDEX,TLS_VECTOR,TLS_VECTOR_EXTENT,TLS_BLOCK,TLS_BLOCK_EXTENT,
         TLS_SLOT,TLS_SLOT_LOWER,TLS_SLOT_EXTENT,SLOT_OBSERVATION,CONTEXT,INSTANCE,LEDGER,DIRECTORY,ACTORS,SERVICES,OUTCOMES,GUARD,
         RUN,LEDGER_GENERATION,AUTHORITY,PROCESS_SCOPE,ACTOR,ACTOR_GENERATION,ROOT_OBSERVATION,
         CONTEXT_ALLOCATION,CONTEXT_GENERATION,CONTEXT_SCOPE,CONTEXT_SCOPE_IDENTITY,CONTEXT_LIFETIME,CONTEXT_CHARGE,CONTEXT_REGION_CONTRACT,CONTEXT_RECEIPT,
-        STACK_GRANT,STACK_LOWER,STACK_EXTENT,STACK_OBSERVATION;
+        STACK_GRANT,STACK_LOWER,STACK_EXTENT,STACK_OBSERVATION,STARTUP_ARGC;
         long offset(){return ordinal()*8L;}
     }
     record StackAdmission(Reg grantId,Reg lower,Reg extent,Reg observation) {}
@@ -99,6 +99,25 @@ final class R8NativeLoaderRoot implements R8NativeRuntimeTablesBootstrap.Startup
         Reg id=value(b,row,Field.STACK_GRANT),lower=value(b,row,Field.STACK_LOWER),extent=value(b,row,Field.STACK_EXTENT),observation=value(b,row,Field.STACK_OBSERVATION);
         nonzero(b,id,refused);pointer(b,lower,8,refused);nonzero(b,extent,refused);checkedAdd(b,lower,extent,refused);nonzero(b,observation,refused);return new StackAdmission(id,lower,extent,observation);
     }
+    /** The expected count is frozen by the same actual precreation actor admission
+     * that authorized this native root. Zero is deliberately unavailable, not a wildcard. */
+    static Reg startupArgc(R8WordBuilder b,NativeGrant grant,Label refused){
+        if(grant.admissionRow()==null)throw invalid("Actual guarded startup input selection unavailable");
+        Reg argc=value(b,grant.admissionRow(),Field.STARTUP_ARGC);nonzero(b,argc,refused);atMost(b,argc,b.literal(Integer.MAX_VALUE),refused);return argc;
+    }
+    private static long actualStartupArgc(R8WindowsStartupCoordinator.TargetMaterial material,R8GuardSupervisor supervisor){
+        var root=material.scope().root();var admission=root.priorAdmission();supervisor.verifyControllerNativeProof(admission);
+        var prior=supervisor.readNativeAdmissionContent(admission);
+        if(!"ACTUAL_NATIVE_ACTOR_ADMISSION".equals(prior.get("kind")))throw invalid("Actual native startup precreation admission unavailable");
+        var ref=aic.R8GuardChannel.Ref.read(prior.get("actual_preflight_ref"));supervisor.verifyControllerNativeProof(ref);
+        var preflight=supervisor.readNativeAdmissionContent(ref);
+        if(!"ACTUAL_PROTECTED_ACTOR_PREFLIGHT".equals(preflight.get("kind"))||!Boolean.TRUE.equals(preflight.get("before_creation"))||
+                !root.admission().runId().equals(preflight.get("run_id"))||!material.scope().local().preallocation().binding().grant().authorizationDigest().equals(preflight.get("authorization_sha256")))
+            throw invalid("Actual guarded startup invocation preflight differs");
+        var argv=Json.array(preflight.get("actual_argv"));if(argv.isEmpty())throw invalid("Actual guarded startup argv absent");
+        for(Object arg:argv)if(!(arg instanceof String text)||text.indexOf(0)>=0)throw invalid("Actual guarded startup argv invalid");
+        return argv.size();
+    }
     /** Serialize only the observed Windows worker/loader material from the actual target startup.
      * Missing physical loader or stack observation is a hard admission failure. */
     static byte[] windowsDirectory(java.util.Map<String,Object> anchor,R8WindowsStartupCoordinator.TargetMaterial material,
@@ -120,7 +139,7 @@ final class R8NativeLoaderRoot implements R8NativeRuntimeTablesBootstrap.Startup
             int start=HEADER+i*ROW_BYTES;java.util.function.BiConsumer<Field,Long> put=(field,value)->out.putLong(start+Math.toIntExact(field.offset()),value);
             put.accept(Field.WORKER,worker.id());put.accept(Field.WORKER_GENERATION,worker.generation());put.accept(Field.NATIVE_IDENTITY,seed.nativeThreadIdentity());
             put.accept(Field.CONTEXT,root.context().longValueExact());put.accept(Field.INSTANCE,binding.runtime().runtimeInstance());put.accept(Field.LEDGER,root.ledger().longValueExact());put.accept(Field.DIRECTORY,root.memoryDirectory().longValueExact());put.accept(Field.ACTORS,root.actors().longValueExact());put.accept(Field.SERVICES,root.services().longValueExact());put.accept(Field.OUTCOMES,root.outcomes().longValueExact());put.accept(Field.GUARD,root.guard().longValueExact());put.accept(Field.RUN,binding.runtime().ledgerId());put.accept(Field.LEDGER_GENERATION,binding.runtime().generation());put.accept(Field.AUTHORITY,binding.runtime().authorityId());put.accept(Field.PROCESS_SCOPE,material.memory().publication().processScope());put.accept(Field.ACTOR,root.actor());put.accept(Field.ACTOR_GENERATION,root.actorGeneration());put.accept(Field.ROOT_OBSERVATION,root.observationId());
-            put.accept(Field.CONTEXT_ALLOCATION,allocation.allocation());put.accept(Field.CONTEXT_GENERATION,allocation.generation());put.accept(Field.CONTEXT_SCOPE,context.scope());put.accept(Field.CONTEXT_SCOPE_IDENTITY,context.scopeIdentity());put.accept(Field.CONTEXT_LIFETIME,context.lifetime());put.accept(Field.CONTEXT_CHARGE,allocation.charge());put.accept(Field.CONTEXT_REGION_CONTRACT,context.regionContract());put.accept(Field.CONTEXT_RECEIPT,context.receiptId());
+            put.accept(Field.STARTUP_ARGC,actualStartupArgc(material,supervisor));put.accept(Field.CONTEXT_ALLOCATION,allocation.allocation());put.accept(Field.CONTEXT_GENERATION,allocation.generation());put.accept(Field.CONTEXT_SCOPE,context.scope());put.accept(Field.CONTEXT_SCOPE_IDENTITY,context.scopeIdentity());put.accept(Field.CONTEXT_LIFETIME,context.lifetime());put.accept(Field.CONTEXT_CHARGE,allocation.charge());put.accept(Field.CONTEXT_REGION_CONTRACT,context.regionContract());put.accept(Field.CONTEXT_RECEIPT,context.receiptId());
             for(Field field:List.of(Field.RESOLVER_OBSERVATION,Field.TLS_INDEX,Field.TLS_VECTOR,Field.TLS_VECTOR_EXTENT,Field.TLS_BLOCK,Field.TLS_BLOCK_EXTENT,Field.TLS_SLOT,Field.TLS_SLOT_LOWER,Field.TLS_SLOT_EXTENT,Field.SLOT_OBSERVATION,Field.STACK_GRANT,Field.STACK_LOWER,Field.STACK_EXTENT,Field.STACK_OBSERVATION))put.accept(field,R8Budget.unsigned(physical.get(field.name().toLowerCase(java.util.Locale.ROOT))));
         }
         byte[] exact=out.array();verifyWindowsDirectory(exact,anchor,material,supervisor,observations);return exact;
@@ -180,6 +199,7 @@ final class R8NativeLoaderRoot implements R8NativeRuntimeTablesBootstrap.Startup
                 long observed=R8Budget.unsigned(actual.get(field.name().toLowerCase(java.util.Locale.ROOT)));
                 if(field!=Field.TLS_INDEX&&observed<=0||read.applyAsLong(field)!=observed)throw invalid("Actual loader observation differs: "+field);
             }
+            if(read.applyAsLong(Field.STARTUP_ARGC)!=actualStartupArgc(material,supervisor))throw invalid("Actual guarded startup argc selection differs");
             long index=read.applyAsLong(Field.TLS_INDEX),vectorExtent=read.applyAsLong(Field.TLS_VECTOR_EXTENT),block=read.applyAsLong(Field.TLS_BLOCK),blockExtent=read.applyAsLong(Field.TLS_BLOCK_EXTENT),slot=read.applyAsLong(Field.TLS_SLOT),slotLower=read.applyAsLong(Field.TLS_SLOT_LOWER),slotExtent=read.applyAsLong(Field.TLS_SLOT_EXTENT);
             if(index>0xffffffffL||Math.addExact(Math.multiplyExact(index,8),8)>vectorExtent||slot<block||slotLower!=block||slotExtent!=blockExtent||Math.addExact(slot,8)>Math.addExact(block,blockExtent)||read.applyAsLong(Field.STACK_EXTENT)>binding.grant().profile().cap("native_memory"))throw invalid("Actual Windows loader TLS or stack geometry exceeds admission");
         }

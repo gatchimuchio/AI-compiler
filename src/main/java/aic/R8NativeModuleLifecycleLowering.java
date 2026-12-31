@@ -105,7 +105,7 @@ final class R8NativeModuleLifecycleLowering {
     record Start(Reg status,Reg observation){}
     enum Cause {NORMAL,TYPED_RETURN_ERROR,TYPED_EXCEPTION,KNOWN_TRAP,CALLEE_BLOCKED,UNRESOLVED}
     /** This observer returns an actual terminal receipt, not an inferred normal output. */
-    record Receipt(Reg state,Reg observation){}
+    record Receipt(Reg state,Reg observation,Reg reconciliation){}
     interface Environment {
         BodyBinding body(R8LegalIR.Operation metadata,BoundPlan plan);
         Instance admit(R8WordBuilder b,NativeContext context,R8LegalIR.Operation metadata,BoundPlan plan,Label blocked,Label unknown);
@@ -128,6 +128,8 @@ final class R8NativeModuleLifecycleLowering {
         /** Confirm resource settlement for the exact already observed unstarted invocation. */
         Reg settleUnstarted(R8WordBuilder b,NativeContext context,Instance instance,Entry entry,Invocation invocation,Start actual);
         Reg unresolved(R8WordBuilder b,NativeContext context,Instance instance,Entry entry,Invocation invocation);
+        /** Release only unused pre-reserved observation rows after the actual lifecycle and private receipt close. */
+        void finishEvidence(R8WordBuilder b,NativeContext context,Instance instance,Entry entry,Invocation invocation,Label unknown);
     }
     private record Ledger(Instance instance,Reg header,Reg base,Reg gate){}
     private static Reg at(R8WordBuilder b,Ledger ledger,int row){return add(b,ledger.base(),b.literal(Math.multiplyExact(row,(long)ROW_BYTES)));}
@@ -235,10 +237,12 @@ final class R8NativeModuleLifecycleLowering {
     private static void terminal(R8WordBuilder b,Environment environment,R8NativeProtectedCalls calls,R8NativeProtectedCalls.Reservation reservation,NativeContext context,Ledger ledger,Row row,Invocation invocation,Start start,Reg status,
                                  Cause cause,PacketHeader packet,Slot actual,long expected,Reg result,Label finished,Label unknown){
         Receipt receipt=environment.terminal(b,context,ledger.instance(),row.entry(),invocation,start,status,cause,packet,actual);
-        constant(b,receipt.state(),expected,unknown);nonzero(b,receipt.observation(),unknown);
-        if(cause==Cause.KNOWN_TRAP||cause==Cause.CALLEE_BLOCKED)calls.failedReturn(b,context,reservation,receipt.observation(),cause==Cause.KNOWN_TRAP?1:3,unknown);
-        else calls.settleReturned(b,context,reservation,receipt.observation(),unknown);
-        recordTerminal(b,ledger,row,start,receipt,expected,unknown);b.literal(result,expected==COMPLETED?0:1);b.jump(finished);
+        constant(b,receipt.state(),expected,unknown);nonzero(b,receipt.observation(),unknown);nonzero(b,receipt.reconciliation(),unknown);
+        if(cause==Cause.KNOWN_TRAP||cause==Cause.CALLEE_BLOCKED)calls.failedReturn(b,context,reservation,receipt.reconciliation(),cause==Cause.KNOWN_TRAP?1:3,unknown);
+        else calls.settleReturned(b,context,reservation,receipt.reconciliation(),unknown);
+        recordTerminal(b,ledger,row,start,receipt,expected,unknown);
+        environment.finishEvidence(b,context,ledger.instance(),row.entry(),invocation,unknown);
+        b.literal(result,expected==COMPLETED?0:1);b.jump(finished);
     }
     @FunctionalInterface private interface AttemptObserver {Reg observe(Invocation actual);}
     private static Reg observeAttempt(R8WordBuilder b,Reg prepared,Invocation invocation,AttemptObserver observer){
@@ -255,7 +259,7 @@ final class R8NativeModuleLifecycleLowering {
     }
     private static void unknownObservation(R8WordBuilder b,Environment environment,NativeContext context,Ledger ledger,Row selected,Reg prepared,Invocation invocation,Reg ownStart){
         Reg proof=observeAttempt(b,prepared,invocation,actual->environment.unresolved(b,context,ledger.instance(),selected.entry(),actual));acquire(b,ledger.gate());
-        Label preserve=b.label("lifecycle-unknown-existing-terminal"),noSequence=b.label("lifecycle-unknown-no-sequence");rowShape(b,ledger,selected,preserve);
+        Label preserve=b.label("lifecycle-unknown-existing-terminal"),noSequence=b.label("lifecycle-unknown-no-sequence");b.branchZero(proof,preserve);rowShape(b,ledger,selected,preserve);
         Reg row=at(b,ledger,selected.index()),state=get(b,row,R_STATE);
         Label beforeStart=b.label("lifecycle-unknown-before-own-start"),exact=b.label("lifecycle-unknown-exact-attempt");
         b.branchZero(ownStart,beforeStart);
@@ -293,7 +297,7 @@ final class R8NativeModuleLifecycleLowering {
         put(b,row,R_TERMINAL,start.observation());put(b,row,R_TERMINAL_SEQUENCE,seq);put(b,ledger.header(),H_SEQUENCE,next);release(b,ledger.gate());
         calls.beginAdapterUnstarted(b,context,reservation,unknown);
         Reg unused=environment.settleUnstarted(b,context,ledger.instance(),selected.entry(),admission,start);nonzero(b,unused,unknown);
-        calls.settleAdapterUnstarted(b,context,reservation,unused,unknown);b.literal(result,3);b.jump(finished);
+        calls.settleAdapterUnstarted(b,context,reservation,unused,unknown);environment.finishEvidence(b,context,ledger.instance(),selected.entry(),admission,unknown);b.literal(result,3);b.jump(finished);
         b.mark(started);nonzero(b,start.observation(),lockUnknown);b.move(ownStart,start.observation());put(b,row,R_START,start.observation());put(b,row,R_START_SEQUENCE,seq);put(b,row,R_STATE,b.literal(STARTED));put(b,ledger.header(),H_SEQUENCE,next);release(b,ledger.gate());
         var custody=Objects.requireNonNull(environment.transferArguments(b,context,ledger.instance(),selected.entry(),admission,start,staged,calls.argumentReceipt(b,context,reservation,unknown),unknown));
         R8NativeValueFrame.validateRegisters(b,call.entry().graph(),call.entry().args(),custody.actual(),unknown);
@@ -327,13 +331,18 @@ final class R8NativeModuleLifecycleLowering {
         Label noDuplicateReceipt=b.label("lifecycle-duplicate-no-receipt"),duplicateReady=b.label("lifecycle-duplicate-release-ready");b.branchZero(reserved,noDuplicateReceipt);calls.beginAdapterUnstarted(b,context,reservation,duplicateUnknown);b.mark(noDuplicateReceipt);
         Reg cancelled=observeAttempt(b,prepared,admission,actual->environment.cancelDuplicate(b,context,ledger.instance(),selected.entry(),actual));nonzero(b,cancelled,duplicateUnknown);
         b.branchZero(reserved,duplicateReady);calls.settleAdapterUnstarted(b,context,reservation,cancelled,duplicateUnknown);b.mark(duplicateReady);
+        finishPreparedEvidence(b,environment,context,ledger,selected,admission,prepared,duplicateUnknown);
         b.literal(result,3);b.jump(finished);
         b.mark(duplicateUnknown);b.jump(unknown);
         b.mark(skip);Label skipWithoutReceipt=b.label("lifecycle-skip-no-receipt"),skipReady=b.label("lifecycle-skip-release-complete");b.branchZero(reserved,skipWithoutReceipt);calls.beginAdapterUnstarted(b,context,reservation,unknown);b.mark(skipWithoutReceipt);
-        Reg skipped=unstartedObservation(b,environment,context,ledger,selected,prepared,admission,true,unknown);b.branchZero(reserved,skipReady);calls.settleAdapterUnstarted(b,context,reservation,skipped,unknown);b.mark(skipReady);b.literal(result,0);b.jump(finished);
+        Reg skipped=unstartedObservation(b,environment,context,ledger,selected,prepared,admission,true,unknown);b.branchZero(reserved,skipReady);calls.settleAdapterUnstarted(b,context,reservation,skipped,unknown);b.mark(skipReady);finishPreparedEvidence(b,environment,context,ledger,selected,admission,prepared,unknown);b.literal(result,0);b.jump(finished);
         b.mark(blocked);Label blockedWithoutReceipt=b.label("lifecycle-blocked-no-receipt"),blockedReady=b.label("lifecycle-blocked-release-complete");b.branchZero(reserved,blockedWithoutReceipt);calls.beginAdapterUnstarted(b,context,reservation,unknown);b.mark(blockedWithoutReceipt);
-        Reg refusal=unstartedObservation(b,environment,context,ledger,selected,prepared,admission,false,unknown);b.branchZero(reserved,blockedReady);calls.settleAdapterUnstarted(b,context,reservation,refusal,unknown);b.mark(blockedReady);b.literal(result,3);b.jump(finished);
+        Reg refusal=unstartedObservation(b,environment,context,ledger,selected,prepared,admission,false,unknown);b.branchZero(reserved,blockedReady);calls.settleAdapterUnstarted(b,context,reservation,refusal,unknown);b.mark(blockedReady);finishPreparedEvidence(b,environment,context,ledger,selected,admission,prepared,unknown);b.literal(result,3);b.jump(finished);
         b.mark(unknown);unknownObservation(b,environment,context,ledger,selected,prepared,admission,ownStart);Label unknownReady=b.label("lifecycle-unknown-retained");b.branchZero(reserved,unknownReady);calls.holdAdapter(b,context,reservation,unknownReady);b.mark(unknownReady);b.literal(result,2);b.mark(finished);return result;
+    }
+    private static void finishPreparedEvidence(R8WordBuilder b,Environment environment,NativeContext context,Ledger ledger,Row selected,Invocation invocation,Reg prepared,Label unknown){
+        Label done=b.label("lifecycle-observation-reservation-closed");
+        b.branchZero(prepared,done);environment.finishEvidence(b,context,ledger.instance(),selected.entry(),invocation,unknown);b.mark(done);
     }
     private static void scratchBase(R8WordBuilder b,Reg scratch,long offset){
         String isa=R8MirForms.isa(b.target());Reg sp=new Reg(new Register("PHYSICAL",isa.equals("x86_64")?"rsp":isa.equals("aarch64")?"sp":"x2","GPR",64));

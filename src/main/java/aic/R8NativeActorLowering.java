@@ -126,6 +126,31 @@ final class R8NativeActorLowering {
         equal(b,get(b,actor,ACTOR,"owner_worker_id"),c.workerId(),invalid);equal(b,get(b,actor,ACTOR,"owner_worker_generation"),c.workerGen(),invalid);equal(b,get(b,actor,ACTOR,"actor_scope"),get(b,c.worker(),WORKER,"worker_scope"),invalid);expected(b,actor,ACTOR,"lifecycle_state",RUNNING,invalid);expected(b,actor,ACTOR,"reserved_zero",0,invalid);nonzero(b,get(b,actor,ACTOR,"lifecycle_evidence_id"),invalid);b.move(found,actor);
         b.mark(next);b.move(index,add(b,index,b.literal(1)));b.jump(scan);b.mark(done);nonzero(b,found,invalid);return new NativeActorIdentity(get(b,found,ACTOR,"actor_id"),get(b,found,ACTOR,"actor_generation"),get(b,found,ACTOR,"actor_scope"),get(b,found,ACTOR,"owner_worker_id"),get(b,found,ACTOR,"owner_worker_generation"),get(b,found,ACTOR,"lifecycle_evidence_id"));
     }
+    /** Independently observe the admitted root-only worker and actor population before root lifecycle actions.
+     * A populated additional binding requires its separate physical retirement proof. */
+    static void verifyRootOnlyQuiescence(R8WordBuilder b,NativeContext context,Label unknown){
+        Current current=current(b,context,unknown);var frame=privateFrameRows(b,context,unknown);
+        for(String name:List.of("current_depth","reserved_depth","unknown_hold"))constant(b,field(b,frame.depthRow(),"FrameDepthRecord",name),0,unknown);
+        Reg root=current.workerRoot();
+        Table actors=table(b,get(b,root,WORKER_CONTEXT,"actor_base"),get(b,root,WORKER_CONTEXT,"actor_capacity"),
+                get(b,root,WORKER_CONTEXT,"actor_extent"),get(b,root,WORKER_CONTEXT,"actor_charge_id"),stride(ACTOR),unknown);
+        Table workers=table(b,get(b,root,WORKER_CONTEXT,"worker_base"),get(b,root,WORKER_CONTEXT,"worker_capacity"),
+                get(b,root,WORKER_CONTEXT,"worker_extent"),get(b,root,WORKER_CONTEXT,"worker_charge_id"),stride(WORKER),unknown);
+        onlyBinding(b,actors,ACTOR,"actor_id",current.actor(),current.actorId(),unknown);
+        onlyBinding(b,workers,WORKER,"worker_id",current.worker(),current.workerId(),unknown);
+    }
+    private static void onlyBinding(R8WordBuilder b,Table table,String kind,String identity,Reg expected,Reg id,Label unknown){
+        Reg index=b.literal(0),found=b.literal(0);
+        Label loop=b.label("lifecycle-physical-binding-scan"),selected=b.label("lifecycle-current-binding"),
+                next=b.label("lifecycle-binding-next"),done=b.label("lifecycle-binding-population-observed");
+        b.mark(loop);b.branchZero(ult(b,index,table.count()),done);Reg row=item(b,table,index,unknown);
+        b.branchZero(not(b,eq(b,row,expected)),selected);
+        for(long offset=0;offset<table.stride();offset+=8)constant(b,loadWord(b,row,offset),0,unknown);
+        b.jump(next);b.mark(selected);equal(b,get(b,row,kind,identity),id,unknown);expected(b,row,kind,"lifecycle_state",RUNNING,unknown);
+        constant(b,found,0,unknown);b.literal(found,1);b.mark(next);b.move(index,checkedAdd(b,index,b.literal(1),unknown));b.jump(loop);
+        b.mark(done);constant(b,found,1,unknown);
+    }
+
     private static Table table(R8WordBuilder b,Reg base,Reg count,Reg extent,Reg charge,int stride,Label bad){
         nonzero(b,count,bad);pointer(b,base,8,bad);nonzero(b,charge,bad);equal(b,checkedMultiply(b,count,stride,bad),extent,bad);checkedAdd(b,base,extent,bad);return new Table(base,count,extent,charge,stride);
     }

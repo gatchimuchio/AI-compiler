@@ -12,6 +12,7 @@ import aic.R8TypedCore.Function;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /** Compose the ordinary native compiler with the admitted product-owned target sources. */
 final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R8InstalledPrivateSources.Installed {
@@ -22,6 +23,8 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     private final ContentRef resources;
     private final R8InstalledPrivateFrames frames;
     private final R8InstalledPrivateSources sources;
+    private final Supplier<String> ids;
+    private R8InstalledModuleLifecycle lifecycle;
     private R8NativePlanProducer.Registry registry;
     private R8NativeActorLowering actors;
     private R8NativeActorLowering.Catalog catalog;
@@ -35,9 +38,9 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
         this.layouts=domains.aggregate().layouts(accepted);
         store.verifyPresent(resources);
         frames=new R8InstalledPrivateFrames(installation,store);
-        AtomicLong ids=new AtomicLong();
-        sources=new R8InstalledPrivateSources(store,installation,accepted,domains.services(),this,
-                ()->prefix+"-source-"+ids.getAndIncrement(),store::checkpointGuarded);
+        AtomicLong sequence=new AtomicLong();
+        ids=()->prefix+"-source-"+sequence.getAndIncrement();
+        sources=new R8InstalledPrivateSources(store,installation,accepted,domains.services(),this,ids,store::checkpointGuarded);
     }
 
     private static AicException missing(String detail){return new AicException("E_ENFORCEMENT_UNAVAILABLE",detail);}
@@ -53,11 +56,13 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
         store.verifyPresent(ref);require(store.readJson(ref).equals(actual.wire()),"Retained semantic site catalog differs");catalog=actual;
     }
     @Override public Sources privateSources(R8LegalIR.Result actual,R8NativeActorLowering actors,R8NativeHelperPlans plans,
-            Map<String,FunctionEntry> entries,R8NativePlanProducer.Registry registry,List<R8NativeExternalIncomingMaterial.Peer> peers){
+            Map<String,FunctionEntry> entries,R8NativePlanProducer.Registry registry,R8NativePlanProducer producer,List<R8NativeExternalIncomingMaterial.Peer> peers){
         require(legal==null&&actual.graph()==accepted.graph()&&registry==this.registry&&actors.catalog()==catalog,"Installed native operation population differs");
         legal=actual;this.actors=actors;operations=new R8InstalledNativeOperations(actual,actors,registry,layouts);
+        lifecycle=new R8InstalledModuleLifecycle(store,installation,frames,producer,plans,ids);
         return sources.privateSources(actual,entries,peers);
     }
+    @Override public void registerPrivateCalls(R8NativeProtectedCalls calls){lifecycle.bindCalls(calls);}
     @Override public ExternalSources externalPrivateSources(R8LegalIR.Result actual,Map<String,R8NativeExternalCallbacks.Population> callbacks,
             List<R8NativeResolvedCompilation.SemanticCall> calls,Map<FunctionCall,R8NativePrivateLinkage.Pair> links,Map<String,FunctionCall> lifecycle){
         sameLegal(actual);return sources.externalSources(actual,callbacks);
@@ -87,10 +92,10 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     @Override public void symbolicConstant(R8WordBuilder b,NativeContext c,R8LegalIR.Operation op,R8LogicalValue.Value v,Slot result,Label invalid){throw missing("Installed symbolic address source unavailable");}
     @Override public Reg additionalAtomic(R8WordBuilder b,NativeContext c,R8LegalIR.Operation op,Compiled plan,R8AtomicDomain.Binding binding,List<Slot> args,Slot result,Label unknown){throw missing("Installed additional atomic representation unavailable");}
     @Override public void nested(R8WordBuilder b,NativeContext c,R8LegalIR.Operation op,Compiled child,List<Reg> operands,List<Reg> results){throw missing("Installed nested native helper transport unavailable");}
-    @Override public void registerModuleLifecycle(R8NativeModuleLifecycleLowering.BoundPlan plan){require(plan.resolved==installation.resolved(),"Installed lifecycle plan differs");}
+    @Override public void registerModuleLifecycle(R8NativeModuleLifecycleLowering.BoundPlan plan){require(plan.resolved==installation.resolved(),"Installed lifecycle plan differs");lifecycle.bindPlan(plan);}
     @Override public void registerInlineControlPlan(Compiled helper,ContentRef ref){store.verifyPresent(ref);}
     @Override public Frames frames(){return frames;}
-    @Override public R8NativeModuleLifecycleLowering.Environment lifecycle(){return null;}
+    @Override public R8NativeModuleLifecycleLowering.Environment lifecycle(){return lifecycle;}
     @Override public List<R8NativeCompilerPreflight.Outgoing> outgoing(R8LegalIR.Result actual){
         sameLegal(actual);
         require(actual.operations().stream().noneMatch(op->op.opcode().equals("call.foreign")),"Installed foreign outgoing ABI placement unavailable");
@@ -99,9 +104,13 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     private R8InstalledPrivateSources.Site site(){return new R8InstalledPrivateSources.Site(installation.installedReceiptProvider(),resources,installation.resolved().effectPlan(),installation.guard(),null);}
     @Override public R8InstalledPrivateSources.Site local(Expected expected,boolean selectedStartup){
         require(expected.entry().graph()==accepted.graph(),"Local private entry belongs to another module");
-        if(selectedStartup||expected.key().kind()==R8NativeCompilerPreflight.IncomingKind.NATIVE_EXPORT_WRAPPER||expected.key().kind()==R8NativeCompilerPreflight.IncomingKind.ACTOR_CALLBACK)
-            throw missing("Installed native adapter unavailable: "+expected.key().kind());
-        return site();
+        Adapter adapter=null;
+        if(selectedStartup)adapter=R8InstalledNativeStartup.create(store,installation,expected,frames,ids);
+        else if(expected.key().kind()==R8NativeCompilerPreflight.IncomingKind.NATIVE_EXPORT_WRAPPER)
+            adapter=R8InstalledPublicExport.adapter(store,installation,expected,frames,resources,ids);
+        else if(expected.key().kind()==R8NativeCompilerPreflight.IncomingKind.ACTOR_CALLBACK)
+            throw missing("Installed native actor adapter unavailable");
+        return new R8InstalledPrivateSources.Site(installation.installedReceiptProvider(),resources,installation.resolved().effectPlan(),installation.guard(),adapter);
     }
     @Override public R8InstalledPrivateSources.Site external(R8NativeExternalIncomingMaterial.Expected expected){return site();}
     @Override public R8InstalledPrivateSources.Site importedActor(R8LegalIR.Operation op,R8NativeExternalCallbacks.Candidate candidate){throw missing("Installed imported actor adapter unavailable");}

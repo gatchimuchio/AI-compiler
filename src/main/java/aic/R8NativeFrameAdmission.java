@@ -33,11 +33,17 @@ final class R8NativeFrameAdmission {
     }
     /** Exact frame subrange identity from the actual independent protected allocation/reservation material. */
     record Region(String space,String scopeKind,Reg address,Reg allocation,Reg generation,Reg scope,Reg scopeIdentity,
-                  Reg lifetime,Reg charge,Reg regionContract,Reg receipt){
+                  Reg lifetime,Reg charge,Reg regionContract,Reg receipt,Reg actualCallerScopeKind){
+        Region(String space,String scopeKind,Reg address,Reg allocation,Reg generation,Reg scope,Reg scopeIdentity,
+               Reg lifetime,Reg charge,Reg regionContract,Reg receipt){
+            this(space,scopeKind,address,allocation,generation,scope,scopeIdentity,lifetime,charge,regionContract,receipt,null);
+        }
         Region{
-            if(!List.of("STACK","HEAP").contains(space)||!List.of("FUNCTION_FRAME","THREAD","MODULE","HEAP_OWNER").contains(scopeKind))throw invalid("Unadmitted native private frame region or scope kind");
+            if(!List.of("STACK","HEAP").contains(space)||!List.of("FUNCTION_FRAME","THREAD","MODULE","HEAP_OWNER","CALLER").contains(scopeKind)
+                    ||scopeKind.equals("CALLER")!=(actualCallerScopeKind!=null))throw invalid("Unadmitted native private frame region or scope kind");
             for(Reg r:List.of(address,allocation,generation,scope,scopeIdentity,lifetime,charge,regionContract,receipt))Objects.requireNonNull(r);
         }
+        Reg scopeCode(R8WordBuilder b){return actualCallerScopeKind==null?b.literal(R8NativeSidecars.enumCode("ENUM_SCOPE_KIND",scopeKind)):actualCallerScopeKind;}
     }
     record Frames(Region arguments,Region argumentsBitmap,Region result,Region resultBitmap){
         Frames{Objects.requireNonNull(arguments);Objects.requireNonNull(result);}
@@ -179,7 +185,10 @@ final class R8NativeFrameAdmission {
         equal(b,field(b,allocation,ALLOCATION,"owner_actor_id"),root.actor(),bad);equal(b,field(b,allocation,ALLOCATION,"scope_id"),actual.scope(),bad);equal(b,field(b,allocation,ALLOCATION,"lifetime_id"),actual.lifetime(),bad);
         equal(b,field(b,allocation,ALLOCATION,"charge_id"),actual.charge(),bad);equal(b,field(b,allocation,ALLOCATION,"region_contract_id"),actual.regionContract(),bad);
         long rights=write?3:1;constant(b,and(b,field(b,allocation,ALLOCATION,"rights_mask"),b.literal(rights)),rights,bad);
-        scope(b,directory,root.actor(),actual.scope(),actual.scopeIdentity(),actual.lifetime(),actual.scopeKind(),bad);
+        Reg scopeCode=actual.scopeCode(b);
+        if(actual.actualCallerScopeKind()!=null)require(b,binary(b,"OR",eq(b,scopeCode,b.literal(R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","THREAD"))),
+                eq(b,scopeCode,b.literal(R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME")))),bad);
+        scope(b,directory,root.actor(),actual.scope(),actual.scopeIdentity(),actual.lifetime(),scopeCode,bad);
         Reg base=field(b,allocation,ALLOCATION,"physical_base"),extent=field(b,allocation,ALLOCATION,"size_bytes"),charged=field(b,allocation,ALLOCATION,"charged_extent_bytes");
         pointer(b,base,1,bad);atMost(b,extent,charged,bad);
         Reg end=checkedAdd(b,base,extent,bad);atMost(b,base,actual.address(),bad);atMost(b,checkedAdd(b,actual.address(),b.literal(size),bad),end,bad);
@@ -193,8 +202,11 @@ final class R8NativeFrameAdmission {
         region(b,root.directory(),root,actual,size,alignment,write,refused);
     }
     private static void scope(R8WordBuilder b,Reg directory,Reg actor,Reg id,Reg identity,Reg lifetime,String kind,Label bad){
+        scope(b,directory,actor,id,identity,lifetime,b.literal(R8NativeSidecars.enumCode("ENUM_SCOPE_KIND",kind)),bad);
+    }
+    private static void scope(R8WordBuilder b,Reg directory,Reg actor,Reg id,Reg identity,Reg lifetime,Reg kind,Label bad){
         nonzero(b,id,bad);nonzero(b,identity,bad);nonzero(b,lifetime,bad);Reg row=lookup(b,table(b,directory,SCOPE,bad),id,bad);
-        equal(b,field(b,row,SCOPE,"actor_id"),actor,bad);expectedField(b,row,SCOPE,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND",kind),bad);
+        equal(b,field(b,row,SCOPE,"actor_id"),actor,bad);equal(b,field(b,row,SCOPE,"scope_kind"),kind,bad);
         equal(b,field(b,row,SCOPE,"scope_identity"),identity,bad);equal(b,field(b,row,SCOPE,"lifetime_id"),lifetime,bad);
     }
     private static void disjoint(R8WordBuilder b,Reg a,long size,Reg c,long extent,Label bad){

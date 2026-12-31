@@ -38,6 +38,7 @@ final class R8WindowsPrivatePhaseCapture {
         identity(group,0,binding,2);exact(group,binding+8,6);exact(group,binding+16,2);equal(group,binding+24,receipt,0);
         int[] bindingFields={128,104,112,120,200,208,272,280};
         for(int i=0;i<bindingFields.length;i++)equal(group,binding+32+8*i,receipt,bindingFields[i]);
+        equal(group,binding+104,receipt,136);
         require(Arrays.equals(Arrays.copyOfRange(group,used*ROW,group.length),new byte[(GROUP_ROWS-used)*ROW]),"Unclaimed protected retention rows contain data");
 
         Map<String,BigInteger> required=R8NativeReceiptRetention.requiredEvidence(receipt);

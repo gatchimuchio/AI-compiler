@@ -284,7 +284,7 @@ final class R8NativeFunctionTransport {
         return new Slot(source.id(),source.type(),source.pieces(),receiving.registers());
     }
     private static void copy(R8WordBuilder b,Slot source,Slot destination){Slot mapped=R8NativeValueFrame.rebind(source,destination.id(),destination.type(),destination.pieces());R8NativeValueLowering.copy(b,destination.registers(),mapped.registers());}
-    private static boolean plainType(Graph graph,Type type){
+    static boolean plainType(Graph graph,Type type){
         if(type==null||!type.copyable()||type.linear())return false;
         return switch(type.kind()){
             case BOOL,INT,FLOAT->true;

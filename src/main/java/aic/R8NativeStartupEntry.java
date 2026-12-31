@@ -38,12 +38,12 @@ final class R8NativeStartupEntry {
     record Primary(Reg observation,Reg exitIntent){}
     record Finished(Reg exitCode,Reg observation,Reg logicalRetirementStatus,Reg logicalRetirementObservation){}
     interface Provider extends R8NativeRuntimeTablesBootstrap.StartupSource {
-        MainAdmission admitMain(R8WordBuilder b,Binding binding,NativeInput input,Label refused,Label unknown);
+        MainAdmission admitMain(R8WordBuilder b,Binding binding,Root root,NativeInput input,Reg expectedArgc,Reg plan,Label refused,Label unknown);
         Reg initializeStatic(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Label unknown);
         R8NativeLifecycleRegistry.Authority lifecycleAuthority();
         List<Slot> decodeArguments(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,NativeInput input,Label unknown);
-        Prepared prepareEntry(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,List<Slot> decoded,Label unknown);
-        Started transferEntryArguments(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Prepared actual,EntryFrames frames,
+        Prepared prepareEntry(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Reg plan,List<Slot> decoded,Label unknown);
+        Started transferEntryArguments(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Prepared actual,Reg plan,EntryFrames frames,
                                        R8NativeCallBorrow.ArgumentReceipt receipt,Label unknown);
         Primary observeEntry(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Prepared actual,Cause cause,Reg physicalStatus,
                              R8NativeHelperPlans.PacketChoice choice,R8NativeValueFrame.PacketHeader packet,Slot payload,Label unknown);
@@ -88,9 +88,14 @@ final class R8NativeStartupEntry {
         R8WordBuilder b=new R8WordBuilder(graph.target(),prefix,frame.section(),List.of(source),scratch,returnReg,epilogue,null,null,check);
         long scratchOffset=Math.addExact(Math.max(frame.outgoingBytes(),R8NativePrivateCalls.homeBytes(b.target())),15)&-16L;scratchBase(b,scratch,scratchOffset);
         NativeInput nativeInput=capture(b,binding);atMost(b,nativeInput.argc(),b.literal(Integer.MAX_VALUE),refused);pointer(b,nativeInput.argv(),8,refused);
-        MainAdmission admitted=Objects.requireNonNull(provider.admitMain(b,binding,nativeInput,refused,unknown));
-        for(Reg proof:List.of(admitted.startupObservation(),admitted.physicalStackGrant(),admitted.actualInputBank(),admitted.inputObservation()))nonzero(b,proof,refused);
-        Root root=calls.initializeStartupRoot(b,provider,admitted.startupObservation(),unknown);
+        var selectedRoot=calls.startupRootAdmission(b,provider,refused);
+        Reg expectedArgc=R8NativeLoaderRoot.startupArgc(b,selectedRoot.slot().nativeGrant(),refused);
+        equal(b,nativeInput.argc(),expectedArgc,refused);
+        Root root=calls.initializeStartupRoot(b,selectedRoot,unknown);
+        Reg plan=b.fresh("startup-private-call-plan");R8NativeSymbolAddress.emitPrivate(b,plan,binding.call().address(),ids,unknown);
+        MainAdmission admitted=Objects.requireNonNull(provider.admitMain(b,binding,root,nativeInput,expectedArgc,plan,refused,unknown));
+        for(Reg proof:List.of(admitted.startupObservation(),admitted.physicalStackGrant(),admitted.inputObservation()))nonzero(b,proof,unknown);
+        if(function.args().slots().isEmpty())constant(b,admitted.actualInputBank(),0,unknown);else nonzero(b,admitted.actualInputBank(),unknown);
         Reg absent=b.literal(0);NativeContext context=new NativeContext(root.context(),absent,absent,absent);
         R8NativeStaticImportInitialization.emit(b,root,sections.staticImportInitialization(),legal.graph(),ids,refused,unknown);
         Reg staticReady=Objects.requireNonNull(provider.initializeStatic(b,binding,root,admitted,unknown));nonzero(b,staticReady,unknown);
@@ -102,7 +107,7 @@ final class R8NativeStartupEntry {
         Label entered=b.label("startup-initialization-completed");b.branchZero(init,entered);atMost(b,init,b.literal(3),unknown);R8NativeGuardLowering.require(b,not(b,eq(b,init,b.literal(2))),unknown);
         Primary failed=Objects.requireNonNull(provider.observeInitializationFailure(b,binding,root,admitted,init,unknown));
         finish(b,binding,provider,calls,root,admitted,context,lifecycle,lifecycleEnvironment,instance,reaperRunning,failed,Cause.INITIALIZATION_FAILED,ids,epilogue,unknown);
-        b.mark(entered);executeEntry(b,binding,provider,calls,root,admitted,nativeInput,context,lifecycle,lifecycleEnvironment,instance,reaperRunning,ids,epilogue,unknown);
+        b.mark(entered);executeEntry(b,binding,provider,calls,root,admitted,nativeInput,plan,context,lifecycle,lifecycleEnvironment,instance,reaperRunning,ids,epilogue,unknown);
         b.mark(refused);provider.terminate(b,binding,"STARTUP_PRECHECK_REFUSED",b.literal(3));b.jump(guardStop);
         b.mark(unknown);provider.terminate(b,binding,"STARTUP_OR_FINALIZATION_UNRESOLVED",b.literal(2));b.jump(guardStop);
         b.mark(guardStop);provider.unexpectedTerminalReturn(b,binding);Label held=b.label("startup-guard-stop-pending");b.jump(held);b.mark(held);b.jump(held);
@@ -111,17 +116,16 @@ final class R8NativeStartupEntry {
         sections.registerBody(null,binding.machineId(),symbol,binding.frame());
         return new R8NativeSelector.FunctionBody(new MachineFunction(binding.machineId(),frame.signature(),frame.abi(),frame.frameRequirements(),output.blocks()),actualScratch,scratchOffset,output.fixups(),Map.of(),prefix+"-entry",epilogue.labelId());
     }
-    private static void executeEntry(R8WordBuilder b,Binding binding,Provider provider,R8NativeProtectedCalls calls,Root root,MainAdmission admitted,NativeInput input,NativeContext context,
+    private static void executeEntry(R8WordBuilder b,Binding binding,Provider provider,R8NativeProtectedCalls calls,Root root,MainAdmission admitted,NativeInput input,Reg plan,NativeContext context,
                                      R8NativeModuleLifecycleLowering.BoundPlan lifecycle,R8NativeModuleLifecycleLowering.Environment environment,R8NativeModuleLifecycleLowering.Instance instance,
                                      R8NativeActorReaperThunk.Running reaperRunning,Supplier<String> ids,Label epilogue,Label unknown){
         var function=binding.call().actual().entry();var graph=function.graph();
         List<Slot> decoded=List.copyOf(provider.decodeArguments(b,binding,root,admitted,input,unknown));R8NativeValueFrame.validateRegisters(b,graph,function.args(),decoded,unknown);
-        Prepared prepared=Objects.requireNonNull(provider.prepareEntry(b,binding,root,admitted,decoded,unknown));R8NativeValueFrame.validateRegisters(b,graph,function.args(),prepared.arguments(),unknown);
+        Prepared prepared=Objects.requireNonNull(provider.prepareEntry(b,binding,root,admitted,plan,decoded,unknown));R8NativeValueFrame.validateRegisters(b,graph,function.args(),prepared.arguments(),unknown);
         for(int i=0;i<decoded.size();i++)R8NativeFunctionTransport.preservePacket(b,graph,decoded.get(i),prepared.arguments().get(i),unknown);
-        Reg plan=b.fresh("startup-private-call-plan");R8NativeSymbolAddress.emitPrivate(b,plan,binding.call().address(),ids,unknown);
         var reservation=calls.reserveAdapter(b,context,root,binding.call().actual(),prepared.frames(),prepared.ticket(),plan,R8NativePrivateReceipts.SourceKind.ADMITTED_STARTUP_ENTRY,admitted.startupObservation(),prepared.arguments(),unknown);
         Label held=b.label("startup-private-call-held"),normal=b.label("startup-private-call-return"),trap=b.label("startup-private-call-trap"),refused=b.label("startup-private-call-refused"),interrupted=b.label("startup-private-call-unknown");
-        EntryFrames frames=reservation.frames();Started started=Objects.requireNonNull(provider.transferEntryArguments(b,binding,root,admitted,prepared,frames,calls.argumentReceipt(b,context,reservation,held),held));
+        EntryFrames frames=reservation.frames();Started started=Objects.requireNonNull(provider.transferEntryArguments(b,binding,root,admitted,prepared,plan,frames,calls.argumentReceipt(b,context,reservation,held),held));
         R8NativeValueFrame.validateRegisters(b,graph,function.args(),started.arguments(),held);for(int i=0;i<decoded.size();i++)R8NativeFunctionTransport.preserveBits(b,graph,decoded.get(i),started.arguments().get(i),held);
         calls.verifyAdapterArguments(b,reservation,started.start(),started.committed(),held);R8NativeValueFrame.storeFrame(b,graph,frames.arguments(),started.arguments(),held);
         calls.argumentPacketReady(b,context,reservation,started.arguments(),graph,held);calls.invocationIntent(b,context,reservation,held);

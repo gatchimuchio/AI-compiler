@@ -37,13 +37,33 @@ final class R8NativePrivatePhaseRetention {
     static Reg reserve(R8WordBuilder b,NativeContext context,Root root,ReceiptGrant grant,
                        R8NativePrivateFrameStorage.CallIdentity identity,Reg sourceObservation,
                        R8NativeArenaAllocator.IdentityRange identities,Label refused){
+        return reserve(b,context,root,grant,identity,sourceObservation,SourceKind.SEMANTIC_CALL,null,identities,refused);
+    }
+    static Reg reserveAdapter(R8WordBuilder b,NativeContext context,Root root,ReceiptGrant grant,
+                               R8NativePrivateFrameStorage.CallIdentity identity,Reg sourceObservation,SourceKind kind,Reg adapterSite,
+                               R8NativeArenaAllocator.IdentityRange identities,Label refused){
+        if(kind==SourceKind.SEMANTIC_CALL)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Typed root adapter source required");
+        return reserve(b,context,root,grant,identity,sourceObservation,kind,adapterSite,identities,refused);
+    }
+    private static Reg reserve(R8WordBuilder b,NativeContext context,Root root,ReceiptGrant grant,
+                               R8NativePrivateFrameStorage.CallIdentity identity,Reg sourceObservation,SourceKind kind,Reg adapterSite,
+                               R8NativeArenaAllocator.IdentityRange identities,Label refused){
         Reg pre=identities.block(b,b.literal(TICKET_ROWS),refused);nonzero(b,pre,refused);nonzero(b,sourceObservation,refused);
         Reg gate=directoryLock(b,root.directory());Label bad=b.label("private-ticket-retention-refused"),ready=b.label("private-ticket-retention-reserved");acquire(b,gate);
         R8InstalledPrivateFrames.header(b,root,grant,bad);constant(b,loadWord(b,grant.retention(),88),KNOWN,bad);
-        var source=R8NativeActorLowering.currentIdentity(b,context,bad);equal(b,source.workerId(),root.worker(),bad);equal(b,source.workerGeneration(),root.workerGeneration(),bad);
-        equal(b,source.actorId(),root.actor(),bad);equal(b,source.actorGeneration(),root.actorGeneration(),bad);
-        Reg occurrence=R8NativeActorLowering.privateFrameOccurrence(b,context,source.frameDepth(),bad),site=field(b,occurrence,"StepOccurrenceRecord","semantic_site");nonzero(b,site,bad);
-        equal(b,source.frameSlot(),field(b,occurrence,"StepOccurrenceRecord","slot_id"),bad);
+        Reg slot,sequence,ordinal,site,parentDepth,scope;
+        if(kind==SourceKind.SEMANTIC_CALL){
+            var source=R8NativeActorLowering.currentIdentity(b,context,bad);equal(b,source.workerId(),root.worker(),bad);equal(b,source.workerGeneration(),root.workerGeneration(),bad);
+            equal(b,source.actorId(),root.actor(),bad);equal(b,source.actorGeneration(),root.actorGeneration(),bad);
+            Reg occurrence=R8NativeActorLowering.privateFrameOccurrence(b,context,source.frameDepth(),bad);site=field(b,occurrence,"StepOccurrenceRecord","semantic_site");nonzero(b,site,bad);
+            equal(b,source.frameSlot(),field(b,occurrence,"StepOccurrenceRecord","slot_id"),bad);
+            slot=source.frameSlot();sequence=source.occurrenceSequence();ordinal=source.admissionOrdinal();parentDepth=source.frameDepth();scope=source.actorScope();
+        }else{
+            var rows=R8NativeActorLowering.privateFrameRows(b,context,bad);scope=rows.activeScope();parentDepth=field(b,rows.depthRow(),DEPTH,"current_depth");
+            constant(b,parentDepth,0,bad);constant(b,field(b,rows.depthRow(),DEPTH,"reserved_depth"),0,bad);constant(b,field(b,rows.depthRow(),DEPTH,"unknown_hold"),0,bad);
+            slot=sequence=ordinal=b.literal(0);site=Objects.requireNonNull(adapterSite);nonzero(b,site,bad);
+            R8NativeAdapterReceiptAdmission.verifiedAdmissionLocked(b,root,context,kind,sourceObservation,site,identity.ticket(),identity.resourceReservation(),scope,bad);
+        }
         Reg used=loadWord(b,grant.retention(),80),cursor=b.literal(0),claimed=b.literal(0),base=first(b,grant,bad);
         Label scan=b.label("private-ticket-capacity-scan"),single=b.label("private-ticket-startup-row"),next=b.label("private-ticket-capacity-next"),done=b.label("private-ticket-capacity-known");b.mark(scan);
         b.branchZero(ult(b,cursor,used),done);Reg candidate=at(b,base,cursor,bad);b.branchZero(eq(b,loadWord(b,candidate,8),b.literal(TICKET)),single);
@@ -55,8 +75,8 @@ final class R8NativePrivatePhaseRetention {
         Reg group=at(b,base,used,bad),i=b.literal(0);Label zeroScan=b.label("private-ticket-fresh-retention"),zeroReady=b.label("private-ticket-fresh-verified");
         b.mark(zeroScan);b.branchZero(ult(b,i,b.literal(TICKET_ROWS)),zeroReady);zeroRow(b,at(b,group,i,bad),bad);b.move(i,add(b,i,b.literal(1)));b.jump(zeroScan);b.mark(zeroReady);
         Reg z=b.literal(0),sourceRow=at(b,group,1,bad),binding=at(b,group,2,bad);
-        words(b,sourceRow,List.of(add(b,pre,b.literal(1)),b.literal(SOURCE),b.literal(KNOWN),identity.ticket(),source.frameSlot(),source.occurrenceSequence(),source.admissionOrdinal(),site,source.frameDepth(),source.actorScope(),z,z,z,z,z));
-        words(b,binding,List.of(add(b,pre,b.literal(2)),b.literal(BINDING),b.literal(PENDING),identity.ticket(),z,z,z,z,z,z,z,z,z,z,z));
+        words(b,sourceRow,List.of(add(b,pre,b.literal(1)),b.literal(SOURCE),b.literal(KNOWN),identity.ticket(),slot,sequence,ordinal,site,parentDepth,scope,z,z,z,z,z));
+        words(b,binding,List.of(add(b,pre,b.literal(2)),b.literal(BINDING),b.literal(PENDING),identity.ticket(),z,z,z,z,z,z,z,z,z,b.literal(sourceCode(kind)),z));
         words(b,group,List.of(pre,b.literal(TICKET),b.literal(PENDING),root.worker(),root.workerGeneration(),root.actor(),root.actorGeneration(),grant.directory().identity(),sourceObservation,identity.ticket(),identity.resourceReservation(),root.observation(),grant.directory().admissionObservation(),pre,b.literal(FIRST_EVENT)));
         physicalFence(b);b.storeWord(grant.retention(),80,after);physicalFence(b);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(refused);b.mark(ready);return pre;
     }
@@ -80,7 +100,16 @@ final class R8NativePrivatePhaseRetention {
         var claim=claim(b,handle,grant,actual.ticket().id(),bad);Reg head=claim.head(),source=claim.source(),binding=claim.binding();
         constant(b,loadWord(b,head,16),PENDING,bad);constant(b,loadWord(b,binding,16),PENDING,bad);
         equal(b,loadWord(b,head,0),actual.preConsumptionObservation(),bad);equal(b,loadWord(b,head,64),actual.source().observation(),bad);equal(b,loadWord(b,head,80),actual.frame().reservation(),bad);
-        if(actual.source().kind()!=SourceKind.SEMANTIC_CALL)b.jump(bad);
+        constant(b,loadWord(b,binding,104),sourceCode(actual.source().kind()),bad);
+        if(actual.source().kind()!=SourceKind.SEMANTIC_CALL){
+            Root root=handle.root();Reg zero=b.literal(0);var context=new NativeContext(root.context(),actual.callee().immutablePlanAddress(),zero,zero);
+            Reg admitted=R8NativeAdapterReceiptAdmission.verifiedAdmissionLocked(b,root,context,actual.source().kind(),actual.source().observation(),
+                    actual.source().site(),actual.ticket().id(),actual.frame().reservation(),actual.frame().parentScope(),bad);
+            equal(b,loadWord(b,admitted,8),actual.source().authority(),bad);
+            equal(b,loadWord(b,admitted,R8NativeOperationEvents.MEMORY_PAYLOAD+24),actual.physicalStackGrant(),bad);
+            constant(b,actual.source().slot(),0,bad);constant(b,actual.source().semanticSequence(),0,bad);constant(b,actual.source().admissionOrdinal(),0,bad);
+            constant(b,actual.source().parentTicket(),0,bad);constant(b,actual.frame().parentDepth(),0,bad);
+        }
         equal(b,loadWord(b,source,32),actual.source().slot(),bad);equal(b,loadWord(b,source,40),actual.source().semanticSequence(),bad);equal(b,loadWord(b,source,48),actual.source().admissionOrdinal(),bad);
         equal(b,loadWord(b,source,56),actual.source().site(),bad);equal(b,loadWord(b,source,64),actual.frame().parentDepth(),bad);equal(b,loadWord(b,source,72),actual.frame().parentScope(),bad);
         for(Reg proof:List.of(actual.physicalStackGrant(),actual.ticket().generation(),actual.source().authority(),actual.callee().cleanupPlan(),actual.callee().continuationPlan()))nonzero(b,proof,bad);
@@ -91,7 +120,7 @@ final class R8NativePrivatePhaseRetention {
     }
 
     private static Claim bound(R8WordBuilder b,Handle handle,ReceiptGrant grant,Ticket ticket,Reg row,Label bad){
-        Claim c=claim(b,handle,grant,ticket.id(),bad);Reg s=c.source(),r=c.binding(),h=c.head();constant(b,loadWord(b,h,16),KNOWN,bad);constant(b,loadWord(b,r,16),KNOWN,bad);equal(b,loadWord(b,s,104),ticket.generation(),bad);
+        Claim c=claim(b,handle,grant,ticket.id(),bad);Reg s=c.source(),r=c.binding(),h=c.head();constant(b,loadWord(b,h,16),KNOWN,bad);constant(b,loadWord(b,r,16),KNOWN,bad);equal(b,loadWord(b,s,104),ticket.generation(),bad);equal(b,loadWord(b,r,104),observationWord(b,row,"source_kind"),bad);
         for(var item:Map.ofEntries(Map.entry("source_observation",loadWord(b,h,64)),Map.entry("frame_resource_reservation",loadWord(b,h,80)),Map.entry("source_occurrence_slot",loadWord(b,s,32)),Map.entry("source_semantic_sequence",loadWord(b,s,40)),Map.entry("source_admission_ordinal",loadWord(b,s,48)),Map.entry("source_site",loadWord(b,s,56)),Map.entry("parent_depth",loadWord(b,s,64)),Map.entry("parent_scope",loadWord(b,s,72)),Map.entry("source_authority",loadWord(b,s,80)),Map.entry("physical_stack_grant",loadWord(b,s,88)),Map.entry("immutable_call_plan_address",loadWord(b,s,96)),Map.entry("row_generation",loadWord(b,s,104)),Map.entry("parent_ticket_id",loadWord(b,r,32)),Map.entry("recipient_scope",loadWord(b,r,40)),Map.entry("recipient_scope_identity",loadWord(b,r,48)),Map.entry("recipient_lifetime",loadWord(b,r,56)),Map.entry("callee_module_id",loadWord(b,r,64)),Map.entry("callee_module_generation",loadWord(b,r,72)),Map.entry("cleanup_plan",loadWord(b,r,80)),Map.entry("continuation_plan",loadWord(b,r,88))).entrySet())equal(b,observationWord(b,row,item.getKey()),item.getValue(),bad);
         return c;
     }
@@ -119,6 +148,12 @@ final class R8NativePrivatePhaseRetention {
     private static int factRows(Map<String,Reg> fields){return (fields.size()+PAIRS-1)/PAIRS;}
     private static List<String> keys(Map<String,Reg> fields){return fields.keySet().stream().sorted(Comparator.comparingLong(R8NativePrivateReceipts::observationFieldOffset)).toList();}
     private static Reg nextObservation(R8WordBuilder b,Claim c,Label bad){return checkedAdd(b,loadWord(b,c.head(),104),loadWord(b,c.head(),112),bad);}
+    static Reg adapterArgumentObservationLocked(R8WordBuilder b,Handle handle,ReceiptGrant grant,NativeContext context,Ticket ticket,Phase phase,Label bad){
+        Reg row=observationRowLocked(b,handle,ticket,bad);Claim c=bound(b,handle,grant,ticket,row,bad);
+        require(b,not(b,eq(b,observationWord(b,row,"source_kind"),b.literal(sourceCode(SourceKind.SEMANTIC_CALL)))),bad);
+        equal(b,observationWord(b,row,"phase"),phaseValue(b,phase),bad);equal(b,loadWord(b,c.source(),112),phaseValue(b,phase),bad);
+        expectedDepth(b,row,depth(b,handle,context,bad),false,true,bad);return nextObservation(b,c,bad);
+    }
     /** Append pending phase and all exact facts to the already pre-reserved range. */
     private static Reg append(R8WordBuilder b,Claim c,Ticket ticket,long kind,Reg from,Reg to,Depth depth,Map<String,Reg> fields,Label bad){
         Reg used=loadWord(b,c.head(),112),observation=nextObservation(b,c,bad);nonzero(b,observation,bad);
@@ -204,6 +239,10 @@ final class R8NativePrivatePhaseRetention {
         Label scan=b.label("private-release-observation-scan"),next=b.label("private-release-observation-next"),done=b.label("private-release-observation-found");b.mark(scan);b.branchZero(ult(b,cursor,used),done);
         Reg event=checkedAdd(b,roots.memoryBase(),checkedMultiply(b,cursor,R8NativeOperationGuardRoot.MEMORY_EVENT_BYTES,bad),bad);b.branchZero(eq(b,loadWord(b,event,0),observation),next);
         constant(b,loadWord(b,event,72),R8NativeOperationEvents.PRIVATE_PACKET_RELEASE,bad);constant(b,loadWord(b,event,80),R8NativeOperationEvents.KNOWN,bad);equal(b,loadWord(b,event,40),root.actor(),bad);equal(b,loadWord(b,event,48),root.actorGeneration(),bad);equal(b,loadWord(b,event,128),root.worker(),bad);equal(b,loadWord(b,event,136),root.workerGeneration(),bad);
+        equal(b,loadWord(b,event,16),root.instance(),bad);equal(b,loadWord(b,event,24),root.generation(),bad);equal(b,loadWord(b,event,88),roots.charge(),bad);
+        equal(b,loadWord(b,event,32),observationWord(b,row,"source_site"),bad);equal(b,loadWord(b,event,56),observationWord(b,row,"source_semantic_sequence"),bad);
+        equal(b,loadWord(b,event,64),observationWord(b,row,"source_admission_ordinal"),bad);equal(b,loadWord(b,event,104),observationWord(b,row,"parent_scope"),bad);
+        equal(b,loadWord(b,event,112),observationWord(b,row,"source_occurrence_slot"),bad);equal(b,loadWord(b,event,120),observationWord(b,row,"parent_depth"),bad);
         List<String> wanted=List.of("allocation_id","allocation_generation","exclusive_frame_reservation","admission_observation","physical_subrange","extent_bytes","charge");for(int i=0;i<wanted.size();i++)equal(b,loadWord(b,event,R8NativeOperationEvents.MEMORY_PAYLOAD+8L*i),backingWord(b,row,role,wanted.get(i),bad),bad);
         b.move(count,add(b,count,b.literal(1)));b.mark(next);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(scan);b.mark(done);constant(b,count,1,bad);
         String name=switch(role){case ARGUMENT_FRAME->"argument_frame_release";case ARGUMENT_BITMAP->"argument_bitmap_release";case RESULT_FRAME->"result_frame_release";case RESULT_BITMAP->"result_bitmap_release";};Map<String,Reg> proof=Map.of(name,observation);

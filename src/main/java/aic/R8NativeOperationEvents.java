@@ -14,11 +14,13 @@ import static aic.R8NativeGuardLowering.*;
 final class R8NativeOperationEvents {
     private static final String AD="NativeAtomicObservationDirectory",AE="NativeAtomicObservation",AC="NativeActorClockState";
     static final long PREPARED=1,STARTED=2,KNOWN=3,UNKNOWN=4,NOT_STARTED=5;
-    static final long ALLOC=1,FREE=2,DERIVE=3,LEASE=4,DYNAMIC=5,ORDINARY=6,PRIVATE_PACKET_ALLOC=7,PRIVATE_PACKET_RELEASE=8,EMPTY_SCOPE_RETIRE=9,ADDRESS=10,TASK_CHECKPOINT=11,CLEANUP_EXIT=12,PRIVATE_HELPER_RETURN=13,PRIVATE_CALL_ADMISSION=14;
+    static final long ALLOC=1,FREE=2,DERIVE=3,LEASE=4,DYNAMIC=5,ORDINARY=6,PRIVATE_PACKET_ALLOC=7,PRIVATE_PACKET_RELEASE=8,EMPTY_SCOPE_RETIRE=9,ADDRESS=10,TASK_CHECKPOINT=11,CLEANUP_EXIT=12,PRIVATE_HELPER_RETURN=13,PRIVATE_CALL_ADMISSION=14,PRIVATE_ADAPTER_ADMISSION=17,PRIVATE_ADAPTER_RECONCILIATION=18;
     static final int MEMORY_PAYLOAD=144;
     record Roots(Reg guard,Reg atomic,Reg atomicGate,Reg actorBase,Reg actorCapacity,Reg memoryBase,Reg memoryCapacity,
                  Reg charge,Reg clockBase,Reg clockSlots,Reg clockEntries,Reg atomicCapacity){}
-    record MemoryRun(Roots roots,Reg first,Reg count,Reg cursor,IdentityCurrent current,Reg site){}
+    record MemorySource(Reg runtimeInstance,Reg ledgerGeneration,Reg actorId,Reg actorGeneration,Reg occurrenceSequence,
+                        Reg admissionOrdinal,Reg actorScope,Reg frameSlot,Reg frameDepth,Reg workerId,Reg workerGeneration){}
+    record MemoryRun(Roots roots,Reg first,Reg count,Reg cursor,IdentityCurrent current,MemorySource source,Reg site){}
     record ClockReservation(R8NativeClockLowering.Storage storage,Reg tick,Reg prior){}
     record AtomicRun(R8NativeAtomicLowering.Binding geometry,R8NativeAtomicWitness trace){}
     private R8NativeOperationEvents(){}
@@ -51,6 +53,31 @@ final class R8NativeOperationEvents {
 
     /** Memory receipt rows are reserved before the source effect and become KNOWN only after its actual observation. */
     static MemoryRun reserveMemory(R8WordBuilder b,Runtime runtime,Roots roots,IdentityCurrent current,Reg sourceSite,int population,Label unavailable,Label unknown){
+        MemorySource source=new MemorySource(current.runtimeInstance(),current.ledgerGeneration(),current.actorId(),current.actorGeneration(),
+                current.occurrenceSequence(),current.admissionOrdinal(),current.actorScope(),current.frameSlot(),current.frameDepth(),current.workerId(),current.workerGeneration());
+        return reserveMemory(b,runtime,roots,current,source,sourceSite,population,unavailable,unknown);
+    }
+
+    /** The adapter is an admitted native boundary, not a semantic instruction. */
+    static MemoryRun reserveAdapterMemory(R8WordBuilder b,Runtime runtime,Roots roots,R8NativeFrameAdmission.Root root,
+                                          Reg sourceSite,int population,Label unavailable,Label unknown){
+        R8NativeFrameAdmission.verifyRoot(b,runtime.context(),root,unknown);nonzero(b,sourceSite,unknown);
+        var rows=R8NativeActorLowering.privateFrameRows(b,runtime.context(),unknown);
+        Reg d=rows.depthRow();constant(b,field(b,d,"FrameDepthRecord","current_depth"),0,unknown);
+        constant(b,field(b,d,"FrameDepthRecord","reserved_depth"),0,unknown);constant(b,field(b,d,"FrameDepthRecord","unknown_hold"),0,unknown);
+        var current=R8NativeActorLowering.closingIdentity(b,runtime.context(),false,unknown);
+        equal(b,current.actor(),root.actor(),unknown);equal(b,current.actorGeneration(),root.actorGeneration(),unknown);
+        equal(b,current.worker(),root.worker(),unknown);equal(b,current.workerGeneration(),root.workerGeneration(),unknown);
+        equal(b,current.runtimeInstance(),root.instance(),unknown);equal(b,current.runLedger(),root.run(),unknown);
+        equal(b,current.ledgerGeneration(),root.generation(),unknown);equal(b,current.authority(),root.authority(),unknown);
+        equal(b,current.workerScope(),current.actorScope(),unknown);equal(b,rows.activeScope(),current.actorScope(),unknown);
+        equal(b,runtime.actor(),root.actor(),unknown);equal(b,runtime.scope(),rows.activeScope(),unknown);
+        Reg zero=b.literal(0);MemorySource source=new MemorySource(current.runtimeInstance(),current.ledgerGeneration(),current.actor(),
+                current.actorGeneration(),zero,zero,current.actorScope(),zero,zero,current.worker(),current.workerGeneration());
+        return reserveMemory(b,runtime,roots,null,source,sourceSite,population,unavailable,unknown);
+    }
+    private static MemoryRun reserveMemory(R8WordBuilder b,Runtime runtime,Roots roots,IdentityCurrent current,MemorySource source,
+                                           Reg sourceSite,int population,Label unavailable,Label unknown){
         if(population<=0)throw invalid("Actual source effect reservation population required");
         IdentityRange ids=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(Math.multiplyExact(3L,population)),unknown);
         Reg directory=directory(b,runtime.context(),unknown),lock=directoryLock(b,directory);acquire(b,lock);
@@ -60,20 +87,20 @@ final class R8NativeOperationEvents {
         for(int i=0;i<population;i++){
             Reg row=add(b,first,b.literal((long)i*R8NativeOperationGuardRoot.MEMORY_EVENT_BYTES));
             for(int off=0;off<R8NativeOperationGuardRoot.MEMORY_EVENT_BYTES;off+=8)constant(b,loadWord(b,row,off),0,bad);
-            b.storeWord(row,0,ids.next(b,bad));b.storeWord(row,8,ids.next(b,bad));b.storeWord(row,16,current.runtimeInstance());b.storeWord(row,24,current.ledgerGeneration());
-            b.storeWord(row,32,sourceSite);b.storeWord(row,40,current.actorId());b.storeWord(row,48,current.actorGeneration());b.storeWord(row,56,current.occurrenceSequence());b.storeWord(row,64,current.admissionOrdinal());b.storeWord(row,80,b.literal(PREPARED));b.storeWord(row,88,roots.charge());
-            b.storeWord(row,96,ids.next(b,bad));b.storeWord(row,104,current.actorScope());b.storeWord(row,112,current.frameSlot());b.storeWord(row,120,current.frameDepth());b.storeWord(row,128,current.workerId());b.storeWord(row,136,current.workerGeneration());
+            b.storeWord(row,0,ids.next(b,bad));b.storeWord(row,8,ids.next(b,bad));b.storeWord(row,16,source.runtimeInstance());b.storeWord(row,24,source.ledgerGeneration());
+            b.storeWord(row,32,sourceSite);b.storeWord(row,40,source.actorId());b.storeWord(row,48,source.actorGeneration());b.storeWord(row,56,source.occurrenceSequence());b.storeWord(row,64,source.admissionOrdinal());b.storeWord(row,80,b.literal(PREPARED));b.storeWord(row,88,roots.charge());
+            b.storeWord(row,96,ids.next(b,bad));b.storeWord(row,104,source.actorScope());b.storeWord(row,112,source.frameSlot());b.storeWord(row,120,source.frameDepth());b.storeWord(row,128,source.workerId());b.storeWord(row,136,source.workerGeneration());
         }
         physicalFence(b);b.storeWord(roots.guard(),160,upper);release(b,lock);b.jump(done);
         b.mark(full);release(b,lock);b.jump(unavailable);b.mark(bad);release(b,lock);b.jump(unknown);b.mark(done);
-        Reg cursor=b.fresh("memory-operation-event-cursor");b.literal(cursor,0);return new MemoryRun(roots,first,count,cursor,current,sourceSite);
+        Reg cursor=b.fresh("memory-operation-event-cursor");b.literal(cursor,0);return new MemoryRun(roots,first,count,cursor,current,source,sourceSite);
     }
     static Reg memoryRow(R8WordBuilder b,MemoryRun reservation,Label unknown){
         require(b,ult(b,reservation.cursor(),reservation.count()),unknown);Reg row=checkedAdd(b,reservation.first(),checkedMultiply(b,reservation.cursor(),R8NativeOperationGuardRoot.MEMORY_EVENT_BYTES,unknown),unknown);
         constant(b,loadWord(b,row,80),PREPARED,unknown);equal(b,loadWord(b,row,32),reservation.site(),unknown);
-        equal(b,loadWord(b,row,40),reservation.current().actorId(),unknown);equal(b,loadWord(b,row,48),reservation.current().actorGeneration(),unknown);
-        equal(b,loadWord(b,row,56),reservation.current().occurrenceSequence(),unknown);equal(b,loadWord(b,row,64),reservation.current().admissionOrdinal(),unknown);equal(b,loadWord(b,row,88),reservation.roots().charge(),unknown);
-        nonzero(b,loadWord(b,row,96),unknown);equal(b,loadWord(b,row,104),reservation.current().actorScope(),unknown);equal(b,loadWord(b,row,112),reservation.current().frameSlot(),unknown);equal(b,loadWord(b,row,120),reservation.current().frameDepth(),unknown);equal(b,loadWord(b,row,128),reservation.current().workerId(),unknown);equal(b,loadWord(b,row,136),reservation.current().workerGeneration(),unknown);return row;
+        equal(b,loadWord(b,row,40),reservation.source().actorId(),unknown);equal(b,loadWord(b,row,48),reservation.source().actorGeneration(),unknown);
+        equal(b,loadWord(b,row,56),reservation.source().occurrenceSequence(),unknown);equal(b,loadWord(b,row,64),reservation.source().admissionOrdinal(),unknown);equal(b,loadWord(b,row,88),reservation.roots().charge(),unknown);
+        nonzero(b,loadWord(b,row,96),unknown);equal(b,loadWord(b,row,104),reservation.source().actorScope(),unknown);equal(b,loadWord(b,row,112),reservation.source().frameSlot(),unknown);equal(b,loadWord(b,row,120),reservation.source().frameDepth(),unknown);equal(b,loadWord(b,row,128),reservation.source().workerId(),unknown);equal(b,loadWord(b,row,136),reservation.source().workerGeneration(),unknown);return row;
     }
     /** Caller has verified the actual new or retired protected objects. */
     static void publishMemory(R8WordBuilder b,MemoryRun reservation,Reg row,long kind,List<Reg> values,Label unknown){
