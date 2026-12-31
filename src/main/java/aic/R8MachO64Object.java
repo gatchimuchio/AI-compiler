@@ -27,7 +27,11 @@ final class R8MachO64Object {
     private static boolean weakDataSection(String segment,String name){
         return ("__DATA".equals(segment)||"__TEXT".equals(segment))&&name!=null&&name.matches("__aicw[0-9a-f]{10}");
     }
+    private static boolean weakCodeSection(String segment,String name){
+        return "__TEXT".equals(segment)&&name!=null&&name.matches("__aicf[0-9a-f]{10}");
+    }
     private static NativeSection catalog(String segment,String name){
+        if(weakCodeSection(segment,name))return new NativeSection(segment,name,0x80000400L);
         if(weakDataSection(segment,name))return new NativeSection(segment,name,0);
         return CATALOG.stream().filter(s->s.segment().equals(segment)&&s.name().equals(name)).findFirst().orElseThrow(()->unsupported("Unadopted Mach-O section identity "+segment+","+name));
     }
@@ -88,8 +92,8 @@ final class R8MachO64Object {
     }
 
     private static long sectionFlags(Plan plan,Section section,Map<String,Symbol> symbols){
-        NativeSection nativeSection=catalog(section.segment(),section.name());long flags=nativeSection.flags();boolean exec=section.name().equals("__text"),mutable=Set.of("DATA","BSS","TLS_DATA","TLS_BSS").contains(section.kind())&&!section.name().equals("__thread_vars");
-        Set<String> kinds=weakDataSection(section.segment(),section.name())
+        NativeSection nativeSection=catalog(section.segment(),section.name());long flags=nativeSection.flags();boolean exec=section.name().equals("__text")||weakCodeSection(section.segment(),section.name()),mutable=Set.of("DATA","BSS","TLS_DATA","TLS_BSS").contains(section.kind())&&!section.name().equals("__thread_vars");
+        Set<String> kinds=weakCodeSection(section.segment(),section.name())?Set.of("CODE"):weakDataSection(section.segment(),section.name())
                 ?Set.of(section.segment().equals("__TEXT")?"RODATA":"DATA"):switch(section.name()){
             case "__text"->Set.of("CODE");case "__const"->Set.of("RODATA","METADATA");case "__data"->Set.of("DATA","METADATA");case "__bss"->Set.of("BSS");case "__thread_data"->Set.of("TLS_DATA");case "__thread_bss"->Set.of("TLS_BSS");
             case "__thread_vars"->Set.of("METADATA","DATA","TLS_DATA");case "__thread_init"->Set.of("INIT_ARRAY","METADATA");case "__mod_init_func"->Set.of("INIT_ARRAY");case "__mod_term_func"->Set.of("FINI_ARRAY");case "__eh_frame","__compact_unwind"->Set.of("UNWIND");case "__gcc_except_tab"->Set.of("EXCEPTION");default->throw unsupported("Unadopted Mach-O semantic section");};
@@ -101,6 +105,7 @@ final class R8MachO64Object {
         }
         if(weakDataSection(section.segment(),section.name())&&(section.group()==null||!Set.of("DATA","RODATA").contains(section.kind())))
             throw unsupported("Mach-O weak data section requires an exact single-atom group");
+        if(weakCodeSection(section.segment(),section.name())&&section.group()==null)throw unsupported("Mach-O weak code section requires an exact single-atom group");
         Object asserted=section.attributes().get("mach_flags");if(asserted!=null&&unsignedValue(asserted)!=flags)throw bad("Actual asserted Mach-O section flags differ from typed mapping");return flags;
     }
 
@@ -144,13 +149,18 @@ final class R8MachO64Object {
         for(SectionLayout section:sections.values()){
             check.check();if(!plan.machSubsections()&&section.section.group()==null)continue;
             if(metadataAtomSection(section.section.name())){specializedAtoms(plan,section,symbols,check);continue;}
-            Object raw=section.section.attributes().get("atoms");if(raw==null&&section.size==0)raw=List.of();if(raw==null)throw unsupported("Mach-O subsection or coalesced group lacks actual typed atom partition");List<Atom> actual=new ArrayList<>();long cursor=0;
+            Object raw=section.section.attributes().get("atoms");
+            if(raw==null&&weakCodeSection(section.section.segment(),section.section.name())&&!plan.machSubsections()&&section.section.group()!=null)
+                raw=List.of(Json.obj("offset","0","size",Long.toString(section.size),"symbol_id",section.section.group().keySymbolId()));
+            if(raw==null&&section.size==0)raw=List.of();if(raw==null)throw unsupported("Mach-O subsection or coalesced group lacks actual typed atom partition");List<Atom> actual=new ArrayList<>();long cursor=0;
             for(Object item:Json.array(raw)){
                 Map<String,Object> atom=Json.object(item);if(!atom.keySet().equals(Set.of("offset","size","symbol_id")))throw bad("Actual Mach-O atom plan fields differ");long offset=R8Budget.unsigned(atom.get("offset")),size=R8Budget.unsigned(atom.get("size"));String id=Json.text(atom.get("symbol_id"));Symbol symbol=symbols.get(id);
                 if(size<=0||offset!=cursor||size>section.size-offset||symbol==null||!symbol.definition().equals("SECTION")||!section.section.id().equals(symbol.sectionId())||symbol.offset()!=offset||symbol.size()>size)throw bad("Actual Mach-O retained atom boundary differs from section and nlist symbol");actual.add(new Atom(offset,size,id));cursor=plus(offset,size);
             }
             if(cursor!=section.size)throw bad("Actual Mach-O atom partition does not cover exact logical section");Set<Long> starts=new HashSet<>();for(Atom atom:actual)starts.add(atom.offset());starts.add(section.size);
-            for(Symbol symbol:symbols.values())if(section.section.id().equals(symbol.sectionId())&&!starts.contains(symbol.offset()))throw unsupported("Mach-O symbol would introduce an unproven independent boundary inside an atom");
+            for(Symbol symbol:symbols.values())if(section.section.id().equals(symbol.sectionId())&&!starts.contains(symbol.offset())
+                    &&!(weakCodeSection(section.section.segment(),section.section.name())&&!plan.machSubsections()&&symbol.binding().equals("LOCAL")))
+                throw unsupported("Mach-O symbol would introduce an unproven independent boundary inside an atom");
             if(section.section.group()!=null){
                 String key=section.section.group().keySymbolId();if(actual.stream().noneMatch(atom->atom.symbolId().equals(key)))throw bad("Actual Mach-O weak group key does not identify a retained atom");
                 if(!plan.machSubsections()&&(actual.size()!=1||!actual.get(0).symbolId().equals(key)||actual.get(0).offset()!=0||actual.get(0).size()!=section.size))throw unsupported("Mach-O flag0 coalescing requires one exact whole-section weak-key atom");
@@ -362,6 +372,7 @@ final class R8MachO64Object {
             long reloff=in.u32(at+56),relocs=in.u32(at+60),flags=in.u32(at+64);in.zero(at+68,12);
             if(flags!=known.flags()&&!((known.flags()&255)==0&&!metadataAtomSection(name)&&flags==(known.flags()|11)))throw unsupported("Unadopted Mach-O native section flags");
             if(weakDataSection(segment,name)&&flags!=11)throw bad("Mach-O weak data section lacks coalesced type");
+            if(weakCodeSection(segment,name)&&flags!=0x8000040bL)throw bad("Mach-O weak code section lacks coalesced instruction flags");
             boolean zero=(flags&255)==1||(flags&255)==18;
             cursor=align(cursor,alignment);if(address!=cursor)throw bad("Mach-O native logical section coordinates are not canonical");cursor=plus(cursor,size);byte[] raw=null;
             if(zero){zeroSeen=true;if(offset!=0||reloff!=0||relocs!=0)throw bad("Mach-O zero-fill section carries physical file storage or relocations");}
@@ -403,7 +414,8 @@ final class R8MachO64Object {
             List<Long> keys=weakSections.get(section.ordinal());if(keys==null||keys.isEmpty())throw bad("Mach-O coalesced section has no actual weak definition");
             if(!subsections){
                 if(section.size()==0||keys.size()!=1||keys.get(0)!=section.address())throw bad("Mach-O flag0 coalesced section lacks one whole-section weak key");
-                for(ReadSymbol symbol:symbols)if(symbol.defined()&&symbol.section()==section.ordinal()&&symbol.value()!=section.address()&&symbol.value()!=section.address()+section.size())throw bad("Mach-O flag0 coalesced symbol introduces an unproven independent atom boundary");
+                for(ReadSymbol symbol:symbols)if(symbol.defined()&&symbol.section()==section.ordinal()&&symbol.value()!=section.address()&&symbol.value()!=section.address()+section.size()
+                        &&!(weakCodeSection(section.segment(),section.name())&&symbol.type()==14))throw bad("Mach-O flag0 coalesced symbol introduces an unproven independent atom boundary");
             }
         }
         if(!Arrays.equals(canonical.finish(),strings))throw bad("Mach-O native string table bytes or deterministic padding differ");return List.copyOf(result);
@@ -606,7 +618,7 @@ final class R8MachO64Object {
     }
     private static void executable(Target target,ReadSymbol symbol,List<ReadSection> sections,long extent){
         metadataReloc(symbol.defined()&&symbol.section()>0,"Native metadata target must be a defined executable symbol");ReadSection code=sections.get(symbol.section()-1);
-        long offset=symbol.value()-code.address();metadataReloc(code.name().equals("__text")&&offset>=0&&extent>0&&extent<=code.size()-offset,"Mach-O native metadata target is outside actual executable interval");
+        long offset=symbol.value()-code.address();metadataReloc((code.name().equals("__text")||weakCodeSection(code.segment(),code.name()))&&offset>=0&&extent>0&&extent<=code.size()-offset,"Mach-O native metadata target is outside actual executable interval");
         if(target==Target.T_MA)metadataReloc(offset%4==0&&(extent==1||extent%4==0),"Mach-O native A64 executable target is not instruction aligned");
     }
     private static void readTlv(ReadSection section,List<ReadSection> sections,List<ReadSymbol> symbols,Map<Long,List<ReadRelocation>> fields,R8SymbolJson.Checkpoint check){

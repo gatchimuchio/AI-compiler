@@ -133,6 +133,9 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private boolean windows(){return target==Target.T_WX||target==Target.T_WA;}
     private long codeAlignment(){return target==Target.T_LX||target==Target.T_MX||target==Target.T_WX?1:4;}
     String sectionId(String kind,String variant){id(kind);id(variant);return "native-"+digest(target.id+"/"+graph.moduleId()+"/"+kind+"/"+variant);}
+    String codeSection(SymbolSpec symbol){
+        return mach()&&symbol.binding().equals("WEAK")?"native-weak-code-"+digest(target.id+"/"+symbol.id()):sectionId("CODE",ORDINARY);
+    }
     String staticBackingSymbolId(String globalId,int ordinal){return "static-backing-"+digest(graph.moduleId()+"/"+globalId+"/"+ordinal);}
     String tlsTemplateSymbolId(String globalId){return "static-tls-template-"+digest(graph.moduleId()+"/"+globalId);}
     void registerBody(String logicalFunctionId,String bodyId,SymbolSpec symbol,FrameAuthority frame){registerBody(logicalFunctionId,bodyId,symbol,frame,null);}
@@ -140,6 +143,13 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         mutable();check.check();id(bodyId);registered(symbol);require(symbol.kind().equals("FUNCTION")&&!symbol.binding().equals("IMPORT")&&symbol.signature().present(),"Actual generated body requires defined function symbol/signature");
         if(logicalFunctionId!=null)require(graph.functions().containsKey(logicalFunctionId),"Body has unknown accepted logical function ID");
         Objects.requireNonNull(frame);proof(frame.entryProof());proof(frame.cleanup());proof(frame.continuation());
+        if(mach()&&symbol.binding().equals("WEAK")){
+            require(group==null&&symbol.visibility().equals("DEFAULT")&&Boolean.TRUE.equals(symbol.attributes().get("native_export_wrapper")),
+                    "Mach-O weak function requires one public ABI wrapper atom");
+            String key="mach-weak-code-"+digest(target.id+"/"+symbol.id());
+            group=new Group(key,"COALESCED",symbol.id(),null);
+            require(machWeakSectionNames.putIfAbsent(key,"__aicf"+digest(symbol.name()).substring(0,10))==null,"Duplicate Mach-O weak function atom");
+        }
         Body actual=new Body(logicalFunctionId,bodyId,symbol,frame,group);require(bodies.putIfAbsent(bodyId,actual)==null,"Duplicate actual machine body registration");
         if(logicalFunctionId!=null)require(logicalBodies.putIfAbsent(logicalFunctionId,actual)==null,"Duplicate actual private logical function body");
     }
@@ -932,10 +942,10 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         Buffer(String id,String kind,String variant,long alignment,Group group){
             this.id=id;this.kind=kind;this.variant=variant;this.alignment=alignment;this.group=group;
             if(mach()&&group!=null){
-                require(Set.of("DATA","RODATA").contains(kind)&&group.selection().equals("COALESCED"),
-                        "Mach-O coalescing requires one materialized data atom");
+                require(Set.of("CODE","DATA","RODATA").contains(kind)&&group.selection().equals("COALESCED"),
+                        "Mach-O coalescing requires one code or materialized data atom");
                 String name=machWeakSectionNames.get(group.id());require(name!=null,"Mach-O weak atom lacks its public key spelling");
-                nativeName=new NativeName(name,kind.equals("RODATA")?"__TEXT":"__DATA",permissions(kind,false));
+                nativeName=new NativeName(name,Set.of("CODE","RODATA").contains(kind)?"__TEXT":"__DATA",permissions(kind,false));
             }else nativeName=nativeName(id,kind,variant);
             zero=Set.of("BSS","TLS_BSS").contains(kind);raw=zero?null:new ByteArrayOutputStream();
             maximum=zero?budget.cap("artifact_bytes"):store.payloadCapacity(payloadId(id),MEDIA);
@@ -1216,7 +1226,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 store.requirePayloadCapacity(payloadId(buffer.id),MEDIA,buffer.size);payload=store.putBytes(payloadId(buffer.id),MEDIA,buffer.raw.toByteArray());
             }
             Map<String,Object> attrs=new LinkedHashMap<>(Json.obj("native_source_refs",buffer.sources.stream().map(ContentRef::wire).distinct().toList(),"initial_ranges",buffer.ranges.stream().map(R8DirectEncoder.Range::wire).toList()));
-            if(mach()&&buffer.group!=null){
+            if(mach()&&buffer.group!=null&&!buffer.kind.equals("CODE")){
                 BoundSymbol key=materialized.get(buffer.group.keySymbolId());
                 require(key!=null&&key.section().equals(buffer.id)&&key.offset()==0&&buffer.size>0&&key.size()<=buffer.size,
                         "Actual Mach-O weak data key must root one complete materialized atom");

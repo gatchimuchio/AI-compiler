@@ -116,7 +116,7 @@ final class R8NativePublicWrapper {
         require(R8TypedCore.text(symbol,"kind").equals("FUNCTION")&&R8TypedCore.text(symbol,"id").equals(entry.function().id()),"Actual export wrapper points at a different accepted private function");
         var fn=binding.function();var spec=binding.symbol();
         require(spec.kind().equals("FUNCTION")&&!spec.binding().equals("LOCAL")&&spec.signature().equals(fn.signature())&&Boolean.TRUE.equals(spec.attributes().get("native_export_wrapper"))&&entry.function().id().equals(spec.attributes().get("logical_function_id")),"Actual public native wrapper symbol/signature identity differs");
-        require(fn.section().equals(sections.sectionId("CODE","ORDINARY"))&&fn.outgoingBytes()==binding.frame().outgoingBytes()&&binding.machineId()!=null&&!binding.machineId().equals(entry.function().id()),"Actual separate wrapper body/frame identity differs");
+        require(fn.section().equals(sections.codeSection(spec))&&fn.outgoingBytes()==binding.frame().outgoingBytes()&&binding.machineId()!=null&&!binding.machineId().equals(entry.function().id()),"Actual separate wrapper body/frame identity differs");
         for(ContentRef proof:List.of(binding.exportProof(),binding.conversion(),binding.placement(),binding.failureContract(),fn.signature(),fn.frameRequirements()))store.verifyPresent(proof);
         require(R8NativeForeignService.nativePlacement(binding.abi()).equals(store.readJson(binding.placement())),"Actual public native placement differs from checked classifier");
         int fixedCount=binding.inputConversions().size();require(fixedCount==entry.function().signature().parameters().size()&&fixedCount==binding.abi().fixedCount(),"Actual fixed native input conversion population differs");
