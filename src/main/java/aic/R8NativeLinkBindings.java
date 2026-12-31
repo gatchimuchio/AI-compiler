@@ -8,6 +8,7 @@ import aic.R8StaticLinker.*;
 import aic.R8SymbolJson.Checkpoint;
 
 import java.util.*;
+import java.util.function.Function;
 
 /** Joins actual D10 declarations/approved lock occurrences to actual emitted D14 object and linker inputs. */
 final class R8NativeLinkBindings {
@@ -134,18 +135,39 @@ final class R8NativeLinkBindings {
         return new Bound(units,dependencies,approvals,artifacts,proof);
     }
 
+    /** Verify the approved lexical lock and its separately guarded, retained acquisition. */
+    static Map<String,Object> verifyResolution(ContentRef artifact,ContentRef lockRef,Map<String,Object> lock,Map<String,Object> resolution,
+            Target target,Object runIdentity,Function<ContentRef,Map<String,Object>> read){
+        require("DependencyLock".equals(lock.get("kind"))&&"DependencyResolution".equals(resolution.get("kind"))
+                &&lockRef.wire().equals(resolution.get("lock_ref"))&&Objects.equals(lock.get("dependency_id"),resolution.get("dependency_id"))
+                &&Objects.equals(lock.get("owner_module_id"),resolution.get("owner_module_id"))&&Objects.equals(lock.get("owner_module_version"),resolution.get("owner_module_version"))
+                &&target.id.equals(Json.object(resolution.get("target_profile")).get("id"))&&resolution.get("approval_source_identity") instanceof String approved&&!approved.isBlank(),"Actual native dependency lock, approval or resolution identity differs");
+        Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition"));
+        require(artifact.wire().equals(acquisition.get("content_ref"))&&Objects.equals(lock.get("abi_profile"),resolution.get("abi_profile")),"Actual dependency acquisition or ABI differs from lock");
+        boolean retained=resolution.containsKey("declared_lock_ref");require(retained==resolution.containsKey("declared_content_ref"),"Incomplete original-to-retained dependency identity mapping");
+        if(!retained){require(artifact.wire().equals(lock.get("content_ref")),"Actual dependency differs from exact approved lock");return acquisition;}
+        ContentRef originalLock=ContentRef.read(resolution.get("declared_lock_ref")),original=ContentRef.read(resolution.get("declared_content_ref"));
+        require(sameRetainedContent(originalLock,lockRef)&&sameRetainedContent(original,artifact)&&original.wire().equals(lock.get("content_ref")),"Actual retained dependency differs from approved original lock or bytes");
+        Map<String,Object> approvedAcquisition=Json.object(lock.get("acquisition"));
+        require(approvedAcquisition.keySet().equals(Set.of("kind","content_ref","absolute_path","root_identity","file_identity","provider_identity"))&&original.wire().equals(approvedAcquisition.get("content_ref")),"Independent approved original acquisition differs");
+        for(String field:List.of("kind","absolute_path","root_identity","file_identity","provider_identity"))require(Objects.equals(approvedAcquisition.get(field),acquisition.get(field)),"Actual retained dependency source identity differs from approved acquisition: "+field);
+        if("FILE".equals(acquisition.get("kind"))){
+            Map<String,Object> proof=read.apply(ContentRef.read(acquisition.get("proof_ref")));
+            require("ACTUAL_GUARDED_SOURCE_ACQUISITION".equals(proof.get("kind"))&&"OBSERVED".equals(proof.get("state"))&&runIdentity.equals(proof.get("identity"))
+                    &&artifact.equals(R8EvidenceManifest.guardRef(proof.get("source_ref")))&&ContentRef.read(resolution.get("authorization_ref")).equals(R8EvidenceManifest.guardRef(proof.get("authorization_ref")))
+                    &&artifact.sha256().equals(proof.get("sha256"))&&artifact.sizeBytes()==R8Budget.unsigned(proof.get("size_bytes"))&&proof.containsKey("initial_acquisition_ref"),"Current independently observed retained dependency source proof differs");
+            for(String field:List.of("absolute_path","root_identity","file_identity"))require(Objects.equals(acquisition.get(field),proof.get(field)),"Actual guarded dependency acquisition identity differs: "+field);
+        }
+        return acquisition;
+    }
+
+    private static boolean sameRetainedContent(ContentRef original,ContentRef retained){return original.present()&&retained.present()&&original.artifactId().equals(retained.artifactId())&&original.sha256().equals(retained.sha256())&&original.sizeBytes()==retained.sizeBytes();}
+
     private static ActualLock verifyLock(R8EvidenceStore store,Target target,String id,ContentRef artifact,ContentRef lockRef,
                                          ContentRef resolutionRef,String requestedRole,List<String> providers,R8Budget.Profile budget,Checkpoint check){
         check.check();for(ContentRef ref:List.of(artifact,lockRef,resolutionRef))store.verifyPresent(ref);
         Map<String,Object> lock=store.readJson(lockRef),resolution=store.readJson(resolutionRef),identity=Json.object(lock.get("identity"));
-        require("DependencyLock".equals(lock.get("kind"))&&"DependencyResolution".equals(resolution.get("kind"))
-                        &&artifact.wire().equals(lock.get("content_ref"))&&lockRef.wire().equals(resolution.get("lock_ref"))
-                        &&Objects.equals(lock.get("dependency_id"),resolution.get("dependency_id"))&&Objects.equals(lock.get("owner_module_id"),resolution.get("owner_module_id"))
-                        &&Objects.equals(lock.get("owner_module_version"),resolution.get("owner_module_version"))
-                        &&target.id.equals(Json.object(resolution.get("target_profile")).get("id"))
-                        &&resolution.get("approval_source_identity") instanceof String approved&&!approved.isBlank(),"Actual native dependency lock, approval or resolution identity differs");
-        Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition")),abi=Json.object(lock.get("abi_profile"));
-        require(artifact.wire().equals(acquisition.get("content_ref"))&&abi.equals(resolution.get("abi_profile")),"Actual native acquired bytes or ABI profile differs from lock");
+        Map<String,Object> acquisition=verifyResolution(artifact,lockRef,lock,resolution,target,store.identity().wire(),store::readJson),abi=Json.object(lock.get("abi_profile"));
         store.verifyPresent(ContentRef.read(acquisition.get("proof_ref")));store.verifyPresent(ContentRef.read(resolution.get("authorization_ref")));
         String abiSha=Json.text(abi.get("sha256")),kind=Json.text(identity.get("kind")),declared=Json.text(lock.get("dependency_kind"));
         String version=switch(kind){case "AIC_MODULE"->Json.text(identity.get("module_version"));case "NATIVE_ARTIFACT"->Json.text(identity.get("release_version"));case "OS_SERVICE"->Json.text(identity.get("api_version"));default->throw invalid("Unknown actual native dependency identity kind");};
@@ -159,9 +181,10 @@ final class R8NativeLinkBindings {
             require(providers.isEmpty()&&"FILE".equals(acquisition.get("kind"))&&("DP09-ABI-"+target.id).equals(abi.get("id")),"Actual external native dependency target ABI or acquisition kind differs");
             for(String field:List.of("absolute_path","root_identity","file_identity"))require(acquisition.get(field) instanceof String value&&!value.isBlank(),"Actual acquired native source file identity is absent");
             ContentRef metadata=ContentRef.read(resolution.get("native_metadata_ref"));store.verifyPresent(metadata);
-            require(metadata.wire().equals(lock.get("native_metadata_ref")),"Actual native metadata does not match approved lock occurrence");
+            boolean retained=resolution.containsKey("declared_content_ref");ContentRef approvedMetadata=ContentRef.read(lock.get("native_metadata_ref"));
+            require(retained?sameRetainedContent(approvedMetadata,metadata):metadata.equals(approvedMetadata),"Actual native metadata does not match approved lock occurrence");
             Map<String,Object> registered=store.readJson(metadata);
-            require("NativeDependencyMetadata".equals(registered.get("kind"))&&artifact.wire().equals(registered.get("artifact_ref")),"Actual admitted native symbol metadata refers to different acquired source");
+            require("NativeDependencyMetadata".equals(registered.get("kind"))&&(retained?resolution.get("declared_content_ref"):artifact.wire()).equals(registered.get("artifact_ref")),"Actual admitted native symbol metadata refers to different acquired source");
             byte[] bytes=store.readVerified(artifact);long maximum=budget.cap("artifact_bytes");
             switch(declared){
                 case "STATIC"->{
@@ -178,7 +201,7 @@ final class R8NativeLinkBindings {
                     List<String> names=R8NativeArchive.eligibleSymbols(target,bytes,check);
                     for(Object raw:Json.array(registered.get("symbols")))require(names.contains(Json.text(Json.object(raw).get("native_name"))),"Registered native object symbol is absent from actual native symbol table");
                     observation=Json.obj("format","NATIVE_RELOCATABLE_INPUT","eligible_symbols",names,"actual_sha256",artifact.sha256());
-                    role="LOCKED_LIBRARY";if(requestedRole!=null)require(Set.of("CRT","RUNTIME_OBJECT","LOCKED_LIBRARY").contains(requestedRole),"Exact acquired object is incompatible with requested startup/runtime role");
+                    role="OBJECT";if(requestedRole!=null)require(Set.of("CRT","RUNTIME_OBJECT","LOCKED_LIBRARY").contains(requestedRole),"Exact acquired object is incompatible with requested startup/runtime role");
                 }
                 case "SHARED"->{
                     observation=R8NativeImageReader.readDependency(target,bytes,maximum,check);

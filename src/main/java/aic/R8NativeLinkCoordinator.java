@@ -51,6 +51,8 @@ final class R8NativeLinkCoordinator {
     /** A RUN retains the link result even when execution cannot be admitted. */
     record ExecutableRun(Result link,R8NativeRunCoordinator.Result execution) {}
 
+    private record ConsumerInput(R8StageJournal.Operation operation,ContentRef artifact,String dependencyKind){}
+
     static ExecutableRun buildAndRunExecutable(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
             R8ModuleResolver.ResolvedGraph resolved,List<R8NativeObjectPipeline.BuildUnit> units,Inputs link,
             R8NativeRunCoordinator.Inputs run,R8SymbolJson.Checkpoint check) {
@@ -60,6 +62,44 @@ final class R8NativeLinkCoordinator {
         var result=buildAndLink(store,journal,client,resolved,units,link,check);
         if(result.status()!=R8StageJournal.Status.PASS)return new ExecutableRun(result,null);
         return new ExecutableRun(result,R8NativeRunCoordinator.runExecutable(store,journal,client,result,run,check));
+    }
+
+    static ExecutableRun buildAndRunObjectConsumer(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+            R8NativeObjectPipeline.Written original,R8ModuleResolver.ResolvedGraph caller,List<R8NativeObjectPipeline.BuildUnit> units,
+            Inputs link,R8NativeRunCoordinator.Inputs run,R8SymbolJson.Checkpoint check){
+        ContentRef artifact=original.actual().emitted().objectRef();
+        require(artifact.equals(journal.requireOutput(original.operation(),R8StageJournal.Role.OBJECT,"ACTUAL_OBJECT_BYTES")),"Actual original object writer output differs");
+        Result result=buildConsumer(store,journal,client,caller,units,link,run,new ConsumerInput(original.operation(),artifact,"OBJECT"),check);
+        return new ExecutableRun(result,result.status()==R8StageJournal.Status.PASS?R8NativeRunCoordinator.runObject(store,journal,client,result,original,run,check):null);
+    }
+
+    static ExecutableRun buildAndRunStaticConsumer(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+            R8NativeStaticArchivePipeline.BuildResult original,R8ModuleResolver.ResolvedGraph caller,List<R8NativeObjectPipeline.BuildUnit> units,
+            Inputs link,R8NativeRunCoordinator.Inputs run,R8SymbolJson.Checkpoint check){
+        require(original.status()==R8StageJournal.Status.PASS&&original.archive()!=null,"Actual requested archive producer failed");ContentRef artifact=original.archive().archive();
+        require(artifact.equals(journal.requireOutput(original.operation(),R8StageJournal.Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED")),"Actual original archive writer output differs");
+        Result result=buildConsumer(store,journal,client,caller,units,link,run,new ConsumerInput(original.operation(),artifact,"STATIC"),check);
+        return new ExecutableRun(result,result.status()==R8StageJournal.Status.PASS?R8NativeRunCoordinator.runStaticLibrary(store,journal,client,result,original,run,check):null);
+    }
+
+    static ExecutableRun buildAndRunSharedConsumer(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+            Result original,R8ModuleResolver.ResolvedGraph caller,List<R8NativeObjectPipeline.BuildUnit> units,
+            Inputs link,R8NativeRunCoordinator.Inputs run,R8SymbolJson.Checkpoint check){
+        require(original.status()==R8StageJournal.Status.PASS&&original.linked()!=null,"Actual requested shared producer failed");ContentRef artifact=original.linked().artifact();
+        require(artifact.equals(journal.requireOutput(original.operation(),R8StageJournal.Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED")),"Actual original shared library producer output differs");
+        Result result=buildConsumer(store,journal,client,caller,units,link,run,new ConsumerInput(original.operation(),artifact,"SHARED"),check);
+        return new ExecutableRun(result,result.status()==R8StageJournal.Status.PASS?R8NativeRunCoordinator.runSharedLibrary(store,journal,client,result,original,run,check):null);
+    }
+
+    private static Result buildConsumer(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,R8ModuleResolver.ResolvedGraph resolved,
+            List<R8NativeObjectPipeline.BuildUnit> units,Inputs link,R8NativeRunCoordinator.Inputs run,ConsumerInput original,R8SymbolJson.Checkpoint check){
+        require(link.kind()==ArtifactKind.EXE&&link.grant()==run.grant()&&run.grant().operation()==R8Product.Operation.RUN,"Independent consumer must use the same actual RUN authorization");
+        validateScope(store,resolved,units,link,check);
+        require(journal.view(original.operation()).status()==R8StageJournal.Status.PASS&&units.stream().allMatch(unit->Objects.equals(unit.attempt(),original.operation().attemptId())),"Independent caller source differs from the completed original attempt");
+        require(resolved.resolution().dependencies().stream().filter(dep->"NATIVE_ARTIFACT".equals(dep.identityKind())&&original.artifact().equals(dep.artifact())
+                &&original.dependencyKind().equals(R8TypedCore.text(dep.declaration().syntax(),"kind"))).count()==1,"Independent caller does not declare the exact original artifact dependency");
+        var objects=R8NativeObjectPipeline.buildAll(store,journal,units,check);
+        return linkBuilt(store,journal,client,resolved,units,objects,link,original,check);
     }
     private static void require(boolean value,String detail) {
         if(!value)throw new AicException("E_LINK",detail);
@@ -113,6 +153,12 @@ final class R8NativeLinkCoordinator {
     static Result linkBuilt(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
                             R8ModuleResolver.ResolvedGraph resolved,List<R8NativeObjectPipeline.BuildUnit> units,
                             List<R8NativeObjectPipeline.Written> objects,Inputs in,R8SymbolJson.Checkpoint check) {
+        return linkBuilt(store,journal,client,resolved,units,objects,in,null,check);
+    }
+
+    private static Result linkBuilt(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+                            R8ModuleResolver.ResolvedGraph resolved,List<R8NativeObjectPipeline.BuildUnit> units,
+                            List<R8NativeObjectPipeline.Written> objects,Inputs in,ConsumerInput original,R8SymbolJson.Checkpoint check) {
         validateScope(store,resolved,units,in,check);
         var grant=in.grant();var budget=grant.profile();var target=resolved.resolution().root().graph().target();
         require(objects.size()==units.size(),"Native link requires the complete written object population");
@@ -127,6 +173,7 @@ final class R8NativeLinkCoordinator {
         ContentRef registry=R8NativeObjectPipeline.registry(store,objects,resolved,budget,in.prefix()+"-registry",check);
         var selected=R8NativeLinkStaging.select(store,journal,resolved,objects,in.startupObjects(),in.logicalBase(),
                 in.maximumBytes(),budget,in.prefix()+"-selection",check);
+        List<R8NativeDependencyClosure.LockedImage> dependencies=R8NativeDependencyClosure.installedAndResolved(store,target,resolved,in.dependencies(),budget,check);
         List<R8StageJournal.Dependency> predecessors=new ArrayList<>();
         var admittedInputs=new java.util.LinkedHashSet<ContentRef>();
         admittedInputs.addAll(List.of(selected.staging().selection(),registry,in.target(),in.resources(),in.authorization(),in.guard(),in.buildBasis()));
@@ -135,6 +182,10 @@ final class R8NativeLinkCoordinator {
             predecessors.add(journal.dependency(object.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,
                     ContentRef.notCreated("Actual completed native object in this link attempt")));
             admittedInputs.add(object.actual().emitted().objectRef());
+        }
+        if(original!=null){
+            predecessors.add(journal.dependency(original.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,original.artifact()));
+            admittedInputs.add(original.artifact());
         }
         List<ContentRef> inputs=List.copyOf(admittedInputs);
         var op=journal.open(R8Product.Stage.LINK,attempt,in.prefix()+"-link-stage",inputs,predecessors);
@@ -165,7 +216,7 @@ final class R8NativeLinkCoordinator {
                     launch.admission(),in.prefix());
             long start=Math.min(in.startDeadline(),launch.startDeadline()),end=Math.min(in.terminalDeadline(),launch.terminalDeadline());
             if(start-System.nanoTime()<=0)throw new AicException("E_DEADLINE","Native link start deadline expired");
-            var linked=R8NativeLinkPipeline.execute(store,journal,op,client,admitted,in.dependencies(),in.buildBasis(),
+            var linked=R8NativeLinkPipeline.execute(store,journal,op,client,admitted,dependencies,in.buildBasis(),
                     in.profiles(),budget,in.prefix(),start,end,check,in.signing());
             var terminal=close(journal,op,linked.status(),linked.diagnostics(),in.resources());
             return new Result(objects,op,linked.status(),terminal,linked,qualification);

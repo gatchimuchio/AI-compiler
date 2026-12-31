@@ -103,7 +103,39 @@ final class R8GuardController {
             R8GuardChannel.Ref plan=ref(client.controllerMetadata("controller-launch-plan",Json.bytes(Json.obj("input_refs",inputRefs.stream().map(R8GuardChannel.Ref::wire).toList(),"pending_input_plan_ref",known(pendingRef))),deadline),"artifact_ref");
             authority.verifyReference(plan,scope);
             reply(client,R8GuardChannel.Command.START_WORKER,Json.obj("worker_launch_plan_ref",plan.wire()),auth,deadline);
-            for(FileInput file:declared) importFile(file,client,authority,grant,binding,pendingRef,auth,deadline);
+            List<R8GuardChannel.Ref> acquired=new ArrayList<>();
+            for(FileInput file:declared)acquired.add(importFile(file,client,authority,grant,binding,pendingRef,auth,deadline));
+            if(metadata.containsKey(R8SourceBundle.INPUT_SELECTION)){
+                R8SourceBundle.Selection selected=R8SourceBundle.Selection.read(Json.parse(metadata.get(R8SourceBundle.INPUT_SELECTION)));
+                if(!selected.mode().equals("symbol")){
+                    var source=acquired.stream().filter(ref->ref.artifactId().equals(selected.sourceId())).findFirst().orElseThrow(()->rejected("Actual bundle source unavailable"));
+                    var bundle=R8SourceBundle.read(authority.readVerifiedMetadata(source,grant.profile().cap("per_file_bytes"),scope),selected.mode());
+                    var supplemental=R8SourceBundle.supplemental(bundle,acquired,declared.size());
+                    List<FileInput> extra=new ArrayList<>();
+                    Path base=declared.stream().filter(file->file.declaration().inputId().equals(selected.sourceId())).findFirst().orElseThrow().declaration().path().getParent();
+                    Path output=Path.of(Json.text(Json.object(Json.parse(metadata.get("compile-output-destination"))).get("absolute_path")));
+                    Map<String,R8EvidenceStore.ContentRef> references=new java.util.LinkedHashMap<>();
+                    if(bundle!=null)for(var ref:bundle.references()){
+                        references.put(ref.artifactId(),ref);
+                        Path exact=bundlePath(base,ref,output);
+                        for(FileInput initial:declared)if(initial.declaration().inputId().equals(ref.artifactId()))
+                            same(exact,initial.declaration().path(),"Explicit bundle source path");
+                    }
+                    for(var slot:supplemental){
+                        Path path=bundlePath(base,references.get(slot.inputId()),output);
+                        grant.requireRoot(R8Policy.RootAccess.READ_ONLY,path,true);
+                        BasicFileAttributes extent=Archive.fileAttributes(path);
+                        if(!extent.isRegularFile()||extent.size()!=slot.sizeBytes())throw rejected("Bundle input extent differs from declared exact reference");
+                        total=Math.addExact(total,extent.size());
+                        if(extent.size()>grant.profile().cap("per_file_bytes")||total>grant.profile().cap("aggregate_input_bytes"))throw new AicException("E_LIMIT","Bundle input exceeds approved aggregate extent");
+                        extra.add(new FileInput(new Input(slot.inputId(),path,slot.sizeBytes(),slot.expectedDigest()),R8FileIdentity.identity(path),extent,slot));
+                    }
+                    R8GuardWorker.PendingInputPlan extension=new R8GuardWorker.PendingInputPlan(scope.identity(),supplemental);
+                    R8GuardChannel.Ref extensionRef=ref(client.controllerMetadata(R8SourceBundle.SUPPLEMENT,Json.bytes(extension.wire()),deadline),"artifact_ref");
+                    authority.verifyReference(extensionRef,scope);
+                    for(FileInput file:extra)acquired.add(importFile(file,client,authority,grant,binding,extensionRef,auth,deadline));
+                }
+            }
             R8GuardChannel.Ref terminalObservation=ref(client.controllerMetadata("controller-worker-terminal",new byte[0],deadline),"terminal_observation_ref");
             Map<String,Object> observation=authority.metadata(terminalObservation,scope);
             same(binding,ref(observation,"binding_ref"),"terminal worker binding");
@@ -116,8 +148,18 @@ final class R8GuardController {
             return new Result(terminal,managed,stages,binding,ref(finalization,"final_resource_evidence_ref"),ref(finalization,"execution_guard_observation_ref"),ready.metadataRoot(),client,auth,launched,deadline,new java.util.concurrent.atomic.AtomicReference<>(),new java.util.concurrent.atomic.AtomicBoolean());
         }catch(RuntimeException failure){client.close();throw failure;}
     }
-    private static void importFile(FileInput file,R8GuardChannel.Client client,Authority authority,R8Policy.Grant grant,R8GuardChannel.Ref binding,R8GuardChannel.Ref reservation,R8GuardChannel.Ref auth,long deadline){
+    private static Path bundlePath(Path base,R8EvidenceStore.ContentRef ref,Path output){
+        Path declared=Path.of(ref.location());
+        Path path=declared.isAbsolute()?declared.normalize():base.resolve(R8EvidenceStore.relative(ref.location())).normalize();
+        if(declared.isAbsolute()&&!declared.equals(path)||!declared.isAbsolute()&&!path.startsWith(base)||path.equals(output))throw rejected("Bundle input escapes its explicit source base or aliases output");
+        return path;
+    }
+    private static R8GuardChannel.Ref importFile(FileInput file,R8GuardChannel.Client client,Authority authority,R8Policy.Grant grant,R8GuardChannel.Ref binding,R8GuardChannel.Ref reservation,R8GuardChannel.Ref auth,long deadline){
         Input input=file.declaration();R8GuardWorker.InputSlot slot=file.slot();
+        R8Policy.Root originalRoot=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,input.path(),true);
+        client.controllerMetadata("controller-source-import-binding",Json.bytes(Json.obj("input_id",input.inputId(),"slot",slot.slot(),
+                "pending_input_plan_ref",reservation.wire(),"absolute_path",input.path().toString(),"root_identity",originalRoot.stableIdentity(),
+                "file_identity",file.identity(),"size_bytes",Long.toString(file.extent().size()),"modified_at",file.extent().lastModifiedTime().toString())),deadline);
         Map<String,Object> begun=reply(client,R8GuardChannel.Command.IMPORT_BEGIN,Json.obj("binding_ref",binding.wire(),"authorization_ref",authority.ready.controllerScope().authorization().wire(),"input_id",input.inputId(),"size_bytes",Long.toString(input.sizeBytes()),
                 "expected_sha256",slot.expectedDigest()==null?R8GuardChannel.na("No declared source hash"):R8GuardChannel.known(slot.expectedDigest()),"private_target_slot",slot.slot(),"reservation_ref",reservation.wire()),auth,deadline);
         String id=Json.text(begun.get("import_id"));long offset=0;MessageDigest digest;
@@ -140,6 +182,7 @@ final class R8GuardController {
         String actual=HexFormat.of().formatHex(digest.digest());if(input.expectedSha256()!=null)same(input.expectedSha256(),actual,"external source digest");
         Map<String,Object> end=reply(client,R8GuardChannel.Command.IMPORT_END,Json.obj("import_id",id,"size_bytes",Long.toString(offset),"sha256",R8GuardChannel.known(actual)),auth,deadline);
         R8GuardChannel.Ref source=ref(end,"source_ref");same(input.inputId(),source.artifactId(),"imported identity");same(actual,source.sha256(),"worker copied digest");same(offset,source.sizeBytes(),"worker copied extent");authority.verifyReference(source,authority.ready.controllerScope());
+        return source;
     }
     private static final class Authority implements R8GuardChannel.Authority {
         final R8GuardLauncher.Launched launched;final R8GuardLauncher.ReadyInfo ready;final R8Policy.Grant grant;final long deadline;final String identity,owner;

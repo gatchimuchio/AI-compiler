@@ -33,17 +33,41 @@ final class R8NativeRunCoordinator {
 
     static Result runExecutable(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
             R8NativeLinkCoordinator.Result linked,Inputs in,R8SymbolJson.Checkpoint check) {
-        return runLinked(store,journal,client,linked,null,in,check);
+        return runLinked(store,journal,client,linked,null,null,in,check);
     }
 
     /** Execute an independently linked native caller that consumes the exact selected shared library. */
     static Result runSharedLibrary(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
             R8NativeLinkCoordinator.Result caller,R8NativeLinkCoordinator.Result shared,Inputs in,R8SymbolJson.Checkpoint check){
-        return runLinked(store,journal,client,caller,Objects.requireNonNull(shared),in,check);
+        return runLinked(store,journal,client,caller,Objects.requireNonNull(shared),null,in,check);
+    }
+
+    private record Relocatable(R8Product.ArtifactKind kind,ContentRef artifact,ContentRef sourceRecord,
+                               R8StageJournal.Operation operation){}
+
+    /** Link consumers execute the caller image while retaining the actual OBJECT result as their original artifact. */
+    static Result runObject(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+            R8NativeLinkCoordinator.Result caller,R8NativeObjectPipeline.Written original,Inputs in,R8SymbolJson.Checkpoint check){
+        require(original!=null,"Actual requested object occurrence unavailable");
+        ContentRef object=original.actual().emitted().objectRef(),format=original.actual().emitted().formatRef();
+        require(journal.view(original.operation()).status()==R8StageJournal.Status.PASS
+                &&object.equals(journal.requireOutput(original.operation(),R8StageJournal.Role.OBJECT,"ACTUAL_OBJECT_BYTES"))
+                &&format.equals(journal.requireOutput(original.operation(),R8StageJournal.Role.RELOCATION,"OBJECT_RECORDS")),"Actual requested object writer result differs");
+        return runLinked(store,journal,client,caller,null,new Relocatable(R8Product.ArtifactKind.OBJECT,object,format,original.operation()),in,check);
+    }
+
+    /** Retain the original archive, its member-preservation record and the independently linked caller. */
+    static Result runStaticLibrary(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+            R8NativeLinkCoordinator.Result caller,R8NativeStaticArchivePipeline.BuildResult original,Inputs in,R8SymbolJson.Checkpoint check){
+        require(original!=null&&original.status()==R8StageJournal.Status.PASS&&original.archive()!=null
+                &&journal.view(original.operation()).status()==R8StageJournal.Status.PASS,"Actual requested archive writer result unavailable");
+        ContentRef artifact=original.archive().archive(),detail=journal.requireOutput(original.operation(),R8StageJournal.Role.LINK_OUTPUT,"TOOL_STDOUT_STDERR_STATUS");
+        require(artifact.equals(journal.requireOutput(original.operation(),R8StageJournal.Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED")),"Actual requested original archive differs");
+        return runLinked(store,journal,client,caller,null,new Relocatable(R8Product.ArtifactKind.STATIC_LIBRARY,artifact,detail,original.operation()),in,check);
     }
 
     private static Result runLinked(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
-            R8NativeLinkCoordinator.Result linked,R8NativeLinkCoordinator.Result shared,Inputs in,R8SymbolJson.Checkpoint check) {
+            R8NativeLinkCoordinator.Result linked,R8NativeLinkCoordinator.Result shared,Relocatable relocatable,Inputs in,R8SymbolJson.Checkpoint check) {
         check.check();store.checkpointGuarded();
         var grant=in.grant();
         require(grant.operation()==R8Product.Operation.RUN,"An ordinary RUN grant is required for this executable");
@@ -67,6 +91,9 @@ final class R8NativeRunCoordinator {
                     &&shared.linked().artifact().equals(journal.requireOutput(shared.operation(),R8StageJournal.Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED")),
                     "Shared-library consumer requires a separately completed exact library link in the same attempt");
         }
+        if(relocatable!=null)require(shared==null&&!linked.operation().equals(relocatable.operation())
+                &&Objects.equals(linked.operation().attemptId(),relocatable.operation().attemptId())
+                &&!image.equals(relocatable.artifact()),"Actual relocatable consumer must use a distinct link and the same attempt");
         store.verifyPresent(image);store.verifyPresent(in.input());store.verifyPresent(in.resources());
         for(ContentRef profile:in.profiles())store.verifyPresent(profile);
         var predecessors=new java.util.ArrayList<>(List.of(journal.dependency(linked.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,
@@ -75,6 +102,11 @@ final class R8NativeRunCoordinator {
         if(shared!=null){
             predecessors.add(journal.dependency(shared.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,ContentRef.notCreated("Actual completed shared link in this attempt")));
             inputs.add(shared.linked().artifact());inputs.add(shared.linked().linkRecord());
+        }
+        if(relocatable!=null){
+            store.verifyPresent(relocatable.artifact());store.verifyPresent(relocatable.sourceRecord());
+            predecessors.add(journal.dependency(relocatable.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,ContentRef.notCreated("Actual requested object or archive produced in this attempt")));
+            inputs.add(relocatable.artifact());inputs.add(relocatable.sourceRecord());inputs.add(journal.view(relocatable.operation()).latestStageRef());
         }
         inputs.addAll(in.profiles());
         var operation=journal.open(R8Product.Stage.EXECUTE,linked.operation().attemptId(),in.prefix()+"-execute-stage",
@@ -92,7 +124,13 @@ final class R8NativeRunCoordinator {
             if(shared!=null){
                 consumer=R8NativeRunnerPreparation.bindSharedConsumer(store,grant.target(),linked.linked(),shared.linked(),scope.abiWitnessPlan(),
                         in.prefix()+"-shared-consumer",check,grant.profile());
-                inputs.add(consumer);dependencies=dependencies.stream().filter(ref->!ref.equals(artifact)).toList();
+                ContentRef library=shared.linked().artifact();inputs.add(consumer);dependencies=dependencies.stream().filter(ref->!ref.equals(library)).toList();
+            }
+            if(relocatable!=null){
+                kind=relocatable.kind();artifact=relocatable.artifact();
+                consumer=R8NativeRunnerPreparation.bindRelocatableConsumer(store,grant.target(),linked.linked(),kind,artifact,
+                        journal.view(relocatable.operation()).latestStageRef(),relocatable.sourceRecord(),scope.abiWitnessPlan(),in.prefix()+"-relocatable-consumer",check,grant.profile());
+                inputs.add(consumer);
             }
             inputs.addAll(dependencies);
             List<ContentRef> admitted=List.copyOf(inputs);

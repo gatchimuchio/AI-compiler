@@ -17,6 +17,7 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
     private Map<String,Object> resourceDocument;
     private R8SymbolCodec.Limits graphLimits;
     private boolean stopped;
+    private final R8LinuxLinkMeter linuxLinkMeter=new R8LinuxLinkMeter();
 
     static R8GuardAssembly.RequiredControlScope scope(R8Policy.Grant grant){
         var actions=grant.permittedActions();
@@ -37,9 +38,8 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
         return new R8GuardAssembly.RequiredControlScope(R8ControlInventory.requiredFields(stages),stages);
     }
     @Override public R8HostProviders.RuntimeAdapters hostAdapters(){
-        // The ordinary effect-free POSIX compiler worker uses the concrete provider's own isolation.
-        // A Windows confinement/typed POSIX external-effect controller must be actually installed; it remains unavailable here.
-        return new R8HostProviders.RuntimeAdapters(null,null);
+        // The concrete Linux controller checks the exact operation and physical trace authority before it admits a linker.
+        return new R8HostProviders.RuntimeAdapters(null,"Linux".equals(System.getProperty("os.name"))?linuxLinkMeter:null);
     }
     @Override public R8GuardAssembly.RequiredControlScope requiredScope(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant){return scope(grant);}
     @Override public String attemptId(R8GuardLauncher.VerifiedBootstrap verified){return verified.bootstrap().request().runId()+"-attempt-1";}

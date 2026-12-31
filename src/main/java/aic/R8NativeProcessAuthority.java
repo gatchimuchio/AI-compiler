@@ -41,7 +41,7 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
         R8GuardSupervisor guard=guard();R8GuardChannel.Scope scope=guard.nativeAdmissionScope();R8HostProviders.Launch launch=entry.admission().launch();R8EffectBroker.ReservationPlan reservation=entry.admission().reservation();
         same(scope.identity().get("run_id"),launch.runId(),"run");same(entry.operationId(),launch.operationId(),"operation");require(Instant.now().isBefore(entry.expiry())&&!entry.expiry().isAfter(host.grant.expiry()),"Native permit expires outside actual grant");
         R8Policy.Action action=R8Policy.Action.valueOf(entry.operation().name());same(action,reservation.permission(),"action scope");host.spec(action,stage(entry.operation()),launch);
-        if(action==R8Policy.Action.LINK)guard.requireActualLinkIsolation(launch);
+        if(action==R8Policy.Action.LINK||action==R8Policy.Action.SIGN)guard.requireActualLinkIsolation(launch);
         Set<String> requiredFields=new java.util.HashSet<>(Set.of("id","version","approval_ref","allowed_ops","filesystem_roots","authorization_expiry","process_tree_limit","child_count","aggregate_stage_budgets","per_stage_wall","per_stage_cpu","per_stage_memory","artifact_bytes","total_artifact_bytes","filesystem_write_bytes","per_path_file_count","total_file_count","stdout_bytes","stderr_bytes","io_bytes"));
         if(action==R8Policy.Action.LINK||action==R8Policy.Action.SIGN)requiredFields.addAll(Set.of("compile_cpu_time","compile_peak_memory","compile_wall_time"));else requiredFields.addAll(Set.of("native_cpu_time","native_memory","native_wall_time","native_heap","native_stack_depth","native_steps","native_threads"));
         requiredFields.addAll(reservation.counters().keySet());if(reservation.managed()!=null)requiredFields.addAll(reservation.managed().cumulativeFields());
@@ -115,16 +115,26 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
             ContentRef original=ContentRef.read(payload.get("artifact_ref")),executableRef=ContentRef.read(payload.get("executable_or_loader_ref")),consumerRef=ContentRef.read(payload.get("consumer_ref"));String kind=Json.text(payload.get("artifact_kind"));
             var actualImage=R8NativeRunnerPreparation.validateLinkEvidence(Json.object(runner.get("native_link_evidence")),executableRef,
                     host.grant.target(),scope.identity(),ref->guard.readNativeAdmissionContent(content(ref.wire())));
+            verifyStableNativeClosure(guard,actualImage);
             List<ContentRef> admittedDependencies=Json.array(payload.get("dependency_refs")).stream().map(ContentRef::read).toList();
             List<ContentRef> expectedDependencies=actualImage.dependencies();
             if(kind.equals("SHARED_LIBRARY_CONSUMER")){
                 Map<String,Object> consumer=guard.readNativeAdmissionContent(content(consumerRef.wire()));
                 var shared=R8NativeRunnerPreparation.validateSharedConsumer(consumer,actualImage,original,ContentRef.read(runner.get("abi_witness_plan_ref")),
                         host.grant.target(),scope.identity(),ref->guard.readNativeAdmissionContent(content(ref.wire())));
+                verifyStableNativeClosure(guard,shared);
                 R8NativeRunnerPreparation.verifyRuntimeImage(shared,host.grant.target(),R8Product.ArtifactKind.SHARED_LIBRARY,
                         ref->guard.readNativeAdmissionContent(content(ref.wire())),ref->guard.readNativeArtifactBytes(content(ref.wire())),
                         host.grant.profile(),()->{if(!Instant.now().isBefore(entry.expiry()))throw new AicException("E_DEADLINE","Native shared image admission deadline expired");});
                 expectedDependencies=expectedDependencies.stream().filter(ref->!ref.equals(original)).toList();
+            }
+            if(kind.equals("OBJECT_CONSUMER")||kind.equals("STATIC_LIBRARY_CONSUMER")){
+                Map<String,Object> consumer=guard.readNativeAdmissionContent(content(consumerRef.wire()));
+                R8NativeRunnerPreparation.validateRelocatableConsumer(consumer,actualImage,
+                        kind.equals("OBJECT_CONSUMER")?R8Product.ArtifactKind.OBJECT:R8Product.ArtifactKind.STATIC_LIBRARY,
+                        original,ContentRef.read(runner.get("abi_witness_plan_ref")),host.grant.target(),scope.identity(),
+                        ref->guard.readNativeAdmissionContent(content(ref.wire())),ref->guard.readNativeArtifactBytes(content(ref.wire())),host.grant.profile(),
+                        ()->{if(!Instant.now().isBefore(entry.expiry()))throw new AicException("E_DEADLINE","Native relocatable consumer admission deadline expired");});
             }
             require(admittedDependencies.size()==expectedDependencies.size()&&new HashSet<>(admittedDependencies).equals(new HashSet<>(expectedDependencies)),
                     "Native admission dependency population differs from validated linked image");
@@ -139,9 +149,10 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
         }
     }
     private R8NativeSigning.Scope signingScope(R8GuardSupervisor guard,Map<String,Object> payload,R8HostProviders.Launch launch,List<R8NativeProcessBrokerProvider.Output> outputs){
-        R8GuardChannel.Ref signer=content(payload.get("signer_profile_ref"));guard.verifyControllerNativeProof(signer);Map<String,Object> profile=guard.readNativeAdmissionMetadata(signer,null,null);
+        R8InstalledNativeSigning.verifyApproved(guard,host,payload,launch);
+        R8GuardChannel.Ref signer=content(payload.get("signer_profile_ref"));Map<String,Object> profile=guard.readNativeAdmissionMetadata(signer,null,null);
         R8NativeSigning.validatePlan(payload,profile);same(launch.executionPath().toString(),profile.get("tool_path"),"actual signer tool path");same(launch.executable().sha256(),profile.get("tool_sha256"),"actual signer tool digest");
-        R8GuardChannel.Ref original=content(payload.get("original_artifact_ref"));Path source=guard.nativeAdmissionPath(original);Map<String,Object> structure=guard.readNativeAdmissionContent(content(payload.get("original_structure_ref")));same(original,content(structure.get("image_ref")),"unsigned image structure and exact source");
+        R8GuardChannel.Ref original=content(payload.get("original_artifact_ref"));guard.requireActualSignSource(original,R8Product.ArtifactKind.from(Json.text(payload.get("artifact_kind"))));Path source=guard.nativeAdmissionPath(original);Map<String,Object> structure=guard.readNativeAdmissionContent(content(payload.get("original_structure_ref")));same(original,content(structure.get("image_ref")),"unsigned image structure and exact source");
         String signedSlot=Json.text(payload.get("signed_slot"));Path destination=launch.approvedRoot().resolve(signedSlot).normalize();require(!destination.equals(source)&&outputs.stream().anyMatch(output->output.slot().equals(signedSlot)),"Signer requires a distinct fresh reserved output slot");
         same(R8NativeSigning.signerArguments(host.grant.target(),profile,destination),launch.arguments(),"independently reconstructed signer argv");
         return new R8NativeSigning.Scope(original,source,R8Policy.stableFileIdentity(source),signedSlot,destination,signer,profile);
@@ -194,12 +205,22 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
             }
         }
         Map<String,Object> d10=guard.readNativeAdmissionContent(content(order.get("actual_d10_binding_ref")));same("ACTUAL_D10_NATIVE_LINK_BINDINGS",d10.get("kind"),"native dependency actual binding");same(target.id,d10.get("target"),"native dependency target");
+        Map<String,Object> graph=guard.readNativeAdmissionContent(content(d10.get("module_graph_ref")));
+        same("ResolvedModuleGraph",graph.get("kind"),"actual resolved native module graph");same(target.id,graph.get("target"),"actual resolved graph target");
+        same(graph.get("native_link_plan"),d10.get("native_declaration_plan_ref"),"actual graph-bound native declaration plan");
+        Map<String,Object> declarationsPlan=guard.readNativeAdmissionContent(content(d10.get("native_declaration_plan_ref")));
+        var approvedOrder=new R8NativeLinkPreparation.StartupOrder((String)startup.get("entry"),(String)startup.get("image_name"),
+                Json.array(startup.get("initial_crt")).stream().map(Json::text).toList(),Json.array(startup.get("runtime_and_libraries")).stream().map(Json::text).toList(),
+                Json.array(startup.get("final_crt")).stream().map(Json::text).toList(),ContentRef.read(order.get("approved_startup_order_ref")));
+        List<String> declaredNativeInputs=R8NativeLinkPreparation.declaredNativeInputs(declarationsPlan,d10,approvedOrder);
+        same(declaredNativeInputs,order.get("actual_declared_native_input_order"),"actual D10 native dependency input order");
         Map<String,Map<String,Object>> locked=new LinkedHashMap<>();
         for(Object value:Json.array(d10.get("locked_native_artifacts"))){Map<String,Object> row=Json.object(value);require(locked.putIfAbsent(Json.text(row.get("id")),row)==null,"Repeated actual D10 native dependency identity");}
         Set<String> originalIds=new java.util.HashSet<>();
         for(Object value:Json.array(order.get("actual_acquired_originals"))){Map<String,Object> original=Json.object(value);String id=Json.text(original.get("id"));Map<String,Object> binding=locked.get(id);require(binding!=null&&originalIds.add(id),"Native acquired source is absent or repeated in actual D10 binding");same(binding.get("role"),original.get("role"),"native acquired source role");same(binding.get("dependency_lock_ref"),original.get("lock_ref"),"native acquired source lock");same(binding.get("actual_resolution_ref"),original.get("resolution_ref"),"native acquired source resolution");
             ContentRef artifact=ContentRef.read(binding.get("artifact_ref"));guard.verifyNativeAdmissionReference(content(artifact.wire()));Map<String,Object> lock=guard.readNativeAdmissionContent(content(original.get("lock_ref"))),resolution=guard.readNativeAdmissionContent(content(original.get("resolution_ref")));
-            same("DependencyLock",lock.get("kind"),"actual native dependency lock kind");same("DependencyResolution",resolution.get("kind"),"actual native dependency resolution kind");same(artifact.wire(),lock.get("content_ref"),"actual native dependency locked bytes");same(original.get("lock_ref"),resolution.get("lock_ref"),"actual native dependency resolved lock");Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition")),readback=Json.object(original.get("original_readback"));
+            Map<String,Object> acquisition=R8NativeLinkBindings.verifyResolution(artifact,ContentRef.read(original.get("lock_ref")),lock,resolution,target,guard.nativeAdmissionScope().identity(),ref->guard.readNativeAdmissionContent(content(ref.wire()))),readback=Json.object(original.get("original_readback"));
+            verifyStableAcquisitionProof(guard,resolution,acquisition);
             same(artifact.wire(),acquisition.get("content_ref"),"native acquisition bytes");same(acquisition.get("absolute_path"),readback.get("physical_path"),"native acquisition path");same(acquisition.get("file_identity"),readback.get("file_identity"),"native acquisition file identity");same(acquisition.get("root_identity"),readback.get("root_identity"),"native acquisition root");
             if(approvedSelection!=null&&approvedRegistrations.containsKey(id)){
                 Map<String,Object> registration=approvedRegistrations.get(id);same(approvedSource,content(lock.get("approved_sdk_source_ref")),"installed dependency approval source");same(registration.get("id"),lock.get("approved_registration_id"),"installed approved registration identity");same(registration.get("role"),binding.get("role"),"approved installed dependency role");verifyPin(artifact,Json.object(registration.get("file")),readback);
@@ -213,14 +234,14 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
         same("SELECTED_NATIVE_OBJECT_ORDER_AND_SYMBOLS",symbols.get("kind"),"selected object's actual order contract");same(order.get("actual_staged_selection_ref"),symbols.get("actual_group_selection_ref"),"native object selection identity");
         Map<String,R8GuardChannel.Ref> selected=new LinkedHashMap<>();
         for(Object value:Json.array(symbols.get("actual_staged_object_order"))){Map<String,Object> row=Json.object(value);R8GuardChannel.Ref object=content(row.get("object_ref"));guard.verifyNativeAdmissionReference(object);require(selected.putIfAbsent(Json.text(row.get("object_id")),object)==null,"Repeated actual selected native object");}
-        List<String> exactOrder=new ArrayList<>();for(Object value:Json.array(startup.get("initial_crt")))exactOrder.add(Json.text(value));exactOrder.addAll(selected.keySet());for(Object value:Json.array(startup.get("runtime_and_libraries")))exactOrder.add(Json.text(value));for(Object value:Json.array(startup.get("final_crt")))exactOrder.add(Json.text(value));
+        List<String> exactOrder=new ArrayList<>();for(Object value:Json.array(startup.get("initial_crt")))exactOrder.add(Json.text(value));exactOrder.addAll(selected.keySet());exactOrder.addAll(declaredNativeInputs);for(Object value:Json.array(startup.get("runtime_and_libraries")))exactOrder.add(Json.text(value));for(Object value:Json.array(startup.get("final_crt")))exactOrder.add(Json.text(value));
         List<String> observedOrder=new ArrayList<>();List<Path> ordered=new ArrayList<>();List<Object> objectRefs=new ArrayList<>();Set<String> inputIds=new java.util.HashSet<>();boolean generated=false;
         for(Object value:Json.array(order.get("actual_ordered_input_refs"))){Map<String,Object> input=Json.object(value);String role=Json.text(input.get("role"));require(Set.of("OBJECT","ARCHIVE","RUNTIME_OBJECT","CRT","LOCKED_LIBRARY","IMPORT_LIBRARY","SDK_STUB").contains(role)&&inputIds.add(Json.text(input.get("input_id"))),"Actual ordered linker input role or identity invalid");
             String id=Json.text(input.get("input_id"));R8GuardChannel.Ref artifact=content(input.get("artifact_ref"));Path actual=verifiedInputPath(guard,artifact,content(input.get("actual_path_binding_ref")));same(actual.toString(),input.get("argument_path"),"actual ordered input path");ordered.add(actual);observedOrder.add(id);
             if(locked.containsKey(id)){same(locked.get(id).get("role"),role,"ordered acquired input role");same(content(locked.get(id).get("artifact_ref")),artifact,"ordered acquired input bytes");}
             else if(role.equals("OBJECT")){same(selected.get(id),artifact,"ordered generated object from actual staged selection");}
             else {require(role.equals("SDK_STUB"),"Ordered native input has no actual acquired dependency or generated object");if(approvedSelection!=null)same(providerSource(provider,"native-installed-stub-"+id),artifact,"ordered installed SDK stub occurrence");}
-            if(Set.of("OBJECT","ARCHIVE","RUNTIME_OBJECT").contains(role))objectRefs.add(input.get("artifact_ref"));generated|=role.equals("OBJECT");
+            if(Set.of("OBJECT","ARCHIVE","RUNTIME_OBJECT").contains(role))objectRefs.add(input.get("artifact_ref"));generated|=selected.containsKey(id)&&role.equals("OBJECT");
         }
         require(generated,"Actual native linker input population contains no generated object");same(exactOrder,observedOrder,"exact selected object/CRT/dependency startup order");same(payload.get("input_objects"),objectRefs,"exact actual object/archive input order");
         String slot=Json.text(payload.get("destination_slot"));Path destination=launch.approvedRoot().resolve(slot).normalize();
@@ -270,6 +291,23 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
         }else require(!exportFile.present()&&Json.array(startup.get("exports")).isEmpty(),"Executable native link has undeclared export-control file");
         List<String> exact=R8NativeLinkCommand.exactArguments(target,kind,(String)startup.get("entry"),(String)startup.get("image_name"),sdkRoot,exports,declarations,ordered,destination,mapPath,qualification);
         same(exact,launch.arguments(),"independently reconstructed frozen native linker argument population");
+    }
+    private void verifyStableAcquisitionProof(R8GuardSupervisor guard,Map<String,Object> resolution,Map<String,Object> acquisition){
+        if(!resolution.containsKey("declared_content_ref")||!"FILE".equals(acquisition.get("kind")))return;
+        R8GuardChannel.Ref current=content(acquisition.get("proof_ref"));guard.verifyControllerNativeProof(current);Map<String,Object> proof=guard.readNativeAdmissionContent(current);
+        var scope=guard.nativeAdmissionScope();same(scope.workerBinding(),R8GuardChannel.Ref.read(proof.get("binding_ref")),"Actual dependency readback guard binding");same(scope.authorization(),R8GuardChannel.Ref.read(proof.get("authorization_ref")),"Actual dependency readback authorization");
+        R8GuardChannel.Ref initial=R8GuardChannel.Ref.read(proof.get("initial_acquisition_ref"));guard.verifyControllerNativeProof(initial);Map<String,Object> prior=guard.readNativeAdmissionContent(initial);
+        same("ACTUAL_GUARDED_SOURCE_ACQUISITION",prior.get("kind"),"Initial actual dependency source acquisition");same("OBSERVED",prior.get("state"),"Initial actual dependency acquisition state");
+        for(String field:List.of("identity","binding_ref","authorization_ref","source_ref","input_id","absolute_path","root_identity","file_identity","sha256","size_bytes","modified_at"))same(prior.get(field),proof.get(field),"Actual retained dependency acquisition continuity: "+field);
+    }
+    private void verifyStableNativeClosure(R8GuardSupervisor guard,R8NativeRunnerPreparation.LinkedImage image){
+        Map<String,Object> closure=guard.readNativeAdmissionContent(content(image.dependencyClosure().wire()));
+        for(Object raw:Json.array(closure.get("actual_dependencies"))){
+            Map<String,Object> row=Json.object(raw),resolution=guard.readNativeAdmissionContent(content(row.get("actual_acquisition_ref")));
+            if(!resolution.containsKey("declared_content_ref"))continue;
+            Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition"));verifyStableAcquisitionProof(guard,resolution,acquisition);
+            ContentRef source=ContentRef.read(row.get("actual_image_ref"));R8NativeLinkPreparation.verifyOriginalIdentity(host.grant,source,Json.obj("physical_path",acquisition.get("absolute_path"),"file_identity",acquisition.get("file_identity"),"root_identity",acquisition.get("root_identity"),"sha256",source.sha256(),"size_bytes",Long.toString(source.sizeBytes())));
+        }
     }
     private static R8GuardChannel.Ref providerSource(Map<String,Object> provider,String id){
         List<R8GuardChannel.Ref> matches=Json.array(provider.get("source_evidence_refs")).stream().map(R8GuardChannel.Ref::read).filter(ref->id.equals(ref.artifactId())).toList();require(matches.size()==1,"Actual provider retained source unavailable: "+id);return matches.get(0);

@@ -19,7 +19,7 @@ final class R8InstalledNativeLinkLaunch {
                     long logicalBase,long maximumBytes,R8NativeLinkCoordinator.LaunchProducer launch,
                     long startDeadline,long terminalDeadline){}
     private record Capacity(Path root,Map<String,Object> remaining,long wallMs,long cpuMs,long rssBytes,int processLimit,
-                            R8MacGuard.HostIsolation macIsolation){
+                            long fileEntriesAvailable,R8MacGuard.HostIsolation macIsolation){
         long available(String field){return R8Budget.unsigned(remaining.get(field));}
     }
 
@@ -81,6 +81,45 @@ final class R8InstalledNativeLinkLaunch {
         return new Material(linker,version,options,destination,map,0,maximumBytes,launch,deadline,deadline);
     }
 
+    /** The signer has a fresh lease, an immutable original and a separately metered copy/mutation slot. */
+    static R8NativeProcessClient.LaunchAdmission signingAdmission(R8EvidenceStore store,R8GuardWorker.Session worker,
+            R8Policy.Grant grant,R8HostProviders.ApprovedProgram signer,Map<String,Object> signerProfile,
+            ContentRef original,Path destination,String parentOperation,String operation,String prefix){
+        grant.require(R8Policy.Action.SIGN);store.verifyPresent(original);
+        Capacity capacity=observe(store,worker,grant,signer,parentOperation,prefix+"-capacity");
+        Path root=capacity.root(),source=root.resolve(R8EvidenceStore.relative(original.location())).normalize();
+        require(root.equals(source.getParent())&&!source.equals(destination),"Original SIGN image outside actual private slot namespace");
+        grant.requireRoot(R8Policy.RootAccess.READ_ONLY,source,true);fresh(grant,root,destination);
+        var profile=grant.profile();long old=original.sizeBytes();
+        long outputBytes=capacity.available("total_artifact_bytes"),writes=capacity.available("filesystem_write_bytes");
+        require(old>0&&old<=profile.cap("artifact_bytes")&&outputBytes>=old&&writes>=old,
+                "Actual signer copy exceeds resource capacity");
+        // Keep part of the remaining physical capacity available to the guard/evidence producer and signature growth.
+        long streamLimit=Math.min(capacity.available("io_bytes"),Math.min(outputBytes-old,writes-old)/4);
+        long streamFile=Math.min(profile.cap("per_file_bytes"),profile.cap("artifact_bytes"));
+        long out=Math.min(streamFile,Math.min(capacity.available("stdout_bytes"),streamLimit/2));
+        long err=Math.min(streamFile,Math.min(capacity.available("stderr_bytes"),streamLimit/2));
+        long streams=Math.addExact(out,err);
+        long extent=Math.min(profile.cap("artifact_bytes"),old+(outputBytes-old-streams)/2);
+        long writeLimit=old+(writes-old-streams)/2;
+        require(out>0&&err>0&&extent>=old&&writeLimit>=old&&capacity.fileEntriesAvailable()>=6,
+                "Actual guarded signing stream, mutation or entry reservation unavailable");
+        long entries=(capacity.fileEntriesAvailable()-2)/2;
+        Output stdout=output(grant,root,root.resolve(prefix+"-stdout"),prefix+"-stdout",out),
+                stderr=output(grant,root,root.resolve(prefix+"-stderr"),prefix+"-stderr",err);
+        Output signed=new Output(destination.getFileName().toString(),prefix+"-signed-image",RAW,extent,writeLimit,entries);
+        List<Output> slots=List.of(stdout,stderr,signed);Map<String,Long> counters=counts(stdout,stderr,slots);
+        var roots=List.of(new RootNeed(worker.scope().authorization(),R8Policy.RootAccess.CREATE_PRIVATE,root,true),
+                new RootNeed(worker.scope().authorization(),R8Policy.RootAccess.READ_ONLY,source,true));
+        var launch=new R8HostProviders.Launch(store.identity().runId(),operation,R8HostProviders.LaunchKind.SIGN_TOOL,
+                R8ExecutionGuard.Domain.COMPILER,signer.file(),signer.executionPath(),signer.architecture(),
+                R8NativeSigning.signerArguments(grant.target(),signerProfile,destination),root,null,
+                root.resolve(stdout.slot()),root.resolve(stderr.slot()),Map.of(),root,Set.of(),capacity.wallMs(),capacity.cpuMs(),
+                capacity.rssBytes(),capacity.processLimit(),streams,capacity.macIsolation());
+        return new R8NativeProcessClient.LaunchAdmission(launch,roots,slots,counters,Map.of(),controls(grant,counters),
+                ContentRef.notCreated("SIGN has its separate authorized operation and no native service effect"),grant.expiry());
+    }
+
     private static R8NativeToolQualification.ProbeGrant probe(R8EvidenceStore store,R8Policy.Grant grant,Capacity capacity,
             List<RootNeed> roots,String id,String argument,long stdout,long stderr,Instant expiry,long deadline){
         Path root=capacity.root();Output out=output(grant,root,root.resolve(id+"-stdout"),id+"-stdout",stdout),err=output(grant,root,root.resolve(id+"-stderr"),id+"-stderr",stderr);
@@ -108,7 +147,7 @@ final class R8InstalledNativeLinkLaunch {
             isolation=new R8MacGuard.HostIsolation(Json.text(mac.get("os_version")),Json.text(mac.get("sdk_identity")),root,Json.text(mac.get("sandbox_sha256")),linker.file().sha256(),refs);
         }
         Map<String,Object> remaining=Json.object(row.get("remaining"));require(remaining.keySet().equals(Set.copyOf(COUNTERS)),"Actual LINK resource observation population differs");
-        return new Capacity(root,remaining,R8Budget.unsigned(row.get("wall_ms")),R8Budget.unsigned(row.get("cpu_ms")),R8Budget.unsigned(row.get("rss_bytes")),Math.toIntExact(R8Budget.unsigned(row.get("process_limit"))),isolation);
+        return new Capacity(root,remaining,R8Budget.unsigned(row.get("wall_ms")),R8Budget.unsigned(row.get("cpu_ms")),R8Budget.unsigned(row.get("rss_bytes")),Math.toIntExact(R8Budget.unsigned(row.get("process_limit"))),R8Budget.unsigned(row.get("file_entries_available")),isolation);
     }
 
     private static void fresh(R8Policy.Grant grant,Path root,Path path){

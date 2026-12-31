@@ -47,6 +47,7 @@ final class R8LinuxClock {
             FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_INT));
     private static final MethodHandle CLOSE_RANGE=sym("close_range",MethodType.methodType(int.class,int.class,int.class,int.class),
             FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_INT,CLinker.C_INT));
+    private static final MethodHandle GETTID=sym("gettid",MethodType.methodType(int.class),FunctionDescriptor.of(CLinker.C_INT));
     private static final MethodHandle SECCOMP_SYSCALL=sym("syscall",MethodType.methodType(long.class,long.class,long.class,long.class,MemoryAddress.class),
             FunctionDescriptor.of(CLinker.C_LONG,CLinker.C_LONG,CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_POINTER)));
 
@@ -73,6 +74,12 @@ final class R8LinuxClock {
             if (fd < 0) throw new IllegalStateException("pidfd_open failed");
             return fd;
         } catch (Throwable e) { throw new IllegalStateException("pidfd unavailable", e); }
+    }
+
+    /** The trusted Java exec caller need not be the process-group leader. */
+    static int currentTid()throws Exception{
+        try{int tid=(int)GETTID.invokeExact();if(tid<=0)throw new IllegalStateException("Actual Linux exec caller TID unavailable");return tid;}
+        catch(Throwable error){throw new IllegalStateException("Actual Linux gettid unavailable",error);}
     }
 
     static void closeFd(int fd) throws Exception {

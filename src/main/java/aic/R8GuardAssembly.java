@@ -81,7 +81,9 @@ public final class R8GuardAssembly {
         same("AIC.GuardControlPlaneMeasurement/1",measurement.get("schema"),"Control-plane measurement version differs");same(a.runId(),measurement.get("run_id"),"Control-plane measurement run differs");same(str(domain,"domain_path"),str(measurement,"domain_path"),"Control-plane measurement scope differs");
         require(number(measurement,"sample_period_ms")>0&&number(measurement,"sample_period_ms")<=250&&number(measurement,"maximum_gap_ms")>=number(measurement,"sample_period_ms")&&number(measurement,"maximum_gap_ms")<=500,"Control-plane measurement cadence unavailable");
         verifyObserver(measurement,"observer_pid","observer_generation",child.pid());
-        Map<String,Object> stop=fields(Json.parse(ledger.readProtectedRef(a.independentStop())),"schema","run_id","observer_pid","observer_generation","domain_path","stop_path");
+        Object actualStop=Json.parse(ledger.readProtectedRef(a.independentStop()));
+        Map<String,Object> stop=claim.host()==R8Product.Host.LINUX?fields(actualStop,"schema","run_id","observer_pid","observer_generation","domain_path","stop_path","workload_path","workload_identity","workload_stop_path"):
+                fields(actualStop,"schema","run_id","observer_pid","observer_generation","domain_path","stop_path");
         same("AIC.GuardControlPlaneStop/1",stop.get("schema"),"Control-plane stop version differs");same(a.runId(),stop.get("run_id"),"Control-plane stop run differs");same(str(domain,"domain_path"),str(stop,"domain_path"),"Control-plane stop scope differs");verifyObserver(stop,"observer_pid","observer_generation",child.pid());
         return switch(claim.host()){
             case LINUX->verifyLinux(claim,child,domain,measurement,stop);
@@ -116,6 +118,13 @@ public final class R8GuardAssembly {
             same("/proc/<actual-pid>/smaps_rollup:Rss",str(measurement,"rss_source"),"Actual resident metric identity differs");
             same(cgroup.resolve("cgroup.kill").toString(),str(stop,"stop_path"),"Independent stop endpoint differs");
             require(Files.isRegularFile(cgroup.resolve("cgroup.kill"))&&Files.isReadable(cgroup.resolve("cpu.stat")),"Actual scoped cgroup stop or CPU endpoint absent");
+            require(claim.installation().facilities() instanceof R8HostProviders.LinuxFacilities,"Actual Linux workload facilities unavailable");
+            Path workload=((R8HostProviders.LinuxFacilities)claim.installation().facilities()).cgroupParent();
+            same(workload,workload.toRealPath(),"Actual independent workload cgroup identity differs");same(workload.toString(),str(stop,"workload_path"),"Independent workload scope differs");
+            same(R8FileIdentity.identity(workload),str(stop,"workload_identity"),"Actual independent workload cgroup generation differs");
+            same(workload.resolve("cgroup.kill").toString(),str(stop,"workload_stop_path"),"Independent workload kill endpoint differs");
+            require(!workload.startsWith(cgroup)&&!cgroup.startsWith(workload)&&!linuxGroup(parent).startsWith(workload)&&Files.isRegularFile(workload.resolve("cgroup.kill"))&&linuxCensus(workload,32).isEmpty(),"Actual independent workload stop scope is not exclusive and initially empty");
+            same(claim.parent().pid(),number(stop,"observer_pid"),"Actual independent workload stop owner differs");same(claim.parent().generation(),str(stop,"observer_generation"),"Actual independent workload stop owner generation differs");
             String pids=smallFile(cgroup.resolve("pids.max"));require(!pids.equals("max")&&Long.parseLong(pids)>0,"Actual cgroup task control absent");
             Set<Long> actors=linuxCensus(cgroup,claim.controlAdmission().reservedProcessIdentities());
             require(actors.contains(child.pid()),"Actual supervisor absent from control-plane census");
@@ -134,7 +143,8 @@ public final class R8GuardAssembly {
                     "child_pid",Long.toString(child.pid()),"child_generation",child.generation(),"stdin_pipe",in,"stdout_pipe",out,"cgroup",cgroup.toString(),
                     "domain_ref",claim.controlAdmission().actualDomain().wire(),"reservation_ref",claim.controlAdmission().reservation().wire(),
                     "measurement_ref",claim.controlAdmission().measurement().wire(),"stop_ref",claim.controlAdmission().independentStop().wire(),"memory_control_readback",memory,"task_control_readback",pids,"observed_process_ids",actors.stream().sorted().map(String::valueOf).toList(),
-                    "observed_cpu_usec",Long.toString(cpuUs),"observed_rss_bytes",Long.toString(rss),"actual_actor_samples",actorSamples);
+                    "observed_cpu_usec",Long.toString(cpuUs),"observed_rss_bytes",Long.toString(rss),"actual_actor_samples",actorSamples,
+                    "workload_path",workload.toString(),"workload_identity",str(stop,"workload_identity"),"workload_stop_path",str(stop,"workload_stop_path"),"actual_independent_workload_stop_owner",str(stop,"observer_pid"),"actual_independent_workload_stop_generation",str(stop,"observer_generation"));
         }catch(IOException|NumberFormatException|ArithmeticException e){throw blocked("Actual inherited private pipe or cgroup readback unavailable");}
     }
     private static int accessMode(Path process,int fd)throws IOException{
@@ -220,6 +230,7 @@ public final class R8GuardAssembly {
         List<Object> sources=new ArrayList<>(Json.array(providerDocument.get("source_evidence_refs")));
         sources.add(workerGrant.wire());sources.add(targets.wire());sources.add(guardProtocol.wire());
         sources.addAll(R8NativeTargetInstallation.publish(host,targets,retained));
+        sources.addAll(R8InstalledDependencyRegistry.publish(ledger,auth,retained));
         if(grant.permittedActions().contains(R8Policy.Action.COMMIT_ARTIFACT)){
             grant.require(R8Policy.Action.COMMIT_ARTIFACT);
             Path bundle=stage.directory(),marker=bundle.resolve(Archive.MANIFEST);

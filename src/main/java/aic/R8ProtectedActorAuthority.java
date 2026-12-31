@@ -146,6 +146,17 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
                 &&snapshot.actors().stream().anyMatch(row->row.state()==State.LIVE&&row.actor().admission().intent().role()==Role.SUPERVISOR&&supervisor.equals(row.actor().birth().identity())),"Actual Linux actor authority differs from guard run or unavailable");
         checkLive(supervisor);
     }
+    /** The direct cgroup-spawned supervisor need not be a systemd service MainPID.
+     * Its independently admitted parent observes its termination and stops both exact scopes. */
+    Map<String,Object> linuxIndependentWorkloadStop(Path workload){
+        require(host==R8Product.Host.LINUX&&facilities instanceof R8HostProviders.LinuxFacilities linux&&linux.cgroupParent().equals(workload),"Actual independently approved Linux workload scope differs");
+        var actual=ledger.snapshot().actors().stream().map(ActorView::actor).filter(a->a.birth().identity().equals(supervisor)&&a.terminal()==null).findFirst().orElseThrow(()->blocked("Actual live supervisor actor unavailable"));
+        checkLive(supervisor);checkLive(actual.birth().actualPhysicalParent());
+        Map<String,Object> peer=Json.object(read(actual.birth().observation()).get("actual_peer"));
+        require("LINUX_INHERITED_PIPE".equals(peer.get("kind"))&&workload.toString().equals(peer.get("workload_path"))&&R8FileIdentity.identity(workload).equals(peer.get("workload_identity"))&&workload.resolve("cgroup.kill").toString().equals(peer.get("workload_stop_path"))&&Long.toString(actual.birth().actualPhysicalParent().pid()).equals(peer.get("actual_independent_workload_stop_owner")),"Actual independent workload stop authority differs");
+        require(live(actual.birth().actualPhysicalParent().pid()).info().startInstant().orElseThrow(()->blocked("Actual independent observer generation unavailable")).toString().equals(peer.get("actual_independent_workload_stop_generation")),"Actual independent workload stop owner incarnation differs");
+        return Json.obj("kind","ACTUAL_DIRECT_LINUX_SUPERVISOR_WORKLOAD_STOP_SCOPE","actual_supervisor_birth_ref",actual.birth().observation().wire(),"actual_stop_ref",peer.get("stop_ref"),"workload_path",workload.toString(),"workload_identity",peer.get("workload_identity"),"actual_independent_observer_pid",peer.get("actual_independent_workload_stop_owner"),"actual_independent_observer_generation",peer.get("actual_independent_workload_stop_generation"));
+    }
 
     /** Capture the expected physical parent from the real host before dispatch. */
     Identity liveIdentity(long pid,String observedNativeGeneration){

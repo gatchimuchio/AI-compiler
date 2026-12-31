@@ -94,10 +94,8 @@ final class R8NativeRunnerPreparation {
             Map<String,Object> lockRow=read.apply(lock),acquisition=read.apply(ContentRef.read(dependency.get("actual_acquisition_ref")));
             String loader=Json.text(dependency.get("loader_name"));
             if(target==R8Product.Target.T_WX||target==R8Product.Target.T_WA)loader=loader.toLowerCase(Locale.ROOT);
-            require(!loader.isBlank()&&loaderNames.add(loader)&&image.present()&&!dependencies.contains(image)
-                    &&"DependencyLock".equals(lockRow.get("kind"))&&image.wire().equals(lockRow.get("content_ref"))
-                    &&"DependencyResolution".equals(acquisition.get("kind"))&&lock.wire().equals(acquisition.get("lock_ref"))
-                    &&image.wire().equals(Json.object(acquisition.get("actual_acquisition")).get("content_ref")),
+            Map<String,Object> source=R8NativeLinkBindings.verifyResolution(image,lock,lockRow,acquisition,target,identity,read);
+            require(!loader.isBlank()&&loaderNames.add(loader)&&image.present()&&!dependencies.contains(image)&&"FILE".equals(source.get("kind")),
                     "Actual transitive native dependency lacks exact lock and acquisition");
             Map<String,Object> observed=Json.object(dependency.get("actual_native_observation"));
             require(target.id.equals(observed.get("target"))&&image.sha256().equals(observed.get("image_sha256"))
@@ -217,6 +215,99 @@ final class R8NativeRunnerPreparation {
         return selected;
     }
 
+    static ContentRef bindRelocatableConsumer(R8EvidenceStore store,R8Product.Target target,R8NativeLinkPipeline.Result caller,
+            R8Product.ArtifactKind kind,ContentRef original,ContentRef sourceStage,ContentRef sourceRecord,ContentRef abiPlan,
+            String id,R8SymbolJson.Checkpoint check,R8Budget.Profile budget){
+        Map<String,Object> link=linkEvidence(caller,caller.artifact(),target,store.identity().wire(),store::readJson);
+        LinkedImage image=validateLinkEvidence(link,caller.artifact(),target,store.identity().wire(),store::readJson);
+        Map<String,Object> row=Json.obj("kind","ACTUAL_LINKED_RELOCATABLE_NATIVE_CONSUMER","artifact_kind",consumerKind(kind),
+                "original_artifact_ref",original.wire(),"executable_ref",image.image().wire(),"abi_witness_plan_ref",abiPlan.wire(),
+                "original_stage_ref",sourceStage.wire(),"original_producer_record_ref",sourceRecord.wire());
+        row.put("actual_consumer_link",relocatableConsumerLink(image,kind,original,sourceStage,sourceRecord,abiPlan,target,store.identity().wire(),store::readJson,store::readVerified,budget,check));
+        return evidence(store,budget,id,row,check);
+    }
+
+    private static String consumerKind(R8Product.ArtifactKind kind){
+        require(kind==R8Product.ArtifactKind.OBJECT||kind==R8Product.ArtifactKind.STATIC_LIBRARY,"Actual relocatable consumer artifact kind required");
+        return kind==R8Product.ArtifactKind.OBJECT?"OBJECT_CONSUMER":"STATIC_LIBRARY_CONSUMER";
+    }
+
+    static void validateRelocatableConsumer(Map<String,Object> consumer,LinkedImage caller,R8Product.ArtifactKind kind,ContentRef original,ContentRef abiPlan,
+            R8Product.Target target,Object identity,Function<ContentRef,Map<String,Object>> read,Function<ContentRef,byte[]> bytes,
+            R8Budget.Profile budget,R8SymbolJson.Checkpoint check){
+        require("ACTUAL_LINKED_RELOCATABLE_NATIVE_CONSUMER".equals(consumer.get("kind"))&&consumerKind(kind).equals(consumer.get("artifact_kind"))
+                &&original.wire().equals(consumer.get("original_artifact_ref"))&&caller.image().wire().equals(consumer.get("executable_ref"))
+                &&abiPlan.wire().equals(consumer.get("abi_witness_plan_ref"))&&!caller.image().equals(original),"Actual relocatable consumer identities differ");
+        Map<String,Object> actual=relocatableConsumerLink(caller,kind,original,ContentRef.read(consumer.get("original_stage_ref")),
+                ContentRef.read(consumer.get("original_producer_record_ref")),abiPlan,target,identity,read,bytes,budget,check);
+        require(sameMetadata(actual,consumer.get("actual_consumer_link"),budget,check),"Actual consumer member and linked-call evidence differs from independently observed input and map");
+    }
+
+    /** Revalidate the original writer occurrence, actual caller link input and selected member/symbol coordinates. */
+    private static Map<String,Object> relocatableConsumerLink(LinkedImage caller,R8Product.ArtifactKind kind,ContentRef original,
+            ContentRef sourceStage,ContentRef sourceRecord,ContentRef abiPlan,R8Product.Target target,Object identity,
+            Function<ContentRef,Map<String,Object>> read,Function<ContentRef,byte[]> bytes,R8Budget.Profile budget,R8SymbolJson.Checkpoint check){
+        check.check();Map<String,Object> stage=read.apply(sourceStage);R8Schema.ofAsset("DP19_Evidence.draft.schema.json").validate("StageRecord",stage);
+        require(identity.equals(stage.get("identity"))&&"PASS".equals(stage.get("status"))
+                &&(kind==R8Product.ArtifactKind.OBJECT?"OBJECT_WRITE":"LINK").equals(stage.get("stage"))
+                &&Json.array(stage.get("output_refs")).containsAll(List.of(original.wire(),sourceRecord.wire())),"Original artifact and producer record differ from the completed writer stage");
+        byte[] source=exactBytes(original,bytes);Map<String,Object> producer=read.apply(sourceRecord);
+        List<Map<String,Object>> members=List.of();
+        if(kind==R8Product.ArtifactKind.OBJECT){
+            R8Schema.ofAsset("DP14_FinalFormatRecords.r3.schema.json").validate("FormatRecord",producer);
+            require(target.id.equals(Json.object(producer.get("target_profile")).get("id"))&&original.wire().equals(producer.get("output_artifact_ref")),"Original object format record differs");
+            Map<String,Object> observation=read.apply(ContentRef.read(producer.get("validation_record_ref")));
+            require(Boolean.TRUE.equals(observation.get("structural_match"))&&original.wire().equals(observation.get("object_ref"))
+                    &&sameMetadata(R8ObjectWriter.read(target,source,budget.cap("artifact_bytes"),check),observation.get("actual_observation"),budget,check),"Original native object observation changed");
+        }else{
+            require("INTERNAL_ARCHIVE".equals(producer.get("kind"))&&identity.equals(producer.get("identity"))&&original.wire().equals(producer.get("actual_archive_ref")),"Original archive writer occurrence differs");
+            Map<String,Object> link=read.apply(ContentRef.read(producer.get("actual_link_record_ref")));R8Schema.ofAsset(R8NativeLinkCommand.SCHEMA).validate("LinkRecord",link);
+            require("PASS".equals(link.get("state"))&&identity.equals(link.get("identity"))&&original.wire().equals(link.get("output_ref"))
+                    &&producer.get("actual_structure_ref").equals(link.get("validated_structure_ref"))&&producer.get("actual_preservation_ref").equals(link.get("relocation_resolution_ref")),"Original archive link and byte preservation references differ");
+            Map<String,Object> plan=read.apply(ContentRef.read(link.get("plan_ref"))),structure=read.apply(ContentRef.read(link.get("validated_structure_ref"))),preservation=read.apply(ContentRef.read(link.get("relocation_resolution_ref")));
+            require("STATIC_LIBRARY".equals(plan.get("artifact_kind"))&&"INTERNAL_STATIC_ARCHIVE".equals(plan.get("mode"))&&target.id.equals(Json.object(plan.get("target_profile")).get("id"))
+                    &&original.wire().equals(structure.get("image_ref"))&&original.wire().equals(preservation.get("archive_ref"))&&Boolean.TRUE.equals(preservation.get("original_object_relocations_preserved")),"Actual archive plan and preservation evidence differ");
+            Map<String,Object> archive=R8NativeArchive.read(target,source,budget.cap("artifact_bytes"),check);
+            require(sameMetadata(archive,structure.get("actual_observation"),budget,check),"Actual original archive index or structure changed");
+            List<Map<String,Object>> retained=Json.array(preservation.get("members")).stream().map(Json::object).toList();members=Json.array(archive.get("members")).stream().map(Json::object).toList();
+            require(retained.size()==members.size()&&Json.array(plan.get("input_objects")).equals(retained.stream().map(r->r.get("original_object_ref")).toList()),"Original archive member order differs");
+            for(int i=0;i<members.size();i++){
+                check.check();Map<String,Object> member=members.get(i),expected=retained.get(i);ContentRef object=ContentRef.read(expected.get("original_object_ref"));
+                long offset=R8Budget.unsigned(member.get("stored_payload_offset")),size=R8Budget.unsigned(expected.get("original_size"));
+                require("OBJECT".equals(member.get("member_kind"))&&member.get("name").equals(expected.get("member_name"))
+                        &&R8Budget.unsigned(member.get("header_offset"))==R8Budget.unsigned(expected.get("header_offset"))&&offset==R8Budget.unsigned(expected.get("payload_offset"))
+                        &&R8Budget.unsigned(member.get("stored_payload_size"))==R8Budget.unsigned(expected.get("stored_size"))&&size<=R8Budget.unsigned(member.get("stored_payload_size"))&&size==object.sizeBytes()&&offset<=source.length-size
+                        &&object.sha256().equals(expected.get("actual_member_sha256"))&&Arrays.equals(exactBytes(object,bytes),Arrays.copyOfRange(source,Math.toIntExact(offset),Math.toIntExact(offset+size))),"Original archive member bytes differ from completed object identity");
+            }
+        }
+        Map<String,Object> contribution=read.apply(caller.contribution()),structure=read.apply(ContentRef.read(contribution.get("actual_image_observation_ref"))),plan=read.apply(ContentRef.read(structure.get("link_plan_ref")));
+        require("EXE".equals(plan.get("artifact_kind"))&&identity.equals(plan.get("identity"))&&Json.array(plan.get("input_objects")).stream().filter(original.wire()::equals).count()==1,"Independent caller did not link the exact original artifact once");
+        Map<String,Object> startup=read.apply(ContentRef.read(plan.get("startup_and_export_ref"))),order=read.apply(ContentRef.read(startup.get("actual_dependency_order_ref"))),qualification=read.apply(ContentRef.read(startup.get("actual_tool_qualification_ref")));
+        List<R8NativeLinkCommand.Input> ordered=new ArrayList<>();for(Object raw:Json.array(order.get("actual_ordered_input_refs"))){Map<String,Object> input=Json.object(raw);ordered.add(new R8NativeLinkCommand.Input(Json.text(input.get("input_id")),Json.text(input.get("role")),ContentRef.read(input.get("artifact_ref")),Path.of(Json.text(input.get("argument_path"))),ContentRef.read(input.get("actual_path_binding_ref"))));}
+        List<R8NativeLinkCommand.Input> matches=ordered.stream().filter(i->i.artifact().equals(original)).toList();require(matches.size()==1,"Independent caller lacks an exact original artifact argument");var input=matches.get(0);
+        require((kind==R8Product.ArtifactKind.OBJECT?"OBJECT":"ARCHIVE").equals(input.role())&&Json.array(order.get("actual_declared_native_input_order")).contains(input.id()),"Actual consumer original input is not an explicit typed dependency of the caller");
+        Set<String> generated=new HashSet<>();for(Object raw:Json.array(contribution.get("actual_staged_objects"))){Map<String,Object> row=Json.object(raw);require(generated.add(Json.text(row.get("object_id")))&&!original.wire().equals(row.get("original_object_ref")),"Original artifact was substituted by a recompiled caller object");}
+        require(!generated.isEmpty()&&!generated.contains(input.id()),"Actual independent caller object population unavailable");
+        Path destination=input.argumentPath().getParent().resolve(Json.text(plan.get("destination_slot"))).normalize();
+        List<Map<String,Object>> observed=R8NativeLinkContribution.readRelocatableInputs(target,caller.original(),ContentRef.read(contribution.get("actual_link_map_ref")),destination,qualification,ordered,generated,bytes,budget,check);
+        require(sameMetadata(observed,contribution.get("actual_relocatable_inputs"),budget,check),"Actual retained caller input/member map differs");
+        List<Map<String,Object>> linked=observed.stream().filter(o->input.id().equals(o.get("input_id"))&&"OBSERVED".equals(o.get("state"))).toList();require(linked.size()==1,"Actual original artifact contribution is unobserved");Map<String,Object> selected=linked.get(0);
+        if(kind==R8Product.ArtifactKind.STATIC_LIBRARY)require(!Json.array(selected.get("actual_selected_members")).isEmpty(),"No exact original archive member selection observed");
+        Map<String,Object> abi=read.apply(abiPlan);ContentRef signature=ContentRef.read(abi.get("signature_ref"));exactBytes(signature,bytes);
+        require(target.id.equals(abi.get("target_id"))&&R8Product.current().target(target).abi().equals(abi.get("abi")),"Actual independent caller ABI signature scope differs");
+        Map<String,Object> orderSymbols=read.apply(ContentRef.read(plan.get("orders_and_symbols_ref")));List<Map<String,Object>> calls=new ArrayList<>();
+        for(Object raw:Json.array(orderSymbols.get("original_internal_resolution"))){Map<String,Object> resolution=Json.object(raw);if(!"NATIVE_DEPENDENCY_REQUIRED".equals(resolution.get("state"))||!input.id().equals(resolution.get("dependency_id")))continue;
+            Map<String,Object> external=Json.object(resolution.get("external_key"));if(!"FUNCTION".equals(external.get("kind"))||!signature.sha256().equals(external.get("signature_sha256")))continue;
+            Map<String,Object> ref=Json.object(resolution.get("reference"));List<Map<String,Object>> nativeSymbols=Json.array(selected.get("actual_linked_symbols")).stream().map(Json::object).filter(s->external.get("native_name").equals(s.get("native_name"))).distinct().toList();if(nativeSymbols.size()!=1)continue;
+            Map<String,Object> symbol=nativeSymbols.get(0);for(Object actual:Json.array(contribution.get("relocations"))){Map<String,Object> relocation=Json.object(actual);if("STATIC_FIELD_OBSERVED".equals(relocation.get("state"))&&ref.get("object_id").equals(relocation.get("object_id"))&&ref.get("symbol_id").equals(relocation.get("target_id"))&&symbol.get("linked_address").equals(relocation.get("actual_target_address")))calls.add(Json.obj("native_symbol",symbol,"actual_caller_relocation",relocation));}
+        }
+        require(!calls.isEmpty()&&calls.stream().map(c->Json.object(c.get("native_symbol")).get("native_name")).distinct().count()==1,"Independent caller has no unique observed native link to the original ABI signature");
+        return Json.obj("consumer_link_plan_ref",structure.get("link_plan_ref"),"actual_original_input",selected,"actual_abi_signature_ref",signature.wire(),"actual_caller_symbol_links",calls);
+    }
+
+    private static byte[] exactBytes(ContentRef ref,Function<ContentRef,byte[]> bytes){byte[] actual=bytes.apply(ref);require(ref.present()&&ref.sizeBytes()==actual.length&&ref.sha256().equals(Archive.sha256(actual)),"Actual consumer input extent or hash differs");return actual;}
+    private static boolean sameMetadata(Object a,Object b,R8Budget.Profile budget,R8SymbolJson.Checkpoint check){return Arrays.equals(Json.canonicalBytes(a,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check),Json.canonicalBytes(b,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));}
+
     private static void validateObservation(Map<String,Object> observation,ContentRef image,R8Product.Target target,R8Product.ArtifactKind kind){
         require(target.id.equals(observation.get("target"))&&kind.wire.equals(observation.get("artifact_kind"))
                 &&image.sha256().equals(observation.get("image_sha256"))&&image.sizeBytes()==R8Budget.unsigned(observation.get("image_bytes")),
@@ -307,6 +398,11 @@ final class R8NativeRunnerPreparation {
                     grant.target(),store.identity().wire(),store::readJson);
             verifyRuntimeImage(shared,grant.target(),kind,store::readJson,store::readVerified,grant.profile(),check);
             actualDependencies=actualDependencies.stream().filter(ref->!ref.equals(artifact)).toList();
+        }
+        if(kind==R8Product.ArtifactKind.OBJECT||kind==R8Product.ArtifactKind.STATIC_LIBRARY){
+            store.verifyPresent(consumer);
+            validateRelocatableConsumer(store.readJson(consumer),actualImage,kind,artifact,scope.abiWitnessPlan(),grant.target(),store.identity().wire(),
+                    store::readJson,store::readVerified,grant.profile(),check);
         }
         require(new LinkedHashSet<>(dependencies).equals(new LinkedHashSet<>(actualDependencies))
                 &&dependencies.size()==actualDependencies.size(),"Actual admitted dependency set differs from independently linked dependency closure");

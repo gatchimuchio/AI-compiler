@@ -13,7 +13,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.CharacterCodingException;
+import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Function;
 import java.util.regex.*;
 import static aic.R8NativeImageReader.*;
 
@@ -99,14 +101,17 @@ final class R8NativeLinkContribution {
         }
         List<Map<String,Object>> publicExports=publicExports(store,command,actual,image,sources,placements,check);
         Map<SymbolKey,SymbolKey> selected=selectedBindings(store,staging);Map<Long,List<Map<String,Object>>> dynamic=dynamic(actual,image.base(),command.target());
+        Set<String> generated=sources.keySet();
+        List<Map<String,Object>> external=relocatableInputs(command.target(),command.orderedInputs(),generated,nativeMap,image,store::readVerified,maximumMapBytes,check);
+        Map<SymbolKey,TargetValue> externalTargets=externalTargets(store.readJson(staging.ordersAndSymbols()),external,image);
         List<Map<String,Object>> loaderAdmissions=loaderAdmissions(store,image,sources,placements,check);
         List<Map<String,Object>> privatePlans=privateCallPlans(store,command.target(),in,image,actual,sources,placements,dynamic,check);
         for(Source source:sources.values())for(Relocation relocation:source.staged().plan().relocations()){
-            check.check();relocations.add(relocation(in,image,source,relocation,placements,allSymbols,selected,dynamic));
+            check.check();relocations.add(relocation(in,image,source,relocation,placements,allSymbols,selected,externalTargets,dynamic));
         }
         List<Map<String,Object>> crtInitializers=windowsCrtInitializers(store,command,actual,image,nativeMap,sources,placements,allSymbols,selected,relocations,check);
         boolean unresolved=loaderAdmissions.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||crtInitializers.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||publicExports.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||privatePlans.stream().anyMatch(r->!"READ_ONLY_BYTES_OBSERVED".equals(r.get("state")))||coverage.stream().map(Json::object).anyMatch(r->"UNKNOWN".equals(r.get("state")))||sectionRows.stream().map(Json::object).anyMatch(r->Set.of("MAP_DISCARDED","UNKNOWN_MAP_SYMBOL_CONFLICT").contains(r.get("state")))||ranges.stream().map(Json::object).anyMatch(r->!Set.of("MAP_BYTES_OBSERVED","MAP_ZERO_FILL_OBSERVED").contains(r.get("state")))||relocations.stream().map(Json::object).anyMatch(r->!"STATIC_FIELD_OBSERVED".equals(r.get("state"))&&!"DYNAMIC_FIELD_BINDING_OBSERVED".equals(r.get("state")));
-        return Json.obj("kind","NATIVE_LINK_CONTRIBUTION_OBSERVATION","target",command.target().id,"image_ref",imageRef.wire(),"actual_image_observation_ref",imageObservation.wire(),"actual_link_map_ref",mapOutput.wire(),"actual_map_format",nativeMap.format(),"map_state",nativeMap.state(),"map_reason",nativeMap.reason(),"map_groups",nativeMap.groups(),"actual_staged_selection_ref",staging.selection().wire(),"actual_staged_objects",sources.values().stream().map(s->Json.obj("object_id",s.staged().objectId(),"staged_object_ref",s.staged().object().wire(),"original_object_ref",s.staged().original().wire(),"staging_provenance_ref",s.staged().provenance().wire(),"argument_path",s.input().argumentPath().toString())).toList(),"contributions",sectionRows,"section_coverage",coverage,"symbols",symbols,"public_export_bindings",publicExports,"windows_crt_initializers",crtInitializers,"immutable_private_call_plans",privatePlans,"runtime_loader_admissions",loaderAdmissions,"source_ranges",ranges,"relocations",relocations,"state",unresolved||!"OBSERVED".equals(nativeMap.state())?"UNKNOWN":"OBSERVED");
+        return Json.obj("kind","NATIVE_LINK_CONTRIBUTION_OBSERVATION","target",command.target().id,"image_ref",imageRef.wire(),"actual_image_observation_ref",imageObservation.wire(),"actual_link_map_ref",mapOutput.wire(),"actual_map_format",nativeMap.format(),"map_state",nativeMap.state(),"map_reason",nativeMap.reason(),"map_groups",nativeMap.groups(),"actual_staged_selection_ref",staging.selection().wire(),"actual_staged_objects",sources.values().stream().map(s->Json.obj("object_id",s.staged().objectId(),"staged_object_ref",s.staged().object().wire(),"original_object_ref",s.staged().original().wire(),"staging_provenance_ref",s.staged().provenance().wire(),"argument_path",s.input().argumentPath().toString())).toList(),"actual_relocatable_inputs",external,"contributions",sectionRows,"section_coverage",coverage,"symbols",symbols,"public_export_bindings",publicExports,"windows_crt_initializers",crtInitializers,"immutable_private_call_plans",privatePlans,"runtime_loader_admissions",loaderAdmissions,"source_ranges",ranges,"relocations",relocations,"state",unresolved||!"OBSERVED".equals(nativeMap.state())?"UNKNOWN":"OBSERVED");
     }
     /** Correlate the exact compiler-owned empty admission anchor to actual linked image bytes.
      * This records compile/link material only; no runtime loader or worker admission is asserted. */
@@ -283,6 +288,74 @@ final class R8NativeLinkContribution {
         }return null;
     }
     private static String winPath(String value){return value.replace('\\','/').toLowerCase(Locale.ROOT);}
+
+    /** Re-observe non-generated relocatable inputs from the same settled map and image bytes. */
+    static List<Map<String,Object>> readRelocatableInputs(Target target,ContentRef image,ContentRef map,Path destination,
+            Map<String,Object> qualification,List<Input> ordered,Set<String> generated,Function<ContentRef,byte[]> bytes,
+            R8Budget.Profile budget,R8SymbolJson.Checkpoint check){
+        require(map.present()&&map.sizeBytes()<=budget.cap("per_file_bytes"),"Actual linker map extent unavailable");
+        byte[] actualImage=exactBytes(image,bytes),actualMap=exactBytes(map,bytes);
+        Image linked=readImage(target,new Bytes(actualImage,check),R8NativeImageReader.read(target,R8Product.ArtifactKind.EXE,actualImage,budget.cap("artifact_bytes"),check));
+        NativeMap parsed=readMap(qualification,actualMap,target,destination,linked,check);
+        return relocatableInputs(target,ordered,generated,parsed,linked,bytes,budget.cap("artifact_bytes"),check);
+    }
+
+    private static byte[] exactBytes(ContentRef ref,Function<ContentRef,byte[]> bytes){
+        byte[] actual=bytes.apply(ref);require(ref.present()&&ref.sizeBytes()==actual.length&&ref.sha256().equals(Archive.sha256(actual)),"Actual relocatable-consumer evidence bytes differ");return actual;
+    }
+
+    private static List<Map<String,Object>> relocatableInputs(Target target,List<Input> ordered,Set<String> generated,NativeMap map,Image image,
+            Function<ContentRef,byte[]> bytes,long maximum,R8SymbolJson.Checkpoint check){
+        List<Map<String,Object>> result=new ArrayList<>();
+        for(Input input:ordered){
+            check.check();if(generated.contains(input.id())||!Set.of("OBJECT","RUNTIME_OBJECT","ARCHIVE").contains(input.role()))continue;
+            byte[] actual=exactBytes(input.artifact(),bytes);boolean archive=input.role().equals("ARCHIVE");
+            List<Map<String,Object>> candidates=archive?Json.array(R8NativeArchive.read(target,actual,Math.max(maximum,actual.length),check).get("members")).stream().map(Json::object).toList():List.of(Json.obj("name",null,"header_offset",null,"stored_payload_sha256",input.artifact().sha256(),"member_kind","OBJECT","eligible_symbols",R8NativeArchive.eligibleSymbols(target,actual,check)));
+            List<Map<String,Object>> members=new ArrayList<>(),symbols=new ArrayList<>();
+            for(Map<String,Object> candidate:candidates){
+                check.check();if(!"OBJECT".equals(candidate.get("member_kind")))continue;
+                String member=(String)candidate.get("name");
+                if(archive&&candidates.stream().filter(c->sameMember(target,member,Objects.toString(c.get("name"),""))).count()!=1)continue;
+                List<MapSymbol> found=map.symbols().stream().filter(s->!s.discarded()&&inputOwner(target,input,ordered,s.owner(),member)
+                        &&Json.array(candidate.get("eligible_symbols")).contains(s.name())&&image.section(s.address(),s.bytes()==null?0:s.bytes(),null,null)!=null).distinct().toList();
+                for(MapSymbol symbol:found){
+                    Set<Long> actualAddresses=new HashSet<>();for(NativeSymbol observed:image.symbols())if(observed.name().equals(symbol.name()))actualAddresses.add(observed.address());
+                    if(!actualAddresses.isEmpty()&&!actualAddresses.contains(symbol.address()))continue;
+                    symbols.add(Json.obj("native_name",symbol.name(),"linked_address",num(symbol.address()),"member_name",member,"member_header_offset",candidate.get("header_offset"),"actual_map_owner",symbol.owner()));
+                }
+                boolean selected=symbols.stream().anyMatch(s->Objects.equals(member,s.get("member_name"))&&Objects.equals(candidate.get("header_offset"),s.get("member_header_offset")))
+                        ||map.spans().stream().anyMatch(s->!s.discarded()&&s.bytes()>0&&inputOwner(target,input,ordered,s.owner(),member)&&image.section(s.address(),s.bytes(),s.outputSection(),null)!=null);
+                if(selected&&archive)members.add(Json.obj("name",member,"header_offset",candidate.get("header_offset"),"stored_payload_sha256",candidate.get("stored_payload_sha256")));
+            }
+            boolean selected=!members.isEmpty()||!symbols.isEmpty()||(!archive&&map.spans().stream().anyMatch(s->!s.discarded()&&s.bytes()>0&&inputOwner(target,input,ordered,s.owner(),null)&&image.section(s.address(),s.bytes(),s.outputSection(),null)!=null));
+            result.add(Json.obj("input_id",input.id(),"artifact_ref",input.artifact().wire(),"input_role",input.role(),"argument_path",input.argumentPath().toString(),"state",selected&&"OBSERVED".equals(map.state())?"OBSERVED":"UNKNOWN","actual_selected_members",members,"actual_linked_symbols",symbols));
+        }
+        return List.copyOf(result);
+    }
+
+    private static boolean sameMember(Target target,String a,String b){return target==Target.T_WX||target==Target.T_WA?Objects.equals(a==null?null:winPath(a),b==null?null:winPath(b)):Objects.equals(a,b);}
+    private static boolean inputOwner(Target target,Input input,List<Input> ordered,String owner,String member){
+        if(owner==null)return false;String path=input.argumentPath().toString();boolean windows=target==Target.T_WX||target==Target.T_WA;
+        if(!windows)return owner.equals(member==null?path:path+"("+member+")");
+        String candidate=winPath(owner),prefix=winPath(path),base=winPath(input.argumentPath().getFileName().toString());
+        String suffix=member==null?"":":"+winPath(member);if(candidate.equals(prefix+suffix))return true;
+        if(ordered.stream().filter(i->winPath(i.argumentPath().getFileName().toString()).equals(base)).count()!=1)return false;
+        if(candidate.equals(base+suffix))return true;
+        if(member==null)return false;String stem=base.endsWith(".lib")?base.substring(0,base.length()-4):base;
+        return !stem.equals(base)&&candidate.equals(stem+suffix)&&ordered.stream().filter(i->{String name=winPath(i.argumentPath().getFileName().toString());return name.equals(stem)||name.equals(stem+".lib");}).count()==1;
+    }
+
+    private static Map<SymbolKey,TargetValue> externalTargets(Map<String,Object> order,List<Map<String,Object>> inputs,Image image){
+        Map<SymbolKey,TargetValue> result=new HashMap<>();
+        for(Object raw:Json.array(order.get("original_internal_resolution"))){Map<String,Object> row=Json.object(raw);if(!"NATIVE_DEPENDENCY_REQUIRED".equals(row.get("state")))continue;
+            var matching=inputs.stream().filter(i->Objects.equals(row.get("dependency_id"),i.get("input_id"))&&"OBSERVED".equals(i.get("state"))).toList();if(matching.size()!=1)continue;
+            String nativeName=Json.text(Json.object(row.get("external_key")).get("native_name"));
+            List<Map<String,Object>> candidates=Json.array(matching.get(0).get("actual_linked_symbols")).stream().map(Json::object).filter(s->nativeName.equals(s.get("native_name"))).distinct().toList();
+            if(candidates.size()!=1)continue;long address=number(candidates.get(0).get("linked_address"));NativeSection section=image.section(address,0,null,null);if(section==null)continue;
+            Map<String,Object> ref=Json.object(row.get("reference"));result.put(new SymbolKey(Json.text(ref.get("object_id")),Json.text(ref.get("symbol_id"))),new TargetValue(BigInteger.valueOf(address),section,nativeName));
+        }
+        return result;
+    }
     private static Placement correlate(Bytes image,Image output,Source source,SourceSection material,long offset,long size,long address,String outputName,String owner,R8SymbolJson.Checkpoint check){
         Section section=material.section();SectionKey key=new SectionKey(source.staged().objectId(),section.id());NativeSection linked=output.section(address,size,outputName,null);
         if(linked==null||section.kind().equals("CODE")&&!linked.execute()||section.kind().startsWith("TLS_")&&!linked.tls())return new Placement(key,offset,size,address,null,"UNKNOWN_OUTPUT_SECTION",owner,"Actual linked range does not identify exactly one compatible section",null,null);
@@ -415,22 +488,27 @@ final class R8NativeLinkContribution {
     }
 
     private static NativeMap readMap(R8EvidenceStore store,ContentRef map,long maximum,Command command,Image image,R8SymbolJson.Checkpoint check){
-        Map<String,Object> qual=store.readJson(command.tool().actualQualification());String actual=Objects.toString(qual.get("actual_link_map_format"),"");String expected=switch(command.target()){case T_LX,T_LA,T_LR->"GNU_LD_MAP/1";case T_WX,T_WA->"MSVC_LINK_MAP/1";case T_MX,T_MA->"LD64_MAP/1";};
-        if(!map.present())return new NativeMap(actual,"UNKNOWN",List.of(),List.of(),List.of(),"Guarded actual map output unavailable");
+        Map<String,Object> qual=store.readJson(command.tool().actualQualification());
+        if(!map.present())return new NativeMap(Objects.toString(qual.get("actual_link_map_format"),""),"UNKNOWN",List.of(),List.of(),List.of(),"Guarded actual map output unavailable");
+        if(maximum<0||map.sizeBytes()>maximum)throw limit("Actual linker contribution map exceeds admitted file capacity");
+        return readMap(qual,store.readVerified(map),command.target(),command.destination(),image,check);
+    }
+    private static NativeMap readMap(Map<String,Object> qual,byte[] bytes,Target target,Path destination,Image image,R8SymbolJson.Checkpoint check){
+        String actual=Objects.toString(qual.get("actual_link_map_format"),"");String expected=switch(target){case T_LX,T_LA,T_LR->"GNU_LD_MAP/1";case T_WX,T_WA->"MSVC_LINK_MAP/1";case T_MX,T_MA->"LD64_MAP/1";};
         if(!expected.equals(actual))return new NativeMap(actual,"UNKNOWN",List.of(),List.of(),List.of(),"Actual linker map format has no exact reader qualification");
-        if(maximum<0||map.sizeBytes()>maximum)throw limit("Actual linker contribution map exceeds admitted file capacity");byte[] bytes=store.readVerified(map);String text;
+        String text;
         try{String encoding=Objects.toString(qual.get("actual_link_map_encoding"),"UTF-8");if(!Set.of("UTF-8","windows-31j","windows-1252").contains(encoding))return new NativeMap(actual,"UNKNOWN",List.of(),List.of(),List.of(),"Actual map encoding unadmitted");text=Charset.forName(encoding).newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();}
         catch(CharacterCodingException invalid){return new NativeMap(actual,"UNKNOWN",List.of(),List.of(),List.of(),"Actual linker map encoding differs from qualified reader");}
-        try{String[] lines=text.split("\\R",-1);NativeMap parsed=switch(command.target()){case T_LX,T_LA,T_LR->gnuMap(lines,command,actual,check);case T_WX,T_WA->msvcMap(lines,command,image,actual,check);case T_MX,T_MA->darwinMap(lines,command,image,actual,check);};
+        try{String[] lines=text.split("\\R",-1);NativeMap parsed=switch(target){case T_LX,T_LA,T_LR->gnuMap(lines,destination,actual,check);case T_WX,T_WA->msvcMap(lines,image,actual,check);case T_MX,T_MA->darwinMap(lines,target,destination,image,actual,check);};
             return "OBSERVED".equals(parsed.state())?parsed:new NativeMap(actual,parsed.state(),List.of(),List.of(),parsed.groups(),parsed.reason());}
         catch(IllegalArgumentException|ArithmeticException malformed){return new NativeMap(actual,"UNKNOWN",List.of(),List.of(),List.of(),"Actual linker map row geometry is not recognized");}
     }
     private static final String HEX="0[xX][0-9A-Fa-f]+",PLAIN="[0-9A-Fa-f]+";
     private static final Pattern GNU_INPUT=Pattern.compile("^\\s+(\\.[^\\s]+|COMMON)\\s+("+HEX+")\\s+("+HEX+")\\s+(.+?)\\s*$"),GNU_CONT=Pattern.compile("^\\s+("+HEX+")\\s+("+HEX+")\\s+(.+?)\\s*$"),GNU_NAME=Pattern.compile("^\\s+(\\.[^\\s]+|COMMON)\\s*$"),GNU_SYMBOL=Pattern.compile("^\\s+("+HEX+")\\s+([^\\s=]+)\\s*$"),GNU_OUTPUT=Pattern.compile("^(\\.[^\\s]+)\\s+("+HEX+")\\s+("+HEX+").*$");
-    private static NativeMap gnuMap(String[] lines,Command command,String format,R8SymbolJson.Checkpoint check){
+    private static NativeMap gnuMap(String[] lines,Path destination,String format,R8SymbolJson.Checkpoint check){
         List<MapSpan> spans=new ArrayList<>();List<MapSymbol> symbols=new ArrayList<>();List<Object> groups=new ArrayList<>();boolean live=false,discarded=false,header=false,outputMatch=true;String pending=null,output=null,priorOwner=null;long priorStart=0,priorSize=0;
         for(String line:lines){check.check();String trimmed=line.trim();if(trimmed.equals("Discarded input sections")){discarded=true;live=false;continue;}if(trimmed.equals("Linker script and memory map")){live=true;discarded=false;header=true;continue;}if(trimmed.equals("Memory Configuration")){discarded=false;continue;}if(!live&&!discarded)continue;
-            if(live&&trimmed.startsWith("OUTPUT(")){outputMatch=trimmed.startsWith("OUTPUT("+command.destination().toString()+" ");continue;}
+            if(live&&trimmed.startsWith("OUTPUT(")){outputMatch=trimmed.startsWith("OUTPUT("+destination.toString()+" ");continue;}
             Matcher m=GNU_OUTPUT.matcher(line);if(live&&m.matches()){output=m.group(1);groups.add(Json.obj("section",output,"address",num(hex(m.group(2))),"bytes",num(hex(m.group(3)))));priorOwner=null;pending=null;continue;}
             if(live&&line.matches("^\\.[^\\s]+\\s*$")){output=trimmed;priorOwner=null;pending=null;continue;}
             m=GNU_INPUT.matcher(line);String sourceName=null,owner=null;long address=0,bytes=0;
@@ -444,7 +522,7 @@ final class R8NativeLinkContribution {
         return new NativeMap(format,header&&outputMatch?"OBSERVED":"UNKNOWN",spans,symbols,groups,header&&outputMatch?null:"GNU linker memory map header or output path differs");
     }
     private static final Pattern PE_BASE=Pattern.compile("^\\s*Preferred load address is\\s+("+PLAIN+")\\s*$",Pattern.CASE_INSENSITIVE),PE_GROUP=Pattern.compile("^\\s*("+PLAIN+"):("+PLAIN+")\\s+("+PLAIN+")[Hh]\\s+(\\S+)\\s+(\\S+)\\s*$"),PE_PUBLIC=Pattern.compile("^\\s*("+PLAIN+"):("+PLAIN+")\\s+(\\S+)\\s+("+PLAIN+")\\s+(.+?)\\s*$");
-    private static NativeMap msvcMap(String[] lines,Command command,Image image,String format,R8SymbolJson.Checkpoint check){
+    private static NativeMap msvcMap(String[] lines,Image image,String format,R8SymbolJson.Checkpoint check){
         List<MapSymbol> symbols=new ArrayList<>();List<Object> groups=new ArrayList<>();boolean publicRows=false,seenBase=false,header=false;for(String line:lines){check.check();Matcher m=PE_BASE.matcher(line);if(m.matches()){if(hex(m.group(1))!=image.base())return new NativeMap(format,"UNKNOWN",List.of(),List.of(),List.of(),"MSVC map preferred base differs from linked PE image");seenBase=true;continue;}
             String trimmed=line.trim();if(trimmed.contains("Publics by Value")&&trimmed.contains("Rva+Base")){publicRows=true;header=true;continue;}if(trimmed.equals("Static symbols")){publicRows=true;continue;}if(trimmed.startsWith("entry point at")){publicRows=false;continue;}
             if(!publicRows){m=PE_GROUP.matcher(line);if(m.matches()){int index=integer(hex(m.group(1)));NativeSection s=image.section(index);if(s!=null){long address=add(s.address(),hex(m.group(2))),bytes=hex(m.group(3));if(s.contains(address,bytes))groups.add(Json.obj("section",m.group(4),"class",m.group(5),"address",num(address),"bytes",num(bytes)));}}continue;}
@@ -452,9 +530,9 @@ final class R8NativeLinkContribution {
         }return new NativeMap(format,seenBase&&header?"OBSERVED":"UNKNOWN",List.of(),symbols,groups,seenBase&&header?null:"MSVC map preferred base or public symbol header absent");
     }
     private static final Pattern DARWIN_FILE=Pattern.compile("^\\s*\\[\\s*([0-9]+)\\]\\s+(.+?)\\s*$"),DARWIN_SECTION=Pattern.compile("^\\s*("+HEX+")\\s+("+HEX+")\\s+(\\S+)\\s+(\\S+)\\s*$"),DARWIN_SYMBOL=Pattern.compile("^\\s*("+HEX+"|<<dead>>)\\s+("+HEX+")\\s+\\[\\s*([0-9]+)\\]\\s+(.+?)\\s*$");
-    private static NativeMap darwinMap(String[] lines,Command command,Image image,String format,R8SymbolJson.Checkpoint check){
+    private static NativeMap darwinMap(String[] lines,Target target,Path destination,Image image,String format,R8SymbolJson.Checkpoint check){
         Map<Integer,String> files=new HashMap<>();List<MapSymbol> symbols=new ArrayList<>();List<Object> groups=new ArrayList<>();int state=0;boolean arch=false,path=false,header=false;
-        for(String line:lines){check.check();String trimmed=line.trim();if(trimmed.startsWith("# Path:")){path=trimmed.substring(7).trim().equals(command.destination().toString());continue;}if(trimmed.startsWith("# Arch:")){arch=trimmed.substring(7).trim().equals(command.target()==Target.T_MX?"x86_64":"arm64");continue;}if(trimmed.equals("# Object files:")){state=1;continue;}if(trimmed.equals("# Sections:")){state=2;continue;}if(trimmed.equals("# Symbols:")){state=3;header=true;continue;}if(trimmed.startsWith("# Dead Stripped Symbols:")){state=4;continue;}if(trimmed.isEmpty()||trimmed.startsWith("#"))continue;
+        for(String line:lines){check.check();String trimmed=line.trim();if(trimmed.startsWith("# Path:")){path=trimmed.substring(7).trim().equals(destination.toString());continue;}if(trimmed.startsWith("# Arch:")){arch=trimmed.substring(7).trim().equals(target==Target.T_MX?"x86_64":"arm64");continue;}if(trimmed.equals("# Object files:")){state=1;continue;}if(trimmed.equals("# Sections:")){state=2;continue;}if(trimmed.equals("# Symbols:")){state=3;header=true;continue;}if(trimmed.startsWith("# Dead Stripped Symbols:")){state=4;continue;}if(trimmed.isEmpty()||trimmed.startsWith("#"))continue;
             if(state==1){Matcher m=DARWIN_FILE.matcher(line);if(m.matches())files.put(Integer.parseInt(m.group(1)),m.group(2));}
             else if(state==2){Matcher m=DARWIN_SECTION.matcher(line);if(m.matches()){long address=hex(m.group(1)),bytes=hex(m.group(2));NativeSection section=image.section(address,bytes,m.group(4),m.group(3));if(section!=null)groups.add(Json.obj("segment",m.group(3),"section",m.group(4),"address",num(address),"bytes",num(bytes)));}}
             else if(state>=3){Matcher m=DARWIN_SYMBOL.matcher(line);if(m.matches()){String owner=files.get(Integer.parseInt(m.group(3)));if(owner==null)continue;boolean dead=state==4||m.group(1).equals("<<dead>>");symbols.add(new MapSymbol(owner,m.group(4),dead?0:hex(m.group(1)),hex(m.group(2)),dead));}}
@@ -470,14 +548,17 @@ final class R8NativeLinkContribution {
         if(!symbol.definition().equals("SECTION"))return null;Where at=where(places,new SectionKey(key.object(),symbol.sectionId()),symbol.offset(),0);
         return at==null?null:new TargetValue(BigInteger.valueOf(at.address()),at.place().nativeSection(),symbol.name());
     }
-    private static Map<String,Object> relocation(Bytes image,Image linked,Source source,Relocation r,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<Long,List<Map<String,Object>>> dynamic){
+    private static TargetValue target(Source source,String id,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<SymbolKey,TargetValue> external){
+        TargetValue actual=target(source,id,places,symbols,selected);return actual==null?external.get(new SymbolKey(source.staged().objectId(),id)):actual;
+    }
+    private static Map<String,Object> relocation(Bytes image,Image linked,Source source,Relocation r,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<SymbolKey,TargetValue> external,Map<Long,List<Map<String,Object>>> dynamic){
         String object=source.staged().objectId();Map<String,Object> result=Json.obj("object_id",object,"intent_id",r.id(),"kind",r.kind(),"source_section_id",r.sectionId(),"source_offset",num(r.offset()),"target_id",r.targetId(),"pair_group",r.pairGroup(),"logical_addend",r.addend().toString(),"mask",r.mask().toString(16));
         Where field=where(places,new SectionKey(object,r.sectionId()),r.offset(),r.patchSpan());if(field==null||!field.place().nativeSection().material(field.address(),r.patchSpan()))return unresolved(result,"Actual relocated source field has no unique materialized contribution");
         long address=field.address(),file=field.place().nativeSection().fileAt(address);SourceSection material=source.sections().get(r.sectionId());long stagedAt=material.file()+r.offset();
         result.put("linked_field_address",num(address));result.put("staged_field_bytes",HexFormat.of().formatHex(source.bytes(),integer(stagedAt),integer(stagedAt+r.patchSpan())));result.put("linked_field_bytes",HexFormat.of().formatHex(image.bytes,integer(file),integer(file+r.patchSpan())));
         BigInteger observed=readBits(image.bytes,file,r.patchSpan()).and(r.mask());result.put("actual_encoded_field_bits",observed.toString(16));List<Map<String,Object>> actualDynamic=dynamic.getOrDefault(address,List.of());result.put("actual_dynamic_site_records",actualDynamic);
         if(r.width()==0)return unresolved(result,"Zero-patch annotation needs exact linked instruction/optimization group evidence");
-        TargetValue value=target(source,r.targetId(),places,symbols,selected);Symbol original=symbols.get(new SymbolKey(object,r.targetId()));String expectedName=original==null?null:original.name();
+        TargetValue value=target(source,r.targetId(),places,symbols,selected,external);Symbol original=symbols.get(new SymbolKey(object,r.targetId()));String expectedName=original==null?null:original.name();
         if(value!=null){result.put("actual_target_address",value.value().toString());result.put("actual_target_name",value.name());}
         // Actual loader relocation at the same field can retain the typed target even before runtime application.
         if(r.pairGroup()==null&&wholeAddress(r.kind())&&r.width()==64&&actualDynamic.size()==1){
@@ -502,7 +583,7 @@ final class R8NativeLinkContribution {
         BigInteger s=value.value(),x=s.add(a);
         if(r.pairGroup()!=null&&(kind.endsWith("SUBTRACTOR")||kind.endsWith("UNSIGNED"))){
             List<Relocation> group=source.staged().plan().relocations().stream().filter(q->r.pairGroup().equals(q.pairGroup())).toList();Relocation minus=group.stream().filter(q->q.kind().endsWith("SUBTRACTOR")).findFirst().orElse(null),plus=group.stream().filter(q->q.kind().endsWith("UNSIGNED")).findFirst().orElse(null);
-            if(group.size()!=2||minus==null||plus==null||minus.offset()!=plus.offset())return unresolved(result,"Native paired difference relocation lacks exact retained pair");TargetValue lo=target(source,minus.targetId(),places,symbols,selected),hi=target(source,plus.targetId(),places,symbols,selected);
+            if(group.size()!=2||minus==null||plus==null||minus.offset()!=plus.offset())return unresolved(result,"Native paired difference relocation lacks exact retained pair");TargetValue lo=target(source,minus.targetId(),places,symbols,selected,external),hi=target(source,plus.targetId(),places,symbols,selected,external);
             if(lo==null||hi==null)return unresolved(result,"Native difference pair target placements unresolved");x=hi.value().add(plus.addend()).subtract(lo.value().add(minus.addend()));encoded=x;
         }else if(kind.endsWith("_SECTION")){if(value.section()==null||a.signum()!=0)return unresolved(result,"COFF section relocation lacks actual linked section ordinal");x=BigInteger.valueOf(value.section().index());encoded=x;}
         else if(kind.endsWith("_SECREL")){if(value.section()==null)return unresolved(result,"COFF section-relative relocation lacks actual linked section base");x=x.subtract(BigInteger.valueOf(value.section().address()));encoded=x;}
@@ -515,7 +596,7 @@ final class R8NativeLinkContribution {
         else if(geometry.equals("RV_B_WORD")||geometry.equals("RV_J_WORD")){x=x.subtract(p);if(x.mod(BigInteger.valueOf(4)).signum()!=0)return unresolved(result,"Actual native RV branch/jump delta unaligned");encoded=x;}
         else if(geometry.equals("RV_U_WORD")){if(kind.equals("R_RISCV_PCREL_HI20"))x=x.subtract(p);x=high(x);encoded=x;}
         else if(geometry.equals("RV_I_WORD")||geometry.equals("RV_S_WORD")){
-            if(kind.contains("PCREL_LO12")){List<Relocation> high=source.staged().plan().relocations().stream().filter(q->r.pairGroup()!=null&&r.pairGroup().equals(q.pairGroup())&&q.kind().equals("R_RISCV_PCREL_HI20")).toList();if(high.size()!=1||a.signum()!=0)return unresolved(result,"RV low relocation lacks original exact selected high pair");Relocation hi=high.get(0);Where site=where(places,new SectionKey(object,hi.sectionId()),hi.offset(),hi.patchSpan());TargetValue target=target(source,hi.targetId(),places,symbols,selected);if(site==null||target==null||!s.equals(BigInteger.valueOf(site.address())))return unresolved(result,"Actual RV high target/anchor correspondence unresolved");x=target.value().add(hi.addend()).subtract(BigInteger.valueOf(site.address()));}
+            if(kind.contains("PCREL_LO12")){List<Relocation> high=source.staged().plan().relocations().stream().filter(q->r.pairGroup()!=null&&r.pairGroup().equals(q.pairGroup())&&q.kind().equals("R_RISCV_PCREL_HI20")).toList();if(high.size()!=1||a.signum()!=0)return unresolved(result,"RV low relocation lacks original exact selected high pair");Relocation hi=high.get(0);Where site=where(places,new SectionKey(object,hi.sectionId()),hi.offset(),hi.patchSpan());TargetValue target=target(source,hi.targetId(),places,symbols,selected,external);if(site==null||target==null||!s.equals(BigInteger.valueOf(site.address())))return unresolved(result,"Actual RV high target/anchor correspondence unresolved");x=target.value().add(hi.addend()).subtract(BigInteger.valueOf(site.address()));}
             BigInteger h=high(x);if(!fitsSigned(h,20))return unresolved(result,"Actual RV paired low relocation high part outside selected range");x=x.subtract(h.shiftLeft(12));encoded=x;
         }else if(geometry.equals("WHOLE_LE_FIELD")||geometry.equals("MACH_DATA_FIELD_WIDTH_BY_R_LENGTH")||geometry.equals("MACH_A64_DATA_FIELD")){
             if(kind.equals("IMAGE_REL_ARM64_REL32"))x=x.subtract(p.add(BigInteger.valueOf(4)));

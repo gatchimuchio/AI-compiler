@@ -88,6 +88,8 @@ final class R8StageJournal {
     private record DirectEdit(Operation authorization,R8RequestScope.Matched scope){}
     private final Map<Operation,R8RequestScope.Matched> confirmedScopes=new HashMap<>();
     private final Map<String,DirectEdit> directEdits=new HashMap<>();
+    private record DirectModulePopulation(ContentRef plan,Set<ContentRef> sources){}
+    private final Map<String,DirectModulePopulation> directModulePopulations=new HashMap<>();
     private final List<ContentRef> stageRefs=new ArrayList<>(),eventRefs=new ArrayList<>(),bindingRefs=new ArrayList<>();
     private final LinkedHashSet<ContentRef> artifacts=new LinkedHashSet<>();
     private long nextEvent=1;private boolean poisoned,publicationOnly,writingSelectedRevision;private Operation publicationOperation;
@@ -247,12 +249,26 @@ final class R8StageJournal {
         usable();state(predecessor);Dependency d=new Dependency(predecessor,use,justification);
         if(use!=DependencyUse.PRIOR_STAGE&&use!=DependencyUse.RUN_LEVEL)present(justification);else checked(justification);return d;
     }
+    synchronized void registerDirectModulePopulation(String attemptId,ContentRef intent,List<ContentRef> moduleSources){
+        usable();if(publicationOnly)throw invalid("Publication continuation cannot admit module sources");
+        Attempt attempt=actualAttempt(attemptId);
+        if(attempt.kind()!=AttemptKind.DIRECT||directEdits.containsKey(attemptId)||moduleSources.isEmpty())throw invalid("Actual ordinary direct module population required");
+        present(intent);Map<String,Object> plan=store.readJson(intent);
+        same("AUTHORIZED_DIRECT_COMPILE_INTENT",plan.get("kind"),"Direct module intent kind");same(identity.wire(),plan.get("identity"),"Direct module intent run");same(attemptId,plan.get("attempt_id"),"Direct module intent attempt");
+        same(moduleSources.stream().map(ContentRef::wire).toList(),plan.get("module_source_refs"),"Exact ordered direct module source population");
+        Set<ContentRef> sources=new LinkedHashSet<>(moduleSources);if(sources.size()!=moduleSources.size())throw invalid("Repeated actual direct module source");for(ContentRef source:sources)present(source);
+        if(directModulePopulations.putIfAbsent(attemptId,new DirectModulePopulation(intent,Set.copyOf(sources)))!=null)throw invalid("Direct module source population already registered");
+    }
     synchronized Operation open(R8Product.Stage stage,String attemptId,String operationId,List<ContentRef> inputs,List<Dependency> predecessors){
         usable();if(publicationOnly)throw invalid("Publication continuation cannot open worker stages");Operation operation=new Operation(operationId,attemptId,stage);
         if(operations.containsKey(operation.id()))throw invalid("Operation identity already used");
         if(attemptId!=null&&!attempts.containsKey(attemptId))throw invalid("Unknown stage attempt");
         if(isModel(stage)&&attemptId!=null&&!Set.of(AttemptKind.INTAKE,AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(attempts.get(attemptId).kind()))throw invalid("Model occurrence requires an actual declared model attempt");
-        if(attemptId!=null&&(isModel(stage)||stage==R8Product.Stage.PARSE_VALIDATE||stage==R8Product.Stage.EDIT_CHECK)&&operations.values().stream().anyMatch(s->stage==s.operation.stage()&&attemptId.equals(s.operation.attemptId())))throw invalid("Repeated candidate/model stage needs a distinct attempt");
+        DirectModulePopulation population=attemptId==null?null:directModulePopulations.get(attemptId);
+        if(stage==R8Product.Stage.PARSE_VALIDATE&&population!=null){
+            List<ContentRef> module=inputs.stream().filter(population.sources()::contains).distinct().toList();
+            if(!inputs.contains(population.plan())||module.size()!=1||operations.values().stream().anyMatch(s->stage==s.operation.stage()&&attemptId.equals(s.operation.attemptId())&&s.inputs.contains(module.get(0))))throw invalid("Direct parse lacks one unused admitted module source");
+        }else if(attemptId!=null&&(isModel(stage)||stage==R8Product.Stage.PARSE_VALIDATE||stage==R8Product.Stage.EDIT_CHECK)&&operations.values().stream().anyMatch(s->stage==s.operation.stage()&&attemptId.equals(s.operation.attemptId())))throw invalid("Repeated candidate/model stage needs a distinct attempt");
         List<Dependency> dependencies=List.copyOf(predecessors);Set<String> unique=new HashSet<>();
         for(Dependency d:dependencies){state(d.predecessor());if(!unique.add(d.predecessor().id()))throw invalid("Duplicate predecessor occurrence");validateDependency(operation,d,false);}
         List<ContentRef> admitted=checkedInputs(operation,dependencies,inputs,false);
@@ -312,7 +328,20 @@ final class R8StageJournal {
     private void validateDependency(Operation op,Dependency d,boolean ready){
         State p=state(d.predecessor());Operation prior=p.operation;checked(d.justification());
         switch(d.use()){
-            case PRIOR_STAGE->{same(op.attemptId(),prior.attemptId(),"Attempt identity across stage chain");if(prior.stage().ordinal()>=op.stage().ordinal())throw invalid("Stage chain is not ordered");}
+            case PRIOR_STAGE->{
+                same(op.attemptId(),prior.attemptId(),"Attempt identity across stage chain");
+                if(prior.stage()==R8Product.Stage.LINK&&op.stage()==R8Product.Stage.LINK){
+                    // An independent caller may link a preceding completed library result in the same attempt.
+                    if(!p.closed||p.status!=Status.PASS||!d.justification().equals(output(p,Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED")))throw invalid("Independent consumer link requires the exact preceding completed library artifact");
+                    Map<String,Object> detail=store.readJson(output(p,Role.LINK_OUTPUT,"TOOL_STDOUT_STDERR_STATUS"));
+                    Map<String,Object> record=store.readJson(ContentRef.read(detail.get("actual_link_record_ref"))),plan=store.readJson(ContentRef.read(record.get("plan_ref")));
+                    if(!Set.of("STATIC_LIBRARY","SHARED_LIBRARY").contains(plan.get("artifact_kind")))throw invalid("Independent consumer link predecessor is not a completed library");
+                }else if(prior.stage()==R8Product.Stage.PARSE_VALIDATE&&op.stage()==R8Product.Stage.PARSE_VALIDATE){
+                    DirectModulePopulation population=directModulePopulations.get(op.attemptId());
+                    if(population==null||!p.closed||p.status!=Status.PASS||!p.inputs.contains(population.plan())
+                            ||!d.justification().equals(output(p,Role.VALIDATION,"SEMANTIC_REPORT")))throw invalid("Direct module dependency requires an exact admitted completed module validation");
+                }else if(prior.stage().ordinal()>=op.stage().ordinal())throw invalid("Stage chain is not ordered");
+            }
             case RUN_LEVEL->{if(op.attemptId()!=null&&prior.attemptId()!=null||prior.stage().ordinal()>=op.stage().ordinal())throw invalid("Invalid run-level predecessor");}
             case CONFIRMED_INTAKE->{
                 present(d.justification());Attempt source=attempts.get(prior.attemptId());
@@ -391,6 +420,8 @@ final class R8StageJournal {
             Set<Operation> source=producers.get(ref);
             if(source!=null&&!source.isEmpty()&&!source.contains(op)&&source.stream().noneMatch(ancestors::contains))throw invalid("Input belongs to an unselected occurrence/attempt");
         }
+        for(Dependency d:dependencies)if(op.stage()==R8Product.Stage.LINK&&d.predecessor().stage()==R8Product.Stage.LINK&&d.use()==DependencyUse.PRIOR_STAGE&&!inputs.contains(d.justification()))throw invalid("Independent consumer link lacks the exact preceding library input");
+        for(Dependency d:dependencies)if(op.stage()==R8Product.Stage.PARSE_VALIDATE&&d.predecessor().stage()==R8Product.Stage.PARSE_VALIDATE&&d.use()==DependencyUse.PRIOR_STAGE&&!inputs.contains(d.justification()))throw invalid("Direct module parse lacks the exact accepted dependency receipt");
         if(ready&&op.stage()==R8Product.Stage.MODEL_INVOKE){
             for(String slot:List.of("SEMANTIC_ROOT_PROOF","SEMANTIC_CLOSURE_PROOF","SCOPED_MEANING_RENDER"))requireInput(ancestors,inputs,Role.FORMAT_CARD,slot,op.attemptId());
             for(String slot:List.of("PREPARED_PROMPT","PROMPT_BYTES","MODEL_REQUEST"))requireInput(ancestors,inputs,Role.PROMPT,slot,op.attemptId());

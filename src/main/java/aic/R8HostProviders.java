@@ -319,6 +319,8 @@ final class R8HostProviders {
             i.proofFiles().forEach((role,pin)->sources.add(retained.pin(pin,"host-proof-"+role.name())));
             if(grant.permittedActions().contains(R8Policy.Action.LINK)&&i.approvedPrograms().stream().anyMatch(program->program.role()==ProgramRole.LINK_TOOL))
                 sources.add(retained.metadata("native-link-host-inputs",nativeLinkInputs(retained,sources)));
+            if(grant.permittedActions().contains(R8Policy.Action.SIGN))
+                sources.addAll(R8InstalledNativeSigning.publish(this,retained));
             Map<String,Object> existing=i.facilities() instanceof LinuxFacilities l
                     ?Json.obj("state","KNOWN","value",retained.pin(l.systemdRun(),"systemd-run"))
                     :Json.obj("state","NOT_APPLICABLE","reason","Product same-JAR native OS adapter");
@@ -406,6 +408,8 @@ final class R8HostProviders {
                 c.put("java",f.workerJavaInside().toString());c.put("javaSha256",i.workerJava().sha256());
                 c.put("jar",f.workerJarInside().toString());c.put("jarSha256",f.workerJarImage().sha256());
                 c.put("cpuQuotaCpus",f.cpuQuotaCpus());c.put("compilerTaskLimit",f.compilerTaskLimit());c.put("supervisorUnit",f.supervisorUnit());
+                PinnedFile privilege=i.proofFiles().get(ProofRole.PRIVILEGE_SCOPE);verifyBound(privilege);
+                c.put("linuxPrivilegeScopeSha256",privilege.sha256());
             }else if(i.facilities() instanceof MacFacilities m){
                 putPin(c,"java",i.supervisorJava());putPin(c,"jar",i.supervisorJar());putPin(c,"sandboxProfile",m.sandboxProfile());
                 putPin(c,"procInfoHeader",m.procInfoHeader());putPin(c,"resourceHeader",m.resourceHeader());

@@ -32,9 +32,19 @@ public final class R8GuardedCompilationWorker {
     record Prepared(R8EvidenceStore store,R8StageJournal journal,R8Policy.Grant grant,R8Budget budget,
                     ContentRef request,ContentRef guard,ContentRef authorization,ContentRef resources,
                     ContentRef target,List<ContentRef> profiles,Map<String,Object> optimization,
-                    DirectIntent intent,R8SemanticDomains.Validation validation){
-        Prepared{profiles=List.copyOf(profiles);optimization=Map.copyOf(optimization);}
+                    DirectIntent intent,R8SemanticDomains.Validation validation,List<R8SemanticDomains.Validation> modules){
+        Prepared{profiles=List.copyOf(profiles);optimization=Map.copyOf(optimization);modules=List.copyOf(modules);}
     }
+    private record ModuleSource(String declaredId,ContentRef source,ContentRef acquisition,Map<String,Object> format){}
+    private record InspectedModule(ModuleSource source,ContentRef inputFormat,R8FormatCodec.Selection selection,R8SymbolCodec.Decoded decoded,String prefix){
+        String id(){return R8TypedCore.text(R8TypedCore.record(R8TypedCore.record(decoded.root()).field("module")),"id");}
+        List<Map<String,Object>> aicDependencies(){
+            var module=R8TypedCore.record(R8TypedCore.record(decoded.root()).field("module"));
+            return R8TypedCore.records(module,"dependencies").stream().map(R8ForeignBinding::wire)
+                    .map(row->Json.object(row.get("identity"))).filter(row->"AIC_MODULE".equals(row.get("kind"))).toList();
+        }
+    }
+    private record ParsedModule(ModuleSource source,Operation operation,R8FormatCodec.Structural structural,String prefix){}
 
     private static void require(boolean condition,String code,String message){if(!condition)throw new AicException(code,message);}
     private static ContentRef absent(){return ContentRef.notCreated("No preceding cause for direct compile");}
@@ -54,6 +64,11 @@ public final class R8GuardedCompilationWorker {
     private static ContentRef declaredInput(Map<String,ContentRef> inputs,Object value){
         ContentRef declared=ContentRef.read(value);ContentRef actual=input(inputs,declared.artifactId());
         require(actual.sizeBytes()==declared.sizeBytes()&&actual.sha256().equals(declared.sha256()),"E_ARTIFACT_CONFLICT","Guarded import does not match declared input identity");return actual;
+    }
+    private static ContentRef optionalInput(Map<String,ContentRef> inputs,Object raw){
+        Map<String,Object> optional=Json.object(raw);String state=Json.text(optional.get("state"));
+        if(state.equals("KNOWN"))return declaredInput(inputs,optional.get("value"));
+        require(state.equals("NOT_APPLICABLE"),"E_ENFORCEMENT_UNAVAILABLE","Explicit dependency scope is unknown");return null;
     }
     private static ContentRef adoptedProfile(R8EvidenceStore store,Map<String,Object> declared,R8RequestScope.ProfileKind kind,
                                              R8Policy.Grant grant,String id,byte[] bytes){
@@ -95,8 +110,8 @@ public final class R8GuardedCompilationWorker {
 
     /** Consume independently admitted request and source bytes; candidate data cannot mint an authority. */
     static Prepared prepare(R8EvidenceStore store,R8StageJournal journal,R8Policy.Grant grant,R8Budget budget,
-                            Map<String,ContentRef> inputs,ContentRef guard,ContentRef authorization,ContentRef resources,
-                            ContentRef target,ContentRef admission,String attempt,R8SemanticDomains.Authorities authorities){
+                            Map<String,ContentRef> inputs,Map<String,ContentRef> acquisitionProofs,ContentRef guard,ContentRef authorization,ContentRef resources,
+                            ContentRef target,ContentRef admission,String attempt,R8InstalledDependencyRegistry registry){
         require(grant.operation()==R8Product.Operation.COMPILE,"E_PERMISSION","Direct compile requires exact compile authorization");
         grant.require(R8Policy.Action.READ_INPUT);grant.require(R8Policy.Action.WRITE_STAGING);
         store.requireGuardedAdmission(guard,authorization,resources);
@@ -104,7 +119,7 @@ public final class R8GuardedCompilationWorker {
         Operation check=open(journal,R8Product.Stage.REQUEST_CHECK,null,attempt+"-request",List.of(request,authorization,resources,target),List.of(),admission);
         Map<String,Object> body=store.readJson(request);
         R8Schema.ofAsset(PUBLIC_SCHEMA).validate("CompileRequest",body);
-        ContentRef source=declaredInput(inputs,body.get("source_ref"));ContentRef declaredAuthorization=ContentRef.read(body.get("authorization"));
+        ContentRef originalSource=declaredInput(inputs,body.get("source_ref"));ContentRef declaredAuthorization=ContentRef.read(body.get("authorization"));
         require(authorization.sha256().equals(declaredAuthorization.sha256())&&authorization.sizeBytes()==declaredAuthorization.sizeBytes(),"E_PERMISSION","Compile request uses a different authorization");
         R8RequestScope.validateProfile(store,Json.object(body.get("target_profile")),R8RequestScope.ProfileKind.TARGET,target,grant);
         R8RequestScope.validateProfile(store,Json.object(body.get("resource_profile")),R8RequestScope.ProfileKind.RESOURCE,resources,grant);
@@ -112,18 +127,43 @@ public final class R8GuardedCompilationWorker {
         if(kind!=R8Product.ArtifactKind.OBJECT)grant.require(R8Policy.Action.LINK);
         require(grant.permittedActions().stream().noneMatch(a->Set.of(R8Policy.Action.MODEL_INTAKE,R8Policy.Action.MODEL_GENERATE,R8Policy.Action.MODEL_EDIT,R8Policy.Action.MODEL_REPAIR,R8Policy.Action.EXECUTE,R8Policy.Action.VERIFY).contains(a)),"E_PERMISSION","Direct compile grant contains an unrelated model or execution action");
         Map<String,Object> dependencies=Json.object(body.get("dependencies"));
-        List<Object> modules=Json.array(dependencies.get("module_refs"));
-        for(Object module:modules)declaredInput(inputs,module);
-        boolean dependencyScope=!modules.isEmpty();
-        for(String name:List.of("import_lock_ref","link_options_ref")){
-            Map<String,Object> optional=Json.object(dependencies.get(name));
-            if("KNOWN".equals(optional.get("state"))){declaredInput(inputs,optional.get("value"));dependencyScope=true;}
-            else if("UNKNOWN".equals(optional.get("state")))dependencyScope=true;
-        }
-        ContentRef draft=inputs.get("compile-request-draft");
-        if(draft!=null&&"bundle".equals(store.readJson(draft).get("source_kind")))dependencyScope=true;
-        require(!dependencyScope,"E_ENFORCEMENT_UNAVAILABLE","Actual bundle, dependency or link-option registration producer unavailable");
+        List<ContentRef> declaredModules=Json.array(dependencies.get("module_refs")).stream().map(ref->declaredInput(inputs,ref)).toList();
+        ContentRef importLock=optionalInput(inputs,dependencies.get("import_lock_ref"));
+        ContentRef linkOptions=optionalInput(inputs,dependencies.get("link_options_ref"));
+        require(linkOptions==null,"E_ENFORCEMENT_UNAVAILABLE","Actual explicitly approved link-option interpretation unavailable");
         Map<String,Object> format=Json.object(body.get("format_profile")),semantic=Json.object(body.get("semantic_profile"));
+        ContentRef acquisition=inputs.get(R8SourceBundle.INPUT_SELECTION);R8SourceBundle.Bundle bundle=null;
+        if(acquisition!=null){
+            var selected=R8SourceBundle.Selection.read(store.readJson(acquisition));
+            require(originalSource.artifactId().equals(selected.sourceId()),"E_ARTIFACT_CONFLICT","Actual source acquisition selection differs from compile request");
+            bundle=R8SourceBundle.read(store.readVerified(originalSource),selected.mode());
+        }
+        List<ModuleSource> moduleSources=new ArrayList<>();
+        List<ContentRef> sourceParents=new ArrayList<>(List.of(originalSource));
+        ContentRef originalAcquisition=input(acquisitionProofs,originalSource.artifactId());sourceParents.add(originalAcquisition);
+        List<ContentRef> selectedLocks=new ArrayList<>();if(importLock!=null)selectedLocks.add(importLock);
+        if(bundle!=null){
+            require(bundle.format().equals(format)&&bundle.semantic().equals(semantic),"E_PROFILE_UNKNOWN","SourceBundle profiles differ from exact compile request");
+            for(ContentRef declared:bundle.references()){
+                ContentRef actual=declaredInput(inputs,declared.wire());if(!sourceParents.contains(actual))sourceParents.add(actual);
+                ContentRef proof=input(acquisitionProofs,actual.artifactId());if(!sourceParents.contains(proof))sourceParents.add(proof);
+            }
+            require(bundle.migrationPlan()==null,"E_ENFORCEMENT_UNAVAILABLE","Actual explicitly approved legacy migration authority unavailable");
+            if(bundle.dependencyLock()!=null){ContentRef lock=declaredInput(inputs,bundle.dependencyLock().wire());if(!selectedLocks.contains(lock))selectedLocks.add(lock);}
+            for(var module:bundle.modules()){
+                ContentRef source=declaredInput(inputs,module.source().wire());
+                moduleSources.add(new ModuleSource(module.id(),source,input(acquisitionProofs,source.artifactId()),module.format()));
+            }
+            require(moduleSources.stream().map(ModuleSource::source).toList().containsAll(declaredModules),"E_ARTIFACT_CONFLICT","Compile module references differ from selected explicit bundle");
+        }else{
+            moduleSources.add(new ModuleSource(null,originalSource,originalAcquisition,format));
+            for(ContentRef source:declaredModules){
+                ContentRef proof=input(acquisitionProofs,source.artifactId());
+                moduleSources.add(new ModuleSource(null,source,proof,format));sourceParents.add(source);sourceParents.add(proof);
+            }
+        }
+        for(ContentRef lock:selectedLocks){if(!sourceParents.contains(lock))sourceParents.add(lock);ContentRef proof=input(acquisitionProofs,lock.artifactId());if(!sourceParents.contains(proof))sourceParents.add(proof);}
+        require(moduleSources.stream().map(ModuleSource::source).distinct().count()==moduleSources.size(),"E_ARTIFACT_CONFLICT","Repeated exact module source");
         ContentRef formatRef=adoptedProfile(store,format,R8RequestScope.ProfileKind.FORMAT,grant,"direct-format",R8Product.current().exactRowAsset("DP24_FinalFormatRegistry.jsonl","id",Json.text(format.get("id"))));
         ContentRef semanticRef=adoptedProfile(store,semantic,R8RequestScope.ProfileKind.SEMANTIC,grant,"direct-semantic",R8Product.current().asset("DP05_FinalSemanticProfile.json"));
         Map<String,Object> optimizationId=Json.object(body.get("optimization_profile"));
@@ -134,21 +174,121 @@ public final class R8GuardedCompilationWorker {
         R8Schema.ofAsset(R8LegalIR.SCHEMA).validate("OptimizationProfile",optimization);
         Map<String,Object> selection=Json.object(optimization.get("selection"));
         List<ContentRef> profiles=List.of(formatRef,semanticRef,target,resources,optimizationRef);
-        journal.declareAttempt(attempt,R8StageJournal.AttemptKind.DIRECT,source,null,absent());
-        journal.bind(check,Role.RAW_REQUEST,"STORED_ORIGINAL",source,List.of(request),profiles);
+        journal.declareAttempt(attempt,R8StageJournal.AttemptKind.DIRECT,originalSource,null,absent());
+        journal.bind(check,Role.RAW_REQUEST,"STORED_ORIGINAL",originalSource,List.of(request,originalAcquisition),profiles);
         journal.finishWithBindings(check,Status.PASS,List.of(),List.of(),admission);
         Operation auth=open(journal,R8Product.Stage.AUTHORIZATION,attempt,attempt+"-authorization",List.of(request,authorization,guard,admission),List.of(journal.dependency(check,DependencyUse.RUN_LEVEL,absent())),admission);
-        ContentRef plan=store.putBytes("direct-compile-intent","application/json",Json.canonicalBytes(Json.obj("kind","AUTHORIZED_DIRECT_COMPILE_INTENT","identity",store.identity().wire(),"attempt_id",attempt,"compile_request_ref",request.wire(),"source_ref",source.wire(),"emitted_kind",kind.name(),"target_profile_ref",target.wire(),"authorization_ref",authorization.wire(),"guard_ref",guard.wire()),budget.profile().cap("per_file_bytes")));
+        ContentRef plan=store.putBytes("direct-compile-intent","application/json",Json.canonicalBytes(Json.obj("kind","AUTHORIZED_DIRECT_COMPILE_INTENT","identity",store.identity().wire(),"attempt_id",attempt,"compile_request_ref",request.wire(),"source_ref",originalSource.wire(),"module_source_refs",moduleSources.stream().map(module->module.source().wire()).toList(),"source_acquisitions",sourceParents.stream().map(ContentRef::wire).toList(),"emitted_kind",kind.name(),"target_profile_ref",target.wire(),"authorization_ref",authorization.wire(),"guard_ref",guard.wire()),budget.profile().cap("per_file_bytes")));
         journal.bind(auth,Role.AUTHORIZATION,"ACCEPTED_GRANT",authorization,List.of(request,guard,plan),profiles);
         journal.bind(auth,Role.RESOURCE_LEDGER,"ADMISSION_SNAPSHOT",admission,List.of(authorization,guard),profiles);
         journal.finishWithBindings(auth,Status.PASS,List.of(),List.of(),admission);
-        Operation parse=open(journal,R8Product.Stage.PARSE_VALIDATE,attempt,attempt+"-parse",List.of(source,formatRef,semanticRef,plan),List.of(prior(journal,auth)),admission);
+        journal.registerDirectModulePopulation(attempt,plan,moduleSources.stream().map(ModuleSource::source).toList());
         R8FormatCodec codec=new R8FormatCodec(store,journal,grant,guard,authorization,resources);
         var selected=codec.resolve(formatRef,semanticRef,R8FormatCodec.InputRole.NORMAL_SYMBOL_INPUT);
-        var structural=codec.decode(parse,source,selected,attempt+"-symbol");
-        R8SemanticDomains.Validation validated=R8SemanticDomains.validate(store,journal,codec,parse,structural,grant,target,admission,budget,authorities,attempt+"-validation");
-        journal.finishWithBindings(parse,validated.result().status(),List.of(),validated.result().diagnostics(),admission);
-        return new Prepared(store,journal,grant,budget,request,guard,authorization,resources,target,profiles,selection,new DirectIntent(kind,plan,request),validated);
+        DirectIntent intent=new DirectIntent(kind,plan,request);List<InspectedModule> inspected=new ArrayList<>();
+        List<R8SemanticDomains.Validation> validations=new ArrayList<>();Map<String,R8ModuleResolver.Module> acceptedModules=new LinkedHashMap<>();
+        List<R8ModuleResolver.Registration> priorRegistrations=new ArrayList<>();
+        InspectedModule invalidInspection=null;
+        for(int i=0;i<moduleSources.size();i++){
+            ModuleSource module=moduleSources.get(i);String prefix=attempt+"-module-"+i;
+            ContentRef inputFormat=module.format().equals(format)?formatRef:adoptedProfile(store,module.format(),R8RequestScope.ProfileKind.FORMAT,grant,prefix+"-format",R8Product.current().exactRowAsset("DP24_FinalFormatRegistry.jsonl","id",Json.text(module.format().get("id"))));
+            var inputSelection=codec.resolve(inputFormat,semanticRef,R8FormatCodec.InputRole.NORMAL_SYMBOL_INPUT);
+            R8SymbolCodec.Decoded decoded=null;
+            if(moduleSources.size()>1){
+                try{
+                    byte[] exact=store.readVerified(module.source());long maximum=Math.min(budget.profile().cap("per_file_bytes"),budget.profile().streamCap());
+                    var raw=R8SymbolJson.parse(exact,maximum,Math.toIntExact(budget.profile().cap("parse_depth")),store::checkpointGuarded);
+                    decoded=R8SymbolCodec.decode(raw,inputSelection.format,Json.text(inputSelection.semanticProfile.get("version")),R8SymbolCodec.Limits.from(budget.profile()),store::checkpointGuarded);
+                }catch(R8SymbolJson.Fault|AicException failure){
+                    invalidInspection=new InspectedModule(module,inputFormat,inputSelection,null,prefix);break;
+                }
+            }
+            inspected.add(new InspectedModule(module,inputFormat,inputSelection,decoded,prefix));
+        }
+        List<InspectedModule> ordered;
+        try{ordered=invalidInspection!=null?List.of(invalidInspection):inspected.size()==1?inspected:dependencyOrder(inspected,bundle==null?originalSource:null);}
+        catch(AicException failure){
+            InspectedModule module=inspected.get(0);
+            Operation op=open(journal,R8Product.Stage.PARSE_VALIDATE,attempt,module.prefix()+"-graph-refused",List.of(module.source().source(),module.source().acquisition(),module.inputFormat(),semanticRef,plan),List.of(prior(journal,auth)),admission);
+            var diagnostic=R8StageJournal.Diagnostic.simple(R8Product.Stage.PARSE_VALIDATE,failure.code(),"MODULE_GRAPH",R8StageJournal.Severity.ERROR,failure.getMessage(),plan,R8StageJournal.Effects.NO_EFFECT);
+            journal.finishWithBindings(op,Status.FAIL,List.of(),List.of(diagnostic),admission);throw failure;
+        }
+        R8SemanticDomains.Validation root=null;
+        for(InspectedModule module:ordered){
+            List<ContentRef> parseInputs=new ArrayList<>(List.of(module.source().source(),module.source().acquisition(),module.inputFormat(),semanticRef,plan));
+            if(!module.inputFormat().equals(formatRef))parseInputs.add(formatRef);
+            List<R8StageJournal.Dependency> predecessors=new ArrayList<>(List.of(prior(journal,auth)));
+            for(var accepted:validations){ContentRef report=accepted.result().accepted().reportRef();parseInputs.add(report);predecessors.add(journal.dependency(accepted.operation(),DependencyUse.PRIOR_STAGE,report));}
+            Operation operation=open(journal,R8Product.Stage.PARSE_VALIDATE,attempt,module.prefix()+"-parse",parseInputs,predecessors,admission);
+            var structural=codec.decodeAndConvert(operation,module.source().source(),module.selection(),selected,module.prefix()+"-symbol");
+            List<ContentRef> scopeLocks=module==ordered.get(ordered.size()-1)?selectedLocks:List.of();
+            var validation=validateModule(store,journal,codec,grant,target,admission,budget,authorization,registry,acceptedModules,priorRegistrations,new ParsedModule(module.source(),operation,structural,module.prefix()),scopeLocks);
+            validations.add(validation);
+            if(validation.result().status()!=Status.PASS){
+                return new Prepared(store,journal,grant,budget,request,guard,authorization,resources,target,profiles,selection,intent,validation,validations);
+            }
+            require(invalidInspection==null,"E_ARTIFACT_CONFLICT","Source inspection and guarded parse observations differ");
+            var actual=validation.result().accepted();var resolved=validation.admitted(journal).resolved();
+            var accepted=R8ModuleResolver.accepted(actual,resolved.resolution().root().storage(),store);
+            require(acceptedModules.putIfAbsent(actual.graph().moduleId(),accepted)==null,"E_ARTIFACT_CONFLICT","Repeated accepted module identity");
+            root=validation;
+        }
+        require(root!=null&&root.admitted(journal).resolved().resolution().modules().size()==validations.size(),"E_ARTIFACT_CONFLICT","Resolved root does not encompass the explicit module population");
+        return new Prepared(store,journal,grant,budget,request,guard,authorization,resources,target,profiles,selection,intent,root,validations);
+    }
+
+    /** Dependency modules are accepted before the importer. A source bundle must have one
+     * actual root and its resolved dependency closure must cover every selected module. */
+    private static List<InspectedModule> dependencyOrder(List<InspectedModule> modules,ContentRef explicitRoot){
+        Map<String,InspectedModule> byId=new LinkedHashMap<>();
+        for(InspectedModule module:modules){
+            String id=module.id();
+            require(module.source().declaredId()==null||module.source().declaredId().equals(id),"E_ARTIFACT_CONFLICT","Parsed module ID differs from explicit source bundle");
+            require(byId.putIfAbsent(id,module)==null,"E_ARTIFACT_CONFLICT","Repeated parsed module identity");
+        }
+        Map<String,Set<String>> remaining=new LinkedHashMap<>();Set<String> referenced=new java.util.LinkedHashSet<>();
+        for(InspectedModule module:modules){
+            Set<String> deps=new java.util.LinkedHashSet<>();
+            for(Map<String,Object> identity:module.aicDependencies()){
+                String id=Json.text(identity.get("module_id"));InspectedModule dependency=byId.get(id);
+                require(dependency!=null,"E_INPUT","Explicit AIC module dependency missing: "+id);
+                var root=R8TypedCore.record(dependency.decoded().root());var source=R8TypedCore.record(root.field("module"));
+                String version=R8TypedCore.text(R8TypedCore.record(source.field("metadata")),"module_version");
+                require(dependency.source().source().sha256().equals(identity.get("source_sha256"))
+                        &&version.equals(identity.get("module_version"))&&R8TypedCore.text(root,"semantic_version").equals(identity.get("semantic_version")),
+                        "E_ARTIFACT_CONFLICT","Declared module dependency differs from actual selected module: "+id);
+                deps.add(id);referenced.add(id);
+            }
+            remaining.put(module.id(),deps);
+        }
+        List<String> roots=byId.keySet().stream().filter(id->!referenced.contains(id)).toList();
+        require(roots.size()==1,"E_ABI","Explicit module graph requires one resolved root and no disconnected roots");
+        if(explicitRoot!=null)require(byId.get(roots.get(0)).source().source().equals(explicitRoot),"E_ABI","Explicit source is not the root of its complete dependency graph");
+        List<InspectedModule> ordered=new ArrayList<>();Set<String> complete=new java.util.LinkedHashSet<>();
+        while(ordered.size()<modules.size()){
+            var available=remaining.entrySet().stream().filter(row->!complete.contains(row.getKey())&&complete.containsAll(row.getValue())).map(Map.Entry::getKey).toList();
+            require(!available.isEmpty(),"E_ABI","Explicit source module graph contains a dependency cycle");
+            for(String id:available){complete.add(id);ordered.add(byId.get(id));}
+        }
+        require(ordered.get(ordered.size()-1).id().equals(roots.get(0)),"E_ABI","Selected modules do not resolve to the declared root");
+        return List.copyOf(ordered);
+    }
+
+    private static R8SemanticDomains.Validation validateModule(R8EvidenceStore store,R8StageJournal journal,R8FormatCodec codec,
+            R8Policy.Grant grant,ContentRef target,ContentRef admission,R8Budget budget,ContentRef authorization,
+            R8InstalledDependencyRegistry registry,Map<String,R8ModuleResolver.Module> acceptedModules,
+            List<R8ModuleResolver.Registration> prior,ParsedModule module,List<ContentRef> scopeLocks){
+        R8SemanticDomains.Registrations[] selected=new R8SemanticDomains.Registrations[1];
+        var authorities=new R8SemanticDomains.Authorities(authorization,registry.approvals(),registry.acquisition(),null,null,graph->{
+            require(module.source().declaredId()==null||module.source().declaredId().equals(graph.moduleId()),"E_ARTIFACT_CONFLICT","Actual module identity differs from explicit declaration");
+            selected[0]=registry.registrations(graph,acceptedModules,prior);
+            for(ContentRef lock:scopeLocks)registry.verifySelectedLock(lock,selected[0].dependencies());
+            return selected[0];
+        });
+        var validated=R8SemanticDomains.validate(store,journal,codec,module.operation(),module.structural(),grant,target,admission,budget,authorities,module.prefix()+"-validation");
+        journal.finishWithBindings(module.operation(),validated.result().status(),List.of(),validated.result().diagnostics(),admission);
+        if(validated.result().status()==Status.PASS){prior.clear();prior.addAll(selected[0].dependencies());}
+        return validated;
     }
 
     /** Actual root compiler input consumed by the ordinary native object pipeline once its
@@ -229,36 +369,46 @@ public final class R8GuardedCompilationWorker {
         var scope=worker.scope();Map<String,Object> provider=Json.object(Json.parse(worker.readVerified(scope.providerProfile(),budget.profile().cap("per_file_bytes"))));
         var identity=R8EvidenceStore.RunIdentity.read(scope.identity());
         R8EvidenceStore store=R8EvidenceStore.guarded(identity,worker.metadataRoot(),worker,providerSource(provider,"run-origin"),budget.profile(),List.of());
-        R8StageJournal journal=new R8StageJournal(store);Map<String,ContentRef> inputs=new LinkedHashMap<>();
+        R8StageJournal journal=new R8StageJournal(store);Map<String,ContentRef> inputs=new LinkedHashMap<>(),acquisitionProofs=new LinkedHashMap<>();
         ContentRef guard=register(store,scope.workerBinding(),true),authorization=register(store,scope.authorization(),true),resources=register(store,scope.resourceProfile(),true);
         ContentRef target=register(store,providerSource(provider,"target-profile"),true),admission=register(store,providerSource(provider,"actual-worker-grant"),true);
         register(store,providerSource(provider,"host-guard-protocol"),true);
-        for(R8GuardChannel.Ref actual:imported)inputs.put(actual.artifactId(),register(store,actual,false));
+        for(R8GuardChannel.Ref actual:imported){
+            inputs.put(actual.artifactId(),register(store,actual,false));
+            acquisitionProofs.put(actual.artifactId(),register(store,worker.sourceAcquisition(actual),true));
+        }
         for(Object value:Json.array(worker.launchPlan().get("input_refs"))){R8GuardChannel.Ref actual=R8GuardChannel.Ref.read(value);ContentRef ref=register(store,actual,actual.mediaType().equals("application/json"));inputs.putIfAbsent(actual.artifactId(),ref);}
         String attempt=identity.runId()+"-attempt-1";Status status=Status.BLOCKED;String code="E_ENFORCEMENT_UNAVAILABLE";String detail="Actual installed native compiler platform unavailable";
         ContentRef stagedResult=absent(),stagedOutput=absent(),publicationRequest=absent();List<ContentRef> publicationProfiles=List.of();
         try{
             if(grant.operation()==R8Product.Operation.COMPILE){
-                R8SemanticDomains.Authorities authorities=new R8SemanticDomains.Authorities(authorization,null,null,null,null,
-                        graph->new R8SemanticDomains.Registrations(List.of(),List.of(),List.of(),List.of(),List.of()));
-                Prepared prepared=prepare(store,journal,grant,budget,inputs,guard,authorization,resources,target,admission,attempt,authorities);
+                ContentRef providerProfile=register(store,scope.providerProfile(),true);
+                var registry=new R8InstalledDependencyRegistry(store,worker,grant,authorization,providerProfile,inputs,acquisitionProofs);
+                Prepared prepared=prepare(store,journal,grant,budget,inputs,acquisitionProofs,guard,authorization,resources,target,admission,attempt,registry);
                 status=prepared.validation().result().status();
                 if(status==Status.PASS){
                     try{
-                        ContentRef providerProfile=register(store,scope.providerProfile(),true);
                         var material=R8NativeTargetInstallation.material(store,journal,prepared.validation(),prepared.intent(),guard,authorization,resources,providerProfile,target,attempt+"-target");
                         ContentRef basis=R8BuildProvenance.workerBasis(worker,prepared,material,attempt+"-build-identity");
                         var selected=material.bind(R8NativeLoaderRoot.authority());
                         var domains=prepared.validation().admitted(journal);
-                        var platform=new R8InstalledNativePlatform(store,selected.installation(),prepared.validation().result().accepted(),domains,resources,attempt+"-installed-native");
                         var profiles=new R8NativeObjectPipeline.ObjectProfiles(selected.objectFormatProfile(),selected.objectFormat(),selected.abiProfile(),selected.abi(),selected.sdk(),absent(),absent(),Map.of());
-                        var unit=nativeRoot(prepared,platform,basis,admission,admission,admission,profiles,attempt+"-object",attempt+"-native");
+                        List<R8NativeObjectPipeline.BuildUnit> units=new ArrayList<>();R8NativeObjectPipeline.BuildUnit rootUnit=null;
+                        for(int i=0;i<prepared.modules().size();i++){
+                            var validation=prepared.modules().get(i);String prefix=attempt+"-native-module-"+i;
+                            var platform=new R8InstalledNativePlatform(store,selected.installation(),validation.result().accepted(),validation.admitted(journal),resources,prefix+"-installed");
+                            var actual=R8NativeObjectPipeline.moduleUnit(store,journal,validation,platform,resources,prepared.optimization(),prepared.profiles(),basis,List.of(),prepared.modules(),
+                                    admission,admission,admission,profiles,prefix+"-object",prefix);
+                            units.add(actual);if(validation==prepared.validation())rootUnit=actual;
+                        }
+                        require(rootUnit!=null&&units.size()==domains.resolved().resolution().modules().size(),"E_ARTIFACT_CONFLICT","Exact native module build population unavailable");
+                        var unit=rootUnit;
                         R8Product.ArtifactKind kind=prepared.intent().emittedKind();
                         Map<String,Object> resourceBody=store.readJson(resources);
                         Map<String,Object> resourceIdentity=R8ModuleResolver.profileRef(Json.text(resourceBody.get("id")),Json.text(resourceBody.get("version")),resources);
                         ContentRef staged;
                         if(kind==R8Product.ArtifactKind.STATIC_LIBRARY){
-                            var archive=R8NativeStaticArchivePipeline.buildAndArchive(store,journal,domains.resolved(),List.of(unit),
+                            var archive=R8NativeStaticArchivePipeline.buildAndArchive(store,journal,domains.resolved(),units,
                                     new R8NativeStaticArchivePipeline.BuildInputs(grant,target,unit.context().targetProfile(),resources,resourceIdentity,authorization,guard,basis,prepared.profiles(),attempt+"-archive",null,attempt+"-archive-build"),store::checkpointGuarded);
                             if(archive.status()!=Status.PASS){
                                 var failed=journal.view(archive.operation());var diagnostic=failed.diagnostics().get(0);
@@ -266,8 +416,9 @@ public final class R8GuardedCompilationWorker {
                             }
                             staged=archive.archive().archive();
                         }else{
-                            var objects=R8NativeObjectPipeline.buildAll(store,journal,List.of(unit),store::checkpointGuarded);
-                            require(objects.size()==1,"E_ARTIFACT_CONFLICT","Direct compile must retain its complete root object population");
+                            if(kind==R8Product.ArtifactKind.OBJECT&&units.size()>1)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Single direct object publication for multiple modules requires an admitted combined-object producer");
+                            var objects=R8NativeObjectPipeline.buildAll(store,journal,units,store::checkpointGuarded);
+                            require(objects.size()==units.size(),"E_ARTIFACT_CONFLICT","Direct compile must retain its complete native object population");
                             if(kind==R8Product.ArtifactKind.OBJECT){
                                 staged=objects.get(0).actual().emitted().objectRef();
                                 Operation inactive=journal.open(R8Product.Stage.LINK,null,attempt+"-link-inactive",List.of(staged),List.of());
@@ -275,16 +426,14 @@ public final class R8GuardedCompilationWorker {
                             }else{
                                 var installed=R8InstalledNativeLinkInputs.read(store,grant,providerProfile,authorization,kind);
                                 var launch=R8InstalledNativeLinkLaunch.prepare(store,worker,grant,target,providerProfile,attempt+"-native-link");
-                                // A required separate signer must have its own installed, authorized producer.
-                                require(grant.target()!=R8Product.Target.T_MA,
-                                        "E_ENFORCEMENT_UNAVAILABLE","Actual separate native signing producer unavailable");
+                                var signing=R8InstalledNativeSigning.prepare(store,worker,grant,target,providerProfile,kind,attempt+"-native-sign");
                                 var linkInputs=new R8NativeLinkCoordinator.Inputs(grant,kind,target,unit.context().targetProfile(),
                                         resources,resourceIdentity,authorization,guard,basis,prepared.profiles(),installed.startupObjects(),
                                         installed.startupOrder(),installed.sdk(),installed.loader(),providerProfile,launch.linker(),launch.version(),
                                         launch.options(),launch.destination(),launch.mapDestination(),launch.logicalBase(),launch.maximumBytes(),
-                                        installed.dependencies(),launch.launch(),null,launch.startDeadline(),launch.terminalDeadline(),attempt+"-native-link");
+                                        installed.dependencies(),launch.launch(),signing,launch.startDeadline(),launch.terminalDeadline(),attempt+"-native-link");
                                 var linked=R8NativeLinkCoordinator.linkBuilt(store,journal,new R8NativeProcessClient(worker,store),
-                                        domains.resolved(),List.of(unit),objects,linkInputs,store::checkpointGuarded);
+                                        domains.resolved(),units,objects,linkInputs,store::checkpointGuarded);
                                 if(linked.status()!=Status.PASS){
                                     var failed=journal.view(linked.operation());var diagnostic=failed.diagnostics().get(0);
                                     throw new AicException(diagnostic.code(),diagnostic.message());

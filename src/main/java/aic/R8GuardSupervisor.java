@@ -424,6 +424,8 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             grant.require(R8Policy.Action.COMMIT_ARTIFACT);
             return prepareDirectPublication(Json.object(Json.parse(bytes)));
         }
+        if(id.equals(R8SourceBundle.SUPPLEMENT))return admitBundleSupplement(Json.object(Json.parse(bytes)),deadline);
+        if(id.equals("controller-source-import-binding"))return bindOriginalImportSource(Json.object(Json.parse(bytes)),deadline);
         if(stopRequested||workerLaunchSource==null||monitor!=null||launchPlan!=null)throw blocked("Controller launch metadata scope closed");
         Map<String,Object> document=Json.object(Json.parse(bytes));
         synchronized(this){
@@ -705,8 +707,10 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                     }
                     if(r.command()==R8GuardChannel.Command.IMPORT_END&&r.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED){
                         R8GuardChannel.Ref source=ref(r.body(),"source_ref");verifyReference(source,controller);
+                        R8GuardChannel.Ref acquisition=sourceAcquisitions.get(source);
+                        if(acquisition==null)throw rejected("Actual source acquisition missing for accepted relay");
                         evidence.write(source.location()+".accepted.json",Json.bytes(Json.obj("schema","AIC.GuardedImportAccepted/1",
-                                "binding_ref",binding.wire(),"run_id",spec.runId(),"import_id",r.body().get("import_id"),"source_ref",source.wire())));
+                                "binding_ref",binding.wire(),"run_id",spec.runId(),"import_id",r.body().get("import_id"),"source_ref",source.wire(),"source_acquisition_ref",acquisition.wire())));
                     }
                     if(r.command()==R8GuardChannel.Command.WORKER_DONE&&r.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED){
                         workerDoneObserved.complete(ref(r.body(),"worker_done_receipt_ref"));
@@ -1046,6 +1050,79 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private ImportRelay importRelay;
     private Set<String> admittedImportSlots=Set.of();
     private Map<String,R8GuardWorker.InputSlot> admittedInputs=Map.of();
+    private R8GuardChannel.Ref bundleSupplement;
+    private Set<String> bundleSupplementSlots=Set.of();
+    private record OriginalImport(Path path,String rootIdentity,String fileIdentity,long size,String modifiedAt){}
+    private final Map<String,OriginalImport> originalImports=new LinkedHashMap<>();
+    private final Map<R8GuardChannel.Ref,R8GuardChannel.Ref> sourceAcquisitions=new LinkedHashMap<>();
+
+    private synchronized Map<String,Object> bindOriginalImportSource(Map<String,Object> body,long deadline){
+        before(deadline);grant.require(R8Policy.Action.READ_INPUT);
+        if(stopRequested||monitor==null||launchPlan==null||!body.keySet().equals(Set.of("input_id","slot","pending_input_plan_ref","absolute_path","root_identity","file_identity","size_bytes","modified_at")))throw rejected("Actual original import scope unavailable");
+        String slot=text(body,"slot");var admitted=admittedInputs.get(slot);
+        if(admitted==null||originalImports.containsKey(slot))throw rejected("Missing or repeated exact original import slot");
+        same(admitted.inputId(),body.get("input_id"),"Original import identity");same(admitted.sizeBytes(),dec(body,"size_bytes"),"Original import extent");
+        var launch=metadata(launchPlan,PROTOCOL,"WorkerLaunchPlan");
+        var plan=bundleSupplementSlots.contains(slot)?bundleSupplement:optionalRef(launch.get("pending_input_plan_ref"));
+        same(plan,ref(body,"pending_input_plan_ref"),"Original import admitted plan");
+        Path path=Path.of(text(body,"absolute_path"));
+        OriginalImport actual=observeOriginalImport(path);
+        same(actual.rootIdentity(),body.get("root_identity"),"Original input approved root");same(actual.fileIdentity(),body.get("file_identity"),"Original input stable identity");
+        same(actual.size(),admitted.sizeBytes(),"Original input size");same(actual.modifiedAt(),body.get("modified_at"),"Original input modification generation");
+        originalImports.put(slot,actual);return Json.obj("bound",true);
+    }
+    private OriginalImport observeOriginalImport(Path path){
+        var root=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,path,true);
+        var extent=Archive.fileAttributes(path);
+        if(!extent.isRegularFile())throw rejected("Original input must be a stable regular file");
+        String fileId=R8Policy.stableFileIdentity(path);R8Policy.verifyIdentity(root);
+        return new OriginalImport(path,root.stableIdentity(),fileId,extent.size(),extent.lastModifiedTime().toString());
+    }
+
+    /** Expand the acquired, explicitly declared bundle exactly once. Both peers independently
+     * derive the same ordered slots from the actual initial guarded manifest bytes. */
+    private synchronized Map<String,Object> admitBundleSupplement(Map<String,Object> document,long deadline){
+        before(deadline);grant.require(R8Policy.Action.READ_INPUT);
+        if(stopRequested||grant.operation()!=R8Product.Operation.COMPILE||monitor==null||launchPlan==null
+                ||bundleSupplement!=null||!imports.isEmpty())throw rejected("Actual bundle supplement scope unavailable");
+        Map<String,Object> launch=metadata(launchPlan,PROTOCOL,"WorkerLaunchPlan");
+        List<R8GuardChannel.Ref> selections=Json.array(launch.get("input_refs")).stream().map(R8GuardChannel.Ref::read)
+                .filter(ref->R8SourceBundle.INPUT_SELECTION.equals(ref.artifactId())).toList();
+        if(selections.size()!=1)throw rejected("Exact admitted compile source selection unavailable");
+        var selected=R8SourceBundle.Selection.read(metadata(selections.get(0),null,null));
+        if(selected.mode().equals("symbol"))throw rejected("Symbol input has no bundle supplement");
+        R8GuardChannel.Ref initialPlan=optionalRef(launch.get("pending_input_plan_ref"));
+        var initial=R8GuardWorker.PendingInputPlan.read(metadata(initialPlan,null,null));
+        List<R8GuardChannel.Ref> acquired=new ArrayList<>();
+        for(var slot:initial.inputs()){
+            R8GuardChannel.Ref ref=ordinarySource(slot.inputId());
+            same(slot.slot(),ref.location(),"Initial acquired private source slot");
+            same(slot.sizeBytes(),ref.sizeBytes(),"Initial acquired source extent");
+            if(slot.expectedDigest()!=null)same(slot.expectedDigest(),ref.sha256(),"Initial acquired source digest");
+            acquired.add(ref);
+        }
+        R8GuardChannel.Ref source=acquired.stream().filter(ref->ref.artifactId().equals(selected.sourceId())).findFirst()
+                .orElseThrow(()->rejected("Actual initial bundle source missing"));
+        var bundle=R8SourceBundle.read(readNativeAdmissionBytes(source),selected.mode());
+        var expected=R8SourceBundle.supplemental(bundle,acquired,initial.inputs().size());
+        var actual=R8GuardWorker.PendingInputPlan.read(document);
+        same(controller.identity(),actual.identity(),"Bundle supplement identity");same(expected,actual.inputs(),"Exact declared bundle input population");
+        Map<String,R8GuardWorker.InputSlot> expanded=new LinkedHashMap<>(admittedInputs);
+        Set<String> slots=new LinkedHashSet<>();
+        long bytes=0;
+        for(var slot:expected){
+            requireWorkerArtifactIdAvailable(slot.inputId());
+            if(expanded.putIfAbsent(slot.slot(),slot)!=null||!slots.add(slot.slot()))throw rejected("Repeated bundle private slot");
+            bytes=Math.addExact(bytes,slot.sizeBytes());
+        }
+        if(bytes>Math.min(budget.remaining("aggregate_input_bytes"),budget.remaining("io_bytes")))throw new AicException("E_LIMIT","Bundle supplement exceeds remaining actual input allowance");
+        R8GuardChannel.Ref retained=retainMetadata("actual-bundle-input-plan",actual.wire());
+        admittedInputs=Map.copyOf(expanded);admittedImportSlots=Set.copyOf(expanded.keySet());bundleSupplementSlots=Set.copyOf(slots);bundleSupplement=retained;
+        var marker=evidence.write(R8SourceBundle.READY,Json.canonicalBytes(Json.obj("kind","ACTUAL_GUARDED_BUNDLE_INPUT_PLAN","identity",controller.identity(),
+                "binding_ref",binding.wire(),"source_ref",source.wire(),"pending_input_plan_ref",retained.wire()),budget.profile().cap("per_file_bytes")));
+        register(evidence,marker,"bundle-input-plan-acceptance","application/json",true);
+        return Json.obj("artifact_ref",retained.wire());
+    }
     private record RelayState(String inputId,String slot,R8PrivateStage.ImportRelay relay,
                               R8PrivateStage.Reservation source,R8PrivateStage.Reservation receipt) {}
     private final class StageImportRelay implements ImportRelay {
@@ -1111,13 +1188,17 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private Reply beginImport(R8GuardChannel.Request q) {
         if(importRelay==null)throw blocked("Actual guarded import relay unavailable");
         Map<String,Object> plan=metadata(launchPlan,PROTOCOL,"WorkerLaunchPlan");
-        same(optionalRef(plan.get("pending_input_plan_ref")),ref(q.body(),"reservation_ref"),"actual admitted import plan");
+        String slot=text(q.body(),"private_target_slot");
+        R8GuardChannel.Ref expectedPlan=bundleSupplementSlots.contains(slot)?bundleSupplement:optionalRef(plan.get("pending_input_plan_ref"));
+        same(expectedPlan,ref(q.body(),"reservation_ref"),"actual admitted import plan");
+        OriginalImport original=originalImports.get(slot);
+        if(original==null)throw rejected("Original source was not independently bound before guarded relay");
+        same(original,observeOriginalImport(original.path()),"Original source identity at relay start");
         verifyReference(ref(q.body(),"reservation_ref"),controller);
         long n=dec(q.body(),"size_bytes");
         if(n<0||n>Math.min(budget.profile().cap("per_file_bytes"),budget.profile().streamCap()))
             throw new AicException("E_LIMIT","Import exceeds actual admitted byte bound");
         R8Budget.Reservation reservation=budget.reserve(Map.of("aggregate_input_bytes",n,"io_bytes",n),BigDecimal.ZERO);
-        String slot=text(q.body(),"private_target_slot");
         Map<String,Object> value=Json.object(q.body().get("expected_sha256"));
         String expected="KNOWN".equals(value.get("state"))?Json.text(value.get("value")):null;
         try{
@@ -1151,6 +1232,15 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         if(i.expectedSha()!=null)same(i.expectedSha(),actual.sha256(),"actual guarded worker SHA");
         Object claimed=Json.object(q.body().get("sha256")).get("value");
         if(claimed!=null)same(claimed,actual.sha256(),"import terminal SHA");
+        OriginalImport original=originalImports.get(i.slot());
+        if(original==null)throw rejected("Original import identity unavailable at completion");
+        same(original,observeOriginalImport(original.path()),"Original source identity after guarded relay");
+        R8GuardChannel.Ref acquisition=retainMetadata("actual-source-acquisition",Json.obj("kind","ACTUAL_GUARDED_SOURCE_ACQUISITION",
+                "identity",controller.identity(),"authorization_ref",controller.authorization().wire(),"binding_ref",binding.wire(),
+                "input_id",actual.artifactId(),"source_ref",actual.wire(),"absolute_path",original.path().toString(),
+                "root_identity",original.rootIdentity(),"file_identity",original.fileIdentity(),"size_bytes",Long.toString(original.size()),
+                "modified_at",original.modifiedAt(),"sha256",actual.sha256(),"state","OBSERVED"));
+        if(sourceAcquisitions.putIfAbsent(actual,acquisition)!=null)throw rejected("Repeated actual source acquisition");
         budget.settle(i.reservation(),R8Budget.Settlement.KNOWN_COMPLETE,BigDecimal.ZERO);
         imports.remove(i.relayId());
         return ack(q,Json.obj("import_id",i.relayId(),"source_ref",actual.wire()),actual);
@@ -1252,6 +1342,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         R8GuardChannel.Ref scope=ref(q.body(),"observation_scope_ref");
         Map<String,Object> actual=Json.object(Json.parse(readVerifiedMetadata(scope,budget.profile().cap("per_file_bytes"),controller)));
         if("AIC.NativeLinkCapacityScope/1".equals(actual.get("schema")))return observeNativeLinkCapacity(q,scope,actual,deadline);
+        if("AIC.DependencyAcquisitionScope/1".equals(actual.get("schema")))return observeDependencyAcquisition(q,actual,deadline);
         if("AIC.NativeProcessObservationScope/1".equals(actual.get("schema"))){
             same(binding,R8GuardChannel.Ref.read(actual.get("binding_ref")),"native observation binding");
             same(q.body().get("operation_id"),actual.get("operation_id"),"native observation requested operation");
@@ -1264,6 +1355,25 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         same(spec.operationId(),q.body().get("operation_id"),"observation operation");
         R8GuardChannel.Ref sample=retainSample(current().sample());
         return ack(q,Json.obj("observation_ref",sample.wire()),sample);
+    }
+    private synchronized Reply observeDependencyAcquisition(R8GuardChannel.Request q,Map<String,Object> actual,long deadline){
+        before(deadline);grant.require(R8Policy.Action.READ_INPUT);same(controller.identity(),actual.get("identity"),"Current dependency run");
+        same(binding,ref(actual,"binding_ref"),"Current dependency guard");same(spec.operationId(),actual.get("operation_id"),"Current dependency worker operation");same(q.body().get("operation_id"),actual.get("operation_id"),"Current dependency observation operation");
+        R8GuardChannel.Ref source=ref(actual,"source_ref"),prior=ref(actual,"initial_acquisition_ref");same(sourceAcquisitions.get(source),prior,"Actual initial original acquisition occurrence");
+        verifyControllerNativeProof(prior);verifyReference(source,controller);Map<String,Object> acquired=metadata(prior,null,null);
+        Path path=Path.of(text(acquired,"absolute_path"));OriginalImport before=observeOriginalImport(path);
+        same(before.rootIdentity(),acquired.get("root_identity"),"Original dependency root");same(before.fileIdentity(),acquired.get("file_identity"),"Original dependency file identity");same(before.size(),source.sizeBytes(),"Original dependency extent");same(before.modifiedAt(),acquired.get("modified_at"),"Original dependency generation");
+        if(source.sizeBytes()>budget.profile().cap("artifact_bytes"))throw blocked("Original dependency exceeds actual artifact allowance");
+        R8Budget.Reservation io=budget.reserve(Map.of("io_bytes",source.sizeBytes()),BigDecimal.ZERO);boolean known=false;
+        try{
+            java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");byte[] buffer=new byte[65536];long consumed=0;
+            try(var in=R8FileIdentity.openRead(path)){for(int n;(n=in.read(buffer,0,(int)Math.min(buffer.length,source.sizeBytes()-consumed)))!=-1&&consumed<source.sizeBytes();){before(deadline);if(n<1||n>source.sizeBytes()-consumed)throw rejected("Original dependency extent changed during observation");budget.consume(io,"io_bytes",n);digest.update(buffer,0,n);consumed+=n;}}
+            same(source.sizeBytes(),consumed,"Observed actual dependency extent");same(source.sha256(),java.util.HexFormat.of().formatHex(digest.digest()),"Observed actual original dependency SHA");same(before,observeOriginalImport(path),"Actual original dependency after digest observation");
+            known=true;
+        }catch(AicException failure){throw failure;}catch(Exception failure){throw blocked("Actual dependency digest observation unavailable");}
+        finally{budget.settle(io,known?R8Budget.Settlement.KNOWN_COMPLETE:R8Budget.Settlement.UNKNOWN,known?BigDecimal.ZERO:null);}
+        R8GuardChannel.Ref measured=retainMetadata("actual-dependency-reobservation",Json.obj("kind","ACTUAL_GUARDED_SOURCE_ACQUISITION","identity",controller.identity(),"authorization_ref",controller.authorization().wire(),"binding_ref",binding.wire(),"input_id",source.artifactId(),"source_ref",source.wire(),"absolute_path",path.toString(),"root_identity",before.rootIdentity(),"file_identity",before.fileIdentity(),"size_bytes",Long.toString(before.size()),"modified_at",before.modifiedAt(),"sha256",source.sha256(),"state","OBSERVED","initial_acquisition_ref",prior.wire()));
+        return ack(q,Json.obj("observation_ref",measured.wire()),measured);
     }
     /** Read-only observation of the actual common budget and guarded staging scope. The native
      * effect reservation remains a separate action and rechecks the live resource balance. */
@@ -1306,7 +1416,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                 "binding_ref",scope.workerBinding().wire(),"operation_id",operation,"scope_ref",requested.wire(),
                 "root",root.toString(),"root_identity",R8Policy.stableFileIdentity(root),"remaining",remaining,
                 "wall_ms",Long.toString(wall),"cpu_ms",Long.toString(cpu),"rss_bytes",Long.toString(allowance.rssBytes()),
-                "process_limit",Integer.toString(processLimit),"mac_isolation",mac));
+                "process_limit",Integer.toString(processLimit),"file_entries_available",Long.toString(budget.remainingFileEntries(grant.coveringRootIdentities(R8Policy.RootAccess.CREATE_PRIVATE,root,true))),"mac_isolation",mac));
         return ack(q,Json.obj("observation_ref",retained.wire()),retained);
     }
     private Reply workerDone(R8GuardChannel.Request q) {
@@ -1351,20 +1461,42 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         verifyControllerNativeProof(terminal);
         if(nativeCompileTerminals.putIfAbsent(lease.plan.operationId(),terminal)!=null)throw rejected("Repeated native compile terminal observation");
     }
-    private record NativeOutputReceipt(R8GuardChannel.Ref terminal,R8GuardedWriteReceipt write){}
+    private record NativeOutputReceipt(R8GuardChannel.Ref terminal,R8GuardedWriteReceipt write,R8EffectBroker.Lease lease){}
     private final Map<R8GuardChannel.Ref,NativeOutputReceipt> nativeOutputReceipts=new LinkedHashMap<>();
 
-    synchronized void registerSettledNativeOutput(R8GuardChannel.Ref output,R8GuardChannel.Ref terminal,R8GuardedWriteReceipt receipt){
+    synchronized void registerSettledNativeOutput(R8GuardChannel.Ref output,R8GuardChannel.Ref terminal,R8GuardedWriteReceipt receipt,R8EffectBroker.Lease lease){
         verifyReference(output,controller);verifyControllerNativeProof(terminal);
         Map<String,Object> actual=metadata(terminal,null,null);
         same("AIC.NativeProcessTerminal/1",actual.get("schema"),"Native output terminal schema");
         same(receipt.operationId(),actual.get("operation_id"),"Native output operation");
         same(receipt.leaseId(),actual.get("lease_id"),"Native output lease");
+        same(lease.id,receipt.leaseId(),"Actual settled output lease occurrence");
+        same(lease.plan.operationId(),receipt.operationId(),"Actual settled output process occurrence");
         same(receipt.finalFileSha256(),output.sha256(),"Native output retained SHA");
         same(receipt.finalFileBytes(),output.sizeBytes(),"Native output retained extent");
         same(receipt.path(),requireEntry(output).item().path(),"Native output retained path");
-        if(nativeOutputReceipts.putIfAbsent(output,new NativeOutputReceipt(terminal,receipt))!=null)
+        if(nativeOutputReceipts.putIfAbsent(output,new NativeOutputReceipt(terminal,receipt,lease))!=null)
             throw rejected("Repeated actual settled native output");
+    }
+
+    /** Only the destination of a successful actual LINK action may become an immutable signing source. */
+    synchronized void requireActualSignSource(R8GuardChannel.Ref original,R8Product.ArtifactKind kind){
+        NativeOutputReceipt receipt=nativeOutputReceipts.get(original);
+        if(receipt==null||receipt.lease().plan.operation()!=R8EffectBroker.Operation.LINK
+                ||receipt.write().state()!=R8GuardedWriteReceipt.State.KNOWN_COMPLETE)
+            throw blocked("Actual completed LINK image source unavailable for SIGN");
+        Map<String,Object> terminal=metadata(receipt.terminal(),null,null),plan=readNativeAdmissionContent(receipt.lease().plan.payload());
+        schema(R8NativeLinkCommand.SCHEMA,"LinkPlan",plan);
+        same("AIC.LinkPlan/2",plan.get("schema"),"Signing source actual link plan");
+        same(controller.identity(),plan.get("identity"),"Signing source actual run");
+        same(kind.name(),plan.get("artifact_kind"),"Signing source actual artifact kind");
+        same(grant.target().id,Json.object(plan.get("target_profile")).get("id"),"Signing source actual target");
+        same(plan.get("destination_slot"),receipt.write().slotId(),"Actual unsigned linker destination slot");
+        same("COMPLETED",terminal.get("effect"),"Actual unsigned linker termination effect");
+        same("COMPLETE",terminal.get("guard_status"),"Actual unsigned linker guard result");
+        same(true,terminal.get("started"),"Actual unsigned linker start observation");
+        same("0",Objects.toString(terminal.get("observed_exit_code")),"Actual unsigned linker exit result");
+        same(receipt.write().fileEntryIdentity(),R8Policy.stableFileIdentity(requireEntry(original).item().path()),"Actual unsigned linker image generation");
     }
 
     private synchronized ChildCompileGuard admitCompileTool(R8ExecutionGuard.Spec child,R8EffectBroker.Lease lease,

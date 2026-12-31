@@ -74,14 +74,31 @@ final class R8NativeObjectPipeline {
                               ContentRef buildBasis,List<R8StageJournal.Dependency> preservationDependencies,
                               ContentRef lowerResource,ContentRef encodeResource,ContentRef writeResource,
                               ObjectProfiles objectProfiles,String objectId,String prefix){
+        BuildUnit result=moduleUnit(store,journal,validation,platform,resourceProfile,optimization,profiles,buildBasis,preservationDependencies,
+                List.of(),lowerResource,encodeResource,writeResource,objectProfiles,objectId,prefix);
+        require(result.context().actualPlatform().compilerInstallation().resolved().resolution().root().graph()==result.context().accepted().graph(),
+                "Actual root build unit must belong to admitted resolved root");
+        return result;
+    }
+
+    static BuildUnit moduleUnit(R8EvidenceStore store,R8StageJournal journal,
+                              R8SemanticDomains.Validation validation,R8NativeCompilation.Platform platform,
+                              ContentRef resourceProfile,Map<String,Object> optimization,List<ContentRef> profiles,
+                              ContentRef buildBasis,List<R8StageJournal.Dependency> preservationDependencies,
+                              List<R8SemanticDomains.Validation> moduleValidations,
+                              ContentRef lowerResource,ContentRef encodeResource,ContentRef writeResource,
+                              ObjectProfiles objectProfiles,String objectId,String prefix){
         store.checkpointGuarded();
         R8SemanticDomains domains=validation.admitted(journal);
         var accepted=validation.result().accepted();
-        var resolved=domains.resolved();
         var installation=Objects.requireNonNull(platform.compilerInstallation());
-        require(installation.resolved()==resolved&&resolved.resolution().root().graph()==accepted.graph()&&
+        var resolved=installation.resolved();
+        var local=domains.resolved();
+        List<R8ModuleResolver.Module> selected=resolved.resolution().modules().stream().filter(module->module.graph()==accepted.graph()).toList();
+        require(selected.size()==1&&local.resolution().root().graph()==accepted.graph()&&selected.get(0).key().equals(local.resolution().root().key())&&
+                (resolved.resolution().root().graph()==accepted.graph()?local==resolved:selected.get(0).validation().equals(accepted.reportRef()))&&
                 installation.grant()==validation.grant()&&installation.target().equals(validation.target()),
-                "Native installation differs from the actual semantic root, grant or target");
+                "Native installation differs from an exact admitted module, grant or target");
         require(objectProfiles.abi().equals(installation.abiProfile())&&objectProfiles.abiRef().equals(installation.abi()),
                 "Object ABI selection differs from the installed native compiler");
         store.requireGuardedAdmission(installation.guard(),installation.authorization(),resourceProfile);
@@ -92,6 +109,13 @@ final class R8NativeObjectPipeline {
         R8StageJournal.Operation operation=validation.operation();
         List<R8StageJournal.Dependency> predecessors=new ArrayList<>();
         predecessors.add(prior(journal,operation));
+        for(var other:moduleValidations){
+            if(other==validation)continue;
+            other.admitted(journal);
+            require(operation.attemptId().equals(other.operation().attemptId())&&resolved.resolution().modules().stream()
+                    .anyMatch(module->module.graph()==other.result().accepted().graph()),"Native module validation predecessor differs from actual resolved population");
+            predecessors.add(prior(journal,other.operation()));
+        }
         for(var dependency:preservationDependencies){
             require(dependency.use()==R8StageJournal.DependencyUse.PRIOR_STAGE&&
                     dependency.predecessor().stage()==R8Product.Stage.EDIT_CHECK&&
@@ -109,7 +133,7 @@ final class R8NativeObjectPipeline {
                 R8Product.current().asset("DP13_FinalRelocationRegistry.jsonl"));
         R8NativeSectionProducer sections=new R8NativeSectionProducer(store,accepted,validation.budget().profile(),
                 installation.abiProfile(),prefix+"-sections",store::checkpointGuarded);
-        Context context=new Context(accepted,resolved.resolution().root().key(),domains.aggregate(),domains.atomic(),
+        Context context=new Context(accepted,selected.get(0).key(),domains.aggregate(),domains.atomic(),
                 domains.services(),domains.abi(),domains.foreign(),sections,platform,validation.budget(),resourceProfile,
                 target,optimization,resolved.initPlan(),profiles,buildBasis);
         return new BuildUnit(context,operation.attemptId(),predecessors,lowerResource,encodeResource,writeResource,

@@ -1,0 +1,247 @@
+package aic;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Installed Linux linker controller. Every mutating syscall is held before
+ * kernel execution and charged against its exact broker-reserved output slot.
+ * The independently measured cgroup remains the process and stop authority. */
+final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
+    private static final String PROVIDER="AIC-HOST-LINUX-CGROUP2/1";
+    private static final Set<String> COUNTERS=Set.of("stdout_bytes","stderr_bytes","io_bytes","total_artifact_bytes","filesystem_write_bytes");
+    private static final LinkOption NOFOLLOW=LinkOption.NOFOLLOW_LINKS;
+    private final Map<String,Entry> entries=new LinkedHashMap<>();
+    private record Entry(R8ExecutionGuard.Spec spec,R8EffectBroker.Lease lease,Admission admission,Map<Path,Slot> slots,String rootIdentity){}
+    private static final class Slot {
+        final R8NativeProcessBrokerProvider.Output bounds;final Path path;
+        String identity;long created,operations,written;
+        Slot(R8NativeProcessBrokerProvider.Output bounds,Path path){this.bounds=bounds;this.path=path;}
+    }
+    private static R8ExecutionGuard.GuardFailure blocked(String text){return new R8ExecutionGuard.GuardFailure("E_GUARD_BLOCKED",text,false);}
+    private static R8ExecutionGuard.GuardFailure unknown(String text){return new R8ExecutionGuard.GuardFailure("E_GUARD_UNKNOWN",text,true);}
+    private static void need(boolean value,String detail)throws IOException{if(!value)throw new IOException(detail);}
+    private static String text(Path file)throws IOException{try(InputStream input=Files.newInputStream(file)){byte[] bytes=input.readNBytes(65537);need(bytes.length<=65536,"Actual kernel metadata exceeds bound");return new String(bytes,StandardCharsets.UTF_8).strip();}}
+    private static boolean absent(Path file)throws IOException{try{Files.readAttributes(file,BasicFileAttributes.class,NOFOLLOW);return false;}catch(java.nio.file.NoSuchFileException absent){return true;}}
+    private static String field(Path file,String prefix)throws IOException{return text(file).lines().filter(row->row.startsWith(prefix)).findFirst().orElseThrow(()->new IOException("Actual kernel field absent: "+prefix)).substring(prefix.length()).strip();}
+    @Override public synchronized Admission preflight(R8ExecutionGuard.Spec spec,String provider)throws R8ExecutionGuard.GuardFailure{
+        try{
+            need(PROVIDER.equals(provider)&&PROVIDER.equals(spec.control().get("providerId"))&&spec.domain()==R8ExecutionGuard.Domain.COMPILER&&"LINK".equals(spec.control().get("action")),"Installed Linux physical syscall controller presently admits the LINK operation");
+            need(spec.allowedEffects().isEmpty()&&spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease&&spec.control().get("actualNativeOutputSlots") instanceof List<?> &&spec.control().get("actualActorAuthority") instanceof R8ProtectedActorAuthority,"Actual LINK lease, rooted slots and actor authority unavailable");
+            R8EffectBroker.Lease lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
+            need(lease.plan.operation()==R8EffectBroker.Operation.LINK&&spec.operationId().equals(lease.plan.operationId())&&spec.runId().equals(lease.plan.identity().get("run_id"))&&lease.id.equals(spec.control().get("effectLeaseId"))&&lease.reservation.managed()==null&&lease.reservation.effects().isEmpty()&&COUNTERS.equals(lease.reservation.counters().keySet()),"Actual LINK lease or counter population differs");
+            need(spec.control().get("linuxPrivilegeScopeSha256") instanceof String hash&&hash.matches("[0-9a-f]{64}")&&spec.control().get("hostControlApprovalSource") instanceof String source&&!source.isBlank(),"Independently approved Linux privilege/control source unavailable");
+            String caps=field(Path.of("/proc/self/status"),"CapEff:");need(new java.math.BigInteger(caps,16).testBit(19),"Actual approved supervisor CAP_SYS_PTRACE unavailable");
+            R8LinuxSyscallTrace.available();int arch=R8LinuxSyscallTrace.auditArchitecture();
+            R8Policy.Grant grant=(R8Policy.Grant)spec.control().get("grant");grant.require(R8Policy.Action.LINK);
+            Path root=spec.approvedRoot();grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,root,true);need(root.equals(root.toRealPath()),"Actual private linker root redirected");
+            Entry prior=entries.get(spec.operationId());if(prior!=null){need(prior.spec()==spec&&prior.lease()==lease,"Repeated Linux trace scope differs");return prior.admission();}
+            Map<Path,Slot> slots=new LinkedHashMap<>();Set<String> names=new HashSet<>();
+            for(Object value:(List<?>)spec.control().get("actualNativeOutputSlots")){
+                need(value instanceof R8NativeProcessBrokerProvider.Output,"Actual native output slot type differs");var out=(R8NativeProcessBrokerProvider.Output)value;Path path=root.resolve(out.slot()).normalize();
+                need(path.getParent().equals(root)&&path.getFileName().toString().equals(out.slot())&&absent(path)&&names.add(out.slot()),"Actual LINK slot is not fresh, unique and rooted");
+                var allowance=lease.reservation.files().stream().filter(f->f.slotId().equals(out.slot())).findFirst().orElseThrow(()->new IOException("Actual output file reservation missing"));
+                grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,path,false);need(allowance.path().equals(path)&&allowance.writeSlot()&&!allowance.existing()&&allowance.maximumEntries()>=out.entries(),"Actual output slot differs from the common reservation");slots.put(path,new Slot(out,path));
+            }
+            need(slots.containsKey(spec.stdout())&&slots.containsKey(spec.stderr())&&!spec.stdout().equals(spec.stderr())&&lease.reservation.files().size()==slots.size(),"Actual stream and write closure population differs");
+            Admission admission=new Admission(spec.runId(),spec.operationId(),provider,Set.of(),Json.obj("kind","ACTUAL_LINUX_LINK_SYSCALL_CONTROL_PREFLIGHT","approved_privilege_scope_sha256",spec.control().get("linuxPrivilegeScopeSha256"),"actual_supervisor_cap_eff",caps,"audit_arch",Integer.toUnsignedString(arch),"actual_lease_id",lease.id,"exact_output_slots",names.stream().sorted().toList(),"trace_arm_required_before_exec",true));
+            entries.put(spec.operationId(),new Entry(spec,lease,admission,Map.copyOf(slots),R8FileIdentity.identity(root)));return admission;
+        }catch(IOException|RuntimeException|LinkageError failure){throw blocked(String.valueOf(failure.getMessage()));}
+    }
+    @Override public Armed arm(Admission admission,Domain domain)throws R8ExecutionGuard.GuardFailure{throw blocked("Exact observed Linux bootstrap exec-caller identity required before physical trace arm");}
+    synchronized Meter armAtGate(Admission admission,Domain domain,long pid,long tid,String generation)throws R8ExecutionGuard.GuardFailure{
+        Entry entry=entries.get(admission.operationId());if(entry==null||entry.admission()!=admission||!entry.spec().runId().equals(domain.runId())||!entry.spec().operationId().equals(domain.operationId())||!PROVIDER.equals(domain.providerId())||!entry.spec().approvedRoot().equals(domain.approvedRoot()))throw blocked("Actual Linux trace gate domain differs");
+        try{
+            Meter meter=new Meter(entry,domain,Math.toIntExact(pid),Math.toIntExact(tid),generation);meter.attach();return meter;
+        }catch(IOException|RuntimeException failure){throw blocked("Actual Linux trace gate arm failed: "+failure.getMessage());}
+    }
+
+    /** The trace relationship is owned by one real supervisor thread. Its kernel
+     * EXITKILL flag closes payload access if that owner exits unexpectedly. */
+    static final class Meter implements Armed {
+        private final Entry entry;private final Domain domain;private final int pid,caller;private final String generation;private final Path leaf,proc;
+        private final Object leafKey;private final boolean x64;private final long deadline;
+        private final CompletableFuture<Map<String,Object>> attached=new CompletableFuture<>(),exec=new CompletableFuture<>();
+        private final CompletableFuture<Void> done=new CompletableFuture<>();private final Map<String,Long> calls=new TreeMap<>();
+        private volatile boolean closed,denied,complete;private volatile String reason;private long entered,returned;private Pending pending;
+        private record Pending(String kind,Slot slot,long maximum,boolean existing,long beforeExtent,long expectedExtent){}
+        Meter(Entry entry,Domain domain,int pid,int caller,String generation)throws IOException{
+            this.entry=entry;this.domain=domain;this.pid=pid;this.caller=caller;this.generation=generation;proc=Path.of("/proc",Integer.toString(pid));
+            int split=domain.identity().indexOf(':');need(split>0,"Actual Linux cgroup identity missing");leaf=Path.of(domain.identity().substring(split+1));
+            Path parent=Path.of((String)entry.spec().control().get("cgroupParent"));need(leaf.isAbsolute()&&leaf.getParent().equals(parent)&&leaf.equals(leaf.toRealPath()),"Actual scoped linker cgroup differs");
+            leafKey=Files.readAttributes(leaf,BasicFileAttributes.class,NOFOLLOW).fileKey();need(leafKey!=null&&text(leaf.resolve("cgroup.procs")).equals(Integer.toString(pid)),"Actual linker gate is not the sole cgroup process");
+            x64=R8LinuxSyscallTrace.auditArchitecture()==0xc000003e;deadline=System.nanoTime()+Math.multiplyExact(Math.min(entry.spec().wallMs(),300_000L),1_000_000L);
+        }
+        private void attach()throws IOException{
+            Thread trace=new Thread(this::capture,"aic-linux-link-trace-"+entry.lease().id);trace.setDaemon(true);trace.start();
+            await(attached,Math.min(deadline,System.nanoTime()+2_000_000_000L));
+        }
+        Map<String,Object> armedEvidence()throws IOException{return await(attached,deadline);}
+        Map<String,Object> actualExec()throws IOException{return await(exec,deadline);}
+        private static <T>T await(CompletableFuture<T> value,long deadline)throws IOException{
+            try{long left=deadline-System.nanoTime();need(left>0||value.isDone(),"Actual trace observation deadline exceeded");return value.get(Math.max(0,left),TimeUnit.NANOSECONDS);}
+            catch(InterruptedException failure){Thread.currentThread().interrupt();throw new IOException("Actual trace observation interrupted",failure);}catch(ExecutionException|TimeoutException failure){throw new IOException("Actual trace observation unavailable",failure);}
+        }
+        private void live()throws IOException{
+            need(leafKey.equals(Files.readAttributes(leaf,BasicFileAttributes.class,NOFOLLOW).fileKey())&&R8FileIdentity.identity(entry.spec().approvedRoot()).equals(entry.rootIdentity()),"Actual traced domain identity changed");
+            String stat=text(proc.resolve("stat"));int end=stat.lastIndexOf(')');need(end>0&&stat.substring(end+2).split("\\s+")[19].equals(generation),"Actual traced process generation changed");
+        }
+        private void capture(){
+            try{
+                live();Path callerStatus=proc.resolve("task").resolve(Integer.toString(caller)).resolve("status");need(Integer.parseInt(field(callerStatus,"Tgid:"))==pid,"Actual exec caller moved out of process group");
+                R8LinuxSyscallTrace.seize(caller);int tracer=R8LinuxClock.currentTid();need(Integer.parseInt(field(callerStatus,"TracerPid:"))==tracer,"Actual ptrace ownership readback differs");
+                attached.complete(Json.obj("actual_kernel_ptrace_seize",true,"actual_tracee_tid",Integer.toString(caller),"actual_gate_pid",Integer.toString(pid),"actual_tracer_tid",Integer.toString(tracer),"trace_exec",true,"trace_syscall_good",true,"exit_kill",true));
+                boolean executed=false,initialExecReturnPossible=true;
+                while(System.nanoTime()<deadline){
+                    Integer status=R8LinuxSyscallTrace.poll(pid);if(status==null&&!executed&&caller!=pid)status=R8LinuxSyscallTrace.poll(caller);
+                    if(status==null){Thread.sleep(1);continue;}
+                    if(!R8LinuxSyscallTrace.stopped(status)){complete=executed&&(pending==null||pending.slot()==null);done.complete(null);return;}
+                    int signal=R8LinuxSyscallTrace.signal(status),event=R8LinuxSyscallTrace.event(status);
+                    if(!executed){
+                        need(event==R8LinuxSyscallTrace.EXEC_EVENT&&signal==5,"Unexpected kernel event before actual linker exec");verifyExec();executed=true;
+                        exec.complete(Json.obj("actual_exec_event",true,"actual_pid",Integer.toString(pid),"generation",generation,"actual_program_sha256",entry.spec().control().get("executableSha256"),"one_actual_thread",true,"actual_output_streams_observed",true));
+                        if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);continue;
+                    }
+                    if(event!=0)throw new IOException("Unexpected post-exec process trace event");
+                    if(signal==R8LinuxSyscallTrace.SYSCALL_STOP){
+                        var syscall=R8LinuxSyscallTrace.syscall(pid);
+                        if(syscall.phase()==1){initialExecReturnPossible=false;need(pending==null,"Actual syscall entry omitted prior return");entered++;if(closed){kill();continue;}try{pending=before(syscall);}catch(Rejected deniedCall){denied=true;reason=deniedCall.getMessage();kill();continue;}}
+                        else if(initialExecReturnPossible&&pending==null&&!syscall.error()&&syscall.result()==0){initialExecReturnPossible=false;}
+                        else {need(pending!=null,"Actual syscall return omitted entry");after(pending,syscall);pending=null;returned++;}
+                        if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);
+                    }else{
+                        if(pending!=null&&pending.slot()!=null)throw new IOException("Signal interrupted actual mutating syscall before its return");
+                        R8LinuxSyscallTrace.next(pid,signal);
+                    }
+                }
+                throw new IOException("Actual complete kernel trace terminal observation deadline exceeded");
+            }catch(Throwable failure){reason=Objects.toString(failure.getMessage(),failure.getClass().getName());attached.completeExceptionally(failure);exec.completeExceptionally(failure);complete=false;try{kill();}catch(IOException ignored){}done.complete(null);}
+        }
+        private void kill()throws IOException{closed=true;need(leafKey.equals(Files.readAttributes(leaf,BasicFileAttributes.class,NOFOLLOW).fileKey()),"Actual linked cgroup changed before scoped stop");Files.writeString(leaf.resolve("cgroup.kill"),"1",StandardCharsets.UTF_8);}
+        private void verifyExec()throws Exception{
+            live();try(var tasks=Files.list(proc.resolve("task"))){need(tasks.count()==1,"Actual linker image has an unexpected actor thread");}
+            Path expected=Path.of(entry.spec().argv().get(0));if(!expected.startsWith(entry.spec().approvedRoot()))expected=Path.of((String)entry.spec().control().get("isolationRoot")).resolve(expected.toString().substring(1));
+            need(Files.isSameFile(proc.resolve("exe"),expected)&&digest(expected,268_435_456L).equals(entry.spec().control().get("executableSha256")),"Actual linker image pin differs at kernel exec-stop");
+            for(Slot slot:entry.slots().values()){
+                if(slot.path.equals(entry.spec().stdout())||slot.path.equals(entry.spec().stderr())){
+                    int fd=slot.path.equals(entry.spec().stdout())?1:2;need(Files.isSameFile(proc.resolve("fd/"+fd),slot.path)&&Files.size(slot.path)==0,"Actual trusted pre-exec output descriptor differs");observeEntry(slot);
+                }else need(absent(slot.path),"Actual non-stream output created before image execution");
+            }
+        }
+        private static final class Rejected extends IOException{Rejected(String reason){super(reason);}}
+        private static void admit(boolean value,String reason)throws Rejected{if(!value)throw new Rejected(reason);}
+        private static Pending passive(String kind){return new Pending(kind,null,0,false,0,-1);}
+        private int number(long n){return Math.toIntExact(n);}
+        private boolean syscall(long n,int x,int arm){return n==(x64?x:arm);}
+        private Pending before(R8LinuxSyscallTrace.Syscall actual)throws IOException{
+            live();long n=actual.number();long[] a=actual.arguments();calls.merge(Long.toUnsignedString(n),1L,Math::addExact);
+            if(syscall(n,1,64)||syscall(n,18,68)||syscall(n,20,66)){
+                Slot slot=descriptor(number(a[0]));admit(slot!=null,"Actual LINK write to a non-reserved descriptor");long requested=a[2];
+                if(syscall(n,20,66)){admit(requested>=0&&requested<=1024,"Actual LINK iovec population exceeds guard");byte[] bytes=R8LinuxSyscallTrace.read(pid,a[1],Math.toIntExact(requested*16));ByteBuffer iov=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);requested=0;for(int i=0;i<bytes.length;i+=16){long count=iov.getLong(i+8);admit(count>=0,"Actual LINK iovec extent invalid");requested=Math.addExact(requested,count);}}
+                long pos=syscall(n,18,68)?a[3]:descriptorPosition(number(a[0]),slot);admit(requested>=0&&pos>=0&&requested<=slot.bounds.writes()-slot.written&&pos<=slot.bounds.extent()&&requested<=slot.bounds.extent()-pos,"Actual LINK write would consume beyond the slot reservation");
+                if(slot.path.equals(entry.spec().stdout())||slot.path.equals(entry.spec().stderr())){
+                    Slot stdout=entry.slots().get(entry.spec().stdout()),stderr=entry.slots().get(entry.spec().stderr());String metric=slot==stdout?"stdout_bytes":"stderr_bytes";
+                    admit(requested<=entry.lease().reservation.bound(metric)-slot.written&&requested<=entry.lease().reservation.bound("io_bytes")-Math.addExact(stdout.written,stderr.written),"Actual LINK stream write would exceed its pre-reserved cumulative stream counter");
+                }
+                return new Pending("WRITE",slot,requested,true,Files.size(slot.path),-1);
+            }
+            if(syscall(n,2,-1)||syscall(n,257,56)){
+                boolean legacy=syscall(n,2,-1);int dir=legacy?-100:number(a[0]);String path=R8LinuxSyscallTrace.string(pid,a[legacy?0:1],4096);long flags=a[legacy?1:2];
+                // O_TMPFILE includes O_DIRECTORY; the extra high bit is the actual temporary-file creation request.
+                admit((flags&0x400000)==0,"Actual unregistered temporary file creation denied");
+                if((flags&(3|0x40|0x200|0x400))==0)return passive("READ_OPEN");
+                Slot slot=pathSlot(dir,path);admit(slot!=null,"Actual LINK open would create or mutate an unreserved path");boolean existing=!absent(slot.path);
+                if(existing){need(slot.identity!=null&&slot.identity.equals(R8Policy.stableFileIdentity(slot.path)),"Actual LINK slot identity changed before open");}else admit((flags&0x40)!=0&&slot.created<slot.bounds.entries(),"Actual LINK entry creation exceeds reservation");
+                if((flags&0x40)!=0){long mode=a[legacy?2:3];long umask=Long.parseLong(field(proc.resolve("status"),"Umask:"),8);admit((mode&~0777L)==0&&((mode&~umask)&0022)==0,"Actual LINK creation mode would leave an unprotected file");}
+                return new Pending("OPEN",slot,0,existing,existing?Files.size(slot.path):0,-1);
+            }
+            if(syscall(n,77,46)||syscall(n,76,45)){
+                Slot slot=syscall(n,77,46)?descriptor(number(a[0])):knownSlot(pathSlot(-100,R8LinuxSyscallTrace.string(pid,a[0],4096)));admit(slot!=null&&a[1]>=0&&a[1]<=slot.bounds.extent(),"Actual LINK truncate exceeds exact output extent");
+                return new Pending("TRUNCATE",slot,0,true,Files.size(slot.path),a[1]);
+            }
+            if(syscall(n,90,-1)||syscall(n,91,52)||syscall(n,268,53)){
+                Slot slot;long mode;if(syscall(n,91,52)){slot=descriptor(number(a[0]));mode=a[1];}else if(syscall(n,90,-1)){slot=knownSlot(pathSlot(-100,R8LinuxSyscallTrace.string(pid,a[0],4096)));mode=a[1];}else{slot=knownSlot(pathSlot(number(a[0]),R8LinuxSyscallTrace.string(pid,a[1],4096)));mode=a[2];}
+                admit(slot!=null&&(mode&~0777L)==0&&(mode&0022)==0,"Actual LINK permission change would escape the reserved output");return new Pending("MODE",slot,0,true,Files.size(slot.path),-1);
+            }
+            if(syscall(n,87,-1)||syscall(n,263,35)){
+                Slot slot=knownSlot(syscall(n,87,-1)?pathSlot(-100,R8LinuxSyscallTrace.string(pid,a[0],4096)):pathSlot(number(a[0]),R8LinuxSyscallTrace.string(pid,a[1],4096)));
+                admit(slot!=null&&slot.identity!=null&&!absent(slot.path)&&(syscall(n,87,-1)||a[2]==0),"Actual LINK removal outside its exact output slot");return new Pending("UNLINK",slot,0,true,Files.size(slot.path),-1);
+            }
+            if(syscall(n,9,222)){admit((a[3]&0x0f)==2||(a[3]&0x20)!=0&&a[4]==-1,"Actual file-shared mapping would bypass cumulative output metering");return passive("PRIVATE_MAP");}
+            if(syscall(n,72,25)){admit(Set.of(0L,1L,2L,3L,4L,1030L).contains(a[1]),"Actual unadmitted LINK fcntl mutation");return passive("FD_CONTROL");}
+            if(syscall(n,16,29)){admit(a[1]==0x5401L||a[1]==0x541bL||a[1]==0x5413L,"Actual unadmitted LINK ioctl");return passive("FD_QUERY");}
+            if(syscall(n,302,261)){admit(a[2]==0&&(a[0]==0||a[0]==pid),"Actual LINK resource limit mutation denied");return passive("LIMIT_QUERY");}
+            // Process creation, socket/IPC, write-capable mappings, renames, io_uring,
+            // arbitrary ioctls and unidentified future syscalls never pass this entry gate.
+            Set<Long> allowed=x64?SAFE_X64:SAFE_A64;admit(allowed.contains(n),"Actual LINK syscall not admitted before execution: "+n);return passive(syscall(n,60,93)||syscall(n,231,94)?"EXIT":"READ_OR_LOCAL");
+        }
+        private static final Set<Long> SAFE_X64=Set.of(0L,3L,4L,5L,6L,7L,8L,10L,11L,12L,13L,14L,15L,17L,19L,21L,23L,24L,25L,28L,32L,33L,35L,39L,60L,63L,79L,89L,96L,97L,98L,99L,102L,104L,107L,108L,110L,131L,137L,138L,158L,186L,202L,204L,217L,218L,228L,229L,231L,262L,267L,269L,273L,292L,318L,332L,334L,439L);
+        private static final Set<Long> SAFE_A64=Set.of(23L,24L,48L,57L,61L,62L,63L,65L,67L,78L,79L,80L,93L,94L,96L,98L,99L,101L,113L,114L,132L,134L,135L,139L,160L,163L,165L,168L,169L,172L,173L,174L,175L,176L,177L,178L,179L,214L,215L,216L,226L,233L,278L,291L,293L,439L);
+        private void after(Pending action,R8LinuxSyscallTrace.Syscall observation)throws IOException{
+            if(action.slot()==null)return;Slot slot=action.slot();long result=observation.result();
+            switch(action.kind()){
+                case "WRITE"->{if(!observation.error()){need(result>=0&&result<=action.maximum(),"Actual LINK write return exceeded reservation");slot.operations=Math.incrementExact(slot.operations);slot.written=Math.addExact(slot.written,result);}need(slot.identity.equals(R8Policy.stableFileIdentity(slot.path))&&Files.size(slot.path)<=slot.bounds.extent(),"Actual LINK file identity/extent changed after write");}
+                case "OPEN"->{if(!absent(slot.path)){if(!action.existing())observeEntry(slot);else need(slot.identity.equals(R8Policy.stableFileIdentity(slot.path)),"Actual LINK open replaced a known entry");need(Files.size(slot.path)<=slot.bounds.extent(),"Actual LINK open extent exceeded");}if(!observation.error())need(descriptor(number(result))==slot,"Actual LINK open returned a different file descriptor");}
+                case "TRUNCATE"->{if(!observation.error())need(Files.size(slot.path)==action.expectedExtent(),"Actual LINK truncate extent differs");need(slot.identity.equals(R8Policy.stableFileIdentity(slot.path)),"Actual LINK truncate identity changed");}
+                case "MODE"->need(slot.identity.equals(R8Policy.stableFileIdentity(slot.path)),"Actual LINK mode change identity changed");
+                case "UNLINK"->{if(!observation.error())need(absent(slot.path),"Actual LINK removed entry remains present");}
+                default->throw new IOException("Unrecognized actual mutating LINK syscall");
+            }
+        }
+        private long descriptorPosition(int fd,Slot slot)throws IOException{
+            Path info=proc.resolve("fdinfo/"+fd);long flags=Long.parseLong(field(info,"flags:"),8);return (flags&0x400)!=0?Files.size(slot.path):Long.parseLong(field(info,"pos:"));
+        }
+        private Slot descriptor(int fd)throws IOException{
+            if(fd<0)return null;Path actual=proc.resolve("fd/"+fd);if(!Files.exists(actual))return null;
+            for(Slot slot:entry.slots().values())if(!absent(slot.path)&&Files.isSameFile(actual,slot.path)){
+                need(slot.identity!=null&&slot.identity.equals(R8Policy.stableFileIdentity(slot.path)),"Actual LINK descriptor refers to a replaced output entry");return slot;
+            }return null;
+        }
+        private Slot pathSlot(int dir,String name)throws IOException{
+            Path path=Path.of(name);if(!path.isAbsolute()){
+                Path base=proc.resolve(dir==-100?"cwd":"fd/"+dir);if(!Files.isSameFile(base,entry.spec().approvedRoot())||path.getNameCount()!=1)return null;path=entry.spec().approvedRoot().resolve(path);
+            }
+            if(!path.equals(path.normalize())||!entry.spec().approvedRoot().equals(path.getParent()))return null;
+            Slot slot=entry.slots().get(path);if(slot!=null&&!absent(path)){var attributes=Files.readAttributes(path,BasicFileAttributes.class,NOFOLLOW);need(attributes.isRegularFile()&&!attributes.isSymbolicLink()&&!attributes.isOther(),"Actual LINK output path is not a regular rooted file");}
+            return slot;
+        }
+        private Slot knownSlot(Slot slot)throws IOException{
+            if(slot==null||absent(slot.path))return null;need(slot.identity!=null&&slot.identity.equals(R8Policy.stableFileIdentity(slot.path)),"Actual LINK pathname refers to a replaced output entry");return slot;
+        }
+        private void observeEntry(Slot slot)throws IOException{
+            var attributes=Files.readAttributes(slot.path,BasicFileAttributes.class,NOFOLLOW);need(attributes.isRegularFile()&&!attributes.isSymbolicLink()&&!attributes.isOther(),"Actual LINK created entry is not a regular file");
+            slot.identity=R8Policy.stableFileIdentity(slot.path);slot.created=Math.incrementExact(slot.created);need(slot.created<=slot.bounds.entries(),"Actual LINK creation count exceeded reservation");
+        }
+        @Override public void closeAdmissions(){closed=true;}
+        @Override public Settlement settlementEvidence()throws R8ExecutionGuard.GuardFailure{
+            try{
+                await(done,System.nanoTime()+500_000_000L);need(complete&&closed&&leafKey.equals(Files.readAttributes(leaf,BasicFileAttributes.class,NOFOLLOW).fileKey())&&text(leaf.resolve("cgroup.procs")).isEmpty()&&text(leaf.resolve("cgroup.events")).lines().anyMatch(x->x.equals("populated 0")),"Actual complete trace/closed cgroup evidence unavailable");
+                List<R8GuardedWriteReceipt> receipts=new ArrayList<>();Map<String,Long> files=new LinkedHashMap<>();long total=0,writes=0,out=0,err=0;
+                for(Slot slot:entry.slots().values()){
+                    files.put(slot.bounds.slot(),slot.created);if(slot.created==0){need(absent(slot.path),"Unobserved actual LINK output creation");continue;}
+                    Long size=null;String sha=null;if(!absent(slot.path)){need(slot.identity.equals(R8Policy.stableFileIdentity(slot.path)),"Actual LINK settled identity differs");size=Files.size(slot.path);need(size<=slot.bounds.extent(),"Actual settled LINK extent exceeds reservation");sha=digest(slot.path,slot.bounds.extent());total=Math.addExact(total,size);}
+                    if(slot.path.equals(entry.spec().stdout()))out=slot.written;if(slot.path.equals(entry.spec().stderr()))err=slot.written;writes=Math.addExact(writes,slot.written);
+                    receipts.add(new R8GuardedWriteReceipt(domain.runId(),domain.operationId(),entry.lease().plan.ref().artifactId(),entry.lease().id,slot.bounds.slot(),slot.path,slot.identity,null,slot.operations,slot.written,slot.created,size,sha,size==null||denied?R8GuardedWriteReceipt.State.KNOWN_PARTIAL:R8GuardedWriteReceipt.State.KNOWN_COMPLETE,domain.identity(),entry.lease().id+"-linux-slot-"+slot.bounds.slot()));
+                }
+                Map<String,Long> counters=Map.of("stdout_bytes",out,"stderr_bytes",err,"io_bytes",Math.addExact(out,err),"total_artifact_bytes",total,"filesystem_write_bytes",writes);
+                for(var amount:counters.entrySet())need(amount.getValue()<=entry.lease().reservation.bound(amount.getKey()),"Actual LINK cumulative counter exceeded reservation");
+                return new Settlement(domain.runId(),domain.operationId(),domain.providerId(),domain.identity(),denied?SettlementState.KNOWN_PARTIAL:SettlementState.KNOWN_COMPLETE,List.of(entry.lease().id+"-linux-trace-terminal"),receipts,Json.obj("leaseId",entry.lease().id,"actionId",entry.lease().plan.ref().artifactId(),"actorId",entry.lease().plan.actorId(),"cumulativeCounters",counters,"cumulativeFileEntries",files,"cumulativeEffects",List.of(),"unusedProved",true,"known_resource_violation",false,"actual_exec",actualExec(),"actual_trace_arm",armedEvidence(),"actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,"all_mutating_calls_observed",true,"actual_cgroup_quiescence",true,"actual_denied_syscall",reason));
+            }catch(IOException|RuntimeException failure){throw unknown("Actual Linux physical output settlement unavailable: "+failure.getMessage());}
+        }
+        private static String digest(Path path,long maximum)throws IOException{
+            try{var before=Files.readAttributes(path,BasicFileAttributes.class,NOFOLLOW);String identity=R8Policy.stableFileIdentity(path);need(before.isRegularFile()&&before.size()<=maximum,"Actual file digest extent unavailable");MessageDigest digest=MessageDigest.getInstance("SHA-256");long count=0;byte[] block=new byte[65536];try(InputStream input=Files.newInputStream(path,NOFOLLOW)){int n;while((n=input.read(block))>=0){need(n>0&&n<=before.size()-count,"Actual file digest extent regressed");count+=n;digest.update(block,0,n);}}
+                var after=Files.readAttributes(path,BasicFileAttributes.class,NOFOLLOW);need(count==before.size()&&after.size()==count&&before.lastModifiedTime().equals(after.lastModifiedTime())&&identity.equals(R8Policy.stableFileIdentity(path)),"Actual settled file changed during digest");return HexFormat.of().formatHex(digest.digest());
+            }catch(java.security.NoSuchAlgorithmException failure){throw new IOException("Actual SHA-256 unavailable",failure);}
+        }
+    }
+}

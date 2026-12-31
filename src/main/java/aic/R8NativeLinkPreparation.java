@@ -109,8 +109,8 @@ final class R8NativeLinkPreparation {
         for(R8NativeLinkBindings.LockedArtifact artifact:dependencies.nativeArtifacts()){
             check.check();for(ContentRef ref:List.of(artifact.artifact(),artifact.dependencyLock(),artifact.resolution()))store.verifyPresent(ref);
             Map<String,Object> resolution=store.readJson(artifact.resolution()),lock=store.readJson(artifact.dependencyLock());
-            require(artifact.dependencyLock().wire().equals(resolution.get("lock_ref"))&&artifact.artifact().wire().equals(lock.get("content_ref")),"Actual linker dependency differs from exact admitted lock");
-            Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition"));Path original=Path.of(Json.text(acquisition.get("absolute_path")));exactPath(original);
+            Map<String,Object> acquisition=R8NativeLinkBindings.verifyResolution(artifact.artifact(),artifact.dependencyLock(),lock,resolution,target,store.identity().wire(),store::readJson);
+            Path original=Path.of(Json.text(acquisition.get("absolute_path")));exactPath(original);
             FileObservation observed=observeOriginal(store,grant,original,artifact.artifact(),acquisition,budget,check);
             require(observed.fileIdentity().equals(acquisition.get("file_identity"))&&observed.rootIdentity().equals(acquisition.get("root_identity")),"Current linker dependency file/root differs from actual D10 acquisition");
             require(artifact.artifact().wire().equals(acquisition.get("content_ref")),"Dependency actual acquired content differs");
@@ -119,7 +119,10 @@ final class R8NativeLinkPreparation {
         }
         Map<String,Input> available=new LinkedHashMap<>();external.values().forEach(actual->{if(actual.staged()!=null)available.put(actual.staged().id(),actual.staged());});
         for(Input stub:sdkIdentity.stubs().values())require(available.putIfAbsent(stub.id(),stub)==null,"SDK stub identity collides with acquired dependency");
-        List<Input> ordered=startupOrder(store,witness.host(),kind,target,order,staging,external,available,generated,sdkIdentity.libSystemId(),check);
+        Map<String,Object> binding=store.readJson(dependencies.evidence());
+        Map<String,Object> declarations=store.readJson(ContentRef.read(binding.get("native_declaration_plan_ref")));
+        List<String> declaredInputs=declaredNativeInputs(declarations,binding,order);
+        List<Input> ordered=startupOrder(store,witness.host(),kind,target,order,staging,external,available,generated,declaredInputs,sdkIdentity.libSystemId(),check);
         Input exportFile=null;
         if(kind==ArtifactKind.SHARED_LIBRARY){
             identity(order.imageName());
@@ -127,7 +130,7 @@ final class R8NativeLinkPreparation {
             ContentRef actual=store.putBytes(prefix+"-export-map",MEDIA,bytes);exportFile=retainedInput(store,grant,prefix+"-EXPORT_MAP","EXPORT_MAP",actual,prefix+"-export-map-path",budget,check);
         }else require(order.imageName()==null,"Executable startup has unexpected shared image identity");
         ContentRef dependencyOrder=evidence(store,budget,prefix+"-dependency-order",Json.obj("kind","ACTUAL_NATIVE_LINK_DEPENDENCY_ORDER","target",target.id,"artifact_kind",kind.name(),
-                "actual_staged_selection_ref",staging.groupSelection().wire(),"actual_d10_binding_ref",dependencies.evidence().wire(),"actual_ordered_input_refs",ordered.stream().map(Input::wire).toList(),
+                "actual_staged_selection_ref",staging.groupSelection().wire(),"actual_d10_binding_ref",dependencies.evidence().wire(),"actual_declared_native_input_order",declaredInputs,"actual_ordered_input_refs",ordered.stream().map(Input::wire).toList(),
                 "actual_acquired_originals",external.values().stream().map(a->Json.obj("id",a.lock().id(),"role",a.lock().role(),"lock_ref",a.lock().dependencyLock().wire(),"resolution_ref",a.lock().resolution().wire(),"original_readback",a.original().wire())).toList(),
                 "approved_startup_order_ref",order.approvedOrder().wire()),check);
         ContentRef startup=evidence(store,budget,prefix+"-startup-exports",Json.obj("kind","ACTUAL_NATIVE_STARTUP_AND_EXPORT","target",target.id,"artifact_kind",kind.name(),"entry",order.entry(),"image_name",order.imageName(),
@@ -291,9 +294,27 @@ final class R8NativeLinkPreparation {
                 &&(u32(bytes,p+8)&0xffffff)==(target==Target.T_MX?3:0)&&u32(bytes,p+12)==7,"Actual Mach loader slice is not selected MH_DYLINKER");
     }
 
+    /** Ordered module-declared native dependencies are distinct from the immutable installed CRT/runtime order. */
+    static List<String> declaredNativeInputs(Map<String,Object> declarations,Map<String,Object> binding,StartupOrder order){
+        require("NativeLinkDeclarationPlan".equals(declarations.get("kind"))&&"ACTUAL_D10_NATIVE_LINK_BINDINGS".equals(binding.get("kind"))
+                &&Objects.equals(Json.object(declarations.get("target_profile")).get("id"),binding.get("target")),"Actual native declaration/binding target differs");
+        Set<String> installed=new HashSet<>();installed.addAll(order.initialCrt());installed.addAll(order.runtimeAndLibraries());installed.addAll(order.finalCrt());
+        Map<String,Map<String,Object>> acquired=new LinkedHashMap<>();
+        for(Object raw:Json.array(binding.get("locked_native_artifacts"))){Map<String,Object> row=Json.object(raw);require(acquired.putIfAbsent(Json.text(row.get("id")),row)==null,"Duplicate actual acquired native dependency");}
+        Set<String> seen=new HashSet<>();List<String> result=new ArrayList<>();
+        for(Object raw:Json.array(declarations.get("dependencies"))){Map<String,Object> row=Json.object(raw);if(!"NATIVE_ARTIFACT".equals(row.get("identity_kind")))continue;
+            ContentRef resolution=ContentRef.read(row.get("resolution_ref"));String id=resolution.artifactId();Map<String,Object> actual=acquired.get(id);
+            require(actual!=null&&seen.add(id)&&resolution.wire().equals(actual.get("actual_resolution_ref"))
+                    &&row.get("artifact").equals(actual.get("artifact_ref")),"Native declared dependency differs from actual acquired lock or is duplicated");
+            String role=Json.text(actual.get("role"));require(Set.of("OBJECT","ARCHIVE","LOCKED_LIBRARY","IMPORT_LIBRARY","LOADER_IMAGE","CRT","RUNTIME_OBJECT").contains(role),"Actual declared native dependency role differs");
+            if(!role.equals("LOADER_IMAGE")&&!installed.contains(id))result.add(id);
+        }
+        return List.copyOf(result);
+    }
+
     private static List<Input> startupOrder(R8EvidenceStore store,HostInputs host,ArtifactKind kind,Target target,StartupOrder order,
                                             R8NativeLinkStaging.Result staging,Map<String,ActualExternal> external,Map<String,Input> available,
-                                            Map<String,Input> generated,String libSystemId,Checkpoint check){
+                                            Map<String,Input> generated,List<String> declaredInputs,String libSystemId,Checkpoint check){
         store.verifyPresent(order.approvedOrder());Map<String,Object> actual=store.readJson(order.approvedOrder());
         fact("APPROVED_NATIVE_STARTUP_ORDER".equals(actual.get("kind"))&&"ADMITTED".equals(actual.get("state"))&&target.id.equals(actual.get("target_id"))&&kind.name().equals(actual.get("artifact_kind"))
                         &&host.grant().authorizationDigest().equals(actual.get("authorization_sha256"))&&Objects.equals(order.entry(),actual.get("entry"))&&Objects.equals(order.imageName(),actual.get("image_name"))
@@ -306,6 +327,7 @@ final class R8NativeLinkPreparation {
         List<Input> ordered=new ArrayList<>();Set<String> ids=new LinkedHashSet<>();
         for(String id:order.initialCrt()){Input input=available.get(id);require(input!=null&&input.role().equals("CRT")&&ids.add(id),"Initial CRT population is absent, duplicate, or not exact approved CRT");ordered.add(input);}
         for(Input input:generated.values()){require(ids.add(input.id()),"Generated native object collides with prior startup input");ordered.add(input);}
+        for(String id:declaredInputs){Input input=available.get(id);require(input!=null&&ids.add(id),"Native declared dependency absent or duplicated in exact link order");ordered.add(input);}
         for(String id:order.runtimeAndLibraries()){Input input=available.get(id);require(input!=null&&ids.add(id),"Runtime/library input absent or duplicated in exact startup order");ordered.add(input);}
         for(String id:order.finalCrt()){Input input=available.get(id);require(input!=null&&input.role().equals("CRT")&&ids.add(id),"Final CRT population is absent, duplicate, or not exact approved CRT");ordered.add(input);}
         for(R8StaticLinker.Obligation obligation:staging.adapterObligations())if(obligation.kind().equals("NATIVE_DEPENDENCY_REQUIRED")&&Boolean.TRUE.equals(obligation.binding().get("required"))){
@@ -347,7 +369,16 @@ final class R8NativeLinkPreparation {
     }
     private static FileObservation observeOriginal(R8EvidenceStore store,R8Policy.Grant grant,Path path,ContentRef expected,Map<String,Object> acquisition,R8Budget.Profile budget,Checkpoint check){
         Map<String,Object> observed=R8InstalledNativeLinkInputs.observedFile(store,acquisition,expected);
-        if(observed==null)return observe(grant,R8Policy.RootAccess.READ_ONLY,path,expected,budget,check);
+        if(observed==null){
+            ContentRef proofRef=ContentRef.read(acquisition.get("proof_ref"));store.verifyPresent(proofRef);Map<String,Object> proof=store.readJson(proofRef);
+            if(!"ACTUAL_GUARDED_SOURCE_ACQUISITION".equals(proof.get("kind")))return observe(grant,R8Policy.RootAccess.READ_ONLY,path,expected,budget,check);
+            // The isolated worker uses actual protected source readback; the physical supervisor
+            // independently rechecks the original path when authorizing the native linker.
+            require("OBSERVED".equals(proof.get("state"))&&store.identity().wire().equals(proof.get("identity"))&&grant.authorizationDigest().equals(R8GuardChannel.Ref.read(proof.get("authorization_ref")).sha256())
+                    &&store.guardRef(expected).equals(R8GuardChannel.Ref.read(proof.get("source_ref")))&&expected.sha256().equals(proof.get("sha256"))&&expected.sizeBytes()==R8Budget.unsigned(proof.get("size_bytes")),"Actual supervisor retained source acquisition differs");
+            for(String field:List.of("absolute_path","file_identity","root_identity"))require(Objects.equals(acquisition.get(field),proof.get(field)),"Actual original source observation differs: "+field);
+            observed=proof;
+        }
         check.check();grant.require(R8Policy.Action.READ_INPUT);
         require(path.toString().equals(observed.get("absolute_path")),"Actual supervisor acquisition path differs");
         return new FileObservation(path,Json.text(observed.get("file_identity")),Json.text(observed.get("root_identity")),expected.sizeBytes(),expected.sha256());

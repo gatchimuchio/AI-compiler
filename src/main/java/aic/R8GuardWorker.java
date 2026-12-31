@@ -264,6 +264,7 @@ final class R8GuardWorker {
         private final long deadline;
         private final Map<String,MetadataSlot> metadataByArtifact=new java.util.LinkedHashMap<>();
         private final Map<String,PayloadSlot> payloadByArtifact=new java.util.LinkedHashMap<>();
+        private final Map<R8GuardChannel.Ref,R8GuardChannel.Ref> inputAcquisitions=new java.util.LinkedHashMap<>();
         private final R8Budget.Profile resourceProfile;
         private final Set<String> producedControlSlots=new java.util.HashSet<>();
         private final Set<String> producedPayloadSlots=new java.util.HashSet<>();
@@ -289,6 +290,11 @@ final class R8GuardWorker {
         Path metadataRoot() { return boot.metadataRoot(); }
         Map<String,Object> launchPlan() { return launchPlan; }
         R8Budget.Profile resourceProfile(){return resourceProfile;}
+        R8GuardChannel.Ref sourceAcquisition(R8GuardChannel.Ref input){
+            R8GuardChannel.Ref actual=inputAcquisitions.get(input);
+            if(actual==null)throw invalid("Actual original source acquisition proof unavailable");
+            return actual;
+        }
         long deadline() { return deadline; }
         boolean active() { return !done && !client.ended() && !client.run.snapshot().unknown() && System.nanoTime() - deadline < 0; }
 
@@ -516,7 +522,51 @@ final class R8GuardWorker {
                 aggregate -= ref.sizeBytes();
                 refs.add(ref);
             }
+            List<R8GuardChannel.Ref> selections=Json.array(launchPlan.get("input_refs")).stream().map(R8GuardChannel.Ref::read)
+                    .filter(ref->R8SourceBundle.INPUT_SELECTION.equals(ref.artifactId())).toList();
+            if(selections.size()>1)throw invalid("Repeated actual compile source acquisition selection");
+            if(!selections.isEmpty()){
+                var selected=R8SourceBundle.Selection.read(Json.parse(readVerified(selections.get(0),MAX_BOOTSTRAP_BYTES)));
+                if(!selected.mode().equals("symbol")){
+                    R8GuardChannel.Ref source=refs.stream().filter(ref->ref.artifactId().equals(selected.sourceId())).findFirst()
+                            .orElseThrow(()->invalid("Actual selected bundle source missing"));
+                    var bundle=R8SourceBundle.read(readVerified(source,perFile),selected.mode());
+                    List<InputSlot> expected=R8SourceBundle.supplemental(bundle,refs,pending.inputs().size());
+                    PendingInputPlan supplemental=awaitBundleSupplement(source);
+                    same(scope().identity(),supplemental.identity(),"Bundle supplement identity");
+                    same(expected,supplemental.inputs(),"Exact supplemental guarded source population");
+                    long supplementalBytes=0;
+                    for(InputSlot input:supplemental.inputs()){
+                        if(input.sizeBytes()>perFile||input.sizeBytes()>aggregate-supplementalBytes)throw invalid("Bundle supplement exceeds admitted aggregate allowance");
+                        supplementalBytes+=input.sizeBytes();
+                    }
+                    for(InputSlot input:supplemental.inputs()){
+                        R8GuardChannel.Ref ref=importOne(input,Math.min(aggregate,perFile));
+                        aggregate-=ref.sizeBytes();refs.add(ref);
+                    }
+                }
+            }
             return List.copyOf(refs);
+        }
+
+        private PendingInputPlan awaitBundleSupplement(R8GuardChannel.Ref source)throws IOException,InterruptedException{
+            Path marker=metadataRoot().resolve(R8SourceBundle.READY);
+            Map<String,Object> accepted;
+            while(true){
+                requireActive();
+                try{
+                    BasicFileAttributes actual=Files.readAttributes(marker,BasicFileAttributes.class,NOFOLLOW);
+                    requireContained(metadataRoot(),marker,false);
+                    if(actual.size()>MAX_BOOTSTRAP_BYTES)throw invalid("Bundle input plan acceptance exceeds bound");
+                    accepted=Json.object(Json.parse(readExact(marker,actual.size())));break;
+                }catch(java.nio.file.NoSuchFileException|AicException incomplete){Thread.sleep(5);}
+            }
+            same(Set.of("kind","identity","binding_ref","source_ref","pending_input_plan_ref"),accepted.keySet(),"Bundle input plan acceptance fields");
+            same("ACTUAL_GUARDED_BUNDLE_INPUT_PLAN",accepted.get("kind"),"Bundle input plan acceptance kind");
+            same(scope().identity(),accepted.get("identity"),"Bundle input plan run");
+            same(scope().workerBinding(),R8GuardChannel.Ref.read(accepted.get("binding_ref")),"Bundle input plan guard");
+            same(source,R8GuardChannel.Ref.read(accepted.get("source_ref")),"Actual selected bundle source occurrence");
+            return PendingInputPlan.read(Json.parse(readVerified(R8GuardChannel.Ref.read(accepted.get("pending_input_plan_ref")),MAX_BOOTSTRAP_BYTES)));
         }
 
         private R8GuardChannel.Ref importOne(InputSlot declared, long limit) throws IOException, InterruptedException {
@@ -600,12 +650,21 @@ final class R8GuardWorker {
                     acknowledgment=Json.object(Json.parse(readExact(accepted,observed.size())));break;
                 }catch(java.nio.file.NoSuchFileException|AicException incomplete){Thread.sleep(5);}
             }
-            if(!acknowledgment.keySet().equals(Set.of("schema","binding_ref","run_id","import_id","source_ref")))throw invalid("Invalid actual accepted input scope");
+            if(!acknowledgment.keySet().equals(Set.of("schema","binding_ref","run_id","import_id","source_ref","source_acquisition_ref")))throw invalid("Invalid actual accepted input scope");
             same("AIC.GuardedImportAccepted/1",acknowledgment.get("schema"),"accepted import schema");
             same(scope().workerBinding(),R8GuardChannel.Ref.read(acknowledgment.get("binding_ref")),"accepted import binding");
             same(metadata.get("run_id"),acknowledgment.get("run_id"),"accepted import run");
             same(metadata.get("import_id"),acknowledgment.get("import_id"),"accepted import identity");
             same(actual,R8GuardChannel.Ref.read(acknowledgment.get("source_ref")),"actual worker copy accepted by supervisor");
+            R8GuardChannel.Ref acquisition=R8GuardChannel.Ref.read(acknowledgment.get("source_acquisition_ref"));
+            Map<String,Object> proof=Json.object(Json.parse(readVerified(acquisition,MAX_BOOTSTRAP_BYTES)));
+            same("ACTUAL_GUARDED_SOURCE_ACQUISITION",proof.get("kind"),"Actual original source acquisition kind");
+            same(scope().identity(),proof.get("identity"),"Actual source acquisition run");
+            same(scope().authorization(),R8GuardChannel.Ref.read(proof.get("authorization_ref")),"Actual original source acquisition authorization");
+            same(scope().workerBinding(),R8GuardChannel.Ref.read(proof.get("binding_ref")),"Actual original source acquisition guard");
+            same(actual,R8GuardChannel.Ref.read(proof.get("source_ref")),"Actual original source acquisition bytes");
+            same("OBSERVED",proof.get("state"),"Actual source acquisition state");
+            if(inputAcquisitions.putIfAbsent(actual,acquisition)!=null)throw invalid("Duplicate actual source acquisition");
             return actual;
         }
 

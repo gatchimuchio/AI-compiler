@@ -77,7 +77,7 @@ final class R8DirectCompileController {
             Plan plan=new Plan(request.targetProfile(),request.formatProfile(),request.semanticProfile(),request.emitKind(),
                     configuration(ledger,request.resourceProfile(),false),configuration(ledger,request.optimizationProfile(),true),
                     absolute(Path.of(request.authorization().location())),request.authorization(),absolute(request.outputPath()),
-                    absolute(Path.of(request.sourceRef().location())),request.sourceRef(),"symbol",dependencies,null,null,request.wire());
+                    absolute(Path.of(request.sourceRef().location())),request.sourceRef(),"auto",dependencies,null,null,request.wire());
             return submit(ledger,plan);
         }catch(AicException failure){return prestart(request.emitKind(),failure);}
         catch(LinkageError failure){return prestart(request.emitKind(),error("E_ENFORCEMENT_UNAVAILABLE","Actual installed host control binding unavailable"));}
@@ -129,6 +129,7 @@ final class R8DirectCompileController {
             if(plan.emit()!=CompileRequest.EmitKind.OBJECT)actions.add(R8Policy.Action.LINK);
             else if(plan.linkOptions()!=null||plan.exactRequest()!=null&&"KNOWN".equals(Json.object(Json.object(plan.exactRequest().get("dependencies")).get("link_options_ref")).get("state")))
                 throw error("E_PERMISSION","Object emission does not admit link options");
+            if(R8InstalledNativeSigning.required(installation,target,R8Product.ArtifactKind.from(plan.emit().value())))actions.add(R8Policy.Action.SIGN);
             R8Policy.Grant grant=R8Policy.authorize(authBytes,plan.resources().bytes(),task,revision,subject,purpose,R8Product.Operation.COMPILE,host,target,actions,resolver);
             validateSelectedProfiles(plan,target);
             R8Budget.Profile limits=grant.profile();
@@ -141,10 +142,25 @@ final class R8DirectCompileController {
             for(ContentRef dependency:plan.dependencies())inputs.add(input(grant,dependency.artifactId(),absolute(Path.of(dependency.location())),dependency));
             if(plan.importLock()!=null)inputs.add(input(grant,"compile-import-lock",plan.importLock(),null));
             if(plan.linkOptions()!=null)inputs.add(input(grant,"compile-link-options",plan.linkOptions(),null));
+            for(var approved:R8InstalledDependencyRegistry.approvedInputReferences(ledger,authBytes)){
+                ContentRef exact=new ContentRef(approved.wire());
+                var acquired=input(grant,exact.artifactId(),absolute(Path.of(exact.location())),exact);
+                int prior=-1;
+                for(int i=0;i<inputs.size();i++)if(inputs.get(i).inputId().equals(acquired.inputId())){prior=i;break;}
+                if(prior<0)inputs.add(acquired);
+                else{
+                    var selectedInput=inputs.get(prior);
+                    require(selectedInput.path().equals(acquired.path())&&selectedInput.sizeBytes()==acquired.sizeBytes()
+                            &&(selectedInput.expectedSha256()==null||selectedInput.expectedSha256().equals(acquired.expectedSha256())),
+                            "E_ARTIFACT_CONFLICT","Independently approved dependency input differs from declared source occurrence");
+                    inputs.set(prior,acquired);
+                }
+            }
             require(inputs.stream().map(R8GuardController.Input::inputId).distinct().count()==inputs.size(),"E_ARTIFACT_CONFLICT","Repeated compile input identity");
             long total=0;for(var input:inputs)total=Math.addExact(total,input.sizeBytes());
             require(total<=limits.cap("aggregate_input_bytes"),"E_LIMIT","Declared compile input exceeds aggregate input cap");
             Map<String,byte[]> requestMetadata=new LinkedHashMap<>();
+            requestMetadata.put(R8SourceBundle.INPUT_SELECTION,Json.canonicalBytes(new R8SourceBundle.Selection(sourceId,plan.sourceKind()).wire(),limits.cap("per_file_bytes")));
             String requestedOutput=plan.exactRequest()==null?plan.output().toString():Json.text(plan.exactRequest().get("output_path"));
             requestMetadata.put("compile-output-destination",Json.canonicalBytes(Json.obj("kind","DIRECT_COMPILE_DESTINATION",
                     "requested_path",requestedOutput,"controller_cwd",Path.of("").toAbsolutePath().normalize().toString(),

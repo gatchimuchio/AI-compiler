@@ -155,6 +155,28 @@ final class R8LocalApprovalLedger implements R8Policy.ApprovalResolver {
                     evidence.sourceIdentity(),evidence.authorizationDigest());
         }
     }
+    record DependencyApproval(R8Policy.ApprovalKey key,String role,ResolvedApproval approval){}
+
+    /** Enumerate only independently installed lock approvals for the exact current authorization. */
+    List<DependencyApproval> dependencyApprovals(byte[] authorization){
+        String digest=Archive.sha256(authorization);List<DependencyApproval> result=new java.util.ArrayList<>();
+        try{
+            verifyOwned(root,true);verifyOwned(index,false);
+            if(!rootIdentity.equals(R8FileIdentity.identity(root))||!indexIdentity.equals(R8FileIdentity.identity(index)))throw denied("Approval ledger generation changed");
+            byte[] actualIndex=read(index);if(!indexSha256.equals(Archive.sha256(actualIndex)))throw denied("Immutable approval ledger changed during run");
+            Map<String,Object> ledger=R8Product.Host.current()==R8Product.Host.WINDOWS
+                    ?fields(Json.parse(actualIndex),"schema","records","windows_system_libraries")
+                    :fields(Json.parse(actualIndex),"schema","records");
+            if(!"AIC.OwnerApprovalLedger/1".equals(ledger.get("schema")))throw denied("Unsupported independently provisioned approval ledger version");
+            for(Object value:Json.array(ledger.get("records"))){
+                Map<String,Object> row=fields(value,"record_id","sha256","authority","approval_purpose","authorization_sha256","scope_role","task_id","request_revision","subject","request_purpose","member","source_identity");
+                String role=str(row,"scope_role");if(!digest.equals(row.get("authorization_sha256"))||!role.startsWith("DEPENDENCY_LOCK:"))continue;
+                var key=new R8Policy.ApprovalKey(str(row,"record_id"),str(row,"sha256"),str(row,"authority"),str(row,"approval_purpose"));
+                result.add(new DependencyApproval(key,role,resolveLocated(key,authorization,role)));
+            }
+            return List.copyOf(result);
+        }catch(IOException failure){throw denied("Actual dependency approval enumeration unavailable");}
+    }
     /** A private installation description is still subject to the independent, scoped host-control approval. */
     R8HostProviders.Installation installation(R8Product.Host host,R8Product.Target target){
         try{

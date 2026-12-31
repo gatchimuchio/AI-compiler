@@ -153,7 +153,7 @@ final class R8NativeProcessBrokerProvider implements Provider {
             R8GuardedWriteReceipt receipt=active.terminal.writes().stream().filter(r->r.slotId().equals(slot.slot())).findFirst().orElse(null);
             if(receipt==null){stage.cancelSettledAbsentNativeSlot(lease,slot);continue;}
             R8PrivateStage.Prepared retained=stage.acceptSettledNativeSlot(lease,slot,active.outcome,receipt);
-            R8GuardChannel.Ref actual=supervisor().register(stage,retained,output.artifactId(),output.mediaType(),false);supervisor().registerSettledNativeOutput(actual,active.terminalRef,receipt);results.add(Json.obj("slot",slot.slot(),"ref",actual.wire(),"actual_write_receipt",receipt.evidence()));
+            R8GuardChannel.Ref actual=supervisor().register(stage,retained,output.artifactId(),output.mediaType(),false);supervisor().registerSettledNativeOutput(actual,active.terminalRef,receipt,lease);results.add(Json.obj("slot",slot.slot(),"ref",actual.wire(),"actual_write_receipt",receipt.evidence()));
         }
         active.resultRef=supervisor().retainMetadata("native-process-result",Json.obj("schema","AIC.NativeProcessResult/1","lease_id",active.lease.id,"terminal_ref",active.terminalRef.wire(),"outputs",results));return active.resultRef;
     }

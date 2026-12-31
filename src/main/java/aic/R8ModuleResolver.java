@@ -30,9 +30,17 @@ final class R8ModuleResolver {
     }
     /** Actual DP20 measured source/registration readback. Must independently observe current original root/file or provider identity, actual bytes and retained proof. */
     interface AcquisitionAuthority {Acquisition observe(R8Policy.Grant grant,Registration selected);}
+    record OriginalBindings(ContentRef declaredLock,Map<ContentRef,ContentRef> retained,Map<String,Object> approvedLock){
+        OriginalBindings{present(declaredLock);retained=Map.copyOf(retained);approvedLock=R8ObjectModel.freezeMap(approvedLock);}
+        ContentRef actual(Object original){ContentRef declared=ContentRef.read(original),found=retained.get(declared);if(found==null)throw unavailable("Exact original dependency reference has no retained acquisition");return found;}
+    }
     record Registration(Graph owner,String dependencyId,R8Policy.ApprovalKey approval,ContentRef lock,ContentRef provenance,
-                        ContentRef license,Acquisition acquisition,Module module,ContentRef nativeMetadata,List<ProfileBinding> profiles){
+                        ContentRef license,Acquisition acquisition,Module module,ContentRef nativeMetadata,List<ProfileBinding> profiles,OriginalBindings originals){
         Registration{Objects.requireNonNull(owner);nonempty(dependencyId);Objects.requireNonNull(approval);present(lock);present(provenance);present(license);Objects.requireNonNull(acquisition);profiles=List.copyOf(profiles);if(module==null)present(nativeMetadata);else require(nativeMetadata==null,"AIC source dependency and native artifact registration are distinct");}
+        Registration(Graph owner,String dependencyId,R8Policy.ApprovalKey approval,ContentRef lock,ContentRef provenance,
+                     ContentRef license,Acquisition acquisition,Module module,ContentRef nativeMetadata,List<ProfileBinding> profiles){
+            this(owner,dependencyId,approval,lock,provenance,license,acquisition,module,nativeMetadata,profiles,null);
+        }
     }
     record ExportIdentity(ModuleKey module,String internalId,String linkage,String declarationSha256){
         ExportIdentity{Objects.requireNonNull(module);nonempty(internalId);require(Set.of("GLOBAL","WEAK").contains(linkage),"Exact public linkage required");digest(declarationSha256);}
@@ -101,17 +109,37 @@ final class R8ModuleResolver {
         List<Map<String,Object>> profiles=new ArrayList<>();for(ProfileBinding p:r.profiles())profiles.add(Json.obj("profile",p.profile(),"content_ref",p.content().wire()));profiles.sort(Comparator.comparing(p->profileKey(Json.object(p.get("profile"))).toString()));
         return Json.obj("kind","DependencyLock","owner_module_id",r.owner().moduleId(),"owner_module_version",version(r.owner()),"semantic_version",semantic(r.owner()),"dependency_id",r.dependencyId(),"dependency_kind",body.get("kind"),"identity",identity,"content_ref",body.get("content_ref"),"abi_profile",body.get("abi_profile"),"acquisition",r.acquisition().wire(),"aic_module",r.module()==null?null:r.module().key().wire(),"native_metadata_ref",r.nativeMetadata()==null?null:r.nativeMetadata().wire(),"profiles",profiles);
     }
+    private static void original(Registration registration,ContentRef actual,Object declared,String label){
+        if(registration.originals()==null)exact(actual.wire(),declared,label);else exact(actual,registration.originals().actual(declared),label);
+    }
+    private static void validateStableLock(Registration selected,Map<String,Object> body,Map<String,Object> actual){
+        var originals=selected.originals();exact(originals.approvedLock(),actual,"Independent original lock bytes");
+        Map<String,Object> identity=new LinkedHashMap<>(Json.object(body.get("identity")));Object lock=identity.remove("dependency_lock_ref");
+        exact(originals.declaredLock().wire(),lock,"Declared original dependency lock");
+        Graph owner=selected.owner();exact("DependencyLock",actual.get("kind"),"Approved lock kind");exact(owner.moduleId(),actual.get("owner_module_id"),"Approved lock owner module");
+        exact(version(owner),actual.get("owner_module_version"),"Approved lock owner version");exact(semantic(owner),actual.get("semantic_version"),"Approved lock owner semantic version");
+        exact(selected.dependencyId(),actual.get("dependency_id"),"Approved lock dependency ID");exact(body.get("kind"),actual.get("dependency_kind"),"Approved dependency kind");
+        exact(identity,actual.get("identity"),"Approved original identity");exact(body.get("content_ref"),actual.get("content_ref"),"Approved original source reference");exact(body.get("abi_profile"),actual.get("abi_profile"),"Approved declared ABI");
+        Acquisition received=selected.acquisition();Map<String,Object> a=Json.object(actual.get("acquisition"));
+        exact(Set.of("kind","content_ref","absolute_path","root_identity","file_identity","provider_identity"),a.keySet(),"Stable dependency acquisition fields");
+        exact(received.kind().name(),a.get("kind"),"Approved dependency acquisition kind");exact(body.get("content_ref"),a.get("content_ref"),"Original dependency acquisition content");
+        exact(received.path()==null?null:received.path().toString(),a.get("absolute_path"),"Independent dependency path");exact(received.rootIdentity(),a.get("root_identity"),"Independent dependency root");exact(received.fileIdentity(),a.get("file_identity"),"Independent dependency file identity");exact(received.providerIdentity(),a.get("provider_identity"),"Independent dependency provider identity");
+        exact(selected.module()==null?null:selected.module().key().wire(),actual.get("aic_module"),"Approved dependency module identity");
+        if(selected.nativeMetadata()==null)exact(null,actual.get("native_metadata_ref"),"No native registration for AIC module");else original(selected,selected.nativeMetadata(),actual.get("native_metadata_ref"),"Exact native metadata reference");
+        List<Object> profiles=Json.array(actual.get("profiles"));require(profiles.size()==selected.profiles().size(),"Exact dependency profile population");
+        Set<List<String>> seen=new HashSet<>();for(Object p:profiles){Map<String,Object> row=Json.object(p),profile=Json.object(row.get("profile"));List<String> k=profileKey(profile);require(seen.add(k),"Duplicate stable dependency profile");var matched=selected.profiles().stream().filter(x->profileKey(x.profile()).equals(k)).toList();require(matched.size()==1,"Exact stable profile binding required");original(selected,matched.get(0).content(),row.get("content_ref"),"Approved original profile occurrence");}
+    }
     Dependency resolve(Graph owner,Decl declaration){
         checkpoint.check();require(owner.dependencies().get(declaration.id())==declaration,"Exact dependency declaration identity required");Map<String,Dependency> byId=dependencies.computeIfAbsent(owner,g->new LinkedHashMap<>());Dependency prior=byId.get(declaration.id());if(prior!=null){verifyCurrent(prior);return prior;}
         Registration selected=registrations.getOrDefault(owner,Map.of()).get(declaration.id());if(selected==null||approvals==null||acquisition==null)throw unavailable("Actual authorized dependency lock and source registration unavailable: "+declaration.id());
         Map<String,Object> body=R8ForeignBinding.wire(declaration.syntax()),identity=Json.object(body.get("identity"));String kind=Json.text(identity.get("kind"));
-        exact(selected.lock().wire(),identity.get("dependency_lock_ref"),"Declared dependency lock occurrence");exact(selected.provenance().wire(),identity.get("provenance_ref"),"Declared dependency provenance occurrence");exact(selected.license().wire(),identity.get("license_ref"),"Declared dependency license occurrence");exact(selected.acquisition().content().wire(),body.get("content_ref"),"Declared dependency content occurrence");
+        original(selected,selected.lock(),identity.get("dependency_lock_ref"),"Declared dependency lock occurrence");original(selected,selected.provenance(),identity.get("provenance_ref"),"Declared dependency provenance occurrence");original(selected,selected.license(),identity.get("license_ref"),"Declared dependency license occurrence");original(selected,selected.acquisition().content(),body.get("content_ref"),"Declared dependency content occurrence");
         store.verifyPresent(selected.lock());store.verifyPresent(selected.provenance());store.verifyPresent(selected.license());
         R8Policy.ApprovalKey approval=selected.approval();exact(selected.lock().sha256(),approval.digest(),"Approved dependency lock digest");String role="DEPENDENCY_LOCK:"+owner.moduleId()+":"+version(owner)+":"+declaration.id();
         byte[] approvedAuth=store.readVerified(authorization);R8Policy.ApprovalEvidence observedApproval=approvals.resolve(approval,approvedAuth,role);
         if(observedApproval==null||observedApproval.sourceIdentity()==null||observedApproval.sourceIdentity().isBlank())throw unavailable("Independent approved dependency lock unavailable");
         exact(grant.authorizationDigest(),observedApproval.authorizationDigest(),"Dependency lock approval scope");exact(role,observedApproval.scopeRole(),"Dependency lock approval role");exact(selected.lock().sha256(),Archive.sha256(observedApproval.bytes()),"Independent approved dependency lock bytes");
-        exact(lockDocument(selected),store.readJson(selected.lock()),"Actual dependency lock fields differ from selected declaration/registration");
+        if(selected.originals()==null)exact(lockDocument(selected),store.readJson(selected.lock()),"Actual dependency lock fields differ from selected declaration/registration");else validateStableLock(selected,body,store.readJson(selected.lock()));
         Acquisition actual=observe(selected);Map<List<String>,ContentRef> profiles=new LinkedHashMap<>();for(ProfileBinding profile:selected.profiles()){
             store.verifyPresent(profile.content());List<String> k=profileKey(profile.profile());if(profiles.putIfAbsent(k,profile.content())!=null)throw invalid("Duplicate dependency profile binding");
         }
@@ -137,12 +165,16 @@ final class R8ModuleResolver {
             }
             default->throw invalid("Unknown dependency identity kind");
         }
-        ContentRef proof=retain("dependency-resolution",Json.obj("kind","DependencyResolution","owner_module_id",owner.moduleId(),"owner_module_version",version(owner),"dependency_id",declaration.id(),"lock_ref",selected.lock().wire(),"approval_source_identity",observedApproval.sourceIdentity(),"authorization_ref",authorization.wire(),"actual_acquisition",actual.wire(),"target_profile",target,"abi_profile",abi,"native_metadata_ref",nativeMetadata==null?null:nativeMetadata.ref().wire(),"module_identity",selected.module()==null?null:selected.module().key().wire()));
+        Map<String,Object> resolution=Json.obj("kind","DependencyResolution","owner_module_id",owner.moduleId(),"owner_module_version",version(owner),"dependency_id",declaration.id(),"lock_ref",selected.lock().wire(),"approval_source_identity",observedApproval.sourceIdentity(),"authorization_ref",authorization.wire(),"actual_acquisition",actual.wire(),"target_profile",target,"abi_profile",abi,"native_metadata_ref",nativeMetadata==null?null:nativeMetadata.ref().wire(),"module_identity",selected.module()==null?null:selected.module().key().wire());
+        if(selected.originals()!=null){resolution.put("declared_lock_ref",selected.originals().declaredLock().wire());resolution.put("declared_content_ref",body.get("content_ref"));}
+        ContentRef proof=retain("dependency-resolution",resolution);
         Dependency resolved=new Dependency(selected,declaration,kind,identity,actual,nativeMetadata,profiles,proof);byId.put(declaration.id(),resolved);return resolved;
     }
     private Acquisition observe(Registration selected){
-        grant.require(R8Policy.Action.READ_INPUT);Acquisition actual=acquisition.observe(grant,selected);if(actual==null)throw unavailable("Actual guarded dependency acquisition unavailable");exact(selected.acquisition(),actual,"Current original dependency acquisition identity");store.verifyPresent(actual.content());store.verifyPresent(actual.proof());
-        if(actual.kind()==SourceKind.FILE){R8Policy.Root root=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,actual.path(),true);exact(root.stableIdentity(),actual.rootIdentity(),"Approved dependency root identity");exact(R8Policy.stableFileIdentity(actual.path()),actual.fileIdentity(),"Current original dependency file identity");}
+        grant.require(R8Policy.Action.READ_INPUT);Acquisition actual=acquisition.observe(grant,selected);if(actual==null)throw unavailable("Actual guarded dependency acquisition unavailable");
+        if(selected.originals()==null)exact(selected.acquisition(),actual,"Current original dependency acquisition identity");else{Acquisition prior=selected.acquisition();exact(prior.kind(),actual.kind(),"Current original acquisition kind");exact(prior.content(),actual.content(),"Current exact retained source");exact(prior.path(),actual.path(),"Current original source path");exact(prior.rootIdentity(),actual.rootIdentity(),"Current original root");exact(prior.fileIdentity(),actual.fileIdentity(),"Current original file identity");exact(prior.providerIdentity(),actual.providerIdentity(),"Current original provider");}
+        store.verifyPresent(actual.content());store.verifyPresent(actual.proof());
+        if(actual.kind()==SourceKind.FILE&&selected.originals()==null){R8Policy.Root root=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,actual.path(),true);exact(root.stableIdentity(),actual.rootIdentity(),"Approved dependency root identity");exact(R8Policy.stableFileIdentity(actual.path()),actual.fileIdentity(),"Current original dependency file identity");}
         return actual;
     }
     private void verifyCurrent(Dependency dependency){observe(dependency.registration);store.verifyPresent(dependency.proof());store.verifyPresent(dependency.lock());store.verifyPresent(dependency.provenance());store.verifyPresent(dependency.license());if(dependency.metadata()!=null)store.verifyPresent(dependency.metadata());}
@@ -151,10 +183,10 @@ final class R8ModuleResolver {
     private static ContentRef profile(Map<List<String>,ContentRef> profiles,Map<String,Object> expected){ContentRef ref=profiles.get(profileKey(expected));if(ref==null)throw unavailable("Actual pinned dependency profile unavailable: "+expected.get("id"));return ref;}
     private NativeMetadata readNative(Registration registration,Map<String,Object> identity,Map<String,Object> abi,Acquisition acquisition){
         ContentRef evidence=registration.nativeMetadata();present(evidence);store.verifyPresent(evidence);Map<String,Object> metadata=store.readJson(evidence);
-        exact("NativeDependencyMetadata",metadata.get("kind"),"Registered native metadata record");exact(acquisition.content().wire(),metadata.get("artifact_ref"),"Native registration artifact identity");exact(identity.get("target_profile_ref"),metadata.get("target_profile"),"Native metadata target");exact(abi,metadata.get("abi_profile"),"Native metadata ABI");
+        exact("NativeDependencyMetadata",metadata.get("kind"),"Registered native metadata record");original(registration,acquisition.content(),metadata.get("artifact_ref"),"Native registration artifact identity");exact(identity.get("target_profile_ref"),metadata.get("target_profile"),"Native metadata target");exact(abi,metadata.get("abi_profile"),"Native metadata ABI");
         exact(identity.get("kind").equals("OS_SERVICE")?identity.get("provider"):identity.get("component_name"),metadata.get("component"),"Registered component/provider identity");exact(identity.get("kind").equals("OS_SERVICE")?identity.get("api_version"):identity.get("release_version"),metadata.get("version"),"Registered component/API version");
         List<NativeSymbol> symbols=new ArrayList<>();Set<List<Object>> keys=new HashSet<>();for(Object raw:Json.array(metadata.get("symbols"))){
-            checkpoint.check();Map<String,Object> m=Json.object(raw);NativeSymbol symbol=new NativeSymbol(Json.text(m.get("name")),Json.object(m.get("symbol_version")),Json.text(m.get("visibility")),Json.text(m.get("linkage")),Json.object(m.get("signature_or_type")),Json.text(m.get("native_name")),ContentRef.read(m.get("native_declaration_ref")));
+            checkpoint.check();Map<String,Object> m=Json.object(raw);ContentRef declaration=registration.originals()==null?ContentRef.read(m.get("native_declaration_ref")):registration.originals().actual(m.get("native_declaration_ref"));NativeSymbol symbol=new NativeSymbol(Json.text(m.get("name")),Json.object(m.get("symbol_version")),Json.text(m.get("visibility")),Json.text(m.get("linkage")),Json.object(m.get("signature_or_type")),Json.text(m.get("native_name")),declaration);
             require(keys.add(List.of(symbol.name(),symbol.version())),"Ambiguous exact native registered symbol/version");require(Set.of("GLOBAL","WEAK").contains(symbol.linkage()),"Native dependency symbol must be registered exported definition");store.verifyPresent(symbol.declaration());symbols.add(symbol);
         }
         return new NativeMetadata(evidence,Json.text(metadata.get("format")),symbols);

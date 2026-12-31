@@ -34,7 +34,12 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     R8InstalledNativePlatform(R8EvidenceStore store,Installation installation,R8SemanticValidation.Accepted accepted,
                               R8SemanticDomains domains,ContentRef resources,String prefix){
         this.store=store;this.installation=installation;this.accepted=accepted;this.resources=resources;
-        require(domains.resolved()==installation.resolved(),"Resolved module population differs from installed platform");
+        var local=domains.resolved();var resolved=installation.resolved();
+        var module=resolved.resolution().modules().stream().filter(actual->actual.graph()==accepted.graph()).toList();
+        require(module.size()==1&&local.resolution().root().graph()==accepted.graph()
+                &&module.get(0).key().equals(local.resolution().root().key())
+                &&(resolved.resolution().root().graph()==accepted.graph()?local==resolved:module.get(0).validation().equals(accepted.reportRef())),
+                "Resolved module acceptance differs from installed platform");
         this.layouts=domains.aggregate().layouts(accepted);
         store.verifyPresent(resources);
         frames=new R8InstalledPrivateFrames(installation,store);

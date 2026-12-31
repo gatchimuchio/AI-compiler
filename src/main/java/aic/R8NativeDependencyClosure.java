@@ -34,13 +34,30 @@ final class R8NativeDependencyClosure {
     }
     private static void verifyAcquisition(R8EvidenceStore store,LockedImage locked,Target target){
         store.verifyPresent(locked.image());Map<String,Object> lock=store.readJson(locked.dependencyLock()),resolution=store.readJson(locked.acquisition());
-        require("DependencyLock".equals(lock.get("kind"))&&locked.image().wire().equals(lock.get("content_ref")),"Native dynamic dependency differs from its exact approved lock");
-        require("DependencyResolution".equals(resolution.get("kind"))&&locked.dependencyLock().wire().equals(resolution.get("lock_ref"))&&Objects.equals(lock.get("dependency_id"),resolution.get("dependency_id")),"Native dynamic dependency lacks actual D10 resolution");
-        Map<String,Object> actual=Json.object(resolution.get("actual_acquisition"));
-        require("FILE".equals(actual.get("kind"))&&locked.image().wire().equals(actual.get("content_ref"))&&target.id.equals(Json.object(resolution.get("target_profile")).get("id")),"Native dynamic dependency actual image or target differs from approval");
+        Map<String,Object> actual=R8NativeLinkBindings.verifyResolution(locked.image(),locked.dependencyLock(),lock,resolution,target,store.identity().wire(),store::readJson);
+        require("FILE".equals(actual.get("kind")),"Native dynamic dependency actual source kind differs from approval");
         for(String field:List.of("absolute_path","root_identity","file_identity"))require(actual.get(field) instanceof String value&&!value.isBlank(),"Native dynamic dependency lacks actual original file identity");
         store.verifyPresent(ContentRef.read(actual.get("proof_ref")));store.verifyPresent(ContentRef.read(resolution.get("authorization_ref")));
         // Match the native loader name to the approved original file identity or to an independently parsed install name below.
+    }
+    /** The complete candidate closure includes both independently installed and module-declared shared images. */
+    static List<LockedImage> installedAndResolved(R8EvidenceStore store,Target target,R8ModuleResolver.ResolvedGraph resolved,
+            List<LockedImage> installed,R8Budget.Profile budget,R8SymbolJson.Checkpoint check){
+        require(resolved.resolution().root().graph().target()==target,"Actual native dependency graph target differs");
+        Map<String,LockedImage> population=new LinkedHashMap<>();
+        for(LockedImage image:installed){check.check();verifyAcquisition(store,image,target);merge(population,target,image);}
+        for(R8ModuleResolver.Dependency dependency:resolved.resolution().dependencies()){
+            check.check();if(!"NATIVE_ARTIFACT".equals(dependency.identityKind())||!"SHARED".equals(R8TypedCore.text(dependency.declaration().syntax(),"kind")))continue;
+            ContentRef artifact=dependency.artifact();store.verifyPresent(artifact);
+            Map<String,Object> observed=R8NativeImageReader.readDependency(target,store.readVerified(artifact),budget.cap("artifact_bytes"),check);
+            String loader=imageName(target,observed);if(loader==null)loader=dependency.acquisition().path().getFileName().toString();
+            LockedImage acquired=LockedImage.acquired(loader,dependency);verifyAcquisition(store,acquired,target);merge(population,target,acquired);
+        }
+        return List.copyOf(population.values());
+    }
+    private static void merge(Map<String,LockedImage> population,Target target,LockedImage item){
+        LockedImage prior=population.putIfAbsent(name(target,item.loaderName()),item);
+        require(prior==null||prior.equals(item),"Ambiguous approved native dependency name: "+item.loaderName());
     }
     static Result inspect(R8EvidenceStore store,Target target,ArtifactKind kind,ContentRef linked,List<LockedImage> lockedImages,
                           R8Budget.Profile budget,String evidenceId,R8SymbolJson.Checkpoint checkpoint){

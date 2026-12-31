@@ -310,6 +310,16 @@ final class R8Budget {
         return reserveFileEntries(Set.of(stableRootIdentity),count);
     }
 
+    synchronized long remainingFileEntries(Set<String> coveringRootIdentities) {
+        if(coveringRootIdentities.isEmpty())throw new AicException("E_SCHEMA","Actual covering root identities required");
+        long remaining=remaining("total_file_count");
+        for(String root:coveringRootIdentities){
+            long cap=profile.cap("per_path_file_count"),used=filesByRootUsed.getOrDefault(root,0L),held=filesByRootReserved.getOrDefault(root,0L);
+            remaining=Math.min(remaining,used>=cap?0L:Math.max(0L,cap-used-held));
+        }
+        return remaining;
+    }
+
     synchronized FileReservation reserveFileEntries(Set<String> coveringRootIdentities,long count) {
         if (coveringRootIdentities.isEmpty() || count < 0)
             throw new AicException("E_SCHEMA","File reservation needs actual covering root identities");
