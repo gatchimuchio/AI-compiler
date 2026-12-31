@@ -190,6 +190,22 @@ final class R8NativeLinkContribution {
                     "Actual public export does not bind the selected staged object");
             var symbols=source.staged().plan().symbols().stream().filter(s->s.id().equals(symbolId)).toList();
             require(symbols.size()==1,"Actual public export selected symbol is absent");Symbol symbol=symbols.get(0);
+            if(export.machReexport()){
+                require(symbol.definition().equals("UNDEFINED")&&symbol.name().equals(export.providerName())
+                        &&Objects.equals(export.providerDependencyId(),proof.get("provider_dependency_id"))
+                        &&Objects.equals(export.providerInstallName(),proof.get("provider_install_name")),
+                        "Actual Mach-O re-export selected import differs from its exact provider contract");
+                List<Map<String,Object>> matches=Json.array(actual.get("exports")).stream().map(Json::object)
+                        .filter(row->export.name().equals(row.get("name"))&&export.providerInstallName().equals(row.get("provider"))
+                                &&export.providerName().equals(row.get("import_name"))&&row.get("provider_ordinal") instanceof String ordinal
+                                &&ordinal.matches("[1-9][0-9]*")&&row.get("resolver")==null).toList();
+                result.add(Json.obj("native_name",export.name(),"selected_symbol",id,"declaration_ref",export.actualDeclaration().wire(),
+                        "state",matches.size()==1?"OBSERVED":"UNKNOWN","selected_linked_address",null,"observed_export_addresses",List.of(),
+                        "provider_native_name",export.providerName(),"provider_dependency_id",export.providerDependencyId(),
+                        "provider_install_name",export.providerInstallName(),"observed_reexport_terminals",matches,
+                        "owner_evidence",proof.get("provider_dependency_lock_ref")));
+                continue;
+            }
             require(symbol.definition().equals("SECTION")&&symbol.name().equals(export.targetName())
                     &&symbol.visibility().equals(proof.get("visibility")),"Actual public export selected definition differs");
             Where at=where(placements,new SectionKey(objectId,symbol.sectionId()),symbol.offset(),symbol.size());

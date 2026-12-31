@@ -84,7 +84,7 @@ stage=$(mktemp -d "$build_dir/.aic-classes.XXXXXXXX")
 trap 'rm -r -- "$stage"' EXIT
 classes="$stage/classes"
 mkdir -- "$classes"
-"$javac_command" --release 17 -encoding UTF-8 -d "$classes" "$java_sources"/aic/*.java
+"$javac_command" --add-modules jdk.incubator.foreign --release 17 -encoding UTF-8 -d "$classes" "$java_sources"/aic/*.java
 resources="$root/src/main/resources/aic"
 cp -- "$resources/aic-0.2-card.txt" "$resources/aic-j-0.2-candidate.1-card.txt" \
     "$resources/aic-j-0.2-candidate.1.schema.json" "$resources/target-reference-snapshots.json" "$classes/aic/"

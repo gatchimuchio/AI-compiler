@@ -60,16 +60,19 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         }
     }
     record ExportBinding(R8ModuleResolver.ModuleKey declarationModule,String declarationId,String symbolId,String nativeName,
-                         String forwarderProviderName,String forwarderDependencyId,ContentRef proof){
+                         String nativeArtifactFormat,String forwarderProviderName,String forwarderDependencyId,ContentRef proof){
         ExportBinding(R8ModuleResolver.ModuleKey declarationModule,String declarationId,String symbolId,String nativeName,ContentRef proof){
-            this(declarationModule,declarationId,symbolId,nativeName,null,null,proof);
+            this(declarationModule,declarationId,symbolId,nativeName,null,null,null,proof);
         }
         ExportBinding{
             Objects.requireNonNull(declarationModule);id(declarationId);id(symbolId);R8ObjectModel.name(nativeName);Objects.requireNonNull(proof);
-            require((forwarderProviderName==null)==(forwarderDependencyId==null),"Native PE forwarder provider identity is partial");
+            require((nativeArtifactFormat==null)==(forwarderProviderName==null)&&(forwarderProviderName==null)==(forwarderDependencyId==null),"Native artifact re-export provider identity is partial");
+            require(nativeArtifactFormat==null||Set.of("PE_FORWARDER","MACHO_REEXPORT").contains(nativeArtifactFormat),"Native artifact re-export target format is unsupported");
             if(forwarderProviderName!=null){R8ObjectModel.name(forwarderProviderName);id(forwarderDependencyId);}
         }
-        boolean peForwarder(){return forwarderProviderName!=null;}
+        boolean nativeArtifactReexport(){return nativeArtifactFormat!=null;}
+        boolean peForwarder(){return "PE_FORWARDER".equals(nativeArtifactFormat);}
+        boolean machReexport(){return "MACHO_REEXPORT".equals(nativeArtifactFormat);}
     }
     private record ForeignDataExport(R8ModuleResolver.ModuleKey module,Decl declaration,String importId,String globalId,
                                      String symbolId,ContentRef proof){}
@@ -464,7 +467,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                     terminal.id(),source,name,binding,visibility));
         }
     }
-    /** Bind PE shared-artifact re-exports to the exact D10 import and locked DLL export. */
+    /** Bind native shared-artifact re-exports to the exact D10 import and locked provider export. */
     void bindNativeArtifactReexports(R8ModuleResolver.ResolvedGraph resolved){
         mutable();require(nativeModule!=null,"Native declarations must precede native-artifact re-exports");
         List<Map<String,Object>> rows=Json.array(store.readJson(resolved.graphRef()).get("symbol_table")).stream().map(Json::object).toList();
@@ -473,23 +476,24 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             if(!R8TypedCore.text(reference,"kind").equals("IMPORT"))continue;
             String importId=R8TypedCore.text(reference,"id");R8ModuleResolver.Import imported=nativeImportResolutions.get(importId);
             if(imported==null||!imported.dependency().identityKind().equals("NATIVE_ARTIFACT"))continue;
-            if(!windows()||!R8TypedCore.text(imported.dependency().declaration().syntax(),"kind").equals("SHARED"))
+            boolean pe=windows(),mach=mach();
+            if((!pe&&!mach)||!R8TypedCore.text(imported.dependency().declaration().syntax(),"kind").equals("SHARED"))
                 throw unavailable("External native re-export requires a target-specific admitted forwarding implementation");
             R8ModuleResolver.NativeSymbol provider=imported.nativeSymbol();SymbolSpec actualImport=imports.get(importId);
-            require(provider!=null&&actualImport!=null&&imported.module()==null,"Actual PE re-export lacks its exact native import symbol");
+            require(provider!=null&&actualImport!=null&&imported.module()==null,"Actual native re-export lacks its exact native import symbol");
             String providerKind=R8TypedCore.text(imported.declaration().syntax(),"kind");
             require(Set.of("FUNCTION","DATA").contains(providerKind)&&Set.of("GLOBAL","WEAK").contains(provider.linkage())
-                    &&provider.name().equals(imported.expected().get("name")),"Actual PE re-export provider kind or native name differs from D10");
+                    &&provider.name().equals(imported.expected().get("name")),"Actual native re-export provider kind or native name differs from D10");
             String exportName=nativeSpelling(R8TypedCore.text(export.syntax(),"name"));
             List<Map<String,Object>> declared=rows.stream().filter(row->nativeModule.key().moduleId().equals(row.get("module_id"))
                     &&export.id().equals(row.get("internal_id"))).toList();
-            require(declared.size()==1,"Actual PE re-export has no unique retained D10 export declaration");Map<String,Object> row=declared.get(0);
+            require(declared.size()==1,"Actual native re-export has no unique retained D10 export declaration");Map<String,Object> row=declared.get(0);
             Map<String,Object> definition=Json.object(row.get("definition"));
             require(exportName.equals(known(row.get("external_name")))&&R8TypedCore.text(export.syntax(),"visibility").equals(row.get("visibility"))
                     &&"KNOWN".equals(definition.get("kind"))&&imported.evidence().wire().equals(definition.get("value")),
-                    "Actual PE re-export name, visibility or imported D10 declaration differs");
+                    "Actual native re-export name, visibility or imported D10 declaration differs");
             String dependencyId=R8NativeLinkBindings.dependencyId(imported.dependency());
-            ContentRef actual=evidence("pe-native-artifact-reexport",Json.obj("kind","NATIVE_PE_FORWARDER_REEXPORT_DECLARATION",
+            ContentRef actual=evidence(pe?"pe-native-artifact-reexport":"mach-native-artifact-reexport",Json.obj("kind",pe?"NATIVE_PE_FORWARDER_REEXPORT_DECLARATION":"NATIVE_MACHO_EXTERNAL_ARTIFACT_REEXPORT_DECLARATION",
                     "target",target.id,"resolved_graph_ref",resolved.graphRef().wire(),"declared_module",nativeModule.key().wire(),
                     "declared_export_id",export.id(),"declared_import_id",importId,"actual_import_resolution_ref",imported.evidence().wire(),
                     "provider_dependency_id",dependencyId,"provider_dependency_resolution_ref",imported.dependency().proof().wire(),
@@ -1421,26 +1425,28 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         }
         for(NativeArtifactReexport export:nativeArtifactReexports){
             check.check();proof(export.proof());Map<String,Object> source=store.readJson(export.proof());
-            require("NATIVE_PE_FORWARDER_REEXPORT_DECLARATION".equals(source.get("kind"))
+            boolean pe=windows(),mach=mach();String expectedKind=pe?"NATIVE_PE_FORWARDER_REEXPORT_DECLARATION":"NATIVE_MACHO_EXTERNAL_ARTIFACT_REEXPORT_DECLARATION";
+            require((pe||mach)&&expectedKind.equals(source.get("kind"))
                     &&nativeModule.key().wire().equals(source.get("declared_module"))
                     &&export.declaration().id().equals(source.get("declared_export_id"))
                     &&export.importId().equals(source.get("declared_import_id"))
                     &&export.dependencyId().equals(source.get("provider_dependency_id"))
                     &&export.providerName().equals(source.get("provider_native_name"))
                     &&export.providerKind().equals(source.get("provider_kind"))
-                    &&export.exportName().equals(source.get("export_name")),"Actual PE forwarder re-export provenance differs");
+                    &&export.exportName().equals(source.get("export_name")),"Actual native artifact re-export provenance differs");
             R8ObjectWriter.SymbolInput input=output.get(export.symbolId());
             require(input!=null&&input.symbol().definition().equals("UNDEFINED")
-                    &&input.symbol().name().equals(export.providerKind().equals("DATA")?"__imp_"+export.providerName():export.providerName()),
-                    "Actual PE forwarder does not bind its selected native import symbol");
+                    &&input.symbol().name().equals(pe&&export.providerKind().equals("DATA")?"__imp_"+export.providerName():export.providerName()),
+                    "Actual native artifact re-export does not bind its selected native import symbol");
             ContentRef actual=evidence("native-export-binding",Json.obj("kind","NATIVE_EXPORT_BINDING",
                     "declared_module",nativeModule.key().wire(),"declared_export_id",export.declaration().id(),
                     "declared_symbol_kind","IMPORT","declared_symbol_id",export.importId(),"resolved_owner_global_id",null,
                     "resolved_owner_function_id",null,"actual_symbol_plan",input.planRef().wire(),
-                    "native_forwarder_provider_name",export.providerName(),"native_forwarder_dependency_id",export.dependencyId(),
+                    "native_artifact_format",pe?"PE_FORWARDER":"MACHO_REEXPORT","native_artifact_provider_name",export.providerName(),"native_artifact_dependency_id",export.dependencyId(),
+                    "native_forwarder_provider_name",pe?export.providerName():null,"native_forwarder_dependency_id",pe?export.dependencyId():null,
                     "actual_binding_proof",export.proof().wire()));
             exportBindings.add(new ExportBinding(nativeModule.key(),export.declaration().id(),input.symbol().id(),export.exportName(),
-                    export.providerName(),export.dependencyId(),actual));
+                    pe?"PE_FORWARDER":"MACHO_REEXPORT",export.providerName(),export.dependencyId(),actual));
         }
     }
     List<ExportBinding> exportBindings(){require(finalSymbols!=null,"Actual native export symbol plans have not been finalized");return List.copyOf(exportBindings);}

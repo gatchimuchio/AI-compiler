@@ -34,12 +34,26 @@ final class R8NativeLinkCommand {
     record Tool(Path executable,ContentRef identity,ContentRef executableBytes,ContentRef actualQualification){
         Tool{path(executable);Objects.requireNonNull(identity);Objects.requireNonNull(executableBytes);Objects.requireNonNull(actualQualification);}
     }
-    record Export(String name,String targetName,String version,Integer ordinal,boolean noName,ContentRef actualDeclaration){
+    record Export(String name,String targetName,String version,Integer ordinal,boolean noName,ContentRef actualDeclaration,
+                  String nativeArtifactFormat,String providerName,String providerDependencyId,String providerInstallName,String declarationId){
+        Export(String name,String targetName,String version,Integer ordinal,boolean noName,ContentRef actualDeclaration){
+            this(name,targetName,version,ordinal,noName,actualDeclaration,null,null,null,null,null);
+        }
         Export{
             atom(name);atom(targetName);if(version!=null)atom(version);Objects.requireNonNull(actualDeclaration);
             require(ordinal==null||ordinal>0&&ordinal<=65535,"Native exported ordinal outside exact PE range");require(!noName||ordinal!=null,"NONAME export lacks actual ordinal");
+            require((nativeArtifactFormat==null)==(providerName==null)&&(providerName==null)==(providerDependencyId==null)
+                    &&(providerDependencyId==null)==(providerInstallName==null)&&(providerInstallName==null)==(declarationId==null),
+                    "Native artifact re-export identity is partial");
+            require(nativeArtifactFormat==null||Set.of("PE_FORWARDER","MACHO_REEXPORT").contains(nativeArtifactFormat),"Unsupported native artifact re-export format");
+            if(providerName!=null){atom(providerName);atom(providerInstallName);atom(declarationId);}
         }
-        Map<String,Object> wire(){return Json.obj("name",name,"target_name",targetName,"version",version,"ordinal",ordinal==null?null:Integer.toString(ordinal),"noname",noName,"declaration_ref",actualDeclaration.wire());}
+        boolean nativeArtifactReexport(){return nativeArtifactFormat!=null;}
+        boolean peForwarder(){return "PE_FORWARDER".equals(nativeArtifactFormat);}
+        boolean machReexport(){return "MACHO_REEXPORT".equals(nativeArtifactFormat);}
+        Map<String,Object> wire(){return Json.obj("name",name,"target_name",targetName,"version",version,"ordinal",ordinal==null?null:Integer.toString(ordinal),"noname",noName,
+                "declaration_ref",actualDeclaration.wire(),"native_artifact_format",nativeArtifactFormat,"provider_name",providerName,
+                "provider_dependency_id",providerDependencyId,"provider_install_name",providerInstallName,"declared_export_id",declarationId);}
     }
     record Startup(String entry,String imageName,Path sdkRoot,ContentRef sdkIdentity,ContentRef loaderIdentity,
                    ContentRef startupAndExport,List<Export> exports,Input exportFile){
@@ -87,17 +101,26 @@ final class R8NativeLinkCommand {
             require(shared||"_main".equals(startup.entry()),"Actual Mach-O startup does not bind exact _main");
         }
         Map<String,Object> qualification=store.readJson(tool.actualQualification());
-        List<String> arguments=exactArguments(target,kind,startup.entry(),startup.imageName(),startup.sdkRoot(),startup.exportFile()==null?null:startup.exportFile().argumentPath(),ordered.stream().map(Input::argumentPath).toList(),destination,mapDestination,qualification);
+        List<String> arguments=exactArguments(target,kind,startup.entry(),startup.imageName(),startup.sdkRoot(),startup.exportFile()==null?null:startup.exportFile().argumentPath(),startup.exports(),ordered.stream().map(Input::argumentPath).toList(),destination,mapDestination,qualification);
         return new Command(target,kind,tool,arguments,ordered,startup,destination,mapDestination);
     }
 
     /** Reconstructed again by the trusted controller from actual retained inputs and installed tool qualification. */
-    static List<String> exactArguments(Target target,ArtifactKind kind,String entry,String imageName,Path sdkRoot,Path exports,
+    static List<String> exactArguments(Target target,ArtifactKind kind,String entry,String imageName,Path sdkRoot,Path exports,List<Export> declarations,
                                        List<Path> ordered,Path destination,Path mapDestination,Map<String,Object> qualification){
         require(kind==ArtifactKind.EXE||kind==ArtifactKind.SHARED_LIBRARY,"Native tool link applies only to executable/shared image");
         boolean shared=kind==ArtifactKind.SHARED_LIBRARY,elf=target==Target.T_LX||target==Target.T_LA||target==Target.T_LR,windows=target==Target.T_WX||target==Target.T_WA;
         require(!ordered.isEmpty()&&!destination.equals(mapDestination),"Native link requires exact inputs and distinct outputs");
         if(shared){atom(imageName);path(exports);}else require(exports==null,"Executable link contains an undeclared export file");
+        Set<String> reexportIds=new LinkedHashSet<>();
+        for(Export declaration:declarations)if(declaration.nativeArtifactReexport()){
+            require(shared&&(declaration.peForwarder()?windows:(target==Target.T_MX||target==Target.T_MA))
+                    &&reexportIds.add(declaration.declarationId()),"Native artifact re-export does not match its exact shared-library target or repeats a declaration");
+            if(declaration.peForwarder())require(declaration.targetName().equals(declaration.providerInstallName()+"."+declaration.providerName()),
+                    "PE forwarder target differs from its exact provider module and symbol");
+            if(declaration.machReexport())require(declaration.targetName().equals(declaration.providerName()),
+                    "Mach-O re-export alias source differs from its exact provider native symbol");
+        }
         if(elf)require(shared||"_start".equals(entry),"Actual ELF startup entry differs");else if(windows)require(shared?entry!=null:"mainCRTStartup".equals(entry),"Actual Windows startup entry differs");else{path(sdkRoot);require(shared||"_main".equals(entry),"Actual Mach startup entry differs");}
         Map<String,Object> row=Json.object(Json.parse(R8Product.current().exactRowAsset(TABLE,"id",target.id+"/"+kind.name())));
         require("OS_NATIVE_LINKER".equals(row.get("link_mode")),"Artifact target row has no admitted native linker");Map<String,Object> args=Json.object(row.get("target_specific_args"));
@@ -109,7 +132,7 @@ final class R8NativeLinkCommand {
         String mapFlag=elf?"-Map=":windows?"/MAP:":"-map";
         String mapFormat=elf?"GNU_LD_MAP/1":windows?"MSVC_LINK_MAP/1":"LD64_MAP/1";
         fact(mapFlag.equals(qualification.get("actual_link_map_option"))&&mapFormat.equals(qualification.get("actual_link_map_format")),"Actual native linker map option and format qualification unavailable");
-        List<String> arguments=new ArrayList<>();boolean addedInputs=false,extraAdded=false;
+        List<String> arguments=new ArrayList<>();boolean addedInputs=false,extraAdded=false,sawMachExportList=false,insertedMachAliases=false;
         for(Object raw:Json.array(row.get("candidate_native_link_argv"))){
             String token=Json.text(raw);
             if(token.startsWith("<ordered_")||token.startsWith("<generated_objects_")){
@@ -120,10 +143,19 @@ final class R8NativeLinkCommand {
             if(elf&&token.equals("-o")){
                 require(!extraAdded,"Native linker target extra-option placement repeated");for(Object flag:Json.array(args.get("extra_flags")))arguments.add(Json.text(flag));extraAdded=true;
             }
+            if((target==Target.T_MX||target==Target.T_MA)&&shared&&token.equals("<exact_exports_file>"))sawMachExportList=true;
+            if((target==Target.T_MX||target==Target.T_MA)&&shared&&token.equals("-fixup_chains")){
+                require(sawMachExportList&&!insertedMachAliases,"Mach-O re-export aliases must follow the exact public export list and precede fixup chains");
+                List<Export> aliases=declarations.stream().filter(Export::machReexport).filter(d->!d.name().equals(d.targetName()))
+                        .sorted(java.util.Comparator.comparing(Export::declarationId)).toList();
+                for(Export alias:aliases){arguments.add("-alias");arguments.add(alias.providerName());arguments.add(alias.name());}
+                insertedMachAliases=true;
+            }
             for(var substitution:values.entrySet())token=token.replace(substitution.getKey(),substitution.getValue());
             require(!token.contains("<")&&!token.contains(">")&&token.indexOf(0)<0,"Unbound native linker template argument");arguments.add(token);
         }
         require(addedInputs&&(!elf||extraAdded),"Actual native linker arguments omit adopted target input or extra-option population");
+        require((target!=Target.T_MX&&target!=Target.T_MA)||!shared||insertedMachAliases,"Mach-O shared linker profile has no exact alias insertion boundary");
         return List.copyOf(arguments);
     }
 
@@ -136,12 +168,39 @@ final class R8NativeLinkCommand {
         return renderExports(target,image,exports);
     }
     static void verifyExportDeclaration(Export export,Map<String,Object> declaration){
+        if("ACTUAL_NATIVE_MACHO_REEXPORT_EXPORT".equals(declaration.get("kind"))){
+            Map<String,Object> artifact=Json.object(declaration.get("provider_artifact_ref"));
+            Map<String,Object> providerExport=Json.object(declaration.get("provider_native_export"));
+            List<Object> actual=Json.array(declaration.get("actual_declarations"));
+            require(export.machReexport()&&"SELECTED".equals(declaration.get("state"))
+                    &&Set.of("T-MX","T-MA").contains(declaration.get("target"))
+                    &&export.name().equals(declaration.get("native_name"))&&export.targetName().equals(declaration.get("actual_symbol_name"))
+                    &&Objects.equals(export.version(),declaration.get("version"))&&export.version()==null&&export.ordinal()==null
+                    &&declaration.get("ordinal")==null&&!export.noName()&&Boolean.FALSE.equals(declaration.get("noname"))
+                    &&export.declarationId().equals(declaration.get("declared_export_id"))
+                    &&export.providerName().equals(declaration.get("provider_native_name"))
+                    &&export.providerDependencyId().equals(declaration.get("provider_dependency_id"))
+                    &&export.providerInstallName().equals(declaration.get("provider_install_name"))
+                    &&export.targetName().equals(export.providerName())&&export.providerName().equals(providerExport.get("name"))
+                    &&providerExport.get("address")!=null&&providerExport.get("provider")==null&&providerExport.get("resolver")==null
+                    &&declaration.get("provider_resolution_ref")!=null&&declaration.get("provider_dependency_lock_ref")!=null
+                    &&declaration.get("provider_native_declaration_ref")!=null&&declaration.get("d10_reexport_declaration_ref")!=null
+                    &&Objects.equals(artifact.get("sha256"),declaration.get("provider_sha256"))
+                    &&declaration.get("selected_symbol")!=null&&declaration.get("selected_object_ref")!=null
+                    &&declaration.get("selected_object_observation_ref")!=null&&declaration.get("actual_selection_ref")!=null
+                    &&actual.size()==1&&Objects.equals(Json.object(actual.get(0)).get("symbol"),declaration.get("selected_symbol"))
+                    &&Json.object(actual.get(0)).get("declaration_ref")!=null&&Json.object(actual.get(0)).get("original_symbol_plan_ref")!=null,
+                    "Mach-O re-export proof does not bind one selected import to its exact locked provider export");
+            return;
+        }
         if("ACTUAL_NATIVE_PE_FORWARDER_EXPORT".equals(declaration.get("kind"))){
             Map<String,Object> artifact=Json.object(declaration.get("provider_artifact_ref"));
             Map<String,Object> providerExport=Json.object(declaration.get("provider_native_export"));
             List<Object> actual=Json.array(declaration.get("actual_declarations"));
-            require("SELECTED".equals(declaration.get("state"))&&Set.of("T-WX","T-WA").contains(declaration.get("target"))
+            require(export.peForwarder()&&"SELECTED".equals(declaration.get("state"))&&Set.of("T-WX","T-WA").contains(declaration.get("target"))
                     &&export.name().equals(declaration.get("native_name"))&&export.targetName().equals(declaration.get("actual_symbol_name"))
+                    &&export.declarationId().equals(declaration.get("declared_export_id"))&&export.providerName().equals(declaration.get("forwarder_name"))
+                    &&export.providerDependencyId().equals(declaration.get("provider_dependency_id"))&&export.providerInstallName().equals(declaration.get("forwarder_module"))
                     &&export.targetName().equals(declaration.get("forwarder_target"))
                     &&export.targetName().equals(declaration.get("forwarder_module")+"."+declaration.get("forwarder_name"))
                     &&Objects.equals(export.version(),declaration.get("version"))&&export.version()==null&&export.ordinal()==null
@@ -185,7 +244,9 @@ final class R8NativeLinkCommand {
                 require(image.matches("[A-Za-z0-9_.-]+"),"Invalid exact PE library image name");result.append("LIBRARY ").append(image).append("\nEXPORTS\n");
                 for(Export export:exports){require(export.version()==null,"PE export cannot substitute ELF symbol version");result.append("  ").append(peName(export.name()));if(!export.name().equals(export.targetName()))result.append('=').append(peName(export.targetName()));if(export.ordinal()!=null)result.append(" @").append(export.ordinal());if(export.noName())result.append(" NONAME");result.append('\n');}
             }
-            case T_MX,T_MA->{for(Export export:exports){require(export.version()==null&&export.ordinal()==null&&!export.noName()&&export.name().equals(export.targetName())&&!export.name().matches(".*[\\s*?\\[\\]]+.*"),"Mach-O export list requires exact literal native symbol name");result.append(export.name()).append('\n');}}
+            case T_MX,T_MA->{for(Export export:exports){require(export.version()==null&&export.ordinal()==null&&!export.noName()
+                    &&(export.machReexport()||export.name().equals(export.targetName()))&&!export.name().matches(".*[\\s*?\\[\\]]+.*"),
+                    "Mach-O export list requires exact literal public symbol name");result.append(export.name()).append('\n');}}
         }
         return result.toString().getBytes(StandardCharsets.UTF_8);
     }

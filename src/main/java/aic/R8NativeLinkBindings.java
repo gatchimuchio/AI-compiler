@@ -320,33 +320,53 @@ final class R8NativeLinkBindings {
                 if(selected.dependency().module()==null)require(abi.equals(locks.get(dependencyId(selected.dependency())).lock().abiSha256()),"Actual imported symbol ABI differs from admitted native dependency ABI");
                 dependency=dependencyId(selected.dependency());declaration=selected.evidence();version=version(Json.object(selected.expected().get("symbol_version")));
                 if(input.signature().present())store.verifyPresent(input.signature());else throw unavailable("Actual native imported symbol typed signature/type evidence unavailable");
-                if(!exports.isEmpty())for(var export:exports)
-                    verifyPeForwarderExport(store,target,resolved,owner,input,rows,locks,selected,export);
+                if(!exports.isEmpty())for(var export:exports){
+                    if(export.peForwarder())verifyPeForwarderExport(store,target,resolved,owner,input,rows,locks,selected,export);
+                    else if(export.machReexport())verifyMachReexportExport(store,target,resolved,owner,input,rows,locks,selected,export);
+                    else throw invalid("Actual native import export binding is not an admitted artifact re-export");
+                }
             }else if(!exports.isEmpty()){
-                require(exports.stream().noneMatch(R8NativeSectionProducer.ExportBinding::peForwarder),
-                        "PE forwarder is not an actual emitted native import reference");
+                require(exports.stream().noneMatch(R8NativeSectionProducer.ExportBinding::nativeArtifactReexport),
+                        "Native artifact re-export is not an actual emitted native import reference");
                 for(var export:exports){
                     store.verifyPresent(export.proof());Map<String,Object> binding=store.readJson(export.proof());
                     require("NATIVE_EXPORT_BINDING".equals(binding.get("kind"))&&export.declarationId().equals(binding.get("declared_export_id"))
                             &&input.planRef().wire().equals(binding.get("actual_symbol_plan"))
-                            &&(export.peForwarder()?Objects.equals(export.forwarderProviderName(),binding.get("native_forwarder_provider_name"))
-                            &&Objects.equals(export.forwarderDependencyId(),binding.get("native_forwarder_dependency_id"))
+                            &&(export.nativeArtifactReexport()?Objects.equals(export.nativeArtifactFormat(),binding.get("native_artifact_format"))
+                            &&Objects.equals(export.forwarderProviderName(),binding.get("native_artifact_provider_name"))
+                            &&Objects.equals(export.forwarderDependencyId(),binding.get("native_artifact_dependency_id"))
                             :symbol.name().equals(export.nativeName())),"Actual native export proof refers to different typed symbol plan");
                     require(export.declarationModule().wire().equals(binding.get("declared_module"))
                             &&resolved.resolution().modules().stream().anyMatch(m->m.key().equals(export.declarationModule())),
                             "Actual native export declaring module differs from D10");
                     Map<String,Object> candidate=symbolRow(rows,export.declarationModule().moduleId(),export.declarationId());
                     String kind=Json.text(binding.get("declared_symbol_kind"));
-                    boolean peForwarder=export.peForwarder();
-                    boolean callableReexport=kind.equals("IMPORT")&&symbol.kind().equals("FUNCTION")&&!peForwarder;
-                    String id=Json.text(kind.equals("IMPORT")?binding.get(peForwarder?"declared_symbol_id":callableReexport?"resolved_owner_function_id":"resolved_owner_global_id"):binding.get("declared_symbol_id"));
+                    boolean peForwarder=export.peForwarder(),machReexport=export.machReexport(),nativeArtifactReexport=export.nativeArtifactReexport();
+                    boolean callableReexport=kind.equals("IMPORT")&&symbol.kind().equals("FUNCTION")&&!nativeArtifactReexport;
+                    String id=Json.text(kind.equals("IMPORT")?binding.get(nativeArtifactReexport?"declared_symbol_id":callableReexport?"resolved_owner_function_id":"resolved_owner_global_id"):binding.get("declared_symbol_id"));
                     String name=knownText(candidate.get("external_name"));
-                    require(name!=null&&(peForwarder?nativeName(target,name).equals(export.nativeName()):nativeName(target,name).equals(symbol.name())),
+                    require(name!=null&&(nativeArtifactReexport?nativeName(target,name).equals(export.nativeName()):nativeName(target,name).equals(symbol.name())),
                             "Actual exported symbol spelling differs from D10 declaration");
                     Map<String,Object> effectiveRow=candidate;String effectiveName=name;
                     if(kind.equals("IMPORT")){
                         ContentRef route=ContentRef.read(binding.get("actual_binding_proof"));store.verifyPresent(route);Map<String,Object> actual=store.readJson(route);
-                        if(peForwarder){
+                        if(machReexport){
+                            List<R8ModuleResolver.Import> importedMatches=resolved.resolution().imports().stream()
+                                    .filter(i->i.declaration().id().equals(id)&&resolved.resolution().modules().stream()
+                                            .anyMatch(m->m.key().equals(export.declarationModule())&&m.graph()==i.owner())).toList();
+                            require(importedMatches.size()==1,"Actual Mach-O re-export does not bind one exact D10 native import");
+                            R8ModuleResolver.Import imported=importedMatches.get(0);R8ModuleResolver.NativeSymbol provider=imported.nativeSymbol();
+                            require(provider!=null&&provider.nativeName().equals(export.forwarderProviderName())
+                                    &&dependencyId(imported.dependency()).equals(export.forwarderDependencyId()),
+                                    "Actual Mach-O re-export import differs from its exact provider identity");
+                            effectiveRow=symbolRow(rows,export.declarationModule().moduleId(),id);effectiveName=provider.nativeName();
+                            Map<String,Object> importDefinition=Json.object(effectiveRow.get("definition"));
+                            require("IMPORT".equals(effectiveRow.get("linkage"))&&"KNOWN".equals(importDefinition.get("kind"))
+                                    &&imported.evidence().wire().equals(importDefinition.get("value"))
+                                    &&Objects.equals(Json.object(effectiveRow.get("type_or_signature")).get("sha256"),Json.object(candidate.get("type_or_signature")).get("sha256"))
+                                    &&Objects.equals(effectiveRow.get("abi"),candidate.get("abi"))&&provider.linkage().equals(candidate.get("linkage")),
+                                    "Actual Mach-O re-export import signature or ABI differs from its public declaration");
+                        }else if(peForwarder){
                             List<R8ModuleResolver.Import> importedMatches=resolved.resolution().imports().stream()
                                     .filter(i->i.declaration().id().equals(id)&&resolved.resolution().modules().stream()
                                             .anyMatch(m->m.key().equals(export.declarationModule())&&m.graph()==i.owner())).toList();
@@ -511,6 +531,65 @@ final class R8NativeLinkBindings {
         long matches=Json.array(providerLock.observation().get("exports")).stream().map(Json::object)
                 .filter(row->provider.nativeName().equals(row.get("name"))&&exportKind.equals(row.get("kind"))).count();
         require(matches==1,"Actual PE forwarder provider image lacks one direct export of the declared type");
+    }
+
+    private static void verifyMachReexportExport(R8EvidenceStore store,Target target,R8ModuleResolver.ResolvedGraph resolved,
+            ObjectEvidence owner,R8ObjectWriter.SymbolInput input,List<Map<String,Object>> rows,Map<String,ActualLock> locks,
+            R8ModuleResolver.Import imported,R8NativeSectionProducer.ExportBinding export){
+        Symbol symbol=input.symbol();store.verifyPresent(export.proof());Map<String,Object> binding=store.readJson(export.proof());
+        require(export.machReexport()&&(target==Target.T_MX||target==Target.T_MA)&&owner.module()!=null
+                &&export.declarationModule().equals(owner.module())&&export.symbolId().equals(symbol.id())&&symbol.definition().equals("UNDEFINED")
+                &&"NATIVE_EXPORT_BINDING".equals(binding.get("kind"))&&export.declarationId().equals(binding.get("declared_export_id"))
+                &&export.declarationModule().wire().equals(binding.get("declared_module"))&&input.planRef().wire().equals(binding.get("actual_symbol_plan"))
+                &&"MACHO_REEXPORT".equals(binding.get("native_artifact_format"))
+                &&export.forwarderProviderName().equals(binding.get("native_artifact_provider_name"))
+                &&export.forwarderDependencyId().equals(binding.get("native_artifact_dependency_id")),
+                "Actual Mach-O re-export proof differs from its emitted native import");
+        ContentRef route=ContentRef.read(binding.get("actual_binding_proof"));store.verifyPresent(route);Map<String,Object> actual=store.readJson(route);
+        R8ModuleResolver.NativeSymbol provider=imported.nativeSymbol();String kind=R8TypedCore.text(imported.declaration().syntax(),"kind");
+        String dependencyId=dependencyId(imported.dependency());
+        require("NATIVE_MACHO_EXTERNAL_ARTIFACT_REEXPORT_DECLARATION".equals(actual.get("kind"))
+                &&resolved.graphRef().wire().equals(actual.get("resolved_graph_ref"))&&target.id.equals(actual.get("target"))
+                &&export.declarationId().equals(actual.get("declared_export_id"))&&imported.declaration().id().equals(actual.get("declared_import_id"))
+                &&provider!=null&&imported.module()==null&&imported.dependency().identityKind().equals("NATIVE_ARTIFACT")
+                &&R8TypedCore.text(imported.dependency().declaration().syntax(),"kind").equals("SHARED")
+                &&provider.nativeName().equals(export.forwarderProviderName())&&dependencyId.equals(export.forwarderDependencyId())
+                &&dependencyId.equals(actual.get("provider_dependency_id"))
+                &&imported.dependency().proof().wire().equals(actual.get("provider_dependency_resolution_ref"))
+                &&imported.dependency().artifact().wire().equals(actual.get("provider_artifact_ref"))
+                &&provider.declaration().wire().equals(actual.get("provider_native_declaration_ref"))
+                &&provider.nativeName().equals(actual.get("provider_native_name"))&&kind.equals(actual.get("provider_kind"))
+                &&export.nativeName().equals(actual.get("export_name")),
+                "Actual Mach-O re-export does not retain one exact shared-artifact provider declaration");
+        List<Map<String,Object>> declared=rows.stream().filter(row->export.declarationModule().moduleId().equals(row.get("module_id"))
+                &&export.declarationId().equals(row.get("internal_id"))).toList();
+        require(declared.size()==1,"Actual Mach-O re-export D10 export declaration is absent or ambiguous");Map<String,Object> candidate=declared.get(0);
+        R8ModuleResolver.Module module=resolved.resolution().modules().stream().filter(m->m.key().equals(export.declarationModule())).findFirst().orElse(null);
+        Decl declaration=module==null?null:module.graph().exports().get(export.declarationId());
+        require(declaration!=null&&candidate.equals(actual.get("d10_export_symbol"))
+                &&export.nativeName().equals(nativeName(target,Json.text(candidate.get("external_name"))))
+                &&export.nativeName().equals(nativeName(target,R8TypedCore.text(declaration.syntax(),"name")))
+                &&R8TypedCore.text(declaration.syntax(),"visibility").equals(candidate.get("visibility"))
+                &&"KNOWN".equals(Json.object(candidate.get("definition")).get("kind"))
+                &&imported.evidence().wire().equals(Json.object(candidate.get("definition")).get("value")),
+                "Actual Mach-O re-export public name or D10 import declaration differs");
+        Map<String,Object> importRow=symbolRow(rows,export.declarationModule().moduleId(),imported.declaration().id());
+        Map<String,Object> importDefinition=Json.object(importRow.get("definition"));
+        require("IMPORT".equals(importRow.get("linkage"))&&"KNOWN".equals(importDefinition.get("kind"))
+                &&imported.evidence().wire().equals(importDefinition.get("value"))
+                &&Objects.equals(Json.object(importRow.get("type_or_signature")).get("sha256"),Json.object(candidate.get("type_or_signature")).get("sha256"))
+                &&Objects.equals(importRow.get("abi"),candidate.get("abi"))&&provider.linkage().equals(candidate.get("linkage")),
+                "Actual Mach-O re-export import signature or ABI differs from its public declaration");
+        ActualLock providerLock=locks.get(dependencyId);
+        require(providerLock!=null&&providerLock.role().equals("LOCKED_LIBRARY")&&providerLock.artifact().equals(imported.dependency().artifact())
+                &&providerLock.proof().equals(imported.dependency().lock())&&providerLock.resolution().equals(imported.dependency().proof())
+                &&"MACHO64".equals(providerLock.observation().get("format"))&&target.id.equals(providerLock.observation().get("target")),
+                "Actual Mach-O re-export lacks its exact locked provider dylib");
+        Map<String,Object> providerLoader=Json.object(providerLock.observation().get("loader"));
+        require(providerLoader.get("install_name") instanceof String name&&!name.isBlank(),"Actual Mach-O provider has no exact install name");
+        long direct=Json.array(providerLock.observation().get("exports")).stream().map(Json::object)
+                .filter(row->provider.nativeName().equals(row.get("name"))&&row.get("address")!=null&&row.get("provider")==null&&row.get("resolver")==null).count();
+        require(direct==1,"Actual Mach-O provider dylib lacks one direct named export");
     }
 
     /** A direct address must bind an actual static definition, never a DLL import slot or an unindexed member. */

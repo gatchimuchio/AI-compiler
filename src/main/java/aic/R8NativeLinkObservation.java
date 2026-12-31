@@ -73,9 +73,20 @@ final class R8NativeLinkObservation {
             List<Map<String,Object>> matching=remaining.stream().filter(row->{
                 if(windows(target)){Object name=row.get("name");return Objects.equals(expected.noName()?null:expected.name(),name)&&(expected.ordinal()==null||Integer.toString(expected.ordinal()).equals(row.get("ordinal")))&&row.get("forwarder")==null;}
                 if(elf(target))return expected.name().equals(row.get("name"))&&Objects.equals(expected.version(),row.get("version"));
+                if(expected.machReexport())return exactMachReexport(row,expected,loader);
                 return expected.name().equals(row.get("name"))&&row.get("provider")==null&&row.get("resolver")==null;
             }).toList();require(matching.size()==1,"Native public export absent or ambiguous: "+expected.name());remaining.remove(matching.get(0));
         }
         require(remaining.isEmpty(),"Native image exposes symbols outside the exact approved export declarations");
+    }
+    private static boolean exactMachReexport(Map<String,Object> row,R8NativeLinkCommand.Export expected,Map<String,Object> loader){
+        if(!expected.name().equals(row.get("name"))||!expected.providerInstallName().equals(row.get("provider"))
+                ||!expected.providerName().equals(row.get("import_name"))||row.get("resolver")!=null
+                ||!(row.get("provider_ordinal") instanceof String ordinal)||!ordinal.matches("[1-9][0-9]*"))return false;
+        int index;try{index=Integer.parseInt(ordinal)-1;}catch(NumberFormatException failure){return false;}
+        List<Object> dependencies=Json.array(loader.getOrDefault("dependency_commands",List.of()));
+        if(index<0||index>=dependencies.size())return false;
+        Map<String,Object> dependency=Json.object(dependencies.get(index));
+        return ordinal.equals(dependency.get("ordinal"))&&expected.providerInstallName().equals(dependency.get("name"));
     }
 }
