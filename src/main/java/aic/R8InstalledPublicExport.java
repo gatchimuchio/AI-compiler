@@ -13,7 +13,9 @@ import aic.R8TypedCore.*;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import java.util.function.Supplier;
 import static aic.R8NativeGuardLowering.*;
@@ -21,6 +23,10 @@ import static aic.R8NativeGuardLowering.*;
 /** Installed native export conversion and guarded fixed-value boundary. */
 final class R8InstalledPublicExport implements R8NativePublicWrapper.Provider {
     private final R8InstalledPrivateFrames frames;
+    private CopyContext copying;
+    private final Map<R8NativeAbiTransfer.CopyRegion,CopyIdentity> copyIdentities=new IdentityHashMap<>();
+    private record CopyContext(Binding binding,Root root,NativeContext context,Admission admission,Reg activeScope){}
+    private record CopyIdentity(Reg allocation,Reg generation,Reg lease,Reg pointer,Reg extent,boolean write){}
     private R8InstalledPublicExport(R8InstalledPrivateFrames frames){this.frames=frames;}
     private static AicException unavailable(String detail){return new AicException("E_ENFORCEMENT_UNAVAILABLE",detail);}
     private static void require(boolean actual,String detail){if(!actual)throw unavailable(detail);}
@@ -138,7 +144,7 @@ final class R8InstalledPublicExport implements R8NativePublicWrapper.Provider {
         Type resultType=signature.resultType();
         R8AbiLayout.Plan result=resultType==null||resultType.isVoid()?null:sources.layout(installation,entry,resultType,conversion(attributes),ids);
         var abi=R8AbiClassifier.plan(graph.target(),arguments,result==null?null:R8AbiClassifier.argument("result",result),arguments.size(),false,store::checkpointGuarded);
-        require(abi.copies().isEmpty()&&abi.hiddenReturn()==null,"Actual public registered external argument copy/hidden result buffer authority unavailable");
+        require(abi.copies().isEmpty()||Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA).contains(graph.target()),"Actual linked caller copy-grant provider unavailable for the selected target");
         ContentRef placement=retain(store,installation,ids,R8NativeForeignService.nativePlacement(abi));
         ContentRef physical=retain(store,installation,ids,Json.obj("kind","NATIVE_EXPORT_PHYSICAL_SIGNATURE","state","COMPILE_PLAN","target",graph.target().id,
                 "abi_profile_ref",installation.abi().wire(),"actual_function_entry_ref",entry.ref().wire(),"signature_ref",entry.signature().wire(),
@@ -188,7 +194,8 @@ final class R8InstalledPublicExport implements R8NativePublicWrapper.Provider {
         constant(b,loadWord(b,row,80),R8NativeOperationEvents.KNOWN,bad);constant(b,loadWord(b,row,72),110,bad);
         for(int i=0;i<facts.size();i++)equal(b,loadWord(b,row,R8NativeOperationEvents.MEMORY_PAYLOAD+8L*i),facts.get(i),bad);
         release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
-        return new Admission(root,new R8NativeAbiTransfer.EntryAdmission(binding.exportProof(),binding.placement(),frameBase,frameExtent,entrySp,entryExtent,observation,reservation,stack.grantId()));
+        Admission admitted=new Admission(root,new R8NativeAbiTransfer.EntryAdmission(binding.exportProof(),binding.placement(),frameBase,frameExtent,entrySp,entryExtent,observation,reservation,stack.grantId()));
+        copying=new CopyContext(binding,root,context,admitted,actor.activeScope());return admitted;
     }
     @Override public Prepared prepare(R8WordBuilder b,Binding binding,Admission admission,Reg actualPlan,R8NativeAbiTransfer.Arguments arguments,List<Slot> decoded,Label denied,Label unknown){
         var actual=frames.prepareAdapter(b,admission.root(),binding.call(),actualPlan,R8NativePrivateReceipts.SourceKind.ADMITTED_NATIVE_EXPORT,admission.physical().callerObservation(),denied,unknown);
@@ -214,9 +221,57 @@ final class R8InstalledPublicExport implements R8NativePublicWrapper.Provider {
     @Override public void unexpectedTerminalReturn(R8WordBuilder b,Binding binding){
         terminate(b,binding,b.literal(2),"GUARD_TERMINAL_RETURNED");
     }
-    @Override public R8NativeAbiTransfer.CopyRegion admit(R8WordBuilder b,R8AbiClassifier.Copy copy,Reg pointer,boolean write,Label denied,Label unknown){throw unavailable("Actual native public copy region admission unavailable");}
-    @Override public Reg start(R8WordBuilder b,R8NativeAbiTransfer.CopyRegion region,Label denied,Label unknown){throw unavailable("Actual native public copy-out observation unavailable");}
-    @Override public void complete(R8WordBuilder b,R8NativeAbiTransfer.CopyRegion region,Reg actualStart,Label unknown){throw unavailable("Actual native public copy-out completion unavailable");}
+    private CopyIdentity copyRegion(R8WordBuilder b,R8AbiClassifier.Copy copy,Reg pointer,boolean write,Label denied,Label unknown){
+        CopyContext c=Objects.requireNonNull(copying);Root root=c.root();var stack=root.stack();var physical=c.admission().physical();
+        require(c.binding().abi().copies().contains(copy)&&copy.returnBuffer()==write,"Actual selected caller copy differs");
+        long extent=copy.extent().longValueExact(),alignment=copy.alignment().longValueExact(),prefix=Math.addExact(c.binding().abi().entryStackBias().longValueExact(),c.binding().abi().stackBytes().longValueExact());
+        pointer(b,pointer,alignment,denied);Reg end=checkedAdd(b,pointer,b.literal(extent),denied);
+        atMost(b,checkedAdd(b,physical.entrySp(),b.literal(prefix),denied),pointer,denied);atMost(b,end,checkedAdd(b,physical.entrySp(),physical.entryExtent(),denied),denied);
+        atMost(b,stack.lower(),pointer,denied);atMost(b,end,checkedAdd(b,stack.lower(),stack.extent(),denied),denied);
+        R8NativeFrameAdmission.verifyRoot(b,c.context(),root,unknown);
+        Reg gate=directoryLock(b,root.directory());Label bad=b.label("public-copy-grant-unobserved"),ready=b.label("public-copy-grant-ready");
+        acquire(b,gate);String ac="AllocationHeader",lc="LeaseRecord",sc="OwnerScopeRecord";Table allocations=table(b,root.directory(),ac,bad);
+        Reg index=b.literal(0),selected=b.literal(0);Label scan=b.label("public-copy-grant-scan"),next=b.label("public-copy-grant-next"),done=b.label("public-copy-grant-selected");
+        b.mark(scan);b.branchZero(ult(b,index,allocations.used()),done);Reg row=row(b,allocations,index,bad);
+        Reg match=and(b,eq(b,field(b,row,ac,"kind"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","STACK"))),eq(b,field(b,row,ac,"state"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"))));
+        match=and(b,match,eq(b,field(b,row,ac,"physical_base"),pointer));match=and(b,match,eq(b,field(b,row,ac,"size_bytes"),b.literal(extent)));match=and(b,match,eq(b,field(b,row,ac,"region_contract_id"),stack.grantId()));
+        b.branchZero(match,next);constant(b,selected,0,bad);b.move(selected,row);b.mark(next);b.move(index,checkedAdd(b,index,b.literal(1),bad));b.jump(scan);b.mark(done);
+        nonzero(b,selected,bad);Reg allocation=field(b,selected,ac,"allocation_id"),generation=field(b,selected,ac,"generation"),lifetime=field(b,selected,ac,"lifetime_id");
+        equal(b,field(b,selected,ac,"owner_actor_id"),root.actor(),bad);equal(b,field(b,selected,ac,"scope_id"),c.activeScope(),bad);equal(b,field(b,selected,ac,"charge_id"),stack.grantId(),bad);
+        constant(b,field(b,selected,ac,"rights_mask"),write?3:1,bad);constant(b,field(b,selected,ac,"pin_count"),1,bad);constant(b,field(b,selected,ac,"alignment_bytes"),alignment,bad);constant(b,field(b,selected,ac,"charged_extent_bytes"),extent,bad);
+        Reg scopeRow=lookup(b,table(b,root.directory(),sc,bad),c.activeScope(),bad),scopeIdentity=field(b,scopeRow,sc,"scope_identity");
+        equal(b,field(b,scopeRow,sc,"lifetime_id"),lifetime,bad);equal(b,field(b,scopeRow,sc,"actor_id"),root.actor(),bad);expectedField(b,scopeRow,sc,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","THREAD"),bad);
+        Table leases=slice(b,root.directory(),field(b,selected,ac,"lease_table_ref"),"ID_WORD",bad);constant(b,leases.used(),1,bad);Reg lease=loadWord(b,row(b,leases,b.literal(0),bad),0);
+        Reg pin=lookup(b,table(b,root.directory(),lc,bad),lease,bad);equal(b,field(b,pin,lc,"allocation_id"),allocation,bad);equal(b,field(b,pin,lc,"generation"),generation,bad);equal(b,field(b,pin,lc,"holder_scope"),c.activeScope(),bad);
+        constant(b,field(b,pin,lc,"lower"),0,bad);constant(b,field(b,pin,lc,"upper"),extent,bad);constant(b,field(b,pin,lc,"parent_lease"),0,bad);constant(b,field(b,pin,lc,"shared_scope"),0,bad);constant(b,field(b,pin,lc,"pin_count"),1,bad);
+        expectedField(b,pin,lc,"access",R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS",write?"WRITE":"READ"),bad);expectedField(b,pin,lc,"state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),bad);equal(b,field(b,pin,lc,"charge_id"),stack.grantId(),bad);
+        var backing=new R8NativeFrameAdmission.Region("STACK","THREAD",pointer,allocation,generation,c.activeScope(),scopeIdentity,lifetime,stack.grantId(),stack.grantId(),stack.observation());
+        R8NativeFrameAdmission.verifyBackingLocked(b,root,backing,extent,alignment,write,bad);
+        if(!write){Reg init=lookup(b,table(b,root.directory(),"InitMapRecord",bad),field(b,selected,ac,"init_bitmap_ref"),bad);constant(b,field(b,init,"InitMapRecord","byte_size"),extent,bad);initialized(b,root.directory(),new Access(pointer,b.literal(0),b.literal(extent),selected,init),bad);}
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return new CopyIdentity(allocation,generation,lease,pointer,b.literal(extent),write);
+    }
+    private Reg copyEvent(R8WordBuilder b,CopyIdentity actual,long kind,Reg predecessor,Label denied,Label unknown){
+        CopyContext c=copying;Root root=c.root();var rt=new R8NativeArenaAllocator.Runtime(c.context(),R8NativeOperationGuardRoot.validatedArenaDirectory(b,c.context(),unknown),root.actor(),c.activeScope());
+        var reservation=R8NativeOperationEvents.reserveAdapterMemory(b,rt,R8NativeOperationEvents.roots(b,c.context(),unknown),root,c.admission().physical().callerObservation(),1,denied,unknown);
+        Reg gate=directoryLock(b,root.directory());Label bad=b.label("public-copy-observation-unavailable"),ready=b.label("public-copy-observed");acquire(b,gate);
+        Reg row=R8NativeOperationEvents.memoryRow(b,reservation,bad),observation=loadWord(b,row,0);nonzero(b,observation,bad);
+        R8NativeOperationEvents.publishMemory(b,reservation,row,kind,List.of(c.context().plan(),c.admission().physical().callerObservation(),actual.allocation(),actual.generation(),actual.lease(),actual.pointer(),actual.extent(),b.literal(actual.write()?1:0),root.stack().grantId(),predecessor),bad);
+        constant(b,loadWord(b,row,80),R8NativeOperationEvents.KNOWN,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return observation;
+    }
+    @Override public R8NativeAbiTransfer.CopyRegion admit(R8WordBuilder b,R8AbiClassifier.Copy copy,Reg pointer,boolean write,Label denied,Label unknown){
+        CopyIdentity identity=copyRegion(b,copy,pointer,write,denied,unknown);Reg observed=copyEvent(b,identity,111,b.literal(0),denied,unknown);
+        var region=new R8NativeAbiTransfer.CopyRegion(copy,pointer,pointer,identity.extent(),identity.generation(),b.literal(write?3:1),observed);copyIdentities.put(region,identity);return region;
+    }
+    private CopyIdentity reobserve(R8WordBuilder b,R8NativeAbiTransfer.CopyRegion region,Label denied,Label unknown){
+        CopyIdentity prior=Objects.requireNonNull(copyIdentities.get(region));require(prior.write(),"Actual hidden copy-out grant direction differs");CopyIdentity current=copyRegion(b,region.planned(),region.pointer(),true,denied,unknown);
+        equal(b,prior.allocation(),current.allocation(),unknown);equal(b,prior.generation(),current.generation(),unknown);equal(b,prior.lease(),current.lease(),unknown);return current;
+    }
+    @Override public Reg start(R8WordBuilder b,R8NativeAbiTransfer.CopyRegion region,Label denied,Label unknown){
+        return copyEvent(b,reobserve(b,region,denied,unknown),112,region.observation(),denied,unknown);
+    }
+    @Override public void complete(R8WordBuilder b,R8NativeAbiTransfer.CopyRegion region,Reg actualStart,Label unknown){
+        nonzero(b,actualStart,unknown);copyEvent(b,reobserve(b,region,unknown,unknown),113,actualStart,unknown,unknown);
+    }
     @Override public R8NativeCursorDecode.UnionChoice unionChoice(R8WordBuilder b,R8NativeAbiTransfer.Image image,R8AbiLayout.Plan plan,Type union,List<R8LegalIR.PathStep> path,ContentRef contract,Label denied,Label unknown){throw unavailable("Actual native public union discriminator unavailable");}
     @Override public R8NativeCursorDecode.BridgeValue decodeBridge(R8WordBuilder b,R8NativeAbiTransfer.Image image,R8AbiLayout.Plan plan,R8AbiLayout.ConversionStep step,List<R8LegalIR.PathStep> path,long offset,long width,Label unknown){throw unavailable("Actual native public managed input conversion unavailable");}
     @Override public R8NativeCursorDecode.UnionChoice encodeUnion(R8WordBuilder b,R8AbiLayout.Plan plan,Type union,List<R8LegalIR.PathStep> path,Reg selected,ContentRef contract,Label denied,Label unknown){throw unavailable("Actual native public union output selector unavailable");}

@@ -56,6 +56,8 @@ final class R8NativeServiceConstruction implements Construction {
         void verifySymbol(Context context,SelectedRecipe recipe,RegisteredSymbol symbol);
         void verifyEndpoint(Context context,SelectedRecipe recipe,EndpointRegistration selected);
         void verifyRuntime(Context context,SelectedRecipe recipe,RuntimeBinding<?,?> registration,Object actualProvider,Object actualRuntime);
+        default void registeredAdapter(Context context,RegisteredSymbol symbol,R8NativeServiceAdapterCall.Registered actual){}
+        default void beforeTerminalReservation(R8WordBuilder b,Context context,R8NativeGuardLowering.NativeContext caller,R8NativeFrameAdmission.Root root,R8NativeSelector.Admission original,R8NativeServiceTerminalReceipt.Snapshot source,List<Reg> orderedOperands,R8MachineIR.Label unavailable){}
     }
     private enum Family {SYNC,SCALAR,IDENTITY,VECTOR,COUNTED,TLS,REGION,STREAM,TIME,ACTOR,MEMORY,OBSERVED,FOREIGN}
     private record Shape(Family family,List<String> orderedRoles,String primaryRole,int resultCount){Shape{orderedRoles=List.copyOf(orderedRoles);}}
@@ -266,6 +268,7 @@ final class R8NativeServiceConstruction implements Construction {
         ready(recipe);require(productAssembler!=null&&productAssembler.source().authority() instanceof R8NativeServiceTerminalTransport,"Actual native service terminal observer unavailable before action");
         Reg token=originalEffectToken(values,operands);var root=protectedCalls.root(b,caller.context(),unavailable);
         var snapshot=R8NativeServiceTerminalReceipt.capture(b,caller,root,original,token,c.registry().type(c.binding().tokenType().id()),unavailable);
+        List<Reg> ordered=shape.orderedRoles().stream().flatMap(role->values.original(roleIds.get(role),operands).registers().stream()).toList();authority.beforeTerminalReservation(b,c,caller,root,original,snapshot,ordered,unavailable);
         return productAssembler.source().authority().reserve(b,caller,root,R8NativeActorLowering.currentIdentity(b,caller,unavailable),snapshot,unavailable);
     }
     void published(R8WordBuilder b,NativeContext caller,R8NativeValueFrame.FrameAccess frame,List<Slot> result,R8MachineIR.Label unresolved){
@@ -299,7 +302,7 @@ final class R8NativeServiceConstruction implements Construction {
         String key=endpointAdapterSymbol(recipe,endpoint,step);R8NativeServiceAdapterCall.Registered adapter=adapterCalls.get(key);require(adapter!=null&&adapter.inputIds().equals(step.get("argument_value_refs"))&&adapter.outputIds().equals(step.get("result_value_refs")),"Actual registered endpoint adapter transport unavailable");R8NativeServiceAdapterCall.emit(b,caller,protectedCalls,original,adapter,input,output,unresolved);
     }
     private R8NativeServiceAdapterCall.Registered registerAdapter(RegisteredSymbol symbol,SymbolRole role,List<String> input,List<String> output){
-        verifySymbol(symbol,role,input.size(),output.size());require(!adapterCalls.containsKey(symbol.helperKey()),"Duplicate native service adapter helper key");R8NativeServiceAdapterCall.Registered actual=R8NativeServiceAdapterCall.register(c,symbol,symbol.transport(),input,output,id("native-adapter"));adapterCalls.put(symbol.helperKey(),actual);return actual;
+        verifySymbol(symbol,role,input.size(),output.size());require(!adapterCalls.containsKey(symbol.helperKey()),"Duplicate native service adapter helper key");R8NativeServiceAdapterCall.Registered actual=R8NativeServiceAdapterCall.register(c,symbol,symbol.transport(),input,output,id("native-adapter"));adapterCalls.put(symbol.helperKey(),actual);authority.registeredAdapter(c,symbol,actual);return actual;
     }
     private void verifyEndpointRegistration(EndpointRegistration endpoint){
         R8Schema.ofAsset("DP12_FinalNativeServicePlan.schema.json").validate("NativeEndpoint",endpoint.endpoint());present(endpoint.registration());Map<String,Object> proof=c.store().readJson(endpoint.registration());

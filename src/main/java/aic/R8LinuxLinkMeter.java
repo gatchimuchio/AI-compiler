@@ -50,6 +50,14 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         NativeCallPlan{callCode=callCode.clone();afterCode=afterCode.clone();targetCode=targetCode.clone();admitted=Map.copyOf(admitted);}
         @Override public byte[] callCode(){return callCode.clone();}@Override public byte[] afterCode(){return afterCode.clone();}@Override public byte[] targetCode(){return targetCode.clone();}
     }
+    record FiniEntry(String role,String arrayIndex,long virtualEntry,long address,byte[] original,String mapping){
+        FiniEntry{original=original.clone();}
+        @Override public byte[] original(){return original.clone();}
+        Map<String,Object> wire(){return Json.obj("role",role,"array_index",arrayIndex,"virtual_entry",Long.toString(virtualEntry),"actual_address",Long.toString(address),"actual_mapping",mapping,"actual_instruction_sha256",Archive.sha256(original));}
+    }
+    record SharedFiniPlan(R8GuardChannel.Ref image,R8GuardChannel.Ref callInstallation,long bias,long dynamicAddress,R8GuardChannel.Ref dynamicReadback,long arrayAddress,R8GuardChannel.Ref arrayReadback,List<FiniEntry> entries){
+        SharedFiniPlan{entries=List.copyOf(entries);}
+    }
     private static final class Slot {
         final R8NativeProcessBrokerProvider.Output bounds;final Path path;
         String identity;long created,operations,written;
@@ -111,6 +119,12 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         private NativeCallPlan nativeCall;private R8GuardChannel.Ref nativeCallInstallation,exportEntry;
         private final Map<Long,R8LinuxSyscallTrace.Breakpoint> nativeCallBreakpoints=new LinkedHashMap<>();
         private R8LinuxNativeCallSnapshot callBefore,callAfter;
+        private R8LinuxPublicCopyGrants.Prepared publicCopyGrants;private R8GuardChannel.Ref copyAdmission,copyRetirement;
+        private SharedFiniPlan sharedFini;private R8GuardChannel.Ref sharedFiniInstallation;
+        private final List<Map<String,Object>> sharedFiniObservations=new ArrayList<>();
+        private final Map<Long,R8LinuxSyscallTrace.Breakpoint> finiBreakpoints=new LinkedHashMap<>();
+        private record ActiveFini(int index,long returnAddress,long callerStack,String returnMapping,R8GuardChannel.Ref entry,R8LinuxSyscallTrace.Breakpoint continuation){}
+        private ActiveFini activeFini;private long traceStopOrdinal;
         private R8LinuxNativeImageWitness.Snapshot imageWitness;
         private Map<String,R8GuardChannel.Ref> hostWitnesses=Map.of();
         private byte[] initialExecMaps;
@@ -299,6 +313,36 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 supervisor().verifyControllerNativeProof(nativeCallInstallation);return nativeCallInstallation;
             });
         }
+        void installPublicCopyGrants(R8LinuxPublicCopyGrants.Prepared prepared)throws IOException{
+            gateCall(()->{live();need(nativeRoot()&&!nativeReleased&&publicCopyGrants==null&&prepared!=null,"Actual public caller copy grants were not reserved at the held native gate");publicCopyGrants=prepared;return null;});
+        }
+        private R8LinuxPublicCopyGrants.Access publicCopyAccess()throws IOException{
+            var stopped=stoppedNativeReader();int owner=actualTracerTid();
+            return new R8LinuxPublicCopyGrants.Access(){
+                @Override public byte[] read(long at,int count)throws IOException{return stopped.read(at,count);}
+                @Override public String maps()throws IOException{return stopped.maps();}
+                @Override public void compareAndWrite(long at,byte[] expected,byte[] update)throws IOException{
+                    need(actualTracerTid()==owner&&expected.length==update.length&&expected.length>0&&expected.length<=((R8Policy.Grant)entry.spec().control().get("grant")).profile().cap("per_file_bytes")&&publicCopyGrants.authorizedWriteRanges().stream().anyMatch(range->range.covers(at,update.length)),"Actual public caller copy table mutation exceeds registered region");
+                    var transfer=protectedBackings.values().stream().filter(t->at>=t.address()&&update.length<=t.bytes()&&at-t.address()<=t.bytes()-update.length).findFirst().orElseThrow(()->new IOException("Actual public caller copy table mutation is outside controller-protected mapped backing"));
+                    requireProtectedMapping(transfer,maps());need(Arrays.equals(read(at,expected.length),expected),"Actual public caller copy table prior bytes differ");R8LinuxSyscallTrace.write(pid,at,update);need(Arrays.equals(read(at,update.length),update),"Actual public caller copy table mutation readback differs");
+                }
+            };
+        }
+        R8GuardChannel.Ref installSharedFini(SharedFiniPlan plan)throws IOException{
+            return gateCall(()->{
+                live();need(nativeCall!=null&&nativeCallInstallation.equals(plan.callInstallation())&&nativeCall.targetImage().equals(plan.image())&&sharedFini==null&&finiBreakpoints.isEmpty(),"Actual shared finalizer plan does not bind the independent export call");
+                var supervisor=supervisor();supervisor.verifyControllerNativeProof(plan.dynamicReadback());if(plan.arrayReadback()!=null)supervisor.verifyControllerNativeProof(plan.arrayReadback());
+                String maps=text(proc.resolve("maps"));Map<Long,FiniEntry> distinct=new LinkedHashMap<>();
+                for(FiniEntry entry:plan.entries()){
+                    need(entry.address()==Math.addExact(plan.bias(),entry.virtualEntry())&&entry.original().length==(x64?1:4)&&maps.lines().anyMatch(entry.mapping()::equals)&&executableMappingContains(entry.mapping(),entry.address(),entry.original().length)&&Arrays.equals(entry.original(),R8LinuxSyscallTrace.read(pid,entry.address(),entry.original().length)),"Actual selected shared fini entry source differs");
+                    need(!nativeCallBreakpoints.containsKey(entry.address())&&!serviceCallbacks.containsKey(entry.address()),"Actual shared finalizer and other observation traps alias");
+                    FiniEntry earlier=distinct.putIfAbsent(entry.address(),entry);need(earlier==null||Arrays.equals(earlier.original(),entry.original())&&earlier.mapping().equals(entry.mapping()),"Actual repeated shared fini entry differs");
+                }
+                for(FiniEntry entry:distinct.values())finiBreakpoints.put(entry.address(),R8LinuxSyscallTrace.installBreakpoint(pid,entry.address()));
+                sharedFini=plan;sharedFiniInstallation=supervisor.retainMetadata("linux-native-shared-fini-installation",Json.obj("kind","ACTUAL_LINUX_NATIVE_SHARED_FINI_INSTALLATION","identity",witnessIdentity(),"process",witnessProcess(),"actual_shared_image_ref",plan.image().wire(),"actual_call_installation_ref",plan.callInstallation().wire(),"actual_image_bias",Long.toString(plan.bias()),"actual_dynamic_address",Long.toString(plan.dynamicAddress()),"actual_dynamic_readback_ref",plan.dynamicReadback().wire(),"actual_fini_array_address",Long.toString(plan.arrayAddress()),"actual_fini_array_readback_ref",plan.arrayReadback()==null?null:plan.arrayReadback().wire(),"actual_fini_plan",plan.entries().stream().map(FiniEntry::wire).toList(),"payload_unstarted",true));
+                supervisor.verifyControllerNativeProof(sharedFiniInstallation);return sharedFiniInstallation;
+            });
+        }
         void installNativeImageWitness(R8LinuxStartupCoordinator.Target target,R8GuardChannel.Ref loadedBarrier,R8SymbolJson.Checkpoint check)throws IOException{
             gateCall(()->{need(imageWitness==null&&nativeRoot()&&loaderBarrier!=null,"Actual native image witness installation differs");imageWitness=R8LinuxNativeImageWitness.capture(target,witnessIdentity(),witnessProcess(),text(proc.resolve("maps")),loadedBarrier,deadline,check);
                 var installed=(R8HostProviders.HostFacts)entry.spec().control().get("actualInstalledHostFacts");need(installed!=null,"Actual installed native host identity unavailable");Map<String,R8GuardChannel.Ref> facts=new LinkedHashMap<>(R8LinuxNativeHostWitness.capture(imageWitness,target,installed,deadline,check));
@@ -357,26 +401,67 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             if("BEFORE".equals(phase))need(callBefore==null&&exportEntry==null&&callAfter==null&&Arrays.equals(nativeCall.callCode(),R8LinuxSyscallTrace.read(pid,address,nativeCall.callCode().length)),"Actual before-call occurrence or linked call bytes differ");
             else if(entry)need(callBefore!=null&&exportEntry==null&&callAfter==null&&Arrays.equals(nativeCall.targetCode(),R8LinuxSyscallTrace.read(pid,address,nativeCall.targetCode().length)),"Actual selected export entry was not reached from observed caller");
             else need(callBefore!=null&&exportEntry!=null&&callAfter==null&&Arrays.equals(nativeCall.afterCode(),R8LinuxSyscallTrace.read(pid,address,nativeCall.afterCode().length)),"Actual return occurred without the selected export entry or continuation bytes differ");
-            long callerSp=entry?Math.addExact(registers.sp(),x64?8:0):registers.sp();long returned=0;
-            if(entry){returned=x64?ByteBuffer.wrap(R8LinuxSyscallTrace.read(pid,registers.sp(),8)).order(ByteOrder.LITTLE_ENDIAN).getLong():registers.registers().get("x30").longValueExact();need(callerSp==callBefore.stackPointer()&&returned==nativeCall.continuation(),"Actual selected export stack/link return address differs from caller");}
+            long callerSp=entry?Math.addExact(registers.sp(),x64?8:0):registers.sp();long returned=0;byte[] returnSlot=null;
+            if(entry){returnSlot=x64?R8LinuxSyscallTrace.read(pid,registers.sp(),8):null;returned=x64?ByteBuffer.wrap(returnSlot).order(ByteOrder.LITTLE_ENDIAN).getLong():registers.registers().get("x30").longValueExact();need(callerSp==callBefore.stackPointer()&&returned==nativeCall.continuation(),"Actual selected export stack/link return address differs from caller");}
             else if("AFTER".equals(phase))need(callerSp==callBefore.stackPointer(),"Actual independent native caller stack pointer not restored");
             byte[] stack=actualCallStack(callerSp,nativeCall.stackBytes());R8GuardSupervisor s=supervisor();
             var gp=s.retainNativeWitnessBytes("linux-native-call-gp-registers","application/octet-stream",registers.gpBytes());var fp=s.retainNativeWitnessBytes("linux-native-call-fp-registers","application/octet-stream",registers.fpBytes());var memory=s.retainNativeWitnessBytes("linux-native-call-stack","application/octet-stream",stack);
-            Map<String,Object> evidence=Json.obj("kind",entry?"ACTUAL_LINUX_NATIVE_EXPORT_ENTRY":"ACTUAL_LINUX_NATIVE_CALL_STOP","identity",witnessIdentity(),"process",witnessProcess(),"phase",phase,"actual_installation_ref",nativeCallInstallation.wire(),"program_counter",Long.toString(address),"stack_pointer",Long.toString(registers.sp()),"caller_stack_pointer",Long.toString(callerSp),"actual_gp_fp_registers",registerWire(registers.registers()),"actual_fp_control",registerWire(registers.fpControl()),"actual_stack_ref",memory.wire(),"actual_raw_gp_ref",gp.wire(),"actual_raw_fp_ref",fp.wire(),"actual_call_instruction_restored",true,"actual_kernel_breakpoint_signal_code",Integer.toString(signalCode));
-            if(entry)evidence.put("actual_return_address",Long.toString(returned));else if("AFTER".equals(phase))evidence.put("actual_export_entry_ref",exportEntry.wire());
+            Map<String,Object> evidence=Json.obj("kind",entry?"ACTUAL_LINUX_NATIVE_EXPORT_ENTRY":"ACTUAL_LINUX_NATIVE_CALL_STOP","identity",witnessIdentity(),"process",witnessProcess(),"phase",phase,"actual_installation_ref",nativeCallInstallation.wire(),"program_counter",Long.toString(address),"stack_pointer",Long.toString(registers.sp()),"caller_stack_pointer",Long.toString(callerSp),"actual_gp_fp_registers",registerWire(registers.registers()),"actual_fp_control",registerWire(registers.fpControl()),"actual_stack_ref",memory.wire(),"actual_raw_gp_ref",gp.wire(),"actual_raw_fp_ref",fp.wire(),"actual_call_instruction_restored",true,"actual_kernel_breakpoint_signal_code",Integer.toString(signalCode),"trace_stop_ordinal",Long.toString(++traceStopOrdinal));
+            if(entry){evidence.put("actual_return_address",Long.toString(returned));evidence.put("actual_return_slot_ref",returnSlot==null?null:s.retainNativeWitnessBytes("linux-native-export-return-slot","application/octet-stream",returnSlot).wire());}else if("AFTER".equals(phase))evidence.put("actual_export_entry_ref",exportEntry.wire());
             var ref=s.retainMetadata("linux-native-call-stop",evidence);s.verifyControllerNativeProof(ref);
-            if(entry)exportEntry=ref;else{var actual=new R8LinuxNativeCallSnapshot(phase,address,callerSp,registers.registers(),registers.fpControl(),stack,ref,nativeCall.callAddress(),nativeCall.continuation(),nativeCall.branchTarget(),nativeCallInstallation);if("BEFORE".equals(phase))callBefore=actual;else callAfter=actual;}
+            if(entry){exportEntry=ref;if(publicCopyGrants!=null){need(copyAdmission==null,"Actual public copy grants already admitted");copyAdmission=publicCopyGrants.admit(callBefore,ref,callerSp,publicCopyAccess());s.verifyControllerNativeProof(copyAdmission);}}
+            else{var actual=new R8LinuxNativeCallSnapshot(phase,address,callerSp,registers.registers(),registers.fpControl(),stack,ref,nativeCall.callAddress(),nativeCall.continuation(),nativeCall.branchTarget(),nativeCallInstallation);if("BEFORE".equals(phase))callBefore=actual;else{callAfter=actual;if(publicCopyGrants!=null){need(copyAdmission!=null&&copyRetirement==null,"Actual public copy grant lifetime unavailable");copyRetirement=publicCopyGrants.retire(actual,publicCopyAccess());s.verifyControllerNativeProof(copyRetirement);}}}
+            return true;
+        }
+        private String actualFiniCallerMapping(long address,String maps)throws IOException{
+            need(imageWitness!=null,"Actual shared finalizer loader image observations unavailable");List<String> matches=new ArrayList<>();
+            for(String line:maps.lines().toList()){
+                if(!executableMappingContains(line,address,x64?1:4))continue;
+                String[] row=line.trim().split("\\s+",6);if(row.length!=6)continue;String[] device=row[3].split(":");if(device.length!=2)continue;
+                String major=Long.toHexString(Long.parseLong(device[0],16)),minor=Long.toHexString(Long.parseLong(device[1],16));String inode=new java.math.BigInteger(row[4]).toString();
+                if(imageWitness.images().stream().anyMatch(image->"DEPENDENCY".equals(image.role())&&image.path().equals(row[5])&&image.device().equals(major+":"+minor)&&image.inode().equals(inode)))matches.add(line);
+            }
+            need(matches.size()==1,"Actual shared finalizer return is outside observed loader dependency");return matches.get(0);
+        }
+        private boolean handleSharedFiniStop(int signal)throws IOException{
+            if(signal!=5||!nativeReleased||sharedFini==null)return false;long address=R8LinuxSyscallTrace.breakpointAddress(pid);
+            boolean returning=activeFini!=null&&address==activeFini.returnAddress();var trap=returning?activeFini.continuation():finiBreakpoints.get(address);
+            if(trap==null)return false;live();need(pending==null&&!closed&&callAfter!=null&&exportEntry!=null,"Actual shared finalizer stop occurred outside observed completed export call");
+            int signalCode=R8LinuxSyscallTrace.breakpointSignalCode(pid);R8LinuxSyscallTrace.restoreBreakpoint(pid,trap,true);var registers=R8LinuxSyscallTrace.callRegisters(pid);need(registers.pc()==address,"Actual shared finalizer restored PC differs");
+            String maps=text(proc.resolve("maps"));R8GuardSupervisor s=supervisor();int index=sharedFiniObservations.size();
+            need(index<sharedFini.entries().size(),"Actual shared finalizer stop exceeds retained dynamic population");FiniEntry selected=sharedFini.entries().get(index);
+            var raw=s.retainNativeWitnessBytes("linux-native-shared-fini-gp","application/octet-stream",registers.gpBytes());
+            Map<String,Object> evidence=Json.obj("kind",returning?"ACTUAL_LINUX_NATIVE_SHARED_FINI_RETURN":"ACTUAL_LINUX_NATIVE_SHARED_FINI_ENTRY","identity",witnessIdentity(),"process",witnessProcess(),"actual_fini_installation_ref",sharedFiniInstallation.wire(),"plan_index",Integer.toString(index),"program_counter",Long.toString(address),"stack_pointer",Long.toString(registers.sp()),"actual_raw_gp_ref",raw.wire(),"actual_instruction_restored",true,"actual_kernel_breakpoint_signal_code",Integer.toString(signalCode),"trace_stop_ordinal",Long.toString(++traceStopOrdinal));
+            if(!returning){
+                need(activeFini==null&&address==selected.address()&&maps.lines().anyMatch(selected.mapping()::equals)&&Arrays.equals(selected.original(),R8LinuxSyscallTrace.read(pid,address,selected.original().length)),"Actual shared finalizer entry order or mapping differs");finiBreakpoints.remove(address);
+                byte[] slot=x64?R8LinuxSyscallTrace.read(pid,registers.sp(),8):null;long returnAddress=x64?ByteBuffer.wrap(slot).order(ByteOrder.LITTLE_ENDIAN).getLong():registers.registers().get("x30").longValueExact();
+                long callerStack=Math.addExact(registers.sp(),x64?8:0);String returnMapping=actualFiniCallerMapping(returnAddress,maps);
+                need(returnAddress!=address&&!serviceCallbacks.containsKey(returnAddress)&&!nativeCallBreakpoints.containsKey(returnAddress)&&!finiBreakpoints.containsKey(returnAddress),"Actual shared finalizer continuation aliases observation trap");
+                var continuation=R8LinuxSyscallTrace.installBreakpoint(pid,returnAddress);
+                evidence.putAll(Json.obj("actual_return_address",Long.toString(returnAddress),"actual_mapping",selected.mapping(),"actual_return_mapping",returnMapping,"actual_return_slot_ref",slot==null?null:s.retainNativeWitnessBytes("linux-native-shared-fini-return-slot","application/octet-stream",slot).wire()));
+                var ref=s.retainMetadata("linux-native-shared-fini-entry",evidence);s.verifyControllerNativeProof(ref);activeFini=new ActiveFini(index,returnAddress,callerStack,returnMapping,ref,continuation);
+            }else{
+                need(activeFini.index()==index&&registers.sp()==activeFini.callerStack()&&actualFiniCallerMapping(address,maps).equals(activeFini.returnMapping()),"Actual shared finalizer return stack or loader mapping differs");
+                evidence.putAll(Json.obj("actual_return_address",Long.toString(address),"actual_mapping",activeFini.returnMapping(),"actual_entry_ref",activeFini.entry().wire()));
+                var ref=s.retainMetadata("linux-native-shared-fini-return",evidence);s.verifyControllerNativeProof(ref);sharedFiniObservations.add(Json.obj("plan_index",Integer.toString(index),"entry_ref",activeFini.entry().wire(),"return_ref",ref.wire()));activeFini=null;
+                for(int later=index+1;later<sharedFini.entries().size();later++)if(sharedFini.entries().get(later).address()==selected.address()){
+                    need(Arrays.equals(selected.original(),R8LinuxSyscallTrace.read(pid,selected.address(),selected.original().length)),"Actual repeated shared finalizer source changed");finiBreakpoints.put(selected.address(),R8LinuxSyscallTrace.installBreakpoint(pid,selected.address()));break;
+                }
+            }
             return true;
         }
         private void requireServiceMapping(long address,long bytes,String maps)throws IOException{
             need(address>0&&bytes>0&&address<=Long.MAX_VALUE-bytes,"Actual service region extent differs");
             var transfer=protectedBackings.values().stream().filter(t->(t.role().startsWith("SERVICE_")||t.role().startsWith("NATIVE_SERVICE_"))&&address>=t.address()&&bytes<=t.bytes()&&address-t.address()<=t.bytes()-bytes).findFirst().orElseThrow(()->new IOException("Actual callback region outside independently admitted service backing"));
+            requireProtectedMapping(transfer,maps);
+        }
+        private static void requireProtectedMapping(R8LinuxProtectedMapping.ManagerTransfer transfer,String maps)throws IOException{
             String[] dev=transfer.device().split(":");int matches=0;
             for(String line:maps.lines().toList()){
                 String[] row=line.trim().split("\\s+",6);if(row.length<5)continue;String[] bounds=row[0].split("-"),device=row[3].split(":");if(bounds.length!=2||device.length!=2)continue;
                 if(row[1].equals("rw-s")&&Long.parseUnsignedLong(bounds[0],16)==transfer.address()&&Long.parseUnsignedLong(bounds[1],16)==Math.addExact(transfer.address(),transfer.bytes())&&Long.parseUnsignedLong(row[2],16)==0&&row[4].equals(transfer.inode())&&Long.parseUnsignedLong(device[0],16)==Long.parseUnsignedLong(dev[0],16)&&Long.parseUnsignedLong(device[1],16)==Long.parseUnsignedLong(dev[1],16))matches++;
             }
-            need(matches==1,"Actual callback writable backing identity differs");
+            need(matches==1,"Actual writable protected backing identity differs");
         }
         private boolean handleServiceCallback(int signal)throws IOException{
             if(signal!=5||!nativeReleased||serviceCallbacks.isEmpty())return false;
@@ -402,7 +487,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             var observed=supervisor.retainMetadata("linux-native-service-callback-return",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_RETURN","identity",entry.lease().plan.identity(),"lease_id",entry.lease().id,"symbol",callback.symbol(),"address",Long.toString(address),"return_address",Long.toString(call.continuation()),"actual_argument_frame",Long.toString(call.arguments()),"actual_result_frame",Long.toString(call.result()),"actual_private_status",Integer.toString(result.status()),"actual_provider_terminal_ref",result.actualTerminal().wire()));
             supervisor.verifyControllerNativeProof(observed);R8LinuxSyscallTrace.returnCallback(pid,call,result.status());callbackObservations.add(observed);return true;
         }
-        void releaseNative()throws IOException{gateCall(()->{need(loaderBarrier!=null&&publishedLoaderAnchors>0&&callbackInstallationsObserved&&imageWitness!=null,"Actual native loader, process witness or service callback startup publication missing");startupSample(true);nativeReleased=true;return null;});await(nativeResume,deadline);}
+        void releaseNative()throws IOException{gateCall(()->{need(loaderBarrier!=null&&publishedLoaderAnchors>0&&callbackInstallationsObserved&&imageWitness!=null,"Actual native loader, process witness or service callback startup publication missing");need(!imageWitness.shared()||sharedFiniInstallation!=null,"Actual requested shared finalizer population unavailable before payload release");startupSample(true);nativeReleased=true;return null;});await(nativeResume,deadline);}
         Map<String,Object> kernelExit(){if(!done.isDone())return null;return exitObservation;}
         Map<String,Object> awaitNativeExit()throws IOException{await(done,System.nanoTime()+500_000_000L);return exitObservation;}
         private void nativeHold()throws Exception{while(!nativeReleased&&!closed&&System.nanoTime()<deadline){startupSample(false);GateRequest<?> request=gateRequests.poll(5,TimeUnit.MILLISECONDS);if(request!=null)request.perform();}need(nativeReleased&&!closed,"Actual protected Linux root startup never released");R8LinuxSyscallTrace.next(pid,0);nativeResume.complete(null);}
@@ -450,7 +535,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                         if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);
                     }else{
                         if(pending!=null&&pending.slot()!=null)throw new IOException("Signal interrupted actual mutating syscall before its return");
-                        if(handleNativeCallStop(signal)||handleServiceCallback(signal)){if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);}else R8LinuxSyscallTrace.next(pid,signal);
+                        if(handleNativeCallStop(signal)||handleSharedFiniStop(signal)||handleServiceCallback(signal)){if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);}else R8LinuxSyscallTrace.next(pid,signal);
                     }
                 }
                 throw new IOException("Actual complete kernel trace terminal observation deadline exceeded");
@@ -639,7 +724,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                             "actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,
                             "actual_cgroup_quiescent",true,"actual_single_root_trace_complete",true,"actual_no_unregistered_actor_birth",true,
                             "actual_cumulative_counters",counters,"actual_file_entries",files,"actual_service_callback_refs",callbackObservations.stream().map(R8GuardChannel.Ref::wire).toList(),
-                            "actual_native_call_installation_ref",nativeCallInstallation==null?null:nativeCallInstallation.wire(),"actual_native_call_before_ref",callBefore==null?null:callBefore.evidence().wire(),"actual_native_export_entry_ref",exportEntry==null?null:exportEntry.wire(),"actual_native_call_after_ref",callAfter==null?null:callAfter.evidence().wire()));
+                            "actual_native_call_installation_ref",nativeCallInstallation==null?null:nativeCallInstallation.wire(),"actual_native_call_before_ref",callBefore==null?null:callBefore.evidence().wire(),"actual_native_export_entry_ref",exportEntry==null?null:exportEntry.wire(),"actual_native_call_after_ref",callAfter==null?null:callAfter.evidence().wire(),"actual_public_copy_admission_ref",copyAdmission==null?null:copyAdmission.wire(),"actual_public_copy_retirement_ref",copyRetirement==null?null:copyRetirement.wire(),"actual_shared_fini_installation_ref",sharedFiniInstallation==null?null:sharedFiniInstallation.wire(),"actual_shared_fini_observations",List.copyOf(sharedFiniObservations)));
                     Map<String,Object> terminalInput=new LinkedHashMap<>(exitObservation);terminalInput.put("actual_trace_terminal_ref",trace.wire());
                     var managed=(R8ProtectedNativeManagedPlan)entry.lease().reservation.managed();var terminal=managed.linuxTerminal(entry.lease(),Map.copyOf(terminalInput),counters,files);
                     need(terminal.commonCounters().keySet().equals(entry.lease().reservation.counters().keySet())&&terminal.managedCounters().keySet().containsAll(managed.cumulativeFields())&&counters.entrySet().stream().allMatch(row->Objects.equals((managed.cumulativeFields().contains(row.getKey())?terminal.managedCounters():terminal.commonCounters()).get(row.getKey()),row.getValue()))&&terminal.managedFiles().equals(entry.lease().reservation.filesManaged()?files:Map.of()),"Actual managed and kernel syscall count evidence differs");
@@ -653,9 +738,14 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         private R8GuardChannel.Ref finishNativeWitness(R8GuardChannel.Ref trace,boolean resourceDenied){
             if(imageWitness==null)return null;
             R8GuardSupervisor s=supervisor();Map<String,Object> identity=witnessIdentity(),process=witnessProcess();Map<String,R8GuardChannel.Ref> facts=new LinkedHashMap<>(hostWitnesses);List<String> missing=new ArrayList<>();
-            try{facts.put("loader",R8LinuxNativeImageWitness.finish(imageWitness,trace,initialExecMaps,List.copyOf(mappingEvents),mappingCoverage&&mappingPending==null&&complete,exitObservation,null,deadline));}
+            try{
+                R8GuardChannel.Ref shared=null;
+                if(sharedFini!=null&&sharedFiniInstallation!=null&&callBefore!=null&&exportEntry!=null&&callAfter!=null&&activeFini==null&&finiBreakpoints.isEmpty()&&sharedFiniObservations.size()==sharedFini.entries().size()&&complete&&"NORMAL_EXIT".equals(exitObservation.get("kind")))
+                    shared=s.retainMetadata("linux-native-shared-export-fini",Json.obj("kind","ACTUAL_LINUX_NATIVE_SHARED_EXPORT_FINI","identity",identity,"process",process,"actual_shared_image_ref",sharedFini.image().wire(),"actual_trace_terminal_ref",trace.wire(),"actual_call_installation_ref",nativeCallInstallation.wire(),"actual_call_before_ref",callBefore.evidence().wire(),"actual_export_entry_ref",exportEntry.wire(),"actual_call_after_ref",callAfter.evidence().wire(),"actual_fini_installation_ref",sharedFiniInstallation.wire(),"actual_fini_observations",List.copyOf(sharedFiniObservations)));
+                facts.put("loader",R8LinuxNativeImageWitness.finish(imageWitness,trace,initialExecMaps,List.copyOf(mappingEvents),mappingCoverage&&mappingPending==null&&complete,exitObservation,shared,deadline));
+            }
             catch(RuntimeException unavailable){missing.add("Actual loader witness incomplete: "+unavailable.getClass().getSimpleName());}
-            if(nativeCall!=null&&callBefore!=null&&callAfter!=null&&exportEntry!=null){
+            if(nativeCall!=null&&callBefore!=null&&callAfter!=null&&exportEntry!=null&&(publicCopyGrants==null||copyAdmission!=null&&copyRetirement!=null)){
                 R8LinuxNativeReturnWitness.Observed returned=null;try{returned=R8LinuxNativeReturnWitness.observe(s,identity,process,nativeCall.abiPlan(),callBefore,callAfter);}
                 catch(RuntimeException unavailable){missing.add("Actual native return carrier or logical projection incomplete: "+unavailable.getClass().getSimpleName());}
                 try{facts.put("abi",R8LinuxNativeAbiWitness.abi(s,identity,process,nativeCall.abiPlan(),nativeCall.admitted(),callBefore,callAfter,returned==null?null:returned.raw()));}
@@ -664,7 +754,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                     try{facts.put("runtimeExit",R8LinuxNativeReturnWitness.finish(s,identity,process,nativeCall.abiPlan(),returned,trace,facts.get("abi")).runtimeExit());}
                     catch(RuntimeException unavailable){missing.add("Actual typed native result terminal proof incomplete: "+unavailable.getClass().getSimpleName());}
                 }else missing.add("Actual typed normal return was not established");
-            }else missing.add("Complete independently observed native caller and export entry were not available");
+            }else missing.add("Complete independently observed native caller, export entry or public copy lifetime were not available");
             for(String name:List.of("os","cpu","loader","abi","runtimeExit"))if(!facts.containsKey(name))missing.add("Native witness fact unavailable: "+name);
             Map<String,Object> bundle=new LinkedHashMap<>(identity);Map<String,Object> observations=new LinkedHashMap<>();facts.forEach((name,ref)->observations.put(name,ref.wire()));
             bundle.putAll(Json.obj("kind","AIC.NativeExecutionWitnessSource/1","process",process,"actualProcessEvidenceRef",imageWitness.processEvidence().wire(),"observations",observations,"unresolved_observations",missing));

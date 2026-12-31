@@ -78,6 +78,16 @@ final class R8LinuxStartupEndpoint {
             for(long i=0;i<extent;i+=24){in.step();if(in.u64(at+i)!=slot)continue;long info=in.bits64(at+i+8);require(value==null&&(info>>>32)==0&&(info&0xffffffffL)==expected,"Actual callback relocation requires an unresolved external loader target");value=in.u64(at+i+16);}
             return value;
         }
+        private Map<Long,Long> finiRelocations(long array,long bytes,R8Product.Target target){
+            Map<Long,Long> result=new LinkedHashMap<>();long expected=target==R8Product.Target.T_LX?8:1027;
+            require(dynamic.getOrDefault(35L,0L)==0,"Actual shared packed relative fini relocations are unresolved");
+            for(boolean rela:new boolean[]{true,false}){
+                long extent=dynamic.getOrDefault(rela?8L:18L,0L);if(extent==0)continue;long stride=rela?24:16;
+                require(extent%stride==0&&dynamic.getOrDefault(rela?9L:19L,0L)==stride,"Actual shared fini relocation geometry differs");long table=file(dynamic.getOrDefault(rela?7L:17L,0L),extent);
+                for(long i=0;i<extent;i+=stride){in.step();long slot=in.u64(table+i);if(slot<array||slot-array>=bytes)continue;long info=in.bits64(table+i+8);require((slot-array)%8==0&&(info>>>32)==0&&(info&0xffffffffL)==expected,"Actual shared fini relocation is not an exact relative target");long value=rela?in.u64(table+i+16):in.u64(file(slot,8));require(result.putIfAbsent(slot,value)==null,"Actual shared fini relocation repeats a slot");}
+            }
+            return result;
+        }
         long file(long address,long bytes){List<Segment> selected=loads.stream().filter(s->s.hasFile(address,bytes)).toList();require(selected.size()==1,"Actual ELF source field does not occupy a unique file-backed load");Segment p=selected.get(0);return Math.addExact(p.offset(),address-p.address());}
         byte[] instructions(long address,R8Product.Target target){int n=target==R8Product.Target.T_LX?1:4;require(loads.stream().anyMatch(p->(p.flags()&1)!=0&&p.hasFile(address,n)),"Actual generated loader barrier is outside executable source");long off=file(address,n);return Arrays.copyOfRange(in.bytes,Math.toIntExact(off),Math.toIntExact(off+n));}
         Symbol symbol(String name,int type){Set<Symbol> values=new LinkedHashSet<>(symbols.getOrDefault(name,Set.of()));values.removeIf(s->s.type()!=type);require(values.size()==1,"Actual linked ELF symbol identity absent or ambiguous: "+name);return values.iterator().next();}
@@ -203,9 +213,42 @@ final class R8LinuxStartupEndpoint {
             check.check();require(published.size()==anchors.size(),"Actual loader anchor readback population incomplete");
             Ref callbacks=bindServiceCallbacks(target,generated,page,linkMaps,root,serviceInstallations,check);
             Ref call=installIndependentCallWitness(target,request,runner,caller,generated,page,linkMaps,read,check);
+            Ref fini=installSharedFiniWitness(target,request,generated,page,linkMaps,call,check);
             gate.installNativeImageWitness(target,loadedBarrier,check);
-            return s.retainMetadata("linux-native-runtime-startup-endpoint",Json.obj("kind","ACTUAL_LINUX_NATIVE_RUNTIME_STARTUP_ENDPOINT","identity",binding.plan().identity(),"lease_id",local.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"actual_loaded_barrier_ref",loadedBarrier.wire(),"actual_runtime_publication_ref",runtime.publication().observed().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_root_accounting_ref",target.rootAccounting().completion().wire(),"runtime_loader_admissions",published,"actual_service_callback_installation_ref",callbacks.wire(),"actual_native_call_installation_ref",call==null?null:call.wire(),"actual_complete_target_byte_readback",true,"payload_unstarted",true));
+            return s.retainMetadata("linux-native-runtime-startup-endpoint",Json.obj("kind","ACTUAL_LINUX_NATIVE_RUNTIME_STARTUP_ENDPOINT","identity",binding.plan().identity(),"lease_id",local.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"actual_loaded_barrier_ref",loadedBarrier.wire(),"actual_runtime_publication_ref",runtime.publication().observed().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_root_accounting_ref",target.rootAccounting().completion().wire(),"runtime_loader_admissions",published,"actual_service_callback_installation_ref",callbacks.wire(),"actual_native_call_installation_ref",call==null?null:call.wire(),"actual_shared_fini_installation_ref",fini==null?null:fini.wire(),"actual_complete_target_byte_readback",true,"payload_unstarted",true));
         }catch(IOException|RuntimeException failure){var error=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Linux loaded TLS, stack or runtime directory publication unresolved",true);error.addSuppressed(failure);throw error;}
+    }
+    /** Read the actual loaded dynamic finalizer population before admitting the payload. */
+    private static Ref installSharedFiniWitness(R8LinuxStartupCoordinator.Target target,Map<String,Object> request,List<Image> generated,long page,Map<Long,Long> linkMaps,Ref call,R8SymbolJson.Checkpoint check)throws IOException{
+        if(!"SHARED_LIBRARY_CONSUMER".equals(request.get("artifact_kind")))return null;
+        var local=target.local();var gate=target.gate();var profile=local.binding().grant().target();var s=local.supervisor();
+        require(call!=null,"Actual shared export call installation unavailable");ContentRef selected=ContentRef.read(request.get("artifact_ref"));
+        List<Image> matching=generated.stream().filter(image->selected.equals(image.ref)).toList();require(matching.size()==1,"Actual requested shared image missing or repeated");
+        Image image=matching.get(0);List<Vma> current=maps(gate.mappings());Loaded loaded=loaded(image,current,page,linkMaps);
+        Segment segment=image.dynamicSegment;long dynamicAddress=Math.addExact(loaded.bias(),segment.address());
+        require(segment.fileBytes()>0&&segment.fileBytes()<=65536,"Actual shared dynamic population exceeds observation extent");
+        require(current.stream().anyMatch(v->v.key().equals(image.key)&&v.mode().startsWith("r")&&v.covers(dynamicAddress,segment.fileBytes())&&v.offset()+dynamicAddress-v.start()==segment.offset()),"Actual shared dynamic mapping differs from requested image");
+        byte[] dynamicReadback=gate.read(dynamicAddress,Math.toIntExact(segment.fileBytes()));Map<Long,Long> finiTags=new LinkedHashMap<>();Set<Long> relevant=Set.of(13L,26L,28L);boolean terminated=false;
+        for(int at=0;at<dynamicReadback.length;at+=16){check.check();long tag=word(dynamicReadback,at),value=word(dynamicReadback,at+8);if(tag==0){terminated=true;break;}if(relevant.contains(tag))require(finiTags.putIfAbsent(tag,value)==null,"Actual shared fini tag repeats");}
+        require(terminated,"Actual shared dynamic table terminator missing");Map<Long,Long> linkedTags=new LinkedHashMap<>();for(long tag:relevant)if(image.dynamic.containsKey(tag))linkedTags.put(tag,image.dynamic.get(tag));
+        require(linkedTags.equals(finiTags),"Actual loaded fini dynamic tags differ from pinned shared ELF bytes");
+        Ref dynamicRef=s.retainNativeWitnessBytes("linux-shared-fini-dynamic-readback","application/octet-stream",dynamicReadback);
+        long extent=finiTags.getOrDefault(28L,0L),array=finiTags.getOrDefault(26L,0L);List<R8LinuxLinkMeter.FiniEntry> entries=new ArrayList<>();Ref arrayRef=null;long arrayAddress=0;
+        require(extent>=0&&extent<=65536&&extent%8==0&&(extent==0||array>0),"Actual shared fini array geometry differs");
+        if(extent>0){
+            arrayAddress=Math.addExact(loaded.bias(),array);long file=image.file(array,extent);image.fileMapping(current,loaded.bias(),array,extent,"r--p");
+            byte[] actual=gate.read(arrayAddress,Math.toIntExact(extent));arrayRef=s.retainNativeWitnessBytes("linux-shared-fini-array-readback","application/octet-stream",actual);Map<Long,Long> relocations=image.finiRelocations(array,extent,profile);
+            for(long index=extent/8;index>0;){check.check();index--;long offset=index*8,slot=Math.addExact(array,offset);long virtual=relocations.getOrDefault(slot,image.in.u64(file+offset));
+                require(virtual>0&&word(actual,Math.toIntExact(offset))==Math.addExact(loaded.bias(),virtual),"Actual relocated shared fini entry differs from pinned ELF source");
+                entries.add(finiEntry(gate,image,current,loaded.bias(),profile,"FINI_ARRAY",Long.toString(index),virtual));}
+        }
+        long fini=finiTags.getOrDefault(13L,0L);if(fini!=0)entries.add(finiEntry(gate,image,current,loaded.bias(),profile,"FINI",null,fini));
+        return gate.installSharedFini(new R8LinuxLinkMeter.SharedFiniPlan(guarded(selected),call,loaded.bias(),dynamicAddress,dynamicRef,arrayAddress,arrayRef,entries));
+    }
+    private static R8LinuxLinkMeter.FiniEntry finiEntry(R8LinuxGuard.NativeRootGate gate,Image image,List<Vma> current,long bias,R8Product.Target profile,String role,String index,long virtual)throws IOException{
+        byte[] original=image.instructions(virtual,profile);long address=Math.addExact(bias,virtual);Vma mapping=image.fileMapping(current,bias,virtual,original.length,"r-xp");
+        require(Arrays.equals(original,gate.read(address,original.length)),"Actual loaded shared fini instruction differs from pinned image");
+        return new R8LinuxLinkMeter.FiniEntry(role,index,virtual,address,original,mapping.line());
     }
     private static Ref installIndependentCallWitness(R8LinuxStartupCoordinator.Target target,Map<String,Object> request,Map<String,Object> runner,R8NativeRunnerPreparation.LinkedImage caller,List<Image> generated,long page,Map<Long,Long> linkMaps,Function<ContentRef,Map<String,Object>> read,R8SymbolJson.Checkpoint check)throws IOException{
         var local=target.local();var s=local.supervisor();var gate=target.gate();var profile=local.binding().grant().target();ContentRef abi=ContentRef.read(runner.get("abi_witness_plan_ref"));s.verifyNativeAdmissionReference(guarded(abi));Map<String,Object> plan=read.apply(abi);

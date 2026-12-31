@@ -103,6 +103,23 @@ final class R8NativeServiceAdapterCall {
         Release release=Objects.requireNonNull(source.authority().release(b,caller,root,registered,admitted,returned,unresolved));constant(b,release.status(),0,unresolved);nonzero(b,release.observation(),unresolved);
         for(int i=0;i<results.size();i++)R8NativeValueLowering.copy(b,results.get(i).registers(),staged.get(i).registers());
     }
+    /** A stopped-controller transaction on precharged registered transport-only frames.
+     * The controller owns ticket admission or effect execution; the native caller
+     * consumes only its observed response. A missing/unresolved callback cannot
+     * authorize an external effect or synthesize a typed result. */
+    static List<Reg> emitController(R8WordBuilder b,NativeContext caller,Root root,R8NativeSelector.Admission original,Registered registered,Frames frames,List<Reg> input,Label unresolved){
+        Context context=registered.context();Source source=registered.source();require(b.target()==context.grant().target()&&original.operation()==context.operation(),"Actual guarded controller adapter occurrence differs");
+        var current=R8NativeActorLowering.currentIdentity(b,caller,unresolved);equal(b,current.admissionOrdinal(),original.ordinal(),unresolved);equal(b,current.frameSlot(),field(b,original.slot().occurrenceRecord(),"StepOccurrenceRecord","slot_id"),unresolved);
+        Reg plan=b.fresh("controller-service-adapter-plan");R8NativeSymbolAddress.emitPrivate(b,plan,registered.address(),()->b.label("controller-service-plan-relocation").labelId(),unresolved);
+        verifyBacking(b,root,frames,source.arguments(),source.result(),unresolved);List<Extent> extents=extents(frames,source.arguments(),source.result(),b);for(int i=0;i<extents.size();i++)for(int j=0;j<i;j++)disjoint(b,extents.get(i),extents.get(j),unresolved);
+        for(Extent region:extents)for(Extent existing:List.of(new Extent(caller.arguments(),context.helper().args().totalBytes()),new Extent(loadWord(b,caller.arguments(),48),context.helper().args().initBitmapBytes()),new Extent(caller.stagedResult(),context.helper().result().totalBytes()),new Extent(loadWord(b,caller.stagedResult(),48),context.helper().result().initBitmapBytes()),new Extent(root.context(),112)))disjoint(b,region,existing,unresolved);
+        FrameAccess arguments=initialize(b,source.arguments(),frames.arguments(),frames.argumentsBitmap(),root.instance(),unresolved),result=initialize(b,source.result(),frames.result(),frames.resultBitmap(),root.instance(),unresolved);
+        var adapter=new NativeContext(caller.context(),plan,arguments.base(),result.base());validateHelper(b,adapter,new HelperShape(HexFormat.of().parseHex(context.runtimeProfile().sha256()),registered.plan(),source.arguments().payloadStart(),source.result().payloadStart(),source.liveMask()),unresolved);
+        R8NativeValueFrame.storeFrame(b,context.accepted().graph(),arguments,slots(source.arguments(),input),unresolved);
+        var target=new R8NativePrivateCalls.CallTarget(new Symbol(registered.callable().symbol().id(),b.label("controller-service-adapter-call-relocation").labelId()),relocation(b.target()));Reg status=R8NativePrivateCalls.emit(b,target,new R8NativePrivateCalls.Pointers(caller.context(),plan,arguments.base(),result.base()),()->b.label("controller-service-adapter-pair").labelId());constant(b,status,0,unresolved);
+        FrameAccess observed=R8NativeValueFrame.bindFrame(b,source.result(),result.base(),root.instance(),result.frameSpace(),result.bitmapSpace(),unresolved);equal(b,observed.bitmap(),result.bitmap(),unresolved);R8NativeValueFrame.disjoint(b,arguments,observed,unresolved);
+        return R8NativeValueFrame.loadFrame(b,context.accepted().graph(),observed,unresolved).stream().flatMap(slot->slot.registers().stream()).toList();
+    }
     private static void verifyBacking(R8WordBuilder b,Root root,Frames f,FrameShape args,FrameShape result,Label refused){
         R8NativeFrameAdmission.verifyRegisteredBacking(b,root,f.arguments(),args.totalBytes(),args.alignment(),true,refused);R8NativeFrameAdmission.verifyRegisteredBacking(b,root,f.result(),result.totalBytes(),result.alignment(),true,refused);
         verifyBitmap(b,root,f.argumentsBitmap(),args.initBitmapBytes(),refused);verifyBitmap(b,root,f.resultBitmap(),result.initBitmapBytes(),refused);

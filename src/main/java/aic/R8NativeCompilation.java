@@ -62,7 +62,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         AtomicMachine atomic(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown);
         R8NativeTaggedAtomic.Binding taggedAtomic(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown);
         R8NativeTaggedAtomic.FenceBinding nativeFence(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown);
-        ServiceInputs serviceInputs(R8LegalIR.Operation operation,R8ServiceDomain.Binding accepted,Compiled helper);
+        ServiceInputs serviceInputs(R8NativeServiceConstruction.Context source);
+        default List<FunctionBody> serviceBodies(){return List.of();}
         void registerServicePlan(Compiled helper,ContentRef actualPlan);
         void symbolicConstant(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8LogicalValue.Value value,Slot result,Label invalid);
         /** Only an independently admitted additional nominal atomic representation may select a physical specialized body. */
@@ -324,8 +325,8 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             if(service!=null&&!R8ServiceRegistry.managedVector(node)){
                 var actual=serviceDomain.binding(accepted,operation.source().function(),node.id());if(!actual.serviceId().equals(service))throw defect("Actual typed service route differs");
                 var foreign=service.equals("call.foreign")?new R8NativeServiceLowering.ForeignBoundary(abiDomain.foreignBinding(accepted,operation.source().function(),node.id()),foreignAuthority):null;
-                ServiceInputs inputs=Objects.requireNonNull(platform.serviceInputs(operation,actual,compiled));if(!budget.numericLimits().equals(inputs.grant().profile().numericLimits())||!budget.aggregateLimits().equals(inputs.grant().profile().aggregateLimits()))throw defect("Actual native service grant resource limits differ from admitted compiler profile");
-                var source=new R8NativeServiceConstruction.Context(store,inputs.grant(),accepted,operation,actual,compiled,layouts,registry,sectionProducer,inputs.authorization(),resourceProfile,resourceLedger,inputs.guard(),inputs.runtimeProfile(),id("service-construction"),checkpoint);
+                var installed=platform.compilerInstallation();var source=new R8NativeServiceConstruction.Context(store,installed.grant(),accepted,operation,actual,compiled,layouts,registry,sectionProducer,installed.authorization(),resourceProfile,resourceLedger,installed.guard(),installed.runtime(),id("service-construction"),checkpoint);
+                ServiceInputs inputs=Objects.requireNonNull(platform.serviceInputs(source));if(!budget.numericLimits().equals(inputs.grant().profile().numericLimits())||!budget.aggregateLimits().equals(inputs.grant().profile().aggregateLimits())||!source.grant().equals(inputs.grant())||!source.authorization().equals(inputs.authorization())||!source.guard().equals(inputs.guard())||!source.runtimeProfile().equals(inputs.runtimeProfile()))throw defect("Actual native service grant or resource limits differ from admitted compiler profile");
                 var construction=new R8NativeServiceConstruction(source,inputs.registration(),inputs.authority());
                 var bound=R8NativeServiceLowering.construct(store,budget,id("service-plan"),actual,accepted.graph().target(),compiled,registry,layouts,construction,foreign);platform.registerServicePlan(compiled,bound.reference());
                 if(publishedServices.putIfAbsent(b,construction)!=null)throw defect("Actual native helper has more than one terminal publication occurrence");
@@ -351,6 +352,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
             }if(op.node().terminator()){if(!inlineControlPlans.containsKey(op.id()))throw defect("Actual original runtime control plan has no product-owned inline body");continue;}
             for(ContentRef ref:op.helpers())result.add(R8NativeHelperBody.select(legal,accepted,op,plans.compiled(ref),environment,checkpoint));
         }
+        result.addAll(platform.serviceBodies());
         if(sectionProducer.staticImportLoaderRequired())result.add(R8NativeWindowsStaticInitializer.select(legal,sectionProducer,
                 compilerMaterial.compilerPreflight(),accepted.typedRef(),()->id("static-import-loader"),checkpoint));
         result.addAll(protectedCalls.publicWrappers(legal,functionEntries));
