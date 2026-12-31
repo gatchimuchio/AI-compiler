@@ -55,7 +55,6 @@ final class R8NativeServiceEvidenceRegistry {
     private long nextControllerIdentity=1;
 
     synchronized Ref retainedEvent(BigInteger event){return events.get(event);}
-    synchronized boolean hasRetainedEvents(){return !events.isEmpty();}
 
     R8NativeServiceEvidenceRegistry(R8GuardSupervisor supervisor,R8ProtectedNativeManagedPlan.Binding binding,
                                     R8ProtectedNativeManagedPlan.LeaseIdentity lease){
