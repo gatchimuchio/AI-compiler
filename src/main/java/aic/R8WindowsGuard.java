@@ -241,6 +241,24 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 return value.toByteArray();
             }
         }
+        /** One protected write into the exact linked zero template, with original image page protection restored.
+         * Any uncertain write holds the gate suspended and prevents native payload release. */
+        byte[] publishSuspendedLoaderAdmission(R8ActorLedger.ActorRecord root,BigInteger at,long rva,String imageSha,byte[] exact,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            if(exact.length!=R8NativeLoaderRoot.BYTES)throw fail("Exact loader publication extent required",false);
+            return withSuspendedRoot(root,(process,gate)->{
+                byte[] virgin=observeSuspendedLoaderAdmission(root,at,rva,imageSha,check);for(byte value:virgin)if(value!=0)throw fail("Actual loader directory was already published",false);
+                check.check();try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                    MemorySegment previous=mem(4,scope),restored=mem(4,scope),count=mem(8,scope),data=mem(exact.length,scope);data.copyFrom(MemorySegment.ofArray(exact));
+                    MemoryAddress address=MemoryAddress.ofLong(at.longValue());boolean changed=false;
+                    try{
+                        api.ok("VirtualProtectEx",process,address,(long)exact.length,4,previous.address());changed=true;
+                        if(getI(previous,0)!=2)throw fail("Actual loader anchor page protection differed before publication",true);
+                        api.ok("WriteProcessMemory",process,address,data.address(),(long)exact.length,count.address());if(getJ(count,0)!=exact.length)throw fail("Actual loader publication was partial",true);
+                    }finally{if(changed)api.ok("VirtualProtectEx",process,address,(long)exact.length,getI(previous,0),restored.address());}
+                }catch(RuntimeException failure){throw fail("Actual loader directory write/protection settlement unknown: "+failure.getMessage(),true);}
+                byte[] observed=observeSuspendedLoaderAdmission(root,at,rva,imageSha,check);if(!Arrays.equals(exact,observed))throw fail("Actual loader publication bytes differ after sealing",true);return observed;
+            });
+        }
         /** Observe the exact guard-published private loader directory in the suspended image.
          * The target is admitted only with stable, read-only, pinned-image-resident bytes. */
         byte[] observeSuspendedLoaderAdmission(R8ActorLedger.ActorRecord root,BigInteger at,long rva,String imageSha,R8SymbolJson.Checkpoint check)
@@ -400,7 +418,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             bind("OpenProcess",P,I,I,I);bind("GetProcessTimes",I,P,P,P,P,P);
             bind("GetThreadId",I,P);bind("GetProcessIdOfThread",I,P);bind("GetThreadTimes",I,P,P,P,P,P);
             bind("GetProcessMemoryInfo",I,P,P,I);bind("GetProcessImageFileNameW",I,P,P,I);
-            bind("GetMappedFileNameW",I,P,P,P,I);bind("VirtualQueryEx",J,P,P,P,J);bind("ReadProcessMemory",I,P,P,P,J,P);
+            bind("GetMappedFileNameW",I,P,P,P,I);bind("VirtualQueryEx",J,P,P,P,J);bind("ReadProcessMemory",I,P,P,P,J,P);bind("WriteProcessMemory",I,P,P,P,J,P);bind("VirtualProtectEx",I,P,P,J,I,P);
             bind("WaitForSingleObject",I,P,I);
             bind("GetExitCodeProcess",I,P,P);bind("TerminateProcess",I,P,I);
             bind("GetCurrentProcess",P);bind("IsWow64Process2",I,P,P,P);bind("OpenProcessToken",I,P,I,P);

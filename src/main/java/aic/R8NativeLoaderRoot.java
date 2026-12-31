@@ -99,6 +99,32 @@ final class R8NativeLoaderRoot implements R8NativeRuntimeTablesBootstrap.Startup
         Reg id=value(b,row,Field.STACK_GRANT),lower=value(b,row,Field.STACK_LOWER),extent=value(b,row,Field.STACK_EXTENT),observation=value(b,row,Field.STACK_OBSERVATION);
         nonzero(b,id,refused);pointer(b,lower,8,refused);nonzero(b,extent,refused);checkedAdd(b,lower,extent,refused);nonzero(b,observation,refused);return new StackAdmission(id,lower,extent,observation);
     }
+    /** Serialize only the observed Windows worker/loader material from the actual target startup.
+     * Missing physical loader or stack observation is a hard admission failure. */
+    static byte[] windowsDirectory(java.util.Map<String,Object> anchor,R8WindowsStartupCoordinator.TargetMaterial material,
+            R8GuardSupervisor supervisor,long publication,List<Object> observations){
+        if(publication<=0||observations.isEmpty()||observations.size()>MAX_WORKERS)throw invalid("Actual loader publication and worker observations required");
+        ByteBuffer out=ByteBuffer.allocate(BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        out.putLong(0,MAGIC).putLong(8,BYTES).putLong(16,publication).putLong(24,observations.size());
+        for(int offset:new int[]{32,64,96}){
+            String key=offset==32?"runtime_profile_ref":offset==64?"loader_contract_ref":"root_contract_ref";
+            var ref=aic.R8EvidenceStore.ContentRef.read(anchor.get(key));out.position(offset);out.put(HexFormat.of().parseHex(ref.sha256()));
+        }
+        var runtime=material.runtime();var binding=material.scope().local().preallocation().binding();
+        for(int i=0;i<observations.size();i++){
+            var observed=Json.object(observations.get(i));var ref=aic.R8GuardChannel.Ref.read(observed.get("observation_ref"));supervisor.verifyControllerNativeProof(ref);
+            var physical=supervisor.readNativeAdmissionContent(ref);
+            var worker=new R8ProtectedNativeManagedPlan.Worker(R8Budget.unsigned(physical.get("worker")),R8Budget.unsigned(physical.get("worker_generation")));
+            var root=runtime.publication().roots().get(worker);var seed=runtime.admission().activeWorkers().stream().filter(w->w.worker().equals(worker)).findFirst().orElseThrow(()->invalid("Actual root loader worker not registered"));
+            if(root==null)throw invalid("Actual root publication unavailable");var context=root.registeredContext();var allocation=context.region().allocation();
+            int start=HEADER+i*ROW_BYTES;java.util.function.BiConsumer<Field,Long> put=(field,value)->out.putLong(start+Math.toIntExact(field.offset()),value);
+            put.accept(Field.WORKER,worker.id());put.accept(Field.WORKER_GENERATION,worker.generation());put.accept(Field.NATIVE_IDENTITY,seed.nativeThreadIdentity());
+            put.accept(Field.CONTEXT,root.context().longValueExact());put.accept(Field.INSTANCE,binding.runtime().runtimeInstance());put.accept(Field.LEDGER,root.ledger().longValueExact());put.accept(Field.DIRECTORY,root.memoryDirectory().longValueExact());put.accept(Field.ACTORS,root.actors().longValueExact());put.accept(Field.SERVICES,root.services().longValueExact());put.accept(Field.OUTCOMES,root.outcomes().longValueExact());put.accept(Field.GUARD,root.guard().longValueExact());put.accept(Field.RUN,binding.runtime().ledgerId());put.accept(Field.LEDGER_GENERATION,binding.runtime().generation());put.accept(Field.AUTHORITY,binding.runtime().authorityId());put.accept(Field.PROCESS_SCOPE,material.memory().publication().processScope());put.accept(Field.ACTOR,root.actor());put.accept(Field.ACTOR_GENERATION,root.actorGeneration());put.accept(Field.ROOT_OBSERVATION,root.observationId());
+            put.accept(Field.CONTEXT_ALLOCATION,allocation.allocation());put.accept(Field.CONTEXT_GENERATION,allocation.generation());put.accept(Field.CONTEXT_SCOPE,context.scope());put.accept(Field.CONTEXT_SCOPE_IDENTITY,context.scopeIdentity());put.accept(Field.CONTEXT_LIFETIME,context.lifetime());put.accept(Field.CONTEXT_CHARGE,allocation.charge());put.accept(Field.CONTEXT_REGION_CONTRACT,context.regionContract());put.accept(Field.CONTEXT_RECEIPT,context.receiptId());
+            for(Field field:List.of(Field.RESOLVER_OBSERVATION,Field.TLS_INDEX,Field.TLS_VECTOR,Field.TLS_VECTOR_EXTENT,Field.TLS_BLOCK,Field.TLS_BLOCK_EXTENT,Field.TLS_SLOT,Field.TLS_SLOT_LOWER,Field.TLS_SLOT_EXTENT,Field.SLOT_OBSERVATION,Field.STACK_GRANT,Field.STACK_LOWER,Field.STACK_EXTENT,Field.STACK_OBSERVATION))put.accept(field,R8Budget.unsigned(physical.get(field.name().toLowerCase(java.util.Locale.ROOT))));
+        }
+        byte[] exact=out.array();verifyWindowsDirectory(exact,anchor,material,supervisor,observations);return exact;
+    }
     /** Guard-side independent readback. The immutable link anchor is checked against actual runtime-table
      * publication and physical loader admission observations; caller bytes cannot establish identity. */
     static void verifyWindowsDirectory(byte[] exact,java.util.Map<String,Object> anchor,

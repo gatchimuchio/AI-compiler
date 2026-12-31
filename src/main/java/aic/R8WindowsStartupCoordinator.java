@@ -328,9 +328,12 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             require(matching.size()==1,"Actual loader anchor publication occurrence differs");Map<String,Object> actualAnchor=matching.get(0);
             require(Objects.equals(anchor.get("image_relative_address"),actualAnchor.get("image_relative_address")),"Actual loader image-relative placement differs");
             try{
-                byte[] bytes=actual.scope().gate().observeSuspendedLoaderAdmission(actual.scope().root(),new java.math.BigInteger(Json.text(actualAnchor.get("actual_address"))),R8Budget.unsigned(anchor.get("image_relative_address")),exe.sha256(),baseCheck);
-                require(Archive.sha256(bytes).equals(actualAnchor.get("actual_sha256")),"Actual sealed loader directory readback differs");
-                R8NativeLoaderRoot.verifyWindowsDirectory(bytes,anchor,actual,supervisor,Json.array(actualAnchor.get("worker_observations")));
+                List<Object> workerObservations=Json.array(actualAnchor.get("worker_observations"));
+                long publication=R8Budget.unsigned(actualAnchor.get("publication_observation_id"));
+                byte[] exact=R8NativeLoaderRoot.windowsDirectory(anchor,actual,supervisor,publication,workerObservations);
+                byte[] bytes=actual.scope().gate().publishSuspendedLoaderAdmission(actual.scope().root(),new java.math.BigInteger(Json.text(actualAnchor.get("actual_address"))),R8Budget.unsigned(anchor.get("image_relative_address")),exe.sha256(),exact,baseCheck);
+                R8NativeLoaderRoot.verifyWindowsDirectory(bytes,anchor,actual,supervisor,workerObservations);
+                supervisor.retainMetadata("actual-sealed-loader-admission",Json.obj("kind","ACTUAL_WINDOWS_SEALED_LOADER_ADMISSION","actual_endpoint_observation_ref",endpointObservation.wire(),"actual_image_ref",exe.wire(),"symbol_id",symbol,"actual_address",actualAnchor.get("actual_address"),"image_relative_address",anchor.get("image_relative_address"),"actual_sha256",Archive.sha256(bytes),"size_bytes",Integer.toString(bytes.length),"actual_root_gate_ref",actual.scope().gate().proof().evidence().wire(),"worker_observations",workerObservations));
             }catch(R8ExecutionGuard.GuardFailure failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual root loader directory cannot be independently observed: "+failure.getMessage());}
         }
     }
