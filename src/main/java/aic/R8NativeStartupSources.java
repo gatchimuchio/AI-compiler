@@ -9,7 +9,7 @@ import java.util.function.Function;
 /** Independently read the exact retained compiler population selected by the guarded native link.
  * No live Java compiler graph survives into the independently launched supervisor. */
 final class R8NativeStartupSources {
-    record ServiceSite(long numericId,R8ModuleResolver.ModuleKey module,String operation,String service,Ref attributes){}
+    record ServiceSite(long numericId,R8ModuleResolver.ModuleKey module,String operation,String service,Ref attributes,R8NativeRetainedServicePlan plan){}
     record ModuleSource(R8ModuleResolver.ModuleKey module,Ref source,Ref legal,Map<String,Ref> inputs){ModuleSource{inputs=Map.copyOf(inputs);}}
     record Anchor(String objectId,String symbolId){String key(){return objectId+"/"+symbolId;}}
     record Retained(Ref registry,Ref catalog,Ref graph,List<ModuleSource> modules,Map<Long,ServiceSite> services,List<Anchor> loaderAnchors){
@@ -48,7 +48,8 @@ final class R8NativeStartupSources {
             Map<String,Map<String,Object>> operations=new LinkedHashMap<>();for(Object item:Json.array(legal.get("operations"))){var op=Json.object(item);require(operations.putIfAbsent(Json.text(op.get("operation_id")),op)==null,"Repeated actual retained legal operation");}
             Map<String,ServiceSite> selected=new LinkedHashMap<>();for(Object item:Json.array(material.get("service_sites"))){var row=Json.object(item);String operation=Json.text(row.get("operation_id"));Map<String,Object> op=operations.get(operation);Ref attributes=guarded(row.get("exact_attributes_ref"));long id=R8Budget.unsigned(row.get("numeric_id"));String service=Json.text(row.get("service_id"));
                 require(id>0&&op!=null&&Objects.equals(op.get("source"),row.get("source"))&&attributes.equals(guarded(op.get("exact_attributes_ref")))&&!Json.array(op.get("charge_sites")).isEmpty()&&service.equals(selectedService(op,read)),"Actual service source site differs from retained legal operation");
-                ServiceSite site=new ServiceSite(id,key,operation,service,attributes);require(selected.putIfAbsent(operation,site)==null&&services.putIfAbsent(id,site)==null,"Repeated actual retained service source site");}
+                var plan=R8NativeRetainedServicePlan.read(row,op,inputs,target,read,verify);
+                ServiceSite site=new ServiceSite(id,key,operation,service,attributes,plan);require(selected.putIfAbsent(operation,site)==null&&services.putIfAbsent(id,site)==null,"Repeated actual retained service source site");}
             for(var op:operations.values())if(!Json.array(op.get("charge_sites")).isEmpty()&&selectedService(op,read)!=null)require(selected.containsKey(Json.text(op.get("operation_id"))),"Actual legal service source absent from startup source");
         }
         require(!modules.isEmpty()&&catalog!=null,"Actual linked startup module population empty");Map<String,Object> semantic=read.apply(content(catalog));require("NativeSemanticSiteCatalog".equals(semantic.get("kind"))&&graph.equals(guarded(semantic.get("resolved_graph_ref"))),"Actual retained semantic catalog scope differs");

@@ -47,6 +47,19 @@ final class R8NativeReceiptRetention {
         /** Actual protected source read, bounded by the complete prior evidence slot before allocating/copying native records. */
         CaptureOutcome observe(TargetGrant target,Ticket ticket,Ref actualTicketReservation,String slotArtifact,long maximumBytes,long maximumRecords,R8SymbolJson.Checkpoint check);
     }
+    @FunctionalInterface interface LinuxCaptureSource {
+        CaptureOutcome observe(Ref reservation,Ref admission,Ref ticketReservation,String slot,long acknowledgementIdentity,long maximumBytes,long maximumRecords);
+    }
+    /** Select one of the existing durable slots only after observing the native pre-effect ticket reservation. */
+    synchronized Ack drainLinux(Ticket ticket,BigInteger resource,Ref beforeEffect,LinuxCaptureSource observer){
+        require(state==State.ACTIVE&&!attemptedTickets.contains(ticket),"Actual Linux ticket already attempted or unavailable");
+        Map<String,Object> source=proof(beforeEffect,"ACTUAL_LINUX_PRIVATE_CALL_PRE_EFFECT_GROUP");
+        same(source,"target_grant_ref",target.observed().wire());same(source,"ticket_id",ticket.identity().toString());same(source,"row_generation",ticket.generation().toString());same(source,"frame_resource_reservation",resource.toString());same(source,"actual_pre_effect_reservation_observed",true);
+        Slot slot=slots.stream().filter(s->!s.attempted).findFirst().orElseThrow(()->new AicException("E_RESOURCE_LIMIT","Actual private-call durable receipt slots exhausted"));
+        Ref actualTicketReservation=supervisor.retainMetadata("linux-native-private-ticket-reservation",Json.obj("kind","ACTUAL_NATIVE_PRIVATE_CALL_TICKET_EVIDENCE_RESERVATION","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"retention_reservation_ref",reservation.wire(),"target_grant_ref",target.observed().wire(),"slot_artifact_id",slot.actual.artifact(),"ticket_id",ticket.identity().toString(),"row_generation",ticket.generation().toString(),"frame_resource_reservation",resource.toString(),"actual_pre_effect_group_ref",beforeEffect.wire(),"actual_before_effect_reservation_observed",true));
+        return drain(ticket,slot.actual.artifact(),actualTicketReservation,(grant,receipt,reserved,artifact,maximumBytes,maximumRecords,checkpoint)->observer.observe(reservation,admission,reserved,artifact,slot.acknowledgementIdentity,maximumBytes,maximumRecords));
+    }
+    synchronized Ack linuxAcknowledgement(Ticket ticket){return acknowledged.get(ticket);}
     private enum State { RESERVED, ADMITTED, ACTIVE, CLOSED, UNKNOWN }
     private static final class Slot {
         final R8GuardSupervisor.NativeReceiptSlot actual;final SlotDemand demand;final long acknowledgementIdentity;boolean attempted;

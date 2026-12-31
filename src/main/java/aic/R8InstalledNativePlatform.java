@@ -10,6 +10,7 @@ import aic.R8NativeHelperPlans.*;
 import aic.R8NativeValueLowering.Slot;
 import aic.R8TypedCore.Function;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -31,6 +32,7 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     private ContentRef retainedSiteCatalog,runtimeStartup;
     private R8LegalIR.Result legal;
     private R8InstalledNativeOperations operations;
+    private final Map<ContentRef,ContentRef> servicePlans=new LinkedHashMap<>();
 
     R8InstalledNativePlatform(R8EvidenceStore store,Installation installation,R8SemanticValidation.Accepted accepted,
                               R8SemanticDomains domains,ContentRef resources,String prefix){
@@ -87,7 +89,14 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
         var resolved=installation.resolved();var module=resolved.resolution().modules().stream().filter(m->m.graph()==legal.graph()).findFirst().orElseThrow(()->missing("Actual resolved native startup module unavailable"));
         List<ContentRef> parents=List.of(accepted.typedRef(),accepted.reportRef(),legal.ref(),legal.layoutMap(),legal.helperMap(),legal.sourceMap(),legal.chargeMap(),retainedSiteCatalog,registry.proof(),resolved.graphRef(),installation.runtime(),installation.target(),installation.abi(),installation.guard(),installation.authorization(),resources,installation.root().loaderContract(),installation.root().installedProvider(),installation.installedReceiptProvider(),installation.stack().actualTargetPage(),installation.stack().installedTargetRuntime());
         for(ContentRef parent:parents)store.verifyPresent(parent);
-        var serviceRows=catalog.serviceEntries().stream().filter(site->site.legal()==legal).map(site->Json.obj("numeric_id",Long.toString(site.numericId()),"operation_id",site.operation().id(),"source",site.operation().source().wire(),"service_id",R8ServiceRegistry.selected(site.operation().node()),"exact_attributes_ref",site.operation().attributes().wire())).toList();
+        var serviceRows=catalog.serviceEntries().stream().filter(site->site.legal()==legal).map(site->{
+            var operation=site.operation();
+            var selected=operation.helpers().stream().filter(servicePlans::containsKey).toList();
+            require(selected.size()==1,"Actual emitted native service plan unavailable: "+operation.id());
+            ContentRef helper=selected.get(0),plan=servicePlans.get(helper);
+            return Json.obj("numeric_id",Long.toString(site.numericId()),"operation_id",operation.id(),"source",operation.source().wire(),"service_id",R8ServiceRegistry.selected(operation.node()),"exact_attributes_ref",operation.attributes().wire(),"source_helper_ref",helper.wire(),"native_service_plan_ref",plan.wire());
+        }).toList();
+        require(serviceRows.size()==servicePlans.size(),"Actual emitted native service plan population differs from module sites");
         var profile=installation.grant().profile();runtimeStartup=store.putBytes(ids.get(),"application/json",Json.canonicalBytes(Json.obj("kind","NATIVE_RUNTIME_STARTUP_COMPILE_SOURCE","state","COMPILE_PLAN","module_key",module.key().wire(),"typed_ir_ref",accepted.typedRef().wire(),"validation_ref",accepted.reportRef().wire(),"legal_ir_ref",legal.ref().wire(),"layout_map_ref",legal.layoutMap().wire(),"helper_map_ref",legal.helperMap().wire(),"source_map_ref",legal.sourceMap().wire(),"charge_map_ref",legal.chargeMap().wire(),"semantic_site_catalog_ref",retainedSiteCatalog.wire(),"native_registry_ref",registry.proof().wire(),"resolved_graph_ref",resolved.graphRef().wire(),"runtime_profile_ref",installation.runtime().wire(),"target_profile_ref",installation.target().wire(),"abi_profile_ref",installation.abi().wire(),"guard_ref",installation.guard().wire(),"authorization_ref",installation.authorization().wire(),"resource_profile_ref",resources.wire(),"actual_loader_contract_ref",installation.root().loaderContract().wire(),"actual_root_provider_ref",installation.root().installedProvider().wire(),"actual_receipt_provider_ref",installation.installedReceiptProvider().wire(),"actual_target_page_ref",installation.stack().actualTargetPage().wire(),"actual_installed_target_runtime_ref",installation.stack().installedTargetRuntime().wire(),"service_registry_sha256",Archive.sha256(R8Product.current().asset(R8ServiceRegistry.ASSET)),"service_sites",serviceRows,"runtime_registration","NOT_RUN"),profile.cap("per_file_bytes"),Math.toIntExact(profile.cap("parse_depth")),store::checkpointGuarded));return runtimeStartup;
     }
     @Override public Environment functionEnvironment(R8LegalIR.Result actual,R8NativeActorLowering actors,R8NativeHelperPlans plans,Map<String,FunctionEntry> entries){
@@ -106,7 +115,13 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     @Override public R8NativeTaggedAtomic.Binding taggedAtomic(R8WordBuilder b,NativeContext c,R8LegalIR.Operation op,R8AtomicDomain.Binding binding,List<Slot> args,Slot result,Label unknown){throw missing("Installed tagged atomic backing unavailable");}
     @Override public R8NativeTaggedAtomic.FenceBinding nativeFence(R8WordBuilder b,NativeContext c,R8LegalIR.Operation op,R8AtomicDomain.Binding binding,List<Slot> args,Slot result,Label unknown){throw missing("Installed fence observation unavailable");}
     @Override public R8NativeCompilation.ServiceInputs serviceInputs(R8LegalIR.Operation op,R8ServiceDomain.Binding binding,Compiled helper){throw missing("Installed service endpoint unavailable: "+op.opcode());}
-    @Override public void registerServicePlan(Compiled helper,ContentRef ref){store.verifyPresent(ref);}
+    @Override public synchronized void registerServicePlan(Compiled helper,ContentRef ref){
+        require(legal!=null&&runtimeStartup==null&&legal.operations().stream().anyMatch(op->op.helpers().contains(helper.ref())),"Actual native service helper does not belong to installed legal module");
+        store.verifyPresent(helper.ref());store.verifyPresent(ref);
+        var plan=store.readJson(ref);
+        require("AIC.NativeServicePlan/1".equals(plan.get("schema"))&&helper.id().equals(plan.get("helper_id"))&&helper.args().ref().wire().equals(plan.get("argument_layout_ref"))&&helper.result().ref().wire().equals(plan.get("result_layout_ref")),"Actual native service plan does not bind emitted helper");
+        require(servicePlans.putIfAbsent(helper.ref(),ref)==null,"Duplicate actual native service plan registration");
+    }
     @Override public void symbolicConstant(R8WordBuilder b,NativeContext c,R8LegalIR.Operation op,R8LogicalValue.Value v,Slot result,Label invalid){throw missing("Installed symbolic address source unavailable");}
     @Override public Reg additionalAtomic(R8WordBuilder b,NativeContext c,R8LegalIR.Operation op,Compiled plan,R8AtomicDomain.Binding binding,List<Slot> args,Slot result,Label unknown){throw missing("Installed additional atomic representation unavailable");}
     @Override public void nested(R8WordBuilder b,NativeContext c,R8LegalIR.Operation op,Compiled child,List<Reg> operands,List<Reg> results){throw missing("Installed nested native helper transport unavailable");}

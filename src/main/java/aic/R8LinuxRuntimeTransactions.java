@@ -20,6 +20,7 @@ final class R8LinuxRuntimeTransactions implements R8NativeManagedLedgerBacking.R
     interface LiveExitReader {
         byte[] read(long address,int bytes)throws IOException;
         String maps()throws IOException;
+        void compareAndWrite(long address,byte[] expected,byte[] update)throws IOException;
     }
     private record Word(Span span,long before,long after){}
     private record Counters(Map<CounterKey,Amount> counters,Map<Worker,Amount> frames,long steps,long processes,long children,List<Word> writes){}
@@ -37,7 +38,10 @@ final class R8LinuxRuntimeTransactions implements R8NativeManagedLedgerBacking.R
     private R8NativeLocalLedgerReservation.Result reserved;
     private R8LinuxInstalledRuntimeTables.Material tables;
     private R8NativeReceiptRetention retention;
+    private R8LinuxPrivateReceiptDrain privateDrain;
+    private R8LinuxOutcomeDrain outcomeDrain;
     private R8LinuxStartupCoordinator.Target target;
+    private int privateAcknowledgements;
     private Ref terminalBoundary,actorHistory,liveReceiptCapture;
     private Receipt observed,settlement;
     private boolean observedConsumed,unknown,retired,liveCaptureAttempted;
@@ -47,16 +51,21 @@ final class R8LinuxRuntimeTransactions implements R8NativeManagedLedgerBacking.R
         mapping=((R8NativeMappedLedgerFactory.LinuxView)local.mapping().localView()).actual();admission=local.ledger().result().admission();
         fileAllowances=List.copyOf(actualFiles);this.commonBounds=Map.copyOf(commonBounds);startupCheck=Objects.requireNonNull(check);
     }
-    synchronized void bindTables(R8LinuxInstalledRuntimeTables.Material actual){require(tables==null&&actual!=null,"Actual Linux runtime tables already bound");tables=actual;retention=actual.retention();}
+    synchronized void bindTables(R8LinuxInstalledRuntimeTables.Material actual,R8LinuxStartupCoordinator.Target startupTarget){require(tables==null&&actual!=null&&startupTarget.local()==local,"Actual Linux runtime tables already bound or foreign");tables=actual;retention=actual.retention();outcomeDrain=new R8LinuxOutcomeDrain(local,actual,startupTarget);privateDrain=new R8LinuxPrivateReceiptDrain(local,actual,startupTarget,outcomeDrain,startupCheck);}
     synchronized void bindRetention(R8NativeReceiptRetention actual){require(retention==null&&actual!=null,"Actual Linux receipt retention already bound");retention=actual;}
     @Override public synchronized void attach(LeaseIdentity actual,Binding requested,R8NativeLocalLedgerReservation.Result reservation){
         own(actual);require(binding.equals(requested)&&reserved==null,"Actual Linux native reservation already attached or foreign");reservation.verify(lease,binding,reservation.receipt(),supervisor);reserved=reservation;
     }
 
     /** Before the actual exit syscall, retain still-resident receipt and CallPlan bytes. A partial capture never acknowledges a ticket. */
+    synchronized int drainAtStop(LiveExitReader reader)throws R8ExecutionGuard.GuardFailure{
+        require(tables!=null&&reserved!=null&&!unknown&&!liveCaptureAttempted,"Actual live Linux receipt drain unavailable");
+        try{int outcomes=outcomeDrain.drain(reader,false),receipts=privateDrain.drain(reader,false);privateAcknowledgements=Math.addExact(privateAcknowledgements,receipts);return Math.addExact(outcomes,receipts);}catch(IOException|RuntimeException failure){holdFailure();throw guardFailure("Actual Linux live evidence drain unresolved",failure);}
+    }
     synchronized void captureBeforeExit(LiveExitReader reader)throws R8ExecutionGuard.GuardFailure{
         require(!liveCaptureAttempted&&tables!=null&&reserved!=null&&!unknown,"Actual live Linux receipt capture unavailable or repeated");liveCaptureAttempted=true;
         try{
+            outcomeDrain.drain(reader,true);privateAcknowledgements=Math.addExact(privateAcknowledgements,privateDrain.drain(reader,true));
             var grant=tables.targetGrant();var prepared=grant.prepared();byte[] directory=readLive(reader,grant.directory().longValueExact(),prepared.directory().bytes());
             byte[] rows=readLive(reader,grant.records().longValueExact(),prepared.records().bytes());byte[] log=readLive(reader,grant.retention().longValueExact(),prepared.retention().bytes());
             String firstMaps=reader.maps();List<Map<String,Object>> plans=new ArrayList<>();int stride=Math.toIntExact(R8NativePrivateReceipts.recordBytes(1));
@@ -70,7 +79,7 @@ final class R8LinuxRuntimeTransactions implements R8NativeManagedLedgerBacking.R
             }
             require(firstMaps.equals(reader.maps())&&Arrays.equals(directory,readLive(reader,grant.directory().longValueExact(),directory.length))&&Arrays.equals(rows,readLive(reader,grant.records().longValueExact(),rows.length))&&Arrays.equals(log,readLive(reader,grant.retention().longValueExact(),log.length)),"Actual stopped Linux private receipt population changed during capture");
             Ref directoryRef=supervisor.retainNativeWitnessBytes("linux-native-private-directory-at-exit","application/octet-stream",directory),rowsRef=supervisor.retainNativeWitnessBytes("linux-native-private-rows-at-exit","application/octet-stream",rows),logRef=supervisor.retainNativeWitnessBytes("linux-native-private-phase-log-at-exit","application/octet-stream",log);
-            liveReceiptCapture=supervisor.retainMetadata("linux-native-private-call-live-exit-capture",Json.obj("kind","ACTUAL_LINUX_PRIVATE_CALL_LIVE_EXIT_CAPTURE","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"target_grant_ref",grant.observed().wire(),"actual_directory_ref",directoryRef.wire(),"actual_rows_ref",rowsRef.wire(),"actual_phase_log_ref",logRef.wire(),"actual_plan_bytes",plans,"actual_complete_stopped_process_readback",true,"retention_acknowledgements_issued",false));
+            liveReceiptCapture=supervisor.retainMetadata("linux-native-private-call-live-exit-capture",Json.obj("kind","ACTUAL_LINUX_PRIVATE_CALL_LIVE_EXIT_CAPTURE","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"target_grant_ref",grant.observed().wire(),"actual_directory_ref",directoryRef.wire(),"actual_rows_ref",rowsRef.wire(),"actual_phase_log_ref",logRef.wire(),"actual_plan_bytes",plans,"actual_complete_stopped_process_readback",true,"retention_acknowledgements_issued",privateAcknowledgements>0,"actual_retention_acknowledgement_count",Integer.toString(privateAcknowledgements)));
         }catch(IOException|RuntimeException failure){holdFailure();throw guardFailure("Actual Linux live-exit receipt capture unresolved",failure);}
     }
     private byte[] readLive(LiveExitReader reader,long address,long count)throws IOException{
@@ -100,7 +109,7 @@ final class R8LinuxRuntimeTransactions implements R8NativeManagedLedgerBacking.R
             actorHistory=supervisor.nativeActorAuthority().reconcileLinuxTerminal(lease.operationId(),target.root(),terminalBoundary,result.processes(),result.children());
             Ref completed=supervisor.retainMetadata("linux-native-ledger-observed",Json.obj("kind","ACTUAL_LINUX_NATIVE_TERMINAL_LEDGER_OBSERVATION","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"actual_terminal_boundary_ref",terminalBoundary.wire(),"actual_actor_history_ref",actorHistory.wire(),"actual_kernel_trace_ref",trace.wire(),"actual_root_accounting_ref",target.rootAccounting().completion().wire(),"before_snapshot_ref",target.rootAccounting().after().snapshotRef().wire(),"after_snapshot_ref",after.snapshotRef().wire(),"actual_step_decrement",Long.toString(result.steps())));
             observed=receipt(Transition.OBSERVE,lease.leaseId()+"-native-1",reserved.receipt(),target.rootAccounting().after().snapshotRef(),after.snapshotRef(),result.counters(),result.frames(),managedFiles,result.steps(),completed,false);
-            return new R8NativeManagedLedgerBacking.LinuxTerminal(observed.evidence(),common,managedCounts,managedFiles,Json.obj("actual_terminal_boundary_ref",terminalBoundary.wire(),"actual_actor_history_ref",actorHistory.wire(),"actual_native_ledger_observation_ref",observed.evidence().wire(),"actual_live_receipt_capture_ref",liveReceiptCapture==null?null:liveReceiptCapture.wire()),true);
+            return new R8NativeManagedLedgerBacking.LinuxTerminal(observed.evidence(),common,managedCounts,managedFiles,Json.obj("actual_terminal_boundary_ref",terminalBoundary.wire(),"actual_actor_history_ref",actorHistory.wire(),"actual_native_ledger_observation_ref",observed.evidence().wire(),"actual_live_receipt_capture_ref",liveReceiptCapture==null?null:liveReceiptCapture.wire(),"actual_outcome_terminal_ref",outcomeDrain.terminalEvidence().wire()),true);
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){holdFailure();throw guardFailure("Actual Linux protected terminal managed observation unresolved",failure);}
     }
 

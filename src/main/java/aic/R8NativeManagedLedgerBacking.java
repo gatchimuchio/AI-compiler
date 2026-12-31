@@ -69,6 +69,10 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
         own(actual);require(!uncertain&&linuxStartupAttempted&&!linuxTerminalAttempted&&prepared.runtime() instanceof R8LinuxRuntimeTransactions,"Actual live Linux runtime receipt capture unavailable");
         try{((R8LinuxRuntimeTransactions)prepared.runtime()).captureBeforeExit(reader);}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
     }
+    synchronized int drainLinuxAtStop(LeaseIdentity actual,R8LinuxRuntimeTransactions.LiveExitReader reader)throws R8ExecutionGuard.GuardFailure{
+        own(actual);require(!uncertain&&linuxStartupAttempted&&!linuxTerminalAttempted&&prepared.runtime() instanceof R8LinuxRuntimeTransactions,"Actual live Linux runtime receipt drain unavailable");
+        try{return ((R8LinuxRuntimeTransactions)prepared.runtime()).drainAtStop(reader);}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
+    }
     private R8WindowsStartupCoordinator windowsCoordinator(){return bootstrap instanceof R8WindowsStartupCoordinator direct?direct:bootstrap instanceof WindowsBootstrap deferred?deferred.coordinator():null;}
     synchronized R8WindowsStartupCoordinator.Ready prepareWindowsTarget(LeaseIdentity actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
         own(actual);require(!uncertain&&!settlementAttempted&&!windowsStartupAttempted&&supportsWindowsStartup()&&binding.grant().host()==R8Product.Host.WINDOWS&&prepared.supervisor().nativeActorAuthority()==authority,"Actual guarded Windows startup managed lease unavailable or attempted");

@@ -141,6 +141,9 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
     void captureLinuxBeforeExit(Lease actual,R8LinuxRuntimeTransactions.LiveExitReader reader)throws R8ExecutionGuard.GuardFailure{
         require(supportsLinuxStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Linux live terminal receipt capture scope differs");((R8NativeManagedLedgerBacking)backing).captureLinuxBeforeExit(leaseIdentity(actual),reader);
     }
+    int drainLinuxAtStop(Lease actual,R8LinuxRuntimeTransactions.LiveExitReader reader)throws R8ExecutionGuard.GuardFailure{
+        require(supportsLinuxStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Linux live receipt drain scope differs");return ((R8NativeManagedLedgerBacking)backing).drainLinuxAtStop(leaseIdentity(actual),reader);
+    }
     R8GuardChannel.Ref prepareWindowsTarget(Lease actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
         require(supportsWindowsStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Windows startup managed plan or lease differs");
         var ready=((R8NativeManagedLedgerBacking)backing).prepareWindowsTarget(leaseIdentity(actual),authority,pending,launchCheck);

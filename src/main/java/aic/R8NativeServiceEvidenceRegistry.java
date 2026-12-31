@@ -41,6 +41,7 @@ final class R8NativeServiceEvidenceRegistry {
         private final Admission admission;private final R8GuardSupervisor.NativeReceiptSlot slot;private final Ref reservation;
         private final Map<BigInteger,Registered> receipts=new LinkedHashMap<>();
         private State state=State.RESERVED;private BigInteger event;
+        private boolean dispatchClaimed;
         private Ticket(Admission admission,R8GuardSupervisor.NativeReceiptSlot slot,Ref reservation){this.admission=admission;this.slot=slot;this.reservation=reservation;}
         Ref reservation(){return reservation;}
     }
@@ -83,6 +84,8 @@ final class R8NativeServiceEvidenceRegistry {
             Ticket result=new Ticket(a,slot,reservation);tickets.put(key,result);ticketIds.add(key.ticket());return result;
         }catch(RuntimeException failure){supervisor.holdNativeReceiptSlot(slot);throw failure;}
     }
+    synchronized Admission inspectDispatch(Ticket ticket){own(ticket);require(!ticket.dispatchClaimed,"Actual service ticket dispatch already claimed");return ticket.admission;}
+    synchronized Admission claimDispatch(Ticket ticket){Admission actual=inspectDispatch(ticket);ticket.dispatchClaimed=true;return actual;}
     synchronized Registered register(Ticket ticket,Capture capture){
         own(ticket);
         try{return registerActual(ticket,capture);}catch(RuntimeException failure){ticket.state=State.UNKNOWN;supervisor.holdNativeServiceEvidenceReservation(ticket.reservation);throw failure;}

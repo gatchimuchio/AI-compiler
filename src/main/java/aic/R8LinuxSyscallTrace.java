@@ -13,9 +13,9 @@ import jdk.incubator.foreign.*;
 final class R8LinuxSyscallTrace {
     private static final CLinker LINKER=CLinker.getInstance();
     private static final MemoryAddress NULL=MemoryAddress.NULL;
-    private static final int PTRACE_SEIZE=0x4206,PTRACE_SYSCALL=24,PTRACE_CONT=7,PTRACE_GET_SYSCALL_INFO=0x420e,PTRACE_PEEKDATA=2,PTRACE_POKEDATA=5,PTRACE_GETREGSET=0x4204,PTRACE_SETREGSET=0x4205;
+    private static final int PTRACE_SEIZE=0x4206,PTRACE_INTERRUPT=0x4207,PTRACE_SYSCALL=24,PTRACE_CONT=7,PTRACE_GET_SYSCALL_INFO=0x420e,PTRACE_PEEKDATA=2,PTRACE_POKEDATA=5,PTRACE_GETREGSET=0x4204,PTRACE_SETREGSET=0x4205;
     private static final int PTRACE_O_TRACESYSGOOD=1,PTRACE_O_TRACEEXEC=16,PTRACE_O_EXITKILL=0x100000;
-    static final int EXEC_EVENT=4,SYSCALL_STOP=0x85;
+    static final int EXEC_EVENT=4,INTERRUPT_EVENT=128,SYSCALL_STOP=0x85;
     private static final int WALL=0x40000000,WNOHANG=1;
     private static final MethodHandle TRACE=LINKER.downcallHandle(CLinker.systemLookup().lookup("ptrace").orElseThrow(),
             MethodType.methodType(long.class,int.class,int.class,MemoryAddress.class,MemoryAddress.class),
@@ -41,6 +41,9 @@ final class R8LinuxSyscallTrace {
     }
     static void next(int tid,int signal)throws IOException{
         if(trace(PTRACE_SYSCALL,tid,0,MemoryAddress.ofLong(signal))!=0)throw new IOException("Actual syscall gate release unavailable");
+    }
+    static void interrupt(int tid)throws IOException{
+        if(trace(PTRACE_INTERRUPT,tid,0,NULL)!=0)throw new IOException("Actual protected native observation stop unavailable");
     }
     /** A multithreaded trusted launcher may acquire its group leader PID at exec.
      * Poll only the two independently observed identities, never arbitrary child processes. */

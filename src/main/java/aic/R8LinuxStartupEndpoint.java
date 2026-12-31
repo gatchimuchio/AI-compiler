@@ -112,6 +112,29 @@ final class R8LinuxStartupEndpoint {
     private static Image image(R8GuardSupervisor supervisor,R8NativeRunnerPreparation.LinkedImage linked,R8Product.Target target,boolean executable,R8SymbolJson.Checkpoint check)throws IOException{
         Ref actual=guarded(linked.image());supervisor.verifyNativeAdmissionReference(actual);return new Image(linked.image(),supervisor.nativeAdmissionPath(actual),supervisor.readNativeArtifactBytes(actual),target,executable,true,check);
     }
+    /** Prove the actual stopped target address against the admitted linked immutable plan and ELF load mapping. */
+    static Map<String,Object> observePrivateCallPlan(R8LinuxStartupCoordinator.Target target,String actualMaps,long address,byte[] bytes,R8SymbolJson.Checkpoint check)throws IOException{
+        var local=target.local();var s=local.supervisor();var binding=local.binding();var profile=binding.grant().target();
+        var request=s.readNativeAdmissionContent(binding.plan().payload());ContentRef executable=ContentRef.read(request.get("executable_or_loader_ref"));
+        var runner=s.readNativeAdmissionContent(guarded(ContentRef.read(request.get("runner_ref"))));Function<ContentRef,Map<String,Object>> read=c->s.readNativeAdmissionContent(guarded(c));
+        var caller=R8NativeRunnerPreparation.validateLinkEvidence(Json.object(runner.get("native_link_evidence")),executable,profile,binding.plan().identity(),read);
+        List<R8NativeRunnerPreparation.LinkedImage> images=new ArrayList<>(List.of(caller));
+        if("SHARED_LIBRARY_CONSUMER".equals(request.get("artifact_kind")))images.add(R8NativeRunnerPreparation.validateSharedConsumer(read.apply(ContentRef.read(request.get("consumer_ref"))),caller,ContentRef.read(request.get("artifact_ref")),ContentRef.read(runner.get("abi_witness_plan_ref")),profile,binding.plan().identity(),read));
+        long page=R8Budget.unsigned(s.readNativeAdmissionContent(target.initialStack().evidence()).get("actual_target_page_bytes"));List<Vma> mapped=maps(actualMaps);List<Map<String,Object>> found=new ArrayList<>();
+        for(var linked:images){
+            Image img=image(s,linked,profile,linked==caller,check);Long bias=img.bias(mapped,page);if(bias==null)continue;
+            var contribution=read.apply(linked.contribution());
+            require("NATIVE_LINK_CONTRIBUTION_OBSERVATION".equals(contribution.get("kind"))&&"OBSERVED".equals(contribution.get("state"))&&linked.image().equals(ContentRef.read(contribution.get("image_ref"))),"Actual immutable private CallPlan link provenance differs");
+            for(Object raw:Json.array(contribution.get("immutable_private_call_plans"))){
+                check.check();var plan=Json.object(raw);if(!"READ_ONLY_BYTES_OBSERVED".equals(plan.get("state")))continue;long virtual=R8Budget.unsigned(plan.get("linked_address"));if(Math.addExact(bias,virtual)!=address)continue;
+                ContentRef exact=ContentRef.read(plan.get("plan_bytes_ref"));require(exact.sizeBytes()==bytes.length&&exact.sha256().equals(plan.get("actual_linked_sha256"))&&Arrays.equals(bytes,s.readNativeAdmissionBytes(guarded(exact))),"Actual immutable private CallPlan bytes differ from admitted linked plan");
+                long offset=img.file(virtual,bytes.length);require(offset==R8Budget.unsigned(plan.get("file_offset"))&&Arrays.equals(bytes,Arrays.copyOfRange(img.in.bytes,Math.toIntExact(offset),Math.toIntExact(offset+bytes.length))),"Actual private CallPlan linked file offset or contents differ");
+                Vma map=img.fileMapping(mapped,bias,virtual,bytes.length,"r--p");var call=read.apply(ContentRef.read(plan.get("call_plan_ref")));require("AIC.PrivateFunctionCallPlan/1".equals(call.get("schema"))&&exact.equals(ContentRef.read(call.get("plan_bytes_ref")))&&R8Budget.unsigned(call.get("function_registry_index"))==word(bytes,16),"Actual private CallPlan function binding differs");
+                found.add(Json.obj("actual_pinned_image_ref",linked.image().wire(),"actual_link_contribution_ref",linked.contribution().wire(),"actual_call_plan_ref",plan.get("call_plan_ref"),"actual_call_plan_bytes_ref",guarded(exact).wire(),"object_id",plan.get("object_id"),"symbol_id",plan.get("symbol_id"),"actual_image_bias",Long.toString(bias),"actual_linked_address",Long.toString(virtual),"actual_file_offset",Long.toString(offset),"actual_readonly_mapping",map.line()));
+            }
+        }
+        require(found.size()==1,"Actual stopped private CallPlan has no uniquely pinned ELF source");return found.get(0);
+    }
     private static void collectAnchors(R8GuardSupervisor s,R8NativeRunnerPreparation.LinkedImage linked,Image image,Map<String,Ids> ids,List<Anchor> result){
         Map<String,Object> contribution=s.readNativeAdmissionContent(guarded(linked.contribution()));
         List<Map<String,Object>> symbols=Json.array(contribution.get("symbols")).stream().map(Json::object).toList();

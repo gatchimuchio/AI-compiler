@@ -1,0 +1,193 @@
+package aic;
+
+import aic.R8EffectBroker.EffectKey;
+import aic.R8EffectBroker.FileAllowance;
+import aic.R8EffectBroker.Usage;
+import aic.R8GuardChannel.Ref;
+import aic.R8NativeServiceEvidenceRegistry.Admission;
+import aic.R8NativeServiceEvidenceRegistry.Ticket;
+import jdk.incubator.foreign.*;
+
+import java.io.IOException;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodType;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.*;
+
+/** Supervisor side of the adopted Linux D20 rooted-file and owned-stream service
+ * actions. Kernel file descriptors never become caller capabilities. One protected
+ * native service ticket identifies one actual dispatch. */
+final class R8LinuxServiceEffects {
+    enum OpenMode { OPEN_EXISTING_R,OPEN_EXISTING_W,OPEN_EXISTING_RW,CREATE_NEW_RW,APPEND_EXISTING,TRUNCATE_EXISTING_W }
+    enum Origin { BEGIN,CURRENT,END }
+    record HandleKey(BigInteger id,BigInteger generation){HandleKey{require(id.signum()>0&&generation.signum()>0,"Actual owned service handle identity missing");}}
+    record FileIdentity(long device,long inode,int mode,long size,long links){
+        boolean regular(){return (mode&0170000)==0100000;}
+        boolean sameFile(FileIdentity other){return other!=null&&device==other.device&&inode==other.inode;}
+        Map<String,Object> wire(){return Json.obj("device",Long.toUnsignedString(device),"inode",Long.toUnsignedString(inode),"mode",Integer.toOctalString(mode),"size_bytes",Long.toString(size),"links",Long.toString(links));}
+    }
+    record IdentityKey(HandleKey lease,String rootIdentity,String pathSha256,String identitySha256,Ref observation){}
+    record Result(R8EffectRuntime.Start start,R8EffectRuntime.Kind kind,int nativeError,Ref evidence,Map<String,Object> facts,byte[] returned){
+        Result{facts=Collections.unmodifiableMap(new LinkedHashMap<>(facts));returned=returned==null?null:returned.clone();}
+        @Override public byte[] returned(){return returned==null?null:returned.clone();}
+    }
+    private record Handle(HandleKey key,FileAllowance allowance,OpenMode mode,int fd,FileIdentity identity,String pathSha256){}
+    private static final class Identity {IdentityKey key;final FileIdentity actual;final FileAllowance allowance;final int fd;Identity(FileIdentity actual,FileAllowance allowance,int fd){this.actual=actual;this.allowance=allowance;this.fd=fd;}}
+    private record ScopedFile(FileAllowance allowance,byte[] relative,String pathHash){ScopedFile{relative=relative.clone();}}
+    private record Pending(Admission admission,EffectKey effect,Ref start){ }
+    private record Actual(R8EffectRuntime.Kind kind,int errno,Map<String,Object> facts,byte[] returned){
+        static Actual completed(Map<String,Object> facts){return new Actual(R8EffectRuntime.Kind.COMPLETED,0,facts,null);}
+    }
+    @FunctionalInterface private interface Action {Actual run()throws IOException;}
+    private static final int O_RDONLY=0,O_WRONLY=1,O_RDWR=2,O_CREAT=64,O_EXCL=128,O_APPEND=1024,O_NONBLOCK=2048,O_DIRECTORY=65536,O_NOFOLLOW=131072,O_CLOEXEC=524288,O_PATH=2097152;
+    private static final long SYS_OPENAT2=437,RESOLVE_BENEATH_NO_LINKS_NO_XDEV=0x0f;
+    private static final int ENOENT=2,EEXIST=17,AT_SYMLINK_NOFOLLOW=0x100;
+    private final R8GuardSupervisor supervisor;private final R8LinuxStartupCoordinator.Target target;private final R8EffectBroker.Lease effectLease;private final R8NativeServiceEvidenceRegistry registry;private final R8Policy.Grant grant;private final Native api;
+    private final Map<HandleKey,Handle> handles=new LinkedHashMap<>();private final Map<HandleKey,Identity> identities=new LinkedHashMap<>();
+    private final Map<String,Long> counters=new LinkedHashMap<>(),files=new LinkedHashMap<>();private final Map<EffectKey,Usage> effects=new LinkedHashMap<>();private final List<Ref> observations=new ArrayList<>();private boolean unknown,retired;
+
+    R8LinuxServiceEffects(R8GuardSupervisor supervisor,R8LinuxStartupCoordinator.Target actual,R8EffectBroker.Lease lease,R8NativeServiceEvidenceRegistry registry){
+        this.supervisor=Objects.requireNonNull(supervisor);target=Objects.requireNonNull(actual);effectLease=Objects.requireNonNull(lease);this.registry=Objects.requireNonNull(registry);grant=target.local().binding().grant();
+        require(grant.host()==R8Product.Host.LINUX&&Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA).contains(grant.target())&&lease.plan.equals(target.local().binding().plan())&&lease.id.equals(target.local().lease().leaseId())&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan,"Actual protected Linux service parent lease differs");
+        supervisor.verifyControllerNativeProof(target.local().plan().exclusiveRoot());api=new Native();api.verifyInstallation(target.local().plan().libc(),grant.profile().cap("per_file_bytes"));
+    }
+
+    synchronized Result open(Ticket ticket,EffectKey effect,Path root,byte[] relative,OpenMode mode,Map<String,Long> otherCounters,Map<String,Long> otherFiles,long deadline){
+        Objects.requireNonNull(mode);Admission admitted=admit(ticket,effect,"io.file.open",0,deadline);boolean write=mode!=OpenMode.OPEN_EXISTING_R,create=mode==OpenMode.CREATE_NEW_RW;ScopedFile scoped=file(root,relative,write,create);verifyFileResource(admitted,scoped);if(create)roomFile(scoped.allowance(),otherFiles);
+        Pending started=begin(ticket,admitted,effect,Json.obj("actual_open_mode",mode.name(),"actual_path_sha256",scoped.pathHash(),"actual_file_slot",scoped.allowance().slotId()));
+        return execute(started,()->{
+            int fd=-1;boolean published=false,created=false,truncated=false;FileIdentity identity=null;
+            try (RootHandle rootFd=rootHandle(root)) {
+                FileIdentity before=create?null:metadata(rootFd.fd(),scoped.relative());int flags=switch(mode){case OPEN_EXISTING_R->O_RDONLY;case OPEN_EXISTING_W,TRUNCATE_EXISTING_W->O_WRONLY;case OPEN_EXISTING_RW->O_RDWR;case CREATE_NEW_RW->O_RDWR|O_CREAT|O_EXCL;case APPEND_EXISTING->O_WRONLY|O_APPEND;};
+                fd=api.openAt2(rootFd.fd(),scoped.relative(),flags|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK,create?0600:0);created=create;
+                if(created){files.merge(scoped.allowance().slotId(),1L,Math::addExact);}identity=identity(fd);require(identity.regular()&&(!created||((identity.mode()&077)==0&&identity.links()==1))&&(before==null||before.sameFile(identity)),"Actual opened file identity or regular-file proof differs");
+                if(mode==OpenMode.TRUNCATE_EXISTING_W){api.truncate(fd);truncated=true;FileIdentity after=identity(fd);require(identity.sameFile(after)&&after.size()==0,"Actual native truncation readback differs");identity=after;}
+                require(identity.sameFile(metadata(rootFd.fd(),scoped.relative())),"Actual exact opened name differs from held object");HandleKey key=key(admitted);require(handles.putIfAbsent(key,new Handle(key,scoped.allowance(),mode,fd,identity,scoped.pathHash()))==null,"Actual owned handle repeated");published=true;
+                return Actual.completed(Json.obj("owned_handle",keyWire(key),"actual_file_identity",identity.wire(),"created",created,"truncated",truncated,"handle_issued",true,"file_slot",scoped.allowance().slotId()));
+            }catch(NativeFailure failure){if(created||truncated)return new Actual(R8EffectRuntime.Kind.PARTIAL,failure.error,Json.obj("created",created,"truncated",truncated,"handle_issued",false,"actual_file_identity",identity==null?null:identity.wire()),null);throw failure;}
+            finally{if(fd>=0&&!published)api.closeKnown(fd);}
+        });
+    }
+
+    synchronized Result observeIdentity(Ticket ticket,EffectKey effect,Path root,byte[] relative,long deadline){
+        Admission admitted=admit(ticket,effect,"file.identity.observe",0,deadline);ScopedFile scoped=file(root,relative,false,false);verifyFileResource(admitted,scoped);Pending started=begin(ticket,admitted,effect,Json.obj("actual_path_sha256",scoped.pathHash(),"actual_file_slot",scoped.allowance().slotId()));
+        Result result=execute(started,()->{try(RootHandle rootFd=rootHandle(root)){int fd=api.openAt2(rootFd.fd(),scoped.relative(),O_PATH|O_NOFOLLOW|O_CLOEXEC,0);boolean held=false;try{FileIdentity identity=identity(fd);require(identity.regular(),"Actual file identity is not a regular file");HandleKey key=key(admitted);require(identities.putIfAbsent(key,new Identity(identity,scoped.allowance(),fd))==null,"Actual identity lease already issued");held=true;String digest=identityDigest(root,scoped,identity);return Actual.completed(Json.obj("identity_lease",keyWire(key),"authorized_root_id",R8FileIdentity.identity(root),"actual_path_sha256",scoped.pathHash(),"actual_file_identity",identity.wire(),"expected_identity_sha256",digest));}finally{if(!held)api.closeKnown(fd);}}});
+        if(result.kind()==R8EffectRuntime.Kind.COMPLETED){HandleKey key=key(admitted);Identity identity=identities.get(key);require(identity!=null&&identity.key==null,"Actual retained identity lease not found");identity.key=new IdentityKey(key,R8FileIdentity.identity(root),scoped.pathHash(),Json.text(result.facts().get("expected_identity_sha256")),result.evidence());}
+        return result;
+    }
+
+    synchronized Result delete(Ticket ticket,EffectKey effect,Path root,byte[] relative,IdentityKey expected,long deadline){
+        Admission admitted=admit(ticket,effect,"io.file.delete",0,deadline);ScopedFile scoped=file(root,relative,true,false);verifyFileResource(admitted,scoped);Identity old=identities.get(expected.lease());require(old!=null&&expected.equals(old.key)&&old.allowance.path().equals(scoped.allowance().path())&&expected.rootIdentity().equals(R8FileIdentity.identity(root))&&expected.pathSha256().equals(scoped.pathHash()),"Actual held file identity lease differs or was consumed");supervisor.verifyControllerNativeProof(expected.observation());
+        Pending started=begin(ticket,admitted,effect,Json.obj("actual_path_sha256",scoped.pathHash(),"actual_identity_observation_ref",expected.observation().wire(),"expected_identity_sha256",expected.identitySha256()));
+        Result result=execute(started,()->{try(RootHandle rootFd=rootHandle(root)){
+            int slash=lastSlash(scoped.relative());byte[] parent=slash<0?null:Arrays.copyOf(scoped.relative(),slash),name=Arrays.copyOfRange(scoped.relative(),slash+1,scoped.relative().length);int parentFd=rootFd.fd();boolean closeParent=false;
+            try{if(parent!=null){parentFd=api.openAt2(rootFd.fd(),parent,O_PATH|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW,0);closeParent=true;}FileIdentity actual=metadata(parentFd,name);require(actual.regular()&&old.actual.sameFile(identity(old.fd))&&old.actual.sameFile(actual)&&expected.identitySha256().equals(identityDigest(root,scoped,actual)),"Actual delete target differs from held identity");api.verifyFstatat(parentFd,name,actual);api.unlink(parentFd,name);
+                try{metadata(parentFd,name);return new Actual(R8EffectRuntime.Kind.PARTIAL,0,Json.obj("actual_unlink_result_known",true,"removed_observation","NAME_STILL_PRESENT","actual_file_identity",actual.wire()),null);}catch(NativeFailure absent){if(absent.error!=ENOENT)return new Actual(R8EffectRuntime.Kind.PARTIAL,absent.error,Json.obj("actual_unlink_result_known",true,"removed_observation","UNKNOWN","actual_file_identity",actual.wire()),null);}
+                identities.remove(expected.lease());api.closeKnown(old.fd);return Actual.completed(Json.obj("removed",true,"actual_file_identity",actual.wire(),"actual_file_slot",scoped.allowance().slotId(),"actual_identity_lease",keyWire(expected.lease())));
+            }finally{if(closeParent)api.closeKnown(parentFd);}
+        }});
+        return result;
+    }
+
+    synchronized Result read(Ticket ticket,EffectKey effect,HandleKey handle,long requested,Map<String,Long> otherCounters,long deadline){
+        Admission admitted=admit(ticket,effect,"io.stream.read",requested,deadline);Handle actual=handle(handle,true,false);verifyHandleResource(admitted,actual);boundedTransfer(requested);room("io_bytes",requested,otherCounters);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"requested",Long.toString(requested)));
+        return execute(started,()->{verifyHandle(actual);byte[] bytes=api.read(actual.fd(),Math.toIntExact(requested));consume("io_bytes",bytes.length);consumeEffect(effect,bytes.length);return new Actual(R8EffectRuntime.Kind.COMPLETED,0,Json.obj("owned_handle",keyWire(handle),"count",Integer.toString(bytes.length),"eof",requested>0&&bytes.length==0),bytes);});
+    }
+    synchronized Result write(Ticket ticket,EffectKey effect,HandleKey handle,byte[] bytes,Map<String,Long> otherCounters,long deadline){
+        byte[] exact=bytes.clone();Admission admitted=admit(ticket,effect,"io.stream.write",exact.length,deadline);Handle actual=handle(handle,false,true);verifyHandleResource(admitted,actual);boundedTransfer(exact.length);room("io_bytes",exact.length,otherCounters);room("filesystem_write_bytes",exact.length,otherCounters);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"requested",Integer.toString(exact.length),"actual_input_sha256",Archive.sha256(exact)));
+        return execute(started,()->{verifyHandle(actual);long count=api.write(actual.fd(),exact);require(count>=0&&count<=exact.length,"Actual native write count differs from admitted extent");consume("io_bytes",count);consume("filesystem_write_bytes",count);consumeEffect(effect,count);return new Actual(count==exact.length?R8EffectRuntime.Kind.COMPLETED:R8EffectRuntime.Kind.PARTIAL,0,Json.obj("owned_handle",keyWire(handle),"count",Long.toString(count),"actual_input_prefix_sha256",Archive.sha256(Arrays.copyOf(exact,Math.toIntExact(count)))),null);});
+    }
+    synchronized Result seek(Ticket ticket,EffectKey effect,HandleKey handle,long offset,Origin origin,long deadline){
+        Admission admitted=admit(ticket,effect,"io.stream.seek",0,deadline);Handle actual=handle(handle,false,false);verifyHandleResource(admitted,actual);Objects.requireNonNull(origin);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"offset",Long.toString(offset),"origin",origin.name()));return execute(started,()->{verifyHandle(actual);long position=api.seek(actual.fd(),offset,origin.ordinal());return Actual.completed(Json.obj("owned_handle",keyWire(handle),"actual_position",Long.toString(position)));});
+    }
+    synchronized Result flush(Ticket ticket,EffectKey effect,HandleKey handle,long deadline){
+        Admission admitted=admit(ticket,effect,"io.stream.flush",0,deadline);Handle actual=handle(handle,false,true);verifyHandleResource(admitted,actual);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle)));return execute(started,()->{verifyHandle(actual);return Actual.completed(Json.obj("owned_handle",keyWire(handle),"actual_unbuffered_pending_bytes","0","actual_written_bytes","0","durability_requested",false));});
+    }
+    synchronized Result closeHandle(Ticket ticket,EffectKey effect,HandleKey handle,long deadline){
+        Admission admitted=admit(ticket,effect,"io.handle.close",0,deadline);Handle actual=handle(handle,false,false);verifyHandleResource(admitted,actual);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle)));return execute(started,()->{verifyHandle(actual);handles.remove(handle);try{api.close(actual.fd());}catch(NativeFailure failure){unknown=true;return new Actual(R8EffectRuntime.Kind.UNKNOWN,failure.error,Json.obj("owned_handle",keyWire(handle),"close_result_unknown",true),null);}return Actual.completed(Json.obj("owned_handle",keyWire(handle),"actual_handle_closed",true));});
+    }
+
+    private Admission admit(Ticket ticket,EffectKey effect,String service,long bytes,long deadline){
+        require(!unknown&&!retired&&System.nanoTime()-deadline<0&&Instant.now().isBefore(grant.expiry()),"Actual Linux service admission is closed or expired");Admission admitted=registry.inspectDispatch(ticket);long numeric=admitted.key().site().longValueExact();var selected=target.local().startupSources().services().get(numeric);require(selected!=null&&service.equals(selected.service())&&service.equals(effect.serviceId())&&effect.effectId().equals(admitted.effectId())&&selected.plan().pinned().get("service_binding_ref").equals(admitted.serviceBinding())&&target.local().startupSources().catalog().equals(admitted.actualSemanticCatalog()),"Actual service ticket does not match selected retained typed operation");
+        supervisor.verifyControllerNativeProof(admitted.providerRegistration());Map<String,Object> actual=ticketMaterial(admitted);require(actual.containsKey("actual_effect_resource_id")&&Objects.equals(actual.get("actual_effect_resource_id"),effect.resourceId()),"Actual protected service ticket resource identity differs");grant.requireEffect(effect.effectId(),service,effectLease.plan.operationId(),effect.resourceId());Usage bound=effectLease.reservation.effects().get(effect),used=effects.getOrDefault(effect,new Usage(0,0));require(bound!=null&&used.uses()<bound.uses()&&bytes>=0&&bytes<=bound.bytes()-used.bytes(),"Actual service effect reservation exhausted or absent");return admitted;
+    }
+    private Map<String,Object> ticketMaterial(Admission admitted){supervisor.verifyControllerNativeProof(admitted.actualTicketReservation());Map<String,Object> material=supervisor.readNativeAdmissionContent(admitted.actualTicketReservation());require("ACTUAL_NATIVE_SERVICE_TERMINAL_TICKET_RESERVATION".equals(material.get("kind"))&&effectLease.id.equals(material.get("lease_id"))&&admitted.key().wire().equals(material.get("key")),"Actual service ticket reservation scope differs");return material;}
+    private void verifyFileResource(Admission admitted,ScopedFile file){Map<String,Object> material=ticketMaterial(admitted);require(file.allowance().slotId().equals(material.get("actual_file_slot"))&&file.pathHash().equals(material.get("actual_relative_path_sha256"))&&R8FileIdentity.identity(target.local().plan().approvedRoot()).equals(material.get("actual_file_root_identity")),"Actual typed rooted file operand differs from ticket reservation");}
+    private void verifyHandleResource(Admission admitted,Handle handle){Map<String,Object> material=ticketMaterial(admitted);require(handle.allowance().slotId().equals(material.get("actual_file_slot"))&&keyWire(handle.key()).equals(material.get("actual_owned_service_handle")),"Actual typed owned service handle differs from ticket reservation");}
+    private Pending begin(Ticket ticket,Admission admitted,EffectKey effect,Map<String,Object> request){
+        require(registry.claimDispatch(ticket)==admitted,"Actual service dispatch ticket occurrence changed");Ref started=supervisor.retainMetadata("linux-os-service-dispatch-intent",Json.obj("kind","ACTUAL_LINUX_OS_SERVICE_DISPATCH_INTENT","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"key",admitted.key().wire(),"actual_provider_registration_ref",admitted.providerRegistration().wire(),"actual_ticket_reservation_ref",admitted.actualTicketReservation().wire(),"effect_id",effect.effectId(),"service_id",effect.serviceId(),"resource_id",effect.resourceId(),"actual_operand_scope",request));Usage used=effects.getOrDefault(effect,new Usage(0,0));effects.put(effect,new Usage(Math.addExact(used.uses(),1),used.bytes()));return new Pending(admitted,effect,started);
+    }
+    private Result execute(Pending started,Action operation){
+        Actual actual;try{actual=operation.run();}catch(NativeFailure failure){actual=new Actual(R8EffectRuntime.Kind.KNOWN_ERROR,failure.error,Json.obj("actual_native_errno",Integer.toString(failure.error)),null);}catch(IOException|RuntimeException failure){unknown=true;actual=new Actual(R8EffectRuntime.Kind.UNKNOWN,0,Json.obj("actual_failure_class",failure.getClass().getName(),"actual_started_action_outcome_unresolved",true),null);}
+        if(actual.kind()==R8EffectRuntime.Kind.UNKNOWN)unknown=true;Map<String,Object> facts=new LinkedHashMap<>(actual.facts());if(actual.returned()!=null){facts.put("actual_returned_bytes",Integer.toString(actual.returned().length));facts.put("actual_returned_sha256",Archive.sha256(actual.returned()));}
+        Ref terminal;try{terminal=supervisor.retainMetadata("linux-os-service-terminal-observation",Json.obj("kind","ACTUAL_LINUX_OS_SERVICE_TERMINAL_OBSERVATION","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"key",started.admission().key().wire(),"actual_dispatch_intent_ref",started.start().wire(),"service_id",started.effect().serviceId(),"effect_id",started.effect().effectId(),"start","STARTED","outcome",actual.kind().name(),"native_errno",Integer.toString(actual.errno()),"actual_kernel_observation",facts,"cumulative_counters",Map.copyOf(counters),"cumulative_file_entries",Map.copyOf(files),"cumulative_effects",effectRows(),"result_visibility","NOT_OBSERVED"));observations.add(terminal);}catch(RuntimeException failure){unknown=true;throw failure;}
+        return new Result(R8EffectRuntime.Start.STARTED,actual.kind(),actual.errno(),terminal,facts,actual.returned());
+    }
+    private ScopedFile file(Path root,byte[] relative,boolean write,boolean create){
+        // The controller-owned namespace is independent of the native sandbox.
+        // Existing-only open and unlink require this actual exclusion before name lookup.
+        require(root.equals(target.local().plan().approvedRoot())&&root.isAbsolute()&&root.equals(root.normalize()),"Actual exclusive file service namespace unavailable");Ref exclusive=target.local().plan().exclusiveRoot();supervisor.verifyControllerNativeProof(exclusive);Map<String,Object> proof=supervisor.readNativeAdmissionContent(exclusive);require("ACTUAL_NATIVE_BOOTSTRAP_PRIVATE_ROOT".equals(proof.get("kind"))&&effectLease.id.equals(proof.get("lease_id"))&&Boolean.TRUE.equals(proof.get("controller_only_access_verified"))&&root.toString().equals(proof.get("root_path"))&&R8FileIdentity.identity(root).equals(proof.get("root_identity")),"Actual controller-only namespace exclusion no longer established");
+        byte[] exact=relative.clone();validatePath(exact);List<FileAllowance> accepted=effectLease.reservation.files().stream().filter(f->f.path().startsWith(root)&&(!write||f.writeSlot())&&(!create||!f.existing())&&Arrays.equals(root.relativize(f.path()).toString().getBytes(StandardCharsets.UTF_8),exact)).toList();require(accepted.size()==1,"Actual POSIX path is outside exact reserved file slots");FileAllowance allowance=accepted.get(0);grant.requireRoot(allowance.access(),allowance.path(),!create&&allowance.existing());return new ScopedFile(allowance,exact,Archive.sha256(exact));
+    }
+    private static void validatePath(byte[] path){require(path.length>0&&path.length<=4095,"Actual POSIX path exceeds Linux openat2 extent");int start=0;for(int i=0;i<=path.length;i++){if(i<path.length)require(path[i]!=0,"NUL in service path");if(i==path.length||path[i]=='/'){int n=i-start;require(n>0&&!(n==1&&path[start]=='.')&&!(n==2&&path[start]=='.'&&path[start+1]=='.'),"Exact POSIX root-relative path components required");start=i+1;}}}
+    private static int lastSlash(byte[] path){for(int i=path.length-1;i>=0;i--)if(path[i]=='/')return i;return -1;}
+    private RootHandle rootHandle(Path root)throws IOException{int fd=api.openRoot(root);try{FileIdentity actual=identity(fd);Map<String,Object> expected=Files.readAttributes(root,"unix:dev,ino,mode");require(actual.device()==((Number)expected.get("dev")).longValue()&&actual.inode()==((Number)expected.get("ino")).longValue()&&(actual.mode()&0170000)==0040000,"Actual retained root descriptor differs");return new RootHandle(fd);}catch(IOException|RuntimeException failure){try{api.closeKnown(fd);}catch(RuntimeException close){failure.addSuppressed(close);}throw failure;}}
+    private final class RootHandle implements AutoCloseable {private final int fd;RootHandle(int fd){this.fd=fd;}int fd(){return fd;}public void close(){api.closeKnown(fd);}}
+    private FileIdentity metadata(int root,byte[] relative)throws IOException{int fd=api.openAt2(root,relative,O_PATH|O_NOFOLLOW|O_CLOEXEC,0);try{FileIdentity result=identity(fd);require(result.regular(),"Actual target is not an admitted regular file");return result;}finally{api.closeKnown(fd);}}
+    private static FileIdentity identity(int fd)throws IOException{Map<String,Object> row=Files.readAttributes(Path.of("/proc/self/fd",Integer.toString(fd)),"unix:dev,ino,mode,size,nlink");return new FileIdentity(((Number)row.get("dev")).longValue(),((Number)row.get("ino")).longValue(),((Number)row.get("mode")).intValue(),((Number)row.get("size")).longValue(),((Number)row.get("nlink")).longValue());}
+    private static String identityDigest(Path root,ScopedFile file,FileIdentity actual){return Archive.sha256(Json.bytes(Json.obj("root_identity",R8FileIdentity.identity(root),"path_sha256",file.pathHash(),"device",Long.toUnsignedString(actual.device()),"inode",Long.toUnsignedString(actual.inode()))));}
+    private Handle handle(HandleKey key,boolean read,boolean write){Handle actual=handles.get(key);require(actual!=null&&(!read||Set.of(OpenMode.OPEN_EXISTING_R,OpenMode.OPEN_EXISTING_RW,OpenMode.CREATE_NEW_RW).contains(actual.mode()))&&(!write||actual.mode()!=OpenMode.OPEN_EXISTING_R),"Actual owned service handle identity or access right differs");return actual;}
+    private void verifyHandle(Handle handle)throws IOException{FileIdentity current=identity(handle.fd());require(current.regular()&&handle.identity().sameFile(current),"Actual owned service descriptor identity changed");}
+    private static HandleKey key(Admission admitted){return new HandleKey(admitted.key().ticket(),admitted.key().generation());}
+    private static Map<String,Object> keyWire(HandleKey key){return Json.obj("id",key.id().toString(),"generation",key.generation().toString());}
+    private void boundedTransfer(long n){require(n>=0&&n<=grant.profile().cap("per_file_bytes")&&n<=Integer.MAX_VALUE-8L,"Actual Linux service transfer extent exceeds bound");}
+    private void room(String metric,long amount,Map<String,Long> other){long bound=effectLease.reservation.managed().bounds().getOrDefault(metric,effectLease.reservation.counters().getOrDefault(metric,0L));long used=Math.addExact(counters.getOrDefault(metric,0L),other.getOrDefault(metric,0L));require(amount>=0&&used>=0&&used<=bound&&amount<=bound-used,"Actual service counter reservation exhausted: "+metric);}
+    private void roomFile(FileAllowance allowance,Map<String,Long> other){long used=Math.addExact(files.getOrDefault(allowance.slotId(),0L),other.getOrDefault(allowance.slotId(),0L));require(used<allowance.maximumEntries(),"Actual service file creation slot exhausted");}
+    private void consume(String metric,long n){counters.merge(metric,n,Math::addExact);}
+    private void consumeEffect(EffectKey key,long n){Usage old=effects.get(key);effects.put(key,new Usage(old.uses(),Math.addExact(old.bytes(),n)));}
+    private List<Map<String,Object>> effectRows(){return effects.entrySet().stream().map(e->Json.obj("effect_id",e.getKey().effectId(),"service_id",e.getKey().serviceId(),"resource_id",e.getKey().resourceId(),"uses",Long.toString(e.getValue().uses()),"bytes",Long.toString(e.getValue().bytes()))).toList();}
+    synchronized Map<String,Long> cumulativeCounters(){return Map.copyOf(counters);}
+    synchronized Map<String,Long> cumulativeFileEntries(){return Map.copyOf(files);}
+    synchronized Map<EffectKey,Usage> cumulativeEffects(){return Map.copyOf(effects);}
+    synchronized List<Ref> observations(){return List.copyOf(observations);}
+    synchronized boolean unknown(){return unknown;}
+    synchronized void retireAfterKnownQuiescence(Ref terminal){supervisor.verifyControllerNativeProof(terminal);var ledger=supervisor.nativeActorAuthority().ledger().snapshot();require(!ledger.nativeDelegated()&&!ledger.unresolved()&&ledger.actors().stream().noneMatch(row->row.actor().admission().intent().domain()==R8ActorLedger.Domain.NATIVE&&row.state()!=R8ActorLedger.State.RETIRED),"Actual service actor history has not retired");require(!retired,"Actual service custody retirement already attempted");retired=true;try{for(Handle actual:handles.values()){verifyHandleUnchecked(actual);api.closeKnown(actual.fd());}for(Identity actual:identities.values()){require(actual.actual.sameFile(identity(actual.fd)),"Actual held file identity retirement differs");api.closeKnown(actual.fd);}handles.clear();identities.clear();supervisor.retainMetadata("linux-native-service-custody-retirement",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CUSTODY_RETIREMENT","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"actual_native_terminal_ref",terminal.wire(),"actual_all_owned_handles_closed",true,"service_observation_refs",observations.stream().map(Ref::wire).toList()));}catch(IOException|RuntimeException failure){unknown=true;throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native service custody retirement unresolved");}}
+    private void verifyHandleUnchecked(Handle handle){try{verifyHandle(handle);}catch(IOException failure){unknown=true;throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native service handle retirement identity unresolved");}}
+
+    private static final class NativeFailure extends RuntimeException {final int error;NativeFailure(int error){super("Linux OS service errno "+error);this.error=error;}}
+    private static final class Native {
+        private static final MemoryLayout INT=CLinker.C_INT,LONG=CLinker.C_LONG,PTR=CLinker.C_POINTER;
+        private final CLinker c=CLinker.getInstance();private final Map<String,MemoryAddress> entryPoints=new LinkedHashMap<>();
+        final MethodHandle open=bind("open",int.class,INT,new Class<?>[]{MemoryAddress.class,int.class},PTR,INT);
+        final MethodHandle openat2=bind("syscall",long.class,LONG,new Class<?>[]{long.class,int.class,MemoryAddress.class,MemoryAddress.class,long.class},LONG,CLinker.asVarArg(INT),CLinker.asVarArg(PTR),CLinker.asVarArg(PTR),CLinker.asVarArg(LONG));
+        final MethodHandle read=bind("read",long.class,LONG,new Class<?>[]{int.class,MemoryAddress.class,long.class},INT,PTR,LONG);
+        final MethodHandle write=bind("write",long.class,LONG,new Class<?>[]{int.class,MemoryAddress.class,long.class},INT,PTR,LONG);
+        final MethodHandle seek=bind("lseek",long.class,LONG,new Class<?>[]{int.class,long.class,int.class},INT,LONG,INT);
+        final MethodHandle truncate=bind("ftruncate",int.class,INT,new Class<?>[]{int.class,long.class},INT,LONG);
+        final MethodHandle fstatat=bind("fstatat",int.class,INT,new Class<?>[]{int.class,MemoryAddress.class,MemoryAddress.class,int.class},INT,PTR,PTR,INT);
+        final MethodHandle unlink=bind("unlinkat",int.class,INT,new Class<?>[]{int.class,MemoryAddress.class,int.class},INT,PTR,INT);
+        final MethodHandle close=bind("close",int.class,INT,new Class<?>[]{int.class},INT);
+        final MethodHandle errno=bind("__errno_location",MemoryAddress.class,PTR,new Class<?>[]{});
+        private MethodHandle bind(String name,Class<?> type,MemoryLayout result,Class<?>[] arguments,MemoryLayout... layouts){MemoryAddress address=CLinker.systemLookup().lookup(name).orElseThrow(()->new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Linux native service symbol unavailable: "+name));entryPoints.put(name,address);return c.downcallHandle(address,MethodType.methodType(type,arguments),FunctionDescriptor.of(result,layouts));}
+        void verifyInstallation(R8HostProviders.PinnedFile libc,long limit){try{String identity=R8FileIdentity.identity(libc.path());require(libc.sizeBytes()<=limit&&Archive.sha256(R8FileIdentity.read(libc.path(),libc.sizeBytes())).equals(libc.sha256()),"Actual pinned libc service image differs");Map<String,Object> attrs=Files.readAttributes(libc.path(),"unix:dev,ino");long dev=((Number)attrs.get("dev")).longValue();String inode=Long.toUnsignedString(((Number)attrs.get("ino")).longValue());long major=(dev>>>8&0xfff)|(dev>>>32&0xfffff000L),minor=(dev&0xff)|(dev>>>12&0xffffff00L);require(limit>0&&limit<Integer.MAX_VALUE-8L,"Actual libc entry point readback extent unavailable");byte[] raw;try(var in=Files.newInputStream(Path.of("/proc/self/maps"))){raw=in.readNBytes(Math.toIntExact(limit+1));}require(raw.length<=limit,"Actual libc service map evidence exceeds limit");List<String> maps=new String(raw,StandardCharsets.UTF_8).lines().toList();for(MemoryAddress pointer:entryPoints.values()){long at=pointer.toRawLongValue();require(maps.stream().anyMatch(line->{String[] row=line.trim().split("\\s+",6);if(row.length!=6||!"r-xp".equals(row[1])||!inode.equals(row[4])||!libc.path().toString().equals(row[5]))return false;String[] device=row[3].split(":"),range=row[0].split("-");return device.length==2&&range.length==2&&Long.parseLong(device[0],16)==major&&Long.parseLong(device[1],16)==minor&&Long.compareUnsigned(at,Long.parseUnsignedLong(range[0],16))>=0&&Long.compareUnsigned(at,Long.parseUnsignedLong(range[1],16))<0;}),"Actual service native entry point lies outside pinned libc mapping");}require(identity.equals(R8FileIdentity.identity(libc.path())),"Actual libc service image changed during observation");}catch(IOException failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual pinned service libc mapping unavailable");}}
+        private Object invoke(MethodHandle h,Object...args){try{return h.invokeWithArguments(args);}catch(Throwable failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Linux native service syscall outcome unknown");}}
+        private int check(int n){if(n<0)throw new NativeFailure(error());return n;}private long check(long n){if(n<0)throw new NativeFailure(error());return n;}
+        private int error(){MemoryAddress at=(MemoryAddress)invoke(errno);require(!at.equals(MemoryAddress.NULL),"Actual libc errno storage unavailable");try(ResourceScope scope=ResourceScope.newConfinedScope()){return MemoryAccess.getInt(at.asSegment(INT.byteSize(),scope));}}
+        private MemorySegment path(byte[] bytes,ResourceScope scope){MemorySegment nativeBytes=MemorySegment.allocateNative(bytes.length+1L,1,scope);nativeBytes.fill((byte)0);nativeBytes.asSlice(0,bytes.length).copyFrom(MemorySegment.ofArray(bytes));return nativeBytes;}
+        int openRoot(Path root){try(ResourceScope scope=ResourceScope.newConfinedScope()){return check((int)invoke(open,CLinker.toCString(root.toString(),scope).address(),O_PATH|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));}}
+        int openAt2(int dir,byte[] relative,int flags,int mode){try(ResourceScope scope=ResourceScope.newConfinedScope()){MemorySegment how=MemorySegment.allocateNative(24,8,scope);MemoryAccess.setLongAtOffset(how,0,flags);MemoryAccess.setLongAtOffset(how,8,mode);MemoryAccess.setLongAtOffset(how,16,RESOLVE_BENEATH_NO_LINKS_NO_XDEV);return Math.toIntExact(check((long)invoke(openat2,SYS_OPENAT2,dir,path(relative,scope).address(),how.address(),24L)));}}
+        byte[] read(int fd,int n){try(ResourceScope scope=ResourceScope.newConfinedScope()){MemorySegment out=MemorySegment.allocateNative(Math.max(1,n),8,scope);long count=check((long)invoke(read,fd,out.address(),(long)n));require(count<=n,"Actual native read exceeds admitted extent");return out.asSlice(0,count).toByteArray();}}
+        long write(int fd,byte[] data){try(ResourceScope scope=ResourceScope.newConfinedScope()){MemorySegment in=MemorySegment.allocateNative(Math.max(1,data.length),8,scope);if(data.length>0)in.asSlice(0,data.length).copyFrom(MemorySegment.ofArray(data));return check((long)invoke(write,fd,in.address(),(long)data.length));}}
+        long seek(int fd,long offset,int origin){return check((long)invoke(seek,fd,offset,origin));}
+        void truncate(int fd){check((int)invoke(truncate,fd,0L));}
+        void verifyFstatat(int parent,byte[] name,FileIdentity held){try(ResourceScope scope=ResourceScope.newConfinedScope()){MemorySegment stat=MemorySegment.allocateNative(256,8,scope);stat.fill((byte)0);check((int)invoke(fstatat,parent,path(name,scope).address(),stat.address(),AT_SYMLINK_NOFOLLOW));require(MemoryAccess.getLongAtOffset(stat,0)==held.device()&&MemoryAccess.getLongAtOffset(stat,8)==held.inode(),"Actual fstatat device/inode differs from the independently observed held descriptor");}}
+        void unlink(int parent,byte[] name){try(ResourceScope scope=ResourceScope.newConfinedScope()){check((int)invoke(unlink,parent,path(name,scope).address(),0));}}
+        void close(int fd){check((int)invoke(close,fd));}
+        void closeKnown(int fd){try{close(fd);}catch(NativeFailure failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Linux descriptor close result unresolved");}}
+    }
+    private static void require(boolean actual,String reason){if(!actual)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
+}

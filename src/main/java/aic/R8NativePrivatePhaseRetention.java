@@ -215,8 +215,15 @@ final class R8NativePrivatePhaseRetention {
     }
     static void transitionLocked(R8WordBuilder b,Handle handle,ReceiptGrant grant,Ticket ticket,Phase from,Phase to,Reg observation,Map<String,Reg> facts,Label bad){
         Reg row=observationRowLocked(b,handle,ticket,bad);Claim c=bound(b,handle,grant,ticket,row,bad);
-        if(to==Phase.FREE){b.jump(bad);return;} // The independent durable host acknowledgement producer has not been bound here.
         Reg prior=phaseValue(b,from),next=phaseValue(b,to);equal(b,observationWord(b,row,"phase"),prior,bad);equal(b,loadWord(b,c.source(),112),prior,bad);
+        if(to==Phase.FREE){
+            if((from!=Phase.CALLER_SETTLED&&from!=Phase.UNENTERED_REFUSED)||!facts.keySet().equals(Set.of("retained_evidence"))){b.jump(bad);return;}
+            nonzero(b,observation,bad);equal(b,facts.get("retained_evidence"),observation,bad);
+            equal(b,observationWord(b,row,"retained_evidence"),observation,bad);
+            // The host's durable acknowledgement authorizes recycling only the receipt row.
+            // Keep the original terminal phase group and all its events immutable.
+            return;
+        }
         complete(b,c,ticket,PHASE,prior,next,observation,facts,bad);b.storeWord(c.source(),112,next);physicalFence(b);
     }
     static PhaseEvidence unknown(R8WordBuilder b,Handle handle,ReceiptGrant grant,NativeContext context,Ticket ticket,Reg prior,Label bad){

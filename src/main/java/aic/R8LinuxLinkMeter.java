@@ -236,10 +236,14 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 live();Path callerStatus=proc.resolve("task").resolve(Integer.toString(caller)).resolve("status");need(Integer.parseInt(field(callerStatus,"Tgid:"))==pid,"Actual exec caller moved out of process group");
                 R8LinuxSyscallTrace.seize(caller);int tracer=R8LinuxClock.currentTid();need(Integer.parseInt(field(callerStatus,"TracerPid:"))==tracer,"Actual ptrace ownership readback differs");
                 attached.complete(Json.obj("actual_kernel_ptrace_seize",true,"actual_tracee_tid",Integer.toString(caller),"actual_gate_pid",Integer.toString(pid),"actual_tracer_tid",Integer.toString(tracer),"trace_exec",true,"trace_syscall_good",true,"exit_kill",true));
-                boolean executed=false,initialExecReturnPossible=true;
+                boolean executed=false,initialExecReturnPossible=true,interruptOutstanding=false;
+                long nextDrain=System.nanoTime();
                 while(System.nanoTime()<deadline){
                     Integer status=R8LinuxSyscallTrace.poll(pid);if(status==null&&!executed&&caller!=pid)status=R8LinuxSyscallTrace.poll(caller);
-                    if(status==null){Thread.sleep(1);continue;}
+                    if(status==null){
+                        if(nativeReleased&&pending==null&&!interruptOutstanding&&System.nanoTime()>=nextDrain){R8LinuxSyscallTrace.interrupt(pid);interruptOutstanding=true;}
+                        Thread.sleep(1);continue;
+                    }
                     if(!R8LinuxSyscallTrace.stopped(status)){exitObservation=R8LinuxSyscallTrace.terminal(status);complete=executed&&(pending==null||pending.slot()==null);done.complete(null);return;}
                     int signal=R8LinuxSyscallTrace.signal(status),event=R8LinuxSyscallTrace.event(status);
                     if(!executed){
@@ -247,12 +251,18 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                         exec.complete(Json.obj("actual_exec_event",true,"actual_pid",Integer.toString(pid),"generation",generation,"actual_program_sha256",entry.spec().control().get("executableSha256"),"one_actual_thread",true,"actual_output_streams_observed",true,"actual_exec_stop_registers",nativeRoot()?R8LinuxSyscallTrace.registers(pid):null,"actual_exec_stop_maps",nativeRoot()?text(proc.resolve("maps")):null));
                         if(closed){kill();continue;}if(nativeRoot())nativeHold();else R8LinuxSyscallTrace.next(pid,0);continue;
                     }
+                    if(event==R8LinuxSyscallTrace.INTERRUPT_EVENT&&signal==5&&nativeReleased){
+                        interruptOutstanding=false;
+                        if(pending==null){drainNativeAtStop();nextDrain=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(25);}
+                        if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);continue;
+                    }
                     if(event!=0)throw new IOException("Unexpected post-exec process trace event");
                     if(signal==R8LinuxSyscallTrace.SYSCALL_STOP){
-                        var syscall=R8LinuxSyscallTrace.syscall(pid);
+                        interruptOutstanding=false;var syscall=R8LinuxSyscallTrace.syscall(pid);
                         if(syscall.phase()==1){initialExecReturnPossible=false;need(pending==null,"Actual syscall entry omitted prior return");entered++;if(closed){kill();continue;}try{pending=before(syscall);}catch(Rejected deniedCall){denied=true;reason=deniedCall.getMessage();kill();continue;}}
                         else if(initialExecReturnPossible&&pending==null&&!syscall.error()&&syscall.result()==0){initialExecReturnPossible=false;}
                         else {need(pending!=null,"Actual syscall return omitted entry");after(pending,syscall);pending=null;returned++;}
+                        if(nativeReleased&&pending==null&&System.nanoTime()>=nextDrain){drainNativeAtStop();nextDrain=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(25);}
                         if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);
                     }else{
                         if(pending!=null&&pending.slot()!=null)throw new IOException("Signal interrupted actual mutating syscall before its return");
@@ -261,6 +271,43 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 }
                 throw new IOException("Actual complete kernel trace terminal observation deadline exceeded");
             }catch(Throwable failure){reason=Objects.toString(failure.getMessage(),failure.getClass().getName());attached.completeExceptionally(failure);exec.completeExceptionally(failure);nativeResume.completeExceptionally(failure);for(GateRequest<?> request:gateRequests)request.result().completeExceptionally(failure);complete=false;try{kill();}catch(IOException ignored){}done.complete(null);}
+        }
+        private void drainNativeAtStop()throws IOException{
+            try{((R8ProtectedNativeManagedPlan)entry.lease().reservation.managed()).drainLinuxAtStop(entry.lease(),stoppedNativeReader());}
+            catch(R8ExecutionGuard.GuardFailure|RuntimeException failure){throw new IOException("Actual stopped native evidence drain unresolved",failure);}
+        }
+        private static int actualTracerTid()throws IOException{
+            try{return R8LinuxClock.currentTid();}catch(Exception failure){throw new IOException("Actual Linux tracer thread identity unavailable",failure);}
+        }
+        private R8LinuxRuntimeTransactions.LiveExitReader stoppedNativeReader()throws IOException{
+            live();int owner=actualTracerTid();
+            try(var tasks=Files.list(proc.resolve("task"))){need(tasks.count()==1,"Actual protected native observation requires one admitted stopped thread");}
+            need(nativeReleased&&Integer.parseInt(field(proc.resolve("status"),"TracerPid:"))==owner,"Actual native stopped reader lacks ptrace ownership");
+            return new R8LinuxRuntimeTransactions.LiveExitReader(){
+                private void verify()throws IOException{live();need(actualTracerTid()==owner&&Integer.parseInt(field(proc.resolve("status"),"TracerPid:"))==owner,"Actual native stopped reader changed owner");}
+                @Override public byte[] read(long address,int bytes)throws IOException{verify();return R8LinuxSyscallTrace.read(pid,address,bytes);}
+                @Override public String maps()throws IOException{verify();return text(proc.resolve("maps"));}
+                @Override public void compareAndWrite(long address,byte[] expected,byte[] update)throws IOException{
+                    verify();need(expected.length==update.length&&(expected.length==8||expected.length==16)&&address>0,"Actual native acknowledgement extent differs");
+                    R8LinuxProtectedMapping.ManagerTransfer transfer=protectedBackings.values().stream().filter(t->address>=t.address()&&address<=Math.addExact(t.address(),t.bytes())-update.length).findFirst().orElseThrow(()->new IOException("Native acknowledgement is outside admitted shared mapping"));
+                    long offset=address-transfer.address();
+                    boolean permitted=switch(transfer.role()){
+                        case "COMMON_LEDGER" -> expected.length==8&&offset==R8NativeSidecars.fieldOffset("LedgerDirectoryPrefix","next_identity");
+                        case "NATIVE_OUTCOME_DIRECTORY" -> expected.length==16&&offset==R8NativeActorLowering.offset(R8NativeActorLowering.OUTCOMES,"retained_through");
+                        case "PRIVATE_CALL_RECORDS" -> expected.length==8&&offset%R8NativePrivateReceipts.recordBytes(1)==1040;
+                        default -> false;
+                    };
+                    need(permitted,"Actual native acknowledgement field is outside the retention contract");
+                    String[] device=transfer.device().split(":");int matches=0;
+                    for(String line:maps().lines().toList()){
+                        String[] row=line.trim().split("\\s+",6);if(row.length<5)continue;String[] bounds=row[0].split("-"),dev=row[3].split(":");if(bounds.length!=2||dev.length!=2)continue;
+                        if(Long.parseUnsignedLong(bounds[0],16)==transfer.address()&&Long.parseUnsignedLong(bounds[1],16)==Math.addExact(transfer.address(),transfer.bytes())&&row[1].equals("rw-s")&&Long.parseUnsignedLong(row[2],16)==0&&Long.parseUnsignedLong(dev[0],16)==Long.parseUnsignedLong(device[0],16)&&Long.parseUnsignedLong(dev[1],16)==Long.parseUnsignedLong(device[1],16)&&row[4].equals(transfer.inode()))matches++;
+                    }
+                    need(matches==1&&Arrays.equals(read(address,expected.length),expected),"Actual native acknowledgement mapping or prior bytes differ");
+                    R8LinuxSyscallTrace.write(pid,address,update);
+                    need(Arrays.equals(read(address,update.length),update),"Actual native acknowledgement readback differs");
+                }
+            };
         }
         private void kill()throws IOException{closed=true;need(leafKey.equals(Files.readAttributes(leaf,BasicFileAttributes.class,NOFOLLOW).fileKey()),"Actual linked cgroup changed before scoped stop");Files.writeString(leaf.resolve("cgroup.kill"),"1",StandardCharsets.UTF_8);}
         private void verifyExec()throws Exception{
@@ -326,10 +373,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             Set<Long> allowed=x64?SAFE_X64:SAFE_A64;admit(allowed.contains(n),"Actual LINK syscall not admitted before execution: "+n);
             boolean exiting=syscall(n,60,93)||syscall(n,231,94);
             if(exiting&&nativeRoot()&&nativeReleased){
-                try{((R8ProtectedNativeManagedPlan)entry.lease().reservation.managed()).captureLinuxBeforeExit(entry.lease(),new R8LinuxRuntimeTransactions.LiveExitReader(){
-                    @Override public byte[] read(long address,int bytes)throws IOException{live();return R8LinuxSyscallTrace.read(pid,address,bytes);}
-                    @Override public String maps()throws IOException{live();return text(proc.resolve("maps"));}
-                });}catch(R8ExecutionGuard.GuardFailure|RuntimeException failure){throw new IOException("Actual native pre-exit receipt capture unresolved",failure);}
+                try{((R8ProtectedNativeManagedPlan)entry.lease().reservation.managed()).captureLinuxBeforeExit(entry.lease(),stoppedNativeReader());}catch(R8ExecutionGuard.GuardFailure|RuntimeException failure){throw new IOException("Actual native pre-exit receipt capture unresolved",failure);}
             }
             return passive(exiting?"EXIT":"READ_OR_LOCAL");
         }

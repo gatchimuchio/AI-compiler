@@ -369,7 +369,7 @@ final class R8NativePrivateReceipts {
         }
     }
     /** Exclusive ranges are compared to all active, pending or held tickets regardless of allocation identity. */
-    private static Reg findFreeAndExcludeLocked(R8WordBuilder b,Handle handle,Reservation actual,Label bad){
+    private static Reg findFreeAndExcludeLocked(R8WordBuilder b,Handle handle,Reservation actual,Authority authority,Label bad){
         Reg cursor=b.literal(0),free=b.literal(0);Label loop=b.label("private-receipt-reservation-scan"),done=b.label("private-receipt-reservation-scanned"),occupied=b.label("private-receipt-occupied"),next=b.label("private-receipt-scan-next");
         b.mark(loop);b.branchZero(ult(b,cursor,handle.grant().capacity()),done);Reg row=rowAt(b,handle,cursor,bad);
         b.branchZero(is(b,row,Phase.FREE),occupied);constant(b,cell(b,row,"ticket_id"),0,bad);constant(b,cell(b,row,"row_generation"),0,bad);
@@ -377,7 +377,8 @@ final class R8NativePrivateReceipts {
         b.move(free,row);b.jump(next);
         b.mark(occupied);nonzero(b,cell(b,row,"ticket_id"),bad);nonzero(b,cell(b,row,"row_generation"),bad);
         atMost(b,cell(b,row,"phase"),phase(b,Phase.UNKNOWN_HELD),bad);require(b,not(b,eq(b,cell(b,row,"ticket_id"),actual.ticket().id())),bad);
-        b.branchZero(active(b,row),next);
+        Label terminal=b.label("private-receipt-terminal"),refused=b.label("private-receipt-refused-terminal"),reclaimed=b.label("private-receipt-reclaimed");
+        b.branchZero(active(b,row),terminal);
         Reg sameWorker=and(b,eq(b,cell(b,row,"worker_id"),handle.root().worker()),eq(b,cell(b,row,"worker_generation"),handle.root().workerGeneration()));
         require(b,not(b,and(b,sameWorker,eq(b,cell(b,row,"parent_depth"),actual.frame().parentDepth()))),bad);
         for(Role key:Role.values()){
@@ -386,6 +387,19 @@ final class R8NativePrivateReceipts {
             for(RoleBacking candidate:actual.backing())disjoint(b,address,bytes,candidate.region().address(),b.literal(candidate.extent()),bad);
             b.mark(absent);
         }
+        b.jump(next);
+        b.mark(terminal);
+        Root root=handle.root();
+        b.branchZero(and(b,and(b,eq(b,cell(b,row,"worker_id"),root.worker()),eq(b,cell(b,row,"worker_generation"),root.workerGeneration())),and(b,eq(b,cell(b,row,"actor_id"),root.actor()),eq(b,cell(b,row,"actor_generation"),root.actorGeneration()))),next);
+        Reg ack=cell(b,row,"retained_evidence");b.branchZero(ack,next);
+        Ticket retired=new Ticket(cell(b,row,"ticket_id"),cell(b,row,"row_generation"));
+        b.branchZero(is(b,row,Phase.CALLER_SETTLED),refused);
+        nonzero(b,cell(b,row,"backing_release"),bad);requireReleased(b,row,bad);
+        authority.transitionLocked(b,handle,retired,Phase.CALLER_SETTLED,Phase.FREE,ack,Map.of("retained_evidence",ack),bad);b.jump(reclaimed);
+        b.mark(refused);require(b,is(b,row,Phase.UNENTERED_REFUSED),bad);
+        authority.transitionLocked(b,handle,retired,Phase.UNENTERED_REFUSED,Phase.FREE,ack,Map.of("retained_evidence",ack),bad);
+        b.mark(reclaimed);physicalFence(b);zero(b,row,b.literal(contract().record.stride()));physicalFence(b);
+        b.branchZero(eq(b,free,b.literal(0)),next);b.move(free,row);
         b.mark(next);b.binary("ADD",cursor,cursor,b.literal(1));b.jump(loop);b.mark(done);nonzero(b,free,bad);b.pointer(free,"HEAP");return free;
     }
     /** All observation/grant capacity and backing must already be actually reserved; publish RESERVED only once. */
@@ -393,7 +407,7 @@ final class R8NativePrivateReceipts {
         Objects.requireNonNull(authority);backingShape(actual);
         Reg gate=handle.gate();Label bad=b.label("private-receipt-reservation-refused"),ready=b.label("private-receipt-reservation-published");acquire(b,gate);
         validateLocked(b,handle,bad);authority.reservationLocked(b,handle,actual,bad);validateNewLocked(b,handle,actual,bad);
-        Reg row=findFreeAndExcludeLocked(b,handle,actual,bad);Map<String,Reg> immutable=immutable(b,handle,actual);
+        Reg row=findFreeAndExcludeLocked(b,handle,actual,authority,bad);Map<String,Reg> immutable=immutable(b,handle,actual);
         // Every potentially failing validation and pointer calculation is before the first receipt mutation.
         Map<Role,Reg> bases=new LinkedHashMap<>();for(Role key:Role.values())bases.put(key,tuple(b,row,key,bad));
         zero(b,row,b.literal(contract().record.stride()));
@@ -645,9 +659,9 @@ final class R8NativePrivateReceipts {
     /** Known terminal rows remain charged until the independently retained exact full evidence is acknowledged. */
     static void recycle(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Reg durableAck,Authority authority,Label unknown){
         shape(from==Phase.CALLER_SETTLED||from==Phase.UNENTERED_REFUSED,"Unresolved receipts cannot be recycled");Reg gate=handle.gate();Label bad=b.label("private-receipt-recycle-invalid"),ready=b.label("private-receipt-recycled");acquire(b,gate);validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);
-        require(b,is(b,row,from),bad);nonzero(b,durableAck,bad);Reg prior=cell(b,row,"retained_evidence");require(b,binary(b,"OR",eq(b,prior,b.literal(0)),eq(b,prior,durableAck)),bad);
+        require(b,is(b,row,from),bad);ownerLocked(b,handle,row,bad);nonzero(b,durableAck,bad);equal(b,cell(b,row,"retained_evidence"),durableAck,bad);
         if(from==Phase.CALLER_SETTLED){nonzero(b,cell(b,row,"backing_release"),bad);requireReleased(b,row,bad);}
-        authority.transitionLocked(b,handle,ticket,from,Phase.FREE,durableAck,Map.of("retained_evidence",durableAck),bad);put(b,row,"retained_evidence",durableAck);physicalFence(b);zero(b,row,b.literal(contract().record.stride()));physicalFence(b);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        authority.transitionLocked(b,handle,ticket,from,Phase.FREE,durableAck,Map.of("retained_evidence",durableAck),bad);physicalFence(b);zero(b,row,b.literal(contract().record.stride()));physicalFence(b);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
     /** Detach this actual worker's TLS pointer only after known retirement. Known rows remain process-owned; unresolved rows prohibit detach. */
     static void detachWorker(R8WordBuilder b,Handle handle,R8NativeRuntimeRoot.WorkerSlot slot,Reg actualRetirement,BootstrapAuthority authority,Label unknown){
