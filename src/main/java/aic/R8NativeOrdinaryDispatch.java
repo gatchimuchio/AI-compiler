@@ -31,6 +31,10 @@ final class R8NativeOrdinaryDispatch {
     record FunctionStorageGrant(StorageGrant storage,Reg codeIdentity,Reg moduleIdentity,Reg moduleGeneration,Reg functionIdentity,Reg signatureIdentity,Reg abiIdentity,Reg codeEvidence,Reg moduleLiveness){}
     record ReferenceStorageGrant(StorageGrant storage,R8NativeSsaCarrier.Authority carrierAuthority){}
     interface Authority {
+        /** Reserve the original source receipt before selecting any transaction scratch or entering the memory gate. */
+        default void begin(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label unknown){}
+        default void preEffectRefused(R8WordBuilder b,Runtime runtime,Node node,Label unknown){}
+        default void unresolved(R8WordBuilder b,Runtime runtime,Node node,Label unknown){}
         /** Actual exclusively reserved race scratch, obtained before acquiring the directory gate. */
         R8NativeRaceLowering.Staging stage(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label invalid);
         /** Protected per-access authority (actual worker/TLS, live shared scope/held mutex, admitted region/pin); no provider call under gate. */
@@ -64,6 +68,8 @@ final class R8NativeOrdinaryDispatch {
         ReferenceStorageGrant qualifiedReferenceStorage(R8WordBuilder b,Runtime runtime,Reg directory,Node node,R8NativeMemoryTransaction.AccessPlan access,Type leaf,List<StoragePathStep> suffix,Reg lower,Reg descriptor,boolean read,boolean move,Label unavailable,Label denied,Label invalid);
         /** Actual protected source occurrence; prepublish private clock storage but do not advance the actor clock. */
         Occurrence prepare(R8WordBuilder b,Runtime runtime,Reg directory,Node node,boolean nonempty,Label unavailable,Label invalid);
+        /** Publish the actual already committed event while the original memory gate still protects it. */
+        default void committing(R8WordBuilder b,Runtime runtime,Reg directory,Node node,Occurrence actual,R8NativeRaceLowering.Prepared race,Label unknown){}
         /** Retain actual observed effect before normal continuation. No external provider call while a metadata gate is held. */
         void committed(R8WordBuilder b,Runtime runtime,Node node,Occurrence actual,R8NativeRaceLowering.Prepared race,Label unknown);
         void committedAllocation(R8WordBuilder b,Runtime runtime,Node node,Occurrence actual,R8NativeRaceLowering.Prepared race,R8NativeArenaAllocator.Allocation allocation,Label unknown);
@@ -144,8 +150,9 @@ final class R8NativeOrdinaryDispatch {
         Label attempt=b.label("ordinary-attempt"),capacity=b.label("ordinary-capacity"),lockedCapacity=b.label("ordinary-locked-capacity"),postCapacity=b.label("ordinary-staged-capacity"),unavailable=b.label("ordinary-registered-storage-unavailable"),
                 invalidLocked=b.label("ordinary-invalid-locked"),invalidStaged=b.label("ordinary-invalid-staged"),refDenied=b.label("ordinary-reference-denied"),ownerDenied=b.label("ordinary-owner-denied"),
                 initDenied=b.label("ordinary-uninitialized"),postInit=b.label("ordinary-staged-uninitialized"),postUnavailable=b.label("ordinary-storage-authority-unavailable"),postLimit=b.label("ordinary-storage-limit"),conflict=b.label("ordinary-race"),postOwner=b.label("ordinary-staged-owner"),nonnull=b.label("ordinary-nonnull"),done=b.label("ordinary-result"),beforeGateUnavailable=b.label("ordinary-custody-gate-unavailable"),custodyUnknown=b.label("ordinary-custody-started-unknown");
-        Reg status=b.fresh();b.mark(attempt);
+        Reg status=b.fresh();Label beginUnavailable=b.label("ordinary-source-evidence-unavailable"),committedEvidenceUnknown=b.label("ordinary-committed-evidence-unknown");b.mark(attempt);
         if(registered==null){b.branchZero(eq(b,ref.single(),b.literal(0)),nonnull);b.trap("NULL_REFERENCE",null);b.mark(nonnull);}
+        binding.authority().begin(b,binding.runtime(),node,beginUnavailable,unknown);
         R8NativeRaceLowering.Staging stage=size==0&&!plainMove&&!plainStore&&!(aggregate&&write)?null:binding.authority().stage(b,binding.runtime(),node,capacity,unknown);
         var ids=size==0&&!aggregateStore?null:aggregateStore?R8NativeRaceLowering.reserveAggregate(b,binding.runtime(),stage,unknown):R8NativeRaceLowering.reserve(b,binding.runtime(),stage,unknown);
         Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory),atomicGate=custodyOperation&&scopedShared?R8NativeStorageCustody.atomicGate(b,binding,node,beforeGateUnavailable,unknown):null;
@@ -224,22 +231,25 @@ final class R8NativeOrdinaryDispatch {
             R8NativeManagedLowering.emitPlainStore(b,env,value,mutation,invalidStaged);R8NativeMemoryTransaction.applyPlainStoreCells(b,cells);
         }
         if(!custodyOperation)commitPrefix(b,race,occurrence,size);
+        binding.authority().committing(b,binding.runtime(),directory,node,occurrence,race,committedEvidenceUnknown);
         R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().committed(b,binding.runtime(),node,occurrence,race,unknown);b.literal(status,0);b.jump(done);
-        b.mark(refDenied);R8NativeStorageCustody.release(b,gate,atomicGate);b.trap("STALE_OR_OUT_OF_BOUNDS_REFERENCE",null);
-        b.mark(ownerDenied);R8NativeStorageCustody.release(b,gate,atomicGate);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);
-        b.mark(initDenied);R8NativeStorageCustody.release(b,gate,atomicGate);b.trap("UNINITIALIZED_MEMORY",null);
+        b.mark(refDenied);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().preEffectRefused(b,binding.runtime(),node,unknown);b.trap("STALE_OR_OUT_OF_BOUNDS_REFERENCE",null);
+        b.mark(ownerDenied);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().preEffectRefused(b,binding.runtime(),node,unknown);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);
+        b.mark(initDenied);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().preEffectRefused(b,binding.runtime(),node,unknown);b.trap("UNINITIALIZED_MEMORY",null);
         if(protectedLeaf||plainMove||plainStore||aggregate){b.mark(postOwner);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.trap("REFERENCE_OWNERSHIP_FAILURE",null);}
         if(aggregate||custodyOperation){b.mark(postUnavailable);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.literal(status,3);b.jump(done);}
         if(aggregate){b.mark(postInit);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.trap("UNINITIALIZED_MEMORY",null);
             b.mark(postLimit);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.trap("RESOURCE_LIMIT",null);}
         if(size!=0){b.mark(conflict);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.trap("RACE_GUARD_FAILURE",null);}
-        b.mark(invalidLocked);R8NativeStorageCustody.release(b,gate,atomicGate);b.jump(unknown);
-        b.mark(invalidStaged);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.jump(unknown);
-        if(custodyOperation){b.mark(custodyUnknown);R8NativeStorageCustody.release(b,gate,atomicGate);b.jump(unknown);}
+        b.mark(invalidLocked);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().unresolved(b,binding.runtime(),node,unknown);b.jump(unknown);
+        b.mark(invalidStaged);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().unresolved(b,binding.runtime(),node,unknown);b.jump(unknown);
+        b.mark(committedEvidenceUnknown);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().unresolved(b,binding.runtime(),node,unknown);b.jump(unknown);
+        if(custodyOperation){b.mark(custodyUnknown);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().unresolved(b,binding.runtime(),node,unknown);b.jump(unknown);}
         if(size!=0||plainMove||plainStore||aggregate&&write){b.mark(postCapacity);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().notStarted(b,binding.runtime(),node,occurrence,unknown);b.jump(capacity);}
-        b.mark(lockedCapacity);R8NativeStorageCustody.release(b,gate,atomicGate);b.jump(capacity);
-        if(registered!=null||projectedGlobalMove||projectedGlobalStore){b.mark(unavailable);R8NativeStorageCustody.release(b,gate,atomicGate);b.literal(status,3);b.jump(done);}
-        if(atomicGate!=null){b.mark(beforeGateUnavailable);b.literal(status,3);b.jump(done);}
+        b.mark(lockedCapacity);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().preEffectRefused(b,binding.runtime(),node,unknown);b.jump(capacity);
+        if(registered!=null||projectedGlobalMove||projectedGlobalStore){b.mark(unavailable);R8NativeStorageCustody.release(b,gate,atomicGate);binding.authority().preEffectRefused(b,binding.runtime(),node,unknown);b.literal(status,3);b.jump(done);}
+        if(atomicGate!=null){b.mark(beforeGateUnavailable);binding.authority().preEffectRefused(b,binding.runtime(),node,unknown);b.literal(status,3);b.jump(done);}
+        b.mark(beginUnavailable);b.literal(status,3);b.jump(done);
         b.mark(capacity);
         if(binding.growth()==null){b.literal(status,3);b.jump(done);}
         else {

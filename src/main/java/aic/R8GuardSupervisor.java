@@ -382,10 +382,70 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             workerPayloadSlots.put(slot.slot(),new WorkerPayloadSlot(slot,payload,receipt));
         }catch(RuntimeException failure){try{evidence.cancelNotCreated(payload);}catch(RuntimeException cancelFailure){failure.addSuppressed(cancelFailure);}throw failure;}
     }
+    private record WorkerLaunchSource(R8GuardChannel.Ref java,R8GuardChannel.Ref jar,String version,String attempt,Set<String> controls) {}
+    private WorkerLaunchSource workerLaunchSource;
+    private final Set<R8GuardChannel.Ref> launchMetadata=new HashSet<>();
+    private final CompletableFuture<R8GuardChannel.Ref> workerDoneObserved=new CompletableFuture<>();
+    synchronized void configureWorkerLaunch(R8GuardChannel.Ref java,R8GuardChannel.Ref jar,String version,String attempt,Set<String> controls){
+        if(workerLaunchSource!=null||binding!=null)throw rejected("Worker launch source already configured");
+        verifyReference(java,controller);verifyReference(jar,controller);
+        workerLaunchSource=new WorkerLaunchSource(java,jar,version,attempt,Set.copyOf(controls));
+    }
+    private Map<String,Object> controllerTransfer(R8GuardChannel.SlotRequest request,R8GuardChannel.Scope scope,
+            R8GuardChannel.PeerBinding actualPeer,long deadline){
+        peer(scope,actualPeer);before(deadline);grant.require(R8Policy.Action.WRITE_STAGING);
+        same(binding,request.binding(),"controller transfer binding");
+        if(!request.metadata()||request.controllerPayload()==null||request.bytes()>R8GuardChannel.MAX_FRAME_BYTES/2L)
+            throw rejected("Controller metadata transfer extent or type differs");
+        byte[] bytes=Base64.getDecoder().decode(request.controllerPayload());
+        if(bytes.length!=request.bytes())throw rejected("Controller transfer extent differs");
+        String id=request.artifactId();
+        if(id.equals("controller-worker-terminal")){
+            if(bytes.length!=0||monitor==null)throw rejected("No admitted worker terminal scope");
+            R8GuardChannel.Ref observed=await(workerDoneObserved,deadline);verifyReference(observed,controller);
+            return Json.obj("terminal_observation_ref",observed.wire());
+        }
+        if(stopRequested||workerLaunchSource==null||monitor!=null||launchPlan!=null)throw blocked("Controller launch metadata scope closed");
+        Map<String,Object> document=Json.object(Json.parse(bytes));
+        synchronized(this){
+            if(id.equals("controller-launch-plan")){
+                if(!document.keySet().equals(Set.of("input_refs","pending_input_plan_ref")))throw rejected("Worker launch input fields differ");
+                List<R8GuardChannel.Ref> inputRefs=Json.array(document.get("input_refs")).stream().map(R8GuardChannel.Ref::read).toList();
+                R8GuardChannel.Ref pending=optionalRef(document.get("pending_input_plan_ref"));
+                if(!launchMetadata.containsAll(inputRefs)||pending!=null&&!launchMetadata.contains(pending))throw rejected("Unregistered controller input reference");
+                Map<String,Object> profile=metadata(controller.providerProfile(),PROTOCOL,"ProviderProfile");
+                R8GuardChannel.Ref options=retainMetadata("actual-worker-jvm-options",Json.obj("argv",spec.argv()));
+                WorkerLaunchSource source=workerLaunchSource;
+                Map<String,Object> plan=Json.obj("schema","AIC.GuardedWorkerLaunchPlan/1","identity",controller.identity(),"attempt_id",source.attempt()==null?na("Run-level worker"):R8GuardChannel.known(source.attempt()),
+                        "operation_id",spec.operationId(),"binding_ref",binding.wire(),"authorization_ref",controller.authorization().wire(),"resource_profile_ref",controller.resourceProfile().wire(),
+                        "java_executable_ref",source.java().wire(),"compiler_jar_ref",source.jar().wire(),"jdk_version",source.version(),"jvm_options_ref",options.wire(),"worker_entrypoint","aic.internal.guard.GuardedWorkerMain",
+                        "worker_channel_protocol",R8GuardChannel.PROTOCOL,"group","COMPILER","environment_policy_ref",profile.get("environment_policy_ref"),"working_root_ref",profile.get("working_root_ref"),
+                        "input_refs",inputRefs.stream().map(R8GuardChannel.Ref::wire).toList(),"required_control_ids",source.controls().stream().sorted().toList(),"pending_input_plan_ref",document.get("pending_input_plan_ref"));
+                schema(PROTOCOL,"WorkerLaunchPlan",plan);R8GuardChannel.Ref actual=retainMetadata("actual-worker-launch-plan",plan);registerLaunchPlan(actual);
+                return Json.obj("artifact_ref",actual.wire());
+            }
+            if(!id.matches("[a-z][a-z0-9-]{0,100}")||id.startsWith("controller-"))throw rejected("Invalid controller input artifact identity");
+            if(id.equals("pending-input-plan")){
+                R8GuardWorker.PendingInputPlan plan=R8GuardWorker.PendingInputPlan.read(document);
+                same(controller.identity(),plan.identity(),"pending input plan run");
+                for(R8GuardWorker.InputSlot item:plan.inputs()){requireWorkerArtifactIdAvailable(item.inputId());if(item.inputId().equals(id))throw rejected("Import ID aliases pending plan");}
+            }
+            requireWorkerArtifactIdAvailable(id);
+            R8Budget.Reservation charge=id.equals("pending-input-plan")?null:budget.reserve(Map.of("aggregate_input_bytes",(long)bytes.length),BigDecimal.ZERO);
+            try{
+                if(charge!=null)budget.consume(charge,"aggregate_input_bytes",bytes.length);
+                R8GuardChannel.Ref actual=register(evidence,evidence.write("controller-input-"+id()+".data",bytes),id,"application/json",true);
+                if(charge!=null)budget.settle(charge,R8Budget.Settlement.KNOWN_COMPLETE,BigDecimal.ZERO);
+                launchMetadata.add(actual);return Json.obj("artifact_ref",actual.wire());
+            }catch(RuntimeException failure){if(charge!=null)budget.settle(charge,R8Budget.Settlement.UNKNOWN,null);throw failure;}
+        }
+    }
     /** Dynamic compiler output allocation uses the same supervisor staging and common budget
      * as every other artifact. The worker cannot choose a path or consume an unreserved slot. */
-    @Override public synchronized Map<String,Object> reserveWorkerArtifact(R8GuardChannel.SlotRequest request,
+    @Override public Map<String,Object> reserveWorkerArtifact(R8GuardChannel.SlotRequest request,
             R8GuardChannel.Scope scope,R8GuardChannel.PeerBinding actualPeer,long deadline){
+        if(scope.kind()==R8GuardChannel.Kind.CONTROLLER)return controllerTransfer(request,scope,actualPeer,deadline);
+        synchronized(this){
         peer(scope,actualPeer);before(Math.min(deadline,workerDeadlineNanos));grant.require(R8Policy.Action.WRITE_STAGING);
         if(scope.kind()!=R8GuardChannel.Kind.WORKER||workerPipe==null||terminal.isDone()||stopRequested||
                 !Objects.equals(binding,request.binding())||!current().sample().processIds().contains(workerPipe.pid()))
@@ -405,6 +465,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         long receiptBound=Math.min(budget.profile().cap("per_file_bytes"),Math.addExact(8192L,Math.multiplyExact(4L,request.artifactId().getBytes(java.nio.charset.StandardCharsets.UTF_8).length)));
         R8GuardWorker.PayloadSlot permit=new R8GuardWorker.PayloadSlot(slot,receiptSlot,request.artifactId(),receiptId,request.mediaType(),request.bytes(),receiptBound);
         reservePayloadSlot(permit);return permit.wire();
+        }
     }
     private void requireWorkerArtifactIdAvailable(String id){
         if(nativeReceiptSlots.containsKey(id)||entries.keySet().stream().anyMatch(r->r.artifactId().equals(id))||workerSlots.values().stream().anyMatch(s->s.metadata().artifactId().equals(id))
@@ -606,6 +667,23 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                 while(!finished.get()&&!server.ended()){
                     R8GuardChannel.Response r=server.serveNext(deadline);
                     if(r.command()==R8GuardChannel.Command.HELLO&&r.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED)hello.set(true);
+                    if(r.command()==R8GuardChannel.Command.START_WORKER&&r.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED){
+                        Map<String,Object> plan=metadata(launchPlan,PROTOCOL,"WorkerLaunchPlan");
+                        R8GuardChannel.Ref pending=optionalRef(plan.get("pending_input_plan_ref"));
+                        List<String> slots=pending==null?List.of():R8GuardWorker.PendingInputPlan.read(metadata(pending,null,null)).inputs().stream().map(R8GuardWorker.InputSlot::slot).toList();
+                        R8GuardChannel.PeerBinding controllerPeer=server.peer;
+                        long expiry=System.currentTimeMillis()+Math.max(0L,(deadline-System.nanoTime())/1_000_000L);
+                        R8GuardChannel.Server worker=bootstrapWorker(slots,controllerPeer.maximumRequests(),controllerPeer.maximumInboundBytes(),controllerPeer.maximumOutboundBytes(),expiry);
+                        serve(worker,deadline);
+                    }
+                    if(r.command()==R8GuardChannel.Command.IMPORT_END&&r.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED){
+                        R8GuardChannel.Ref source=ref(r.body(),"source_ref");verifyReference(source,controller);
+                        evidence.write(source.location()+".accepted.json",Json.bytes(Json.obj("schema","AIC.GuardedImportAccepted/1",
+                                "binding_ref",binding.wire(),"run_id",spec.runId(),"import_id",r.body().get("import_id"),"source_ref",source.wire())));
+                    }
+                    if(r.command()==R8GuardChannel.Command.WORKER_DONE&&r.outcome()==R8GuardChannel.Outcome.ACKNOWLEDGED){
+                        workerDoneObserved.complete(ref(r.body(),"worker_done_receipt_ref"));
+                    }
                     if(r.command()==R8GuardChannel.Command.CLOSE || r.command()==R8GuardChannel.Command.WORKER_DONE)break;
                 }
             }catch(RuntimeException e){if(!run.snapshot().workerDone())protectiveStop("Private guard server disconnected");}
@@ -1005,6 +1083,9 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     private Reply beginImport(R8GuardChannel.Request q) {
         if(importRelay==null)throw blocked("Actual guarded import relay unavailable");
+        Map<String,Object> plan=metadata(launchPlan,PROTOCOL,"WorkerLaunchPlan");
+        same(optionalRef(plan.get("pending_input_plan_ref")),ref(q.body(),"reservation_ref"),"actual admitted import plan");
+        verifyReference(ref(q.body(),"reservation_ref"),controller);
         long n=dec(q.body(),"size_bytes");
         if(n<0||n>Math.min(budget.profile().cap("per_file_bytes"),budget.profile().streamCap()))
             throw new AicException("E_LIMIT","Import exceeds actual admitted byte bound");
@@ -1166,7 +1247,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         for(Object r:Json.array(q.body().get("terminal_stage_refs")))verifyReference(R8GuardChannel.Ref.read(r),controller);
         R8GuardChannel.Ref receipt=retainMetadata("worker-terminal-observation",Json.obj("binding_ref",binding.wire(),
                 "actual_worker_pid",Long.toString(workerPipe.pid()),"worker_generation",workerPipe.processGeneration(),
-                "worker_terminal_payload_ref",known(workerTerminal),"managed_ledger_ref",q.body().get("managed_ledger_ref"),"observed_at",now()));
+                "worker_terminal_payload_ref",known(workerTerminal),"managed_ledger_ref",q.body().get("managed_ledger_ref"),"terminal_stage_refs",q.body().get("terminal_stage_refs"),"observed_at",now()));
         return ack(q,Json.obj("worker_done_receipt_ref",receipt.wire()),receipt);
     }
     private Reply stop(R8GuardChannel.Request q,long deadline) {

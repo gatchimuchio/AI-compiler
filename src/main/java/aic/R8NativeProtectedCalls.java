@@ -34,9 +34,14 @@ final class R8NativeProtectedCalls {
     record PhaseEvidence(Reg observation,Map<String,Reg> fields){
         PhaseEvidence{Objects.requireNonNull(observation);fields=Map.copyOf(fields);}
     }
+    record PhysicalAdmission(Reg observation,Reg stackGrant){
+        PhysicalAdmission{Objects.requireNonNull(observation);Objects.requireNonNull(stackGrant);}
+    }
     /** DI15 actual guard material, with independent protected grant and event verification. */
     interface ReceiptMaterial extends R8NativePrivateReceiptStartup.Provider,R8NativePrivateReceipts.Authority {
-        R8NativePrivateReceipts.Reservation outgoing(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Calling actual,Reg plan,Admission admission,Label refused);
+        /** Reserve the exact receipt retention and checked physical stack grant before frame storage is allocated. */
+        PhysicalAdmission admitPhysicalFrame(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,Reg plan,Admission admission,R8NativePrivateFrameStorage.CallIdentity identities,Label refused);
+        R8NativePrivateReceipts.Reservation outgoing(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Calling actual,R8NativePrivateFrameStorage.Reservation physical,Reg plan,Admission admission,Label refused);
         R8NativePrivateReceipts.Reservation adapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg plan,R8NativePrivateReceipts.SourceKind sourceKind,Reg sourceObservation,Label refused);
         R8NativePrivateReceipts.EntryProof incoming(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,EntryMaterial actual,Label refused);
         /** Consume only prior reserved evidence associated with the actual phase and provided facts; no external provider call under the gate. */
@@ -60,20 +65,19 @@ final class R8NativeProtectedCalls {
         void registerReceiptStartup(R8NativePrivateReceiptStartup actual);
         Entering entry(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,Label refused);
         Calling call(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Admission admission,Label refused);
-        HelperEntering helperEntry(R8WordBuilder b,NativeContext received,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused);
-        HelperCalling helperCall(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused);
-        /** Observe exact helper frame settlement once after status. For COMPLETED the result stays live through typed extraction. */
+        /** Observe exact helper frame settlement once after status; the product owns subsequent backing release. */
         Reg observeHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg status,Label unavailable);
-        Reg releaseHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg observation,Label unavailable);
         PublicEntry publicEntry(R8TypedCore.Decl export,FunctionEntry entry,R8NativePlanProducer.Call actual);
     }
     private record Receipt(Root root,Ticket ticket){}
-    record Reservation(Root root,FrameTicket ticket,EntryFrames frames,NativeContext context,Ticket receipt,List<R8NativePrivateReceipts.RoleBacking> backing){}
-    record HelperReservation(Root root,HelperCalling actual,EntryFrames frames,NativeContext context){}
+    record Reservation(Root root,FrameTicket ticket,EntryFrames frames,NativeContext context,Ticket receipt,List<R8NativePrivateReceipts.RoleBacking> backing,boolean productBacking){}
+    record HelperReservation(Root root,HelperCalling actual,EntryFrames frames,NativeContext context,List<R8NativePrivateReceipts.RoleBacking> backing){}
+    private record PhysicalPreparation(Root root,R8NativePrivateFrameStorage.Reservation storage,PhysicalAdmission admission){}
     private final R8NativePlanProducer producer;private final R8NativeRuntimeRoot.Endpoint endpoint;private final R8NativeRuntimeRoot.Authority rootAuthority;
     private final Material material;private final Supplier<String> ids;private final R8SymbolJson.Checkpoint check;
     private final Map<FunctionEntry,R8NativeFrameAdmission.EntryAuthority> entries=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Map<String,Reservation>> callers=new IdentityHashMap<>();
+    private final Map<R8WordBuilder,Map<String,PhysicalPreparation>> physicalPreparations=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Receipt> enteredReceipts=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Reg> checkpointEligibility=new IdentityHashMap<>();
     private R8NativePrivateReceiptStartup receiptStartup;
@@ -258,13 +262,37 @@ final class R8NativeProtectedCalls {
             b.mark(imported);R8NativeActorWorkerThunk.exactIdentity(b,directory,grant.module(),"MODULE",graph.moduleId(),bad);R8NativeActorWorkerThunk.exactIdentity(b,directory,grant.function(),"IMPORT",importId,bad);equal(b,field(b,descriptorIdentity,"IdentityRecord","module_index"),grant.module(),bad);constant(b,grant.code(),producer.registry().functions().importCodeIndex(importId),bad);b.mark(matched);
         }
     }
-    Reservation reserve(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Reg planAddress,Admission admission,R8NativeFunctionTransport.IndirectIdentity selectedIdentity,Label refused){
+    PreparedCall preparePlain(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Candidate selected,List<Slot> arguments,Reg planAddress,Admission admission,Label refused){
+        require(admission.operation()==operation&&selected.plan().entry().graph()==graph,"Actual plain frame reservation belongs to another source admission or module");
         Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,caller.context(),refused);
-        Calling actual=Objects.requireNonNull(material.call(b,caller,root,operation,selected,prepared,admission,refused));equal(b,actual.ticket().ticket(),prepared.actualTicket(),refused);
+        R8NativeValueFrame.validateRegisters(b,selected.plan().entry().graph(),selected.plan().entry().args(),arguments,refused);
+        var identities=R8NativePrivateFrameStorage.callIdentity(b,caller,root,refused);
+        PhysicalAdmission grant=Objects.requireNonNull(receipts().admitPhysicalFrame(b,caller,root,operation,selected,planAddress,admission,identities,refused));
+        nonzero(b,grant.observation(),refused);nonzero(b,grant.stackGrant(),refused);
+        var storage=R8NativePrivateFrameStorage.reserve(b,caller,root,selected.plan().entry(),"FUNCTION_FRAME",identities,grant.observation(),planAddress,refused,refused);
+        var preparations=physicalPreparations.computeIfAbsent(b,ignored->new LinkedHashMap<>());
+        require(preparations.putIfAbsent(identities.ticket().register().name(),new PhysicalPreparation(root,storage,grant))==null,"Duplicate product private physical reservation");
+        return new PreparedCall(arguments,identities.ticket());
+    }
+    Reservation reserve(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Reg planAddress,Admission admission,R8NativeFunctionTransport.IndirectIdentity selectedIdentity,Label refused){
+        var preparations=physicalPreparations.get(b);
+        PhysicalPreparation physical=preparations==null?null:preparations.remove(prepared.actualTicket().register().name());
+        Root root=physical==null?R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,caller.context(),refused):physical.root();
+        Calling actual=physical==null?Objects.requireNonNull(material.call(b,caller,root,operation,selected,prepared,admission,refused)):physical.storage().calling();
+        equal(b,actual.ticket().ticket(),prepared.actualTicket(),refused);
         FunctionEntry entry=selected.plan().entry();R8NativeValueFrame.validateRegisters(b,entry.graph(),entry.args(),prepared.arguments(),refused);
-        ReceiptMaterial provider=receipts();var proof=Objects.requireNonNull(provider.outgoing(b,caller,root,operation,selected,prepared,actual,planAddress,admission,refused));
+        ReceiptMaterial provider=receipts();var proof=Objects.requireNonNull(provider.outgoing(b,caller,root,operation,selected,prepared,actual,physical==null?null:physical.storage(),planAddress,admission,refused));
         equal(b,proof.ticket().id(),prepared.actualTicket(),refused);if(selectedIdentity!=null){equal(b,proof.callee().module(),selectedIdentity.calleeModule(),refused);equal(b,proof.callee().moduleGeneration(),selectedIdentity.calleeGeneration(),refused);}
-        Reservation reservation=reserveActual(b,caller,root,selected.plan(),actual,planAddress,proof,R8NativePrivateReceipts.SourceKind.SEMANTIC_CALL,refused);
+        if(physical!=null){
+            equal(b,proof.ticket().generation(),physical.storage().generation(),refused);
+            equal(b,proof.physicalStackGrant(),physical.admission().stackGrant(),refused);
+            equal(b,proof.preConsumptionObservation(),physical.admission().observation(),refused);
+            equal(b,proof.callee().module(),physical.storage().module(),refused);
+            equal(b,proof.source().parentScopeIdentity(),physical.storage().parentIdentity(),refused);
+            equal(b,proof.source().parentLifetime(),physical.storage().parentLifetime(),refused);
+            require(proof.backing().equals(physical.storage().backing()),"Actual product physical role observations differ from admitted receipt");
+        }
+        Reservation reservation=reserveActual(b,caller,root,selected.plan(),actual,planAddress,proof,R8NativePrivateReceipts.SourceKind.SEMANTIC_CALL,physical!=null,refused);
         Map<String,Reservation> current=callers.computeIfAbsent(b,ignored->new LinkedHashMap<>());
         require(current.putIfAbsent(prepared.actualTicket().register().name(),reservation)==null,"Duplicate actual outgoing private frame reservation construction");return reservation;
     }
@@ -296,7 +324,7 @@ final class R8NativeProtectedCalls {
         equal(b,proof.source().observation(),sourceObservation,refused);
         if(expectedModule!=null)equal(b,proof.callee().module(),expectedModule,refused);
         if(expectedModuleGeneration!=null)equal(b,proof.callee().moduleGeneration(),expectedModuleGeneration,refused);
-        return reserveActual(b,caller,root,call,actual,plan,proof,kind,refused);
+        return reserveActual(b,caller,root,call,actual,plan,proof,kind,false,refused);
     }
     R8NativePrivateCalls.CallTarget adapterTarget(R8WordBuilder b,FunctionCall actual,R8NativePrivateCalls.CallTarget observed,Label refused){
         if(actual.entry().graph()!=graph){
@@ -323,7 +351,7 @@ final class R8NativeProtectedCalls {
                 &&actual.authority().siteId().equals(source.get("site_id"))&&actual.entry().function().id().equals(source.get("function_id"))
                 &&actual.entry().ref().wire().equals(source.get("function_entry_ref")),"Actual callback source is absent from selected typed incoming registry");
     }
-    private Reservation reserveActual(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg planAddress,R8NativePrivateReceipts.Reservation proof,R8NativePrivateReceipts.SourceKind kind,Label refused){
+    private Reservation reserveActual(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg planAddress,R8NativePrivateReceipts.Reservation proof,R8NativePrivateReceipts.SourceKind kind,boolean productBacking,Label refused){
         FunctionEntry entry=call.entry();
         NativeContext outgoing=new NativeContext(root.context(),planAddress,actual.frames().arguments().address(),actual.frames().result().address());
         R8NativeFrameAdmission.verifyFreshCallerFrames(b,outgoing,root,actual.frames(),entry,refused);
@@ -339,7 +367,7 @@ final class R8NativeProtectedCalls {
         R8NativeFrameAdmission.reserveDepth(b,caller,root,actual.ticket(),refused);
         phase(b,receipt,caller,Phase.DEPTH_RESERVE_PENDING,Phase.DEPTH_RESERVED,Map.of(),refused);
         EntryFrames frames=R8NativeFrameAdmission.initializeCallerFrames(b,outgoing,root,actual.frames(),entry,refused);
-        return new Reservation(root,actual.ticket(),frames,outgoing,proof.ticket(),proof.backing());
+        return new Reservation(root,actual.ticket(),frames,outgoing,proof.ticket(),proof.backing(),productBacking);
     }
     private Reservation reservation(R8WordBuilder b,PreparedCall prepared){Map<String,Reservation> current=callers.get(b);return current==null?null:current.get(prepared.actualTicket().register().name());}
     R8NativeCallBorrow.ArgumentReceipt argumentReceipt(R8WordBuilder b,NativeContext caller,PreparedCall prepared,Label unknown){
@@ -465,7 +493,7 @@ final class R8NativeProtectedCalls {
         Receipt receipt=new Receipt(actual.root(),actual.receipt());ReceiptMaterial provider=receipts();
         for(var role:actual.backing()){
             var before=directory(b,actual.root(),unknown);R8NativePrivateReceipts.beforeRoleRelease(b,before,receipt.ticket(),role,unknown);
-            Reg released=Objects.requireNonNull(provider.releaseRole(b,context,actual.root(),receipt.ticket(),role,unknown));nonzero(b,released,unknown);
+            Reg released=actual.productBacking()?R8NativePrivateFrameStorage.releaseSemanticRole(b,context,actual.root(),role,unknown):Objects.requireNonNull(provider.releaseRole(b,context,actual.root(),receipt.ticket(),role,unknown));nonzero(b,released,unknown);
             var after=directory(b,actual.root(),unknown);R8NativePrivateReceipts.roleReleased(b,after,receipt.ticket(),role.role(),released,provider,unknown);
         }
         phase(b,receipt,context,Phase.BACKING_RELEASE_PENDING,terminal,Map.of("caller_terminal_status",wholeStatus),unknown);
@@ -534,7 +562,7 @@ final class R8NativeProtectedCalls {
     R8NativeHelperBody.Binding helperBinding(Compiled plan){var selected=producer.registeredHelper(plan);return producer.helperBinding(plan,endpoint.liveMask(),selected.body().frame().stackBound());}
     R8NativeValueFrame.Regions admitHelper(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Compiled plan,long site,Label refused){
         var selected=producer.registeredHelper(plan);return R8NativeFrameAdmission.helper(b,context,selected,(builder,received,actual,deny)->{
-            Root root=R8NativeRuntimeRoot.lookup(builder,endpoint,rootAuthority,ids,received.context(),deny);HelperEntering admitted=Objects.requireNonNull(material.helperEntry(builder,received,root,operation,actual,deny));
+            Root root=R8NativeRuntimeRoot.lookup(builder,endpoint,rootAuthority,ids,received.context(),deny);HelperEntering admitted=R8NativePrivateFrameStorage.helperEntry(builder,received,root,actual.args(),actual.result(),deny);
             return new HelperMaterial(root,admitted.frames(),admitted.planAddress(),admitted.frameReservation(),admitted.sourceSite(),admitted.sourceSlot(),admitted.sourceOrdinal());
         },site,ids,refused);
     }
@@ -553,12 +581,19 @@ final class R8NativeProtectedCalls {
         }return List.copyOf(result);
     }
     HelperReservation reserveHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,long site,Reg immutablePlan,List<Slot> args,Label refused){
-        Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,caller.context(),refused);HelperCalling actual=Objects.requireNonNull(material.helperCall(b,caller,root,operation,plan,refused));
-        var current=R8NativeActorLowering.currentIdentity(b,caller,refused);equal(b,actual.originalSlot(),current.frameSlot(),refused);equal(b,actual.originalOrdinal(),current.admissionOrdinal(),refused);constant(b,actual.originalSite(),site,refused);nonzero(b,actual.reservation(),refused);
+        Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,caller.context(),refused);
+        var current=R8NativeActorLowering.currentIdentity(b,caller,refused);
+        Reg occurrence=R8NativeActorLowering.privateFrameOccurrence(b,caller,current.frameDepth(),refused),actualSite=field(b,occurrence,"StepOccurrenceRecord","semantic_site");
+        constant(b,actualSite,site,refused);
+        var physical=R8NativePrivateFrameStorage.reserveHelper(b,caller,root,plan.args(),plan.result(),immutablePlan,refused,refused);
+        HelperCalling actual=new HelperCalling(physical.frames(),physical.reservation(),actualSite,current.frameSlot(),current.admissionOrdinal());
         NativeContext outgoing=new NativeContext(root.context(),immutablePlan,actual.frames().arguments().address(),actual.frames().result().address());
         EntryFrames frames=R8NativeFrameAdmission.initializeCallerFrames(b,outgoing,root,actual.frames(),plan.args(),plan.result(),refused);R8NativeValueFrame.storeFrame(b,graph,frames.arguments(),args,refused);
-        return new HelperReservation(root,actual,frames,outgoing);
+        return new HelperReservation(root,actual,frames,outgoing,physical.backing());
     }
     Reg observeHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperReservation actual,Reg status,Label unknown){Reg observed=Objects.requireNonNull(material.observeHelper(b,caller,operation,plan,actual.actual(),status,unknown));nonzero(b,observed,unknown);return observed;}
-    void releaseHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperReservation actual,Reg observation,Label unknown){Reg released=Objects.requireNonNull(material.releaseHelper(b,caller,operation,plan,actual.actual(),observation,unknown));nonzero(b,released,unknown);}
+    void releaseHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperReservation actual,Reg observation,Label unknown){
+        nonzero(b,observation,unknown);
+        for(var role:actual.backing())R8NativePrivateFrameStorage.releaseSemanticRole(b,caller,actual.root(),role,unknown);
+    }
 }

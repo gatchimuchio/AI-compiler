@@ -42,6 +42,9 @@ final class R8NativeAddressLowering {
                       Reg lifetime,Reg registrationEvidence,Reg authorizationEvidence){}
     /** DI15 emits actual protected receipt lookup/validation; no external provider call is made with the directory gate held. */
     interface Authority {
+        default void begin(R8WordBuilder b,Runtime runtime,Node node,Label unavailable,Label unknown){}
+        default void refused(R8WordBuilder b,Runtime runtime,Node node,Label unknown){}
+        default void unresolved(R8WordBuilder b,Runtime runtime,Node node,Label unknown){}
         Local local(R8WordBuilder b,Runtime runtime,Reg directory,IdentityCurrent current,Function function,Node stackAllocation,Label unavailable,Label denied,Label invalid);
         Global global(R8WordBuilder b,Runtime runtime,Reg directory,IdentityCurrent current,Graph graph,Decl declaration,Label unavailable,Label denied,Label invalid);
         External external(R8WordBuilder b,Runtime runtime,Reg directory,IdentityCurrent current,Reg descriptorId,Type reference,Label unavailable,Label denied,Label invalid);
@@ -106,7 +109,7 @@ final class R8NativeAddressLowering {
         if(result==null||!result.type().equals(node.resultType()))throw invalid("Exact declared address result required");
         var runtime=binding.runtime();var env=binding.managed();Label attempt=b.label("address-projection-attempt"),capacity=b.label("address-projection-capacity"),lockedCapacity=b.label("address-projection-locked-capacity"),
                 unavailable=b.label("address-source-unavailable"),denied=b.label("address-source-denied"),rights=b.label("address-rights-denied"),invalid=b.label("address-protected-unknown"),done=b.label("address-projected");
-        Reg status=b.fresh();b.mark(attempt);var ids=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(4),unknown);
+        Reg status=b.fresh();Label evidenceUnavailable=b.label("address-evidence-unavailable");b.mark(attempt);binding.authority().begin(b,runtime,node,evidenceUnavailable,unknown);var ids=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(4),unknown);
         Reg directory=directory(b,env.context(),unknown),gate=directoryLock(b,directory);acquire(b,gate);
         Selected selected=switch(node.opId()){
             case "ref.addr.local"->selectLocal(b,directory,graph,function,local(function,node),binding,unavailable,denied,invalid);
@@ -120,11 +123,12 @@ final class R8NativeAddressLowering {
         Reg newDescriptor=R8NativeArenaAllocator.projectAddressLocked(b,runtime,directory,source,path,env.index(b,result.type()),targetRights,source.lower(),source.upper(),source.offset(),selected.view(),ids,lockedCapacity,invalid);
         release(b,gate);binding.authority().projected(b,runtime,node,new Projection(newDescriptor,selected.identity(),source.allocationId(),source.generation(),source.offset(),source.lower(),source.upper(),targetRights,source.life(),selected.registration(),selected.authorization()),unknown);
         b.move(result.single(),newDescriptor);b.literal(status,0);b.jump(done);
-        b.mark(denied);release(b,gate);b.trap(node.opId().equals("ref.addr.local")?"REFERENCE_LIFETIME_FAILURE":"REFERENCE_PROVENANCE_FAILURE",null);
-        b.mark(rights);release(b,gate);b.trap("REFERENCE_RIGHTS_FAILURE",null);
-        b.mark(invalid);release(b,gate);b.jump(unknown);
-        b.mark(unavailable);release(b,gate);b.literal(status,3);b.jump(done);
-        b.mark(lockedCapacity);release(b,gate);b.jump(capacity);b.mark(capacity);
+        b.mark(denied);release(b,gate);binding.authority().refused(b,runtime,node,unknown);b.trap(node.opId().equals("ref.addr.local")?"REFERENCE_LIFETIME_FAILURE":"REFERENCE_PROVENANCE_FAILURE",null);
+        b.mark(rights);release(b,gate);binding.authority().refused(b,runtime,node,unknown);b.trap("REFERENCE_RIGHTS_FAILURE",null);
+        b.mark(invalid);release(b,gate);binding.authority().unresolved(b,runtime,node,unknown);b.jump(unknown);
+        b.mark(unavailable);release(b,gate);binding.authority().refused(b,runtime,node,unknown);b.literal(status,3);b.jump(done);
+        b.mark(evidenceUnavailable);b.literal(status,3);b.jump(done);
+        b.mark(lockedCapacity);release(b,gate);binding.authority().refused(b,runtime,node,unknown);b.jump(capacity);b.mark(capacity);
         if(binding.growth()==null){b.literal(status,3);b.jump(done);}else{
             Reg reply=binding.growth().grow(b,runtime,node,unknown);b.branchZero(reply,attempt);
             Label limit=b.label("address-growth-limit"),blocked=b.label("address-growth-blocked");b.branchZero(not(b,eq(b,reply,b.literal(1))),limit);

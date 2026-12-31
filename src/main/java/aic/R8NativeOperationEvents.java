@@ -14,7 +14,8 @@ import static aic.R8NativeGuardLowering.*;
 final class R8NativeOperationEvents {
     private static final String AD="NativeAtomicObservationDirectory",AE="NativeAtomicObservation",AC="NativeActorClockState";
     static final long PREPARED=1,STARTED=2,KNOWN=3,UNKNOWN=4,NOT_STARTED=5;
-    static final long ALLOC=1,FREE=2,DERIVE=3,LEASE=4,DYNAMIC=5,ORDINARY=6,PRIVATE_PACKET_ALLOC=7,PRIVATE_PACKET_RELEASE=8,EMPTY_SCOPE_RETIRE=9;
+    static final long ALLOC=1,FREE=2,DERIVE=3,LEASE=4,DYNAMIC=5,ORDINARY=6,PRIVATE_PACKET_ALLOC=7,PRIVATE_PACKET_RELEASE=8,EMPTY_SCOPE_RETIRE=9,ADDRESS=10;
+    static final int MEMORY_PAYLOAD=144;
     record Roots(Reg guard,Reg atomic,Reg atomicGate,Reg actorBase,Reg actorCapacity,Reg memoryBase,Reg memoryCapacity,
                  Reg charge,Reg clockBase,Reg clockSlots,Reg clockEntries,Reg atomicCapacity){}
     record MemoryRun(Roots roots,Reg first,Reg count,Reg cursor,IdentityCurrent current,Reg site){}
@@ -51,7 +52,7 @@ final class R8NativeOperationEvents {
     /** Memory receipt rows are reserved before the source effect and become KNOWN only after its actual observation. */
     static MemoryRun reserveMemory(R8WordBuilder b,Runtime runtime,Roots roots,IdentityCurrent current,Reg sourceSite,int population,Label unavailable,Label unknown){
         if(population<=0)throw invalid("Actual source effect reservation population required");
-        IdentityRange ids=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(Math.multiplyExact(2L,population)),unknown);
+        IdentityRange ids=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(Math.multiplyExact(3L,population)),unknown);
         Reg directory=directory(b,runtime.context(),unknown),lock=directoryLock(b,directory);acquire(b,lock);
         Label full=b.label("memory-event-capacity"),bad=b.label("memory-event-reservation-invalid"),done=b.label("memory-event-reservation-ready");
         Reg used=loadWord(b,roots.guard(),160),count=b.literal(population),upper=checkedAdd(b,used,count,bad);atMost(b,upper,roots.memoryCapacity(),full);
@@ -61,6 +62,7 @@ final class R8NativeOperationEvents {
             for(int off=0;off<R8NativeOperationGuardRoot.MEMORY_EVENT_BYTES;off+=8)constant(b,loadWord(b,row,off),0,bad);
             b.storeWord(row,0,ids.next(b,bad));b.storeWord(row,8,ids.next(b,bad));b.storeWord(row,16,current.runtimeInstance());b.storeWord(row,24,current.ledgerGeneration());
             b.storeWord(row,32,sourceSite);b.storeWord(row,40,current.actorId());b.storeWord(row,48,current.actorGeneration());b.storeWord(row,56,current.occurrenceSequence());b.storeWord(row,64,current.admissionOrdinal());b.storeWord(row,80,b.literal(PREPARED));b.storeWord(row,88,roots.charge());
+            b.storeWord(row,96,ids.next(b,bad));b.storeWord(row,104,current.actorScope());b.storeWord(row,112,current.frameSlot());b.storeWord(row,120,current.frameDepth());b.storeWord(row,128,current.workerId());b.storeWord(row,136,current.workerGeneration());
         }
         physicalFence(b);b.storeWord(roots.guard(),160,upper);release(b,lock);b.jump(done);
         b.mark(full);release(b,lock);b.jump(unavailable);b.mark(bad);release(b,lock);b.jump(unknown);b.mark(done);
@@ -70,18 +72,20 @@ final class R8NativeOperationEvents {
         require(b,ult(b,reservation.cursor(),reservation.count()),unknown);Reg row=checkedAdd(b,reservation.first(),checkedMultiply(b,reservation.cursor(),R8NativeOperationGuardRoot.MEMORY_EVENT_BYTES,unknown),unknown);
         constant(b,loadWord(b,row,80),PREPARED,unknown);equal(b,loadWord(b,row,32),reservation.site(),unknown);
         equal(b,loadWord(b,row,40),reservation.current().actorId(),unknown);equal(b,loadWord(b,row,48),reservation.current().actorGeneration(),unknown);
-        equal(b,loadWord(b,row,56),reservation.current().occurrenceSequence(),unknown);equal(b,loadWord(b,row,64),reservation.current().admissionOrdinal(),unknown);equal(b,loadWord(b,row,88),reservation.roots().charge(),unknown);return row;
+        equal(b,loadWord(b,row,56),reservation.current().occurrenceSequence(),unknown);equal(b,loadWord(b,row,64),reservation.current().admissionOrdinal(),unknown);equal(b,loadWord(b,row,88),reservation.roots().charge(),unknown);
+        nonzero(b,loadWord(b,row,96),unknown);equal(b,loadWord(b,row,104),reservation.current().actorScope(),unknown);equal(b,loadWord(b,row,112),reservation.current().frameSlot(),unknown);equal(b,loadWord(b,row,120),reservation.current().frameDepth(),unknown);equal(b,loadWord(b,row,128),reservation.current().workerId(),unknown);equal(b,loadWord(b,row,136),reservation.current().workerGeneration(),unknown);return row;
     }
     /** Caller has verified the actual new or retired protected objects. */
     static void publishMemory(R8WordBuilder b,MemoryRun reservation,Reg row,long kind,List<Reg> values,Label unknown){
         if(values.size()>10)throw invalid("Actual native memory event payload extent differs");
         equal(b,row,memoryRow(b,reservation,unknown),unknown);b.storeWord(row,72,b.literal(kind));
-        for(int i=0;i<values.size();i++)b.storeWord(row,96+8L*i,values.get(i));physicalFence(b);b.storeWord(row,80,b.literal(KNOWN));b.move(reservation.cursor(),add(b,reservation.cursor(),b.literal(1)));
+        for(int i=0;i<values.size();i++)b.storeWord(row,MEMORY_PAYLOAD+8L*i,values.get(i));physicalFence(b);b.storeWord(row,80,b.literal(KNOWN));b.move(reservation.cursor(),add(b,reservation.cursor(),b.literal(1)));
     }
     static void finishMemory(R8WordBuilder b,MemoryRun reservation,Label unknown){
         atMost(b,reservation.cursor(),reservation.count(),unknown);Label loop=b.label("memory-event-unused-scan"),done=b.label("memory-events-observed");
         b.mark(loop);b.branchZero(ult(b,reservation.cursor(),reservation.count()),done);Reg row=memoryRow(b,reservation,unknown);b.storeWord(row,80,b.literal(NOT_STARTED));b.move(reservation.cursor(),add(b,reservation.cursor(),b.literal(1)));b.jump(loop);b.mark(done);
     }
+    static void unknownMemory(R8WordBuilder b,MemoryRun reservation,Label unknown){Reg row=memoryRow(b,reservation,unknown);physicalFence(b);b.storeWord(row,80,b.literal(UNKNOWN));}
 
     /** Called under the actual memory directory gate; the precharged clock slot is never reused. */
     private static ClockReservation clock(R8WordBuilder b,Runtime runtime,Roots roots,Reg directory,IdentityCurrent actor,Reg event,IdentityRange ids,Label unavailable,Label unknown){
@@ -109,6 +113,12 @@ final class R8NativeOperationEvents {
         Reg original=get(b,selected,AC,"current_clock"),prior=get(b,selected,AC,"last_event"),tick=checkedAdd(b,get(b,selected,AC,"last_tick"),b.literal(1),unknown),clockId=ids.next(b,unknown),sliceId=ids.next(b,unknown);
         R8NativeClockLowering.Storage storage=new R8NativeClockLowering.Storage(base,roots.clockEntries(),bytes,roots.charge(),clockId,sliceId,b.literal(1),selected,original,event,prior);
         b.storeWord(roots.guard(),152,add(b,slots,b.literal(1)));return new ClockReservation(storage,tick,prior);
+    }
+
+    /** The caller holds the memory gate and separately reserved the identity range before taking it. */
+    static R8NativeClockLowering.Prepared prepareOrdinaryClock(R8WordBuilder b,Runtime runtime,MemoryRun actual,Reg directory,Reg event,IdentityRange ids,Label unavailable,Label unknown){
+        var reservation=clock(b,runtime,actual.roots(),directory,actual.current(),event,ids,unavailable,unknown);
+        return R8NativeClockLowering.prepare(b,directory,reservation.storage(),actual.current().actorId(),actual.current().actorGeneration(),reservation.tick(),List.of(),unknown);
     }
 
     /** Actual append of a PREPARED atomic event before R8NativeAtomicLowering takes its operation gates. */

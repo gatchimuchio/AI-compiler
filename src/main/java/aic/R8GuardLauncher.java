@@ -81,10 +81,10 @@ public final class R8GuardLauncher {
     }
     record ReadyInfo(ChildPeer child,String channelIdentity,R8GuardChannel.Ref providerProfile,
                      R8GuardChannel.Ref actualProviderIdentity,Bounds bounds,R8GuardChannel.Scope controllerScope,
-                     R8GuardChannel.Ref deadlineAuthorization,R8GuardChannel.Ref privateRoot){
+                     R8GuardChannel.Ref deadlineAuthorization,R8GuardChannel.Ref privateRoot,Path metadataRoot,R8GuardChannel.Ref operationPlan,R8GuardChannel.Ref domainPlan,R8GuardChannel.Ref measurementPlan){
         ReadyInfo{
             Objects.requireNonNull(child);required(channelIdentity);Objects.requireNonNull(providerProfile);Objects.requireNonNull(actualProviderIdentity);Objects.requireNonNull(bounds);
-            Objects.requireNonNull(controllerScope);Objects.requireNonNull(deadlineAuthorization);Objects.requireNonNull(privateRoot);
+            Objects.requireNonNull(controllerScope);Objects.requireNonNull(deadlineAuthorization);Objects.requireNonNull(privateRoot);exact(metadataRoot);Objects.requireNonNull(operationPlan);Objects.requireNonNull(domainPlan);Objects.requireNonNull(measurementPlan);
             same(R8GuardChannel.Kind.CONTROLLER,controllerScope.kind(),"private controller scope role");same(null,controllerScope.workerBinding(),"controller has no worker binding");
             same(providerProfile,controllerScope.providerProfile(),"actual controller provider profile");
         }
@@ -172,7 +172,7 @@ public final class R8GuardLauncher {
         private volatile ControlObservation publicationObservation;
         private Launched(Bootstrap b,Process p,ReadyInfo r,ControlPlane control,ControlReservation reservation,ControlAdmission admission,ControlObservation initialObservation,StderrCapture c){
             bootstrap=b;process=p;ready=r;this.control=control;this.reservation=reservation;this.admission=admission;this.initialObservation=initialObservation;stderr=c;
-            transport=new R8GuardChannel.Transport(p.getInputStream(),p.getOutputStream(),this::close);
+            transport=new R8GuardChannel.Transport(p.getInputStream(),p.getOutputStream(),this::closeTransport);
         }
         R8GuardChannel.Transport transport(){return transport;}
         ReadyInfo ready(){return ready;}
@@ -206,6 +206,10 @@ public final class R8GuardLauncher {
         byte[] capturedStderr(){return stderr.bytes();}
         boolean stderrOverflow(){return stderr.overflow;}
         boolean alive(){return process.isAlive();}
+        private void closeTransport(){
+            try{process.getOutputStream().close();}catch(IOException ignored){}
+            try{process.getInputStream().close();}catch(IOException ignored){}
+        }
         @Override public void close(){
             if(!closed.compareAndSet(false,true))return;
             try{process.getOutputStream().close();}catch(IOException ignored){}
@@ -410,7 +414,7 @@ public final class R8GuardLauncher {
         return new BootstrapClaim(host,t,R8Product.Operation.valueOf(str(m,"operation")),i,decodeRequest(m.get("request"),i.approvedEnvironment()),List.copyOf(approvals),
                 decodeBounds(m.get("bounds")),decodeControl(m.get("control_admission")),decodeParent(m.get("parent")),nonce);
     }
-    private static R8HostProviders.Installation decodeInstallation(Object value){
+    static R8HostProviders.Installation decodeInstallation(Object value){
         Map<String,Object> i=fields(value,"facts","supervisor_java","supervisor_jar","worker_java","worker_release","working_root","facility","proof_files","programs","environment_hashes","control_approval");
         Map<String,Object> f=fields(i.get("facts"),"os_build","os_version","sdk_identity","vendor","version","native_arch","control_arch");
         R8HostProviders.HostFacts facts=new R8HostProviders.HostFacts(str(f,"os_build"),str(f,"os_version"),str(f,"sdk_identity"),str(f,"vendor"),str(f,"version"),arch(f,"native_arch"),arch(f,"control_arch"));
@@ -521,17 +525,17 @@ public final class R8GuardLauncher {
 
     static void writeReady(R8GuardChannel.Transport transport,VerifiedBootstrap verified,String channelIdentity,
                            R8GuardChannel.Scope scope,R8GuardChannel.Ref actualProviderIdentity,
-                           R8GuardChannel.Ref deadlineAuthorization,R8GuardChannel.Ref privateRoot)throws IOException{
-        ReadyInfo ready=new ReadyInfo(verified.child(),channelIdentity,scope.providerProfile(),actualProviderIdentity,verified.bootstrap().bounds(),scope,deadlineAuthorization,privateRoot);
+                           R8GuardChannel.Ref deadlineAuthorization,R8GuardChannel.Ref privateRoot,Path metadataRoot,R8GuardChannel.Ref operationPlan,R8GuardChannel.Ref domainPlan,R8GuardChannel.Ref measurementPlan)throws IOException{
+        ReadyInfo ready=new ReadyInfo(verified.child(),channelIdentity,scope.providerProfile(),actualProviderIdentity,verified.bootstrap().bounds(),scope,deadlineAuthorization,privateRoot,metadataRoot,operationPlan,domainPlan,measurementPlan);
         ChildPeer child=ready.child();Map<String,Object> wire=Json.obj("schema",READY,"identity",verified.bootstrap().request().identity(),
                 "child",Json.obj("pid",num(child.pid()),"generation",child.generation(),"java",child.javaExecutable().toString(),"java_sha256",child.javaSha256(),"jar_sha256",child.jarSha256(),"nonce",child.nonce()),
                 "channel_identity",ready.channelIdentity(),"provider_profile",ready.providerProfile().wire(),"actual_provider_identity",ready.actualProviderIdentity().wire(),"bounds",bounds(ready.bounds()),
                 "controller_scope",Json.obj("identity",scope.identity(),"channel_kind",scope.kind().name(),"provider_profile",scope.providerProfile().wire(),"authorization",scope.authorization().wire(),"resource_profile",scope.resourceProfile().wire(),"host_profile",scope.hostProfile().wire()),
-                "deadline_authorization",deadlineAuthorization.wire(),"private_root",privateRoot.wire());
+                "deadline_authorization",deadlineAuthorization.wire(),"private_root",privateRoot.wire(),"metadata_root",metadataRoot.toString(),"operation_plan",operationPlan.wire(),"domain_plan",domainPlan.wire(),"measurement_plan",measurementPlan.wire());
         writeFrame(transport.output(),boundedJson(wire));
     }
     private static ReadyInfo decodeReady(byte[] bytes,Bootstrap bootstrap,ChildPeer actual){
-        Map<String,Object> r=fields(Json.parse(bytes),"schema","identity","child","channel_identity","provider_profile","actual_provider_identity","bounds","controller_scope","deadline_authorization","private_root");
+        Map<String,Object> r=fields(Json.parse(bytes),"schema","identity","child","channel_identity","provider_profile","actual_provider_identity","bounds","controller_scope","deadline_authorization","private_root","metadata_root","operation_plan","domain_plan","measurement_plan");
         same(READY,str(r,"schema"),"supervisor receipt version");same(bootstrap.request().identity(),r.get("identity"),"supervisor run identity");
         Map<String,Object> c=fields(r.get("child"),"pid","generation","java","java_sha256","jar_sha256","nonce");
         ChildPeer child=new ChildPeer(decimal(c,"pid"),str(c,"generation"),path(c,"java"),str(c,"java_sha256"),str(c,"jar_sha256"),str(c,"nonce"));
@@ -543,7 +547,7 @@ public final class R8GuardLauncher {
         same(bootstrap.request().resources().sha256(),scope.resourceProfile().sha256(),"actual registered resource SHA");same(bootstrap.request().resources().sizeBytes(),scope.resourceProfile().sizeBytes(),"actual registered resource extent");
         byte[] host=R8Product.current().asset("DP01_ProfileRegistry.json");same(sha(host),scope.hostProfile().sha256(),"actual registered host profile SHA");same((long)host.length,scope.hostProfile().sizeBytes(),"actual registered host profile extent");
         // The controller's GuardChannel Authority verifies actual retained references and observes HELLO before accepting the session.
-        return new ReadyInfo(child,str(r,"channel_identity"),R8GuardChannel.Ref.read(r.get("provider_profile")),R8GuardChannel.Ref.read(r.get("actual_provider_identity")),bounds,scope,R8GuardChannel.Ref.read(r.get("deadline_authorization")),R8GuardChannel.Ref.read(r.get("private_root")));
+        return new ReadyInfo(child,str(r,"channel_identity"),R8GuardChannel.Ref.read(r.get("provider_profile")),R8GuardChannel.Ref.read(r.get("actual_provider_identity")),bounds,scope,R8GuardChannel.Ref.read(r.get("deadline_authorization")),R8GuardChannel.Ref.read(r.get("private_root")),path(r,"metadata_root"),R8GuardChannel.Ref.read(r.get("operation_plan")),R8GuardChannel.Ref.read(r.get("domain_plan")),R8GuardChannel.Ref.read(r.get("measurement_plan")));
     }
     private static byte[] boundedJson(Object value){return Json.boundedBytes(value,FRAME_LIMIT);}
     private static byte[] readFrame(InputStream in)throws IOException{

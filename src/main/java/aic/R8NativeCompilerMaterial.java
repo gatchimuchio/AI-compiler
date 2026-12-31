@@ -63,10 +63,7 @@ final class R8NativeCompilerMaterial implements R8NativeProtectedCalls.Material 
         /** Fixed frame storage kinds installed for this entry. The product reads the live caller receipt itself. */
         Map<R8NativePrivateReceipts.Role,R8NativePrivateReceipts.EntryRegion> entryRegions(FunctionEntry entry);
         Calling call(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Admission admission,Label refused);
-        HelperEntering helperEntry(R8WordBuilder b,NativeContext received,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused);
-        HelperCalling helperCall(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused);
         Reg observeHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg status,Label unavailable);
-        Reg releaseHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg observation,Label unavailable);
     }
     record Sources(Frames frames,List<R8NativeCompilerPreflight.Outgoing> outgoing,Map<IncomingKey,TransportSource> incoming,
                    R8NativeModuleLifecycleLowering.Environment lifecycle,ReaperSource reaper,List<R8NativeExternalIncomingMaterial.Peer> peers,Map<R8NativeExternalIncomingMaterial.Key,TransportSource> incomingExternal){
@@ -244,10 +241,7 @@ final class R8NativeCompilerMaterial implements R8NativeProtectedCalls.Material 
         return new Entering(actual.frames(),actual.ticket(),actual.planAddress(),actual.functionIndex());
     }
     @Override public Calling call(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Admission admission,Label refused){require(admission.operation()==operation,"Actual private invocation belongs to another source admission");return sources.frames().call(b,caller,root,operation,selected,prepared,admission,refused);}
-    @Override public HelperEntering helperEntry(R8WordBuilder b,NativeContext received,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused){producer.registeredHelper(plan);return sources.frames().helperEntry(b,received,root,operation,plan,refused);}
-    @Override public HelperCalling helperCall(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Compiled plan,Label refused){producer.registeredHelper(plan);return sources.frames().helperCall(b,caller,root,operation,plan,refused);}
     @Override public Reg observeHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg status,Label unavailable){return sources.frames().observeHelper(b,caller,operation,plan,actual,status,unavailable);}
-    @Override public Reg releaseHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg observation,Label unavailable){return sources.frames().releaseHelper(b,caller,operation,plan,actual,observation,unavailable);}
     private ContentRef retain(String role,Object document){context.checkpoint().check();return context.store().putBytes(ids.get()+"-"+role,"application/json",Json.canonicalBytes(document,installation.grant().profile().cap("per_file_bytes"),Math.toIntExact(installation.grant().profile().cap("parse_depth")),context.checkpoint()::check));}
     private static String digest(String value){return Archive.sha256(value.getBytes(StandardCharsets.UTF_8));}
     private static void same(Map<String,Object> actual,String key,Object expected){require(Objects.equals(actual.get(key),expected),"Actual installed native transport source differs: "+key);}

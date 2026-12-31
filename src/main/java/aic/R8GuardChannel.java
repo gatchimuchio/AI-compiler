@@ -148,7 +148,7 @@ final class R8GuardChannel {
     /** Internal staging allocation on the inherited worker transport. The adopted guard
      * commands and their schemas remain unchanged. No effect start is authorized here. */
     record SlotRequest(long sequence,String requestId,String sessionId,Ref binding,String artifactId,
-                       String mediaType,long bytes,boolean metadata) {
+                       String mediaType,long bytes,boolean metadata,String controllerPayload) {
         SlotRequest {
             nonempty(requestId);nonempty(sessionId);nonempty(artifactId);nonempty(mediaType);
             Objects.requireNonNull(binding);
@@ -156,11 +156,11 @@ final class R8GuardChannel {
         }
         Map<String,Object> wire(){return Json.obj("protocol",SLOT_PROTOCOL,"frame_kind","WORKER_SLOT_REQUEST","sequence",Long.toString(sequence),
                 "request_id",requestId,"session_id",sessionId,"binding_ref",binding.wire(),"artifact_id",artifactId,
-                "media_type",mediaType,"bytes",Long.toString(bytes),"metadata",metadata);}
+                "media_type",mediaType,"bytes",Long.toString(bytes),"metadata",metadata,"controller_payload",controllerPayload);}
         static SlotRequest read(Map<String,Object> m){
-            if(!SLOT_PROTOCOL.equals(m.get("protocol"))||!m.keySet().equals(Set.of("protocol","frame_kind","sequence","request_id","session_id","binding_ref","artifact_id","media_type","bytes","metadata"))||!(m.get("metadata") instanceof Boolean metadata))throw invalid("Invalid internal staging request frame");
+            if(!SLOT_PROTOCOL.equals(m.get("protocol"))||!m.keySet().equals(Set.of("protocol","frame_kind","sequence","request_id","session_id","binding_ref","artifact_id","media_type","bytes","metadata","controller_payload"))||!(m.get("metadata") instanceof Boolean metadata))throw invalid("Invalid internal staging request frame");
             return new SlotRequest(dec(m.get("sequence")),text(m,"request_id"),text(m,"session_id"),ref(m,"binding_ref"),
-                    text(m,"artifact_id"),text(m,"media_type"),dec(m.get("bytes")),metadata);
+                    text(m,"artifact_id"),text(m,"media_type"),dec(m.get("bytes")),metadata,(String)m.get("controller_payload"));
         }
     }
     record SlotReply(long sequence,String requestId,String sessionId,Map<String,Object> permit,String errorCode) {
@@ -357,17 +357,21 @@ final class R8GuardChannel {
 
         void prepareSlot(SlotRequest q){
             synchronized(run){
-                if(scope.kind()!=Kind.WORKER||closed||pending!=null||session==null||run.stopped||run.unknown||run.workerDone||
+                if((scope.kind()==Kind.CONTROLLER)!=(q.controllerPayload()!=null)||closed||pending!=null||session==null||run.stopped||run.unknown||scope.kind()==Kind.WORKER&&run.workerDone||
                         q.sequence()<=lastRequest||requestIds.size()>=peer.maximumRequests()||!requestIds.add(q.requestId()))
                     throw invalid("Invalid or unavailable internal worker allocation session");
-                same(session,q.sessionId(),"internal staging session");same(scope.workerBinding(),q.binding(),"internal staging binding");
+                same(session,q.sessionId(),"internal staging session");same(run.binding,q.binding(),"internal staging binding");
                 lastRequest=q.sequence();
             }
         }
         void acceptSlot(SlotRequest q,SlotReply r){
             synchronized(run){
-                if(scope.kind()!=Kind.WORKER||r.sequence()!=q.sequence()||r.sequence()<=lastResponse||!q.requestId().equals(r.requestId()))throw invalid("Uncorrelated internal staging response");
+                if(r.sequence()!=q.sequence()||r.sequence()<=lastResponse||!q.requestId().equals(r.requestId()))throw invalid("Uncorrelated internal staging response");
                 same(session,r.sessionId(),"internal staging response session");lastResponse=r.sequence();
+                if(scope.kind()==Kind.CONTROLLER&&q.artifactId().equals("controller-worker-terminal")&&r.errorCode()==null){
+                    Ref receipt=Ref.read(r.permit().get("terminal_observation_ref"));authority.verifyReference(receipt,scope);
+                    run.workerDone=true;
+                }
             }
         }
 
@@ -900,13 +904,19 @@ final class R8GuardChannel {
         }
 
         Map<String,Object> reserveWorkerArtifact(String artifactId,String mediaType,long bytes,boolean metadata,long deadline){
+            return exchangeSlot(artifactId,mediaType,bytes,metadata,null,deadline);
+        }
+        Map<String,Object> controllerMetadata(String artifactId,byte[] bytes,long deadline){
+            return exchangeSlot(artifactId,"application/json",bytes.length,true,java.util.Base64.getEncoder().encodeToString(bytes),deadline);
+        }
+        private Map<String,Object> exchangeSlot(String artifactId,String mediaType,long bytes,boolean metadata,String controllerPayload,long deadline){
             if(!busy.compareAndSet(false,true))throw invalid("Only one outstanding private request is permitted");
             AtomicInteger sent=new AtomicInteger();SlotRequest request=null;boolean prepared=false;
             try{
                 if(ended()||System.nanoTime()>=deadline)throw invalid("Internal staging allocation unavailable");
                 synchronized(this){
                     if(nextSequence==Long.MAX_VALUE)throw invalid("Guard request sequence exhausted");
-                    request=new SlotRequest(nextSequence,upcomingRequestId(),state.sessionId(),scope.workerBinding(),artifactId,mediaType,bytes,metadata);nextSequence++;
+                    request=new SlotRequest(nextSequence,upcomingRequestId(),state.sessionId(),state.run.snapshot().binding(),artifactId,mediaType,bytes,metadata,controllerPayload);nextSequence++;
                 }
                 state.prepareSlot(request);prepared=true;currentSlot=request;currentSend=sent;
                 send(request.wire(),deadline,sent);
@@ -918,7 +928,7 @@ final class R8GuardChannel {
                     reply=slotInbound.poll(Math.min(remaining,100_000_000L),TimeUnit.NANOSECONDS);
                 }
                 if(reply.errorCode()!=null){prepared=false;throw new AicException(reply.errorCode(),"Actual supervisor refused staging reservation");}
-                return reply.permit();
+                heartbeatRequired=state.activeLiveness();return reply.permit();
             }catch(InterruptedException e){Thread.currentThread().interrupt();if(prepared)stopChannel("Internal staging allocation interrupted",sent.get()>0,request.requestId());throw stoppedFailure("Internal staging allocation interrupted",request==null?null:request.requestId());}
             catch(IOException|TimeoutException e){stopChannel("Internal staging allocation observation unavailable",sent.get()>0,request==null?null:request.requestId());throw stoppedFailure("Internal staging allocation observation unavailable",request==null?null:request.requestId());}
             catch(RuntimeException e){if(prepared&&!ended())stopChannel("Internal staging allocation correlation failed",sent.get()>0,request.requestId());throw e;}

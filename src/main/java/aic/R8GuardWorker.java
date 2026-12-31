@@ -143,7 +143,7 @@ final class R8GuardWorker {
                 throw invalid("Invalid private worker launch scope");
             for (String slot : importSlots) relativeSlot(slot);
             var reserved=new java.util.HashSet<String>();
-            for(String slot:importSlots)for(String derived:List.of(slot,slot+".relay",slot+".receipt.json",slot+".ready.json")){
+            for(String slot:importSlots)for(String derived:List.of(slot,slot+".relay",slot+".receipt.json",slot+".ready.json",slot+".accepted.json")){
                 relativeSlot(derived);
                 if(!reserved.add(derived))throw invalid("Conflicting worker import slots");
             }
@@ -588,7 +588,25 @@ final class R8GuardWorker {
                 Channels.newOutputStream(receiptChannel).write(receipt);
                 receiptChannel.force(true);
             }
-            return new R8GuardChannel.Ref(Json.text(metadata.get("input_id")), hash, copied, "application/octet-stream", slot);
+            R8GuardChannel.Ref actual=new R8GuardChannel.Ref(Json.text(metadata.get("input_id")),hash,copied,"application/octet-stream",slot);
+            Path accepted=root.resolve(slot+".accepted.json");
+            Map<String,Object> acknowledgment;
+            while(true){
+                requireActive();
+                try{
+                    BasicFileAttributes observed=Files.readAttributes(accepted,BasicFileAttributes.class,NOFOLLOW);
+                    requireContained(root,accepted,false);
+                    if(observed.size()>MAX_BOOTSTRAP_BYTES)throw invalid("Accepted import record exceeds bound");
+                    acknowledgment=Json.object(Json.parse(readExact(accepted,observed.size())));break;
+                }catch(java.nio.file.NoSuchFileException|AicException incomplete){Thread.sleep(5);}
+            }
+            if(!acknowledgment.keySet().equals(Set.of("schema","binding_ref","run_id","import_id","source_ref")))throw invalid("Invalid actual accepted input scope");
+            same("AIC.GuardedImportAccepted/1",acknowledgment.get("schema"),"accepted import schema");
+            same(scope().workerBinding(),R8GuardChannel.Ref.read(acknowledgment.get("binding_ref")),"accepted import binding");
+            same(metadata.get("run_id"),acknowledgment.get("run_id"),"accepted import run");
+            same(metadata.get("import_id"),acknowledgment.get("import_id"),"accepted import identity");
+            same(actual,R8GuardChannel.Ref.read(acknowledgment.get("source_ref")),"actual worker copy accepted by supervisor");
+            return actual;
         }
 
         private void requireActive() { if (!active()) throw invalid("Private worker admission is not active"); }

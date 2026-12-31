@@ -147,7 +147,31 @@ final class R8LocalApprovalLedger implements R8Policy.ApprovalResolver {
             if(!java.util.Arrays.equals(bytes,readProtectedRef(ref)))throw denied("Actual control receipt readback differs");return ref;
         }catch(IOException failure){throw denied("Actual control receipt could not be retained");}
     }
+    record ResolvedApproval(R8Policy.ApprovalEvidence evidence,Path path) {
+        R8GuardLauncher.ApprovalSource locator(R8Policy.ApprovalKey expected){
+            byte[] bytes=evidence.bytes();
+            return new R8GuardLauncher.ApprovalSource(expected,evidence.scopeRole(),
+                    new R8HostProviders.PinnedFile(path,Archive.sha256(bytes),bytes.length),
+                    evidence.sourceIdentity(),evidence.authorizationDigest());
+        }
+    }
+    /** A private installation description is still subject to the independent, scoped host-control approval. */
+    R8HostProviders.Installation installation(R8Product.Host host,R8Product.Target target){
+        try{
+            Path file=protectedMember("installation-"+host.id+"-"+target.id+".json");
+            return R8GuardLauncher.decodeInstallation(Json.parse(read(file)));
+        }catch(IOException e){throw denied("Independently installed host/target configuration unavailable");}
+    }
+    /** Acquire profiles registered by exact digest; the caller checks ID/version and operation grant. */
+    Path profile(String sha256){
+        if(!sha256.matches("[0-9a-f]{64}"))throw denied("Invalid exact profile digest");
+        try{return protectedMember("profile-"+sha256+".json");}
+        catch(IOException e){throw denied("Independently installed exact profile unavailable");}
+    }
     @Override public R8Policy.ApprovalEvidence resolve(R8Policy.ApprovalKey expected,byte[] authorization,String role){
+        return resolveLocated(expected,authorization,role).evidence();
+    }
+    ResolvedApproval resolveLocated(R8Policy.ApprovalKey expected,byte[] authorization,String role){
         Objects.requireNonNull(expected);String digest=Archive.sha256(authorization);
         Map<String,Object> auth=Json.object(Json.parse(authorization));
         try{
@@ -186,7 +210,7 @@ final class R8LocalApprovalLedger implements R8Policy.ApprovalResolver {
                     ||!Objects.equals(auth.get("subject"),selected.get("subject"))||!Objects.equals(auth.get("purpose"),selected.get("request_purpose")))throw denied("Actual owner approval task/subject/revision/purpose differs");
             Path file=protectedMember(str(selected,"member"));String source=R8FileIdentity.identity(file);
             byte[] bytes=read(file);if(!source.equals(str(selected,"source_identity"))||!source.equals(R8FileIdentity.identity(file))||!expected.digest().equals(Archive.sha256(bytes)))throw denied("Actual immutable approval source differs");
-            return new R8Policy.ApprovalEvidence(bytes,digest,role,source);
+            return new ResolvedApproval(new R8Policy.ApprovalEvidence(bytes,digest,role,source),file);
         }catch(IOException e){throw denied("Actual owner approval acquisition failed");}
     }
     private static Map<String,Object> fields(Object value,String... keys){Map<String,Object> m=Json.object(value);if(!m.keySet().equals(Set.of(keys)))throw denied("Strict independent approval ledger shape differs");return m;}

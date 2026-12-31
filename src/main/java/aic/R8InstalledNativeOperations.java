@@ -63,12 +63,29 @@ final class R8InstalledNativeOperations {
         return new R8NativeOrdinaryDispatch.Binding(runtime,managed,generation,site,selected.ordinary(),growth(selected),managed.frameLoans());
     }
     R8NativeOrdinaryDispatch.Binding ordinary(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Environment managed,Label unknown){
+        if(registry!=null){
+            requireSource(operation,managed);if(!Set.of("load","store").contains(operation.opcode())||operation.operands().isEmpty()||operation.operands().get(0).isEmpty())throw invalid("Actual generated ordinary memory route lacks its registered operation authority");
+            var ref=operation.operands().get(0).get(0).type();if(ref.kind()!=R8TypedCore.TypeKind.REFERENCE)throw invalid("Actual ordinary memory reference type differs");
+            var referent=managed.graph().type(ref.referentTypeId());
+            if(!R8NativeOrdinaryDispatch.supportsPlain(managed.graph(),referent)||
+                    R8NativeAggregateMemory.scopeBound(managed.graph(),referent)||
+                    operation.opcode().equals("load")&&"MOVE".equals(R8TypedCore.text(operation.node().attributes(),"transfer"))&&"NONOWNING".equals(ref.field("ownership")))
+                throw invalid("Actual qualified storage or nonowning global move authority is unavailable");
+            var runtime=R8NativeOperationGuardRoot.arena(b,context,managed,unknown);var actor=actors.scope(b,context,unknown);Reg site=b.literal(actors.catalog().site(operation));
+            return new R8NativeOrdinaryDispatch.Binding(runtime,managed,actor.generation(),site,new R8ManagedOrdinaryAuthority(runtime,actors,operation),null,managed.frameLoans());
+        }
         Ports selected=ports(operation,managed);var runtime=R8NativeOperationGuardRoot.arena(b,context,managed,unknown);
         var actor=actors.scope(b,context,unknown);Reg site=b.literal(actors.catalog().site(operation));
         return ordinary(selected,runtime,managed,actor.generation(),site);
     }
+    private void requireSource(R8LegalIR.Operation operation,Environment managed){if(managed.graph()!=legal.graph()||legal.operations().stream().noneMatch(actual->actual==operation))throw invalid("Actual generated native operation differs from admitted source");}
 
     R8NativeAddressLowering.Binding address(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Environment managed,Label unknown){
+        if(registry!=null){
+            requireSource(operation,managed);if(!operation.opcode().equals("ref.addr.local"))throw invalid("Actual registered global or external address source authority is unavailable");
+            var runtime=R8NativeOperationGuardRoot.arena(b,context,managed,unknown);var actor=actors.scope(b,context,unknown);Reg site=b.literal(actors.catalog().site(operation));
+            return new R8NativeAddressLowering.Binding(runtime,managed,actor.generation(),site,new R8NativeLocalAddressAuthority(runtime,managed,legal,actors,operation),null,null);
+        }
         Ports selected=ports(operation,managed);if(selected.address()==null)throw invalid("Actual installed registered address authority is unavailable");
         var runtime=R8NativeOperationGuardRoot.arena(b,context,managed,unknown);var actor=actors.scope(b,context,unknown);Reg site=b.literal(actors.catalog().site(operation));
         R8NativeOrdinaryDispatch.Binding ordinary=Set.of("global.read","global.write").contains(operation.opcode())?

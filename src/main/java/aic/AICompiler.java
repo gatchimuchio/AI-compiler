@@ -19,6 +19,11 @@ public final class AICompiler {
         Native.compile(source, target, output);
     }
 
+    /** R8 direct compilation through the exact scoped supervisor and guarded worker. */
+    public static CompileResult compile(CompileRequest request) {
+        return R8DirectCompileController.compile(request);
+    }
+
     public static Invocation run(Path request, Path resultDirectory) {
         return invoke("RUN", () -> Runner.run(request, resultDirectory));
     }

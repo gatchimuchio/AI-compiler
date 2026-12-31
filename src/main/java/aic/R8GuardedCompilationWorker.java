@@ -68,6 +68,31 @@ public final class R8GuardedCompilationWorker {
         Operation operation=journal.open(stage,attempt,id,inputs,predecessors);journal.ready(operation,inputs,resource);journal.startLocal(operation,resource);return operation;
     }
 
+    /** Produce the real /2 source reference only after the guarded import receipt is confirmed. */
+    private static ContentRef compileRequest(R8EvidenceStore store,Map<String,ContentRef> inputs,ContentRef authorization,R8Budget budget){
+        ContentRef supplied=inputs.get("compile-request"),draft=inputs.get("compile-request-draft");
+        require(supplied==null||draft==null,"E_ARTIFACT_CONFLICT","Conflicting direct compile requests");
+        if(supplied!=null)return supplied;
+        require(draft!=null,"E_INPUT","Exact guarded compile request or CLI acquisition draft unavailable");
+        Map<String,Object> value=store.readJson(draft);
+        require(value.keySet().equals(Set.of("schema","source_id","source_kind","format_profile","semantic_profile","target_profile",
+                "emit_kind","optimization_profile","output_path","resource_profile","import_lock_id","link_options_id"))
+                &&"AIC.InternalDirectCompileDraft/1".equals(value.get("schema"))
+                &&Set.of("symbol","bundle").contains(value.get("source_kind")),"E_SCHEMA","Invalid guarded direct compile acquisition draft");
+        ContentRef source=input(inputs,Json.text(value.get("source_id")));
+        Object lock=value.get("import_lock_id"),link=value.get("link_options_id");
+        Map<String,Object> dependencies=Json.obj("module_refs",List.of(),
+                "import_lock_ref",lock==null?R8EvidenceStore.na("No explicitly selected import lock"):R8EvidenceStore.known(input(inputs,Json.text(lock)).wire()),
+                "link_options_ref",link==null?R8EvidenceStore.na("No explicitly selected link options"):R8EvidenceStore.known(input(inputs,Json.text(link)).wire()));
+        Map<String,Object> actual=Json.obj("schema","AIC.CompileRequest/2","source_ref",source.wire(),"format_profile",value.get("format_profile"),
+                "semantic_profile",value.get("semantic_profile"),"target_profile",value.get("target_profile"),"emit_kind",value.get("emit_kind"),
+                "optimization_profile",value.get("optimization_profile"),"dependencies",dependencies,"output_path",value.get("output_path"),
+                "resource_profile",value.get("resource_profile"),"authorization",authorization.wire());
+        R8Schema.ofAsset(PUBLIC_SCHEMA).validate("CompileRequest",actual);
+        ContentRef request=store.putBytes("compile-request","application/json",Json.canonicalBytes(actual,budget.profile().cap("per_file_bytes")));
+        inputs.put("compile-request",request);return request;
+    }
+
     /** Consume independently admitted request and source bytes; candidate data cannot mint an authority. */
     static Prepared prepare(R8EvidenceStore store,R8StageJournal journal,R8Policy.Grant grant,R8Budget budget,
                             Map<String,ContentRef> inputs,ContentRef guard,ContentRef authorization,ContentRef resources,
@@ -75,7 +100,7 @@ public final class R8GuardedCompilationWorker {
         require(grant.operation()==R8Product.Operation.COMPILE,"E_PERMISSION","Direct compile requires exact compile authorization");
         grant.require(R8Policy.Action.READ_INPUT);grant.require(R8Policy.Action.WRITE_STAGING);
         store.requireGuardedAdmission(guard,authorization,resources);
-        ContentRef request=input(inputs,"compile-request");
+        ContentRef request=compileRequest(store,inputs,authorization,budget);
         Operation check=open(journal,R8Product.Stage.REQUEST_CHECK,null,attempt+"-request",List.of(request,authorization,resources,target),List.of(),admission);
         Map<String,Object> body=store.readJson(request);
         R8Schema.ofAsset(PUBLIC_SCHEMA).validate("CompileRequest",body);
@@ -86,6 +111,18 @@ public final class R8GuardedCompilationWorker {
         R8Product.ArtifactKind kind=R8Product.ArtifactKind.from(Json.text(body.get("emit_kind")));
         if(kind!=R8Product.ArtifactKind.OBJECT)grant.require(R8Policy.Action.LINK);
         require(grant.permittedActions().stream().noneMatch(a->Set.of(R8Policy.Action.MODEL_INTAKE,R8Policy.Action.MODEL_GENERATE,R8Policy.Action.MODEL_EDIT,R8Policy.Action.MODEL_REPAIR,R8Policy.Action.EXECUTE,R8Policy.Action.VERIFY).contains(a)),"E_PERMISSION","Direct compile grant contains an unrelated model or execution action");
+        Map<String,Object> dependencies=Json.object(body.get("dependencies"));
+        List<Object> modules=Json.array(dependencies.get("module_refs"));
+        for(Object module:modules)declaredInput(inputs,module);
+        boolean dependencyScope=!modules.isEmpty();
+        for(String name:List.of("import_lock_ref","link_options_ref")){
+            Map<String,Object> optional=Json.object(dependencies.get(name));
+            if("KNOWN".equals(optional.get("state"))){declaredInput(inputs,optional.get("value"));dependencyScope=true;}
+            else if("UNKNOWN".equals(optional.get("state")))dependencyScope=true;
+        }
+        ContentRef draft=inputs.get("compile-request-draft");
+        if(draft!=null&&"bundle".equals(store.readJson(draft).get("source_kind")))dependencyScope=true;
+        require(!dependencyScope,"E_ENFORCEMENT_UNAVAILABLE","Actual bundle, dependency or link-option registration producer unavailable");
         Map<String,Object> format=Json.object(body.get("format_profile")),semantic=Json.object(body.get("semantic_profile"));
         ContentRef formatRef=adoptedProfile(store,format,R8RequestScope.ProfileKind.FORMAT,grant,"direct-format",R8Product.current().exactRowAsset("DP24_FinalFormatRegistry.jsonl","id",Json.text(format.get("id"))));
         ContentRef semanticRef=adoptedProfile(store,semantic,R8RequestScope.ProfileKind.SEMANTIC,grant,"direct-semantic",R8Product.current().asset("DP05_FinalSemanticProfile.json"));

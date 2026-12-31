@@ -90,7 +90,42 @@ public final class Main {
         return paths;
     }
 
+    private static final Set<String> R8_COMPILE_REQUIRED=Set.of("--target","--format","--semantic-profile","--optimization-profile",
+            "--resource-profile","--authorization","--emit","-o");
+    private static final Set<String> R8_COMPILE_OPTIONAL=Set.of("--source-kind","--import-lock","--link-options","--api-version");
+    private static boolean r8CompileSelected(String[] args){
+        for(int i=1;i<args.length;i++){
+            if(args[i].equals("--"))break;
+            if((R8_COMPILE_REQUIRED.contains(args[i])&&!Set.of("--target","-o").contains(args[i]))||R8_COMPILE_OPTIONAL.contains(args[i]))return true;
+        }
+        return false;
+    }
+    private static int compileR8(String[] args){
+        Map<String,String> options=new HashMap<>();String source=null;boolean flags=true;
+        for(int i=1;i<args.length;i++){
+            String arg=args[i];
+            if(flags&&arg.equals("--")){flags=false;continue;}
+            if(flags&&(R8_COMPILE_REQUIRED.contains(arg)||R8_COMPILE_OPTIONAL.contains(arg))){
+                if(i+1>=args.length||args[i+1].isEmpty()||args[i+1].startsWith("--")||options.containsKey(arg))
+                    return printCompileResult(R8DirectCompileController.invalidUsage("Missing or duplicate R8 compile option value"));
+                options.put(arg,args[++i]);continue;
+            }
+            if(arg.isEmpty()||source!=null||flags&&arg.startsWith("-")&&!arg.equals("-"))
+                return printCompileResult(R8DirectCompileController.invalidUsage("Unexpected R8 compile argument"));
+            source=arg;
+        }
+        if(source==null||!options.keySet().containsAll(R8_COMPILE_REQUIRED)||!"2".equals(options.getOrDefault("--api-version","2"))
+                ||!Set.of("symbol","bundle").contains(options.getOrDefault("--source-kind","symbol")))
+            return printCompileResult(R8DirectCompileController.invalidUsage("Incomplete R8 compile request or unsupported explicit version/source kind"));
+        return printCompileResult(R8DirectCompileController.cli(options,source));
+    }
+    private static int printCompileResult(CompileResult result){
+        for(Map<String,Object> diagnostic:result.diagnostics())print(new AicException(Json.text(diagnostic.get("code")),Json.text(diagnostic.get("message"))));
+        System.out.writeBytes(Json.canonicalBytes(result.response(),16_777_216L));return result.exitCode();
+    }
+
     private static int compile(String[] args) {
+        if(r8CompileSelected(args))return compileR8(args);
         try {
             String target = null;
             Path input = null;

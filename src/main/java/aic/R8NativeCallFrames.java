@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 import static aic.R8NativeGuardLowering.*;
 
-/** Direct private helper invocation using actual protected stack staging frames. */
+/** Direct private helper invocation using actual protected staging frames. */
 final class R8NativeCallFrames {
     private R8NativeCallFrames(){}
     record Invocation(R8NativePrivateCalls.CallTarget target,Reg immutablePlan,Compiled compiled){
@@ -43,9 +43,9 @@ final class R8NativeCallFrames {
         Reg observation=authority.observeHelper(b,context,operation,plan,reservation,observed,invalid);
         Label completed=b.label("helper-completed"),trapped=b.label("helper-trapped"),unknown=b.label("helper-unknown"),blocked=b.label("helper-blocked");
         R8NativePrivateCalls.dispatchStatus(b,observed,new R8NativePrivateCalls.StatusEdges(completed,trapped,unknown,blocked));
-        b.mark(trapped);continuation.observedHelperTrap();
+        b.mark(trapped);authority.releaseHelper(b,context,operation,plan,reservation,observation,invalid);continuation.observedHelperTrap();
         b.mark(unknown);continuation.terminal(2,"UNKNOWN",null,null);
-        b.mark(blocked);continuation.observedHelperBlocked();
+        b.mark(blocked);authority.releaseHelper(b,context,operation,plan,reservation,observation,invalid);continuation.observedHelperBlocked();
         b.mark(completed);
         FrameAccess returned=R8NativeValueFrame.bindFrame(b,plan.result(),frames.result().base(),frames.instance(),frames.result().frameSpace(),frames.result().bitmapSpace(),invalid);
         equal(b,returned.bitmap(),frames.result().bitmap(),invalid);R8NativeValueFrame.disjoint(b,frames.arguments(),returned,invalid);

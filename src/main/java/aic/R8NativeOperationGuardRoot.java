@@ -15,7 +15,7 @@ import static aic.R8NativeGuardLowering.*;
  * The published arena address is never encoded into generated code or selected from user arguments. */
 final class R8NativeOperationGuardRoot {
     static final int BYTES=176;
-    static final int MEMORY_EVENT_BYTES=176;
+    static final int MEMORY_EVENT_BYTES=224;
     private static final long MAGIC=ByteBuffer.wrap("AICGOP1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong();
     private R8NativeOperationGuardRoot(){}
 
@@ -30,7 +30,7 @@ final class R8NativeOperationGuardRoot {
     static byte[] image(RunIdentity run,BigInteger arena,long arenaCharge,long rootCharge,BigInteger eventBase,long eventCharge,EventLayout events){
         if(arena.signum()<=0||arena.bitLength()>64||arena.mod(BigInteger.valueOf(8)).signum()!=0||arenaCharge<=0||rootCharge<=0||arenaCharge==rootCharge)
             throw invalid("Actual operation guard root or arena mapping identity differs");
-        ByteBuffer out=ByteBuffer.allocate(BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(MAGIC).putLong(2).putLong(BYTES)
+        ByteBuffer out=ByteBuffer.allocate(BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(MAGIC).putLong(3).putLong(BYTES)
                 .putLong(run.runtimeInstance()).putLong(run.ledgerId()).putLong(run.generation()).putLong(run.authorityId())
                 .putLong(arena.longValue()).putLong(arenaCharge).putLong(rootCharge);
         if(events!=null){
@@ -62,7 +62,7 @@ final class R8NativeOperationGuardRoot {
     static Reg root(R8WordBuilder b,NativeContext context,Label unknown){
         Reg protectedLedger=ledger(b,context,unknown),root=loadWord(b,context.context(),104);
         pointer(b,root,8,unknown);checkedAdd(b,root,b.literal(BYTES),unknown);b.pointer(root,"HEAP");
-        constant(b,loadWord(b,root,0),MAGIC,unknown);constant(b,loadWord(b,root,8),2,unknown);constant(b,loadWord(b,root,16),BYTES,unknown);
+        constant(b,loadWord(b,root,0),MAGIC,unknown);constant(b,loadWord(b,root,8),3,unknown);constant(b,loadWord(b,root,16),BYTES,unknown);
         equal(b,loadWord(b,root,24),loadWord(b,context.context(),48),unknown);
         equal(b,loadWord(b,root,32),field(b,protectedLedger,"LedgerDirectoryPrefix","run_ledger_identity"),unknown);
         equal(b,loadWord(b,root,40),field(b,protectedLedger,"LedgerDirectoryPrefix","ledger_generation"),unknown);

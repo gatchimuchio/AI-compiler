@@ -4225,6 +4225,28 @@ final class R8NativeArenaAllocator {
         Label done=b.label("metadata-backing-committed");b.branchZero(staged.bytes,done);applyInterval(b,staged.fit,staged.interval);b.mark(done);
     }
 
+    /** Ordinary memory access to managed storage must refer to the actually charged native arena extent. */
+    static void verifyManagedArenaLocked(R8WordBuilder b,Runtime rt,Reg allocation,Label denied,Label invalid){
+        String a="AllocationHeader";Directory arenas=arenaDirectory(b,rt,invalid);Arena found=arena(b,arenas,field(b,allocation,a,"region_contract_id"),invalid);
+        constant(b,found.state(),R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),invalid);
+        equal(b,found.kind(),field(b,allocation,a,"kind"),denied);equal(b,found.charge(),field(b,allocation,a,"charge_id"),invalid);
+        Reg base=field(b,allocation,a,"physical_base"),charged=field(b,allocation,a,"charged_extent_bytes"),size=field(b,allocation,a,"size_bytes");
+        nonzero(b,charged,invalid);atMost(b,size,charged,invalid);atMost(b,found.base(),base,invalid);
+        atMost(b,checkedAdd(b,checkedSubtract(b,base,found.base(),invalid),charged,invalid),found.extent(),invalid);
+        Label heap=b.label("managed-arena-heap-scope");b.branchZero(eq(b,found.kind(),code(b,"ENUM_ALLOCATION_KIND","STACK")),heap);
+        equal(b,found.owner(),field(b,allocation,a,"scope_id"),denied);b.mark(heap);
+    }
+
+    /** Return exact private, already-consumed scratch after its last use, under the memory directory gate.
+     * The caller owns the scratch runtime reservation and has retained every required observation. */
+    static void releaseMetadataBackingLocked(R8WordBuilder b,Runtime rt,Reg directory,MetadataBacking actual,Reg intervalId,Label capacity,Label invalid){
+        if(!actual.committed)throw invalid("Actual metadata scratch was not committed");
+        nonzero(b,actual.bytes(),invalid);Arena found=arena(b,arenaDirectory(b,rt,invalid),actual.arenaId(),invalid);
+        constant(b,found.state(),R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),invalid);equal(b,found.charge(),actual.charge(),invalid);
+        Reg lower=checkedSubtract(b,actual.address(),found.base(),invalid),upper=checkedAdd(b,lower,actual.bytes(),invalid);
+        ReturnedExtent returned=prepareReturn(b,directory,found,lower,upper,intervalId,capacity,invalid);applyReturn(b,returned);
+    }
+
     /** External registration cannot alias any live or unresolved reserved native arena, including unused intervals. Directory gate held. */
     static void requireExternalDisjointArenaLocked(R8WordBuilder b,Runtime runtime,Reg address,Reg extent,Label overlap,Label invalid){
         Directory directory=arenaDirectory(b,runtime,invalid);Reg end=checkedAdd(b,address,extent,invalid),index=b.fresh("extern-arena-index");b.literal(index,0);

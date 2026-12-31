@@ -290,6 +290,7 @@ public final class R8GuardAssembly {
         try(supervisor){
             for(Stored s:pre)same(s.ref(),supervisor.register(stage,s.item(),s.ref().artifactId(),s.ref().mediaType(),s.metadata()),"Actual retained source registration differs");
             supervisor.attachActorAuthority(authority);
+            supervisor.configureWorkerLaunch(actualJava,actualJar,workerRuntimeVersion(boot.installation().workerJdkRelease()),attempt,requiredControlIds(grant));
             R8GuardSupervisor.VerifiedPeer peer=new R8GuardSupervisor.VerifiedPeer(channel,actualProvider,boot.parent().pid(),boot.parent().generation(),peerEvidence);
             R8GuardLauncher.Bounds bounds=boot.bounds();long wall=Math.multiplyExact(boot.controlAdmission().wallMs(),1_000_000L);
             long authorized=Duration.between(Instant.now(),grant.expiry()).toNanos();require(authorized>0,"Guard authorization expired before private channel");long deadline=System.nanoTime()+Math.min(wall,authorized);
@@ -297,11 +298,20 @@ public final class R8GuardAssembly {
             controllerCommands.removeAll(Set.of(R8GuardChannel.Command.WORKER_DONE,R8GuardChannel.Command.STAGE_BOUNDARY));
             R8GuardChannel.Ref deadlineAuthorization=supervisor.authorizeDeadline(controllerCommands,deadline);
             R8GuardChannel.Server server=supervisor.attachController(transport,scope,(t,s,latest)->{same(t,transport,"Actual inherited controller transport differs");return peer;},bounds.maximumRequests(),bounds.maximumInboundBytes(),bounds.maximumOutboundBytes());
-            R8GuardLauncher.writeReady(transport,verified,channel,scope,actualProvider,deadlineAuthorization,privateRoot);
+            R8GuardChannel.Ref operationPlan=supervisor.retainMetadata("controller-operation-plan",Json.obj("identity",scope.identity(),"operation_id",spec.operationId(),"authorization_ref",authorization.wire(),"resource_profile_ref",profile.wire(),"required_control_ids",requiredControlIds(grant).stream().sorted().toList()));
+            R8GuardChannel.Ref domainPlan=supervisor.retainMetadata("controller-domain-plan",Json.obj("identity",scope.identity(),"operation_id",spec.operationId(),"argv",spec.argv(),"domain",spec.domain().name(),"private_root_ref",privateRoot.wire(),"resource_profile_ref",profile.wire()));
+            R8GuardChannel.Ref measurementPlan=supervisor.retainMetadata("controller-measurement-plan",Json.obj("identity",scope.identity(),"operation_id",spec.operationId(),"resource_profile_ref",profile.wire(),"required_control_ids",requiredControlIds(grant).stream().sorted().toList()));
+            R8GuardLauncher.writeReady(transport,verified,channel,scope,actualProvider,deadlineAuthorization,privateRoot,stage.directory(),operationPlan,domainPlan,measurementPlan);
             supervisor.serve(server,deadline);
             while(!server.ended()&&deadline-System.nanoTime()>0){try{Thread.sleep(10);}catch(InterruptedException e){Thread.currentThread().interrupt();throw blocked("Private supervisor interrupted");}}
             if(!server.ended())server.close();
         }
+    }
+    private static String workerRuntimeVersion(R8HostProviders.PinnedFile release){
+        String exact=new String(R8GuardLauncher.readPinnedMetadata(release),java.nio.charset.StandardCharsets.UTF_8);
+        return exact.lines().filter(line->line.startsWith("JAVA_RUNTIME_VERSION=\"")&&line.endsWith("\""))
+                .map(line->line.substring("JAVA_RUNTIME_VERSION=\"".length(),line.length()-1)).findFirst()
+                .map(version->Runtime.Version.parse(version).toString()).orElseThrow(()->blocked("Pinned worker runtime version unavailable"));
     }
     private static R8GuardChannel.Ref storePin(R8PrivateStage stage,List<Stored> pre,R8Budget budget,R8HostProviders.PinnedFile pin,String id){
         if(pin==null)throw blocked("Actual approved bootstrap pin unavailable");
