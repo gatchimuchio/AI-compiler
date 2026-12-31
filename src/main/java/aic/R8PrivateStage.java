@@ -67,6 +67,7 @@ final class R8PrivateStage {
     private final Map<String,Reservation> pending = new LinkedHashMap<>();
     private final Map<String,Prepared> prepared = new LinkedHashMap<>();
     private final Set<String> measuredWorkerDigests=new java.util.HashSet<>();
+    private final Set<Prepared> outputAliasesAttempted=new java.util.HashSet<>();
     private final Map<Publication,Prepared> observedPublications = new java.util.IdentityHashMap<>();
     private final Map<String,SlotBudget> reservations = new LinkedHashMap<>();
     private final Map<String,R8EffectBroker.Lease> nativeReservations = new LinkedHashMap<>();
@@ -766,10 +767,14 @@ final class R8PrivateStage {
                 throw new AicException("E_ARTIFACT_HASH", "Staged content changed before sealing");
             }
         }
+        probeNoReplace(prepared.values().iterator().next());
+        sealed = true;
+    }
+
+    private void probeNoReplace(Prepared source) {
         if (prepared.size() >= fileLimit) {
             throw new AicException("E_LIMIT", "No file-entry allowance for publication preflight");
         }
-        Prepared source = prepared.values().iterator().next();
         Path probe = directory.resolve(".aic-link-probe-" + UUID.randomUUID());
         requireAbsent(probe);
         R8Budget.FileReservation probeEntry = budget.reserveFileEntries(stageRootIds, 1);
@@ -800,13 +805,26 @@ final class R8PrivateStage {
             poisoned = true;
             throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "Atomic no-replace unavailable on staging volume");
         }
-        sealed = true;
     }
 
     /** Minimal publisher action after actual guarded-worker completion. */
     synchronized Publication publish(Prepared item, Path destination,
                                      R8ExecutionGuard.PublicationProof proof) {
-        Publication actual=publishOnce(item,destination,proof);
+        Publication actual=publishOnce(item,destination,proof,false);
+        if(actual.state()==PublicationState.COMMITTED)observedPublications.put(actual,item);
+        return actual;
+    }
+
+    /** Direct compile's explicit output path is a no-replace alias of the
+     * unchanged measured payload. It is not the ordinary result marker. */
+    synchronized Publication publishOutputAlias(Prepared item,Path destination,R8ExecutionGuard.PublicationProof proof){
+        if(item==null||prepared.get(item.slot)!=item||!measuredWorkerDigests.contains(item.slot)
+                ||poisoned||!pending.isEmpty()||!outputAliasesAttempted.add(item))
+            throw new AicException("E_RESULT_COMMIT","Actual one-shot measured compile output unavailable");
+        if(proof==null||!runId.equals(proof.runId()))throw new AicException("E_RESULT_COMMIT","Missing exact guarded-run output proof");
+        proof.requireEligible();retireSharedAccess(proof);verifyIdentity(item);
+        probeNoReplace(item);
+        Publication actual=publishOnce(item,destination,proof,true);
         if(actual.state()==PublicationState.COMMITTED)observedPublications.put(actual,item);
         return actual;
     }
@@ -827,8 +845,8 @@ final class R8PrivateStage {
     }
 
     private Publication publishOnce(Prepared item, Path destination,
-                                     R8ExecutionGuard.PublicationProof proof) {
-        if (!sealed || item == null || prepared.get(item.slot) != item) {
+                                     R8ExecutionGuard.PublicationProof proof,boolean measuredOutputAlias) {
+        if ((!sealed&&!measuredOutputAlias) || item == null || prepared.get(item.slot) != item) {
             throw new AicException("E_RESULT_COMMIT", "Publication requires verified sealed staging");
         }
         if (proof == null || !runId.equals(proof.runId())) {

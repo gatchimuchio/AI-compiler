@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import aic.R8EvidenceStore.ContentRef;
 
 /** Trusted same-JAR run control plane. No public request can construct its authority. */
 final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChannel.Handler, AutoCloseable {
@@ -54,6 +55,9 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private record Reply(R8GuardChannel.HandlerReply wire,R8GuardChannel.ReplyProof proof) {}
     private record PublishPlan(R8PrivateStage stage,R8PrivateStage.Prepared manifest,Path destination,
                                R8GuardChannel.Ref manifestRef,R8GuardChannel.Ref gateRef) {}
+    private record DirectPublication(R8EvidenceStore store,R8EvidenceManifest.PreparedManifest prepared,
+                                     R8StageJournal journal,R8GuardChannel.Ref ticket,Entry output,
+                                     ContentRef outputRef,Path outputPath,String outputParentIdentity,ContentRef resultRef) {}
     private record FailurePlan(R8Policy.Grant retention,R8Budget retentionBudget,R8GuardChannel.Ref evidenceRef,Path destination) {}
     private record ReconciliationPlan(R8Policy.Grant observation,R8GuardChannel.Ref expected,String priorRequestId,Path destination) {}
     private record Stage(R8Budget.StageTicket ticket,R8Product.Stage stage,SamplePoint before) {}
@@ -107,6 +111,10 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private R8ProtectedActorAuthority actorAuthority;
     private R8ExecutionGuard.PublicationProof publicationProof;
     private R8GuardChannel.Ref finalResource;
+    private R8GuardChannel.Ref finalGuardObservation,publicationScope;
+    private List<R8GuardChannel.Ref> workerTerminalStages=List.of();
+    private DirectPublication directPublication;
+    private boolean directPublicationPreparationAttempted;
     private R8GuardChannel.Ref actorLifecycle;
     private final List<Map<String,Object>> admissionEvents=new ArrayList<>();
     private Map<String,Object> firstTrap=unknown("Actual trap observation not established");
@@ -391,6 +399,13 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         verifyReference(java,controller);verifyReference(jar,controller);
         workerLaunchSource=new WorkerLaunchSource(java,jar,version,attempt,Set.copyOf(controls));
     }
+    synchronized void configurePublicationScope(R8GuardChannel.Ref actual){
+        if(publicationScope!=null||monitor!=null)throw rejected("Publication scope already fixed or actual worker started");
+        Map<String,Object> scope=metadata(actual,null,null);
+        same(controller.identity(),scope.get("identity"),"Publication operation scope");
+        same(spec.operationId(),scope.get("operation_id"),"Publication operation identity");
+        publicationScope=actual;
+    }
     private Map<String,Object> controllerTransfer(R8GuardChannel.SlotRequest request,R8GuardChannel.Scope scope,
             R8GuardChannel.PeerBinding actualPeer,long deadline){
         peer(scope,actualPeer);before(deadline);grant.require(R8Policy.Action.WRITE_STAGING);
@@ -404,6 +419,10 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             if(bytes.length!=0||monitor==null)throw rejected("No admitted worker terminal scope");
             R8GuardChannel.Ref observed=await(workerDoneObserved,deadline);verifyReference(observed,controller);
             return Json.obj("terminal_observation_ref",observed.wire());
+        }
+        if(id.equals("controller-prepare-publication")){
+            grant.require(R8Policy.Action.COMMIT_ARTIFACT);
+            return prepareDirectPublication(Json.object(Json.parse(bytes)));
         }
         if(stopRequested||workerLaunchSource==null||monitor!=null||launchPlan!=null)throw blocked("Controller launch metadata scope closed");
         Map<String,Object> document=Json.object(Json.parse(bytes));
@@ -1244,7 +1263,8 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         if(workerTerminal==null)throw blocked("Actual worker terminal payload unavailable");
         verifyReference(workerTerminal,controller);
         if(managedLedger!=null)verifyReference(managedLedger,controller);
-        for(Object r:Json.array(q.body().get("terminal_stage_refs")))verifyReference(R8GuardChannel.Ref.read(r),controller);
+        workerTerminalStages=Json.array(q.body().get("terminal_stage_refs")).stream().map(R8GuardChannel.Ref::read).toList();
+        for(R8GuardChannel.Ref r:workerTerminalStages)verifyReference(r,controller);
         R8GuardChannel.Ref receipt=retainMetadata("worker-terminal-observation",Json.obj("binding_ref",binding.wire(),
                 "actual_worker_pid",Long.toString(workerPipe.pid()),"worker_generation",workerPipe.processGeneration(),
                 "worker_terminal_payload_ref",known(workerTerminal),"managed_ledger_ref",q.body().get("managed_ledger_ref"),"terminal_stage_refs",q.body().get("terminal_stage_refs"),"observed_at",now()));
@@ -1320,6 +1340,16 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         if(managedLedger!=null)same(managedLedger,optionalRef(q.body().get("managed_ledger_ref")),"managed ledger");
         admission.settleWorkerStreams(result);
         List<R8ExecutionGuard.Outcome> all=new ArrayList<>(externalOutcomes.values());all.add(result);
+        if(managedLedger==null&&grant.operation()==R8Product.Operation.COMPILE&&workerTerminal!=null
+                &&all.stream().noneMatch(o->o.domain()==R8ExecutionGuard.Domain.NATIVE)
+                &&broker.allSettled()&&budget.evidenceComplete()){
+            // The direct compiler has no native managed heap, stack or step
+            // effects. Its actual shared compiler-resource and broker ledger
+            // is settled by this supervisor, not a synthetic worker counter.
+            managedLedger=retainMetadata("direct-compile-managed-ledger",Json.obj("kind","ACTUAL_COMPILE_MANAGED_LEDGER",
+                    "identity",controller.identity(),"worker_terminal_ref",workerTerminal.wire(),"budget",budget.snapshot(),
+                    "effects",broker.snapshot(),"native_managed_scope",na("No native execution occurred in direct compile")));
+        }
         Set<String> expected=new HashSet<>(requiredOperations);expected.add(spec.operationId());
         publicationProof=R8ExecutionGuard.publicationProof(provider,spec.runId(),expected,all,
                 budget.profile().aggregate("cpu_ms"),budget.profile().aggregate("memory_bytes"));
@@ -1332,7 +1362,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         R8GuardEvidence.Final actual=R8GuardEvidence.finish(this::retainMetadata,metadata(binding,GUARD,"GuardBinding"),
                 binding,measurement,budget,broker,actualStageSamples(),all,publicationProof,workerTerminal,managedLedger,
                 actorLifecycle,actors.reference(),actors.complete(),actors.violation(),admissionEvents,firstTrap,stopRequested);
-        finalResource=actual.resourceRef();finalEligible=actual.eligible();
+        finalResource=actual.resourceRef();finalGuardObservation=actual.observationRef();finalEligible=actual.eligible();
         if(finalEligible)evidence.retireSharedAccess(publicationProof);
         return ack(q,Json.obj("execution_guard_observation_ref",actual.observationRef().wire(),"final_resource_evidence_ref",finalResource.wire()),finalResource);
     }
@@ -1380,6 +1410,129 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     private boolean registeredActual(R8GuardChannel.Ref ref){
         try{verifyReference(ref,controller);return true;}catch(RuntimeException unavailable){return false;}
     }
+
+    private static List<ContentRef> contentRefs(Object raw){return Json.array(raw).stream().map(ContentRef::read).toList();}
+    private R8GuardChannel.Ref ordinarySource(String artifactId){
+        List<R8GuardChannel.Ref> matches=entries.keySet().stream().filter(ref->ref.artifactId().equals(artifactId)).toList();
+        if(matches.size()!=1)throw blocked("Actual ordinary source occurrence missing or ambiguous: "+artifactId);
+        R8GuardChannel.Ref ref=matches.get(0);verifyReference(ref,controller);return ref;
+    }
+    /** Reacquire the exact worker publication prefix under the independent
+     * final resource proof. The controller may request preparation once. */
+    private synchronized Map<String,Object> prepareDirectPublication(Map<String,Object> command){
+        if(directPublicationPreparationAttempted||grant.operation()!=R8Product.Operation.COMPILE||!finalEligible
+                ||publicationProof==null||finalResource==null||finalGuardObservation==null||publicationScope==null)
+            throw blocked("Actual one-shot direct compile publication scope unavailable");
+        if(!command.keySet().equals(Set.of("request_id","worker_terminal_ref","final_resource_ref","output_path")))
+            throw rejected("Direct compile publication preparation fields differ");
+        same(workerTerminal,ref(command,"worker_terminal_ref"),"Ordinary worker terminal");
+        same(finalResource,ref(command,"final_resource_ref"),"Ordinary final resource evidence");
+        directPublicationPreparationAttempted=true;
+        grant.require(R8Policy.Action.COMMIT_ARTIFACT);publicationProof.requireEligible();budget.requireCommitStart();
+        Map<String,Object> completed=metadata(workerTerminal,null,null);
+        same(controller.identity(),completed.get("identity"),"Direct compile terminal run");
+        same("AICompilerGuardedWorkerTerminal",completed.get("kind"),"Direct compile terminal kind");
+        same("COMPILE",completed.get("operation"),"Direct compile terminal operation");
+        same("PASS",completed.get("status"),"Actual worker successful staging");
+        Map<String,Object> publication=Json.object(completed.get("publication"));
+        ContentRef request=ContentRef.read(publication.get("request_ref")),body=ContentRef.read(publication.get("staged_result_ref")),output=ContentRef.read(publication.get("output_ref"));
+        List<ContentRef> profiles=contentRefs(publication.get("profile_refs"));
+        Map<R8GuardChannel.Ref,R8EvidenceStore.TypedSchema> types=new LinkedHashMap<>();
+        for(Object raw:Json.array(publication.get("typed_refs"))){
+            Map<String,Object> entry=Json.object(raw);
+            if(!entry.keySet().equals(Set.of("ref","asset","definition"))||
+                    types.putIfAbsent(ref(entry,"ref"),new R8EvidenceStore.TypedSchema(text(entry,"asset"),text(entry,"definition")))!=null)
+                throw rejected("Repeated or invalid worker typed evidence declaration");
+        }
+        R8EvidenceStore.RunIdentity identity=R8EvidenceStore.RunIdentity.read(controller.identity());
+        R8PrivateStage assembly=R8PrivateStage.create(grant,budget,spec.runId(),evidence.directory());
+        R8EvidenceStore store=R8EvidenceStore.controller(identity,evidence.directory(),grant,budget,assembly);
+        transferAllOrdinaryEvidence(store,types);
+        List<R8StageJournal.StageView> views=workerTerminalStages.stream().map(r->R8EvidenceManifest.guardRef(r.wire()))
+                .map(r->R8StageJournal.retainedView(store,r)).toList();
+        R8StageJournal.JournalSnapshot prefix=new R8StageJournal.JournalSnapshot(identity,contentRefs(completed.get("stage_refs")),
+                contentRefs(completed.get("event_refs")),contentRefs(completed.get("binding_refs")),
+                contentRefs(completed.get("artifact_refs")),views,true,false);
+        R8StageJournal journal=R8StageJournal.resumePublication(store,prefix);
+        R8StageJournal.Operation commit=journal.publicationOperation();
+        same(body,journal.actualBoundOutput(commit,R8StageJournal.Role.RESULT,"STAGED_RUN_RESULT"),"Worker staged result binding");
+        same(R8EvidenceManifest.guardRef(controller.authorization().wire()),
+                journal.actualBoundOutput(commit,R8StageJournal.Role.AUTHORIZATION,"COMMIT_GRANT"),"Worker commit authority");
+        Map<String,Object> compile=store.readJson(request);R8Schema.ofAsset("DP18_PublicContracts.candidate.schema.json").validate("CompileRequest",compile);
+        R8Product.ArtifactKind kind=R8Product.ArtifactKind.from(text(compile,"emit_kind"));
+        if(kind!=R8Product.ArtifactKind.OBJECT&&kind!=R8Product.ArtifactKind.STATIC_LIBRARY)
+            throw blocked("External native linker output publication not installed");
+        R8Product.Stage outputStage=kind==R8Product.ArtifactKind.OBJECT?R8Product.Stage.OBJECT_WRITE:R8Product.Stage.LINK;
+        List<R8StageJournal.StageView> outputs=journal.snapshot().stages().stream().filter(v->v.operation().stage()==outputStage&&v.status()==R8StageJournal.Status.PASS).toList();
+        if(outputs.size()!=1)throw rejected("Ordinary direct compile output producer absent or ambiguous");
+        same(output,journal.actualBoundOutput(outputs.get(0).operation(),
+                kind==R8Product.ArtifactKind.OBJECT?R8StageJournal.Role.OBJECT:R8StageJournal.Role.LINK_OUTPUT,
+                kind==R8Product.ArtifactKind.OBJECT?"ACTUAL_OBJECT_BYTES":"ACTUAL_EXE_STATIC_SHARED"),"Actual emitted byte occurrence");
+        Map<String,Object> staged=store.readJson(body);R8Schema.ofAsset("DP18_PublicContracts.candidate.schema.json").validate("CommandResponse",staged);
+        same("COMPILED",staged.get("status"),"Actual staged compile status");
+        same(List.of(output),contentRefs(staged.get("artifacts")),"Actual staged compile artifact population");
+        same("NOT_CREATED",ContentRef.read(staged.get("result_ref")).availability().name(),"No premature result marker");
+        same(R8EvidenceStore.known(kind.wire),Json.object(staged.get("scope")).get("requested_emit_kind"),"Actual staged emission kind");
+        R8GuardChannel.Ref destinationPlan=ordinarySource("compile-output-destination");
+        if(!launchMetadata.contains(destinationPlan))throw rejected("Output destination not retained before actual work");
+        Map<String,Object> placement=metadata(destinationPlan,null,null);
+        same("DIRECT_COMPILE_DESTINATION",placement.get("kind"),"Actual destination plan kind");
+        same(compile.get("output_path"),placement.get("requested_path"),"Actual requested output path");
+        same(command.get("output_path"),placement.get("absolute_path"),"Actual controller output destination");
+        Path cwd=Path.of(text(placement,"controller_cwd")),destination=Path.of(text(placement,"absolute_path"));
+        if(!cwd.isAbsolute()||!destination.isAbsolute()||!destination.equals(destination.normalize()))throw rejected("Ordinary output destination not absolute and normalized");
+        same(cwd.resolve(Path.of(text(compile,"output_path"))).normalize(),destination,"Actual output path resolution");
+        same(destination.getParent().toString(),placement.get("parent_path"),"Actual output parent");
+        grant.requireRoot(R8Policy.RootAccess.COMMIT_DESTINATION,destination,false);
+        same(R8FileIdentity.identity(destination.getParent()),placement.get("parent_identity"),"Actual output parent identity");
+        Entry actualOutput=requireEntry(store.guardRef(output));
+        if(actualOutput.metadata()||actualOutput.stage()!=evidence||!workerPayloadReceipts.containsKey(store.guardRef(output)))
+            throw rejected("Output is not the exact independently received worker payload");
+        if(!R8FileIdentity.sameVolume(actualOutput.item().path(),destination.getParent()))throw blocked("Actual output and result bundle require the same local filesystem");
+
+        R8GuardAssembly.RequiredControlScope required=R8InstalledGuardRuntime.scope(grant);
+        Set<String> stageOperations=journal.snapshot().stages().stream().filter(v->required.stages().contains(v.operation().stage()))
+                .map(v->v.operation().operationId()).collect(java.util.stream.Collectors.toSet());
+        if(!externalOutcomes.isEmpty()||!requiredOperations.isEmpty())throw blocked("Direct internal object/archive publication has an unexpected external operation");
+        ContentRef resource=R8EvidenceManifest.guardRef(controller.resourceProfile().wire()),protocol=R8EvidenceManifest.guardRef(ordinarySource("host-guard-protocol").wire());
+        ContentRef resourceFinal=R8EvidenceManifest.guardRef(finalResource.wire()),guardFinal=R8EvidenceManifest.guardRef(finalGuardObservation.wire());
+        R8EvidenceManifest.OperationScope operation=new R8EvidenceManifest.OperationScope(spec.operationId(),R8EvidenceManifest.Phase.COMPILE,true,
+                R8EvidenceManifest.guardRef(publicationScope.wire()),required.fields(),required.stages(),stageOperations);
+        R8EvidenceManifest.OperationObservation observation=new R8EvidenceManifest.OperationObservation(spec.operationId(),terminal.getNow(null),
+                guardFinal,ContentRef.notCreated("Actual compiler worker has terminal observation"),List.of());
+        R8EvidenceManifest.Gate gate=R8EvidenceManifest.evaluate(store,new R8EvidenceManifest.GateRequest(grant,budget,List.of(operation),List.of(observation),
+                journal.snapshot(),resource,protocol,resourceFinal,publicationProof));
+        gate.requireAllow(store);
+        budget.requireCommitStart();
+        R8GuardChannel.Ref check=retainMetadata("direct-compile-publication-precheck",Json.obj("kind","ACTUAL_DIRECT_COMPILE_PUBLICATION_PRECHECK",
+                "identity",controller.identity(),"destination_plan_ref",destinationPlan.wire(),"output_ref",output.wire(),"state","READY",
+                "actual_parent_identity",R8FileIdentity.identity(destination.getParent()),"authorization_expires_at",grant.expiry().toString(),
+                "commit_start_deadline_ms",Long.toString(budget.profile().cap("commit_start_deadline")),"observed_at",now()));
+        ContentRef deadlineCheck=transferEvidenceTo(store,check,null);
+        journal.bind(commit,R8StageJournal.Role.RESOURCE_LEDGER,"DEADLINE_CHECK",deadlineCheck,List.of(request,output),List.of());
+        journal.bind(commit,R8StageJournal.Role.RESOURCE_LEDGER,"FINAL_RESOURCE_EVIDENCE",resourceFinal,List.of(guardFinal),List.of());
+        ContentRef originRef=R8EvidenceManifest.guardRef(ordinarySource("run-origin").wire());
+        R8EvidenceStore.Origin origin=R8EvidenceStore.Origin.read(store.readJson(originRef));
+        Path marker=origin.bundleRoot().resolve(origin.commitMarkerRelative()).normalize();
+        List<ContentRef> builds=store.references().stream().filter(r->new R8EvidenceStore.TypedSchema(R8EvidenceStore.EVIDENCE_SCHEMA,"BuildRecord").equals(store.typedSchema(r))).toList();
+        R8EvidenceManifest.PreparedManifest manifest=R8EvidenceManifest.prepare(store,journal,commit,gate,
+                new R8EvidenceManifest.ManifestInputs(request,body,originRef,builds,profiles,marker));
+        for(ContentRef actual:store.references()){
+            R8GuardChannel.Ref guardRef=store.guardRef(actual);
+            if(!entries.containsKey(guardRef))register(assembly,store.prepared(actual),actual.artifactId(),actual.mediaType(),true);
+        }
+        R8GuardChannel.Ref root=retainMetadata("direct-compile-commit-root",Json.obj("absolute_path",origin.commitRoot().toString(),"root_identity",origin.commitRootIdentity()));
+        R8GuardChannel.Ref ticket=retainMetadata("direct-compile-commit-ticket",Json.obj(
+                "schema","AIC.GuardCommitTicket/1","identity",controller.identity(),"request_id",text(command,"request_id"),"binding_ref",binding.wire(),
+                "publication_gate_ref",store.guardRef(manifest.gateRef()).wire(),"final_resource_evidence_ref",finalResource.wire(),
+                "staged_manifest_ref",store.guardRef(manifest.manifestRef()).wire(),"commit_grant_ref",controller.authorization().wire(),
+                "destination_root_ref",root.wire(),"destination_relative_marker",origin.commitRoot().relativize(marker).toString().replace('\\','/'),
+                "expected_destination_state","ABSENT","commit_deadline_ms",Long.toString(budget.profile().cap("commit_start_deadline")),
+                "authorization_expires_at",grant.expiry().toString(),"publisher_profile_ref",controller.providerProfile().wire()));
+        registerPublication(ticket,assembly,manifest.prepared(),marker,store.guardRef(manifest.manifestRef()),store.guardRef(manifest.gateRef()));
+        directPublication=new DirectPublication(store,manifest,journal,ticket,actualOutput,output,destination,text(placement,"parent_identity"),body);
+        return Json.obj("commit_ticket_ref",ticket.wire());
+    }
     synchronized void registerPublication(R8GuardChannel.Ref ticket,R8PrivateStage stage,R8PrivateStage.Prepared manifest,
                                           Path destination,R8GuardChannel.Ref finalManifest,R8GuardChannel.Ref gate) {
         if(finalResource==null||publicationProof==null||!finalEligible)throw blocked("Actual final resource gate absent or ineligible");
@@ -1403,11 +1556,14 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             throw rejected("Publication ticket reused");
     }
     private Reply publish(R8GuardChannel.Request q){
-        PublishPlan p=publications.remove(ref(q.body(),"commit_ticket_ref"));
+        R8GuardChannel.Ref submitted=ref(q.body(),"commit_ticket_ref");
+        PublishPlan p=publications.remove(submitted);
         if(p==null)throw rejected("Unregistered trusted commit ticket");
         budget.requireCommitStart();publicationProof.requireEligible();
         evidence.retireSharedAccess(publicationProof);
         attemptedPublications.put(q.requestId(),p);
+        if(directPublication!=null&&directPublication.ticket().equals(submitted))
+            return publishDirectCompile(q,p,directPublication);
         R8PrivateStage.Publication actual=p.stage().publish(p.manifest(),p.destination(),publicationProof);
         publicationObservations.put(q.requestId(),actual);
         R8GuardChannel.Ref observed=retainMetadata("guard-commit-observation",Json.obj("state",actual.state().name(),
@@ -1421,6 +1577,71 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             case FAILED,UNKNOWN->R8GuardChannel.Effect.UNKNOWN;
         };
         return ack(q,q.sessionId(),Json.obj("manifest_observation_ref",observed.wire(),"commit_observation_ref",known(observed)),effect,observed);
+    }
+    private static Map<String,Object> publicationObservation(R8PrivateStage.Publication actual){
+        return Json.obj("state",actual.state().name(),"destination",actual.destination().toString(),"sha256",actual.sha256(),
+                "started_at",actual.startedAt()==null?na("Actual link proved not started"):R8GuardChannel.known(actual.startedAt().toString()),
+                "observed_at",actual.observedAt().toString(),"deadline_exceeded",actual.deadlineExceeded(),"diagnostic",actual.diagnostic());
+    }
+    /** The requested native filename is an independent no-replace output link.
+     * Only the subsequent manifest marker establishes ordinary result commit. */
+    private Reply publishDirectCompile(R8GuardChannel.Request q,PublishPlan plan,DirectPublication direct){
+        R8PrivateStage.Publication alias=null;boolean aliasVerified=false;
+        try{
+            same(direct.outputParentIdentity(),R8FileIdentity.identity(direct.outputPath().getParent()),"Actual output destination parent changed");
+            alias=direct.output().stage().publishOutputAlias(direct.output().item(),direct.outputPath(),publicationProof);
+            if(alias.state()==R8PrivateStage.PublicationState.COMMITTED&&alias.diagnostic()==null){
+                direct.output().stage().verifyPublishedIdentity(direct.output().item(),alias);aliasVerified=true;
+            }
+        }catch(AicException failure){
+            // Link admission failures occur before start; if a link observation
+            // itself has become uncertain we retain UNKNOWN rather than retry.
+            if(alias==null)alias=new R8PrivateStage.Publication(R8PrivateStage.PublicationState.UNKNOWN,direct.outputPath(),
+                    direct.outputRef().sha256(),null,Instant.now(),budget.deadlineReached(),failure.code());
+        }
+        R8PrivateStage.Publication actual;
+        if(aliasVerified){
+            try{actual=R8EvidenceManifest.publish(direct.prepared(),direct.journal());}
+            catch(AicException unavailable){
+                actual=new R8PrivateStage.Publication(R8PrivateStage.PublicationState.FAILED,plan.destination(),
+                        plan.manifestRef().sha256(),null,Instant.now(),budget.deadlineReached(),unavailable.code());
+            }
+        }else{
+            R8PrivateStage.PublicationState status=alias.state()==R8PrivateStage.PublicationState.CONFLICT
+                    ?R8PrivateStage.PublicationState.CONFLICT:R8PrivateStage.PublicationState.FAILED;
+            actual=new R8PrivateStage.Publication(status,plan.destination(),plan.manifestRef().sha256(),null,Instant.now(),
+                    budget.deadlineReached(),alias.diagnostic()==null?"E_RESULT_COMMIT":alias.diagnostic());
+        }
+        publicationObservations.put(q.requestId(),actual);
+        R8EvidenceManifest.ObservedPublication observed=R8EvidenceManifest.observePublication(direct.prepared(),actual);
+        ContentRef outputObservation=ContentRef.notCreated("Separate actual output observation not retained");
+        try{
+            R8PrivateStage postStage=R8PrivateStage.create(grant,budget,spec.runId(),evidence.directory());
+            R8EvidenceStore post=R8EvidenceStore.controllerContinuation(direct.store(),grant,budget,postStage);
+            R8StageJournal postJournal=R8StageJournal.resumePublication(post,direct.prepared().prefix());
+            R8GuardChannel.Ref outputProof=retainMetadata("direct-compile-output-placement",Json.obj("identity",controller.identity(),
+                    "output_ref",direct.outputRef().wire(),"manifest_sha256",plan.manifestRef().sha256(),"actual_output_verified",aliasVerified,
+                    "actual",publicationObservation(alias)));
+            outputObservation=transferEvidenceTo(post,outputProof,null);
+            observed=R8EvidenceManifest.observeCommit(direct.prepared(),actual,post,postJournal);
+            for(ContentRef content:post.references()){
+                if(content.equals(observed.manifest()))continue; // public marker proof is retained separately, not registered as a private slot
+                R8GuardChannel.Ref guardRef=post.guardRef(content);
+                if(!entries.containsKey(guardRef))register(postStage,post.prepared(content),content.artifactId(),content.mediaType(),true);
+            }
+        }catch(RuntimeException unavailable){
+            // A genuine marker publication is not undone by an unavailable
+            // separate observation or a subsequently expired grant.
+        }
+        R8GuardChannel.Ref receipt=retainMetadata("direct-compile-publication-observation",Json.obj("kind","ACTUAL_DIRECT_COMPILE_PUBLICATION",
+                "identity",controller.identity(),"actual_output",publicationObservation(alias),"output_ref",direct.outputRef().wire(),
+                "output_verified",aliasVerified,"output_observation_ref",outputObservation.wire(),"actual_manifest",publicationObservation(actual),
+                "manifest_ref",observed.manifest().wire(),"post_commit_observation_ref",observed.observation().wire(),
+                "post_evidence_complete",observed.postEvidenceComplete(),"staged_result_ref",direct.resultRef().wire()));
+        R8GuardChannel.Effect effect=observed.committed()&&aliasVerified?R8GuardChannel.Effect.COMPLETED:
+                alias.state()==R8PrivateStage.PublicationState.CONFLICT?R8GuardChannel.Effect.PROVED_UNSTARTED:
+                        alias.state()==R8PrivateStage.PublicationState.COMMITTED?R8GuardChannel.Effect.PARTIAL:R8GuardChannel.Effect.UNKNOWN;
+        return ack(q,q.sessionId(),Json.obj("manifest_observation_ref",receipt.wire(),"commit_observation_ref",known(receipt)),effect,receipt);
     }
     synchronized R8PrivateStage.Publication actualPublication(String requestId){return publicationObservations.get(requestId);}
     /** The separate authorized failure-evidence writer may only append the identified record. */

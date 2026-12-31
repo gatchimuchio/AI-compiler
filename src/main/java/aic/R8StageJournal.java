@@ -852,6 +852,15 @@ final class R8StageJournal {
         Objects.requireNonNull(prefix);if(prefix.poisoned()||!prefix.complete())throw invalid("Incomplete worker journal cannot enter publication");
         R8StageJournal j=new R8StageJournal(controller,prefix.identity());j.readPublicationPrefix(prefix);return j;
     }
+    /** Reacquire the latest stage view from the actual registered immutable
+     * snapshot, without trusting controller/worker status text. */
+    static StageView retainedView(R8EvidenceStore store,ContentRef ref){
+        Map<String,Object> record=store.readJson(ref);R8Schema.ofAsset(SCHEMA).validate("StageRecord",record);
+        same(store.identity().wire(),record.get("identity"),"Retained stage run identity");
+        Operation op=new Operation(Json.text(record.get("operation_id")),readAttempt(record.get("attempt_id")),R8Product.Stage.valueOf(Json.text(record.get("stage"))));
+        List<Diagnostic> diagnostics=Json.array(record.get("diagnostics")).stream().map(R8StageJournal::readDiagnostic).toList();
+        return new StageView(op,Status.valueOf(Json.text(record.get("status"))),ref,readRefs(record.get("input_refs")),readRefs(record.get("output_refs")),diagnostics);
+    }
     private void readPublicationPrefix(JournalSnapshot prefix){
         Set<ContentRef> stageSet=unique(prefix.stageRefs()),eventSet=unique(prefix.eventRefs()),bindingSet=unique(prefix.bindingRefs());
         if(!java.util.Collections.disjoint(stageSet,eventSet)||!java.util.Collections.disjoint(stageSet,bindingSet)||!java.util.Collections.disjoint(eventSet,bindingSet))throw invalid("Journal record references alias different record kinds");

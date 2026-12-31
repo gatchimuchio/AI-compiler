@@ -240,7 +240,7 @@ final class R8NativePrivateFrameStorage {
         Reg identity=field(b,row,OWNER,"scope_identity"),lifetime=field(b,row,OWNER,"lifetime_id");nonzero(b,identity,unknown);nonzero(b,lifetime,unknown);return new Owner(id,identity,lifetime);
     }
     /** Select from immutable protected registry bytes, never compile-time numeric function/region guesses. */
-    private static Reg identity(R8WordBuilder b,Reg directory,String namespace,String name,Reg parent,Label unknown){
+    static Reg identity(R8WordBuilder b,Reg directory,String namespace,String name,Reg parent,Label unknown){
         byte[] expected=name.getBytes(StandardCharsets.US_ASCII);
         var table=table(b,directory,IDENTITY,unknown);Reg i=b.literal(0),selected=b.literal(0),count=b.literal(0);
         Label loop=b.label("private-identity-search"),next=b.label("private-identity-next"),done=b.label("private-identity-selected");

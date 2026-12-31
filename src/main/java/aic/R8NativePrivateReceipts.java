@@ -239,6 +239,43 @@ final class R8NativePrivateReceipts {
         nonzero(b,ticket.id(),bad);nonzero(b,ticket.generation(),bad);Reg cursor=b.literal(0),found=b.literal(0),count=b.literal(0);Label loop=b.label("private-receipt-find"),done=b.label("private-receipt-found"),next=b.label("private-receipt-next");
         b.mark(loop);b.branchZero(ult(b,cursor,handle.grant().capacity()),done);Reg row=rowAt(b,handle,cursor,bad);b.branchZero(eq(b,cell(b,row,"ticket_id"),ticket.id()),next);equal(b,cell(b,row,"row_generation"),ticket.generation(),bad);require(b,not(b,is(b,row,Phase.FREE)),bad);b.move(found,row);b.binary("ADD",count,count,b.literal(1));b.mark(next);b.binary("ADD",cursor,cursor,b.literal(1));b.jump(loop);b.mark(done);constant(b,count,1,bad);b.pointer(found,"HEAP");return found;
     }
+    /** Read exact live receipt words only while the directory gate is held. */
+    static Reg observationRowLocked(R8WordBuilder b,Handle handle,Ticket ticket,Label bad){
+        validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);ownerLocked(b,handle,row,bad);return row;
+    }
+    static Reg observationWord(R8WordBuilder b,Reg row,String name){return cell(b,row,name);}
+    static long observationFieldOffset(String name){return contract().record.field(name).offset();}
+    static Reg backingWord(R8WordBuilder b,Reg row,Role role,String name,Label bad){return part(b,tuple(b,row,role,bad),name);}
+    static Set<String> requiredObservations(Phase from,Phase to){return required(from,to);}
+    /** Resolve the real active user's parent ticket, even when multiple nested tickets share the process. */
+    static Reg semanticParentTicket(R8WordBuilder b,Handle handle,NativeContext context,Label unknown){
+        Reg gate=handle.gate();Label bad=b.label("private-parent-ticket-unresolved"),ready=b.label("private-parent-ticket-ready");acquire(b,gate);validateLocked(b,handle,bad);
+        var current=R8NativeActorLowering.privateFrameRows(b,context,bad);Reg depth=field(b,current.depthRow(),DEPTH,"current_depth"),cursor=b.literal(0),matches=b.literal(0),ticket=b.literal(0);nonzero(b,depth,bad);
+        Label loop=b.label("private-parent-ticket-scan"),next=b.label("private-parent-ticket-next"),done=b.label("private-parent-ticket-found");b.mark(loop);
+        b.branchZero(ult(b,cursor,handle.grant().capacity()),done);Reg row=rowAt(b,handle,cursor,bad);
+        b.branchZero(is(b,row,Phase.USER_ENTRY_READY),next);b.branchZero(eq(b,cell(b,row,"worker_id"),handle.root().worker()),next);b.branchZero(eq(b,cell(b,row,"worker_generation"),handle.root().workerGeneration()),next);
+        b.branchZero(eq(b,cell(b,row,"actor_id"),handle.root().actor()),next);b.branchZero(eq(b,cell(b,row,"actor_generation"),handle.root().actorGeneration()),next);
+        b.branchZero(eq(b,cell(b,row,"recipient_scope"),current.activeScope()),next);equal(b,checkedAdd(b,cell(b,row,"parent_depth"),b.literal(1),bad),depth,bad);
+        b.move(ticket,cell(b,row,"ticket_id"));nonzero(b,ticket,bad);b.move(matches,add(b,matches,b.literal(1)));b.mark(next);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(loop);
+        b.mark(done);constant(b,matches,1,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return ticket;
+    }
+    /** Re-read the already authenticated incoming row; no incoming identity is derived from an address. */
+    static EntryProof incomingProofLocked(R8WordBuilder b,Handle handle,NativeContext context,R8NativeFrameAdmission.EntryMaterial actual,
+                                          R8NativeHelperPlans.FunctionEntry entry,Label bad){
+        validateLocked(b,handle,bad);Reg cursor=b.literal(0),selected=b.literal(0),matches=b.literal(0);
+        Label loop=b.label("private-incoming-proof-scan"),next=b.label("private-incoming-proof-next"),done=b.label("private-incoming-proof-selected");b.mark(loop);b.branchZero(ult(b,cursor,handle.grant().capacity()),done);
+        Reg row=rowAt(b,handle,cursor,bad);b.branchZero(eq(b,cell(b,row,"ticket_id"),actual.ticket().ticket()),next);ownerLocked(b,handle,row,bad);
+        require(b,is(b,row,Phase.INVOCATION_START_INTENT),bad);equal(b,cell(b,row,"frame_resource_reservation"),actual.ticket().reservation(),bad);equal(b,cell(b,row,"immutable_call_plan_address"),context.plan(),bad);
+        equal(b,cell(b,row,"callee_function_registry_index"),actual.functionIndex(),bad);b.move(selected,row);b.move(matches,add(b,matches,b.literal(1)));b.mark(next);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(loop);
+        b.mark(done);constant(b,matches,1,bad);b.pointer(selected,"HEAP");Map<String,Reg> values=new LinkedHashMap<>();for(String name:ENTRY_IMMUTABLE.stream().sorted().toList())values.put(name,cell(b,selected,name));
+        List<RoleBacking> backing=new ArrayList<>();for(Role role:Role.values()){
+            Region region=switch(role){case ARGUMENT_FRAME->actual.frames().arguments();case ARGUMENT_BITMAP->actual.frames().argumentsBitmap();case RESULT_FRAME->actual.frames().result();case RESULT_BITMAP->actual.frames().resultBitmap();};
+            long size=extent(entry.args(),entry.result(),role);shape(size==0?region==null:region!=null,"Actual incoming receipt role geometry differs");if(region==null)continue;
+            RoleBacking material=new RoleBacking(role,region,size,alignment(entry.args(),entry.result(),role),backingWord(b,selected,role,"expected_rights",bad),backingWord(b,selected,role,"exclusive_frame_reservation",bad));
+            exactRoleLocked(b,handle,selected,role,material,bad);backing.add(material);
+        }
+        return new EntryProof(values,backing);
+    }
     /** Cooperative checkpoints are permitted only in an actual stable user frame chain, never during terminal cleanup callbacks. */
     static Reg cooperativeCheckpointAllowed(R8WordBuilder b,Handle handle,Ticket ticket,NativeContext context,Label unknown){
         Label bad=b.label("private-checkpoint-ancestry-unresolved"),ready=b.label("private-checkpoint-ancestry-ready");Reg gate=handle.gate();acquire(b,gate);validateLocked(b,handle,bad);

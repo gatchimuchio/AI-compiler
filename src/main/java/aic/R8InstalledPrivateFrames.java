@@ -7,6 +7,7 @@ import aic.R8NativeFrameAdmission.*;
 import aic.R8NativeFunctionTransport.*;
 import aic.R8NativeGuardLowering.NativeContext;
 import aic.R8NativeHelperPlans.*;
+import aic.R8NativePrivateFrameStorage.CallIdentity;
 import aic.R8NativePrivateReceipts.*;
 import aic.R8NativeProtectedCalls.*;
 import aic.R8NativeRuntimeRoot.WorkerSlot;
@@ -22,6 +23,7 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
     private static final long INITIALIZE=1,ATTACH=2,DETACH=3;
     private static final long STARTED=1,KNOWN=2;
     static long minimumStartupRetentionBytes(){return HEADER+3*EVENT;}
+    static long minimumTicketRetentionBytes(int slots){return Math.addExact(minimumStartupRetentionBytes(),Math.multiplyExact((long)slots,R8NativePrivatePhaseRetention.ticketBytes()));}
     private final R8NativeCompilerMaterial.Installation installation;
     private final R8EvidenceStore store;
     private final Map<R8WordBuilder,Reg> startupIdentity=new IdentityHashMap<>();
@@ -31,6 +33,8 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
     private final Map<R8WordBuilder,Reg> attachPublication=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Reg> detachPublication=new IdentityHashMap<>();
     private final Map<R8WordBuilder,Reg> retirementEvidence=new IdentityHashMap<>();
+    private record PhysicalPreparation(R8NativeSemanticReceiptAdmission.Facts facts,Reg retention,CallIdentity identities,R8NativePlanProducer.Call compiled){}
+    private final Map<R8WordBuilder,Map<String,PhysicalPreparation>> physicalPreparations=new IdentityHashMap<>();
     private R8NativePrivateReceiptStartup startup;
 
     R8InstalledPrivateFrames(R8NativeCompilerMaterial.Installation installation,R8EvidenceStore store){
@@ -64,7 +68,7 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
         atMost(b,b.literal(HEADER),g.retentionBytes(),unknown);
         atMost(b,b.literal(minimumStartupRetentionBytes()),g.retentionBytes(),unknown);
     }
-    private static void header(R8WordBuilder b,Root root,R8NativeOperationGuardRoot.ReceiptGrant g,Label unknown){
+    static void header(R8WordBuilder b,Root root,R8NativeOperationGuardRoot.ReceiptGrant g,Label unknown){
         extent(b,g,unknown);Reg base=g.retention();constant(b,loadWord(b,base,0),MAGIC,unknown);constant(b,loadWord(b,base,8),1,unknown);
         equal(b,loadWord(b,base,16),g.retentionBytes(),unknown);equal(b,loadWord(b,base,24),root.instance(),unknown);
         equal(b,loadWord(b,base,32),root.run(),unknown);equal(b,loadWord(b,base,40),root.generation(),unknown);
@@ -157,17 +161,48 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
     @Override public Reg claimGrowthLocked(R8WordBuilder b,Handle previous,Handle next,Label unknown){throw unavailable("Actual admitted receipt growth grant unavailable");}
     @Override public Reg publishGrowthLocked(R8WordBuilder b,Handle previous,Handle next,Reg start,Label unknown){throw unavailable("Actual admitted receipt growth grant unavailable");}
     @Override public Reg releasePreviousTable(R8WordBuilder b,Handle previous,Handle next,Reg publication,Label unknown){throw unavailable("Actual prior receipt table retirement grant unavailable");}
-    @Override public PhysicalAdmission admitPhysicalFrame(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,Reg plan,Admission admission,R8NativePrivateFrameStorage.CallIdentity ids,Label refused){throw unavailable("Actual independently admitted worker physical stack and cleanup/continuation plan registry unavailable");}
+    @Override public PhysicalAdmission admitPhysicalFrame(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,R8NativePlanProducer.Call compiled,Reg plan,Admission admission,CallIdentity ids,Label refused){
+        if(startup==null)throw unavailable("Actual private receipt endpoint has not been registered");
+        var handle=startup.current(b,root,refused);
+        var facts=R8NativeSemanticReceiptAdmission.observe(b,caller,root,handle,operation,selected,compiled,plan,admission,ids,refused);
+        Reg retention=reserveTicketRetention(b,caller,root,ids,facts.sourceObservation(),refused);
+        var pending=physicalPreparations.computeIfAbsent(b,ignored->new LinkedHashMap<>());
+        if(pending.putIfAbsent(ids.ticket().register().name(),new PhysicalPreparation(facts,retention,ids,compiled))!=null)
+            throw unavailable("Repeated native private frame reservation");
+        return new PhysicalAdmission(retention,facts.stackGrant());
+    }
     @Override public Calling call(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Admission admission,Label refused){throw unavailable("Actual protected owner and loan frame reservation unavailable");}
-    @Override public R8NativePrivateReceipts.Reservation outgoing(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Calling actual,R8NativePrivateFrameStorage.Reservation physical,Reg plan,Admission admission,Label refused){throw unavailable("Actual admitted call commitment and typed custodies unavailable");}
+    @Override public R8NativePrivateReceipts.Reservation outgoing(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Calling actual,R8NativePrivateFrameStorage.Reservation physical,Reg plan,Admission admission,Label refused){
+        var pending=physicalPreparations.get(b);
+        var admitted=pending==null?null:pending.remove(prepared.actualTicket().register().name());
+        if(physical==null||admitted==null||admitted.compiled().actual()!=selected.plan()||admission.operation()!=operation||actual!=physical.calling())
+            throw unavailable("Actual protected outgoing call and physical allocation reservation unavailable");
+        var facts=admitted.facts();var source=facts.source();
+        equal(b,physical.beforeEffectObservation(),admitted.retention(),refused);
+        equal(b,actual.ticket().ticket(),admitted.identities().ticket(),refused);
+        equal(b,actual.ticket().reservation(),admitted.identities().resourceReservation(),refused);
+        equal(b,physical.module(),facts.module(),refused);
+        equal(b,source.actorScope(),actual.ticket().parentScope(),refused);
+        var origin=new Source(SourceKind.SEMANTIC_CALL,source.authority(),facts.site(),source.frameSlot(),source.occurrenceSequence(),
+                source.admissionOrdinal(),facts.sourceObservation(),facts.parentTicket(),physical.parentIdentity(),physical.parentLifetime());
+        var callee=new Callee(selected.plan(),plan,facts.module(),facts.generation(),facts.cleanup(),facts.continuation(),b.literal(0));
+        return new R8NativePrivateReceipts.Reservation(new Ticket(prepared.actualTicket(),physical.generation()),actual.ticket(),origin,callee,
+                facts.stackGrant(),admitted.retention(),physical.backing());
+    }
     @Override public R8NativePrivateReceipts.Reservation adapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg plan,SourceKind kind,Reg observation,Label refused){throw unavailable("Actual adapter source receipt reservation unavailable");}
-    @Override public EntryProof incoming(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,EntryMaterial actual,Label refused){throw unavailable("Actual independently retained incoming ticket grant unavailable");}
-    @Override public PhaseEvidence phaseLocked(R8WordBuilder b,Handle handle,NativeContext context,Ticket ticket,Phase from,Phase to,Map<String,Reg> facts,Label unknown){throw unavailable("Actual pre-reserved ticket phase observations unavailable");}
-    @Override public PhaseEvidence unknownLocked(R8WordBuilder b,Handle handle,NativeContext context,Ticket ticket,Reg prior,Label unknown){throw unavailable("Actual pre-reserved unresolved ticket observation unavailable");}
-    @Override public void reservationLocked(R8WordBuilder b,Handle handle,R8NativePrivateReceipts.Reservation actual,Label refused){throw unavailable("Actual independently retained ticket pre-consumption grant unavailable");}
-    @Override public void entryLocked(R8WordBuilder b,Handle handle,Ticket ticket,EntryProof actual,Label unknown){throw unavailable("Actual independently retained entry grant unavailable");}
-    @Override public void transitionLocked(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Phase to,Reg observation,Map<String,Reg> observed,Label unknown){throw unavailable("Actual pre-reserved phase observation unavailable");}
-    @Override public void holdUnknownLocked(R8WordBuilder b,Handle handle,Ticket ticket,Reg prior,Reg observation,Map<String,Reg> observed,Label unknown){throw unavailable("Actual pre-reserved unknown observation unavailable");}
-    @Override public void roleReleaseLocked(R8WordBuilder b,Handle handle,Ticket ticket,Role role,Reg observation,Label unknown){throw unavailable("Actual retained role release observation unavailable");}
+    Reg reserveTicketRetention(R8WordBuilder b,NativeContext context,Root root,R8NativePrivateFrameStorage.CallIdentity ids,Reg sourceObservation,Label refused){
+        return R8NativePrivatePhaseRetention.reserve(b,context,root,grant(b,root,refused),ids,sourceObservation,identities(b,root,R8NativePrivatePhaseRetention.ticketBytes()/EVENT,refused),refused);
+    }
+    @Override public EntryProof incoming(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,EntryMaterial actual,Label refused){
+        Handle handle=Objects.requireNonNull(startup,"Actual native receipt endpoint unavailable").current(b,root,refused);Reg gate=handle.gate();Label bad=b.label("private-entry-proof-unresolved"),ready=b.label("private-entry-proof-read");acquire(b,gate);
+        EntryProof proof=R8NativePrivateReceipts.incomingProofLocked(b,handle,received,actual,entry,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(refused);b.mark(ready);return proof;
+    }
+    @Override public PhaseEvidence phaseLocked(R8WordBuilder b,Handle handle,NativeContext context,Ticket ticket,Phase from,Phase to,Map<String,Reg> facts,Label unknown){return R8NativePrivatePhaseRetention.begin(b,handle,grant(b,handle.root(),unknown),context,ticket,from,to,facts,this,unknown);}
+    @Override public PhaseEvidence unknownLocked(R8WordBuilder b,Handle handle,NativeContext context,Ticket ticket,Reg prior,Label unknown){return R8NativePrivatePhaseRetention.unknown(b,handle,grant(b,handle.root(),unknown),context,ticket,prior,unknown);}
+    @Override public void reservationLocked(R8WordBuilder b,Handle handle,R8NativePrivateReceipts.Reservation actual,Label refused){R8NativePrivatePhaseRetention.bindLocked(b,handle,grant(b,handle.root(),refused),actual,refused);}
+    @Override public void entryLocked(R8WordBuilder b,Handle handle,Ticket ticket,EntryProof actual,Label unknown){R8NativePrivatePhaseRetention.checkIncomingLocked(b,handle,grant(b,handle.root(),unknown),ticket,actual,unknown);}
+    @Override public void transitionLocked(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Phase to,Reg observation,Map<String,Reg> observed,Label unknown){R8NativePrivatePhaseRetention.transitionLocked(b,handle,grant(b,handle.root(),unknown),ticket,from,to,observation,observed,unknown);}
+    @Override public void holdUnknownLocked(R8WordBuilder b,Handle handle,Ticket ticket,Reg prior,Reg observation,Map<String,Reg> observed,Label unknown){R8NativePrivatePhaseRetention.holdLocked(b,handle,grant(b,handle.root(),unknown),ticket,prior,observation,observed,unknown);}
+    @Override public void roleReleaseLocked(R8WordBuilder b,Handle handle,Ticket ticket,Role role,Reg observation,Label unknown){R8NativePrivatePhaseRetention.releaseLocked(b,handle,grant(b,handle.root(),unknown),ticket,role,observation,unknown);}
     @Override public Reg releaseRole(R8WordBuilder b,NativeContext context,Root root,Ticket ticket,RoleBacking role,Label unknown){throw unavailable("Actual adapter backing release authority unavailable");}
 }

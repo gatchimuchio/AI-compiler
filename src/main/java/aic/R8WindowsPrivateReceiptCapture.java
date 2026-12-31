@@ -31,8 +31,8 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
             return mapping.pinLiveRead(heap, guard, region, role, targetView, live, continuity, check);
         }
     }
-    record Views(R8ProtectedActorAuthority.LiveWindowsRoot live, View memoryDirectory, View directory, View records) {
-        Views { for (Object value : List.of(live, memoryDirectory, directory, records)) Objects.requireNonNull(value); }
+    record Views(R8ProtectedActorAuthority.LiveWindowsRoot live, View memoryDirectory, View directory, View records,View retention) {
+        Views { for (Object value : List.of(live, memoryDirectory, directory, records,retention)) Objects.requireNonNull(value); }
     }
     /** The selected symbol and phase proofs; linked bytes are resolved from the protected launch admission. */
     record Selection(String objectId, String symbolId, List<Ref> phaseBindings,R8EvidenceStore.ContentRef image) {
@@ -41,7 +41,7 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
     }
     private record Material(Ref linkRecord, Ref linkedContribution, Ref planBytes, String objectId, String symbolId,
                             List<Ref> phaseBindings,R8EvidenceStore.ContentRef image,boolean shared) { }
-    private record Snapshot(long ordinal, byte[] directory, byte[] row) {}
+    private record Snapshot(long ordinal, byte[] directory, byte[] row,R8WindowsPrivatePhaseCapture.Group group) {}
     /** Retain only completed copies. A failed copy may have modified its destination partially. */
     private static final class CaptureProgress {
         byte[] directory = new byte[0], row = new byte[0], call = new byte[0];
@@ -197,6 +197,14 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
         Map<String,BigInteger> required = R8NativeReceiptRetention.requiredEvidence(row);
         Set<String> seen = new HashSet<>();
         List<Observation> observations = progress.observations;
+        var direct=R8WindowsPrivatePhaseCapture.observations(snapshot.group(),row,ticket,target,
+                proof(target.observed(),"ACTUAL_NATIVE_PRIVATE_CALL_TARGET_GRANT"));
+        for(Observation observedPhase:direct.values()){
+            require(seen.add(observedPhase.field())&&observedPhase.identity().equals(required.get(observedPhase.field())),"Actual direct retained phase evidence differs");
+            encoded=Math.addExact(encoded,encodedBytes(observedPhase.size()));
+            require(encoded<=maximumBytes,"Actual direct receipt retention exceeds reserved byte population");
+            observations.add(observedPhase);
+        }
         for (Ref binding : material.phaseBindings()) {
             check.check();
             Map<String,Object> phase = proof(binding, "ACTUAL_NATIVE_PRIVATE_CALL_PHASE_EVIDENCE_BINDING");
@@ -252,6 +260,10 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 "actual_table_publication_ref", tablePublication.wire(),
                 "actual_immutable_plan_binding_ref", planBinding.wire(),
                 "actual_phase_binding_refs", material.phaseBindings().stream().map(Ref::wire).toList(),
+                "actual_retention_continuity_ref",views.retention().continuity().wire(),
+                "actual_retention_group_ordinal",Long.toString(snapshot.group().ordinal()),
+                "actual_retention_header_sha256",Archive.sha256(snapshot.group().retentionHeader()),
+                "actual_retention_group_sha256",Archive.sha256(snapshot.group().bytes()),
                 "slot_artifact_id", slot, "ticket_id", ticket.identity().toString(),
                 "row_generation", ticket.generation().toString(), "acknowledgement_id", ackId.toString(),
                 "row_ordinal", Long.toString(snapshot.ordinal()), "directory_identity", Long.toString(target.prepared().directoryIdentity()),
@@ -282,6 +294,7 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 "actual_root_birth_ref", views.live().root().birth().observation().wire(),
                 "actual_directory_continuity_ref", views.directory().continuity().wire(),
                 "actual_records_continuity_ref", views.records().continuity().wire(),
+                "actual_retention_continuity_ref",views.retention().continuity().wire(),
                 "directory_sha256", Archive.sha256(progress.directory), "row_sha256", Archive.sha256(progress.row),
                 "call_plan_sha256", Archive.sha256(progress.call), "directory_observed_bytes", Long.toString(progress.directory.length),
                 "row_observed_bytes", Long.toString(progress.row.length), "call_plan_observed_bytes", Long.toString(progress.call.length),
@@ -356,6 +369,12 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                         && views.directory().region().bytes() == p.directory().bytes()
                         && views.directory().role().equals(p.roleAssignments().get(0)),
                 "Actual persistent Windows receipt directory backing differs");
+        require(views.retention().region().allocation().equals(p.retention().allocation())
+                        &&views.retention().region().address().equals(target.retention())
+                        &&views.retention().region().bytes()==p.retention().bytes()
+                        &&views.retention().role().equals(p.roleAssignments().get(2))
+                        &&Json.array(targetProof.get("mapping_observations")).contains(views.retention().targetView().wire()),
+                "Actual persistent Windows retention backing differs");
         int headerBytes = Math.toIntExact(R8NativePrivateReceipts.directoryBytes());
         int rowBytes = Math.toIntExact(R8NativePrivateReceipts.recordBytes(1));
         Region recordRegion = views.records().region();
@@ -390,9 +409,11 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
         byte[] gateHeader=new byte[R8NativeSidecars.stride("MemoryDirectoryPrefix")];
         long memoryMagic=ByteBuffer.wrap(new byte[]{65,73,67,77,69,77,49,0}).order(ByteOrder.LITTLE_ENDIAN).getLong();
         long ordinal = -1;
+        R8WindowsPrivatePhaseCapture.Group group;
         try (var memory = views.memoryDirectory().pin(heap, guard, views.live(), check);
              var dir = views.directory().pin(heap, guard, views.live(), check);
-             var records = views.records().pin(heap, guard, views.live(), check)) {
+             var records = views.records().pin(heap, guard, views.live(), check);
+             var retention = views.retention().pin(heap,guard,views.live(),check)) {
             while (!memory.tryAcquireDirectory()) {
                 check.check();
                 Thread.onSpinWait();
@@ -439,14 +460,51 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                     progress.row = row.clone();
                 }
                 require(ordinal >= 0, "Actual Windows receipt ticket is absent");
+                group=retentionGroup(memory,retention,ticketId);
             } finally {
                 memory.releaseDirectory();
             }
             memory.verifyAfter(check);
             dir.verifyAfter(check);
             records.verifyAfter(check);
+            retention.verifyAfter(check);
         }
-        return new Snapshot(ordinal, directory, row);
+        return new Snapshot(ordinal, directory, row,group);
+    }
+
+    private R8WindowsPrivatePhaseCapture.Group retentionGroup(R8WindowsProtectedMapping.LiveReadPin memory,
+            R8WindowsProtectedMapping.LiveReadPin retention,long ticketId)throws R8ExecutionGuard.GuardFailure{
+        var p=target.prepared();
+        int headerBytes=R8WindowsPrivatePhaseCapture.HEADER,rowBytes=R8WindowsPrivatePhaseCapture.ROW;
+        byte[] header=new byte[headerBytes],prefix=new byte[rowBytes],selected=null;
+        retention.copyInto(memory,0,header,0,header.length);
+        ByteBuffer h=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
+        require(h.getLong(0)==0x0031544552434941L&&h.getLong(8)==1&&h.getLong(16)==p.retention().bytes()
+                &&h.getLong(24)==heap.binding().runtime().runtimeInstance()&&h.getLong(32)==heap.binding().runtime().ledgerId()
+                &&h.getLong(40)==heap.binding().runtime().generation()&&h.getLong(48)==heap.binding().runtime().authorityId()
+                &&h.getLong(56)==p.retentionAuthority()&&h.getLong(64)==p.retention().allocation().charge()&&h.getLong(88)==2,
+                "Actual native protected retention header differs");
+        long used=h.getLong(80),slots=h.getLong(72),selectedOrdinal=-1,claimed=0;
+        require(slots>0&&used>=0&&used<=(p.retention().bytes()-headerBytes)/rowBytes,"Actual native protected retention bounds differ");
+        for(long ordinal=0;ordinal<used;){
+            check.check();long offset=Math.addExact(headerBytes,Math.multiplyExact(ordinal,(long)rowBytes));
+            retention.copyInto(memory,offset,prefix,0,prefix.length);ByteBuffer row=ByteBuffer.wrap(prefix).order(ByteOrder.LITTLE_ENDIAN);
+            long kind=row.getLong(8);
+            if(kind==4){
+                require(++claimed<=slots&&R8WindowsPrivatePhaseCapture.GROUP_ROWS<=used-ordinal&&row.getLong(0)!=0,"Actual retained ticket group boundaries differ");
+                if(row.getLong(72)==ticketId){
+                    require(selected==null,"Actual retained ticket group is duplicated");
+                    selected=new byte[R8WindowsPrivatePhaseCapture.GROUP_BYTES];
+                    retention.copyInto(memory,offset,selected,0,selected.length);selectedOrdinal=ordinal;
+                }
+                ordinal+=R8WindowsPrivatePhaseCapture.GROUP_ROWS;
+            }else{
+                require(kind>=1&&kind<=3&&row.getLong(0)!=0&&row.getLong(16)==2,"Actual native startup retention row differs");
+                ordinal++;
+            }
+        }
+        require(selected!=null,"Actual protected ticket retention group unavailable");
+        return new R8WindowsPrivatePhaseCapture.Group(selectedOrdinal,header,selected);
     }
 
     private static boolean disjoint(BigInteger first, long firstBytes, BigInteger next, long nextBytes) {

@@ -51,8 +51,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
     }
     record TargetMaterial(TargetScope scope,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
                           R8WindowsNativeLedgerCustody.Result ledgerCustody,R8NativeReceiptBootstrap.TargetGrant receipts,
-                          R8WindowsServiceTerminalBootstrap.Result serviceTerminals,Ref actualRootManagedAccounting){
-        TargetMaterial{for(Object value:List.of(scope,memory,runtime,ledgerCustody,receipts,serviceTerminals,actualRootManagedAccounting))Objects.requireNonNull(value);}
+                          R8WindowsServiceTerminalBootstrap.Result serviceTerminals,Ref actualRootManagedAccounting,Ref actualPrimaryStack){
+        TargetMaterial{for(Object value:List.of(scope,memory,runtime,ledgerCustody,receipts,serviceTerminals,actualRootManagedAccounting,actualPrimaryStack))Objects.requireNonNull(value);}
     }
     record Ready(TargetMaterial material,Ref actualNativeStartupEndpoint){
         Ready{Objects.requireNonNull(material);Objects.requireNonNull(actualNativeStartupEndpoint);}
@@ -141,7 +141,11 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 require(mapped!=null,"Actual grown receipt target view unavailable");
                 recordsView=receiptView(grown.mapping(),new R8NativeLedgerBootstrap.Region(grown.backing().allocation(),mapped.actual().address(),grown.backing().bytes()),grown.role(),mapped.observed(),live);
             }
-            return new R8WindowsPrivateReceiptCapture.Views(live,memoryView,directoryView,recordsView);
+            var localRetention=pre.receiptBacking().receipts().get(Role.RETENTION);
+            var retentionView=receiptView(localRetention.mapping(),new R8NativeLedgerBootstrap.Region(localRetention.backing().allocation(),target.receipts().retention(),localRetention.backing().bytes()),
+                    pre.receiptBacking().receiptBootstrap().roleAssignments().get(Role.RETENTION.ordinal()),
+                    target.scope().receiptMappings().physical().get(Role.RETENTION).observed(),live);
+            return new R8WindowsPrivateReceiptCapture.Views(live,memoryView,directoryView,recordsView,retentionView);
         },selection);
     }
     private R8WindowsPrivateReceiptCapture.View receiptView(R8WindowsProtectedMapping mapping,R8NativeLedgerBootstrap.Region region,Ref role,Ref view,
@@ -269,7 +273,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                     require(java.util.Arrays.equals(nativeGrant,receiptGrant),"Actual operation guard private receipt grant readback differs");
                 }
                 receiptBacking.retention().attach(receipts);
-                material=new TargetMaterial(scope,memory,runtime,custody,receipts,serviceTerminals,rootManaged);
+                Ref primaryStack=observePrimaryStack(scope,runtime);
+                material=new TargetMaterial(scope,memory,runtime,custody,receipts,serviceTerminals,rootManaged,primaryStack);
                 Ref startup=Objects.requireNonNull(provider.publishStartup(material,check));
                 verifyStartupPublication(material,startup);
                 supervisor.nativeActorAuthority().registerWindowsStartup(proof,startup);
@@ -320,6 +325,10 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         Map<String,Object> endpoint=supervisor.readNativeAdmissionContent(endpointObservation);
         List<Object> published=Json.array(endpoint.get("runtime_loader_admissions"));
         require(!anchors.isEmpty()&&anchors.size()==published.size(),"Actual native root loader admission population unavailable");
+        var initialWorkers=actual.scope().local().preallocation().runtime().workerBackings();
+        require(initialWorkers.size()==1,"Actual guarded primary physical stack population differs");
+        var primary=initialWorkers.get(0);
+        Ref physicalStack=actual.actualPrimaryStack();supervisor.verifyControllerNativeProof(physicalStack);
         Set<String> observed=new HashSet<>();
         for(Object item:anchors){
             Map<String,Object> anchor=Json.object(item);String symbol=Json.text(anchor.get("symbol_id"));
@@ -328,7 +337,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             require(matching.size()==1,"Actual loader anchor publication occurrence differs");Map<String,Object> actualAnchor=matching.get(0);
             require(Objects.equals(anchor.get("image_relative_address"),actualAnchor.get("image_relative_address")),"Actual loader image-relative placement differs");
             try{
-                List<Object> workerObservations=Json.array(actualAnchor.get("worker_observations"));
+                List<Object> workerObservations=bindPhysicalStack(Json.array(actualAnchor.get("worker_observations")),primary,physicalStack);
                 long publication=R8Budget.unsigned(actualAnchor.get("publication_observation_id"));
                 byte[] exact=R8NativeLoaderRoot.windowsDirectory(anchor,actual,supervisor,publication,workerObservations);
                 byte[] bytes=actual.scope().gate().publishSuspendedLoaderAdmission(actual.scope().root(),new java.math.BigInteger(Json.text(actualAnchor.get("actual_address"))),R8Budget.unsigned(anchor.get("image_relative_address")),exe.sha256(),exact,baseCheck);
@@ -336,6 +345,43 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 supervisor.retainMetadata("actual-sealed-loader-admission",Json.obj("kind","ACTUAL_WINDOWS_SEALED_LOADER_ADMISSION","actual_endpoint_observation_ref",endpointObservation.wire(),"actual_image_ref",exe.wire(),"symbol_id",symbol,"actual_address",actualAnchor.get("actual_address"),"image_relative_address",anchor.get("image_relative_address"),"actual_sha256",Archive.sha256(bytes),"size_bytes",Integer.toString(bytes.length),"actual_root_gate_ref",actual.scope().gate().proof().evidence().wire(),"worker_observations",workerObservations));
             }catch(R8ExecutionGuard.GuardFailure failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual root loader directory cannot be independently observed: "+failure.getMessage());}
         }
+    }
+    /** Publish the actual guarded primary stack before invoking the installed loader source. */
+    private Ref observePrimaryStack(TargetScope scope,R8NativeRuntimeTablesBootstrap.Result runtime)throws R8ExecutionGuard.GuardFailure{
+        var pre=scope.local().preallocation().runtime();
+        require(pre.workerBackings().size()==1,"Actual guarded primary physical stack population differs");
+        var primary=pre.workerBackings().get(0);
+        var observed=scope.gate().observeSuspendedStack(scope.root(),primary.stackGrant(),primary.stackObservation(),
+                binding.grant().profile().cap("native_memory"),check);
+        return supervisor.retainMetadata("actual-primary-native-stack-grant",Json.obj("kind","ACTUAL_WINDOWS_PRIMARY_NATIVE_STACK_GRANT",
+                "identity",binding.plan().identity(),"lease_id",lease.leaseId(),
+                "worker",Long.toString(primary.worker().id()),"worker_generation",Long.toString(primary.worker().generation()),
+                "actual_root_gate_ref",observed.thread().gateEvidence().wire(),"actual_native_thread_ref",scope.actualPrimaryThread().wire(),
+                "actual_runtime_root_ref",runtime.publication().roots().get(primary.worker()).actualObservation().wire(),
+                "worker_stack_selection_ref",pre.selection().wire(),
+                "stack_grant",Long.toString(observed.grantId()),"stack_observation",Long.toString(observed.observationId()),
+                "stack_lower",observed.lower().toString(),"stack_extent",observed.extent().toString(),
+                "actual_allocation_base",observed.allocationBase().toString(),"actual_stack_upper",observed.upper().toString(),
+                "actual_suspended_stack_pointer",observed.initialSp().toString(),"actual_page_size",Long.toString(observed.pageSize()),
+                "actual_regions",observed.regions(),"actual_native_thread_id",Long.toString(observed.thread().threadId()),
+                "actual_thread_creation_ticks",Long.toUnsignedString(observed.thread().creationTicks())));
+    }
+    /** The installed loader/TLS source cannot assert a physical stack grant. Replace that
+     * part of the root worker publication with the product's independently observed stack. */
+    private List<Object> bindPhysicalStack(List<Object> loaderObservations,R8WindowsRuntimeTablesController.WorkerBacking primary,Ref physicalStack){
+        require(loaderObservations.size()==1,"Actual initial loader worker observation population differs");
+        Map<String,Object> occurrence=Json.object(loaderObservations.get(0));
+        Ref loader=Ref.read(occurrence.get("observation_ref"));supervisor.verifyControllerNativeProof(loader);
+        Map<String,Object> source=supervisor.readNativeAdmissionContent(loader);
+        same(source,"kind","ACTUAL_WINDOWS_LOADER_WORKER_ADMISSION");
+        same(source,"worker",Long.toString(primary.worker().id()));same(source,"worker_generation",Long.toString(primary.worker().generation()));
+        Map<String,Object> stack=supervisor.readNativeAdmissionContent(physicalStack);
+        for(String field:List.of("actual_root_gate_ref","actual_native_thread_ref","actual_runtime_root_ref"))same(source,field,stack.get(field));
+        Map<String,Object> bound=new LinkedHashMap<>(source);
+        for(String field:List.of("stack_grant","stack_observation","stack_lower","stack_extent"))bound.put(field,stack.get(field));
+        bound.put("actual_loader_tls_source_ref",loader.wire());bound.put("actual_stack_grant_ref",physicalStack.wire());
+        Ref proof=supervisor.retainMetadata("actual-native-loader-worker-stack-admission",bound);
+        Map<String,Object> observed=new LinkedHashMap<>(occurrence);observed.put("observation_ref",proof.wire());return List.of(observed);
     }
     private static Ref guardRef(R8EvidenceStore.ContentRef ref){return new Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());}
 

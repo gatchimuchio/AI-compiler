@@ -193,6 +193,7 @@ public final class R8GuardAssembly {
         List<Stored> pre=new ArrayList<>();
         R8GuardChannel.Ref authorization=store(stage,pre,"authorization",auth,"application/json",true),profile=store(stage,pre,"resource-profile",resources,"application/json",true);
         R8GuardChannel.Ref hosts=store(stage,pre,"host-profile",R8Product.current().asset("DP01_ProfileRegistry.json"),"application/json",true);
+        R8GuardChannel.Ref guardProtocol=store(stage,pre,"host-guard-protocol",R8Product.current().asset(GUARD),"application/json",true);
         require(grant.target()!=null,"Guarded worker needs an actual admitted target profile");
         R8Product.TargetProfile selectedTarget=R8Product.current().target(grant.target());require(selectedTarget!=null,"Actual selected target definition unavailable");
         R8GuardChannel.Ref targets=storeJson(stage,pre,"target-profile",Json.obj("target_id",grant.target().id,"version",selectedTarget.version(),"definition",selectedTarget.definition(),"design_binding",selectedTarget.designBinding()));
@@ -217,7 +218,7 @@ public final class R8GuardAssembly {
         R8GuardChannel.Ref workerGrant=storeJson(stage,pre,"actual-worker-grant",R8Policy.workerProjection(grant,authorization,profile));
         Map<String,Object> providerDocument=new java.util.LinkedHashMap<>(host.providerProfile(retained));
         List<Object> sources=new ArrayList<>(Json.array(providerDocument.get("source_evidence_refs")));
-        sources.add(workerGrant.wire());sources.add(targets.wire());
+        sources.add(workerGrant.wire());sources.add(targets.wire());sources.add(guardProtocol.wire());
         sources.addAll(R8NativeTargetInstallation.publish(host,targets,retained));
         if(grant.permittedActions().contains(R8Policy.Action.COMMIT_ARTIFACT)){
             grant.require(R8Policy.Action.COMMIT_ARTIFACT);
@@ -299,6 +300,7 @@ public final class R8GuardAssembly {
             R8GuardChannel.Ref deadlineAuthorization=supervisor.authorizeDeadline(controllerCommands,deadline);
             R8GuardChannel.Server server=supervisor.attachController(transport,scope,(t,s,latest)->{same(t,transport,"Actual inherited controller transport differs");return peer;},bounds.maximumRequests(),bounds.maximumInboundBytes(),bounds.maximumOutboundBytes());
             R8GuardChannel.Ref operationPlan=supervisor.retainMetadata("controller-operation-plan",Json.obj("identity",scope.identity(),"operation_id",spec.operationId(),"authorization_ref",authorization.wire(),"resource_profile_ref",profile.wire(),"required_control_ids",requiredControlIds(grant).stream().sorted().toList()));
+            supervisor.configurePublicationScope(operationPlan);
             R8GuardChannel.Ref domainPlan=supervisor.retainMetadata("controller-domain-plan",Json.obj("identity",scope.identity(),"operation_id",spec.operationId(),"argv",spec.argv(),"domain",spec.domain().name(),"private_root_ref",privateRoot.wire(),"resource_profile_ref",profile.wire()));
             R8GuardChannel.Ref measurementPlan=supervisor.retainMetadata("controller-measurement-plan",Json.obj("identity",scope.identity(),"operation_id",spec.operationId(),"resource_profile_ref",profile.wire(),"required_control_ids",requiredControlIds(grant).stream().sorted().toList()));
             R8GuardLauncher.writeReady(transport,verified,channel,scope,actualProvider,deadlineAuthorization,privateRoot,stage.directory(),operationPlan,domainPlan,measurementPlan);

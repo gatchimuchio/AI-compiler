@@ -86,7 +86,7 @@ final class R8NativeLoaderRoot implements R8NativeRuntimeTablesBootstrap.Startup
         for(Field field:List.of(Field.CONTEXT,Field.LEDGER,Field.DIRECTORY,Field.ACTORS,Field.SERVICES,Field.OUTCOMES,Field.GUARD))pointer(b,value(b,row,field),8,refused);
         for(Field field:List.of(Field.INSTANCE,Field.RUN,Field.LEDGER_GENERATION,Field.AUTHORITY,Field.PROCESS_SCOPE,Field.ACTOR,Field.ACTOR_GENERATION,Field.ROOT_OBSERVATION))nonzero(b,value(b,row,field),refused);
         return new Root(value(b,row,Field.CONTEXT),value(b,row,Field.INSTANCE),value(b,row,Field.LEDGER),value(b,row,Field.DIRECTORY),value(b,row,Field.ACTORS),value(b,row,Field.SERVICES),value(b,row,Field.OUTCOMES),value(b,row,Field.GUARD),
-                value(b,row,Field.RUN),value(b,row,Field.LEDGER_GENERATION),value(b,row,Field.AUTHORITY),value(b,row,Field.PROCESS_SCOPE),value(b,row,Field.ACTOR),value(b,row,Field.ACTOR_GENERATION),value(b,row,Field.WORKER),value(b,row,Field.WORKER_GENERATION),value(b,row,Field.ROOT_OBSERVATION));
+                value(b,row,Field.RUN),value(b,row,Field.LEDGER_GENERATION),value(b,row,Field.AUTHORITY),value(b,row,Field.PROCESS_SCOPE),value(b,row,Field.ACTOR),value(b,row,Field.ACTOR_GENERATION),value(b,row,Field.WORKER),value(b,row,Field.WORKER_GENERATION),value(b,row,Field.ROOT_OBSERVATION),stack(b,grant,refused));
     }
     @Override public R8NativeRuntimeTablesBootstrap.StartupMaterial initialization(R8WordBuilder b,Endpoint endpoint,WorkerSlot admitted,Label refused){
         Reg row=admitted.nativeGrant().admissionRow();Root root=actualRoot(b,endpoint,admitted.nativeGrant(),admitted.slotGrant(),refused);
@@ -157,6 +157,25 @@ final class R8NativeLoaderRoot implements R8NativeRuntimeTablesBootstrap.Startup
             var observation=Json.object(observations.get(i));var source=aic.R8GuardChannel.Ref.read(observation.get("observation_ref"));supervisor.verifyControllerNativeProof(source);
             var actual=supervisor.readNativeAdmissionContent(source);
             if(!"ACTUAL_WINDOWS_LOADER_WORKER_ADMISSION".equals(actual.get("kind"))||!material.scope().gate().proof().evidence().wire().equals(actual.get("actual_root_gate_ref"))||!seed.nativeThreadObservation().wire().equals(actual.get("actual_native_thread_ref"))||!root.actualObservation().wire().equals(actual.get("actual_runtime_root_ref")))throw invalid("Actual independent Windows loader worker observation absent");
+            var stackRef=aic.R8GuardChannel.Ref.read(actual.get("actual_stack_grant_ref"));
+            var loaderRef=aic.R8GuardChannel.Ref.read(actual.get("actual_loader_tls_source_ref"));
+            supervisor.verifyControllerNativeProof(stackRef);supervisor.verifyControllerNativeProof(loaderRef);
+            var stack=supervisor.readNativeAdmissionContent(stackRef);var loader=supervisor.readNativeAdmissionContent(loaderRef);
+            if(!"ACTUAL_WINDOWS_PRIMARY_NATIVE_STACK_GRANT".equals(stack.get("kind"))||!"ACTUAL_WINDOWS_LOADER_WORKER_ADMISSION".equals(loader.get("kind")))throw invalid("Actual loader and primary stack observations unavailable");
+            for(String field:List.of("worker","worker_generation","actual_root_gate_ref","actual_native_thread_ref","actual_runtime_root_ref"))
+                if(!java.util.Objects.equals(actual.get(field),stack.get(field))||!java.util.Objects.equals(actual.get(field),loader.get(field)))throw invalid("Actual stack/loader worker identity differs: "+field);
+            var stackGrant=material.scope().local().preallocation().runtime().workerBackings().stream().filter(w->w.worker().equals(worker))
+                    .findFirst().orElseThrow(()->invalid("Actual protected worker stack identity reservation absent"));
+            if(R8Budget.unsigned(stack.get("stack_grant"))!=stackGrant.stackGrant()||R8Budget.unsigned(stack.get("stack_observation"))!=stackGrant.stackObservation()
+                    ||!material.scope().local().preallocation().runtime().selection().wire().equals(stack.get("worker_stack_selection_ref")))throw invalid("Actual worker stack IDs differ from startup reservation");
+            for(Field field:List.of(Field.STACK_GRANT,Field.STACK_LOWER,Field.STACK_EXTENT,Field.STACK_OBSERVATION)){
+                String key=field.name().toLowerCase(java.util.Locale.ROOT);
+                if(!java.util.Objects.equals(actual.get(key),stack.get(key)))throw invalid("Actual independent stack observation differs: "+field);
+            }
+            for(Field field:List.of(Field.RESOLVER_OBSERVATION,Field.TLS_INDEX,Field.TLS_VECTOR,Field.TLS_VECTOR_EXTENT,Field.TLS_BLOCK,Field.TLS_BLOCK_EXTENT,Field.TLS_SLOT,Field.TLS_SLOT_LOWER,Field.TLS_SLOT_EXTENT,Field.SLOT_OBSERVATION)){
+                String key=field.name().toLowerCase(java.util.Locale.ROOT);
+                if(!java.util.Objects.equals(actual.get(key),loader.get(key)))throw invalid("Actual installed loader observation differs: "+field);
+            }
             for(Field field:List.of(Field.RESOLVER_OBSERVATION,Field.TLS_INDEX,Field.TLS_VECTOR,Field.TLS_VECTOR_EXTENT,Field.TLS_BLOCK,Field.TLS_BLOCK_EXTENT,Field.TLS_SLOT,Field.TLS_SLOT_LOWER,Field.TLS_SLOT_EXTENT,Field.SLOT_OBSERVATION,Field.STACK_GRANT,Field.STACK_LOWER,Field.STACK_EXTENT,Field.STACK_OBSERVATION)){
                 long observed=R8Budget.unsigned(actual.get(field.name().toLowerCase(java.util.Locale.ROOT)));
                 if(field!=Field.TLS_INDEX&&observed<=0||read.applyAsLong(field)!=observed)throw invalid("Actual loader observation differs: "+field);

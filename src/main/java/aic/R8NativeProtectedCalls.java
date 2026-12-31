@@ -40,7 +40,7 @@ final class R8NativeProtectedCalls {
     /** DI15 actual guard material, with independent protected grant and event verification. */
     interface ReceiptMaterial extends R8NativePrivateReceiptStartup.Provider,R8NativePrivateReceipts.Authority {
         /** Reserve the exact receipt retention and checked physical stack grant before frame storage is allocated. */
-        PhysicalAdmission admitPhysicalFrame(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,Reg plan,Admission admission,R8NativePrivateFrameStorage.CallIdentity identities,Label refused);
+        PhysicalAdmission admitPhysicalFrame(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,R8NativePlanProducer.Call compiled,Reg plan,Admission admission,R8NativePrivateFrameStorage.CallIdentity identities,Label refused);
         R8NativePrivateReceipts.Reservation outgoing(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Calling actual,R8NativePrivateFrameStorage.Reservation physical,Reg plan,Admission admission,Label refused);
         R8NativePrivateReceipts.Reservation adapter(R8WordBuilder b,NativeContext caller,Root root,FunctionCall call,Calling actual,Reg plan,R8NativePrivateReceipts.SourceKind sourceKind,Reg sourceObservation,Label refused);
         R8NativePrivateReceipts.EntryProof incoming(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,EntryMaterial actual,Label refused);
@@ -264,8 +264,10 @@ final class R8NativeProtectedCalls {
         require(admission.operation()==operation&&selected.plan().entry().graph()==graph,"Actual plain frame reservation belongs to another source admission or module");
         Root root=R8NativeRuntimeRoot.lookup(b,endpoint,rootAuthority,ids,caller.context(),refused);
         R8NativeValueFrame.validateRegisters(b,selected.plan().entry().graph(),selected.plan().entry().args(),arguments,refused);
+        var compiled=producer.call(selected.plan());Reg exact=b.fresh("private-selected-immutable-callplan");
+        R8NativeSymbolAddress.emitPrivate(b,exact,compiled.address(),ids,refused);equal(b,exact,planAddress,refused);
         var identities=R8NativePrivateFrameStorage.callIdentity(b,caller,root,refused);
-        PhysicalAdmission grant=Objects.requireNonNull(receipts().admitPhysicalFrame(b,caller,root,operation,selected,planAddress,admission,identities,refused));
+        PhysicalAdmission grant=Objects.requireNonNull(receipts().admitPhysicalFrame(b,caller,root,operation,selected,compiled,planAddress,admission,identities,refused));
         nonzero(b,grant.observation(),refused);nonzero(b,grant.stackGrant(),refused);
         var storage=R8NativePrivateFrameStorage.reserve(b,caller,root,selected.plan().entry(),"FUNCTION_FRAME",identities,grant.observation(),planAddress,refused,refused);
         var preparations=physicalPreparations.computeIfAbsent(b,ignored->new LinkedHashMap<>());
@@ -558,11 +560,24 @@ final class R8NativeProtectedCalls {
         releaseBacking(b,context,actual,Phase.CALLER_SETTLED,status,unknown);
     }
     /** Closure already derives from actual cleanup/escape/owner/loan retirement, never from the returned status alone. */
-    void closeKnown(R8WordBuilder b,NativeContext context,FunctionEntry entry,Reg attempted,Reg retirementStatus,Reg observation,int terminalStatus,Label unknown){
-        if(terminalStatus==2)return;constant(b,attempted,1,unknown);constant(b,retirementStatus,0,unknown);
+    void closeKnown(R8WordBuilder b,NativeContext context,FunctionEntry entry,Reg attempted,Reg retirementStatus,Reg observation,Reg cleanupObservation,int terminalStatus,Label unknown){
+        if(terminalStatus==2)return;constant(b,attempted,1,unknown);constant(b,retirementStatus,0,unknown);nonzero(b,observation,unknown);nonzero(b,cleanupObservation,unknown);
         Receipt receipt=Objects.requireNonNull(enteredReceipts.get(b));
+        var source=R8NativeActorLowering.cleanupIdentity(b,context,unknown);Reg occurrence=R8NativeActorLowering.privateFrameOccurrence(b,context,source.frameDepth(),unknown);
+        constant(b,field(b,occurrence,"StepOccurrenceRecord","evidence_state"),R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION","KNOWN"),unknown);
+        equal(b,field(b,occurrence,"StepOccurrenceRecord","slot_id"),source.frameSlot(),unknown);equal(b,field(b,occurrence,"StepOccurrenceRecord","observed_admission_ordinal"),source.admissionOrdinal(),unknown);
+        Reg calleeTerminal=field(b,occurrence,"StepOccurrenceRecord","observation_id"),origin=b.literal(0);nonzero(b,calleeTerminal,unknown);
+        if(terminalStatus==0){
+            var handle=directory(b,receipt.root(),unknown);Reg gate=handle.gate();Label bad=b.label("private-terminal-packet-origin-invalid"),ready=b.label("private-terminal-packet-origin-observed");acquire(b,gate);
+            var actual=entryAuthority(entry).material(b);var region=actual.frames().result();var bitmap=actual.frames().resultBitmap();
+            R8NativeFrameAdmission.verifyBackingLocked(b,receipt.root(),region,entry.result().totalBytes(),entry.result().alignment(),true,bad);
+            if(bitmap!=null)R8NativeFrameAdmission.verifyBackingLocked(b,receipt.root(),bitmap,entry.result().initBitmapBytes(),1,true,bad);
+            var packet=R8NativeValueFrame.bindFrame(b,entry.result(),region.address(),receipt.root().instance(),region.space(),bitmap==null?region.space():bitmap.space(),bad);
+            if(bitmap!=null)equal(b,packet.bitmap(),bitmap.address(),bad);else constant(b,packet.bitmap(),0,bad);
+            b.move(origin,R8NativeValueFrame.readPacketHeader(b,packet,bad).origin());release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        }
         List<Phase> preceding=terminalStatus==0?List.of(Phase.RESULT_PACKET_READY):List.of(Phase.ENTERED,Phase.USER_ENTRY_READY,Phase.RETURN_PREPARED,Phase.RETURN_CUSTODY_COMMITTED,Phase.RESULT_PACKET_READY);
-        phaseFrom(b,receipt,context,preceding,Phase.EXIT_PENDING,Map.of("terminal_status",b.literal(terminalStatus),"scope_retirement",observation),unknown);
+        phaseFrom(b,receipt,context,preceding,Phase.EXIT_PENDING,Map.of("terminal_status",b.literal(terminalStatus),"scope_retirement",observation,"cleanup_terminal",cleanupObservation,"callee_terminal",calleeTerminal,"terminal_origin",origin),unknown);
         entryAuthority(entry).leaveKnown(b,context,retirementStatus,observation,unknown);
         phase(b,receipt,context,Phase.EXIT_PENDING,Phase.RETURN_READY,Map.of(),unknown);
     }

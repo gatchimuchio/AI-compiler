@@ -892,6 +892,9 @@ final class R8GuardChannel {
         }
 
         synchronized String upcomingRequestId() { return nonce + "-" + nextSequence; }
+        /** The following request is reserved by an immediately preceding
+         * correlated controller ticket-preparation slot. */
+        synchronized String followingRequestId(){if(nextSequence>=Long.MAX_VALUE-1)throw invalid("Guard request sequence exhausted");return nonce+"-"+(nextSequence+1);}
 
         Response hello(Ref deadlineGrant, long deadline) {
             return request(Command.HELLO, Json.obj("provider_profile_ref", scope.providerProfile().wire(),

@@ -203,7 +203,7 @@ final class R8NativeFunctionTransport {
         /** Preserve the original cause and typed payload; close or hold the actual frame on non-successful cleanup. */
         Terminal cleanupTerminal(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryFrames frames,R8LegalIR.Operation operation,R8CallRuntime.Cause primary,Slot primaryValue,Reg primaryOrigin,R8NativeCleanupLowering.ExitResult cleanup,RetirementResult retirement,Admission admission,Label invalid);
     }
-    private record DepthExit(Reg attempted,Reg status,Reg observation){}
+    private record DepthExit(Reg attempted,Reg status,Reg observation,Reg cleanupObservation){}
     private record Entered(FunctionEntry entry,EntryFrames frames,List<Slot> arguments,R8NativeOrdinaryLoanEntry.EntryRows ordinaryLoans,R8NativeImmutableLoanEntry.EntryRows immutableLoans,R8NativeDynamicLoanEntry.EntryRows dynamicLoans,EnteredCapability capabilityLoans,R8NativeDynamicReadLoans.Binding dynamicReadRegistry,DepthExit depthExit){Entered{arguments=List.copyOf(arguments);}}
     private final Graph graph;private final R8LogicalLayout.Layouts layouts;private final Map<String,FunctionEntry> entries;private final R8NativeProtectedCalls protectedCalls;private final Environment authority;private final Cleanup cleanup;private final PackAllocation packs;private final ManagedEnvironment managed;private final Supplier<String> ids;private final R8SymbolJson.Checkpoint checkpoint;
     private final Map<String,EntryBinding> bindings=new LinkedHashMap<>();private final Map<R8WordBuilder,Entered> active=new java.util.IdentityHashMap<>();
@@ -222,7 +222,7 @@ final class R8NativeFunctionTransport {
     /** Called only after the original frame's semantic terminal occurrence has been observed and settled. */
     void finalizeFrame(R8WordBuilder b,NativeContext context,int status,Label unknown){
         if(status==2){protectedCalls.holdEntered(b,context,unknown);return;}Entered frame=entered(b);DepthExit depth=frame.depthExit();
-        protectedCalls.closeKnown(b,context,frame.entry(),depth.attempted(),depth.status(),depth.observation(),status,unknown);
+        protectedCalls.closeKnown(b,context,frame.entry(),depth.attempted(),depth.status(),depth.observation(),depth.cleanupObservation(),status,unknown);
     }
     R8NativeOrdinaryLoanEntry.EntryRows ordinaryEntryRows(R8WordBuilder builder){return entered(builder).ordinaryLoans();}
     R8NativeDynamicLoanEntry.EntryRows dynamicEntryRows(R8WordBuilder builder){return entered(builder).dynamicLoans();}
@@ -234,7 +234,7 @@ final class R8NativeFunctionTransport {
         if(actual.size()!=decoded.size())throw invalid("Actual private entry argument population differs");for(int i=0;i<actual.size();i++){preservePacket(b,graph,decoded.get(i),actual.get(i),unknown);Slot destination=values.get(decoded.get(i).id().kind(),decoded.get(i).id().id());copy(b,actual.get(i),destination);}protectedCalls.enter(b,context,entry,frames,unknown);R8NativeOrdinaryLoanEntry.EntryRows loans=null;if(R8NativeOrdinaryLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);loans=R8NativeOrdinaryLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority().enteredOrdinaryLoans(b,context,entry,frames,actual,unknown)),unknown);}R8NativeImmutableLoanEntry.EntryRows immutableLoans=null;if(R8NativeImmutableLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);immutableLoans=R8NativeImmutableLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority().enteredImmutableLoans(b,context,entry,frames,actual,unknown)),unknown);}R8NativeDynamicLoanEntry.EntryRows dynamicLoans=null;if(R8NativeDynamicLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);dynamicLoans=R8NativeDynamicLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority().enteredDynamicLoans(b,context,entry,frames,actual,unknown)),unknown);}EnteredCapability capabilityLoans=captureCapabilityLoans(b,context,entry,frames,actual,unknown);R8NativeDynamicReadLoans.Binding dynamicReadRegistry=null;
         if(R8NativeDynamicReadLoans.needed(entry)){var env=managed.actual(b,context,unknown);var material=Objects.requireNonNull(authority().enteredDynamicReadRegistry(b,context,entry,frames,unknown));dynamicReadRegistry=R8NativeDynamicReadLoans.capture(b,env,entry,frames,material,unknown);}
         protectedCalls.entryReady(b,context,unknown);
-        DepthExit depthExit=new DepthExit(b.literal(0),b.literal(2),b.literal(0));active.put(b,new Entered(entry,frames,actual,loans,immutableLoans,dynamicLoans,capabilityLoans,dynamicReadRegistry,depthExit));}
+        DepthExit depthExit=new DepthExit(b.literal(0),b.literal(2),b.literal(0),b.literal(0));active.put(b,new Entered(entry,frames,actual,loans,immutableLoans,dynamicLoans,capabilityLoans,dynamicReadRegistry,depthExit));}
     private EnteredCapability captureCapabilityLoans(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryFrames frames,List<Slot> entered,Label unknown){
         List<R8NativePrivateCarrierTransfer.Leaf> loans=new ArrayList<>();R8NativeManagedLowering.Environment env=null;List<ParamSpec> parameters=entry.function().signature().parameters();
         for(int i=0;i<parameters.size();i++){ParamSpec parameter=parameters.get(i);Slot source=entered.get(i);if(!parameter.passMode().equals("BORROW")||!R8NativePrivateCarrierTransfer.needsTransport(source))continue;
@@ -425,7 +425,7 @@ final class R8NativeFunctionTransport {
             b.literal(attempted,1);b.move(status,actual.status());b.move(observation,actual.observation());b.move(storage,actual.storageCount());b.move(aliases,actual.aliasCount());
             }
         }
-        b.mark(done);DepthExit retained=entered(b).depthExit();b.move(retained.attempted(),attempted);b.move(retained.status(),status);b.move(retained.observation(),observation);return new RetirementResult(attempted,new R8NativeScopeRetirement.Outcome(status,observation,storage,aliases));
+        b.mark(done);DepthExit retained=entered(b).depthExit();b.move(retained.attempted(),attempted);b.move(retained.status(),status);b.move(retained.observation(),observation);if(cleanup!=null)b.move(retained.cleanupObservation(),cleanup.observation());else b.literal(retained.cleanupObservation(),0);return new RetirementResult(attempted,new R8NativeScopeRetirement.Outcome(status,observation,storage,aliases));
     }
     private R8NativeCleanupLowering.ExitResult closeCleanup(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,R8CallRuntime.Cause cause,Edge local,Slot primaryValue,Reg primaryOrigin,Admission admission,Continuation continuation,Label invalid){
         var actual=emitCleanup(b,context,function,operation,cause,local,invalid);Label closed=b.label("native-cleanup-closed");b.branchZero(actual.status(),closed);

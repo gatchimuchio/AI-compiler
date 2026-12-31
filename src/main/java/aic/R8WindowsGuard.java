@@ -241,6 +241,82 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 return value.toByteArray();
             }
         }
+        /** Actual primary OS stack allocation sampled while the exact guarded thread is suspended.
+         * CONTEXT64 uses the adopted 10.0.26100.0 SDK winnt.h control layout. The current
+         * supervisor has the x64 FFM ABI; a native ARM64 context requires an independent installed observer. */
+        record PhysicalStackObservation(long grantId,long observationId,BigInteger allocationBase,BigInteger lower,
+                                        BigInteger upper,BigInteger initialSp,long pageSize,List<Map<String,Object>> regions,
+                                        RootThreadIdentity thread){
+            PhysicalStackObservation{regions=List.copyOf(regions);}
+            BigInteger extent(){return upper.subtract(lower);}
+        }
+        private BigInteger stackPointer64()throws R8ExecutionGuard.GuardFailure{
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment context=MemorySegment.allocateNative(1232,16,scope).fill((byte)0);
+                int control=0x00100001;setI(context,48,control);
+                api.ok("GetThreadContext",retainedThread,context.address());
+                if((getI(context,48)&control)!=control)throw fail("Actual primary x64 control context unavailable",false);
+                BigInteger sp=new BigInteger(Long.toUnsignedString(getJ(context,152)));
+                if(sp.signum()<=0||sp.bitLength()>63||!sp.mod(BigInteger.valueOf(8)).equals(BigInteger.ZERO))
+                    throw fail("Actual suspended primary stack pointer invalid",false);
+                return sp;
+            }
+        }
+        private long actualPageSize()throws R8ExecutionGuard.GuardFailure{
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment system=mem(48,scope);api.call("GetSystemInfo",system.address());
+                long page=Integer.toUnsignedLong(getI(system,4));
+                if(page<4096||(page&(page-1))!=0)throw fail("Actual Windows stack page size unavailable",false);
+                return page;
+            }
+        }
+        private List<ImagePage> stackRegions(MemoryAddress process,BigInteger allocation,long maximum,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            List<ImagePage> regions=new ArrayList<>();BigInteger cursor=allocation,limit=allocation.add(BigInteger.valueOf(maximum));
+            // Every actual VAD row is in the same original private allocation. No caller
+            // address or inferred TEB position can substitute for the observed stack pointer.
+            while(true){
+                check.check();ImagePage region=imagePage(process,cursor);
+                if(!region.allocation().equals(allocation))break;
+                if(!cursor.equals(region.base())||region.size()<=0||region.type()!=0x20000
+                        ||(region.state()!=0x1000&&region.state()!=0x2000))
+                    throw fail("Actual primary stack virtual-memory region invalid",false);
+                if(region.state()==0x1000&&!Set.of(1,4,0x104).contains(region.protection()))
+                    throw fail("Actual primary stack committed protection invalid",false);
+                if(regions.size()>=65536)throw fail("Actual primary stack region count exceeds bounded observation",false);
+                regions.add(region);cursor=cursor.add(BigInteger.valueOf(region.size()));
+                if(cursor.compareTo(limit)>0||cursor.bitLength()>63)throw fail("Actual primary stack reservation exceeds resource admission",false);
+            }
+            return List.copyOf(regions);
+        }
+        PhysicalStackObservation observeSuspendedStack(R8ActorLedger.ActorRecord root,long grantId,long observationId,
+                                                       long maximum,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            if(grantId<=0||observationId<=0||grantId==observationId||maximum<=0)throw fail("Actual worker stack reservation identities unavailable",false);
+            return withSuspendedRoot(root,(process,gate)->{
+                // The x64 CONTEXT ABI must belong to the actual native child and host.
+                Machine child=machine(process);if(child.process()!=0||child.nativeMachine()!=0x8664)
+                    throw fail("Actual native ARM64 stack context observer unavailable to x64 supervisor",false);
+                check.check();BigInteger sp=stackPointer64();ImagePage live=imagePage(process,sp);
+                if(live.state()!=0x1000||live.type()!=0x20000||live.protection()!=4||live.allocation().signum()<=0
+                        ||sp.compareTo(live.base())<0||sp.compareTo(live.base().add(BigInteger.valueOf(live.size())))>=0)
+                    throw fail("Actual suspended stack pointer does not occupy committed stack backing",false);
+                long page=actualPageSize();List<ImagePage> regions=stackRegions(process,live.allocation(),maximum,check);
+                if(regions.isEmpty()||!regions.contains(live))throw fail("Actual primary stack reservation incomplete",false);
+                ImagePage last=regions.get(regions.size()-1);
+                if(last.state()!=0x1000||last.protection()!=4)throw fail("Actual primary stack upper committed range unavailable",false);
+                BigInteger upper=last.base().add(BigInteger.valueOf(last.size()));
+                // Keep the lowest OS-reserved page outside the usable grant so a later
+                // checked stack subtraction cannot consume the terminal overflow page.
+                BigInteger lower=live.allocation().add(BigInteger.valueOf(page));
+                if(lower.compareTo(sp)>0||sp.compareTo(upper)>=0)throw fail("Actual suspended stack usable interval invalid",false);
+                check.check();
+                if(!sp.equals(stackPointer64())||!regions.equals(stackRegions(process,live.allocation(),maximum,check)))
+                    throw fail("Actual suspended primary stack mapping changed during observation",false);
+                List<Map<String,Object>> rows=regions.stream().map(r->Json.obj("base",r.base().toString(),"allocation_base",r.allocation().toString(),
+                        "extent",Long.toString(r.size()),"state",Integer.toString(r.state()),"protection",Integer.toString(r.protection()),"type",Integer.toString(r.type()))).toList();
+                return new PhysicalStackObservation(grantId,observationId,live.allocation(),lower,upper,sp,page,rows,
+                        new RootThreadIdentity(born.pid(),born.threadId(),threadCreation,gate));
+            });
+        }
         /** One protected write into the exact linked zero template, with original image page protection restored.
          * Any uncertain write holds the gate suspended and prevents native payload release. */
         byte[] publishSuspendedLoaderAdmission(R8ActorLedger.ActorRecord root,BigInteger at,long rva,String imageSha,byte[] exact,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -417,6 +493,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             bind("GetLastError",I);bind("GetActiveProcessorCount",I,S);
             bind("OpenProcess",P,I,I,I);bind("GetProcessTimes",I,P,P,P,P,P);
             bind("GetThreadId",I,P);bind("GetProcessIdOfThread",I,P);bind("GetThreadTimes",I,P,P,P,P,P);
+            bind("GetThreadContext",I,P,P);bind("GetSystemInfo",null,P);
             bind("GetProcessMemoryInfo",I,P,P,I);bind("GetProcessImageFileNameW",I,P,P,I);
             bind("GetMappedFileNameW",I,P,P,P,I);bind("VirtualQueryEx",J,P,P,P,J);bind("ReadProcessMemory",I,P,P,P,J,P);bind("WriteProcessMemory",I,P,P,P,J,P);bind("VirtualProtectEx",I,P,P,J,I,P);
             bind("WaitForSingleObject",I,P,I);

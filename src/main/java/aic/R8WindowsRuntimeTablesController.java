@@ -36,8 +36,8 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
         Backing{for(Object o:List.of(role,mapping,region,roleAssignment))Objects.requireNonNull(o);}
         Allocation allocation(){return region.allocation();}
     }
-    record WorkerBacking(Worker worker,Backing workerContext,Backing runtimeContext,long rootObservation){
-        WorkerBacking{Objects.requireNonNull(worker);Objects.requireNonNull(workerContext);Objects.requireNonNull(runtimeContext);require(rootObservation>0,"Actual worker root observation reservation unavailable");}
+    record WorkerBacking(Worker worker,Backing workerContext,Backing runtimeContext,long rootObservation,long stackGrant,long stackObservation){
+        WorkerBacking{Objects.requireNonNull(worker);Objects.requireNonNull(workerContext);Objects.requireNonNull(runtimeContext);require(rootObservation>0&&stackGrant>0&&stackObservation>0&&Set.of(rootObservation,stackGrant,stackObservation).size()==3,"Actual worker root/stack observation reservation unavailable");}
     }
     record ActorBacking(int ordinal,Backing occurrences,List<Slot> slots){
         ActorBacking{Objects.requireNonNull(occurrences);slots=List.copyOf(slots);require(ordinal>=0&&!slots.isEmpty(),"Actual actor occurrence slots unavailable");}
@@ -115,11 +115,14 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
         Raw workerTable=allocate(allocator,"RUNTIME_WORKER_TABLE",workerBytes,selected.workerMaximumCharge(),check);
         Raw actorTable=allocate(allocator,"RUNTIME_ACTOR_TABLE",actorBytes,selected.actorMaximumCharge(),check);
         Map<Worker,List<Raw>> workerRaw=new LinkedHashMap<>();Map<Worker,Long> observations=new LinkedHashMap<>();
+        Map<Worker,Long> stackGrants=new LinkedHashMap<>(),stackObservations=new LinkedHashMap<>();
         for(WorkerSelection w:selected.workers()){
             check.check();String suffix=w.worker().id()+"_"+w.worker().generation();
             workerRaw.put(w.worker(),List.of(allocate(allocator,"RUNTIME_WORKER_CONTEXT_"+suffix,stride(R8NativeActorLowering.WORKER_CONTEXT),w.contextMaximumCharge(),check),
                     allocate(allocator,"RUNTIME_CONTEXT_"+suffix,112,w.runtimeMaximumCharge(),check)));
             observations.put(w.worker(),heap.allocateIdentity());
+            stackGrants.put(w.worker(),heap.allocateIdentity());
+            stackObservations.put(w.worker(),heap.allocateIdentity());
         }
         Map<Integer,Raw> actorRaw=new LinkedHashMap<>();Map<Integer,List<Long>> slotIds=new LinkedHashMap<>();
         for(ActorSelection a:selected.actors()){
@@ -134,7 +137,8 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
         }
         List<Map<String,Object>> workerSelection=new ArrayList<>(),actorSelection=new ArrayList<>();
         for(var item:workerRaw.entrySet())workerSelection.add(Json.obj("worker_id",Long.toString(item.getKey().id()),"worker_generation",Long.toString(item.getKey().generation()),
-                "worker_context",wire(item.getValue().get(0)),"runtime_context",wire(item.getValue().get(1)),"root_observation_id",Long.toString(observations.get(item.getKey()))));
+                "worker_context",wire(item.getValue().get(0)),"runtime_context",wire(item.getValue().get(1)),"root_observation_id",Long.toString(observations.get(item.getKey())),
+                "stack_grant_id",Long.toString(stackGrants.get(item.getKey())),"stack_observation_id",Long.toString(stackObservations.get(item.getKey()))));
         for(var item:actorRaw.entrySet())actorSelection.add(Json.obj("ordinal",Integer.toString(item.getKey()),"occurrences",wire(item.getValue()),"slot_ids",slotIds.get(item.getKey()).stream().map(String::valueOf).toList()));
         Ref selection=supervisor.retainMetadata("native-runtime-local-selection",Json.obj("kind","ACTUAL_NATIVE_RUNTIME_BOOTSTRAP_SELECTION","identity",b.plan().identity(),"lease_id",heap.lease().leaseId(),
                 "worker_capacity",Integer.toString(selected.workerCapacity()),"actor_capacity",Integer.toString(selected.actorCapacity()),"worker_table",wire(workerTable),"actor_table",wire(actorTable),
@@ -142,7 +146,7 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
                 "outcome_directory",ring==null?null:wire(ring),"outcome_rows",rows==null?null:wire(rows),"drain_authority",Long.toString(drain)));
         Map<Allocation,Ref> roles=new LinkedHashMap<>();Backing workerBacking=assign(b,heap,supervisor,workerTable,selection,roles),actorBacking=assign(b,heap,supervisor,actorTable,selection,roles);
         List<WorkerBacking> workerBackings=new ArrayList<>();List<ActorBacking> actorBackings=new ArrayList<>();
-        for(var item:workerRaw.entrySet())workerBackings.add(new WorkerBacking(item.getKey(),assign(b,heap,supervisor,item.getValue().get(0),selection,roles),assign(b,heap,supervisor,item.getValue().get(1),selection,roles),observations.get(item.getKey())));
+        for(var item:workerRaw.entrySet())workerBackings.add(new WorkerBacking(item.getKey(),assign(b,heap,supervisor,item.getValue().get(0),selection,roles),assign(b,heap,supervisor,item.getValue().get(1),selection,roles),observations.get(item.getKey()),stackGrants.get(item.getKey()),stackObservations.get(item.getKey())));
         for(var item:actorRaw.entrySet()){
             Backing occurrences=assign(b,heap,supervisor,item.getValue(),selection,roles);List<Slot> actualSlots=new ArrayList<>();int index=0;
             for(long id:slotIds.get(item.getKey())){
@@ -258,7 +262,8 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
         same(selected,"outcome_rows",local.outcomeRows()==null?null:wire(local.outcomeRows().role(),local.outcomeRows().region()));
         List<Map<String,Object>> workers=new ArrayList<>(),actors=new ArrayList<>();
         for(WorkerBacking w:local.workerBackings())workers.add(Json.obj("worker_id",Long.toString(w.worker().id()),"worker_generation",Long.toString(w.worker().generation()),"worker_context",wire(w.workerContext().role(),w.workerContext().region()),
-                "runtime_context",wire(w.runtimeContext().role(),w.runtimeContext().region()),"root_observation_id",Long.toString(w.rootObservation())));
+                "runtime_context",wire(w.runtimeContext().role(),w.runtimeContext().region()),"root_observation_id",Long.toString(w.rootObservation()),
+                "stack_grant_id",Long.toString(w.stackGrant()),"stack_observation_id",Long.toString(w.stackObservation())));
         for(ActorBacking a:local.actorBackings())actors.add(Json.obj("ordinal",Integer.toString(a.ordinal()),"occurrences",wire(a.occurrences().role(),a.occurrences().region()),"slot_ids",a.slots().stream().map(s->Long.toString(s.id())).toList()));
         same(selected,"workers",workers);same(selected,"actors",actors);
         require(local.roles().keySet().equals(backing.keySet()),"Actual runtime role allocation population differs");
@@ -277,7 +282,7 @@ final class R8WindowsRuntimeTablesController implements R8NativeRuntimeTablesBoo
         require(heapUsed>=0&&heapUsed<=b.grant().profile().cap("native_heap")&&nextIdentity==ledger.admission().nextIdentity(),"Actual runtime preallocated ledger accounting differs");
         Set<Object> charged=new HashSet<>(Json.array(budget.get("allocation_receipts")));
         for(Backing slot:backing.values())require(charged.contains(slot.allocation().receipt().wire()),"Actual runtime backing omitted from ledger accounting");
-        for(WorkerBacking w:local.workerBackings())require(w.rootObservation()<nextIdentity,"Actual runtime worker observation outside initial ledger namespace");
+        for(WorkerBacking w:local.workerBackings())require(w.rootObservation()<nextIdentity&&w.stackGrant()<nextIdentity&&w.stackObservation()<nextIdentity,"Actual runtime worker root/stack observation outside initial ledger namespace");
     }
     private void verifyPhysical(Ref actualView,Map<String,Object> view,Allocation a){
         local.heap().verifyWindowsTargetView(local.heap().reservationFor(a),actualView,gate.proof());

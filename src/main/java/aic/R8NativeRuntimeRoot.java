@@ -39,6 +39,27 @@ final class R8NativeRuntimeRoot {
         Root actualRoot(R8WordBuilder b,Endpoint endpoint,NativeGrant grant,SlotGrant slot,Label refused);
     }
     record WorkerSlot(NativeGrant nativeGrant,SlotGrant slotGrant,Reg address){}
+    /** The current stack pointer and the admitted worst-case extent below it.
+     * The loader observation and grant identify the independently reserved worker stack. */
+    record PhysicalStack(Reg grantId,Reg observation,Reg lower,Reg extent,Reg pointer,Reg required,Reg requiredLower){}
+    static PhysicalStack admitStack(R8WordBuilder b,Root root,long frameBound,Label refused){
+        var grant=root.stack();
+        check(grant!=null,"Actual guarded worker stack grant unavailable");
+        check(frameBound>0,"Actual callee frame bound unavailable");
+        String isa=R8MirForms.isa(b.target());
+        long required=Math.addExact(frameBound,isa.equals("x86_64")?8:0);
+        Reg sp=b.fresh("private-call-current-stack-pointer");
+        if(isa.equals("aarch64"))b.direct("add.imm",Map.of("sf",u(1,1),"sh",u(0,1),"imm12",u(0,12),"rn",gp("sp"),"rd",sp));
+        else b.move(sp,gp(isa.equals("x86_64")?"rsp":"x2"));
+        pointer(b,sp,16,refused);b.pointer(sp,"STACK");
+        nonzero(b,grant.grantId(),refused);nonzero(b,grant.observation(),refused);
+        pointer(b,grant.lower(),8,refused);nonzero(b,grant.extent(),refused);
+        Reg upper=checkedAdd(b,grant.lower(),grant.extent(),refused);
+        atMost(b,sp,upper,refused);
+        Reg demand=b.literal(required),lower=checkedSubtract(b,sp,demand,refused);
+        atMost(b,grant.lower(),lower,refused);
+        return new PhysicalStack(grant.grantId(),grant.observation(),grant.lower(),grant.extent(),sp,demand,lower);
+    }
     private static boolean windows(Target target){return target==Target.T_WX||target==Target.T_WA;}
     private static boolean mach(Target target){return target==Target.T_MX||target==Target.T_MA;}
     private static AicException invalid(String message){return new AicException("E_ENFORCEMENT_UNAVAILABLE",message);}

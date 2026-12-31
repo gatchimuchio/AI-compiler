@@ -28,12 +28,26 @@ final class R8GuardController {
     record Result(R8GuardChannel.Ref terminal,R8GuardChannel.Ref managedLedger,List<R8GuardChannel.Ref> terminalStages,
                   R8GuardChannel.Ref binding,R8GuardChannel.Ref finalResource,R8GuardChannel.Ref guardObservation,Path metadataRoot,
                   R8GuardChannel.Client client,R8GuardChannel.Ref deadlineAuthorization,R8GuardLauncher.Launched launched,long deadline,
-                  java.util.concurrent.atomic.AtomicReference<R8GuardLauncher.ControlObservation> terminalControl) implements AutoCloseable {
+                  java.util.concurrent.atomic.AtomicReference<R8GuardLauncher.ControlObservation> terminalControl,
+                  java.util.concurrent.atomic.AtomicBoolean retirementAttempted) implements AutoCloseable {
         Result { terminalStages=List.copyOf(terminalStages); }
+        R8GuardChannel.Ref publish(Path output){
+            String request=client.followingRequestId();
+            Map<String,Object> prepared=client.controllerMetadata("controller-prepare-publication",Json.bytes(Json.obj(
+                    "request_id",request,"worker_terminal_ref",terminal.wire(),"final_resource_ref",finalResource.wire(),
+                    "output_path",output.toString())),deadline);
+            R8GuardChannel.Ref ticket=ref(prepared,"commit_ticket_ref");
+            R8GuardChannel.Response response=client.requestWithId(request,R8GuardChannel.Command.PUBLISH,
+                    Json.obj("commit_ticket_ref",ticket.wire()),deadlineAuthorization,deadline);
+            if(response.outcome()!=R8GuardChannel.Outcome.ACKNOWLEDGED)
+                throw blocked("Actual supervisor publication did not return a correlated effect observation");
+            return ref(response.body(),"manifest_observation_ref");
+        }
         /** One explicit normal retirement and independent outer-domain terminal readback. */
         R8GuardLauncher.ControlObservation finish(){
             synchronized(terminalControl){
                 R8GuardLauncher.ControlObservation previous=terminalControl.get();if(previous!=null)return previous;
+                if(!retirementAttempted.compareAndSet(false,true))throw blocked("Supervisor retirement outcome was already unresolved");
                 try{
                     reply(client,R8GuardChannel.Command.CLOSE,Json.obj("binding_ref",known(binding),"terminal_evidence_ref",known(finalResource)),deadlineAuthorization,deadline);
                     R8GuardLauncher.ControlObservation observed=launched.observeTerminal(deadline);
@@ -42,7 +56,7 @@ final class R8GuardController {
                 }catch(RuntimeException failure){launched.close();throw failure;}
             }
         }
-        @Override public void close(){finish();}
+        @Override public void close(){if(!retirementAttempted.get())finish();}
     }
     private record FileInput(Input declaration,String identity,BasicFileAttributes extent,R8GuardWorker.InputSlot slot) {}
     private static AicException rejected(String message){return new AicException("E_PERMISSION",message);}
@@ -99,7 +113,7 @@ final class R8GuardController {
             List<R8GuardChannel.Ref> stages=Json.array(observation.get("terminal_stage_refs")).stream().map(R8GuardChannel.Ref::read).toList();
             for(R8GuardChannel.Ref stage:stages)authority.verifyReference(stage,scope);
             Map<String,Object> finalization=reply(client,R8GuardChannel.Command.FINALIZE_WORKER,Json.obj("binding_ref",binding.wire(),"worker_terminal_payload_ref",known(terminal),"managed_ledger_ref",known(managed)),auth,deadline);
-            return new Result(terminal,managed,stages,binding,ref(finalization,"final_resource_evidence_ref"),ref(finalization,"execution_guard_observation_ref"),ready.metadataRoot(),client,auth,launched,deadline,new java.util.concurrent.atomic.AtomicReference<>());
+            return new Result(terminal,managed,stages,binding,ref(finalization,"final_resource_evidence_ref"),ref(finalization,"execution_guard_observation_ref"),ready.metadataRoot(),client,auth,launched,deadline,new java.util.concurrent.atomic.AtomicReference<>(),new java.util.concurrent.atomic.AtomicBoolean());
         }catch(RuntimeException failure){client.close();throw failure;}
     }
     private static void importFile(FileInput file,R8GuardChannel.Client client,Authority authority,R8Policy.Grant grant,R8GuardChannel.Ref binding,R8GuardChannel.Ref reservation,R8GuardChannel.Ref auth,long deadline){
@@ -152,8 +166,9 @@ final class R8GuardController {
         @Override public byte[] readVerifiedMetadata(R8GuardChannel.Ref ref,long max,R8GuardChannel.Scope scope){
             same(ready.controllerScope(),scope,"metadata scope");requireRoot();
             if(ref.sizeBytes()>max||ref.sizeBytes()>grant.profile().cap("artifact_bytes"))throw new AicException("E_LIMIT","Controller metadata read exceeds approved extent");
-            Path path=ready.metadataRoot().resolve(ref.location()).normalize();
-            if(!path.startsWith(ready.metadataRoot())||!path.getParent().equals(ready.metadataRoot()))throw rejected("Reference outside exact protected stage");
+            Path path=ready.metadataRoot().resolve(R8EvidenceStore.relative(ref.location())).normalize();
+            if(!path.startsWith(ready.metadataRoot())||path.equals(ready.metadataRoot()))throw rejected("Reference outside exact protected stage");
+            R8Policy.stableFileIdentity(path);
             grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,path,true);byte[] bytes=R8FileIdentity.read(path,ref.sizeBytes());
             same(ref.sizeBytes(),(long)bytes.length,"actual reference extent");same(ref.sha256(),Archive.sha256(bytes),"actual reference digest");requireRoot();return bytes;
         }

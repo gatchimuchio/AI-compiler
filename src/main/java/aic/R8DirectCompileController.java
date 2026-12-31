@@ -145,6 +145,11 @@ final class R8DirectCompileController {
             long total=0;for(var input:inputs)total=Math.addExact(total,input.sizeBytes());
             require(total<=limits.cap("aggregate_input_bytes"),"E_LIMIT","Declared compile input exceeds aggregate input cap");
             Map<String,byte[]> requestMetadata=new LinkedHashMap<>();
+            String requestedOutput=plan.exactRequest()==null?plan.output().toString():Json.text(plan.exactRequest().get("output_path"));
+            requestMetadata.put("compile-output-destination",Json.canonicalBytes(Json.obj("kind","DIRECT_COMPILE_DESTINATION",
+                    "requested_path",requestedOutput,"controller_cwd",Path.of("").toAbsolutePath().normalize().toString(),
+                    "absolute_path",plan.output().toString(),"parent_path",plan.output().getParent().toString(),
+                    "parent_identity",R8FileIdentity.identity(plan.output().getParent())),limits.cap("per_file_bytes")));
             byte[] optimization=plan.optimization().bytes();
             // Configuration is exact control metadata, not a model/candidate substitution.
             if(!plan.optimization().path().getParent().equals(ledger.root()))grant.requireRoot(R8Policy.RootAccess.READ_ONLY,plan.optimization().path(),true);
@@ -181,7 +186,11 @@ final class R8DirectCompileController {
                 startObserved=true;
                 try(R8GuardController.Result result=R8GuardController.run(launched,grant,inputs,requestMetadata,deadline)){
                     CompileResult response=terminal(plan,result,run);
-                    result.finish();return response;
+                    try{result.finish();return response;}
+                    catch(RuntimeException retirement){
+                        if(!"PRESENT".equals(response.resultRef().wire().get("availability")))throw retirement;
+                        return withPublicationWarning(response,"Independent supervisor terminal evidence became unavailable after observed commit");
+                    }
                 }
             }
         }catch(R8GuardLauncher.LaunchFailure failure){
@@ -227,10 +236,56 @@ final class R8DirectCompileController {
         return response(emit,List.of(),status,classification,exit,R8Product.Stage.REQUEST_CHECK,code,failure.getMessage(),absent(),false);
     }
     private static Map<String,Object> verified(Path root,R8GuardChannel.Ref ref,String schema,String definition){
-        Path relative=Path.of(ref.location());require(!relative.isAbsolute()&&relative.getNameCount()==1&&relative.equals(relative.normalize()),"E_ARTIFACT_CONFLICT","Actual terminal ref outside private stage");
-        byte[] bytes=R8FileIdentity.read(root.resolve(relative),Math.min(CONTROL_METADATA_LIMIT,ref.sizeBytes()));
+        Path relative=R8EvidenceStore.relative(ref.location());Path actualPath=root.resolve(relative);
+        require(actualPath.normalize().startsWith(root),"E_ARTIFACT_CONFLICT","Actual terminal ref outside private stage");
+        R8Policy.stableFileIdentity(actualPath);
+        byte[] bytes=R8FileIdentity.read(actualPath,Math.min(CONTROL_METADATA_LIMIT,ref.sizeBytes()));
         require(bytes.length==ref.sizeBytes()&&Archive.sha256(bytes).equals(ref.sha256()),"E_ARTIFACT_CONFLICT","Actual terminal evidence content differs");
         Map<String,Object> actual=Json.object(Json.parse(bytes));if(schema!=null)R8Schema.ofAsset(schema).validate(definition,actual);return actual;
+    }
+    private static R8GuardChannel.Ref guardRef(R8EvidenceStore.ContentRef ref){
+        require(ref.present(),"E_ARTIFACT_CONFLICT","Actual publication reference absent");
+        return new R8GuardChannel.Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());
+    }
+    private static CompileResult withPublicationWarning(CompileResult prior,String message){
+        Map<String,Object> result=new LinkedHashMap<>(prior.response());
+        List<Object> diagnostics=new ArrayList<>(Json.array(result.get("diagnostics")));
+        diagnostics.add(R8StageJournal.Diagnostic.simple(R8Product.Stage.RESULT_COMMIT,"E_ENFORCEMENT_UNAVAILABLE","PUBLICATION",R8StageJournal.Severity.WARNING,
+                message,R8EvidenceStore.ContentRef.read(result.get("result_ref")),R8StageJournal.Effects.OBSERVED).wire());
+        result.put("diagnostics",diagnostics);return new CompileResult(result);
+    }
+    private static CompileResult publish(Plan plan,R8GuardController.Result observed,Map<String,Object> worker,String run){
+        R8GuardChannel.Ref receipt=observed.publish(plan.output());
+        Map<String,Object> actual=verified(observed.metadataRoot(),receipt,null,null);
+        require("ACTUAL_DIRECT_COMPILE_PUBLICATION".equals(actual.get("kind"))&&worker.get("identity").equals(actual.get("identity")),
+                "E_ARTIFACT_CONFLICT","Actual publication observation identity differs");
+        Map<String,Object> output=Json.object(actual.get("actual_output")),marker=Json.object(actual.get("actual_manifest"));
+        require(plan.output().toString().equals(output.get("destination")),"E_ARTIFACT_CONFLICT","Actual output destination differs");
+        R8EvidenceStore.ContentRef published=R8EvidenceStore.ContentRef.read(actual.get("manifest_ref"));
+        if(!published.present()){
+            boolean conflict="CONFLICT".equals(output.get("state"))||"CONFLICT".equals(marker.get("state"));
+            String diagnostic=marker.get("diagnostic") instanceof String value?value:"E_RESULT_COMMIT";
+            boolean expired="E_DEADLINE".equals(diagnostic)&&!"COMMITTED".equals(output.get("state"));
+            return response(plan.emit(),plan.profiles(),conflict?"CONFLICT":expired?"TIMEOUT":"UNKNOWN",
+                    conflict?"RESULT_PUBLICATION_CONFLICT":expired?"TIMEOUT":"UNKNOWN",conflict?3:4,R8Product.Stage.RESULT_COMMIT,
+                    diagnostic,"Actual output placement "+output.get("state")+"; ordinary result marker "+marker.get("state"),
+                    R8EvidenceManifest.guardRef(receipt.wire()),true);
+        }
+        require(Boolean.TRUE.equals(actual.get("output_verified"))&&"COMMITTED".equals(output.get("state"))&&"COMMITTED".equals(marker.get("state"))
+                &&published.sha256().equals(marker.get("sha256"))&&observed.metadataRoot().resolve(R8EvidenceStore.relative(published.location())).toString().equals(marker.get("destination")),
+                "E_ARTIFACT_CONFLICT","Actual marker or output placement not verified");
+        Map<String,Object> manifest=verified(observed.metadataRoot(),guardRef(published),R8EvidenceStore.EVIDENCE_SCHEMA,"Manifest");
+        require(run.equals(Json.object(manifest.get("identity")).get("run_id"))&&worker.get("identity").equals(manifest.get("identity")),
+                "E_ARTIFACT_CONFLICT","Actual committed manifest belongs to another run");
+        R8EvidenceStore.ContentRef staged=R8EvidenceStore.ContentRef.read(actual.get("staged_result_ref")),artifact=R8EvidenceStore.ContentRef.read(actual.get("output_ref"));
+        require(staged.wire().equals(manifest.get("result_ref"))&&artifact.sha256().equals(output.get("sha256")),
+                "E_ARTIFACT_CONFLICT","Actual committed staged result or output identity differs");
+        Map<String,Object> result=new LinkedHashMap<>(verified(observed.metadataRoot(),guardRef(staged),CompileRequest.SCHEMA,"CommandResponse"));
+        require("COMPILED".equals(result.get("status"))&&List.of(artifact.wire()).equals(result.get("artifacts")),"E_ARTIFACT_CONFLICT","Actual published response projection differs");
+        result.put("result_ref",published.wire());
+        result.put("evidence_ref",actual.get("post_commit_observation_ref"));
+        CompileResult response=new CompileResult(result);
+        return Boolean.TRUE.equals(actual.get("post_evidence_complete"))?response:withPublicationWarning(response,"Actual committed manifest exists; separate post-commit evidence incomplete");
     }
     private static CompileResult terminal(Plan plan,R8GuardController.Result observed,String run){
         String guardSchema="DP20_RevisedGuardProtocol.schema.json";
@@ -262,7 +317,7 @@ final class R8DirectCompileController {
             case FAIL->response(plan.emit(),plan.profiles(),stage==R8Product.Stage.PARSE_VALIDATE?"FAILED_SEMANTIC":"FAILED_BUILD",stage==R8Product.Stage.PARSE_VALIDATE?"SEMANTIC_FAIL":"BUILD_EXECUTION_FAILURE",stage==R8Product.Stage.PARSE_VALIDATE?5:3,stage,code,detail,terminal,true);
             case CONFLICT->response(plan.emit(),plan.profiles(),"CONFLICT","PRE_EFFECT_CONFLICT",2,stage,code,detail,terminal,true);
             case INCONCLUSIVE->response(plan.emit(),plan.profiles(),"INCONCLUSIVE","INCONCLUSIVE",4,stage,code,detail,terminal,true);
-            case PASS->response(plan.emit(),plan.profiles(),"BLOCKED","BLOCKED",4,R8Product.Stage.RESULT_COMMIT,"E_ENFORCEMENT_UNAVAILABLE","Actual normal result publication has not been established",terminal,true);
+            case PASS->publish(plan,observed,worker,run);
             default->response(plan.emit(),plan.profiles(),"UNKNOWN","UNKNOWN",4,stage,code,detail,terminal,true);
         };
     }

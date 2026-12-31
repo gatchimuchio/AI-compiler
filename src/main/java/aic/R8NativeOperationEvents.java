@@ -14,7 +14,7 @@ import static aic.R8NativeGuardLowering.*;
 final class R8NativeOperationEvents {
     private static final String AD="NativeAtomicObservationDirectory",AE="NativeAtomicObservation",AC="NativeActorClockState";
     static final long PREPARED=1,STARTED=2,KNOWN=3,UNKNOWN=4,NOT_STARTED=5;
-    static final long ALLOC=1,FREE=2,DERIVE=3,LEASE=4,DYNAMIC=5,ORDINARY=6,PRIVATE_PACKET_ALLOC=7,PRIVATE_PACKET_RELEASE=8,EMPTY_SCOPE_RETIRE=9,ADDRESS=10,TASK_CHECKPOINT=11,CLEANUP_EXIT=12,PRIVATE_HELPER_RETURN=13;
+    static final long ALLOC=1,FREE=2,DERIVE=3,LEASE=4,DYNAMIC=5,ORDINARY=6,PRIVATE_PACKET_ALLOC=7,PRIVATE_PACKET_RELEASE=8,EMPTY_SCOPE_RETIRE=9,ADDRESS=10,TASK_CHECKPOINT=11,CLEANUP_EXIT=12,PRIVATE_HELPER_RETURN=13,PRIVATE_CALL_ADMISSION=14;
     static final int MEMORY_PAYLOAD=144;
     record Roots(Reg guard,Reg atomic,Reg atomicGate,Reg actorBase,Reg actorCapacity,Reg memoryBase,Reg memoryCapacity,
                  Reg charge,Reg clockBase,Reg clockSlots,Reg clockEntries,Reg atomicCapacity){}
