@@ -494,3 +494,7 @@
 {"種類":"DESIGN_PREPARATION_ASSET","状態":"DESIGN_DRAFT_OR_BASELINE","ref":{"path":"docs/r8-design/README.md","sha256":"9d3a8d3c095aaa3f2bcc3da1969b15c5a134d29075cedc1e141d28bc96ec6dbf"}}
 {"種類":"DESIGN_PREPARATION_ASSET","状態":"DESIGN_DRAFT_OR_BASELINE","ref":{"path":"docs/r8-design/RequirementTrace.jsonl","sha256":"709389de33dd22cbb14122273b7c16d5d7700a422c631e25e008de17b59e905e"}}
 {"種類":"DESIGN_ASSET","状態":"CONCRETE_DESIGN_ASSET_NOT_FORMAL_HANDOFF","ref":{"path":"docs/r8-design/TypeSchema.concrete.jsonl","sha256":"91367dd6aeb3e5d50b1a07092d8d840429d691217cbe4492af8c1782025fd3cc"}}
+{"種類":"DESIGN_ASSET","状態":"CONCRETE_DESIGN_ASSET_NOT_FORMAL_HANDOFF","ref":{"path":"docs/r8-design/DP15_MachOExternalArtifactReexportBinding.jsonl","sha256":"63ff7bcd0ef13a5f375a6479055f115e3462654dea3607638d652f39baa92c9b"}}
+{"種類":"DESIGN_ASSET","状態":"FORMAL_DESIGN_BASIS_NOT_PRODUCT_IMPLEMENTATION","ref":{"path":"docs/r8-design/DP15_FinalDesignClosure_r2.json","sha256":"7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa"}}
+{"種類":"DESIGN_ASSET","状態":"DP24_REAUDIT_NOT_PRODUCT_IMPLEMENTATION","ref":{"path":"docs/r8-design/DP24_CurrentDesignGateAudit_r2.json","sha256":"e0380c978f5664a58e017a0b1586ab6e60b0eba6921b0bfecbbb306294d455c9"}}
+{"種類":"DESIGN_ASSET","状態":"FORMAL_DESIGN_BASIS_NOT_PRODUCT_IMPLEMENTATION","ref":{"path":"docs/r8-design/DP24_FinalDesignClosure_r2.json","sha256":"03782b100f990f832c7fe68b7333bc227d33fd777c3b3ef151d0d4c563d3ce2c"}}

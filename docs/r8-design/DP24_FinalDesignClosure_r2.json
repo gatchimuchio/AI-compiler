@@ -1,0 +1,249 @@
+{
+  "id": "DP24-FINAL-DESIGN-CLOSURE",
+  "subject": "AICompiler",
+  "state": "COMPLETED_LOCAL_GLOBAL_DESIGN_CONTRACT_PENDING_HANDOFF_SERIALIZATION",
+  "scope": "All 25 DP contracts and complete R8 scope, exact final design basis.",
+  "formal_dependencies": [
+    {
+      "id": "DP00",
+      "path": "docs/r8-design/DP00.jsonl",
+      "sha256": "4ae16aa32251154951d62622a774891e8f364ceb58688a7968bbec8cfb7ec875"
+    },
+    {
+      "id": "DP01",
+      "path": "docs/r8-design/DP01_ProfileRegistry.json",
+      "sha256": "9eda08de9e1c4e7bb634a05c8edbcd9d9a95c8e09bdecd25d2bc66a4ea06fc5a"
+    },
+    {
+      "id": "DP20",
+      "path": "docs/r8-design/DP20_LocalDesignClosure.json",
+      "sha256": "1db41fc7768bad85cf14679113f58476d206aa60bc0ae1cde474c7599ac48eb3"
+    },
+    {
+      "id": "DP19",
+      "path": "docs/r8-design/DP19_LocalDesignClosure.json",
+      "sha256": "1b445a96d48ea865bbe8649eb45a87b53137e9f76480cd354bdf14e16e2f268b"
+    },
+    {
+      "id": "DP02",
+      "path": "docs/r8-design/DP02_FinalDesignClosure.json",
+      "sha256": "e7494dd0b133a8334c87b3743c31e510e084ccf8f2875a008eac0d825ce82367"
+    },
+    {
+      "id": "DP04",
+      "path": "docs/r8-design/DP04_FinalDesignClosure.json",
+      "sha256": "87a37b58c80c1412b24365969172e3d347092b22245c58c54d4014fa13e04c5d"
+    },
+    {
+      "id": "DP03",
+      "path": "docs/r8-design/DP03_FinalDesignClosure.json",
+      "sha256": "6cae1430c1520866708d00ea48c7cab17fe2c11dc22be45daddf015b0fb87f1c"
+    },
+    {
+      "id": "DP05",
+      "path": "docs/r8-design/DP05_FinalDesignClosure.json",
+      "sha256": "ac46025642c4cfde70abf4def11c9fcf674d1327bcc766623630ee0df80f4b49"
+    },
+    {
+      "id": "DP06",
+      "path": "docs/r8-design/DP06_FinalDesignClosure.json",
+      "sha256": "7b556f1e5cf7907d2f037a7ec0edb5252a1842e3b479d9b58e1b84b304e08145"
+    },
+    {
+      "id": "DP07",
+      "path": "docs/r8-design/DP07_FinalDesignClosure.json",
+      "sha256": "bd864c91c1ef1be7e8f7b592e54ef620ca503f03325a97128e9abf62b270ac65"
+    },
+    {
+      "id": "DP08",
+      "path": "docs/r8-design/DP08_FinalDesignClosure.json",
+      "sha256": "265572e186f8a6866b5bc441318340896f7b13f825a3a01ac180687376086484"
+    },
+    {
+      "id": "DP09",
+      "path": "docs/r8-design/DP09_FinalDesignClosure.json",
+      "sha256": "8dd76b3a6e187a14d3d98f14680139c880c01ffa31c0b337fe0ee32926b6ed43"
+    },
+    {
+      "id": "DP10",
+      "path": "docs/r8-design/DP10_FinalDesignClosure.json",
+      "sha256": "656a97248a7059a20115a866560c234998e84d84a2e51c178465666725d152dc"
+    },
+    {
+      "id": "DP11",
+      "path": "docs/r8-design/DP11_FinalDesignClosure.json",
+      "sha256": "21f93d8f72208eb332e4d4d137f8df8ef3cb03742634aa83f50119e7f2f6ff2e"
+    },
+    {
+      "id": "DP12",
+      "path": "docs/r8-design/DP12_FinalDesignClosure.json",
+      "sha256": "b2ad50dfd94525fd056405b2b184191c0cbe87ba291fe1b1393d994e05f96510"
+    },
+    {
+      "id": "DP17",
+      "path": "docs/r8-design/DP17_FinalDesignClosure.json",
+      "sha256": "5f41856128349120335f43fdfa1ecbb0716f2856d9e9b4b03a25dab937611a9f"
+    },
+    {
+      "id": "DP13",
+      "path": "docs/r8-design/DP13_FinalDesignClosure.json",
+      "sha256": "c0b8680f2e4b9472801d1220cbb3c9ea71de5af6d677777426bb24a289767002"
+    },
+    {
+      "id": "DP14",
+      "path": "docs/r8-design/DP14_FinalDesignClosure.json",
+      "sha256": "dacc1144c8d1660550343470da0d9f23d459896e2e8e87453fd4d4800537f148"
+    },
+    {
+      "id": "DP15",
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa"
+    },
+    {
+      "id": "DP22",
+      "path": "docs/r8-design/DP22_FinalDesignClosure.json",
+      "sha256": "4dc51601ca4fb9c6057c9ab0809483fcf12ce722599f3f715887ade752a8ba16"
+    },
+    {
+      "id": "DP16",
+      "path": "docs/r8-design/DP16_FinalDesignClosure.json",
+      "sha256": "838d22e076d85acc4f6fbbe47f278353353e52db2a6af5012f229798a8924b1d"
+    },
+    {
+      "id": "DP18",
+      "path": "docs/r8-design/DP18_FinalDesignClosure.json",
+      "sha256": "820b23a6ba6bd1e3bcec0a39af83e7572047b22ea7f3d8b40d4838ba6feb4ff3"
+    },
+    {
+      "id": "DP21",
+      "path": "docs/r8-design/DP21_FinalDesignClosure.json",
+      "sha256": "77a85b0d4aea6a38e79bb392366e26439a608a5a72e3b1a825111527c663e01c"
+    },
+    {
+      "id": "DP23",
+      "path": "docs/r8-design/DP23_FinalDesignClosure.json",
+      "sha256": "f2f33ae42ca8f68ecae7c3a38bb553664a8ba5d9c3d26623ddee4313138cd08b"
+    }
+  ],
+  "assets": [
+    {
+      "path": "docs/r8-design/DP24_FinalTraceAudit.json",
+      "sha256": "d01e245414e6e0261ecd76591fbb7c972dbff384c5ccbf02e4e3c3dff578fd0f"
+    },
+    {
+      "path": "docs/r8-design/DP24_FinalDesignRuleCoverage.jsonl",
+      "sha256": "598a976c7a55de0d04c14790d5a5e4f1180fc918611a65ba8d55e34e23575988"
+    },
+    {
+      "path": "docs/r8-design/DP24_FinalRequirementDesignTrace.jsonl",
+      "sha256": "0cac03ca3e8f8e868e1c7a4523976b5b9d2cbba62ec4b7e9b0cd6ebf0565cba1"
+    },
+    {
+      "path": "docs/r8-design/DP24_DesignConsistencyAudit.jsonl",
+      "sha256": "9ebc380b3cfe72df1a4a858a48de43e3a3c51219f0bb927007c6a10c7abe30a4"
+    },
+    {
+      "path": "docs/r8-design/DP24_AdoptedAuthorityCoverage.jsonl",
+      "sha256": "38e762ac0cb331f0ec5e92350a425150befb52efe0eb0242eda7a18a611bf8c2"
+    },
+    {
+      "path": "docs/r8-design/DP24_FinalTargetRegistry.jsonl",
+      "sha256": "5a384c5ac5397c9f47e36cc699aa4991d93590df81dee55e5ba60f7c93453cd5"
+    },
+    {
+      "path": "docs/r8-design/DP24_FinalHostRegistry.jsonl",
+      "sha256": "8bcb947c740302efed1de62c6c59905c5cdff2ce8c2aacfcaa8a84345197844e"
+    },
+    {
+      "path": "docs/r8-design/DP24_FinalCapabilityBindings.jsonl",
+      "sha256": "72c3ae9f65a5342d67d0f6f7b408363585565e329453256d18412013c5addcc9"
+    },
+    {
+      "path": "docs/r8-design/DP24_FinalFormatRegistry.jsonl",
+      "sha256": "ccf6fb25abb8ea58cdafdc9a2b1b9aa416f04a81b33d4d1d7fe7d66f807fc49c"
+    },
+    {
+      "path": "docs/r8-design/DP24_ExternalEntryConditions.jsonl",
+      "sha256": "d35afeb359e76a5f141ced45ace2d7fe1a19b330b06b7bb6f117997867002cd2"
+    },
+    {
+      "path": "docs/r8-design/DP24_HandoffContracts.candidate.schema.json",
+      "sha256": "549ff27f4f3875cf677bf10e7bf100138e5acc2760f1606ef308695718919b12"
+    },
+    {
+      "path": "docs/r8-design/DP24_HandoffAuditContract.jsonl",
+      "sha256": "f6db6d082e0b4c718eab430997283646135b57af3fbf6beee0eb90a507876594"
+    },
+    {
+      "path": "docs/r8-design/DP24_HandoffPrerequisites.jsonl",
+      "sha256": "170ff7d69081e3029e84c84596ecbc996c86f1ec102d6b483a73a01c95f144eb"
+    },
+    {
+      "path": "docs/r8-design/DP24_NormativeSourceManifest.jsonl",
+      "sha256": "9ff367ec03cfa6f23c03db3e9564dea0b8fc2d8c9c23170eb074d86d0c36443f"
+    },
+    {
+      "path": "docs/r8-design/DP24_HistoricalSourceRefAudit.jsonl",
+      "sha256": "37f3232911ec0ba3bd00b2f853f794ce7fea456ea48b9c0c260dfc8445d24ac9"
+    },
+    {
+      "path": "docs/r8-design/DP24_LocalClauseEvidenceIndex.jsonl",
+      "sha256": "0610fe288a8a767454d8a398e46692e936c111df9c9e97aa5a88beb7ba19ff43"
+    },
+    {
+      "path": "docs/r8-design/DesignGapResolution.jsonl",
+      "sha256": "cc64a4c9cdda3251d29f2b2f9cca3e35b261a2ebf588f3b5e3dee69f91cf3a3c"
+    },
+    {
+      "path": "docs/r8-design/RequirementTrace.jsonl",
+      "sha256": "709389de33dd22cbb14122273b7c16d5d7700a422c631e25e008de17b59e905e"
+    },
+    {
+      "path": "docs/r8-design/DP24_CurrentDesignGateAudit_r2.json",
+      "sha256": "e0380c978f5664a58e017a0b1586ab6e60b0eba6921b0bfecbbb306294d455c9"
+    },
+    {
+      "path": "docs/r8-design/DP15_MachOExternalArtifactReexportBinding.jsonl",
+      "sha256": "63ff7bcd0ef13a5f375a6479055f115e3462654dea3607638d652f39baa92c9b"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa"
+    }
+  ],
+  "authority": [
+    {
+      "path": "docs/r8/ADOPTION.jsonl",
+      "sha256": "83724f00fa5cedde846db6b623ce4251ccd3fb2203f713562641dfcd1bab5456"
+    },
+    {
+      "path": "docs/r8/R8_Design_Addendum_20261226.jsonl",
+      "sha256": "e57ff31a67c4e3bd08017377b7920fef738ec8fb3a4685ed970f07d6b2d1930f"
+    },
+    {
+      "path": "docs/r8/R8_Design_Amendment_20261227.jsonl",
+      "sha256": "79f9817d48f4be142d99ef9679a013d45808981b254c93dae571243be85cf7b6"
+    },
+    {
+      "path": "docs/r8/R8_Design_Amendment_20261227_ScopedMeaningCard.jsonl",
+      "sha256": "37751d1fb776cdb00bbb3e795b11f3497da38f513226ddff54beed83e7cf7524"
+    }
+  ],
+  "coverage": {
+    "source_design_rules": 217,
+    "source_requirement_clauses": 113,
+    "source_acceptance_assertions": 57,
+    "candidate_design_rules": 217,
+    "candidate_requirement_rows": 170,
+    "record_ref_occurrences_verified": 9030,
+    "unique_record_refs_verified": 1491,
+    "local_review_source_rows": 427,
+    "schema_pointer_refs": 134,
+    "bulk_registry_refs": 57
+  },
+  "unresolved_design_decisions": [],
+  "DesignHandoff": "CONSTRUCT_FROM_VERIFIED_BASIS_COMMIT",
+  "implementation": "NOT_STARTED",
+  "quality": "NOT_RUN",
+  "native_witness": "UNKNOWN"
+}
