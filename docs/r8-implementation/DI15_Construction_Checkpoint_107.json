@@ -1,0 +1,287 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-107",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "0899da3f7ee671e0f16cae9e68bf1933593367d3",
+  "source_commit": "0be27ed3a7f9eda18b6de3a2e63ee07aff1af808",
+  "prior_checkpoint_sha256": "e518c371fa89f293307bda61f94a4df937d675c10b66fec46d4a691a98e4857a",
+  "design_handoff_sha256": "3da92acaf36da77b577b3d4dbd25389352e1e30e32a07afe307d8e3305832d55",
+  "reason": "Connect ordinary Linux actual shared finalizer and public caller-copy lifetimes, plus first ordinary service compiler endpoint.",
+  "design_refs": [
+    {
+      "path": "docs/r8-design/DesignHandoff.json",
+      "sha256": "3da92acaf36da77b577b3d4dbd25389352e1e30e32a07afe307d8e3305832d55",
+      "bytes": 281669
+    },
+    {
+      "path": "docs/r8-design/DesignAssetManifest.jsonl",
+      "sha256": "a7518ecac24f9d1ecc55e1c15e5e476cbc20fa8fc2a2e83537b7176415cdab40",
+      "bytes": 110743
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa",
+      "bytes": 81939
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalLinkAndObservationContract.jsonl",
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea",
+      "bytes": 8962
+    },
+    {
+      "path": "docs/r8-design/DP15_PrivateCallReceiptSupplement.json",
+      "sha256": "5129be25392a911a7aad97659960b89bf738133c662ca7dfb206816482a981a7",
+      "bytes": 36631
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedMacOSGuard.jsonl",
+      "sha256": "fd69c59e390f7279a8457d904707e453bb0b6866b9553e362b4c122ade73a920",
+      "bytes": 6444
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedLinuxGuard.jsonl",
+      "sha256": "7453868c703ce94cc856cd159d62daa5f402c0ad2a97cf101f4a69727d646016",
+      "bytes": 4220
+    },
+    {
+      "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
+      "sha256": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a",
+      "bytes": 13900
+    },
+    {
+      "path": "docs/r8-design/DP18_FinalPublicOperationContract.jsonl",
+      "sha256": "1aaa7179de77fc4bf65be3dc344a6f9fb52da3ee08242175850f7d9535d56cec",
+      "bytes": 17340
+    },
+    {
+      "path": "docs/r8-design/DP18_FinalCliRoutes.jsonl",
+      "sha256": "f77697049355949f37e645ecb93e71e0f0990c7510c7dc892d7692b4186a39e6",
+      "bytes": 7434
+    },
+    {
+      "path": "docs/r8-design/DP18_FinalSourceAcquisition.jsonl",
+      "sha256": "1d1374aaecafad09b00988591826a60bae64f99550ad47510b117777b3df0ade",
+      "bytes": 3233
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedProviderCallGraph.jsonl",
+      "sha256": "a4077cbe7e1d7c49ed5b8b33ee2679b3c9856d0bd71596301c91bd3ae5608709",
+      "bytes": 19272
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeSidecarLayout.jsonl",
+      "sha256": "9b6370d4f48478652254b578263d8d66e726e7aad50136651d65f464c3f246ce",
+      "bytes": 44544
+    },
+    {
+      "path": "docs/r8-design/DP08_FinalNativeRuntimeContract.jsonl",
+      "sha256": "564103c6500b218a7d1ae51d1c129d9b76e395853fa3f77bec4f370e995cb3bf",
+      "bytes": 8292
+    },
+    {
+      "path": "docs/r8-design/DP09_FinalABIClassification.jsonl",
+      "sha256": "dc66b5217241c56bbc130e796ce9af514e4b7f653595dcf5a93d87cfea1fc034",
+      "bytes": 23683
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl",
+      "sha256": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234",
+      "bytes": 31276
+    },
+    {
+      "path": "docs/r8-design/DP15_ServiceTerminalReceiptRolesSupplement.json",
+      "sha256": "8b81f0d5dfe1b35d6208bbbc371a0244909aa31afac59c3bc6ae25462ee4f5a7",
+      "bytes": 4603
+    },
+    {
+      "path": "docs/r8-design/DP15_ServiceTerminalTransportProposalRev2.json",
+      "sha256": "1c45d1212e77d538f6f8c8df45c770be52da90028f906f7ab6823ec61fb896ce",
+      "bytes": 154833
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8InstalledNativePlatform.java",
+      "sha256": "b1e1a714839f429e59787758de9939bdb37c5a6f6abc247885d923e27dc97e9e",
+      "bytes": 17427,
+      "git_sha256": "b1e1a714839f429e59787758de9939bdb37c5a6f6abc247885d923e27dc97e9e",
+      "git_bytes": 17427,
+      "git_blob": "17d9a9519f335b3a80894d19964301cc315ac615"
+    },
+    {
+      "path": "src/main/java/aic/R8InstalledPublicExport.java",
+      "sha256": "49cafc737c9fa0837d37b77e60600440527c44947c5354afa07f8582160b9ba9",
+      "bytes": 31315,
+      "git_sha256": "f67b0e50630cbbbafba7efe6f0346dcf6232357f7a220965e194b81fa6eb1d5d",
+      "git_bytes": 31306,
+      "git_blob": "649a95ee90d1f1db188d4c575e03e64c8bdd8895"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxGuard.java",
+      "sha256": "12edd7c61a7bbd8d44069070bb2d12dff9c9b806151783b757d76e43f409d33b",
+      "bytes": 114766,
+      "git_sha256": "12edd7c61a7bbd8d44069070bb2d12dff9c9b806151783b757d76e43f409d33b",
+      "git_bytes": 114766,
+      "git_blob": "fa03d8713e02fe8cd1b5c6749dadbcad38a2a895"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxInstalledNativeAuthority.java",
+      "sha256": "1c1acce65371fd649ff4309635f2cbf085eef6d9cc1a4fad45a53593d20de21c",
+      "bytes": 38430,
+      "git_sha256": "22f0fac580fedfcdc054daadbac6503e714c3cdfe407740e3201e03b2d6733a0",
+      "git_bytes": 38429,
+      "git_blob": "a89222e02f811bdabc23e9167b39766f83d0137a"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxInstalledRuntimeTables.java",
+      "sha256": "f822b6a03d5a54993782f0739ac5f804e00494d786aaa538f7f5752615750891",
+      "bytes": 42540,
+      "git_sha256": "ed0bb671094a063f702081baf8445ec840aec9619d62c61fae4961174ab29663",
+      "git_bytes": 42538,
+      "git_blob": "dad482f268383cb2376e85780a9dd4253bb67056"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxLinkMeter.java",
+      "sha256": "3783dfe2e1cf8f7cf2075e5f84929a89bdc68088ce934183c5f12bdc2f8ca1e0",
+      "bytes": 109352,
+      "git_sha256": "3783dfe2e1cf8f7cf2075e5f84929a89bdc68088ce934183c5f12bdc2f8ca1e0",
+      "git_bytes": 109352,
+      "git_blob": "061f3ed2b8beba78867971eb889a7fbca51107e9"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxNativeImageWitness.java",
+      "sha256": "c163e990f687b05c3065c0b6685671e03d6034aeeb1e031f104eaa8d21b82e8e",
+      "bytes": 48210,
+      "git_sha256": "c163e990f687b05c3065c0b6685671e03d6034aeeb1e031f104eaa8d21b82e8e",
+      "git_bytes": 48210,
+      "git_blob": "0ce03cd7247957a40c042e9b4c4a48d507d596e1"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxPublicCopyGrants.java",
+      "sha256": "c77fc6c6dd0a847d211735b4b7603977f4e4eb6bab49870a985ba0e261859385",
+      "bytes": 27793,
+      "git_sha256": "3334538d2dfd237ce56e4e2ea656218925d70f133669dedb89089cbba0e9582f",
+      "git_bytes": 27788,
+      "git_blob": "22617f49c33a11ab39b1f73ff2d913da138b51bd"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxStartupEndpoint.java",
+      "sha256": "3fe3261dd46abfa4317420e479bef8bb7d4a12d27782e03e2243f58c7e3bf9ce",
+      "bytes": 53094,
+      "git_sha256": "3fe3261dd46abfa4317420e479bef8bb7d4a12d27782e03e2243f58c7e3bf9ce",
+      "git_bytes": 53094,
+      "git_blob": "41d53551f2cf49614a0848e1544ec2034c9a9520"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxStreamServiceIssuer.java",
+      "sha256": "15bd8d1105087262f5fcd7d2399a5042be1d1da6456707de0894fa41eb2ae801",
+      "bytes": 37877,
+      "git_sha256": "15bd8d1105087262f5fcd7d2399a5042be1d1da6456707de0894fa41eb2ae801",
+      "git_bytes": 37877,
+      "git_blob": "d44e443ae84f3719e65c612ea4f2c194df61c7e4"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeCompilation.java",
+      "sha256": "5e5ab4b9586d49f624c18e5a8a7f29e78b3c994899454b2704c833dad0f63a4c",
+      "bytes": 56036,
+      "git_sha256": "5e5ab4b9586d49f624c18e5a8a7f29e78b3c994899454b2704c833dad0f63a4c",
+      "git_bytes": 56036,
+      "git_blob": "52984fa7fd9a5c4c101cc35c8ef71836438874d3"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeHelperPlans.java",
+      "sha256": "7cc9893a18f96b92420ffb05f1a70f32357e6b333b3de4aeb4b3ddcadd799bfb",
+      "bytes": 58197,
+      "git_sha256": "7cc9893a18f96b92420ffb05f1a70f32357e6b333b3de4aeb4b3ddcadd799bfb",
+      "git_bytes": 58197,
+      "git_blob": "5fc5033846ab558c7c4072ea0a57390e83aaeb2e"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceAdapterCall.java",
+      "sha256": "8f549530fac965c09dd9fa6e7cb5a69fa0d096b927aaff775c6191bc1253dc7e",
+      "bytes": 24970,
+      "git_sha256": "8f549530fac965c09dd9fa6e7cb5a69fa0d096b927aaff775c6191bc1253dc7e",
+      "git_bytes": 24970,
+      "git_blob": "3e08e4dde422722c6375def2bfe2580606eb3a3f"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceConstruction.java",
+      "sha256": "10ab9b716e7122058550e888019faa238570d4659a0e6c047ac30a8e784ffa57",
+      "bytes": 62179,
+      "git_sha256": "10ab9b716e7122058550e888019faa238570d4659a0e6c047ac30a8e784ffa57",
+      "git_bytes": 62179,
+      "git_blob": "2ac9f65472e8adefbe614884016b1942441fbc62"
+    }
+  ],
+  "implemented_scope": [
+    "Linux x86-64/AArch64 SHARED_LIBRARY_CONSUMER ordinary startup now reads the requested shared mapped PT_DYNAMIC and relocated FINI_ARRAY and pins actual FINI entry bytes. At real traced export entry/return and selected finalizer entries/returns, retain kernel-trap GP/stack snapshots, exact mapped loader dependency return addresses, instruction restoration and monotone stop order. At quiescence the existing LOADER fact independently re-derives the exact linked callback population and call contribution from the pinned ELF and checks the retained actual trace. Missing, aliased, unsupported or incomplete observations do not establish loader completion.",
+    "Linux x86-64/AArch64 independent ordinary native RUN reserves caller copy metadata and exact monotone IDs before payload release. At the real export ENTRY, independently observed CALL_SP and pointer carriers, stack bytes, physical mapping and original ABI copy plan admit exact caller STACK slices, leases and initialization bitmap in existing DP08 protected tables, reusing the actual stack charge. The emitted public wrapper consumes those protected rows via FrameAdmission, observes admit/copy-out events, and the actual AFTER stop verifies source/predecessor events, byte readback and retired allocation/lease tombstones. Other target physical grant issuers remain unavailable.",
+    "Linux x86-64/AArch64 io.stream.seek now enters ordinary native compiler serviceInputs. Emits an actual selected service callback symbol/body, pinned four-pointer private HelperPlan, exact argument and result frames, exact provider adapter bindings and generated protected provider/ticket/receipt lookup and stream/typed result assembly. Actual supervisor admission, ticket/typed receipt capture/publication, effect authority and service-handle issuance remain missing; existing startup gate still blocks service payloads. No effect dispatch or runtime success was exercised.",
+    "Integrated changed-source JDK 17 compiler construction and whole clean build.sh completed. Package contains all 616 exact frozen R8 assets, every changed top-level class and source commit metadata. No product native execution, model invocation, lint or independent quality has been performed."
+  ],
+  "construction": {
+    "host": "Windows 11 / WSL Ubuntu 24.04.5 x86_64",
+    "jdk": "javac 17.0.21.1",
+    "command": "bash ./build.sh",
+    "exit_code": 0,
+    "source_commit": "0be27ed3a7f9eda18b6de3a2e63ee07aff1af808",
+    "source_dirty": false,
+    "java_sources": 476,
+    "class_files": 4405,
+    "class_bytes": 25693319,
+    "packaged_artifact": {
+      "path": "build/aic.jar",
+      "sha256": "ebc8a0a2a25d9101a52149f54726bac9c292e548ebd9b53bce47f1ac562d8d2d",
+      "bytes": 19539433
+    },
+    "packaged_r8_assets": {
+      "count": 616,
+      "bytes": 84126313,
+      "sha256_source_mismatches": 0,
+      "duplicate_entries": 0,
+      "handoff_sha256": "3da92acaf36da77b577b3d4dbd25389352e1e30e32a07afe307d8e3305832d55",
+      "new_source_classes_present": true
+    },
+    "product_execution": "NOT_RUN",
+    "native_link": "NOT_RUN",
+    "quality": "NOT_RUN",
+    "additional_construction": "Integrated changed-source Java17 javac exit 0 (1223154 temporary class-directory bytes); initial in-progress subset compiler failures corrected before frozen clean construction."
+  },
+  "mandatory_unimplemented": [
+    "Protected descriptor/active-member global initialization and read-only, TLS, weak/aliased/grouped or non-executable runtime-global cases remain unimplemented.",
+    "Ordinary compile/RUN source and model-backed GENERATE/EDIT/REPAIR, restricted known-failure follow-up, exact preserved base and native build dependencies are connected. Actual model transport still requires independently approved numeric endpoint routes and the exact protected credential visible in worker isolation. Direct editor input/full-symbol approval/independent scope extension, verify/inspect, combined multi-module OBJECT, explicit link options, migration, guarded stdin and bounded cancellation, fresh protected result directory, signing copy/trust, complete failure/reconciliation/publication scope and actual host installation remain required.",
+    "Linux installed authority, protected startup, live native outcome/private-call retention and typed first-denial known settlement are connected at construction level. First Linux seek compiler service emission is connected. Remaining other service providers, actual typed ticket/result/ACK transport, original cleanup/continuation source and partial-failure evidence, nested/out-of-order ring backpressure, immutable phase/event capacity, dynamic arena/table growth, full ABI/ownership/exception/lifecycle/import/static/TLS/global/FFI/service/concurrency coverage. Incomplete private custody can still yield UNKNOWN. No actual native operation has been run.",
+    "Each ordinary Linux x86-64/AArch64 io.stream.seek candidate now has an actual registered compiler-emitted endpoint body, HelperPlan, typed frame layout and protected provider/ticket/receipt lookups. File/stream supervisor executor and stopped callback capture exist. Actual protected site-specific admission/effect reservation/handle and ticket issuance, concrete dispatch handler, physical assembled terminal role capture, publication/ACK, cumulative effect/file reconciliation, rooted path authority and remaining service/host families are required. Service payload startup stays BLOCKED before any unproved effect.",
+    "Linux x86-64 exact adopted TLSDESC group link/relaxation evidence and actual loaded recipe/TLS-slot verification connected. Unrelaxed descriptor independent resolver execution/argument witness remains to be completed, and AArch64/RV64 TLS, other linker relocation/provenance and native loader/ABI coverage required. Wiring supports Linux x86-64/AArch64 installation subject to actual capability and exact link/service/receipt requirements; no target execution result or quality acceptance observed.",
+    "Native model relay retained from CP102; other hosts model/native controller provisioning, RV64 physical controller and retirement, Windows/macOS actual installed startup/terminal sources, all selected SDK/loader/manager/cgroup policy availability and 7-target execution remain open.",
+    "Linux x86-64/AArch64 ordinary RUN now constructs actual shared export/fini entry-return and loader-map source verification and exact public indirect/hidden caller-stack lease grants with event closure. Product runtime remains unverified; unsupported packed relative callback relocations/aliasing, abnormal finalizer paths, event capacity and full scope retirement, managed/pointer/variadic bridges, multi-member union active-case, large-frame probes and external/shared/PE import library paths still require work. Direct EXE FRAME/TLS/UNWIND and typed terminal observation, full AArch64 physical/all-CPU proof and ambiguous virtualized x64 physical provenance remain open. Independent D16 verdict/reference interpreter remains open. Native execution and independent quality NOT_RUN.",
+    "DI16/DI18/DI21/DI23/DI24 remain dependent; formal ImplementationHandoff NOT_CREATED; independent quality NOT_RUN."
+  ],
+  "implementation_handoff": "NOT_CREATED",
+  "quality": "NOT_RUN",
+  "generated_assets_this_checkpoint": [
+    {
+      "classification": "RETAINED_GIT_SOURCE",
+      "scope": "New and amended Java sources",
+      "file_count": 14
+    },
+    {
+      "classification": "RETAINED_CURRENT_IGNORED_BUILD_OUTPUT",
+      "path": "build/aic.jar",
+      "sha256": "ebc8a0a2a25d9101a52149f54726bac9c292e548ebd9b53bce47f1ac562d8d2d",
+      "bytes": 19539433
+    },
+    {
+      "classification": "BUILD_TEMPORARY_REMOVED_BY_BUILD_SCRIPT",
+      "scope": "WSL whole product build and targeted class directories removed by owning scripts; integrated subset 1223154 bytes, image witness subset 86357 bytes."
+    },
+    {
+      "classification": "WINDOWS_RECYCLE_BIN",
+      "scope": "Public copy grant target construction class outputs; original folder absent, owner final disposal pending.",
+      "file_count": 78,
+      "bytes": 724070
+    }
+  ],
+  "resume": "Continue DI15 actual supervisor service admission/dispatch/typed physical terminal capture and ACK, direct EXE typed runtime and FRAME/TLS/UNWIND, remaining global, host/target/ABI capabilities. Retain the actual shared finalization and public-copy construction sources. DI16/DI18/DI21/DI23/DI24 dependent; independent QP/QI remains NOT_RUN until DI24."
+}
