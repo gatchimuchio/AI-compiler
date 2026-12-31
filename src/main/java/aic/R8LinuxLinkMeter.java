@@ -302,7 +302,13 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         void installNativeImageWitness(R8LinuxStartupCoordinator.Target target,R8GuardChannel.Ref loadedBarrier,R8SymbolJson.Checkpoint check)throws IOException{
             gateCall(()->{need(imageWitness==null&&nativeRoot()&&loaderBarrier!=null,"Actual native image witness installation differs");imageWitness=R8LinuxNativeImageWitness.capture(target,witnessIdentity(),witnessProcess(),text(proc.resolve("maps")),loadedBarrier,deadline,check);
                 var installed=(R8HostProviders.HostFacts)entry.spec().control().get("actualInstalledHostFacts");need(installed!=null,"Actual installed native host identity unavailable");Map<String,R8GuardChannel.Ref> facts=new LinkedHashMap<>(R8LinuxNativeHostWitness.capture(imageWitness,target,installed,deadline,check));
-                if(x64)facts.put("cpu",captureX64Cpu(check));hostWitnesses=Map.copyOf(facts);return null;});
+                if(x64)facts.put("cpu",captureX64Cpu(check));hostWitnesses=Map.copyOf(facts);
+                // A known or unresolved mandatory target floor must be detected while payload is held.
+                var os=supervisor().readNativeAdmissionContent(Objects.requireNonNull(facts.get("os")));need(Boolean.TRUE.equals(os.get("complete")),"Actual native OS/kernel/glibc target floor unavailable before payload release");
+                var cpu=supervisor().readNativeAdmissionContent(Objects.requireNonNull(facts.get("cpu")));
+                if(x64){Set<String> observed=new HashSet<>();for(Object feature:Json.array(cpu.get("isa_features")))observed.add(Json.text(feature));need(observed.containsAll(R8Product.current().target(R8Product.Target.T_LX).requiredFeatures()),"Actual mandatory x64 ISA/OS features unavailable before payload release");}
+                else{need("AARCH64_HWCAP_SYSTEM_FEATURES".equals(cpu.get("method"))&&cpu.get("actual_hwcap") instanceof String hwcap&&(Long.parseUnsignedLong(hwcap)&3)==3,"Actual mandatory AArch64 FP/AdvSIMD HWCAP unavailable before payload release");}
+                return null;});
         }
         /** Probe every actual eligible CPU with the held target itself, restoring its exact affinity and code. */
         private R8GuardChannel.Ref captureX64Cpu(R8SymbolJson.Checkpoint check)throws Exception{
