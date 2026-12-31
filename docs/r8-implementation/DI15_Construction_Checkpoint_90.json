@@ -5,7 +5,7 @@
   "state": "IN_PROGRESS",
   "basis_commit": "9f4a578c725b62380ea3f7d7f207c094f417c0ad",
   "source_commit": "97634caa965242e204a2966bd452c05afc809e86",
-  "prior_checkpoint_sha256": "1ac7e12df169bf6e839bf498a8f3029d0dd9ace7e8b78731fc690ccb45514f34",
+  "prior_checkpoint_sha256": "fe68c20fda0874f1ab3b0ed115ac09f50f84f2809ff10442dc733ce00e94958a",
   "design_handoff_sha256": "3da92acaf36da77b577b3d4dbd25389352e1e30e32a07afe307d8e3305832d55",
   "reason": "Integrated native platform backing, receipt, runtime image admission, and deployable R8 resource construction.",
   "design_refs": [
@@ -55,133 +55,177 @@
       "path": "build.sh",
       "sha256": "d7c98381c3770d063a0f575771f65d6729e5e9323a48e3d052c610d3fba4f728",
       "bytes": 5493,
-      "git_blob": "ae8d13c8f0f8837918dcf6ba54b22da5dedbb1d2"
+      "git_blob": "ae8d13c8f0f8837918dcf6ba54b22da5dedbb1d2",
+      "git_sha256": "d7c98381c3770d063a0f575771f65d6729e5e9323a48e3d052c610d3fba4f728",
+      "git_bytes": 5493
     },
     {
       "path": "src/build/java/aic/BuildR8Resources.java",
       "sha256": "2c3b730b9d3a1afba1da867f4a20f0c43f16b7e6ae0c3daaa620462ef3add4e1",
       "bytes": 3571,
-      "git_blob": "be2171175b2d7f83bc5879bc5e62da102b3f9e79"
+      "git_blob": "be2171175b2d7f83bc5879bc5e62da102b3f9e79",
+      "git_sha256": "2c3b730b9d3a1afba1da867f4a20f0c43f16b7e6ae0c3daaa620462ef3add4e1",
+      "git_bytes": 3571
     },
     {
       "path": "src/main/java/aic/R8GuardSupervisor.java",
       "sha256": "d8dff2414b37e1118da3a492123c29d9b4f40d74ca79153634cecdb7b2966e54",
       "bytes": 112147,
-      "git_blob": "221fc1f83d7501d0bd8663d8e2af9886f14084dd"
+      "git_blob": "221fc1f83d7501d0bd8663d8e2af9886f14084dd",
+      "git_sha256": "d8dff2414b37e1118da3a492123c29d9b4f40d74ca79153634cecdb7b2966e54",
+      "git_bytes": 112147
     },
     {
       "path": "src/main/java/aic/R8MacGuard.java",
       "sha256": "2e491a908a85c9c760ff31871faeea106d51fdfb56a46535f19269cd5ecc89f7",
       "bytes": 63025,
-      "git_blob": "8aa7bb2e12e29abcb5cdd311438eec275e3c25aa"
+      "git_blob": "8aa7bb2e12e29abcb5cdd311438eec275e3c25aa",
+      "git_sha256": "2e491a908a85c9c760ff31871faeea106d51fdfb56a46535f19269cd5ecc89f7",
+      "git_bytes": 63025
     },
     {
       "path": "src/main/java/aic/R8MacNative.java",
       "sha256": "dd266ddbdbb1a479ac4d3e26593154a6934a11b7fff6469bb99623ef6ea90ad4",
       "bytes": 27886,
-      "git_blob": "65722700cc9690383d00c5ae9d7b3d0c7aec9d2f"
+      "git_blob": "65722700cc9690383d00c5ae9d7b3d0c7aec9d2f",
+      "git_sha256": "dd266ddbdbb1a479ac4d3e26593154a6934a11b7fff6469bb99623ef6ea90ad4",
+      "git_bytes": 27886
     },
     {
       "path": "src/main/java/aic/R8MacProtectedMapping.java",
       "sha256": "a0a24dca72d63db06cf9caf78450422f33d233a80d25ff6f1df69f36deab7f81",
       "bytes": 45245,
-      "git_blob": "4486669a27daa45930cfea5cc211adbefcd78f8b"
+      "git_blob": "4486669a27daa45930cfea5cc211adbefcd78f8b",
+      "git_sha256": "a0a24dca72d63db06cf9caf78450422f33d233a80d25ff6f1df69f36deab7f81",
+      "git_bytes": 45245
     },
     {
       "path": "src/main/java/aic/R8NativeBootstrapHeap.java",
       "sha256": "4d4e380aa6f62ed2decce25abc96eb593cf9aa209b56153606e81126c41c9439",
       "bytes": 69073,
-      "git_blob": "f59db2f8bd6defcdf4d9cf433cc4da2626afd30d"
+      "git_blob": "f59db2f8bd6defcdf4d9cf433cc4da2626afd30d",
+      "git_sha256": "4d4e380aa6f62ed2decce25abc96eb593cf9aa209b56153606e81126c41c9439",
+      "git_bytes": 69073
     },
     {
       "path": "src/main/java/aic/R8NativeMappedLedgerFactory.java",
       "sha256": "2aa37d1ef88c28f07d9e52951bf74d431730be98beecb67de4343b63c0d8b1e5",
       "bytes": 18998,
-      "git_blob": "cc44823caf1fbef88564cf2cc641f48216051271"
+      "git_blob": "cc44823caf1fbef88564cf2cc641f48216051271",
+      "git_sha256": "5dfc04cfe902937edc39987edf2c855e990284be7f02c110fa34862034a7250e",
+      "git_bytes": 18997
     },
     {
       "path": "src/main/java/aic/R8NativeMappingAuthorities.java",
       "sha256": "28b53d879b0e73c1a622be602190d77d6685288260d089ee532a083b35e134b0",
       "bytes": 80104,
-      "git_blob": "24060f47458430202c89168386956ce24e669ed8"
+      "git_blob": "24060f47458430202c89168386956ce24e669ed8",
+      "git_sha256": "28b53d879b0e73c1a622be602190d77d6685288260d089ee532a083b35e134b0",
+      "git_bytes": 80104
     },
     {
       "path": "src/main/java/aic/R8NativeProcessAuthority.java",
       "sha256": "4d0365c731bfce5c17a30c7bf10bb6672f58a534fefaf16b5b0e4d88f6e5d638",
       "bytes": 50072,
-      "git_blob": "b79711d3849927073bc61039b2a54905299d801c"
+      "git_blob": "b79711d3849927073bc61039b2a54905299d801c",
+      "git_sha256": "4d0365c731bfce5c17a30c7bf10bb6672f58a534fefaf16b5b0e4d88f6e5d638",
+      "git_bytes": 50072
     },
     {
       "path": "src/main/java/aic/R8NativeReceiptRetention.java",
       "sha256": "4f01fac36062075a523a5f9178e4d4c2e9eac60a54b9cd61a3569c77373b9640",
       "bytes": 42502,
-      "git_blob": "d24f1fb0c4fc28a0340bd056e9291f6131aba3c7"
+      "git_blob": "d24f1fb0c4fc28a0340bd056e9291f6131aba3c7",
+      "git_sha256": "4f01fac36062075a523a5f9178e4d4c2e9eac60a54b9cd61a3569c77373b9640",
+      "git_bytes": 42502
     },
     {
       "path": "src/main/java/aic/R8NativeRunCoordinator.java",
       "sha256": "b1cafd7a3830a066e9710d5d8b3ebaba1a846f9c46750c5591bebdab149f33d8",
       "bytes": 9341,
-      "git_blob": "37f36c98ecbf5b2fc7ea1d27030babf971f2ecbc"
+      "git_blob": "37f36c98ecbf5b2fc7ea1d27030babf971f2ecbc",
+      "git_sha256": "b1cafd7a3830a066e9710d5d8b3ebaba1a846f9c46750c5591bebdab149f33d8",
+      "git_bytes": 9341
     },
     {
       "path": "src/main/java/aic/R8NativeRunObservation.java",
       "sha256": "d40d38938d842f14cb8329d864c659b669a58bdbe179caab7bf32fffc1acaa51",
       "bytes": 14902,
-      "git_blob": "b1fa0b3d266a7d5321050051a9ecc97874cedfdd"
+      "git_blob": "b1fa0b3d266a7d5321050051a9ecc97874cedfdd",
+      "git_sha256": "d40d38938d842f14cb8329d864c659b669a58bdbe179caab7bf32fffc1acaa51",
+      "git_bytes": 14902
     },
     {
       "path": "src/main/java/aic/R8NativeRunnerPreparation.java",
       "sha256": "975447fe0ff3b89acdc327d7227f3575a3239042052662dba613654b3c424a64",
       "bytes": 35957,
-      "git_blob": "54bf2ccf9201992bdf567c8c898bf63acc17cc8c"
+      "git_blob": "54bf2ccf9201992bdf567c8c898bf63acc17cc8c",
+      "git_sha256": "975447fe0ff3b89acdc327d7227f3575a3239042052662dba613654b3c424a64",
+      "git_bytes": 35957
     },
     {
       "path": "src/main/java/aic/R8NativeSigning.java",
       "sha256": "2585f4b4aeb5c31f2699cef60448ac0d77ab05beaa5a47d159b0ed98e717e6c7",
       "bytes": 24685,
-      "git_blob": "49e137ed40adbbb5e0e15c88e6b49ba52c7610b6"
+      "git_blob": "49e137ed40adbbb5e0e15c88e6b49ba52c7610b6",
+      "git_sha256": "2585f4b4aeb5c31f2699cef60448ac0d77ab05beaa5a47d159b0ed98e717e6c7",
+      "git_bytes": 24685
     },
     {
       "path": "src/main/java/aic/R8Product.java",
       "sha256": "09b006fa45707db6904adc08ed3ba6959fcfdb119a6f36760a0f3f30c2759c87",
       "bytes": 173320,
-      "git_blob": "60dfccfb392a5282d8d9f7c7157c03a41c3c86f2"
+      "git_blob": "60dfccfb392a5282d8d9f7c7157c03a41c3c86f2",
+      "git_sha256": "09b006fa45707db6904adc08ed3ba6959fcfdb119a6f36760a0f3f30c2759c87",
+      "git_bytes": 173320
     },
     {
       "path": "src/main/java/aic/R8ProtectedActorAuthority.java",
       "sha256": "4839bd8b42d8dc7f44c0b68a375611c9d2c554decd506ae079b2d9753f9d2ec0",
       "bytes": 58934,
-      "git_blob": "01bdd5b2722ae726e590185c35c7ec80f6b954b2"
+      "git_blob": "01bdd5b2722ae726e590185c35c7ec80f6b954b2",
+      "git_sha256": "4839bd8b42d8dc7f44c0b68a375611c9d2c554decd506ae079b2d9753f9d2ec0",
+      "git_bytes": 58934
     },
     {
       "path": "src/main/java/aic/R8RiscvFileAccounting.java",
       "sha256": "c6a9284b4d763b19cc6aa2d08189ff7299b4dd58fbedd38d528972d740812b30",
       "bytes": 19987,
-      "git_blob": "821db4c06c365816435e9d19306ea1e2d069a39e"
+      "git_blob": "821db4c06c365816435e9d19306ea1e2d069a39e",
+      "git_sha256": "c6a9284b4d763b19cc6aa2d08189ff7299b4dd58fbedd38d528972d740812b30",
+      "git_bytes": 19987
     },
     {
       "path": "src/main/java/aic/R8RiscvProtectedMapping.java",
       "sha256": "a40bde5b651df904ea30c8c03223a69ef699abb804759914182b64070bb422f5",
       "bytes": 39540,
-      "git_blob": "ee9619b9ed6566b102880be8ea79cae62b901f2c"
+      "git_blob": "ee9619b9ed6566b102880be8ea79cae62b901f2c",
+      "git_sha256": "a40bde5b651df904ea30c8c03223a69ef699abb804759914182b64070bb422f5",
+      "git_bytes": 39540
     },
     {
       "path": "src/main/java/aic/R8WindowsPrivateReceiptCapture.java",
       "sha256": "43d58fab132461392b6d6434de69235816350753794c34c15200a8eb8d01afe8",
       "bytes": 34360,
-      "git_blob": "11bac8b29d0a30536791d54c64b3e4db7bda8fe0"
+      "git_blob": "11bac8b29d0a30536791d54c64b3e4db7bda8fe0",
+      "git_sha256": "43d58fab132461392b6d6434de69235816350753794c34c15200a8eb8d01afe8",
+      "git_bytes": 34360
     },
     {
       "path": "src/main/java/aic/R8WindowsStartupAllocator.java",
       "sha256": "6dc6243d4d15840c90bd77e76e4a4c588039a0f30178fa1e09504b952f83b903",
       "bytes": 30588,
-      "git_blob": "4ce2101aa14c95b227581f5d9172e981d82f3d52"
+      "git_blob": "4ce2101aa14c95b227581f5d9172e981d82f3d52",
+      "git_sha256": "a8ad997639eb187cfddd0043975c89369117cd57657824ac7cf0d28923ba4273",
+      "git_bytes": 30587
     },
     {
       "path": "src/main/java/aic/R8WindowsStartupCoordinator.java",
       "sha256": "e27c82bc399ee6ca5178b3134666974a5630002c473b06ef930151e7000d0a53",
       "bytes": 24639,
-      "git_blob": "3bc746e2ae1d936bf3e273d1200814b678a796d7"
+      "git_blob": "3bc746e2ae1d936bf3e273d1200814b678a796d7",
+      "git_sha256": "e27c82bc399ee6ca5178b3134666974a5630002c473b06ef930151e7000d0a53",
+      "git_bytes": 24639
     }
   ],
   "implemented_scope": [
@@ -271,5 +315,44 @@
       "original_path_absent": true
     }
   ],
-  "resume": "Complete actual installed Platform and guarded public runtime route, remaining platform-specific lifecycle, receipt, authority, ABI and consumer producers, then close DI15 before dependent implementation units."
+  "resume": "Complete actual installed Platform and guarded public runtime route, remaining platform-specific lifecycle, receipt, authority, ABI and consumer producers, then close DI15 before dependent implementation units.",
+  "historical_checkpoint_ref_corrections": [
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint.json",
+      "previous_recorded_worktree_sha256": "947938c8e3b2d463463376a787fff85b654ecfe5235b4e81a9e9c67185951c69",
+      "committed_lf_sha256": "da48dc8f1a0a6a7b86ef2a453653e6fb3760879cb3be11cda20b12849161353d",
+      "exact_normalized_bytes_confirmed": true
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_85.json",
+      "previous_recorded_worktree_sha256": "bf954098ba84f8f72105b17924e7b13bbde83ff9ea9b92a4dfb4c48bff4c6008",
+      "committed_lf_sha256": "defcb2a9ad0d52aa6768808426cdd98161c9e841e747039657e6fd606ec07d7d",
+      "exact_normalized_bytes_confirmed": true
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_86.json",
+      "previous_recorded_worktree_sha256": "8452ee9cd466b355f4e686377ceb91bb8a506f4cb676e3910ec1e57a792ab178",
+      "committed_lf_sha256": "d4ba8cb6ce9d4cd74e3cdb0fc6c180f0d2b5e9f92bb0add5b37f3e7159cc5ec0",
+      "exact_normalized_bytes_confirmed": true
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_87.json",
+      "previous_recorded_worktree_sha256": "bec39ac9b2d74ba8eefc03ade2b8fc8da552abd65d0092c9975e2db4919c78cf",
+      "committed_lf_sha256": "791ed966abe041026f6b8aacdaa340e99931fba7fdb1a7931114fc27158ab125",
+      "exact_normalized_bytes_confirmed": true
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_88.json",
+      "previous_recorded_worktree_sha256": "68bfa67441bc80910ab70b925479a56f72665bd1db5817e4e1bb7e4d01feecfa",
+      "committed_lf_sha256": "43d8a508fe759c39687d3de72a62e4f7cf14bc5006eec502cedd53a002349db6",
+      "exact_normalized_bytes_confirmed": true
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_89.json",
+      "previous_recorded_worktree_sha256": "1ac7e12df169bf6e839bf498a8f3029d0dd9ace7e8b78731fc690ccb45514f34",
+      "committed_lf_sha256": "fe68c20fda0874f1ab3b0ed115ac09f50f84f2809ff10442dc733ce00e94958a",
+      "exact_normalized_bytes_confirmed": true
+    }
+  ],
+  "historical_checkpoint_ref_basis": "Previous checkpoint bytes and internal historical references retained. Ledger refs now identify committed LF bytes. Each previous recorded hash was independently matched to the existing working-tree file and LF normalization was compared byte-for-byte to its committed blob."
 }
