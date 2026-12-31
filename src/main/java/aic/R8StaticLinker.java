@@ -606,7 +606,17 @@ final class R8StaticLinker {
                     String fingerprint = groupFingerprint(first);
                     for (GroupCandidate group : candidates) require(groupFingerprint(group).equals(fingerprint), "EXACT_MATCH native group normalized bytes or binding dependencies differ");
                 }
-                boolean equivalent = first.equivalence() != null && candidates.stream().allMatch(c -> Objects.equals(c.equivalence(), first.equivalence()));
+                boolean coalescedEquivalent = false;
+                if (first.selection().equals("COALESCED")) {
+                    require(mach(), "Native coalesced atom is only admitted for Mach-O");
+                    for (GroupCandidate group : candidates)
+                        require(coalescedTargetsAreBound(group), "Mach-O coalesced atom has an unproven local dependency outside its atom");
+                    String fingerprint = groupFingerprint(first);
+                    for (GroupCandidate group : candidates)
+                        require(groupFingerprint(group).equals(fingerprint), "Mach-O coalesced atom bytes, layout, or relocation bindings differ");
+                    coalescedEquivalent = true;
+                }
+                boolean equivalent = coalescedEquivalent || first.equivalence() != null && candidates.stream().allMatch(c -> Objects.equals(c.equivalence(), first.equivalence()));
                 List<Candidate> signatureCandidates = candidates.stream().map(GroupCandidate::key).toList();
                 ApprovedSelection choice = findApproval(entry.getKey().nativeName(), signatureCandidates);
                 if (finish && choice == null && !equivalent) throw link("Complete native duplicate group has no exact equivalence or approved choice: " + entry.getKey().nativeName());
@@ -634,7 +644,7 @@ final class R8StaticLinker {
                 List<SectionId> losing = new ArrayList<>();
                 for (GroupCandidate group : candidates) if (group != winner) losing.addAll(group.identities());
                 for (SectionId section : losing) require(discarded.add(section), "Overlapping native group retirements");
-                String proof = choice != null ? choice.proofSha256() : first.equivalence();
+                String proof = choice != null ? choice.proofSha256() : coalescedEquivalent ? groupFingerprint(first) : first.equivalence();
                 decisions.add(new GroupDecision(entry.getKey().nativeName(), first.selection(), winner.identities(), losing, proof, mach()));
                 if (finish && mach()) required.add(new Obligation("NATIVE_GROUP_RESERIALIZATION_REQUIRED", winner.object().unit().id(), winner.id(),
                         "Darwin selected/retired contributions require new exact staged object and metadata rebinding before native link",
@@ -690,7 +700,7 @@ final class R8StaticLinker {
                 List<Map<String, Object>> symbols = new ArrayList<>(), relocations = new ArrayList<>();
                 for (Symbol symbol : object.symbols().values()) if (section.id().equals(symbol.sectionId())) {
                     ExternalKey key = object.externalKeys().get(symbol.id());
-                    symbols.add(Json.obj("native_name", symbol.name(), "binding", symbol.binding(), "visibility", symbol.visibility(), "kind", symbol.kind(),
+                    symbols.add(Json.obj("native_name", group.selection().equals("COALESCED") && symbol.binding().equals("LOCAL") ? null : symbol.name(), "binding", symbol.binding(), "visibility", symbol.visibility(), "kind", symbol.kind(),
                             "offset", Long.toString(symbol.offset()), "size", Long.toString(symbol.size()), "alignment", Long.toString(symbol.alignment()),
                             "external_key", key == null ? null : key.wire()));
                 }
@@ -698,7 +708,8 @@ final class R8StaticLinker {
                     Symbol symbol = object.symbols().get(relocation.targetId()); Object endpoint;
                     if (symbol == null) { Section target = object.sections().get(relocation.targetId()); endpoint = Json.obj("section", target.name(), "kind", target.kind()); }
                     else if (object.externalKeys().containsKey(symbol.id())) endpoint = object.externalKeys().get(symbol.id()).wire();
-                    else endpoint = Json.obj("local_name", symbol.name(), "kind", symbol.kind(), "definition", symbol.definition(),
+                    else endpoint = Json.obj("local_name", group.selection().equals("COALESCED") && symbol.sectionId() != null
+                                    && group.sections().stream().anyMatch(s -> s.id().equals(symbol.sectionId())) ? null : symbol.name(), "kind", symbol.kind(), "definition", symbol.definition(),
                             "section", symbol.sectionId() == null ? null : object.sections().get(symbol.sectionId()).name(), "offset", Long.toUnsignedString(symbol.offset()));
                     relocations.add(Json.obj("offset", Long.toString(relocation.offset()), "kind", relocation.kind(), "form", relocation.form(),
                             "addend", relocation.addend().toString(), "width", relocation.width(), "mask", relocation.mask().toString(16),
@@ -711,6 +722,17 @@ final class R8StaticLinker {
                         "symbols", symbols, "relocations", relocations));
             }
             return Archive.sha256(Json.canonicalBytes(rows, request.maximumBytes()));
+        }
+
+        private boolean coalescedTargetsAreBound(GroupCandidate group) {
+            Set<String> members = new HashSet<>(); for (Section section : group.sections()) members.add(section.id());
+            Validated object = group.object();
+            for (Relocation relocation : object.unit().plan().relocations()) {
+                if (!members.contains(relocation.sectionId()) || members.contains(relocation.targetId())) continue;
+                Symbol target = object.symbols().get(relocation.targetId());
+                if (target == null || !object.externalKeys().containsKey(target.id()) && !members.contains(target.sectionId())) return false;
+            }
+            return true;
         }
 
         private Layout layout(Analysis analysis) {

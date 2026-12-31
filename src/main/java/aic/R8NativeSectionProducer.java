@@ -19,6 +19,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -99,6 +100,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private final Map<String,ContentRef> globalProofs=new LinkedHashMap<>();private final List<ContentRef> globalRefs=new ArrayList<>(),importRefs=new ArrayList<>();
     private final Map<String,R8ConstantData.GlobalImage> staticImages=new LinkedHashMap<>();
     private final Map<String,List<SymbolSpec>> globalAliases=new LinkedHashMap<>();
+    private final Map<String,String> machWeakSectionNames=new LinkedHashMap<>();
     private boolean globalsPrepared;
     private final Map<R8ConstantData.Relocation,R8NativeStaticImportInitialization.Entry> deferredStaticImports=new IdentityHashMap<>();
     private R8NativeStaticImportInitialization.Plan staticImportPlan;
@@ -300,7 +302,6 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private static final String MEDIA_TYPE_JSON="application/json";
     private void nativeGlobalLinkage(String binding){
         require(Set.of("LOCAL","GLOBAL","WEAK").contains(binding),"Unrecognized D10 global linkage");
-        if(binding.equals("WEAK")&&mach())throw unavailable("Actual weak global requires a target-specific coalesced atom plan");
     }
     /** Register actual D10 global declarations before any symbolic constant or static relocation is selected. */
     void prepareGlobals(R8ModuleResolver.ResolvedGraph resolved,R8AggregateDomain.StaticData actual){
@@ -467,14 +468,19 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     /** Freeze target-specific global groups after all module re-export aliases have been registered. */
     void prepareGlobalGroups(R8ModuleResolver.ResolvedGraph resolved){
         mutable();require(globalsPrepared&&nativeModule!=null,"Actual native global owner is not prepared");
-        if(windows())for(var entry:globals.entrySet()){
+        if(windows()||mach())for(var entry:globals.entrySet()){
             check.check();String id=entry.getKey();List<SymbolSpec> symbols=new ArrayList<>();symbols.add(entry.getValue());symbols.addAll(globalAliases.getOrDefault(id,List.of()));
             List<SymbolSpec> weak=symbols.stream().filter(s->s.binding().equals("WEAK")).toList();if(weak.isEmpty())continue;
             if(weak.size()!=1||symbols.stream().anyMatch(s->!s.binding().equals("LOCAL")&&!s.binding().equals("WEAK")))
-                throw unavailable("Independent public weak aliases require distinct COFF COMDAT keys: "+id);
-            SymbolSpec key=weak.get(0);String groupId="coff-weak-data-"+digest(target.id+"/"+nativeModule.key().sourceSha256()+"/"+id);
-            Group group=new Group(groupId,"ANY",key.id(),null);require(globalGroups.putIfAbsent(id,group)==null,"Duplicate actual native global group");
-            ContentRef plan=evidence("coff-weak-global-group",Json.obj("kind","NATIVE_COFF_WEAK_GLOBAL_GROUP","target",target.id,"global_id",id,
+                throw unavailable("Independent public weak aliases require distinct native coalescing keys: "+id);
+            SymbolSpec key=weak.get(0);
+            if(mach()&&(!key.visibility().equals("DEFAULT")||staticImages.get(id).storage().equals("TLS")))
+                throw unavailable("Mach-O weak data requires a public non-TLS coalesced atom: "+id);
+            String format=mach()?"MACH":"COFF";
+            String groupId=format.toLowerCase(Locale.ROOT)+"-weak-data-"+digest(target.id+"/"+nativeModule.key().sourceSha256()+"/"+id);
+            Group group=new Group(groupId,mach()?"COALESCED":"ANY",key.id(),null);require(globalGroups.putIfAbsent(id,group)==null,"Duplicate actual native global group");
+            if(mach())require(machWeakSectionNames.putIfAbsent(group.id(),"__aicw"+digest(key.name()).substring(0,10))==null,"Duplicate Mach-O weak atom identity");
+            ContentRef plan=evidence("weak-global-group",Json.obj("kind","NATIVE_"+format+"_WEAK_GLOBAL_GROUP","target",target.id,"global_id",id,
                     "group_id",group.id(),"selection",group.selection(),"key_symbol_id",key.id(),"native_name",key.name(),
                     "key_declaration_ref",key.source().wire(),"resolved_graph_ref",resolved.graphRef().wire(),"native_link_plan_ref",resolved.nativeLinkPlan().wire(),
                     "static_plan_ref",nativeStaticPlan.wire(),"member_symbol_ids",symbols.stream().map(SymbolSpec::id).toList()));
@@ -696,9 +702,9 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         return function!=null&&function.signature().abi().equals("DP09-PRIVATE-CALL");
     }
     private SymbolSpec globalAddressSymbol(String id){
-        SymbolSpec declared=globals.get(id);Group group=globalGroups.get(id);if(!windows()||group==null)return declared;
+        SymbolSpec declared=globals.get(id);Group group=globalGroups.get(id);if(group==null)return declared;
         List<SymbolSpec> symbols=new ArrayList<>();symbols.add(declared);symbols.addAll(globalAliases.getOrDefault(id,List.of()));
-        return symbols.stream().filter(s->s.id().equals(group.keySymbolId())).findFirst().orElseThrow(()->unavailable("Actual COFF global COMDAT key is unavailable"));
+        return symbols.stream().filter(s->s.id().equals(group.keySymbolId())).findFirst().orElseThrow(()->unavailable("Actual native global coalescing key is unavailable"));
     }
     boolean supportsDefinedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.FUNCTION)return supportsPrivateFunctionAddress(address);
@@ -924,7 +930,13 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         final ByteArrayOutputStream raw;final long maximum;final List<R8DirectEncoder.Range> ranges=new ArrayList<>();final List<String> entityOrder=new ArrayList<>();
         final List<ContentRef> sources=new ArrayList<>();long size,alignment;
         Buffer(String id,String kind,String variant,long alignment,Group group){
-            this.id=id;this.kind=kind;this.variant=variant;this.alignment=alignment;this.group=group;nativeName=nativeName(id,kind,variant);
+            this.id=id;this.kind=kind;this.variant=variant;this.alignment=alignment;this.group=group;
+            if(mach()&&group!=null){
+                require(Set.of("DATA","RODATA").contains(kind)&&group.selection().equals("COALESCED"),
+                        "Mach-O coalescing requires one materialized data atom");
+                String name=machWeakSectionNames.get(group.id());require(name!=null,"Mach-O weak atom lacks its public key spelling");
+                nativeName=new NativeName(name,kind.equals("RODATA")?"__TEXT":"__DATA",permissions(kind,false));
+            }else nativeName=nativeName(id,kind,variant);
             zero=Set.of("BSS","TLS_BSS").contains(kind);raw=zero?null:new ByteArrayOutputStream();
             maximum=zero?budget.cap("artifact_bytes"):store.payloadCapacity(payloadId(id),MEDIA);
         }
@@ -1060,18 +1072,23 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             if(initialized){proof(backing);require(backing.sizeBytes()==size&&MEDIA.equals(backing.mediaType()),"Actual static backing extent differs");}
             List<Object> retainedRelocs=Json.array(row.get("relocations")),protectedFixups=Json.array(row.get("protected_fixups"));
             require(retainedRelocs.size()==image.relocations().size()&&protectedFixups.size()==image.fixups().size()&&Json.array(row.get("active_members")).size()==image.activeMembers().size(),"Actual static field/fixup/active-member population differs");
-            boolean tls=image.storage().equals("TLS"),zero=image.storage().equals("BSS")||tls&&!windows()&&image.initialization()==R8ConstantData.Initialization.TYPED_ZERO&&image.fixups().isEmpty()&&image.activeMembers().isEmpty()&&image.relocations().isEmpty();
-            String kind=tls?(zero?"TLS_BSS":"TLS_DATA"):image.storage();
-            if(zero&&initialized)for(byte value:store.readVerified(backing))require(value==0,"Typed zero static backing contains nonzero bytes");
+            Group group=globalGroups.get(id);
+            boolean tls=image.storage().equals("TLS"),logicalZero=image.storage().equals("BSS")||tls&&!windows()&&image.initialization()==R8ConstantData.Initialization.TYPED_ZERO&&image.fixups().isEmpty()&&image.activeMembers().isEmpty()&&image.relocations().isEmpty();
+            // Mach coalesced atoms must have materialized bytes even for logical BSS.
+            boolean zero=logicalZero&&!(mach()&&group!=null);
+            String kind=tls?(zero?"TLS_BSS":"TLS_DATA"):mach()&&group!=null&&image.storage().equals("BSS")?"DATA":image.storage();
+            if(logicalZero&&initialized)for(byte value:store.readVerified(backing))require(value==0,"Typed zero static backing contains nonzero bytes");
             boolean deferredImports=image.relocations().stream().anyMatch(deferredStaticImports::containsKey);
             boolean runtime=image.runtimeInitializer()!=null||!image.fixups().isEmpty()||!image.activeMembers().isEmpty()||deferredImports;
-            Group group=globalGroups.get(id);if(mach()&&tls&&group!=null)throw unavailable("Mach native weak TLV template and descriptor need actual admitted coalesced atom binding");
+            if(mach()&&tls&&group!=null)throw unavailable("Mach native weak TLV template and descriptor need actual admitted coalesced atom binding");
             String section=group==null?sectionId(kind,ORDINARY):"native-group-"+digest(kind+"/"+group.id()+"/"+id);
             SymbolSpec registered=globals.get(id);String storageSymbol=mach()&&tls?tlsTemplateSymbolId(id):registered.id();
-            ContentRef groupProof=globalGroupProofs.get(id);if(group!=null&&windows())proof(groupProof);
+            ContentRef groupProof=globalGroupProofs.get(id);if(group!=null&&(windows()||mach()))proof(groupProof);
             ContentRef staticProof=evidence("native-static-source",Json.obj("kind","NATIVE_STATIC_TEMPLATE_SOURCE","static_data_plan_ref",actual.evidence().wire(),"global_id",id,"actual_global",row,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"section_id",section,"native_group_ref",groupProof==null?null:groupProof.wire(),"runtime_registration_required",runtime,"native_initialization_state",runtime?"PENDING_TRUSTED_INITIALIZATION":"TYPED_TEMPLATE"));
             globalProofs.put(id,staticProof);
-            ContentRef payload=zero?null:initialized?backing:zeroTemplate(size,"static-preinitialization-template");
+            long physicalSize=mach()&&group!=null?Math.max(1,size):size;
+            ContentRef payload=zero?null:physicalSize!=size?zeroTemplate(physicalSize,"empty-coalesced-atom")
+                    :initialized?backing:zeroTemplate(physicalSize,"static-preinitialization-template");
             Map<String,R8BranchPlacement.DataField> fieldMap=new LinkedHashMap<>();List<Fixup> typedRelocations=new ArrayList<>();
             for(int j=0;j<image.relocations().size();j++){
                 check.check();R8ConstantData.Relocation relocation=image.relocations().get(j);Map<String,Object> retainedField=Json.object(retainedRelocs.get(j));
@@ -1090,7 +1107,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             SymbolSpec nativeStorage=mach()&&tls?internalData(storageSymbol,"TLS",staticProof,Json.obj("global_id",id,"native_metadata_role","TLS_TEMPLATE")):withAttributes(registered,Json.obj("global_id",id,"static_source_ref",staticProof.wire(),"runtime_initialization_pending",runtime));
             List<DataEntity> entities=new ArrayList<>();entities.add(new DataEntity(nativeStorage,0,size,alignment));
             if(!(mach()&&tls))for(SymbolSpec alias:globalAliases.getOrDefault(id,List.of()))entities.add(new DataEntity(withAttributes(alias,Json.obj("global_id",id,"static_source_ref",staticProof.wire(),"runtime_initialization_pending",runtime)),0,size,alignment));
-            contribute(new DataSpec(section,kind,ORDINARY,alignment,size,payload,group,staticProof,entities,List.of(),fieldMap,Map.of(),typedRelocations));
+            contribute(new DataSpec(section,kind,ORDINARY,alignment,physicalSize,payload,group,staticProof,entities,List.of(),fieldMap,Map.of(),typedRelocations));
             List<Map<String,Object>> backingSymbols=new ArrayList<>();
             for(int j=0;j<image.fixups().size();j++){
                 check.check();R8ConstantData.Fixup fix=image.fixups().get(j);Map<String,Object> retainedFix=Json.object(protectedFixups.get(j));
@@ -1198,7 +1215,13 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 require(buffer.raw.size()==buffer.size,"Actual native initial section byte extent differs");
                 store.requirePayloadCapacity(payloadId(buffer.id),MEDIA,buffer.size);payload=store.putBytes(payloadId(buffer.id),MEDIA,buffer.raw.toByteArray());
             }
-            Map<String,Object> attrs=Json.obj("native_source_refs",buffer.sources.stream().map(ContentRef::wire).distinct().toList(),"initial_ranges",buffer.ranges.stream().map(R8DirectEncoder.Range::wire).toList());
+            Map<String,Object> attrs=new LinkedHashMap<>(Json.obj("native_source_refs",buffer.sources.stream().map(ContentRef::wire).distinct().toList(),"initial_ranges",buffer.ranges.stream().map(R8DirectEncoder.Range::wire).toList()));
+            if(mach()&&buffer.group!=null){
+                BoundSymbol key=materialized.get(buffer.group.keySymbolId());
+                require(key!=null&&key.section().equals(buffer.id)&&key.offset()==0&&buffer.size>0&&key.size()<=buffer.size,
+                        "Actual Mach-O weak data key must root one complete materialized atom");
+                attrs.put("atoms",List.of(Json.obj("offset","0","size",Long.toString(buffer.size),"symbol_id",key.spec().id())));
+            }
             ContentRef plan=evidence("native-section-plan",R8ObjectWriter.sectionPlan(buffer.id,buffer.nativeName.name(),buffer.nativeName.segment(),buffer.kind,buffer.alignment,buffer.size,permission,payload,buffer.group,attrs,List.copyOf(buffer.entityOrder),mach()?"MACH_OBJECT_ADDRESS":"SECTION_RELATIVE"));
             R8DirectEncoder.SectionInput input=new R8DirectEncoder.SectionInput(plan,buffer.id,buffer.kind,buffer.alignment,buffer.size,permission,payload,buffer.zero,List.copyOf(buffer.ranges));
             plans.add(input);sizes.put(buffer.id,buffer.size);
