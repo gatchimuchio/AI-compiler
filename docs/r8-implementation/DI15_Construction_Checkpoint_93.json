@@ -1,0 +1,321 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-93",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "95efe24f091c53adc6daf014c2ef5081588831c3",
+  "source_commit": "055b0ee4a93fc32db26ad4888a217f300615b1ac",
+  "prior_checkpoint_sha256": "60d6c789078d787aa1218aba0b6e8a5ead74eaa454cc1373211d756538e8b9bd",
+  "design_handoff_sha256": "3da92acaf36da77b577b3d4dbd25389352e1e30e32a07afe307d8e3305832d55",
+  "reason": "Install actual guard-backed private frame and operation storage and connect target-source admission and build identity to ordinary direct compile; preserve exact archive destination reservation.",
+  "design_refs": [
+    {
+      "path": "docs/r8-design/DesignHandoff.json",
+      "sha256": "3da92acaf36da77b577b3d4dbd25389352e1e30e32a07afe307d8e3305832d55",
+      "bytes": 281669
+    },
+    {
+      "path": "docs/r8-design/DesignAssetManifest.jsonl",
+      "sha256": "a7518ecac24f9d1ecc55e1c15e5e476cbc20fa8fc2a2e83537b7176415cdab40",
+      "bytes": 110743
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa",
+      "bytes": 81939
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalLinkAndObservationContract.jsonl",
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea",
+      "bytes": 8962
+    },
+    {
+      "path": "docs/r8-design/DP15_PrivateCallReceiptSupplement.json",
+      "sha256": "5129be25392a911a7aad97659960b89bf738133c662ca7dfb206816482a981a7",
+      "bytes": 36631
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedMacOSGuard.jsonl",
+      "sha256": "fd69c59e390f7279a8457d904707e453bb0b6866b9553e362b4c122ade73a920",
+      "bytes": 6444
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedLinuxGuard.jsonl",
+      "sha256": "7453868c703ce94cc856cd159d62daa5f402c0ad2a97cf101f4a69727d646016",
+      "bytes": 4220
+    },
+    {
+      "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
+      "sha256": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a",
+      "bytes": 13900
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "build.sh",
+      "sha256": "7232e8565b2d7266e0d2d089bef4bb7bb8041f67f20b68470654e31036823b01",
+      "bytes": 6447,
+      "git_sha256": "7232e8565b2d7266e0d2d089bef4bb7bb8041f67f20b68470654e31036823b01",
+      "git_bytes": 6447,
+      "git_blob": "bf197658b563f9489a3c0bb17258750ccd2c6c44"
+    },
+    {
+      "path": "src/main/java/aic/BuildProvenance.java",
+      "sha256": "ede366f10381f9357d88d5648faf3abc5c603d43f5daad200374431ae81a9157",
+      "bytes": 5358,
+      "git_sha256": "ede366f10381f9357d88d5648faf3abc5c603d43f5daad200374431ae81a9157",
+      "git_bytes": 5358,
+      "git_blob": "542652c5cfce1d5b3e2725be3fe1d9893d19fd60"
+    },
+    {
+      "path": "src/main/java/aic/R8Budget.java",
+      "sha256": "9332f310a6a285f9254938e9f57e636943bbff6338a7f0f56fa542de1246a6fc",
+      "bytes": 27210,
+      "git_sha256": "9332f310a6a285f9254938e9f57e636943bbff6338a7f0f56fa542de1246a6fc",
+      "git_bytes": 27210,
+      "git_blob": "49a07b1a6bc5b460134632dea61ecb0ee302f78c"
+    },
+    {
+      "path": "src/main/java/aic/R8BuildProvenance.java",
+      "sha256": "020ebde7d03d0f23ad6dc547c456c514e1398d300ccf5f8db603b8a5e01cbc17",
+      "bytes": 14924,
+      "git_sha256": "020ebde7d03d0f23ad6dc547c456c514e1398d300ccf5f8db603b8a5e01cbc17",
+      "git_bytes": 14924,
+      "git_blob": "fce00bb8e78336b98de5bbb1697e6c5184d04f48"
+    },
+    {
+      "path": "src/main/java/aic/R8EvidenceStore.java",
+      "sha256": "d0e61db3739e29e46e925eca666026e99590dc24f10753ef8cd3a422c02b6c4b",
+      "bytes": 43981,
+      "git_sha256": "d0e61db3739e29e46e925eca666026e99590dc24f10753ef8cd3a422c02b6c4b",
+      "git_bytes": 43981,
+      "git_blob": "71f3936dcbd382261fd723f672c68af537bf811c"
+    },
+    {
+      "path": "src/main/java/aic/R8GuardAssembly.java",
+      "sha256": "bd0894ec16337d17459ea24ced764e944e04a76a5a4e7d9ac0a085c012eed8b2",
+      "bytes": 34733,
+      "git_sha256": "bd0894ec16337d17459ea24ced764e944e04a76a5a4e7d9ac0a085c012eed8b2",
+      "git_bytes": 34733,
+      "git_blob": "52bf7f27e4304934f32fd3de1d0bcbe0e32a4d2d"
+    },
+    {
+      "path": "src/main/java/aic/R8GuardWorker.java",
+      "sha256": "a279ccab562d891ad451ad3abb5b3404055c9ebf03ca206e391d741a28a426e5",
+      "bytes": 58513,
+      "git_sha256": "a279ccab562d891ad451ad3abb5b3404055c9ebf03ca206e391d741a28a426e5",
+      "git_bytes": 58513,
+      "git_blob": "1bcb5e7631c7dbe7480ed8334bfe9a2ae16a7b12"
+    },
+    {
+      "path": "src/main/java/aic/R8GuardedCompilationWorker.java",
+      "sha256": "beafaebbb283448e33372d44af99f35eb7fb194950ac7b593c7733665a9c6c71",
+      "bytes": 19568,
+      "git_sha256": "beafaebbb283448e33372d44af99f35eb7fb194950ac7b593c7733665a9c6c71",
+      "git_bytes": 19568,
+      "git_blob": "4048b67d0ddc08d5910abdd1f33e208b87213387"
+    },
+    {
+      "path": "src/main/java/aic/R8HostProviders.java",
+      "sha256": "78bc66039b47a12069c2e08036838298ce5edafbd558416cfc7a827b4d425357",
+      "bytes": 39510,
+      "git_sha256": "78bc66039b47a12069c2e08036838298ce5edafbd558416cfc7a827b4d425357",
+      "git_bytes": 39510,
+      "git_blob": "ac2637c38d029c221bdfb004ea10845622407b25"
+    },
+    {
+      "path": "src/main/java/aic/R8InstalledNativeOperations.java",
+      "sha256": "c160af36f61b7df5d4681eda8aa76380a0ff214dc32da4d225b8910e7b87f1a7",
+      "bytes": 9544,
+      "git_sha256": "c160af36f61b7df5d4681eda8aa76380a0ff214dc32da4d225b8910e7b87f1a7",
+      "git_bytes": 9544,
+      "git_blob": "607997c46610851451cbe118aa478f9831ae6073"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeArchive.java",
+      "sha256": "6878d0aab57f6dff2c036d95b6622d83d149a4ec8122d2d44dc56530c72f1a49",
+      "bytes": 62234,
+      "git_sha256": "6878d0aab57f6dff2c036d95b6622d83d149a4ec8122d2d44dc56530c72f1a49",
+      "git_bytes": 62234,
+      "git_blob": "802d92ff2068c7ee0e90a41b27638d533e543f60"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeArenaAllocator.java",
+      "sha256": "2a7fbcc3a30b3181a2093e01a9696879eb1a19993780fc0bf70831365e4aea0d",
+      "bytes": 491143,
+      "git_sha256": "2a7fbcc3a30b3181a2093e01a9696879eb1a19993780fc0bf70831365e4aea0d",
+      "git_bytes": 491143,
+      "git_blob": "3a6662e236c51a6ea4e2cbb21d9373916d9b62a1"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeArenaDispatch.java",
+      "sha256": "0d1c47fe556e6f1216a5b0335d9a83d0ec31e65c4710443a78d1f822f56898ef",
+      "bytes": 59530,
+      "git_sha256": "0d1c47fe556e6f1216a5b0335d9a83d0ec31e65c4710443a78d1f822f56898ef",
+      "git_bytes": 59530,
+      "git_blob": "eee73bc0e000e1f40b43cfb24f1bef466d8ced3b"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeArenaObserver.java",
+      "sha256": "085d3e9172b4be19d56d22644d7af4dfd42e1c31df267efff939f463ad9e11a5",
+      "bytes": 10206,
+      "git_sha256": "085d3e9172b4be19d56d22644d7af4dfd42e1c31df267efff939f463ad9e11a5",
+      "git_bytes": 10206,
+      "git_blob": "2cb06319110a174e62129cb25efe2a54c72665bd"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeCompilerPreflight.java",
+      "sha256": "cc2526a38f0cc78e02d3316dbdf6285043cfa7f58674f8efc27038b816d75828",
+      "bytes": 62089,
+      "git_sha256": "cc2526a38f0cc78e02d3316dbdf6285043cfa7f58674f8efc27038b816d75828",
+      "git_bytes": 62089,
+      "git_blob": "503f09bcd25b984801a9b470468ee9f68c251b76"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeFunctionTransport.java",
+      "sha256": "476b1c968f6abfc95f975e2160c794d5f0ca2381f7ada0f4f1c1da6118ddb16a",
+      "bytes": 161319,
+      "git_sha256": "476b1c968f6abfc95f975e2160c794d5f0ca2381f7ada0f4f1c1da6118ddb16a",
+      "git_bytes": 161319,
+      "git_blob": "aaac261b9699367c7c410c22693a004e5bb6166e"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeHelperPlans.java",
+      "sha256": "9e3731a826cb789d833875195fdeb38d5d6812227569eb0179e61866318d77bc",
+      "bytes": 58113,
+      "git_sha256": "9e3731a826cb789d833875195fdeb38d5d6812227569eb0179e61866318d77bc",
+      "git_bytes": 58113,
+      "git_blob": "bf90a854c81f498f3b801b92fc74bdbab04ef737"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeOperationEvents.java",
+      "sha256": "25495e598e3629d017dc41a37f822f68a16e65c70c54775ff066d774d8068d55",
+      "bytes": 16822,
+      "git_sha256": "25495e598e3629d017dc41a37f822f68a16e65c70c54775ff066d774d8068d55",
+      "git_bytes": 16822,
+      "git_blob": "b04eca7dd1feea8ae186de0baa95b05614b4d7ed"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeOperationGuardRoot.java",
+      "sha256": "4dd3137ea66d82ea1560d4d69c6852585bf28ff98414323a71ed31afccc82e17",
+      "bytes": 6152,
+      "git_sha256": "4dd3137ea66d82ea1560d4d69c6852585bf28ff98414323a71ed31afccc82e17",
+      "git_bytes": 6152,
+      "git_blob": "ed723ea85601e1ea5344f3324c4904087fee9f9d"
+    },
+    {
+      "path": "src/main/java/aic/R8NativePrivateFrameStorage.java",
+      "sha256": "443d1f2f8b1685076183287b6023907bf64e59012c168c60f81886effd170d04",
+      "bytes": 18886,
+      "git_sha256": "443d1f2f8b1685076183287b6023907bf64e59012c168c60f81886effd170d04",
+      "git_bytes": 18886,
+      "git_blob": "4ce36b82285fabf2171bec706ab5c0f2f95c19d3"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeProtectedCalls.java",
+      "sha256": "7951c467b0d3a6cbeb9ec84bfe0438fdb19e03a9cdc6a8ac8b12ff2fa86ea7d5",
+      "bytes": 66082,
+      "git_sha256": "99ab0f5b47b97decc6de0989d8d1928f3ef00a8dafebff18d6e9343e3fe86e55",
+      "git_bytes": 66081,
+      "git_blob": "1989b754fcfe1f050933db36683cdbe4f386b301"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeStackProfilePublisher.java",
+      "sha256": "c5aee94d702f5ec7e054fcd16ac81a90859a89720e497b6bb7d68ea49fe84050",
+      "bytes": 11038,
+      "git_sha256": "c5aee94d702f5ec7e054fcd16ac81a90859a89720e497b6bb7d68ea49fe84050",
+      "git_bytes": 11038,
+      "git_blob": "b76a6060ffb023abe9ee94b633cb5c8bd91644ae"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeStaticArchivePipeline.java",
+      "sha256": "b938e7515523d589e5cf840f67d3f14204846da586968bd67e6025e8c7fbdfed",
+      "bytes": 20913,
+      "git_sha256": "b938e7515523d589e5cf840f67d3f14204846da586968bd67e6025e8c7fbdfed",
+      "git_bytes": 20913,
+      "git_blob": "9fbcbfeec4e566218ef68f71ccdc8dbf98073ce4"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeTargetInstallation.java",
+      "sha256": "c3fe282f87047611fb354e09e1bc6b68ecdb6a34e46702a4e040b11ebd2b0281",
+      "bytes": 22302,
+      "git_sha256": "c3fe282f87047611fb354e09e1bc6b68ecdb6a34e46702a4e040b11ebd2b0281",
+      "git_bytes": 22302,
+      "git_blob": "a37faa9110d7ad5ffbecb6110366d144f2903464"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsArenaBootstrap.java",
+      "sha256": "579804d78289126fe954401e933d22b764c00a90064f0663d83a14291b056ff7",
+      "bytes": 26372,
+      "git_sha256": "579804d78289126fe954401e933d22b764c00a90064f0663d83a14291b056ff7",
+      "git_bytes": 26372,
+      "git_blob": "20b34fb47d602eae746db3f9f802df7d635bf94d"
+    }
+  ],
+  "implemented_scope": [
+    "GuardAssembly publishes exact target ABI/runtime/object format and independently pinned target page, stack, SDK and loader sources for the seven targets; ordinary guarded direct compile now actually selects and checks those sources following semantic validation and retains build identity if available. It refuses LOWER with the missing installed source or missing physical runtime platform. No ordinary native object or executable was produced.",
+    "Compiler JAR metadata records actual javac and jar launcher binary SHA-256 and byte extent, and verifies the fingerprints at compilation boundaries. The guarded direct compile builds a typed basis from actual worker image, host, target, selected format and ISA/ABI assets, accepted graph and dependency records when the target material is admitted.",
+    "Native private frame storage reserves a physical precharged arena interval, assigns distinct AllocationHeader-backed argument/result/bitmap roles against the admitted owner scope, populates and observes protected records, and returns released roles to the actual free interval. Concrete Frames call/entry/helper providers remain unconnected.",
+    "Plain native function return preparation, protected empty-scope retirement inventory and packet-ready closure now emit real protected phase and retirement observations. Managed/control paths require actual providers.",
+    "Windows protected arena bootstrap has actual bounded, charged memory operation, atomic and actor-clock event backing; generated operation binding uses the actual arena and managed atomic lease/scope. Ordinary/address, shared initialization, tagged/fence and event draining remain open.",
+    "Internal static archive generation now computes exact archive extent and reservations before freezing LinkPlan destination_slot; it writes the stored layout into the actual guard-allocated slot, retaining original native object member bytes."
+  ],
+  "construction": {
+    "host": "Windows 11 / WSL Ubuntu 24.04.5 x86_64",
+    "jdk": "javac 17.0.21.1",
+    "command": "bash ./build.sh",
+    "exit_code": 0,
+    "source_commit": "055b0ee4a93fc32db26ad4888a217f300615b1ac",
+    "source_dirty": false,
+    "java_sources": 406,
+    "class_files": 4065,
+    "class_bytes": 22614344,
+    "packaged_artifact": {
+      "path": "build/aic.jar",
+      "sha256": "fbd912f876dff6ad1331b03ca590667242ec8d6e1cc066f130ae22303b28a4fd",
+      "bytes": 18250093
+    },
+    "packaged_r8_assets": {
+      "count": 616,
+      "bytes": 84126313,
+      "sha256_source_mismatches": 0,
+      "duplicate_entries": 0,
+      "guard_supervisor_entrypoint_present": true,
+      "guard_worker_entrypoint_present": true,
+      "handoff_sha256": "3da92acaf36da77b577b3d4dbd25389352e1e30e32a07afe307d8e3305832d55"
+    },
+    "product_execution": "NOT_RUN",
+    "native_link": "NOT_RUN",
+    "quality": "NOT_RUN"
+  },
+  "mandatory_unimplemented": [
+    "Protected descriptor/active-member global initialization and read-only, TLS, weak/aliased/grouped or non-executable runtime-global cases remain unimplemented.",
+    "Ordinary guarded direct compile consumes exact target material and build basis where installed, but LOWER still returns BLOCKED because actual product-owned runtime root admission emitter, physical receipt startup/retention and concrete R8NativeCompilation.Platform are missing. Connect concrete Frames.prepare/call/helper reservation, startup, cleanup/ownership/loan/managed operation sources, direct object/archive/link dispatch for complete resolved module population, and public controller admission/metadata registration and worker launch. Ordinary API/CLI, dependency bundle/import lock/migration producers, run/edit/repair/inspect/verify and SDK/CRT dependency consumers remain open. No native object generation through ordinary product path has been executed.",
+    "Windows arena bootstrap, protected event/clock pools, actual frame-role reservation and release, shared-image private CallPlan receipt capture/drain and plain-return scope retirement are constructed. Actual loader-owned pre-TLS worker root and protected ReceiptMaterial target grant/retention publishing, concrete mapping continuity controller, provider dispatch and operation event drain remain incomplete. Ordinary memory/address/SSA-carrier and ownership/growth/retirement, shared atomic initialization/fence, tagged atomic and native effects still require actual authorities. Actual OS/runtime tests NOT_RUN.",
+    "Linux direct supervisor creation in approved cgroup, independent CPU/RSS/census/stop producer, causal reservation then start admission, and actual compiler control/stream/stage budget integration constructed. Actual systemd supervisorUnit MainPID and manager-client separate-domain binding; native root post-exec gate, target mapping and native child effects; complete Linux birth history and cross-host runtime remain open. Darwin root accounting/dispatch constructed, installed runtime role/endpoint supplier, retirement, continuity and descendant actor completion remain open. Windows/macOS control-plane provisioning remain open.",
+    "RV64 controller-local backing file common-budget accounting is connected. Physical target writes, independent post-exec observation, later host-write ledger reconciliation before release, and actual RV64 native operation remain open.",
+    "Executable dependency closure propagation, optional signing/final-image registry and immutable private plan verification, and separately linked shared-library caller admission are connected. Object/static-library independent consumer, shared runtime execution/observations including installed loader and signature environment, and native ABI witness producers remain incomplete.",
+    "DI16/DI18/DI21/DI23/DI24 remain dependent; formal ImplementationHandoff NOT_CREATED; independent quality NOT_RUN."
+  ],
+  "implementation_handoff": "NOT_CREATED",
+  "quality": "NOT_RUN",
+  "generated_assets_this_checkpoint": [
+    {
+      "path": "build/aic.jar",
+      "sha256": "fbd912f876dff6ad1331b03ca590667242ec8d6e1cc066f130ae22303b28a4fd",
+      "bytes": 18250093,
+      "classification": "RETAINED_CURRENT_IGNORED_BUILD_OUTPUT"
+    },
+    {
+      "classification": "BUILD_TEMPORARY_REMOVED_BY_BUILD_SCRIPT",
+      "scope": "Successful WSL Java construction and resource staging; independent target-source javac temporary removed by agent"
+    },
+    {
+      "classification": "RECYCLE_BIN_MOVED",
+      "scope": "Native operation agent targeted Java construction directories, originals absent and recycle entries verified by agent",
+      "file_count": 263,
+      "bytes": 1528650
+    }
+  ],
+  "resume": "Priority 1: implement controller-to-supervisor protected metadata/launch registration and actual worker startup through normal public compile; priority 2: publish physical loader root plus frame/receipt providers and connect product-native platform and complete build dispatch. DI15 remains IN_PROGRESS; continue through formal DI24 before independent quality."
+}
