@@ -33,6 +33,17 @@ final class R8NativeRunCoordinator {
 
     static Result runExecutable(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
             R8NativeLinkCoordinator.Result linked,Inputs in,R8SymbolJson.Checkpoint check) {
+        return runLinked(store,journal,client,linked,null,in,check);
+    }
+
+    /** Execute an independently linked native caller that consumes the exact selected shared library. */
+    static Result runSharedLibrary(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+            R8NativeLinkCoordinator.Result caller,R8NativeLinkCoordinator.Result shared,Inputs in,R8SymbolJson.Checkpoint check){
+        return runLinked(store,journal,client,caller,Objects.requireNonNull(shared),in,check);
+    }
+
+    private static Result runLinked(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+            R8NativeLinkCoordinator.Result linked,R8NativeLinkCoordinator.Result shared,Inputs in,R8SymbolJson.Checkpoint check) {
         check.check();store.checkpointGuarded();
         var grant=in.grant();
         require(grant.operation()==R8Product.Operation.RUN,"An ordinary RUN grant is required for this executable");
@@ -48,12 +59,23 @@ final class R8NativeRunCoordinator {
         var linkPlan=store.readJson(ContentRef.read(linkRecord.get("plan_ref")));
         require("EXE".equals(linkPlan.get("artifact_kind"))
                 &&grant.target().id.equals(Json.object(linkPlan.get("target_profile")).get("id")),
-                "Direct native execution requires the exact executable target, not a library");
+                "Native execution requires the exact executable target");
+        if(shared!=null){
+            require(shared!=linked&&shared.status()==R8StageJournal.Status.PASS&&shared.linked()!=null
+                    &&shared.linked().status()==R8StageJournal.Status.PASS&&journal.view(shared.operation()).status()==R8StageJournal.Status.PASS
+                    &&Objects.equals(linked.operation().attemptId(),shared.operation().attemptId())
+                    &&shared.linked().artifact().equals(journal.requireOutput(shared.operation(),R8StageJournal.Role.LINK_OUTPUT,"ACTUAL_EXE_STATIC_SHARED")),
+                    "Shared-library consumer requires a separately completed exact library link in the same attempt");
+        }
         store.verifyPresent(image);store.verifyPresent(in.input());store.verifyPresent(in.resources());
         for(ContentRef profile:in.profiles())store.verifyPresent(profile);
-        var predecessors=List.of(journal.dependency(linked.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,
-                ContentRef.notCreated("Actual completed native link in this attempt")));
+        var predecessors=new java.util.ArrayList<>(List.of(journal.dependency(linked.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,
+                ContentRef.notCreated("Actual completed native link in this attempt"))));
         var inputs=new LinkedHashSet<ContentRef>(List.of(image,linked.linked().linkRecord(),in.input(),in.resources()));
+        if(shared!=null){
+            predecessors.add(journal.dependency(shared.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,ContentRef.notCreated("Actual completed shared link in this attempt")));
+            inputs.add(shared.linked().artifact());inputs.add(shared.linked().linkRecord());
+        }
         inputs.addAll(in.profiles());
         var operation=journal.open(R8Product.Stage.EXECUTE,linked.operation().attemptId(),in.prefix()+"-execute-stage",
                 List.copyOf(inputs),predecessors);
@@ -63,11 +85,21 @@ final class R8NativeRunCoordinator {
             require(in.resources().equals(scope.resourceProfile()),"Native execution resource scope differs");
             inputs.addAll(List.of(scope.target(),scope.providerProfile(),scope.authorization(),scope.guard(),
                     scope.abiWitnessPlan(),scope.inputBinding()));
+            List<ContentRef> dependencies=R8NativeRunnerPreparation.executableDependencies(store,linked.linked(),grant.target());
+            R8Product.ArtifactKind kind=shared==null?R8Product.ArtifactKind.EXE:R8Product.ArtifactKind.SHARED_LIBRARY;
+            ContentRef artifact=shared==null?image:shared.linked().artifact();
+            ContentRef consumer=ContentRef.notCreated("Direct executable requires no independent consumer");
+            if(shared!=null){
+                consumer=R8NativeRunnerPreparation.bindSharedConsumer(store,grant.target(),linked.linked(),shared.linked(),scope.abiWitnessPlan(),
+                        in.prefix()+"-shared-consumer",check,grant.profile());
+                inputs.add(consumer);dependencies=dependencies.stream().filter(ref->!ref.equals(artifact)).toList();
+            }
+            inputs.addAll(dependencies);
             List<ContentRef> admitted=List.copyOf(inputs);
             journal.ready(operation,admitted,in.resources());
-            var prepared=R8NativeRunnerPreparation.prepare(store,journal,operation,client,grant,R8Product.ArtifactKind.EXE,
-                    image,image,linked.linked(),ContentRef.notCreated("Direct executable requires no independent consumer"),
-                    List.of(),in.input(),scope,launch.admission(),in.prefix(),check);
+            var prepared=R8NativeRunnerPreparation.prepare(store,journal,operation,client,grant,kind,
+                    artifact,image,linked.linked(),consumer,
+                    dependencies,in.input(),scope,launch.admission(),in.prefix(),check);
             long start=Math.min(in.startDeadline(),launch.startDeadline()),end=Math.min(in.terminalDeadline(),launch.terminalDeadline());
             if(start-System.nanoTime()<=0)throw new AicException("E_DEADLINE","Native execution start deadline expired");
             var result=R8NativeRunPipeline.execute(store,journal,operation,client,prepared,admitted,in.prefix(),start,end,check);

@@ -237,6 +237,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         same(proof,"actual_memory_publication_ref",actual.memory().publication().observed().wire());same(proof,"actual_runtime_publication_ref",actual.runtime().publication().observed().wire());
         same(proof,"actual_ledger_custody_ref",actual.ledgerCustody().custody().wire());same(proof,"actual_actor_meter_binding_ref",actual.ledgerCustody().meterBinding().wire());
         same(proof,"actual_actor_prior_ref",actual.ledgerCustody().actualActorPrior().wire());same(proof,"actual_receipt_target_grant_ref",actual.receipts().observed().wire());
+        var growth=scope.receiptMappings().growthPopulation(scope.local().preallocation().receiptBacking());
+        if(!growth.isEmpty())same(proof,"actual_receipt_growth_backings",growth);
         same(proof,"actual_root_accounting_completion_ref",actual.ledgerCustody().rootAccounting().completion().wire());
         same(proof,"actual_root_managed_accounting_ref",actual.actualRootManagedAccounting().wire());
         same(proof,"actual_service_terminal_directory_publication_ref",actual.serviceTerminals().actualPublication().wire());

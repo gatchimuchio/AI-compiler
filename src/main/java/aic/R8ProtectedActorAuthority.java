@@ -199,7 +199,9 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
     synchronized NativeAdmission activeNativeAdmission(String operation){NativeState n=nativeState;require(n!=null&&n.source.operation().equals(operation)&&!n.uncertain,"Exact active native actor delegation unavailable");return n.slice;}
     synchronized ActorRecord actualNativeRoot(NativeAdmission slice){NativeState n=nativeState(slice);require(!n.uncertain&&n.root!=null,"Actual native root birth unavailable");ActorRecord root=n.actors.get(n.root.birth().identity());require(root!=null&&root.terminal()==null,"Actual native root is no longer live");checkLive(root.birth().identity());return root;}
     synchronized void verifyInitialNativeRoot(String operation,ActorRecord actual){NativeAdmission slice=activeNativeAdmission(operation);NativeState n=nativeState(slice);Snapshot snapshot=ledger.snapshot();require(!snapshot.knownLimitViolation()&&!snapshot.admissionsClosed()&&n.children.isEmpty()&&n.actors.size()==1&&actualNativeRoot(slice).equals(actual),"Actual initial native root identity or startup actor scope differs");}
-    synchronized NativeGate recordNativeGate(NativeAdmission slice,String phase,Map<String,Object> actualGuard){NativeState n=nativeState(slice);ActorRecord root=actualNativeRoot(slice);verifyInitialNativeRoot(slice.operationId(),root);require(n.gate==null&&!n.payloadReleaseStarted&&!actualGuard.isEmpty()&&((host==R8Product.Host.WINDOWS&&phase.equals("SUSPENDED_NATIVE_IMAGE"))||(host==R8Product.Host.MACOS&&phase.equals("TRUSTED_PRE_EXEC_BOOTSTRAP"))),"Actual native root gate phase unavailable");
+    synchronized NativeGate recordNativeGate(NativeAdmission slice,String phase,Map<String,Object> actualGuard){NativeState n=nativeState(slice);ActorRecord root=actualNativeRoot(slice);verifyInitialNativeRoot(slice.operationId(),root);require(n.gate==null&&!n.payloadReleaseStarted&&!actualGuard.isEmpty()&&((host==R8Product.Host.WINDOWS&&phase.equals("SUSPENDED_NATIVE_IMAGE"))||(host==R8Product.Host.MACOS&&phase.equals("SUSPENDED_DARWIN_IMAGE")
+                &&Boolean.TRUE.equals(actualGuard.get("actual_exec_event"))&&Boolean.TRUE.equals(actualGuard.get("actual_kernel_stopped"))&&Boolean.TRUE.equals(actualGuard.get("actual_task_port_verified"))&&Boolean.TRUE.equals(actualGuard.get("native_payload_image_observed"))&&Boolean.FALSE.equals(actualGuard.get("payload_released"))&&"1".equals(actualGuard.get("actual_primary_thread_count"))
+                &&Long.toString(root.birth().identity().pid()).equals(actualGuard.get("pid"))&&root.birth().identity().generation().equals(actualGuard.get("generation")))),"Actual native root gate phase unavailable");
         Ref proof=emit("actor-native-root-gate",Json.obj("kind","ACTUAL_NATIVE_ROOT_PRE_PAYLOAD_GATE","run_id",runId,"operation_id",slice.operationId(),"native_admission_ref",slice.priorAdmission().wire(),"actual_root_birth_ref",root.birth().observation().wire(),"host",host.id,"phase",phase,"actual_guard_observation",actualGuard,"payload_release_started",false));n.gate=new NativeGate(root,phase,proof);return n.gate;}
     synchronized NativeGate currentNativeGate(String operation){NativeAdmission slice=activeNativeAdmission(operation);NativeState n=nativeState(slice);require(n.gate!=null&&!n.payloadReleaseStarted,"Actual native root pre-payload gate unavailable");verifyInitialNativeRoot(operation,n.gate.root());read(n.gate.evidence());return n.gate;}
     synchronized void verifyNativeGate(String operation,NativeGate gate){require(currentNativeGate(operation).equals(gate),"Actual native root gate occurrence differs");}
@@ -219,10 +221,21 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         require("ACTUAL_NATIVE_WINDOWS_ROOT_MANAGED_ACCOUNTING_ADMISSION".equals(managed.get("kind"))&&Objects.equals(proof.get("actual_root_accounting_completion_ref"),managed.get("actual_root_accounting_completion_ref")),"Actual startup endpoint lacks its managed root accounting lineage");
         n.startupPublication=actualStartup;
     }
+    synchronized void registerDarwinStartup(NativeGate gate,Ref actualStartup){
+        String operation=gate.root().admission().intent().operationId();verifyNativeGate(operation,gate);
+        NativeState n=nativeState(activeNativeAdmission(operation));
+        require(host==R8Product.Host.MACOS&&"SUSPENDED_DARWIN_IMAGE".equals(gate.phase())&&n.hostGateAccess instanceof R8MacGuard.NativeRootGate&&n.meterBinding!=null&&n.startupPublication==null&&n.meter!=null&&n.slice.meterClaimed(n.meter),"Actual Darwin startup admission or meter claim unavailable");
+        Map<String,Object> published=read(actualStartup),meter=read(n.meterBinding);
+        require("ACTUAL_NATIVE_DARWIN_STARTUP_ENDPOINT".equals(published.get("kind"))&&gate.evidence().wire().equals(published.get("actual_root_gate_ref"))&&gate.root().birth().observation().wire().equals(published.get("actual_root_birth_ref"))&&n.meterBinding.wire().equals(published.get("actual_actor_meter_binding_ref"))&&Boolean.TRUE.equals(published.get("actual_native_payload_unstarted"))
+                &&meter.get("actual_root_accounting_completion_ref")!=null&&Objects.equals(meter.get("actual_root_accounting_completion_ref"),published.get("actual_root_accounting_completion_ref")),"Actual Darwin startup endpoint, root accounting or actor meter differs");
+        Map<String,Object> endpoint=read(Ref.read(published.get("actual_endpoint_observation_ref")));
+        require(gate.evidence().wire().equals(endpoint.get("actual_root_gate_ref"))&&Boolean.TRUE.equals(endpoint.get("actual_complete_target_byte_readback")),"Actual Darwin startup endpoint observation unavailable");
+        n.startupPublication=actualStartup;
+    }
     synchronized void beginNativePayloadRelease(NativeAdmission slice){
         NativeState n=nativeState(slice);NativeGate gate=currentNativeGate(slice.operationId());
         require(n.meter!=null&&n.meterBinding!=null&&slice.meterClaimed(n.meter),"Actual native root ledger and actor meter claim unavailable before payload release");
-        if(host==R8Product.Host.WINDOWS){require(n.startupPublication!=null,"Actual verified Windows startup endpoint unavailable before payload release");read(n.startupPublication);}
+        if(host==R8Product.Host.WINDOWS||host==R8Product.Host.MACOS){require(n.startupPublication!=null,"Actual verified native startup endpoint unavailable before payload release");read(n.startupPublication);}
         n.payloadReleaseStarted=true;
         n.releaseStart=emit("actor-native-root-release-start",Json.obj("kind","ACTUAL_NATIVE_ROOT_PAYLOAD_RELEASE_START","run_id",runId,"operation_id",slice.operationId(),"actual_gate_ref",gate.evidence().wire(),"actual_meter_binding_ref",n.meterBinding.wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),"actual_startup_publication_ref",n.startupPublication==null?null:n.startupPublication.wire()));
     }
@@ -237,6 +250,11 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
                 "actual_startup_ref",n.startupPublication.wire(),"actual_release_start_ref",n.releaseStart.wire(),
                 "actual_process_id",Long.toUnsignedString(pid),"actual_primary_thread_id",Long.toUnsignedString(tid),
                 "actual_previous_suspend_count",Integer.toString(observedPreviousSuspendCount),"actual_resume_observed",true));
+    }
+    synchronized void observeDarwinNativeResume(String operation,NativeGate gate,long pid){
+        NativeState n=nativeState(activeNativeAdmission(operation));
+        require(host==R8Product.Host.MACOS&&n.payloadReleaseStarted&&n.releaseStart!=null&&n.startupPublication!=null&&n.resumeObservation==null&&gate.equals(n.gate)&&n.root.equals(gate.root())&&gate.root().birth().identity().pid()==pid&&n.hostGateAccess instanceof R8MacGuard.NativeRootGate,"Actual Darwin SIGCONT release occurrence differs");
+        n.resumeObservation=emit("actor-darwin-native-root-resume",Json.obj("kind","ACTUAL_NATIVE_DARWIN_ROOT_SIGCONT_RESULT","run_id",runId,"operation_id",operation,"actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",gate.root().birth().observation().wire(),"actual_startup_ref",n.startupPublication.wire(),"actual_release_start_ref",n.releaseStart.wire(),"actual_process_id",Long.toString(pid),"actual_sigcont_accepted",true));
     }
     synchronized LiveWindowsRoot liveWindowsRoot(String operation){
         NativeAdmission slice=activeNativeAdmission(operation);NativeState n=nativeState(slice);
@@ -293,6 +311,14 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
             require("ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_ACCOUNTING_COMPLETE".equals(accounting.get("kind"))&&gate.evidence().wire().equals(accounting.get("actual_root_gate_ref"))&&gate.root().birth().observation().wire().equals(accounting.get("actual_root_birth_ref"))
                     &&Objects.equals(guard.get("actual_primary_thread_id"),accounting.get("actual_primary_thread_id"))&&Objects.equals(guard.get("actual_primary_thread_creation_ticks"),accounting.get("actual_primary_thread_creation_ticks"))
                     &&"1".equals(accounting.get("bootstrap_primary_thread_consumed"))&&Boolean.TRUE.equals(accounting.get("all_other_ledger_bytes_verified_preserved"))&&Boolean.TRUE.equals(accounting.get("actual_native_payload_unstarted")),"Actual Windows root slot conversion proof is unavailable");
+        }else if(host==R8Product.Host.MACOS){
+            NativeGate gate=currentNativeGate(slice.operationId());
+            require("SUSPENDED_DARWIN_IMAGE".equals(gate.phase())&&gate.evidence().wire().equals(proof.get("actual_guard_root_gate_ref")),"Actual Darwin actor meter gate differs");
+            Map<String,Object> custody=read(Ref.read(proof.get("actual_ledger_custody_ref")));
+            require("ACTUAL_NATIVE_BOOTSTRAP_LEDGER_CUSTODY".equals(custody.get("kind"))&&gate.evidence().wire().equals(custody.get("actual_root_gate_ref"))&&gate.root().birth().observation().wire().equals(custody.get("actual_root_birth_ref"))&&Boolean.TRUE.equals(custody.get("actual_native_counter_readback_verified"))
+                    &&Objects.equals(custody.get("actual_root_accounting_completion_ref"),proof.get("actual_root_accounting_completion_ref"))&&Objects.equals(custody.get("actual_root_accounting_after_snapshot_ref"),proof.get("actual_root_accounting_after_snapshot_ref")),"Actual Darwin actor meter lacks its observed root accounting and common ledger custody");
+            Map<String,Object> rootAccounting=read(Ref.read(proof.get("actual_root_accounting_completion_ref")));
+            require("ACTUAL_NATIVE_DARWIN_ROOT_LEDGER_ACCOUNTING_COMPLETE".equals(rootAccounting.get("kind"))&&gate.evidence().wire().equals(rootAccounting.get("actual_root_gate_ref"))&&gate.root().birth().observation().wire().equals(rootAccounting.get("actual_root_birth_ref"))&&"1".equals(rootAccounting.get("bootstrap_primary_thread_consumed"))&&Boolean.TRUE.equals(rootAccounting.get("all_other_ledger_bytes_verified_preserved"))&&Boolean.TRUE.equals(rootAccounting.get("actual_native_payload_unstarted")),"Actual Darwin root slot conversion proof unavailable");
         }
         n.meter=runtime;n.meterBinding=actualBinding;
     }

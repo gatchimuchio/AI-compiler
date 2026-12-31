@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -111,8 +112,24 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
             same(scope.authorization(),content(payload.get("authorization_ref")),"native run actual authorization");same(scope.workerBinding(),content(payload.get("guard_proof_ref")),"native run actual guard binding");same(scope.resourceProfile().sha256(),Json.object(payload.get("resource_profile")).get("sha256"),"native run actual resource profile");same(host.grant.host().id,Json.object(payload.get("host_profile")).get("id"),"native run actual host");
             Map<String,Object> runner=guard.readNativeAdmissionContent(content(payload.get("runner_ref")));same("ACTUAL_SCOPED_NATIVE_RUNNER",runner.get("kind"),"actual native runner record");same("ADMITTED_PLAN",runner.get("state"),"native runner admission state");same("LOCAL_NATIVE",runner.get("execution_kind"),"actual local native guard route");same(scope.providerProfile(),content(runner.get("actual_provider_profile_ref")),"actual runner provider scope");same(payload.get("target_profile"),runner.get("target_profile"),"native runner target profile");same(payload.get("host_profile"),runner.get("host_profile"),"native runner host profile");same(actualExecutable,content(runner.get("actual_executable_ref")),"actual runner executable occurrence");same(launch.executionPath().toString(),runner.get("program_path"),"actual runner execution path");guard.verifyNativeAdmissionReference(content(runner.get("abi_witness_plan_ref")));
             ContentRef original=ContentRef.read(payload.get("artifact_ref")),executableRef=ContentRef.read(payload.get("executable_or_loader_ref")),consumerRef=ContentRef.read(payload.get("consumer_ref"));String kind=Json.text(payload.get("artifact_kind"));
-            R8NativeRunnerPreparation.validateLinkEvidence(Json.object(runner.get("native_link_evidence")),executableRef,
+            var actualImage=R8NativeRunnerPreparation.validateLinkEvidence(Json.object(runner.get("native_link_evidence")),executableRef,
                     host.grant.target(),scope.identity(),ref->guard.readNativeAdmissionContent(content(ref.wire())));
+            List<ContentRef> admittedDependencies=Json.array(payload.get("dependency_refs")).stream().map(ContentRef::read).toList();
+            List<ContentRef> expectedDependencies=actualImage.dependencies();
+            if(kind.equals("SHARED_LIBRARY_CONSUMER")){
+                Map<String,Object> consumer=guard.readNativeAdmissionContent(content(consumerRef.wire()));
+                var shared=R8NativeRunnerPreparation.validateSharedConsumer(consumer,actualImage,original,ContentRef.read(runner.get("abi_witness_plan_ref")),
+                        host.grant.target(),scope.identity(),ref->guard.readNativeAdmissionContent(content(ref.wire())));
+                R8NativeRunnerPreparation.verifyRuntimeImage(shared,host.grant.target(),R8Product.ArtifactKind.SHARED_LIBRARY,
+                        ref->guard.readNativeAdmissionContent(content(ref.wire())),ref->guard.readNativeArtifactBytes(content(ref.wire())),
+                        host.grant.profile(),()->{if(!Instant.now().isBefore(entry.expiry()))throw new AicException("E_DEADLINE","Native shared image admission deadline expired");});
+                expectedDependencies=expectedDependencies.stream().filter(ref->!ref.equals(original)).toList();
+            }
+            require(admittedDependencies.size()==expectedDependencies.size()&&new HashSet<>(admittedDependencies).equals(new HashSet<>(expectedDependencies)),
+                    "Native admission dependency population differs from validated linked image");
+            R8NativeRunnerPreparation.verifyRuntimeImage(actualImage,host.grant.target(),R8Product.ArtifactKind.EXE,
+                    ref->guard.readNativeAdmissionContent(content(ref.wire())),ref->guard.readNativeArtifactBytes(content(ref.wire())),
+                    host.grant.profile(),()->{if(!Instant.now().isBefore(entry.expiry()))throw new AicException("E_DEADLINE","Native image admission deadline expired");});
             if(kind.equals("EXE")){same(original,executableRef,"direct native executable source");require(!consumerRef.present(),"Direct executable has an independent consumer substitution");}
             else{guard.verifyNativeAdmissionReference(content(consumerRef.wire()));Map<String,Object> consumer=guard.readNativeAdmissionContent(content(consumerRef.wire()));same(original.wire(),consumer.get("original_artifact_ref"),"independent native consumer original artifact");same(executableRef.wire(),consumer.get("executable_ref"),"independent native consumer executable");same(kind,consumer.get("artifact_kind"),"independent native consumer route");require(!original.equals(executableRef),"Non-executable artifact cannot act as its own native consumer");if(consumer.containsKey("abi_witness_plan_ref"))same(runner.get("abi_witness_plan_ref"),consumer.get("abi_witness_plan_ref"),"independent consumer ABI witness plan");}
             Map<String,Object> root=guard.readNativeAdmissionContent(content(payload.get("workdir_root_ref")));same("ACTUAL_NATIVE_WORKDIR_ROOT",root.get("kind"),"native root evidence kind");same(scope.identity().get("run_id"),root.get("run_id"),"native root run");same(host.grant.authorizationDigest(),root.get("authorization_sha256"),"native root authorization");same(launch.approvedRoot().toString(),root.get("approved_root"),"native actual output root");same(launch.workingDirectory().toString(),root.get("working_directory"),"native actual working directory");same(R8Policy.stableFileIdentity(launch.approvedRoot()),root.get("approved_root_identity"),"native actual output root generation");same(R8Policy.stableFileIdentity(launch.workingDirectory()),root.get("working_directory_identity"),"native actual work directory generation");same(host.grant.approvedRoot(R8Policy.RootAccess.CREATE_PRIVATE,launch.approvedRoot(),true).stableIdentity(),root.get("grant_root_identity"),"native granted root identity");

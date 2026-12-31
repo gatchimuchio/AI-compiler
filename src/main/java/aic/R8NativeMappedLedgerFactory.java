@@ -25,10 +25,9 @@ final class R8NativeMappedLedgerFactory {
                   Map<String,R8MacProtectedMapping.Module> modules) implements Inputs {
         Darwin{Objects.requireNonNull(sdkRoot);Objects.requireNonNull(sdkVersion);sdkHeaders=Map.copyOf(sdkHeaders);Objects.requireNonNull(actualSdkAbi);modules=Map.copyOf(modules);}
     }
-    /** The installed FileAccounting must settle actual file creation and IO to the same common lease budget. */
-    record Riscv(Path freshFile,PinnedFile jdkRelease,long maximumWrites,long maximumIo,
-                 R8NativeMappingAuthorities.FileAccounting files) implements Inputs {
-        Riscv{Objects.requireNonNull(freshFile);Objects.requireNonNull(jdkRelease);Objects.requireNonNull(files);require(maximumWrites>0&&maximumIo>0,"Actual RV64 file and IO allowance unavailable");}
+    /** Named backing creation and IO use the supervisor's common budget for this native lease. */
+    record Riscv(Path freshFile,PinnedFile jdkRelease,long maximumWrites,long maximumIo) implements Inputs {
+        Riscv{Objects.requireNonNull(freshFile);Objects.requireNonNull(jdkRelease);require(maximumWrites>0&&maximumIo>0,"Actual RV64 file and IO allowance unavailable");}
     }
     sealed interface LocalView permits LinuxView,WindowsView,DarwinView,RiscvView {
         Allocation allocation();
@@ -217,7 +216,7 @@ final class R8NativeMappedLedgerFactory {
         }else{
             Riscv in=(Riscv)inputs;
             var request=new R8RiscvProtectedMapping.Request(b,action,approvedRoot,in.freshFile(),facts,in.jdkRelease(),admission,bytes,maximumCharge,in.maximumWrites(),in.maximumIo());
-            view=new RiscvView(R8RiscvProtectedMapping.create(request,R8NativeMappingAuthorities.riscv(heap,supervisor,host,in.files()),check));
+            view=new RiscvView(R8RiscvProtectedMapping.create(request,R8NativeMappingAuthorities.riscv(heap,supervisor,host,supervisor.nativeRiscvFileAccounting(b,heap.lease())),check));
         }
         try{return new Mapped(b,heap,supervisor,view,depth,denial);}
         catch(RuntimeException failure){

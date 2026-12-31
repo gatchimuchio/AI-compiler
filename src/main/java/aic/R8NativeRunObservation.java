@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** D15 actual native consumer admission and terminal evidence, without inferring OS exit causes from exit numbers. */
 final class R8NativeRunObservation {
@@ -84,11 +85,18 @@ final class R8NativeRunObservation {
             if(type.equals("EXCEPTION"))return Json.obj("kind","EXCEPTION","native_code",R8EvidenceStore.known(Json.text(report.get("native_code"))),"evidence_ref",witness.runtimeExit().wire());
             if(type.equals("NORMAL_EXIT")&&witness.typedResult().present()){
                 same(witness.typedResult().wire(),report.get("typed_result_ref"),"Actual native typed terminal result differs from runtime witness");
-                boolean actualNormal="NORMAL_EXIT".equals(os.get("kind"));
-                if(!actualNormal&&"UNKNOWN".equals(os.get("kind"))&&"NORMAL_EXIT".equals(report.get("os_exit_kind"))&&report.get("actual_os_exit_source_ref")!=null){
-                    ContentRef proof=ContentRef.read(report.get("actual_os_exit_source_ref"));if(proof.present()){store.verifyPresent(proof);actualNormal=true;}
+                boolean actualNormal="NORMAL_EXIT".equals(os.get("kind"));Object actualCode=os.get("native_status");
+                if(!actualNormal&&!Set.of("NORMAL_EXIT","SIGNAL","EXCEPTION").contains(Objects.toString(os.get("kind"),""))
+                        &&"NORMAL_EXIT".equals(report.get("os_exit_kind"))&&report.get("os_exit_evidence_ref")!=null){
+                    ContentRef proof=ContentRef.read(report.get("os_exit_evidence_ref"));
+                    if(proof.present()&&!proof.equals(terminalRef)){
+                        Map<String,Object> observed=store.readJson(proof);
+                        actualNormal="NATIVE_OS_TERMINATION".equals(observed.get("kind"))&&"NORMAL_EXIT".equals(observed.get("exit_kind"))
+                                &&Boolean.TRUE.equals(observed.get("complete"))&&Boolean.TRUE.equals(observed.get("independent_os_observation"));
+                        actualCode=observed.get("native_status");
+                    }
                 }
-                if(actualNormal&&Boolean.TRUE.equals(report.get("normal_return_proved"))&&Objects.equals(report.get("native_code"),os.get("native_status")))return Json.obj("kind","NORMAL_EXIT","native_code",Json.text(report.get("native_code")),"typed_result_ref",witness.typedResult().wire());
+                if(actualNormal&&Boolean.TRUE.equals(report.get("normal_return_proved"))&&Objects.equals(report.get("native_code"),actualCode))return Json.obj("kind","NORMAL_EXIT","native_code",Json.text(report.get("native_code")),"typed_result_ref",witness.typedResult().wire());
             }
         }
         if("SIGNAL".equals(os.get("kind")))return Json.obj("kind","SIGNAL","signal",R8EvidenceStore.known(Json.text(os.get("native_status"))),"evidence_ref",terminalRef.wire());

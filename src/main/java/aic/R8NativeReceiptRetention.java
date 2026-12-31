@@ -32,10 +32,12 @@ final class R8NativeReceiptRetention {
         @Override public byte[] callPlan(){return callPlan.clone();}
     }
     /** Forced-stop or partial physical observation, never a row-state or durable-retention acknowledgement. */
-    record PartialCapture(Ref actualProof,byte[] directory,byte[] row,List<Observation> observedEvidence)implements CaptureOutcome{
-        PartialCapture{Objects.requireNonNull(actualProof);directory=directory.clone();row=row.clone();observedEvidence=List.copyOf(observedEvidence);}
+    record PartialCapture(Ref actualProof,byte[] directory,byte[] row,byte[] callPlan,List<Observation> observedEvidence)implements CaptureOutcome{
+        PartialCapture{Objects.requireNonNull(actualProof);directory=directory.clone();row=row.clone();callPlan=callPlan.clone();observedEvidence=List.copyOf(observedEvidence);}
+        PartialCapture(Ref actualProof,byte[] directory,byte[] row,List<Observation> observedEvidence){this(actualProof,directory,row,new byte[0],observedEvidence);}
         @Override public byte[] directory(){return directory.clone();}
         @Override public byte[] row(){return row.clone();}
+        @Override public byte[] callPlan(){return callPlan.clone();}
     }
     record Ack(Ticket ticket,BigInteger identity,Ref durableEvidence,String rowSha256){
         Ack{Objects.requireNonNull(ticket);positive(identity);Objects.requireNonNull(durableEvidence);Objects.requireNonNull(rowSha256);}
@@ -56,6 +58,7 @@ final class R8NativeReceiptRetention {
     private final Binding binding;private final R8NativeBootstrapHeap heap;private final R8GuardSupervisor supervisor;private final Backing backing;private final long capacity;private final EvidenceDemand demand;
     private final List<Slot> slots;private final Ref reservation;private final R8SymbolJson.Checkpoint check;private final Map<Ticket,Ack> acknowledged=new LinkedHashMap<>();private final Set<Ticket> attemptedTickets=new HashSet<>();private final Set<BigInteger> acknowledgementIds=new HashSet<>();private final List<Ref> partialEvidence=new ArrayList<>();
     private State state=State.RESERVED;private Ref admission;private TargetGrant target;
+    private TablePublication lastRetainedTable;
     private R8NativeReceiptRetention(Binding binding,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Backing backing,long capacity,EvidenceDemand demand,List<Slot> slots,Ref reservation,R8SymbolJson.Checkpoint check){
         this.binding=binding;this.heap=heap;this.supervisor=supervisor;this.backing=backing;this.capacity=capacity;this.demand=demand;this.slots=List.copyOf(slots);this.reservation=reservation;this.check=check;
     }
@@ -101,7 +104,7 @@ final class R8NativeReceiptRetention {
             require(capture.acknowledgementId().equals(BigInteger.valueOf(slot.acknowledgementIdentity))
                     &&acknowledgementIds.add(capture.acknowledgementId()),"Actual receipt acknowledgement is unreserved or already attempted");byte[] row=capture.row();
             Verified verified=verifyCapture(capture,ticket,source,slot);byte[] durable=Json.canonicalBytes(Json.obj("kind","ACTUAL_PRIVATE_CALL_DURABLE_RETENTION","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"retention_reservation_ref",reservation.wire(),"target_grant_ref",target.observed().wire(),"actual_capture_ref",capture.actualProof().wire(),"ticket_id",ticket.identity().toString(),"row_generation",ticket.generation().toString(),"acknowledgement_id",capture.acknowledgementId().toString(),"directory_base64",Base64.getEncoder().encodeToString(capture.directory()),"row_base64",Base64.getEncoder().encodeToString(row),"row_sha256",verified.rowSha(),"immutable_call_plan_base64",Base64.getEncoder().encodeToString(capture.callPlan()),"actual_observations",verified.observations().stream().map(Observation::retained).toList()),slot.demand.maximumBytes(),Math.toIntExact(binding.grant().profile().cap("parse_depth")),check::check);
-            Ref retained=supervisor.writeNativeReceiptSlot(slot.actual,durable);Ack ack=new Ack(ticket,capture.acknowledgementId(),retained,verified.rowSha());acknowledged.put(ticket,ack);return ack;
+            Ref retained=supervisor.writeNativeReceiptSlot(slot.actual,durable);Ack ack=new Ack(ticket,capture.acknowledgementId(),retained,verified.rowSha());acknowledged.put(ticket,ack);lastRetainedTable=verified.table();return ack;
         }catch(RuntimeException failure){holdUnknown();throw failure;}
     }
     /** Windows physical capture uses the same one-shot durable drain and reservation checks. */
@@ -116,13 +119,16 @@ final class R8NativeReceiptRetention {
     }
     private void retainPartial(PartialCapture partial,Ticket ticket,Ref ticketReservation,Slot slot){
         Map<String,Object> proof=proof(partial.actualProof(),"ACTUAL_NATIVE_PRIVATE_CALL_PARTIAL_CAPTURE");same(proof,"retention_reservation_ref",reservation.wire());same(proof,"target_grant_ref",target.observed().wire());same(proof,"actual_ticket_evidence_reservation_ref",ticketReservation.wire());same(proof,"slot_artifact_id",slot.actual.artifact());same(proof,"ticket_id",ticket.identity().toString());same(proof,"row_generation",ticket.generation().toString());same(proof,"actual_coherent_protected_capture",false);
-        byte[] directory=partial.directory(),row=partial.row();require(directory.length<=R8NativePrivateReceipts.directoryBytes()&&row.length<=R8NativePrivateReceipts.recordBytes(1),"Actual partial receipt extent exceeds admitted row");same(proof,"directory_sha256",Archive.sha256(directory));same(proof,"row_sha256",Archive.sha256(row));same(proof,"directory_observed_bytes",Long.toString(directory.length));same(proof,"row_observed_bytes",Long.toString(row.length));
-        List<Observation> observed=partial.observedEvidence().stream().sorted(Comparator.comparing(Observation::field)).toList();Set<String> fields=new HashSet<>();long encoded=Math.addExact(base64Length(directory.length),base64Length(row.length));for(Observation item:observed){check.check();require(fields.add(item.field()),"Actual partial observation aliases evidence field");encoded=Math.addExact(encoded,base64Length(item.size()));}
-        require(encoded<=slot.demand.maximumBytes()&&Math.addExact((long)observed.size(),2)<=slot.demand.maximumRecords(),"Actual partial receipt exceeds already reserved evidence capacity");same(proof,"actual_observation_population",observed.stream().map(Observation::descriptor).toList());
-        byte[] retained=Json.canonicalBytes(Json.obj("kind","ACTUAL_PRIVATE_CALL_PARTIAL_RETENTION","state","UNKNOWN","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"retention_reservation_ref",reservation.wire(),"target_grant_ref",target.observed().wire(),"actual_capture_ref",partial.actualProof().wire(),"ticket_id",ticket.identity().toString(),"row_generation",ticket.generation().toString(),"directory_base64",Base64.getEncoder().encodeToString(directory),"row_base64",Base64.getEncoder().encodeToString(row),"actual_observations",observed.stream().map(Observation::retained).toList()),slot.demand.maximumBytes(),Math.toIntExact(binding.grant().profile().cap("parse_depth")),check::check);partialEvidence.add(supervisor.writeNativeReceiptSlot(slot.actual,retained));
+        byte[] directory=partial.directory(),row=partial.row(),call=partial.callPlan();require(directory.length<=R8NativePrivateReceipts.directoryBytes()&&row.length<=R8NativePrivateReceipts.recordBytes(1)&&call.length<=R8NativeHelperPlans.CALL_PLAN_BYTES,"Actual partial receipt extent exceeds admitted row or CallPlan");same(proof,"directory_sha256",Archive.sha256(directory));same(proof,"row_sha256",Archive.sha256(row));same(proof,"call_plan_sha256",Archive.sha256(call));same(proof,"directory_observed_bytes",Long.toString(directory.length));same(proof,"row_observed_bytes",Long.toString(row.length));same(proof,"call_plan_observed_bytes",Long.toString(call.length));
+        List<Observation> observed=partial.observedEvidence().stream().sorted(Comparator.comparing(Observation::field)).toList();Set<String> fields=new HashSet<>();long encoded=Math.addExact(Math.addExact(base64Length(directory.length),base64Length(row.length)),base64Length(call.length));for(Observation item:observed){check.check();require(fields.add(item.field()),"Actual partial observation aliases evidence field");encoded=Math.addExact(encoded,base64Length(item.size()));}
+        long retainedRecords=Math.addExact((long)observed.size(),call.length==0?2:3);
+        require(encoded<=slot.demand.maximumBytes()&&retainedRecords<=slot.demand.maximumRecords(),"Actual partial receipt exceeds already reserved evidence capacity");same(proof,"actual_observation_population",observed.stream().map(Observation::descriptor).toList());
+        byte[] retained=Json.canonicalBytes(Json.obj("kind","ACTUAL_PRIVATE_CALL_PARTIAL_RETENTION","state","UNKNOWN","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"retention_reservation_ref",reservation.wire(),"target_grant_ref",target.observed().wire(),"actual_capture_ref",partial.actualProof().wire(),"ticket_id",ticket.identity().toString(),"row_generation",ticket.generation().toString(),"directory_base64",Base64.getEncoder().encodeToString(directory),"row_base64",Base64.getEncoder().encodeToString(row),"immutable_call_plan_base64",Base64.getEncoder().encodeToString(call),"actual_observations",observed.stream().map(Observation::retained).toList()),slot.demand.maximumBytes(),Math.toIntExact(binding.grant().profile().cap("parse_depth")),check::check);partialEvidence.add(supervisor.writeNativeReceiptSlot(slot.actual,retained));
     }
 
-    private record Verified(String rowSha,List<Observation> observations){}
+    private record TablePublication(BigInteger identity,BigInteger generation,BigInteger base,BigInteger capacity,
+                                    BigInteger extent,BigInteger charge,Ref allocation){}
+    private record Verified(String rowSha,List<Observation> observations,TablePublication table){}
     private Verified verifyCapture(Capture c,Ticket ticket,Map<String,Object> source,Slot slot){
         byte[] directory=c.directory(),row=c.row(),call=c.callPlan();require(directory.length==R8NativePrivateReceipts.directoryBytes()&&row.length==R8NativePrivateReceipts.recordBytes(1)&&call.length==R8NativeHelperPlans.CALL_PLAN_BYTES,"Actual native receipt capture extent differs");
         same(source,"ticket_id",ticket.identity().toString());same(source,"row_generation",ticket.generation().toString());same(source,"row_ordinal",Long.toString(c.rowOrdinal()));same(source,"directory_sha256",Archive.sha256(directory));String rowSha=Archive.sha256(row);same(source,"row_sha256",rowSha);same(source,"call_plan_sha256",Archive.sha256(call));same(source,"actual_coherent_protected_capture",true);
@@ -137,25 +143,77 @@ final class R8NativeReceiptRetention {
                 "Actual retained CallPlan reference differs from captured bytes");
         Ref ticketReservation=Ref.read(source.get("actual_ticket_evidence_reservation_ref"));Map<String,Object> reserved=proof(ticketReservation,"ACTUAL_NATIVE_PRIVATE_CALL_TICKET_EVIDENCE_RESERVATION");same(reserved,"retention_reservation_ref",reservation.wire());same(reserved,"target_grant_ref",target.observed().wire());same(reserved,"slot_artifact_id",slot.actual.artifact());same(reserved,"ticket_id",ticket.identity().toString());same(reserved,"row_generation",ticket.generation().toString());same(reserved,"frame_resource_reservation",read(row,256).toString());same(reserved,"actual_before_effect_reservation_observed",true);
         Ref ackReservation=Ref.read(source.get("actual_acknowledgement_reservation_ref"));Map<String,Object> ack=proof(ackReservation,"ACTUAL_NATIVE_PRIVATE_CALL_ACKNOWLEDGEMENT_RESERVATION");same(ack,"retention_reservation_ref",reservation.wire());same(ack,"slot_artifact_id",slot.actual.artifact());same(ack,"ticket_evidence_reservation_ref",ticketReservation.wire());same(ack,"ticket_id",ticket.identity().toString());same(ack,"row_generation",ticket.generation().toString());same(ack,"row_sha256",rowSha);same(ack,"acknowledgement_id",c.acknowledgementId().toString());same(ack,"actual_slot_reserved_before_target",true);same(ack,"actual_one_shot_reservation_observed",true);
-        verifyDirectory(directory,c.rowOrdinal(),source);verifyKnownRow(row,call,ticket,c.acknowledgementId());Map<String,BigInteger> required=requiredEvidence(row);List<Observation> observations=c.observations().stream().sorted(Comparator.comparing(Observation::field)).toList();Map<String,BigInteger> present=new HashMap<>();long encoded=Math.addExact(Math.addExact(base64Length(directory.length),base64Length(row.length)),base64Length(call.length));
+        TablePublication table=verifyDirectory(directory,c.rowOrdinal(),source);verifyKnownRow(row,call,ticket,c.acknowledgementId());Map<String,BigInteger> required=requiredEvidence(row);List<Observation> observations=c.observations().stream().sorted(Comparator.comparing(Observation::field)).toList();Map<String,BigInteger> present=new HashMap<>();long encoded=Math.addExact(Math.addExact(base64Length(directory.length),base64Length(row.length)),base64Length(call.length));
         same(source,"worker_id",read(row,24).toString());same(source,"worker_generation",read(row,32).toString());same(source,"actor_id",read(row,40).toString());same(source,"actor_generation",read(row,48).toString());
         for(Observation item:observations){check.check();require(present.putIfAbsent(item.field(),item.identity())==null,"Duplicate actual receipt evidence field");encoded=Math.addExact(encoded,base64Length(item.size()));}
         require(present.equals(required)&&Math.addExact((long)observations.size(),3L)<=slot.demand.maximumRecords()&&encoded<=slot.demand.maximumBytes(),"Actual full receipt phase/role evidence population exceeds or differs from reserved slot");same(source,"actual_observation_population",observations.stream().map(Observation::descriptor).toList());
-        return new Verified(rowSha,observations);
+        return new Verified(rowSha,observations,table);
     }
 
-    private void verifyDirectory(byte[] dir,long ordinal,Map<String,Object> source){
+    private TablePublication verifyDirectory(byte[] dir,long ordinal,Map<String,Object> source){
         require(Arrays.equals(Arrays.copyOfRange(dir,0,8),"AICPCD1\0".getBytes(StandardCharsets.US_ASCII))&&read(dir,8).equals(BigInteger.valueOf(168L<<32|1)),"Actual native receipt directory version differs");Prepared p=target.prepared();
         exact(dir,16,binding.runtime().runtimeInstance());exact(dir,24,binding.runtime().ledgerId());exact(dir,32,binding.runtime().generation());exact(dir,40,binding.runtime().authorityId());exact(dir,48,target.memoryGeneration());exact(dir,56,p.directoryIdentity());exact(dir,64,1);exact(dir,72,p.directory().allocation().charge());exact(dir,96,target.processScope());exact(dir,120,R8NativePrivateReceipts.recordBytes(1));exact(dir,152,p.retentionAuthority());exact(dir,160,p.retention().allocation().charge());positive(read(dir,144));
         BigInteger table=read(dir,80),generation=read(dir,88),base=read(dir,104),count=read(dir,112),extent=read(dir,128),charge=read(dir,136);for(BigInteger x:List.of(table,generation,base,count,extent,charge))positive(x);
         require(base.and(BigInteger.valueOf(7)).signum()==0&&extent.equals(count.multiply(BigInteger.valueOf(R8NativePrivateReceipts.recordBytes(1))))&&BigInteger.valueOf(ordinal).compareTo(count)<0,"Actual receipt table geometry differs");BigInteger rowAddress=base.add(BigInteger.valueOf(ordinal).multiply(BigInteger.valueOf(R8NativePrivateReceipts.recordBytes(1))));positive(rowAddress);require(rowAddress.add(BigInteger.valueOf(R8NativePrivateReceipts.recordBytes(1))).compareTo(base.add(extent))<=0&&base.add(extent).bitLength()<=64,"Actual captured row outside table extent");
         same(source,"directory_identity",Long.toString(p.directoryIdentity()));same(source,"memory_domain_generation",Long.toString(target.memoryGeneration()));same(source,"record_table_identity",table.toString());same(source,"record_table_generation",generation.toString());same(source,"actual_row_address",rowAddress.toString());same(source,"records_charge",charge.toString());
-        if(generation.equals(BigInteger.ONE)){exact(dir,80,p.tableIdentity());exact(dir,112,p.capacity());exact(dir,128,p.records().bytes());exact(dir,136,p.records().allocation().charge());require(base.equals(target.records()),"Actual initial receipt table base differs");}
+        boolean initial=generation.equals(BigInteger.ONE);
+        if(initial){exact(dir,80,p.tableIdentity());exact(dir,112,p.capacity());exact(dir,128,p.records().bytes());exact(dir,136,p.records().allocation().charge());require(base.equals(target.records()),"Actual initial receipt table base differs");}
+        else require(count.compareTo(BigInteger.valueOf(p.capacity()))>0&&!charge.equals(BigInteger.valueOf(p.records().allocation().charge()))&&!base.equals(target.records()),"Actual grown receipt table did not acquire distinct larger backing");
         Ref publication=Ref.read(source.get("actual_table_publication_ref"));Map<String,Object> pub=proof(publication,"ACTUAL_NATIVE_PRIVATE_CALL_TABLE_PUBLICATION");same(pub,"target_grant_ref",target.observed().wire());same(pub,"directory_identity",Long.toString(p.directoryIdentity()));same(pub,"record_table_identity",table.toString());same(pub,"record_table_generation",generation.toString());same(pub,"records_base",base.toString());same(pub,"records_capacity",count.toString());same(pub,"records_extent",extent.toString());same(pub,"records_charge",charge.toString());
+        Ref allocation=null;
+        if(binding.grant().host()==R8Product.Host.WINDOWS){
+            same(pub,"actual_directory_sha256",Archive.sha256(dir));same(pub,"actual_initial_table_observed",initial);
+            allocation=Ref.read(pub.get("actual_records_allocation_ref"));
+            verifyWindowsTableBacking(pub,allocation,initial,base,extent,charge);
+        }
+        TablePublication current=new TablePublication(table,generation,base,count,extent,charge,allocation);
+        if(lastRetainedTable!=null){
+            int order=generation.compareTo(lastRetainedTable.generation());
+            require(order>=0,"Actual receipt table generation regressed after durable capture");
+            if(order==0)require(current.equals(lastRetainedTable),"Actual receipt table backing changed without a generation switch");
+            else require(count.compareTo(lastRetainedTable.capacity())>0&&!charge.equals(lastRetainedTable.charge())
+                    &&!base.equals(lastRetainedTable.base())&&(allocation==null||!allocation.equals(lastRetainedTable.allocation())),"Actual growth reused an earlier retained physical table");
+        }
+        return current;
+    }
+
+    /** Check the actual retained physical role and shared-view continuity, rather than accepting a self-described table header. */
+    private void verifyWindowsTableBacking(Map<String,Object> publication,Ref allocation,boolean initial,
+                                           BigInteger base,BigInteger extent,BigInteger charge){
+        Prepared p=target.prepared();
+        Map<String,Object> root=proof(target.observed(),"ACTUAL_NATIVE_PRIVATE_CALL_TARGET_GRANT");
+        same(publication,"actual_root_birth_ref",root.get("native_process_birth_ref"));
+        Ref roleRef=Ref.read(publication.get("actual_records_role_ref"));
+        Map<String,Object> role=proof(roleRef,"ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT");
+        same(role,"allocation_ref",allocation.wire());same(role,"selection_ref",p.selection().wire());same(role,"role","PRIVATE_CALL_RECORDS");
+        Map<String,Object> backing=Json.object(role.get("backing"));
+        same(backing,"allocation_ref",allocation.wire());same(backing,"role","RECORDS");same(backing,"charge",charge.toString());same(backing,"extent",extent.toString());
+        Map<String,Object> physical=proof(allocation,"ACTUAL_NATIVE_BOOTSTRAP_HEAP_ALLOCATION");
+        same(physical,"charge_id",charge.toString());same(physical,"mapped_address",base.toString());same(physical,"allocation_id",backing.get("allocation_id"));same(physical,"allocation_generation",backing.get("allocation_generation"));same(physical,"mapping_identity",backing.get("mapping_identity"));same(physical,"charged_native_backing_bytes",backing.get("charged_bytes"));
+        BigInteger mapped=new BigInteger(Json.text(physical.get("actual_mapped_bytes"))),charged=new BigInteger(Json.text(physical.get("charged_native_backing_bytes")));
+        require(extent.compareTo(mapped)<=0&&mapped.compareTo(charged)<=0&&charged.compareTo(BigInteger.valueOf(binding.grant().profile().cap("native_heap")))<=0,"Actual receipt table exceeds its independently charged extent");
+        Map<String,Object> accounting=proof(target.actualAccounting(),"ACTUAL_NATIVE_BOOTSTRAP_HEAP_ACCOUNTING");
+        require(Json.array(accounting.get("allocation_receipts")).contains(allocation.wire()),"Actual receipt table is absent from transferred bootstrap accounting");
+        if(initial)require(allocation.equals(p.records().allocation().receipt())&&roleRef.equals(p.roleAssignments().get(1)),"Actual initial receipt table role/charge differs");
+        else require(!allocation.equals(p.records().allocation().receipt())&&Json.array(accounting.get("allocation_receipts")).contains(p.records().allocation().receipt().wire()),"Actual initial and replacement table were not both charged before payload");
+        Ref viewRef=Ref.read(publication.get("actual_records_target_view_ref"));
+        Map<String,Object> view=proof(viewRef,"ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW");
+        same(view,"allocation_ref",allocation.wire());same(view,"actual_role_assignment_ref",roleRef.wire());same(view,"actual_root_birth_ref",root.get("native_process_birth_ref"));same(view,"target_mapping_identity",physical.get("mapping_identity"));same(view,"target_region_address",base.toString());same(view,"target_region_bytes",mapped.toString());same(view,"actual_exact_same_va",true);same(view,"actual_complete_target_byte_readback",true);
+        Map<String,Object> continuity=proof(Ref.read(publication.get("actual_records_continuity_ref")),"ACTUAL_NATIVE_WINDOWS_LIVE_MAPPING_CONTINUITY");
+        same(continuity,"allocation_ref",allocation.wire());same(continuity,"role_ref",roleRef.wire());same(continuity,"pre_payload_target_view_ref",viewRef.wire());same(continuity,"actual_root_birth_ref",root.get("native_process_birth_ref"));same(continuity,"actual_root_gate_ref",view.get("actual_gate_ref"));same(continuity,"actual_mapping_identity",physical.get("mapping_identity"));same(continuity,"actual_retained_shared_backing_identity_verified",true);same(continuity,"actual_no_replacement_or_unmediated_unmap",true);
+        supervisor.verifyControllerNativeProof(Ref.read(continuity.get("actual_independent_continuity_source_ref")));
+        Map<String,Object> startup=proof(Ref.read(continuity.get("actual_startup_ref")),"ACTUAL_NATIVE_WINDOWS_STARTUP_ENDPOINT");
+        same(startup,"actual_receipt_target_grant_ref",target.observed().wire());
+        if(!initial){
+            String capacity=extent.divide(BigInteger.valueOf(R8NativePrivateReceipts.recordBytes(1))).toString();
+            same(role,"growth_capacity",capacity);
+            Map<String,Object> selection=Json.obj("capacity",capacity,"backing",backing,"role_ref",roleRef.wire(),"target_view_ref",viewRef.wire());
+            require(Json.array(startup.get("actual_receipt_growth_backings")).contains(selection),"Actual grown receipt backing is not bound by the protected startup endpoint");
+        }
     }
 
     private static final BigInteger MAX_U64=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
-    private static void verifyKnownRow(byte[] row,byte[] call,Ticket ticket,BigInteger acknowledgement){
+    static void verifyKnownRow(byte[] row,byte[] call,Ticket ticket,BigInteger acknowledgement){
         require(read(row,0).equals(ticket.identity())&&read(row,8).equals(ticket.generation()),"Actual receipt ticket capture differs");long phase=read(row,16).longValueExact();require(phase==21||phase==22,"Only actual settled or proved-unentered receipt may acknowledge retention");
         for(int offset:new int[]{24,32,40,48,80,88,96,104,112,120,136,144,152,184,192,200,208,216,256,264,272,280})positive(read(row,offset));
         require(Arrays.equals(Arrays.copyOfRange(call,0,8),"AICCALL1".getBytes(StandardCharsets.US_ASCII))&&read(call,8).equals(BigInteger.valueOf((long)R8NativeHelperPlans.CALL_PLAN_BYTES<<32|1))&&read(call,16).equals(read(row,192))&&Arrays.equals(Arrays.copyOfRange(row,224,256),Arrays.copyOfRange(call,120,152)),"Actual immutable CallPlan authority digest or callee differs from captured receipt");

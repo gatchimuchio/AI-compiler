@@ -436,6 +436,14 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         return Json.object(Json.parse(readNativeAdmissionBytes(ref)));
     }
     synchronized byte[] readNativeAdmissionBytes(R8GuardChannel.Ref ref){verifyReference(ref,controller);if(ref.sizeBytes()>budget.profile().cap("per_file_bytes"))throw blocked("Native control content exceeds metadata bound");byte[] bytes=R8FileIdentity.read(requireEntry(ref).item().path(),ref.sizeBytes());if(!Archive.sha256(bytes).equals(ref.sha256()))throw rejected("Native control content changed");return bytes;}
+    synchronized byte[] readNativeArtifactBytes(R8GuardChannel.Ref ref){
+        verifyReference(ref,controller);Entry entry=requireEntry(ref);
+        long bound=budget.profile().cap(entry.metadata()?"per_file_bytes":"artifact_bytes");
+        if(ref.sizeBytes()>bound)throw blocked("Actual native artifact content exceeds the declared storage bound");
+        byte[] bytes=R8FileIdentity.read(entry.item().path(),ref.sizeBytes());
+        if(bytes.length!=ref.sizeBytes()||!Archive.sha256(bytes).equals(ref.sha256()))throw rejected("Actual native artifact content differs");
+        return bytes;
+    }
     synchronized Path nativeAdmissionPath(R8GuardChannel.Ref ref){verifyReference(ref,controller);return requireEntry(ref).item().path();}
     synchronized void verifyNativeAdmissionReference(R8GuardChannel.Ref ref){verifyReference(ref,controller);}
     synchronized void verifyControllerNativeProof(R8GuardChannel.Ref ref){
@@ -457,6 +465,16 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     synchronized R8GuardChannel.Scope nativeAdmissionScope(){
         if(binding==null||workerPipe==null||stopRequested)throw blocked("Actual live native action control binding unavailable");
         return new R8GuardChannel.Scope(controller.identity(),R8GuardChannel.Kind.WORKER,controller.providerProfile(),controller.authorization(),controller.resourceProfile(),controller.hostProfile(),binding);
+    }
+    synchronized R8RiscvFileAccounting nativeRiscvFileAccounting(R8ProtectedNativeManagedPlan.Binding admitted,R8ProtectedNativeManagedPlan.LeaseIdentity lease){
+        R8GuardChannel.Scope scope=nativeAdmissionScope();
+        if(grant!=admitted.grant()||grant.target()!=R8Product.Target.T_LR||grant.host()!=R8Product.Host.LINUX
+                ||!scope.identity().equals(admitted.plan().identity())||!scope.authorization().equals(lease.authorization())
+                ||!scope.resourceProfile().equals(lease.resourceProfile())||!scope.workerBinding().equals(lease.binding())
+                ||!lease.runId().equals(spec.runId())||!lease.action().equals(admitted.plan().ref()))
+            throw blocked("Actual RV64 mapping accounting scope differs from the common supervisor budget");
+        verifyControllerNativeProof(admitted.actualControllerAdmission());
+        return new R8RiscvFileAccounting(this,budget,admitted,lease);
     }
     synchronized R8GuardChannel.Ref authorizeDeadline(Set<R8GuardChannel.Command> commands,long expiresNanos) {
         grant.require(R8Policy.Action.WRITE_STAGING); before(expiresNanos);

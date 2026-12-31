@@ -16,6 +16,8 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import jdk.incubator.foreign.CLinker;
 import jdk.incubator.foreign.FunctionDescriptor;
@@ -62,6 +64,8 @@ final class R8MacProtectedMapping {
     }
     record Committed(Ref receipt,long chargedBytes){Committed{Objects.requireNonNull(receipt);require(chargedBytes>0,"Actual mapping charge unavailable");}}
     record Custody(String temporaryName,int descriptor,BigInteger address,long mappedBytes,boolean nameUnlinked,boolean viewObserved,boolean viewReleased,boolean descriptorClosed){ }
+    record TargetObservation(R8ActorLedger.Identity root,Ref gateProof,BigInteger address,long mappedBytes,long objectId,int protection,int maximumProtection,int inheritance,int shareMode,String backingIdentity,String localAndTargetSha256){ }
+    record TargetView(Ref admission,Ref observed,TargetObservation actual){ }
     interface Authority {
         /** Authenticate current SDK layout/flags before any native VM record or dyld pointer is decoded. */
         void verifySdkAbi(Request request,Map<String,String> actualHeaderDigests,Map<String,Long> expectedLayout)throws R8ExecutionGuard.GuardFailure;
@@ -78,6 +82,8 @@ final class R8MacProtectedMapping {
         void release(Request request,Reservation reservation,Observation actual,Committed commit,Ref retirement,Custody localRelease)throws R8ExecutionGuard.GuardFailure;
         void cancelUnstarted(Request request,Reservation reservation)throws R8ExecutionGuard.GuardFailure;
         void holdUnknown(Request request,Reservation reservation,Custody custody)throws R8ExecutionGuard.GuardFailure;
+        Ref admitGatedTarget(Request request,Reservation reservation,Observation actual,R8MacGuard.NativeRootGate guard,R8ActorLedger.ActorRecord root)throws R8ExecutionGuard.GuardFailure;
+        Ref observeGatedTarget(Request request,Reservation reservation,Observation actual,Ref admission,TargetObservation target)throws R8ExecutionGuard.GuardFailure;
     }
     private record Fd(int status,int mode,long uid,long gid,long bytes,BigInteger mappedAddress,String name){ }
     private record Vm(int protection,int maximum,int inheritance,int flags,long offset,int shareMode,long objectId,BigInteger address,long bytes){ }
@@ -91,6 +97,7 @@ final class R8MacProtectedMapping {
             bind("shm_open",I,P,I,CLinker.asVarArg(I));bind("shm_unlink",I,P);bind("ftruncate",I,I,L);bind("fcntl",I,I,I);
             bind("mmap",P,P,L,I,I,I,L);bind("munmap",I,P,L);bind("close",I,I);
             bind("mach_vm_protect",I,I,L,L,I,I);bind("mach_vm_inherit",I,I,L,L,I);bind("mach_vm_region",I,I,P,P,I,P,P,P);bind("mach_port_deallocate",I,I,I);
+            bind("mach_vm_remap",I,I,P,L,L,I,I,L,I,P,P,I);bind("mach_vm_read_overwrite",I,I,L,L,L,P);
             addresses.put("mach_task_self_",CLinker.systemLookup().lookup("mach_task_self_").orElseThrow(()->invalid("Actual own Mach task symbol unavailable")));
         }
         private Class<?> carrier(MemoryLayout layout){return layout.equals(P)?MemoryAddress.class:layout.equals(L)?long.class:int.class;}
@@ -103,6 +110,7 @@ final class R8MacProtectedMapping {
     private final Request request;private final Authority authority;private final Native api;private final HostMaterial host;private final Reservation reservation;
     private final Observation actual;private final Committed commit;private final Allocation allocation;private final ResourceScope scope;private final MemorySegment memory;
     private State state=State.ALLOCATED;private Claim start;private final Map<R8NativeBootstrapHeap.LocalTransactionKind,Ref> ledgerMutations=new EnumMap<>(R8NativeBootstrapHeap.LocalTransactionKind.class);private boolean unmapped,closed;
+    private boolean peerAttempted;private Ref peerAdmission;private TargetView peer;
     private R8MacProtectedMapping(Request request,Authority authority,Native api,HostMaterial host,Reservation reservation,Observation actual,Committed commit,Allocation allocation,ResourceScope scope,MemorySegment memory){this.request=request;this.authority=authority;this.api=api;this.host=host;this.reservation=reservation;this.actual=actual;this.commit=commit;this.allocation=allocation;this.scope=scope;this.memory=memory;}
 
     static R8MacProtectedMapping create(Request request,Authority authority,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -158,7 +166,7 @@ final class R8MacProtectedMapping {
     /** Reserve exact common-ledger fields while the actual view belongs only to the controller. */
     synchronized <T>R8NativeLedgerReservationAccess.Result<T> mutateLedger(R8NativeBootstrapHeap.LocalLedgerTransaction tx,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(tx);Objects.requireNonNull(mutation);Objects.requireNonNull(check);
-        require(state==State.LOCALLY_PUBLISHED&&R8NativeLedgerReservationAccess.firstTransaction(ledgerMutations,tx)&&allocation.equals(tx.allocation()),"Actual published local Darwin ledger mutation unavailable");
+        require(state==State.LOCALLY_PUBLISHED&&!peerAttempted&&R8NativeLedgerReservationAccess.firstTransaction(ledgerMutations,tx)&&allocation.equals(tx.allocation()),"Actual published local Darwin ledger mutation unavailable");
         try{
             observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutations.put(tx.kind(),tx.evidence());
             R8NativeLedgerReservationAccess.Result<T> result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,
@@ -168,9 +176,50 @@ final class R8MacProtectedMapping {
             return result;
         }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
+    /** Map the actual published common ledger after exec, while the owner retains the kernel-stopped target.
+     * The source backing is remapped without copying or replacing any existing target region. */
+    synchronized TargetView mapTarget(R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(gate);Objects.requireNonNull(root);Objects.requireNonNull(check);
+        require(state==State.LOCALLY_PUBLISHED&&!peerAttempted&&peer==null,"Actual Darwin published mapping delegation already attempted or unavailable");
+        try{
+            return gate.withGatedRoot(root,(remote,proof)->{
+                check.check();observe(check);
+                peerAdmission=authority.admitGatedTarget(request,reservation,actual,gate,root);
+                peerAttempted=true;
+                // VM_FLAGS_FIXED == 0, without VM_FLAGS_OVERWRITE. An occupied
+                // target address is a refusal; no relocated or replacement view.
+                try(ResourceScope nativeCall=ResourceScope.newConfinedScope()){
+                    MemorySegment destination=mem(8,nativeCall),current=mem(4,nativeCall),maximum=mem(4,nativeCall);
+                    MemoryAccess.setLong(destination,actual.address().longValue());
+                    int result=api.i("mach_vm_remap",remote,destination.address(),actual.mappedBytes(),0L,0,host.task(),actual.address().longValue(),0,current.address(),maximum.address(),INHERIT_NONE);
+                    require(result==0&&unsigned(MemoryAccess.getLong(destination)).equals(actual.address())&&MemoryAccess.getInt(current)==RW&&MemoryAccess.getInt(maximum)==RW,"Actual same-address Darwin shared remap or protection unavailable");
+                }
+                Vm view=exactView(api,Math.toIntExact(root.birth().identity().pid()),actual.address(),actual.mappedBytes());
+                require(view.objectId()==actual.objectId(),"Actual Darwin target shared-object identity differs");
+                String digest=compareTarget(remote,check);
+                observe(check);require(view.equals(exactView(api,Math.toIntExact(root.birth().identity().pid()),actual.address(),actual.mappedBytes())),"Actual target mapping changed during readback");
+                TargetObservation target=new TargetObservation(root.birth().identity(),proof.evidence(),actual.address(),actual.mappedBytes(),view.objectId(),view.protection(),view.maximum(),view.inheritance(),view.shareMode(),actual.sharedBackingIdentity(),digest);
+                Ref receipt=authority.observeGatedTarget(request,reservation,actual,peerAdmission,target);
+                peer=new TargetView(peerAdmission,receipt,target);return peer;
+            });
+        }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){if(peerAdmission!=null||peerAttempted)throw unresolved(failure);if(failure instanceof R8ExecutionGuard.GuardFailure guard)throw guard;var refused=unavailable("Actual Darwin target mapping preflight refused",false);refused.addSuppressed(failure);throw refused;}
+    }
+    private String compareTarget(int target,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MessageDigest hash=MessageDigest.getInstance("SHA-256");MemorySegment data=mem(Math.min(65536,actual.mappedBytes()),s),size=mem(8,s);
+            for(long offset=0;offset<actual.mappedBytes();){
+                check.check();int length=(int)Math.min(data.byteSize(),actual.mappedBytes()-offset);long address=actual.address().add(BigInteger.valueOf(offset)).longValue();
+                byte[] local=memory.asSlice(offset,length).toByteArray();MemoryAccess.setLong(size,0);
+                api.zero("mach_vm_read_overwrite",target,address,(long)length,data.address().toRawLongValue(),size.address());
+                require(MemoryAccess.getLong(size)==length&&Arrays.equals(local,data.asSlice(0,length).toByteArray())&&Arrays.equals(local,memory.asSlice(offset,length).toByteArray()),"Actual remote and local native backing bytes differ");
+                hash.update(local);offset=Math.addExact(offset,length);
+            }
+            return HexFormat.of().formatHex(hash.digest());
+        }catch(NoSuchAlgorithmException failure){throw invalid("SHA-256 digest unavailable");}
+    }
     synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED||state==State.UNKNOWN)return;state=State.UNKNOWN;authority.holdUnknown(request,reservation,custody());}
     synchronized void retire(Ref retirement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
-        require(state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED,"Actual Darwin mapping retirement requires known state");Objects.requireNonNull(retirement);
+        require((state==State.ALLOCATED||state==State.LOCALLY_PUBLISHED)&&!peerAttempted,"Actual Darwin mapping retirement requires known undelegated state or separately observed target retirement");Objects.requireNonNull(retirement);
         try{observe(check);authority.verifyRetirement(request,reservation,actual,retirement);state=State.RETIRING;scope.close();api.zero("munmap",MemoryAddress.ofLong(actual.address().longValue()),actual.mappedBytes());unmapped=true;
             verifyUnmapped(api,host.task(),actual.address(),actual.mappedBytes());api.zero("close",actual.descriptor());closed=true;authority.release(request,reservation,actual,commit,retirement,custody());state=State.RETIRED;
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}

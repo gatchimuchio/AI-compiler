@@ -27,19 +27,36 @@ final class R8NativeRunnerPreparation {
     /** Bind the executable actually selected for this launch to its completed link and optional SIGN. */
     static Map<String,Object> linkEvidence(R8NativeLinkPipeline.Result linked,ContentRef executable,
             R8Product.Target target,Object identity,Function<ContentRef,Map<String,Object>> read){
+        return imageEvidence(linked,executable,target,R8Product.ArtifactKind.EXE,identity,read);
+    }
+
+    static Map<String,Object> imageEvidence(R8NativeLinkPipeline.Result linked,ContentRef executable,
+            R8Product.Target target,R8Product.ArtifactKind kind,Object identity,Function<ContentRef,Map<String,Object>> read){
         require(linked.status()==R8StageJournal.Status.PASS&&executable.equals(linked.artifact())
                 &&linked.linkRecord().present()&&linked.contributions().present()&&linked.originalLinkedArtifact().present(),
                 "Actual completed native link for the selected executable is unavailable");
         Map<String,Object> evidence=Json.obj("link_record_ref",linked.linkRecord().wire(),
                 "contribution_ref",linked.contributions().wire(),"original_image_ref",linked.originalLinkedArtifact().wire(),
-                "sign_record_ref",linked.signRecord().wire(),"final_executable_ref",executable.wire());
-        validateLinkEvidence(evidence,executable,target,identity,read);
+                "sign_record_ref",linked.signRecord().wire(),"final_executable_ref",executable.wire(),
+                "final_structure_ref",linked.structure().wire());
+        validateImageEvidence(evidence,executable,target,kind,identity,read);
         return evidence;
     }
 
+    record LinkedImage(ContentRef original,ContentRef image,ContentRef structure,ContentRef contribution,
+                       ContentRef runtimeRegistry,ContentRef dependencyClosure,List<ContentRef> dependencies){
+        LinkedImage{dependencies=List.copyOf(dependencies);}
+    }
+
     /** Recheck the same evidence at the protected admission boundary using independently retained bytes. */
-    static void validateLinkEvidence(Map<String,Object> evidence,ContentRef executable,R8Product.Target target,
+    static LinkedImage validateLinkEvidence(Map<String,Object> evidence,ContentRef executable,R8Product.Target target,
             Object identity,Function<ContentRef,Map<String,Object>> read){
+        return validateImageEvidence(evidence,executable,target,R8Product.ArtifactKind.EXE,identity,read);
+    }
+
+    static LinkedImage validateImageEvidence(Map<String,Object> evidence,ContentRef executable,R8Product.Target target,
+            R8Product.ArtifactKind kind,Object identity,Function<ContentRef,Map<String,Object>> read){
+        require(kind==R8Product.ArtifactKind.EXE||kind==R8Product.ArtifactKind.SHARED_LIBRARY,"Actual linked native image kind required");
         ContentRef linkRef=ContentRef.read(evidence.get("link_record_ref")),contributionRef=ContentRef.read(evidence.get("contribution_ref"));
         ContentRef original=ContentRef.read(evidence.get("original_image_ref")),signRef=ContentRef.read(evidence.get("sign_record_ref"));
         require(linkRef.present()&&contributionRef.present()&&original.present()&&executable.present()
@@ -55,14 +72,190 @@ final class R8NativeRunnerPreparation {
         require(planRef.present(),"Actual executable link plan unavailable");
         Map<String,Object> plan=read.apply(planRef);
         require("AIC.LinkPlan/2".equals(plan.get("schema"))&&identity.equals(plan.get("identity"))
-                &&"EXE".equals(plan.get("artifact_kind"))&&target.id.equals(Json.object(plan.get("target_profile")).get("id")),
-                "Actual native execution requires an executable link for this target");
+                &&kind.name().equals(plan.get("artifact_kind"))&&target.id.equals(Json.object(plan.get("target_profile")).get("id")),
+                "Actual native image link target or kind differs");
+        ContentRef originalStructure=ContentRef.read(link.get("validated_structure_ref"));
+        require(originalStructure.present()&&originalStructure.equals(ContentRef.read(contribution.get("actual_image_observation_ref"))),
+                "Actual link contribution and validated image observation differ");
+        Map<String,Object> structure=read.apply(originalStructure);
+        require("NativeLinkedImageObservation".equals(structure.get("kind"))&&original.wire().equals(structure.get("image_ref"))
+                &&planRef.wire().equals(structure.get("link_plan_ref")),"Actual linked structure does not bind the selected image and link plan");
+        validateObservation(Json.object(structure.get("actual_observation")),original,target,kind);
+        ContentRef closureRef=ContentRef.read(structure.get("actual_dependency_closure_ref"));
+        Map<String,Object> closure=read.apply(closureRef);
+        require("NativeDependencyClosure".equals(closure.get("kind"))&&target.id.equals(closure.get("target"))
+                &&original.wire().equals(closure.get("root_image_ref")),"Actual link dependency closure differs from selected image");
+        List<ContentRef> dependencies=new ArrayList<>();Set<String> loaderNames=new HashSet<>();
+        Map<String,List<String>> discovered=new LinkedHashMap<>();
+        for(Object raw:Json.array(closure.get("actual_dependencies"))){
+            Map<String,Object> dependency=Json.object(raw);
+            ContentRef image=ContentRef.read(dependency.get("actual_image_ref"));
+            ContentRef lock=ContentRef.read(dependency.get("dependency_lock_ref"));
+            Map<String,Object> lockRow=read.apply(lock),acquisition=read.apply(ContentRef.read(dependency.get("actual_acquisition_ref")));
+            String loader=Json.text(dependency.get("loader_name"));
+            if(target==R8Product.Target.T_WX||target==R8Product.Target.T_WA)loader=loader.toLowerCase(Locale.ROOT);
+            require(!loader.isBlank()&&loaderNames.add(loader)&&image.present()&&!dependencies.contains(image)
+                    &&"DependencyLock".equals(lockRow.get("kind"))&&image.wire().equals(lockRow.get("content_ref"))
+                    &&"DependencyResolution".equals(acquisition.get("kind"))&&lock.wire().equals(acquisition.get("lock_ref"))
+                    &&image.wire().equals(Json.object(acquisition.get("actual_acquisition")).get("content_ref")),
+                    "Actual transitive native dependency lacks exact lock and acquisition");
+            Map<String,Object> observed=Json.object(dependency.get("actual_native_observation"));
+            require(target.id.equals(observed.get("target"))&&image.sha256().equals(observed.get("image_sha256"))
+                    &&image.sizeBytes()==R8Budget.unsigned(observed.get("image_bytes")),"Actual dependency observation differs from locked bytes");
+            discovered.put(loader,Json.array(observed.get("dependencies")).stream().map(Json::text).toList());
+            dependencies.add(image);
+        }
+        Set<String> reachable=new HashSet<>();ArrayDeque<String> pending=new ArrayDeque<>(Json.array(Json.object(structure.get("actual_observation")).get("dependencies")).stream().map(Json::text).toList());
+        while(!pending.isEmpty()){
+            String key=pending.removeFirst();if(target==R8Product.Target.T_WX||target==R8Product.Target.T_WA)key=key.toLowerCase(Locale.ROOT);
+            if(!reachable.add(key))continue;
+            List<String> children=discovered.get(key);require(children!=null,"Actual transitive native dependency closure is incomplete");pending.addAll(children);
+        }
+        require(reachable.equals(discovered.keySet()),"Actual native dependency closure includes an unrelated image");
+        // The host loader is qualified independently of the dependent libraries. It too can
+        // have an executable mapping and must be present in the authorized population.
+        List<Object> sdkLoader=Json.array(plan.get("sdk_and_loader_refs"));
+        require(sdkLoader.size()==2,"Actual native SDK and loader identity population differs");
+        Map<String,Object> loaderIdentity=read.apply(ContentRef.read(sdkLoader.get(1)));
+        ContentRef loaderImage=ContentRef.read(loaderIdentity.get("actual_file_ref"));
+        require("ACTUAL_NATIVE_LOADER_IDENTITY".equals(loaderIdentity.get("kind"))&&target.id.equals(loaderIdentity.get("target"))
+                &&loaderImage.present(),"Actual qualified native loader image unavailable");
+        if(dependencies.stream().noneMatch(ref->ref.sha256().equals(loaderImage.sha256())&&ref.sizeBytes()==loaderImage.sizeBytes()))dependencies.add(loaderImage);
+        ContentRef registry=ContentRef.read(plan.get("runtime_registry_ref"));
+        require(registry.present(),"Actual native runtime registry unavailable");
+        Map<String,Object> registryRow=read.apply(registry);
+        require("ACTUAL_NATIVE_COMPILED_REGISTRY_POPULATION".equals(registryRow.get("kind"))&&"COMPILE_PLAN".equals(registryRow.get("state")),
+                "Actual linked runtime registry differs");
+        Map<String,ContentRef> stagedObjects=new HashMap<>();
+        for(Object raw:Json.array(contribution.get("actual_staged_objects"))){
+            Map<String,Object> object=Json.object(raw);
+            require(stagedObjects.putIfAbsent(Json.text(object.get("object_id")),ContentRef.read(object.get("original_object_ref")))==null,
+                    "Repeated actual staged image object identity");
+        }
+        Map<String,Object> selectedOrder=read.apply(ContentRef.read(plan.get("orders_and_symbols_ref")));
+        Map<String,Object> group=read.apply(ContentRef.read(selectedOrder.get("actual_group_selection_ref")));
+        require("SELECTED_NATIVE_OBJECT_ORDER_AND_SYMBOLS".equals(selectedOrder.get("kind"))&&"NATIVE_GROUP_SELECTION_RECORD".equals(group.get("kind")),
+                "Actual native object selection evidence unavailable");
+        Map<String,ContentRef> originalObjects=new HashMap<>();
+        for(Object raw:Json.array(group.get("actual_objects"))){
+            Map<String,Object> object=Json.object(raw);String objectId=Json.text(object.get("object_id"));
+            ContentRef originalObject=ContentRef.read(object.get("original_object_ref"));
+            require(originalObjects.putIfAbsent(objectId,originalObject)==null,"Repeated original native object identity");
+            if("RETIRED".equals(object.get("state"))){
+                Map<String,Object> proof=read.apply(ContentRef.read(object.get("provenance_ref")));
+                require(!stagedObjects.containsKey(objectId)&&"RETIRED_COMPLETE_OBJECT".equals(proof.get("kind"))
+                        &&objectId.equals(proof.get("object_id"))&&originalObject.wire().equals(proof.get("original_object_ref")),"Actual retired native object lacks exact selection evidence");
+            }else require(originalObject.equals(stagedObjects.get(objectId)),"Actual original native object differs from its observed linked contribution");
+        }
+        Set<String> registryObjects=new HashSet<>();
+        for(Object raw:Json.array(registryRow.get("modules"))){
+            Map<String,Object> module=Json.object(raw);String objectId=Json.text(module.get("object_id"));
+            Map<String,Object> moduleRegistry=read.apply(ContentRef.read(module.get("registry_ref")));
+            require(registryObjects.add(objectId)&&ContentRef.read(module.get("object_ref")).equals(originalObjects.get(objectId))
+                    &&"NATIVE_COMPILED_IDENTITY_REGISTRY".equals(moduleRegistry.get("kind"))&&"COMPILE_PLAN".equals(moduleRegistry.get("state"))
+                    &&Objects.equals(module.get("typed_ir_ref"),moduleRegistry.get("typed_ir_ref")),"Actual native runtime registry does not bind the linked object population");
+        }
+        require(!registryObjects.isEmpty(),"Actual native runtime registry has no linked modules");
+        ContentRef finalStructure=ContentRef.read(evidence.get("final_structure_ref"));
         if(signRef.present()){
             Map<String,Object> sign=read.apply(signRef);
             require("ACTUAL_NATIVE_SIGN_RECORD".equals(sign.get("kind"))&&"PASS".equals(sign.get("state"))
                     &&identity.equals(sign.get("identity"))&&original.equals(ContentRef.read(sign.get("original_artifact_ref")))
-                    &&executable.equals(ContentRef.read(sign.get("signed_artifact_ref"))),"Actual signed executable differs from the linked image");
-        }else require(original.equals(executable),"Actual executable differs from the unsigned linked image");
+                    &&executable.equals(ContentRef.read(sign.get("signed_artifact_ref")))
+                    &&finalStructure.wire().equals(sign.get("validated_structure_ref")),"Actual signed executable differs from the linked image");
+            Map<String,Object> signPlan=read.apply(ContentRef.read(sign.get("plan_ref")));
+            require(R8NativeSigning.PLAN_SCHEMA.equals(signPlan.get("schema"))&&identity.equals(signPlan.get("identity"))
+                    &&target.id.equals(signPlan.get("target_id"))&&kind.wire.equals(signPlan.get("artifact_kind"))
+                    &&original.wire().equals(signPlan.get("original_artifact_ref"))&&originalStructure.wire().equals(signPlan.get("original_structure_ref")),
+                    "Actual signing plan differs from selected linked native image");
+            Map<String,Object> signedStructure=read.apply(finalStructure);
+            ContentRef signatureRef=ContentRef.read(sign.get("signature_ref"));
+            require("ACTUAL_SIGNED_NATIVE_IMAGE_STRUCTURE".equals(signedStructure.get("kind"))
+                    &&executable.wire().equals(signedStructure.get("image_ref"))&&original.wire().equals(signedStructure.get("original_image_ref"))
+                    &&originalStructure.wire().equals(signedStructure.get("original_structure_ref"))
+                    &&signatureRef.wire().equals(signedStructure.get("embedded_signature_ref")),"Actual signed image structure and link source differ");
+            validateObservation(Json.object(signedStructure.get("actual_observation")),executable,target,kind);
+            Map<String,Object> signature=read.apply(signatureRef),trust=read.apply(ContentRef.read(sign.get("actual_os_trust_ref")));
+            require("ACTUAL_EMBEDDED_CODE_SIGNATURE".equals(signature.get("kind"))&&executable.wire().equals(signature.get("image_ref"))
+                    &&Boolean.TRUE.equals(Json.object(signature.get("signature")).get("structural_image_digest_verified"))
+                    &&R8NativeSigning.TRUST_SCHEMA.equals(trust.get("schema"))&&executable.sha256().equals(trust.get("imageSha256"))
+                    &&Boolean.TRUE.equals(trust.get("complete"))&&Set.of("VALID_AD_HOC","VALID_CERTIFICATE").contains(trust.get("decision")),
+                    "Actual signed image signature or OS trust unavailable");
+        }else require(original.equals(executable)&&originalStructure.equals(finalStructure),"Actual executable differs from the unsigned linked image");
+        return new LinkedImage(original,executable,finalStructure,contributionRef,registry,closureRef,dependencies);
+    }
+
+    static List<ContentRef> executableDependencies(R8EvidenceStore store,R8NativeLinkPipeline.Result linked,R8Product.Target target){
+        Map<String,Object> evidence=linkEvidence(linked,linked.artifact(),target,store.identity().wire(),store::readJson);
+        LinkedImage image=validateLinkEvidence(evidence,linked.artifact(),target,store.identity().wire(),store::readJson);
+        for(ContentRef dependency:image.dependencies())store.verifyPresent(dependency);
+        return image.dependencies();
+    }
+
+    /** A separately linked caller and library must each retain their own observed link and image. */
+    static ContentRef bindSharedConsumer(R8EvidenceStore store,R8Product.Target target,R8NativeLinkPipeline.Result caller,
+            R8NativeLinkPipeline.Result shared,ContentRef abiPlan,String id,R8SymbolJson.Checkpoint check,R8Budget.Profile budget){
+        check.check();store.verifyPresent(abiPlan);
+        Map<String,Object> callerEvidence=linkEvidence(caller,caller.artifact(),target,store.identity().wire(),store::readJson);
+        Map<String,Object> sharedEvidence=imageEvidence(shared,shared.artifact(),target,R8Product.ArtifactKind.SHARED_LIBRARY,store.identity().wire(),store::readJson);
+        Map<String,Object> row=Json.obj("kind","ACTUAL_LINKED_SHARED_NATIVE_CONSUMER","artifact_kind","SHARED_LIBRARY_CONSUMER",
+                "original_artifact_ref",shared.artifact().wire(),"executable_ref",caller.artifact().wire(),"abi_witness_plan_ref",abiPlan.wire(),
+                "shared_link_evidence",sharedEvidence);
+        validateSharedConsumer(row,validateLinkEvidence(callerEvidence,caller.artifact(),target,store.identity().wire(),store::readJson),
+                shared.artifact(),abiPlan,target,store.identity().wire(),store::readJson);
+        return evidence(store,budget,id,row,check);
+    }
+
+    static LinkedImage validateSharedConsumer(Map<String,Object> consumer,LinkedImage caller,ContentRef shared,ContentRef abiPlan,
+            R8Product.Target target,Object identity,Function<ContentRef,Map<String,Object>> read){
+        require("ACTUAL_LINKED_SHARED_NATIVE_CONSUMER".equals(consumer.get("kind"))&&"SHARED_LIBRARY_CONSUMER".equals(consumer.get("artifact_kind"))
+                &&shared.wire().equals(consumer.get("original_artifact_ref"))&&caller.image().wire().equals(consumer.get("executable_ref"))
+                &&abiPlan.wire().equals(consumer.get("abi_witness_plan_ref"))&&!caller.image().equals(shared),"Actual shared library consumer identities differ");
+        LinkedImage selected=validateImageEvidence(Json.object(consumer.get("shared_link_evidence")),shared,target,R8Product.ArtifactKind.SHARED_LIBRARY,identity,read);
+        require(caller.dependencies().contains(shared),"Actual independently linked consumer does not depend on this exact shared library occurrence");
+        require(caller.dependencies().containsAll(selected.dependencies()),"Actual shared library transitive dependency population differs from the linked consumer");
+        return selected;
+    }
+
+    private static void validateObservation(Map<String,Object> observation,ContentRef image,R8Product.Target target,R8Product.ArtifactKind kind){
+        require(target.id.equals(observation.get("target"))&&kind.wire.equals(observation.get("artifact_kind"))
+                &&image.sha256().equals(observation.get("image_sha256"))&&image.sizeBytes()==R8Budget.unsigned(observation.get("image_bytes")),
+                "Actual native structure does not describe selected image bytes");
+    }
+
+    /** Re-read every immutable private plan from the final image, including a separately signed image. */
+    static void verifyRuntimeImage(LinkedImage linked,R8Product.Target target,R8Product.ArtifactKind kind,
+            Function<ContentRef,Map<String,Object>> read,Function<ContentRef,byte[]> bytes,
+            R8Budget.Profile budget,R8SymbolJson.Checkpoint check){
+        long maximum=budget.cap("artifact_bytes"),metadataMaximum=budget.cap("per_file_bytes");
+        int depth=Math.toIntExact(budget.cap("parse_depth"));
+        byte[] actual=bytes.apply(linked.image());
+        require(actual.length==linked.image().sizeBytes()&&Archive.sha256(actual).equals(linked.image().sha256()),"Actual runtime image bytes changed");
+        Map<String,Object> image=R8NativeImageReader.read(target,kind,actual,maximum,check);
+        Map<String,Object> finalStructure=read.apply(linked.structure());
+        require(Arrays.equals(Json.canonicalMetadataBytes(image,metadataMaximum,depth,check::check),
+                Json.canonicalMetadataBytes(finalStructure.get("actual_observation"),metadataMaximum,depth,check::check)),"Actual runtime image differs from retained final structure");
+        if(!linked.original().equals(linked.image())){
+            byte[] original=bytes.apply(linked.original());
+            require(original.length==linked.original().sizeBytes()&&Archive.sha256(original).equals(linked.original().sha256()),"Actual unsigned source image changed");
+            var compared=R8NativeSignatureReader.compare(target,kind,original,actual,maximum,check);
+            Map<String,Object> signature=read.apply(ContentRef.read(finalStructure.get("embedded_signature_ref")));
+            require(Arrays.equals(Json.canonicalMetadataBytes(compared.signature(),metadataMaximum,depth,check::check),
+                    Json.canonicalMetadataBytes(signature.get("signature"),metadataMaximum,depth,check::check)),"Actual signed native image digest or signature observation differs");
+        }
+        Map<String,Object> contribution=read.apply(linked.contribution());
+        for(Object raw:Json.array(contribution.get("immutable_private_call_plans"))){
+            check.check();Map<String,Object> plan=Json.object(raw);
+            require("READ_ONLY_BYTES_OBSERVED".equals(plan.get("state")),"Actual immutable private CallPlan link placement unavailable");
+            ContentRef source=ContentRef.read(plan.get("plan_bytes_ref"));
+            long offset=R8Budget.unsigned(plan.get("file_offset")),extent=R8Budget.unsigned(plan.get("size_bytes"));
+            byte[] expected=bytes.apply(source);
+            require(extent==R8NativeHelperPlans.CALL_PLAN_BYTES&&expected.length==extent&&offset<=actual.length-extent
+                    &&source.sha256().equals(plan.get("actual_linked_sha256"))&&source.sha256().equals(Archive.sha256(expected)),
+                    "Actual immutable private CallPlan extent or source differs");
+            require(Arrays.equals(expected,Arrays.copyOfRange(actual,Math.toIntExact(offset),Math.toIntExact(offset+extent))),
+                    "Actual final native image changed an immutable private CallPlan");
+        }
     }
 
     /** Bind the exact retained input bytes to the admitted stdin path, before the native action. */
@@ -106,6 +299,19 @@ final class R8NativeRunnerPreparation {
         ContentRef workdir=evidence(store,grant.profile(),prefix+"-root",Json.obj("kind","ACTUAL_NATIVE_WORKDIR_ROOT","run_id",store.identity().runId(),"authorization_sha256",grant.authorizationDigest(),"approved_root",launch.approvedRoot().toString(),"approved_root_identity",R8Policy.stableFileIdentity(launch.approvedRoot()),"grant_root_identity",approved.stableIdentity(),"working_directory",launch.workingDirectory().toString(),"working_directory_identity",R8Policy.stableFileIdentity(launch.workingDirectory())),check);
         ContentRef env=evidence(store,grant.profile(),prefix+"-environment",Json.obj("kind","ACTUAL_NATIVE_AUTHORIZED_ENVIRONMENT","run_id",store.identity().runId(),"authorization_sha256",grant.authorizationDigest(),"value_sha256",environment),check);
         Map<String,Object> linkedEvidence=linkEvidence(linked,executable,grant.target(),store.identity().wire(),store::readJson);
+        LinkedImage actualImage=validateLinkEvidence(linkedEvidence,executable,grant.target(),store.identity().wire(),store::readJson);
+        List<ContentRef> actualDependencies=actualImage.dependencies();
+        if(kind==R8Product.ArtifactKind.SHARED_LIBRARY){
+            store.verifyPresent(consumer);
+            LinkedImage shared=validateSharedConsumer(store.readJson(consumer),actualImage,artifact,scope.abiWitnessPlan(),
+                    grant.target(),store.identity().wire(),store::readJson);
+            verifyRuntimeImage(shared,grant.target(),kind,store::readJson,store::readVerified,grant.profile(),check);
+            actualDependencies=actualDependencies.stream().filter(ref->!ref.equals(artifact)).toList();
+        }
+        require(new LinkedHashSet<>(dependencies).equals(new LinkedHashSet<>(actualDependencies))
+                &&dependencies.size()==actualDependencies.size(),"Actual admitted dependency set differs from independently linked dependency closure");
+        verifyRuntimeImage(actualImage,grant.target(),R8Product.ArtifactKind.EXE,store::readJson,store::readVerified,
+                grant.profile(),check);
         ContentRef runner=evidence(store,grant.profile(),prefix+"-runner",Json.obj("kind","ACTUAL_SCOPED_NATIVE_RUNNER","state","ADMITTED_PLAN","execution_kind","LOCAL_NATIVE","target_profile",scope.targetProfile(),"host_profile",scope.hostProfile(),"actual_provider_profile_ref",scope.providerProfile().wire(),"actual_executable_ref",executable.wire(),"native_link_evidence",linkedEvidence,"input_binding_ref",scope.inputBinding().wire(),"abi_witness_plan_ref",scope.abiWitnessPlan().wire(),"program_path",launch.executionPath().toString()),check);
         ContentRef admission=R8NativeRunObservation.retainAdmission(store,prefix+"-admission",new R8NativeRunObservation.Admission(kind,grant.target(),scope.targetProfile(),scope.hostProfile(),runner,artifact,executable,consumer,dependencies,input,argv,env,workdir,scope.authorization(),scope.resourceIdentity(),scope.guard()));
         Set<String> effects=admitted.effects().keySet().stream().map(EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());require(launch.effects().equals(effects),"Exact declared native service effect population differs from launch");

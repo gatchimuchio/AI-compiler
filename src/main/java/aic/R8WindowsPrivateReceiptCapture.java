@@ -41,6 +41,12 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
     private record Material(Ref linkRecord, Ref linkedContribution, Ref planBytes, String objectId, String symbolId,
                             List<Ref> phaseBindings) { }
     private record Snapshot(long ordinal, byte[] directory, byte[] row) {}
+    /** Retain only completed copies. A failed copy may have modified its destination partially. */
+    private static final class CaptureProgress {
+        byte[] directory = new byte[0], row = new byte[0], call = new byte[0];
+        final List<Observation> observations = new ArrayList<>();
+        boolean observed() { return directory.length != 0 || row.length != 0 || call.length != 0 || !observations.isEmpty(); }
+    }
 
     private final R8NativeBootstrapHeap heap;
     private final R8GuardSupervisor guard;
@@ -92,14 +98,28 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
         encoded = Math.addExact(encoded, encodedBytes(R8NativePrivateReceipts.recordBytes(1)));
         encoded = Math.addExact(encoded, encodedBytes(R8NativeHelperPlans.CALL_PLAN_BYTES));
         require(encoded <= maximumBytes, "Actual native receipt exceeds its reserved byte population");
-        Snapshot snapshot;
+        CaptureProgress progress = new CaptureProgress();
         try {
-            snapshot = snapshot(ticket);
-        } catch (R8ExecutionGuard.GuardFailure failure) {
+            return observeCoherent(ticket,ticketReservation,slot,maximumBytes,material,reserved,encoded,progress);
+        } catch (RuntimeException | R8ExecutionGuard.GuardFailure failure) {
+            if (progress.observed()) {
+                try {
+                    return partial(ticket, ticketReservation, slot, progress, failure);
+                } catch (RuntimeException retentionFailure) {
+                    failure.addSuppressed(retentionFailure);
+                }
+            }
+            if (failure instanceof RuntimeException runtime) throw runtime;
             var error = new AicException("E_ENFORCEMENT_UNAVAILABLE", "Actual Windows protected receipt capture is unresolved");
             error.addSuppressed(failure);
             throw error;
         }
+    }
+
+    private Capture observeCoherent(Ticket ticket,Ref ticketReservation,String slot,long maximumBytes,
+            Material material,Map<String,Object> reserved,long encoded,CaptureProgress progress)
+            throws R8ExecutionGuard.GuardFailure {
+        Snapshot snapshot = snapshot(ticket, progress);
         byte[] dir = snapshot.directory(), row = snapshot.row();
         same(reserved, "frame_resource_reservation", R8NativeReceiptRetention.read(row, 256).toString());
         BigInteger terminalPhase = R8NativeReceiptRetention.read(row, 16);
@@ -153,9 +173,11 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
             throw error;
         }
         byte[] call = observed.bytes();
+        progress.call = call.clone();
         require(observed.gate().equals(views.live().gate().evidence())
                         && Arrays.equals(Arrays.copyOfRange(row, 224, 256), Arrays.copyOfRange(call, 120, 152)),
                 "Actual native receipt and immutable CallPlan authority digest differ");
+        R8NativeReceiptRetention.verifyKnownRow(row,call,ticket,ackId);
         Ref planBinding = guard.retainMetadata("native-private-call-immutable-plan-binding", Json.obj(
                 "kind", "ACTUAL_NATIVE_PRIVATE_CALL_IMMUTABLE_PLAN_BINDING", "identity", heap.binding().plan().identity(),
                 "lease_id", heap.lease().leaseId(), "ticket_id", ticket.identity().toString(),
@@ -171,7 +193,7 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 "actual_target_bytes_observed", true));
         Map<String,BigInteger> required = R8NativeReceiptRetention.requiredEvidence(row);
         Set<String> seen = new HashSet<>();
-        List<Observation> observations = new ArrayList<>();
+        List<Observation> observations = progress.observations;
         for (Ref binding : material.phaseBindings()) {
             check.check();
             Map<String,Object> phase = proof(binding, "ACTUAL_NATIVE_PRIVATE_CALL_PHASE_EVIDENCE_BINDING");
@@ -211,8 +233,13 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 "records_extent", R8NativeReceiptRetention.read(dir, 128).toString(),
                 "records_charge", R8NativeReceiptRetention.read(dir, 136).toString(),
                 "actual_directory_sha256", Archive.sha256(dir), "actual_root_birth_ref", views.live().root().birth().observation().wire(),
+                "actual_memory_directory_continuity_ref", views.memoryDirectory().continuity().wire(),
                 "actual_directory_continuity_ref", views.directory().continuity().wire(),
-                "actual_records_continuity_ref", views.records().continuity().wire(), "actual_initial_table_observed", true));
+                "actual_records_continuity_ref", views.records().continuity().wire(),
+                "actual_records_role_ref", views.records().role().wire(),
+                "actual_records_target_view_ref", views.records().targetView().wire(),
+                "actual_records_allocation_ref", views.records().region().allocation().receipt().wire(),
+                "actual_initial_table_observed", R8NativeReceiptRetention.read(dir, 88).equals(BigInteger.ONE)));
         Ref captured = guard.retainMetadata("native-private-call-coherent-capture", Json.obj(
                 "kind", "ACTUAL_NATIVE_PRIVATE_CALL_COHERENT_CAPTURE", "identity", heap.binding().plan().identity(),
                 "lease_id", heap.lease().leaseId(), "retention_reservation_ref", reservation.wire(),
@@ -228,7 +255,7 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 "memory_domain_generation", Long.toString(target.memoryGeneration()),
                 "record_table_identity", R8NativeReceiptRetention.read(dir, 80).toString(),
                 "record_table_generation", R8NativeReceiptRetention.read(dir, 88).toString(),
-                "actual_row_address", target.records().add(BigInteger.valueOf(snapshot.ordinal())
+                "actual_row_address", R8NativeReceiptRetention.read(dir, 104).add(BigInteger.valueOf(snapshot.ordinal())
                         .multiply(BigInteger.valueOf(row.length))).toString(),
                 "records_charge", R8NativeReceiptRetention.read(dir, 136).toString(),
                 "worker_id", R8NativeReceiptRetention.read(row, 24).toString(),
@@ -239,6 +266,25 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 "call_plan_sha256", Archive.sha256(call), "actual_coherent_protected_capture", true,
                 "actual_observation_population", observations.stream().map(Observation::descriptor).toList()));
         return new Capture(captured, snapshot.ordinal(), ackId, dir, row, call, observations);
+    }
+
+    private R8NativeReceiptRetention.PartialCapture partial(Ticket ticket, Ref ticketReservation, String slot,
+            CaptureProgress progress, Throwable failure) {
+        List<Observation> observations = progress.observations.stream().sorted(Comparator.comparing(Observation::field)).toList();
+        Ref proof = guard.retainMetadata("native-private-call-partial-capture", Json.obj(
+                "kind", "ACTUAL_NATIVE_PRIVATE_CALL_PARTIAL_CAPTURE", "identity", heap.binding().plan().identity(),
+                "lease_id", heap.lease().leaseId(), "retention_reservation_ref", reservation.wire(),
+                "target_grant_ref", target.observed().wire(), "actual_ticket_evidence_reservation_ref", ticketReservation.wire(),
+                "slot_artifact_id", slot, "ticket_id", ticket.identity().toString(), "row_generation", ticket.generation().toString(),
+                "actual_root_birth_ref", views.live().root().birth().observation().wire(),
+                "actual_directory_continuity_ref", views.directory().continuity().wire(),
+                "actual_records_continuity_ref", views.records().continuity().wire(),
+                "directory_sha256", Archive.sha256(progress.directory), "row_sha256", Archive.sha256(progress.row),
+                "call_plan_sha256", Archive.sha256(progress.call), "directory_observed_bytes", Long.toString(progress.directory.length),
+                "row_observed_bytes", Long.toString(progress.row.length), "call_plan_observed_bytes", Long.toString(progress.call.length),
+                "actual_observation_population", observations.stream().map(Observation::descriptor).toList(),
+                "failure_type", failure.getClass().getSimpleName(), "actual_coherent_protected_capture", false));
+        return new R8NativeReceiptRetention.PartialCapture(proof, progress.directory, progress.row, progress.call, observations);
     }
 
     private static Ref guarded(R8EvidenceStore.ContentRef ref) {
@@ -278,19 +324,46 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
     }
 
     /** Capture the header and unique row while the same native directory gate is held. */
-    private Snapshot snapshot(Ticket ticket) throws R8ExecutionGuard.GuardFailure {
+    private Snapshot snapshot(Ticket ticket, CaptureProgress progress) throws R8ExecutionGuard.GuardFailure {
         var p = target.prepared();
+        Map<String,Object> targetProof=proof(target.observed(),"ACTUAL_NATIVE_PRIVATE_CALL_TARGET_GRANT");
+        Map<String,Object> memoryProof=proof(Ref.read(targetProof.get("actual_memory_publication_ref")),"ACTUAL_NATIVE_MEMORY_DIRECTORY_PUBLICATION");
+        Region memoryRegion=views.memoryDirectory().region();
+        same(memoryProof,"directory_address",memoryRegion.address().toString());
+        same(memoryProof,"directory_charge",Long.toString(memoryRegion.charge()));
+        same(memoryProof,"process_scope",Long.toString(target.processScope()));
+        same(memoryProof,"domain_generation",Long.toString(target.memoryGeneration()));
+        require(Json.array(memoryProof.get("initialized_target_views")).contains(views.memoryDirectory().targetView().wire()),
+                "Actual native receipt gate does not belong to the initialized memory directory");
         require(views.directory().region().allocation().equals(p.directory().allocation())
                         && views.directory().region().address().equals(target.directory())
                         && views.directory().region().bytes() == p.directory().bytes()
-                        && views.directory().role().equals(p.roleAssignments().get(0))
-                        && views.records().region().allocation().equals(p.records().allocation())
-                        && views.records().region().address().equals(target.records())
-                        && views.records().region().bytes() == p.records().bytes()
-                        && views.records().role().equals(p.roleAssignments().get(1)),
-                "Actual initial Windows receipt backing differs");
+                        && views.directory().role().equals(p.roleAssignments().get(0)),
+                "Actual persistent Windows receipt directory backing differs");
         int headerBytes = Math.toIntExact(R8NativePrivateReceipts.directoryBytes());
         int rowBytes = Math.toIntExact(R8NativePrivateReceipts.recordBytes(1));
+        Region recordRegion = views.records().region();
+        var recordAllocation = recordRegion.allocation();
+        require(recordRegion.address().equals(recordAllocation.base()) && recordRegion.bytes() % rowBytes == 0
+                && recordRegion.bytes() <= heap.binding().grant().profile().cap("native_heap"),
+                "Actual selected Windows receipt table backing geometry differs");
+        long capacity = recordRegion.bytes() / rowBytes;
+        boolean initial = recordAllocation.equals(p.records().allocation());
+        Map<String,Object> assignment = proof(views.records().role(), "ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT");
+        same(assignment, "role", "PRIVATE_CALL_RECORDS");
+        same(assignment, "selection_ref", p.selection().wire());
+        same(assignment, "allocation_ref", recordAllocation.receipt().wire());
+        same(assignment, "backing", new R8NativeReceiptBootstrap.Backing(R8NativeReceiptBootstrap.Role.RECORDS,
+                recordAllocation, recordRegion.bytes()).wire());
+        if (initial) {
+            require(recordRegion.address().equals(target.records()) && recordRegion.bytes() == p.records().bytes()
+                    && views.records().role().equals(p.roleAssignments().get(1)), "Actual initial Windows receipt table backing differs");
+        } else {
+            require(capacity > p.capacity() && recordAllocation.charge() != p.records().allocation().charge()
+                    && !recordAllocation.mappingIdentity().equals(p.records().allocation().mappingIdentity())
+                    && disjoint(recordRegion.address(), recordRegion.bytes(), target.records(), p.records().bytes()),
+                    "Actual grown Windows receipt table is not distinct from the initial table");
+        }
         byte[] directory = new byte[headerBytes], row = new byte[rowBytes], prefix = new byte[24];
         ByteBuffer header = ByteBuffer.wrap(directory).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer first = ByteBuffer.wrap(prefix).order(ByteOrder.LITTLE_ENDIAN);
@@ -298,6 +371,8 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
         long ticketId = ticket.identity().longValue(), ticketGeneration = ticket.generation().longValue();
         long gate = views.memoryDirectory().region().address().add(BigInteger.valueOf(
                 R8NativeSidecars.fieldOffset("MemoryDirectoryPrefix", "directory_lock"))).longValue();
+        byte[] gateHeader=new byte[R8NativeSidecars.stride("MemoryDirectoryPrefix")];
+        long memoryMagic=ByteBuffer.wrap(new byte[]{65,73,67,77,69,77,49,0}).order(ByteOrder.LITTLE_ENDIAN).getLong();
         long ordinal = -1;
         try (var memory = views.memoryDirectory().pin(heap, guard, views.live(), check);
              var dir = views.directory().pin(heap, guard, views.live(), check);
@@ -307,28 +382,45 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
                 Thread.onSpinWait();
             }
             try {
+                memory.copyInto(memory,0,gateHeader,0,gateHeader.length);
+                ByteBuffer root=ByteBuffer.wrap(gateHeader).order(ByteOrder.LITTLE_ENDIAN);
+                require(root.getLong(0)==memoryMagic&&root.getLong(8)==1&&root.getLong(16)==gateHeader.length
+                        &&root.getLong(24)==heap.binding().runtime().runtimeInstance()&&root.getLong(32)==target.memoryGeneration()
+                        &&root.getLong(40)==target.processScope()&&root.getLong(56)==1&&root.getLong(64)==19
+                        &&root.getLong(72)==memoryRegion.charge(),"Actual held native memory directory gate identity differs");
                 dir.copyInto(memory, 0, directory, 0, headerBytes);
+                progress.directory = directory.clone();
                 require(header.getLong(0) == magic
                                 && header.getLong(8) == ((long) headerBytes << 32 | 1)
+                                && header.getLong(16) == heap.binding().runtime().runtimeInstance()
+                                && header.getLong(24) == heap.binding().runtime().ledgerId()
+                                && header.getLong(32) == heap.binding().runtime().generation()
+                                && header.getLong(40) == heap.binding().runtime().authorityId()
+                                && header.getLong(48) == target.memoryGeneration()
                                 && header.getLong(56) == p.directoryIdentity() && header.getLong(64) == 1
                                 && header.getLong(72) == p.directory().allocation().charge()
-                                && header.getLong(80) == p.tableIdentity() && header.getLong(88) == 1
                                 && header.getLong(96) == target.processScope()
-                                && header.getLong(104) == target.records().longValue()
-                                && header.getLong(112) == p.capacity() && header.getLong(120) == rowBytes
-                                && header.getLong(128) == p.records().bytes()
-                                && header.getLong(136) == p.records().allocation().charge()
+                                && header.getLong(104) == recordRegion.address().longValue()
+                                && header.getLong(112) == capacity && header.getLong(120) == rowBytes
+                                && header.getLong(128) == recordRegion.bytes()
+                                && header.getLong(136) == recordAllocation.charge()
                                 && header.getLong(144) == gate && header.getLong(152) == p.retentionAuthority()
                                 && header.getLong(160) == p.retention().allocation().charge(),
-                        "Actual Windows receipt directory or initial table changed");
-                for (long i = 0; i < p.capacity(); i++) {
+                        "Actual Windows receipt directory or selected table differs");
+                require(initial ? header.getLong(80) == p.tableIdentity() && header.getLong(88) == 1
+                        : header.getLong(80) != 0 && Long.compareUnsigned(header.getLong(88), 1) > 0,
+                        "Actual Windows receipt table identity/generation differs from the selected backing");
+                for (long i = 0; i < capacity; i++) {
+                    check.check();
                     long offset = Math.multiplyExact(i, (long) rowBytes);
                     records.copyInto(memory, offset, prefix, 0, prefix.length);
                     if (first.getLong(0) != ticketId) continue;
                     require(ordinal < 0 && first.getLong(8) == ticketGeneration,
                             "Actual Windows receipt ticket is duplicated or has another generation");
                     ordinal = i;
+                    progress.row = prefix.clone();
                     records.copyInto(memory, offset, row, 0, rowBytes);
+                    progress.row = row.clone();
                 }
                 require(ordinal >= 0, "Actual Windows receipt ticket is absent");
             } finally {
@@ -339,6 +431,11 @@ final class R8WindowsPrivateReceiptCapture implements R8NativeReceiptRetention.C
             records.verifyAfter(check);
         }
         return new Snapshot(ordinal, directory, row);
+    }
+
+    private static boolean disjoint(BigInteger first, long firstBytes, BigInteger next, long nextBytes) {
+        return first.add(BigInteger.valueOf(firstBytes)).compareTo(next) <= 0
+                || next.add(BigInteger.valueOf(nextBytes)).compareTo(first) <= 0;
     }
 
     private Map<String,Object> proof(Ref ref, String kind) {

@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /** DP20 Darwin provider. The supervisor owns its posix_spawn child directly,
  * and only this supervisor calls wait4 for that child. */
@@ -282,7 +283,16 @@ final class R8MacGuard implements Provider {
         // by trusted host configuration; model effect strings cannot supply them.
         Path profile = pinned(m, "sandboxProfile");
         require(!profile.startsWith(root), "sandbox policy exposed to payload");
-        pinned(m, "procInfoHeader"); pinned(m, "resourceHeader"); pinned(m, "spawnHeader");pinned(m,"eventHeader");
+        Path procInfo=pinned(m, "procInfoHeader"); pinned(m, "resourceHeader"); Path spawnHeader=pinned(m, "spawnHeader");pinned(m,"eventHeader");
+        if(s.domain()==Domain.NATIVE){
+            String spawn=Files.readString(spawnHeader,StandardCharsets.UTF_8);
+            require(Pattern.compile("(?m)^\\s*#\\s*define\\s+POSIX_SPAWN_SETEXEC\\s+0[xX]0*40\\b").matcher(spawn).find()
+                    &&Pattern.compile("(?m)^\\s*#\\s*define\\s+POSIX_SPAWN_START_SUSPENDED\\s+0[xX]0*80\\b").matcher(spawn).find(),"Selected SDK suspended SETEXEC flags unavailable");
+            String proc=Files.readString(procInfo,StandardCharsets.UTF_8).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("(?m)//[^\\r\\n]*", "");
+            var layout=Pattern.compile("\\bstruct\\s+proc_bsdinfo\\s*\\{([^{}]*)\\}\\s*;",Pattern.DOTALL).matcher(proc);
+            require(layout.find()&&layout.group(1).replaceAll("\\s+", "").equals("uint32_tpbi_flags;uint32_tpbi_status;uint32_tpbi_xstatus;uint32_tpbi_pid;uint32_tpbi_ppid;uid_tpbi_uid;gid_tpbi_gid;uid_tpbi_ruid;gid_tpbi_rgid;uid_tpbi_svuid;gid_tpbi_svgid;uint32_trfu_1;charpbi_comm[MAXCOMLEN];charpbi_name[2*MAXCOMLEN];uint32_tpbi_nfiles;uint32_tpbi_pgid;uint32_tpbi_pjobc;uint32_te_tdev;uint32_te_tpgid;int32_tpbi_nice;uint64_tpbi_start_tvsec;uint64_tpbi_start_tvusec;")
+                    &&Pattern.compile("(?m)^\\s*#\\s*define\\s+PROC_PIDTBSDINFO\\s+3\\b").matcher(proc).find(),"Selected SDK Darwin process state layout unavailable");
+        }
         String sdk = string(m, "sdkIdentity");
         require(string(m, "osVersion").equals(System.getProperty("os.version")), "actual host version mismatch");
         require(!s.argv().isEmpty(), "admitted executable required");
@@ -318,6 +328,56 @@ final class R8MacGuard implements Provider {
         return new Config(java, jar, root, control, profile, exe, sdk, va, basis,broker);
     }
 
+    /** Custody of the exact kernel-stopped image, acquired without changing the host's task-port policy. */
+    static final class NativeRootGate {
+        @FunctionalInterface interface GatedOperation<T>{T perform(int taskPort, R8ProtectedActorAuthority.NativeGate proof)throws Exception;}
+        private final MacSession session;
+        private final R8ProtectedActorAuthority authority;
+        private final String fileIdentity,imageHash;
+        private R8ProtectedActorAuthority.NativeGate proof;
+        private R8MacNative.TargetTask task;
+        private boolean releaseInvoked,closed;
+        private NativeRootGate(MacSession session,String fileIdentity,String imageHash){
+            this.session=session;this.fileIdentity=fileIdentity;this.imageHash=imageHash;
+            authority=(R8ProtectedActorAuthority)session.spec.control().get("actualActorAuthority");
+        }
+        private void establish(String ready)throws Exception{
+            require(task==null&&proof==null&&!releaseInvoked&&!closed,"Actual Darwin root gate already attempted");
+            verifyPhysical();task=R8MacNative.TargetTask.open(session.child.pid());
+            try{
+                verifyPhysical();task.verify();
+                proof=session.compilerActor.gated("SUSPENDED_DARWIN_IMAGE",Json.obj("provider","AIC-HOST-MACOS-BROKER/1","pid",Integer.toString(session.child.pid()),"generation",Long.toString(session.generation),
+                        "actual_bootstrap_ready",ready,"actual_exec_event",true,"actual_kernel_stopped",true,"actual_task_port_verified",true,"actual_primary_thread_count","1",
+                        "actual_executable_path",session.config.executable.toString(),"actual_executable_sha256",imageHash,"actual_executable_file_identity",fileIdentity,"actual_argv",session.spec.argv(),"native_payload_image_observed",true,"payload_released",false));
+                authority.attachNativeGateAccess(proof,this);
+            }catch(Exception|LinkageError failure){try{close();}catch(Exception suppressed){failure.addSuppressed(suppressed);}throw failure;}
+        }
+        R8ProtectedActorAuthority.NativeGate proof(){if(proof==null)throw new IllegalStateException("Actual Darwin root gate proof unavailable");return proof;}
+        private void verifyPhysical()throws Exception{
+            require(!releaseInvoked&&!closed&&session.terminal==null&&!session.run.violation&&session.execInvoked&&session.kernelExecObserved&&!session.admitted,"Actual Darwin root gate closed or released");
+            int pid=session.child.pid();var before=R8MacNative.processState(pid);var live=session.run.observe(session.actorIdentity);
+            require(before.state()==4&&before.parent()==ProcessHandle.current().pid()&&before.generation()==session.generation&&live!=null&&live.threads()==1&&live.generation()==session.generation
+                    &&Path.of(live.image()).toRealPath().equals(session.config.executable.toRealPath())&&session.spec.argv().equals(R8MacNative.arguments(pid)),"Actual stopped native image identity differs");
+            verify(session.config.executable,imageHash);require(fileIdentity.equals(R8FileIdentity.identity(session.config.executable)),"Actual guarded image file identity changed");
+            require(before.equals(R8MacNative.processState(pid)),"Actual guarded Darwin image generation or stopped state changed");
+        }
+        private void verifyGate(R8ActorLedger.ActorRecord root)throws Exception{
+            require(proof().root().equals(root)&&authority.nativeGateAccess(session.spec.operationId())==this,"Actual owned Darwin root gate differs");
+            authority.verifyNativeGate(session.spec.operationId(),proof);verifyPhysical();task.verify();
+        }
+        <T>T withGatedRoot(R8ActorLedger.ActorRecord root,GatedOperation<T> operation)throws GuardFailure{
+            synchronized(session){try{verifyGate(root);T result=operation.perform(task.port(),proof);verifyGate(root);return result;}
+                catch(GuardFailure failure){throw failure;}catch(Exception|LinkageError failure){var refused=new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual stopped Darwin task observation or mapping unavailable",false);refused.addSuppressed(failure);throw refused;}}
+        }
+        private void release()throws Exception{
+            verifyGate(proof().root());session.compilerActor.beginNativeRelease();
+            releaseInvoked=true;session.admitted=true;
+            R8MacNative.continueStopped(session.child.pid());
+            authority.observeDarwinNativeResume(session.spec.operationId(),proof,session.child.pid());
+        }
+        private void close()throws Exception{if(!closed){closed=true;if(task!=null)task.close();}}
+    }
+
     private static final class MacSession implements Session {
         final Spec spec;
         final Config config;
@@ -335,6 +395,8 @@ final class R8MacGuard implements Provider {
         boolean commandClosed,observationClosed;
         int execWatch=-1;
         boolean kernelExecObserved;
+        boolean execInvoked;
+        NativeRootGate rootGate;
         R8PosixBrokerBinding.Armed effectBroker;
         R8PosixBrokerBinding.Domain brokerDomain;
         long generation, lastSample, lastCpu,startedAt,peakRss;
@@ -348,6 +410,7 @@ final class R8MacGuard implements Provider {
         }
 
         private boolean worker(){return Boolean.TRUE.equals(spec.control().get("guardWorker"));}
+        private boolean nativeRoot(){return spec.domain()==Domain.NATIVE&&!subordinate;}
         void armControls() throws Exception {
             String profile = Files.readString(config.profile, StandardCharsets.UTF_8);
             byte[] plan=Json.bytes(Json.obj("nonce", nonce, "argv", spec.argv(),
@@ -357,7 +420,7 @@ final class R8MacGuard implements Provider {
                     "stderr", spec.stderr() == null ? "" : spec.stderr().toString(),
                     "cpuSeconds", Long.toString(Math.max(1, (spec.cpuMs() + 999) / 1000)),
                     "dataLimit", Long.toString(spec.rssBytes()), "vaLimit", Long.toString(config.vaLimit),
-                    "outputLimit", Long.toString(spec.outputLimit()),"fileSizeLimit",Long.toString(R8ExecutionGuard.fileExtentLimit(spec)), "sandboxProfile", profile,"guardWorker",worker()));
+                    "outputLimit", Long.toString(spec.outputLimit()),"fileSizeLimit",Long.toString(R8ExecutionGuard.fileExtentLimit(spec)), "sandboxProfile", profile,"guardWorker",worker(),"suspendedImage",nativeRoot()));
             require(plan.length<=1_048_576,"guard plan too large");
             List<String> argv = List.of(config.java.toString(), "--add-modules", "jdk.incubator.foreign",
                     "--enable-native-access=ALL-UNNAMED", "-cp", config.jar.toString(),
@@ -408,7 +471,6 @@ final class R8MacGuard implements Provider {
             RunDomain.WholeObservation whole=run.observeWhole();
             require(!Boolean.TRUE.equals(whole.evidence().get("resource_violation")),"whole-run startup resource limit exceeded");
             execWatch=R8MacNative.watchExec(child.pid());
-            if(compilerActor!=null&&compilerActor.isNativeRoot())compilerActor.gated("TRUSTED_PRE_EXEC_BOOTSTRAP",Json.obj("provider","AIC-HOST-MACOS-BROKER/1","pid",Long.toString(child.pid()),"generation",Long.toString(generation),"actual_bootstrap_ready",observed,"native_payload_image_observed",false,"initial_measurement",sampleOwn().evidence(),"whole_run",whole.evidence()));
             if(!subordinate) {
                 brokerDomain=new R8PosixBrokerBinding.Domain(spec.runId(),spec.operationId(),"AIC-HOST-MACOS-BROKER/1",
                             nonce+":"+child.pid()+":"+generation,config.root,this::startAuthorizedChild);
@@ -420,16 +482,48 @@ final class R8MacGuard implements Provider {
                             "dataBytes",spec.rssBytes(),"vaBytes",config.vaLimit,"fileSizeBytes",R8ExecutionGuard.fileExtentLimit(spec),
                             "actualBootstrapObservation",observed),
                     "initialMeasurement",sampleOwn().evidence(),"wholeRun",whole.evidence(),"payloadReleased",false);
+            if(nativeRoot())establishNativeGate(observed);
+        }
+        private void establishNativeGate(String ready)throws Exception{
+            require(compilerActor!=null&&compilerActor.isNativeRoot()&&!execInvoked,"Actual native root reservation unavailable");
+            String expected=string(spec.control(),"executableSha256");
+            verify(config.executable,expected);String fileIdentity=R8FileIdentity.identity(config.executable);
+            execInvoked=true;
+            R8MacNative.send(child.command(),(byte)1);
+            long began=R8MacNative.now(config.timebase);
+            while(R8MacNative.now(config.timebase)-began<Math.min(5000L,spec.wallMs())*1_000_000L){
+                observeExec();R8MacNative.Observation image=run.observe(actorIdentity);
+                require(image!=null,"Native root exited before post-exec suspension");
+                if(kernelExecObserved&&image.generation()==generation&&Path.of(image.image()).toRealPath().equals(config.executable.toRealPath())){
+                    var state=R8MacNative.processState(child.pid());
+                    if(state.generation()==generation&&state.state()==4&&state.parent()==ProcessHandle.current().pid()
+                            &&R8MacNative.arguments(child.pid()).equals(spec.argv())){
+                        require(image.threads()==1,"Suspended Darwin image has unexpected thread population");
+                        verify(config.executable,expected);require(fileIdentity.equals(R8FileIdentity.identity(config.executable)),"Actual native payload file identity changed");
+                        rootGate=new NativeRootGate(this,fileIdentity,expected);
+                        rootGate.establish(ready);imageObserved=true;
+                        Map<String,Object> evidence=new LinkedHashMap<>(armEvidence);evidence.put("actualNativeRootGate",rootGate.proof().evidence().wire());
+                        evidence.put("actualNativeImageSuspended",true);evidence.put("actualNativeImageSha256",expected);armEvidence=Map.copyOf(evidence);
+                        return;
+                    }
+                }
+                require(!Boolean.TRUE.equals(sampleOwn().evidence().get("resource_violation")),"Actual guarded suspended exec resource limit exceeded");
+                Thread.sleep(10);
+            }
+            throw new IOException("Actual suspended native image could not be independently observed");
         }
         synchronized Session release()throws GuardFailure{
             try{
                 require(!admitted&&terminal==null&&!armEvidence.isEmpty()&&run.known&&!run.violation,"Pending Darwin guard not releasable");
                 if(spec.control().get("grant") instanceof R8Policy.Grant g)g.require(R8Policy.Action.valueOf((String)spec.control().get("action")));
                 require(run.observe(actorIdentity)!=null,"Armed bootstrap exited before release");
-                if(compilerActor!=null&&compilerActor.isNativeRoot())compilerActor.beginNativeRelease();
-            // A write of the single permit byte is the effect admission.
-            admitted = true;
-            R8MacNative.send(child.command(), (byte) 1);
+                if(nativeRoot()){
+                    require(rootGate!=null,"Actual Darwin post-exec gate unavailable");
+                    rootGate.release();
+                }else{
+                    // A write of the single permit byte is the effect admission for a normal worker/tool.
+                    execInvoked=true;admitted=true;R8MacNative.send(child.command(), (byte) 1);
+                }
                 if(worker())attachWorker();
                 return this;
             }catch(Exception|LinkageError e){
@@ -562,7 +656,7 @@ final class R8MacGuard implements Provider {
                 require(o!=null,"missing live actor observation");
                 require(o.generation() == generation, "owned child generation changed");
                 Path image = Path.of(o.image()).toRealPath();
-                if (admitted && image.equals(config.executable.toRealPath())
+                if (execInvoked && image.equals(config.executable.toRealPath())
                         && R8MacNative.arguments(child.pid()).equals(spec.argv())) imageObserved = true;
                 else require(image.equals(config.java.toRealPath()), "unexpected live image");
                 long cpu = R8MacNative.cpuNsUpper(Math.addExact(o.userTicks(), o.systemTicks()), config.timebase);
@@ -595,7 +689,7 @@ final class R8MacGuard implements Provider {
             if (exit == null && child != null) exit = run.reap(actorIdentity);
         }
         private void observeExec()throws Exception{
-            if(admitted&&!kernelExecObserved&&execWatch>=0)kernelExecObserved=R8MacNative.execObserved(execWatch,child.pid());
+            if(execInvoked&&!kernelExecObserved&&execWatch>=0)kernelExecObserved=R8MacNative.execObserved(execWatch,child.pid());
         }
 
         @Override public synchronized boolean exited() throws GuardFailure {
@@ -677,6 +771,7 @@ final class R8MacGuard implements Provider {
                 evidence.put("terminationObservedAtUtc",java.time.Instant.now().toString());
                 evidence.put("stopRequestResult","OWNED_CHILD_SIGKILL_OR_WAIT4_OBSERVED");
                 evidence.put("finalMembership",List.of());
+                if(rootGate!=null){try{rootGate.close();evidence.put("actualMachTaskRightReleased",true);}catch(Exception failure){known=false;evidence.put("actualMachTaskRightReleased",false);}}
                 resourceViolation|=output>spec.outputLimit()||peakRss>spec.rssBytes()
                         ||finalCpu>Math.multiplyExact(spec.cpuMs(),1_000_000L)
                         ||R8MacNative.now(config.timebase)-startedAt>Math.multiplyExact(spec.wallMs(),1_000_000L)
@@ -695,6 +790,7 @@ final class R8MacGuard implements Provider {
                 return terminal = new Stop(true, known,evidence);
             } catch (Exception | LinkageError e) {
                 complete = false;
+                if(rootGate!=null)try{rootGate.close();}catch(Exception ignored){}
                 if(compilerActor!=null)compilerActor.terminate(exit!=null,creationInvoked,Map.of("provider","AIC-HOST-MACOS-BROKER/1","actual_wait4_observed",exit!=null,"reason","Darwin terminal observation incomplete"));
                 if(!subordinate)run.finished(spec.operationId(),false,false);
                 try{forceSignal();for(MacSession a:children)a.forceSignal();}catch(Exception ignored){}
@@ -739,7 +835,7 @@ final class R8MacGuard implements Provider {
             Json.object(plan.get("environment")).forEach((k,v) -> env.put(k, Json.text(v)));
             R8MacNative.redirectAndExec(Json.text(plan.get("directory")), argv, environment(env),
                     Json.text(plan.get("stdin")), Json.text(plan.get("stdout")), Json.text(plan.get("stderr")),
-                    Boolean.TRUE.equals(plan.get("guardWorker")));
+                    Boolean.TRUE.equals(plan.get("guardWorker")),Boolean.TRUE.equals(plan.get("suspendedImage")));
         }
     }
 

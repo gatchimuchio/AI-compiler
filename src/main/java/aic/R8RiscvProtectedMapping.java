@@ -21,10 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 /** Actual RV64 Java17 protected file-backed local mapping, without a foreign function linker. */
@@ -32,7 +28,6 @@ final class R8RiscvProtectedMapping {
     private static final Path PROC=Path.of("/proc"),MAPS=Path.of("/proc/self/maps");
     private static final LinkOption NOFOLLOW=LinkOption.NOFOLLOW_LINKS;
     private static final BigInteger MAX=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
-    private static final Set<PosixFilePermission> OWNER_RW=Set.of(PosixFilePermission.OWNER_READ,PosixFilePermission.OWNER_WRITE);
     enum Route { SCOPED_FOREIGN_MEMORY, NIO_RETAINED_VIEW }
     enum Retirement { RETIRED, PENDING_LOCAL_VIEW }
     private enum State { ALLOCATED, CLAIMED, LOCALLY_PUBLISHED, RETIRING, WAITING_LOCAL_VIEW, UNKNOWN, RETIRED }
@@ -57,6 +52,9 @@ final class R8RiscvProtectedMapping {
         void verifyHostAndExclusiveRoot(Request request,HostObservation actual)throws R8ExecutionGuard.GuardFailure;
         Reservation reserve(Request request,HostObservation actual,long roundedBytes)throws R8ExecutionGuard.GuardFailure;
         void verifyReservation(Request request,Reservation reservation,HostObservation actual,long roundedBytes)throws R8ExecutionGuard.GuardFailure;
+        FileChannel createFile(Request request,Reservation reservation,SecureDirectoryStream<Path> directory)throws IOException,R8ExecutionGuard.GuardFailure;
+        int writeFile(Request request,Reservation reservation,FileChannel channel,ByteBuffer buffer,long offset)throws IOException,R8ExecutionGuard.GuardFailure;
+        String hashFile(Request request,Reservation reservation,FileChannel channel,boolean requireZero,R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure;
         /** Actual independent initial file observation, not a physical-write count calculated from the Java buffer. */
         MeteredWrite initialWrite(Request request,Reservation reservation,Observation actual)throws R8ExecutionGuard.GuardFailure;
         Committed commit(Request request,Reservation reservation,Observation actual,MeteredWrite initial)throws R8ExecutionGuard.GuardFailure;
@@ -116,12 +114,12 @@ final class R8RiscvProtectedMapping {
             authority.verifyReservation(request,reservation,host.actual(),rounded);require(reservation.exactFile().equals(request.freshFile())&&reservation.slotId().equals(request.freshFile().getFileName().toString())&&reservation.maximumCharge()>=rounded&&reservation.maximumCharge()<=request.maximumCharge()&&reservation.maximumWrites()>=rounded&&reservation.maximumWrites()<=request.maximumWrites()&&reservation.maximumIo()>=Math.multiplyExact(rounded,3)&&reservation.maximumIo()<=request.maximumIo(),"Actual RV64 mapping reservation differs from approved file/bounds");
             check.check();directory=openDirectory(request.approvedRoot(),host.root());verifyRoot(request,host,directory);
             Path slot=request.freshFile().getFileName();attempted=true;
-            try{opened=directory.newByteChannel(slot,Set.of(StandardOpenOption.CREATE_NEW,StandardOpenOption.READ,StandardOpenOption.WRITE,NOFOLLOW),PosixFilePermissions.asFileAttribute(OWNER_RW));}
+            try{opened=authority.createFile(request,reservation,directory);}
             catch(FileAlreadyExistsException known){attempted=false;throw known;}
             require(opened instanceof FileChannel,"Actual secure-directory file channel does not support mapping");FileChannel channel=(FileChannel)opened;
-            file=observeFile(request,host,directory,slot,0);writeZero(channel,rounded,check);channel.force(true);
+            file=observeFile(request,host,directory,slot,0);writeZero(request,authority,reservation,channel,rounded,check);channel.force(true);
             FileKey sized=observeFile(request,host,directory,slot,rounded);require(file.sameFile(sized)&&channel.size()==rounded,"Actual fresh mapping file changed during sizing");file=sized;
-            String initialHash=hash(channel,rounded,true,check);require(views(request,file,check).isEmpty(),"Actual fresh file already has a local mapping");
+            String initialHash=authority.hashFile(request,reservation,channel,true,check);require(views(request,file,check).isEmpty(),"Actual fresh file already has a local mapping");
             // Mapping choice was frozen before the first file effect. A failed scoped creation is never retried using NIO.
             access=host.actual().route()==Route.SCOPED_FOREIGN_MEMORY?scoped(host.scopedFactory(),request.freshFile(),rounded):new NioAccess(channel,rounded);
             viewObserved=true;BigInteger returned=access.actualAddress();address=returned;Vma view=exactView(request,file,rounded,check);address=view.base();require(address.signum()>0&&address.mod(BigInteger.valueOf(host.actual().pageBytes())).signum()==0&&(returned==null&&access.route()==Route.NIO_RETAINED_VIEW||returned!=null&&access.route()==Route.SCOPED_FOREIGN_MEMORY&&returned.equals(address)),"Actual returned address and independent VMA observation differ");
@@ -142,7 +140,19 @@ final class R8RiscvProtectedMapping {
     synchronized void verifyProtectedExtent(BigInteger address,BigInteger extent,int alignment,BigInteger charge){require((state==State.ALLOCATED||state==State.CLAIMED)&&charge.equals(BigInteger.valueOf(allocation.charge()))&&alignment>0&&(alignment&(alignment-1))==0&&address.mod(BigInteger.valueOf(alignment)).signum()==0&&extent.signum()>0&&address.compareTo(allocation.base())>=0&&address.add(extent).compareTo(end(allocation.base(),allocation.mappedBytes()))<=0,"Actual charged RV64 mapping extent differs");}
     synchronized void begin(Claim claim,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(state==State.ALLOCATED&&claim.state()==R8NativeLedgerBootstrap.ClaimState.STARTED,"Actual exclusive single bootstrap START required");try{observe(check);authority.verifyExclusiveStart(request,reservation,actual,claim);start=claim;state=State.CLAIMED;}catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}}
     synchronized byte[] read(Claim claim,Region region,long offset,int bytes)throws R8ExecutionGuard.GuardFailure{long at=extent(claim,region,offset,bytes);try{return access.read(at,bytes);}catch(RuntimeException|LinkageError failure){throw unresolved(failure);}}
-    synchronized void write(Claim claim,Region region,long offset,byte[] bytes)throws R8ExecutionGuard.GuardFailure{Objects.requireNonNull(bytes);long at=extent(claim,region,offset,bytes.length);try{access.write(at,bytes);}catch(RuntimeException|LinkageError failure){throw unresolved(failure);}}
+    synchronized void write(Claim claim,Region region,long offset,byte[] bytes)throws R8ExecutionGuard.GuardFailure{Objects.requireNonNull(bytes);long at=extent(claim,region,offset,bytes.length);writeLocal(at,bytes);}
+    /** All controller-local mutations of the named mapping use the admitted file channel. Reobserve the actual shared view before publication. */
+    private void writeLocal(long offset,byte[] value)throws R8ExecutionGuard.GuardFailure{
+        try{
+            ByteBuffer buffer=ByteBuffer.wrap(value);long at=offset;
+            while(buffer.hasRemaining()){
+                int n=authority.writeFile(request,reservation,channel,buffer,at);
+                if(n<=0)throw new IOException("Actual protected RV64 mapped file write stalled");
+                at=Math.addExact(at,n);
+            }
+            VarHandle.fullFence();require(Arrays.equals(value,access.read(offset,value.length)),"Actual shared RV64 view does not observe the admitted file mutation");
+        }catch(IOException|RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
     synchronized void fence(Claim claim){require(state==State.CLAIMED&&start.equals(claim)&&access!=null,"Actual RV64 protected bootstrap claim unavailable");VarHandle.fullFence();}
     private long extent(Claim claim,Region region,long offset,int bytes){require(state==State.CLAIMED&&start.equals(claim)&&access!=null&&region.allocation().equals(allocation)&&offset>=0&&bytes>0&&offset<=region.bytes()-bytes,"Unadmitted protected mapping read/write");long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);require(at>=0&&at<=allocation.mappedBytes()-bytes,"Actual RV64 mapping address extent differs");return at;}
     synchronized void finishLocal(Claim claim,Publication publication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(state==State.CLAIMED&&start.equals(claim),"Actual RV64 publication claim differs");try{fence(claim);observe(check);authority.verifyLocalPublication(request,reservation,actual,claim,publication);state=State.LOCALLY_PUBLISHED;}catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}}
@@ -152,7 +162,7 @@ final class R8RiscvProtectedMapping {
         require(state==State.LOCALLY_PUBLISHED&&access!=null&&R8NativeLedgerReservationAccess.firstTransaction(ledgerMutations,tx)&&allocation.equals(tx.allocation()),"Actual published local RV64 ledger mutation unavailable");
         try{
             observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);ledgerMutations.put(tx.kind(),tx.evidence());
-            R8NativeLedgerReservationAccess.Result<T> result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,access::read,access::write);
+            R8NativeLedgerReservationAccess.Result<T> result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,access::read,this::writeLocal);
             observe(check);authority.verifyLocalLedgerTransaction(request,reservation,actual,tx);
             return result;
         }catch(IOException|RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
@@ -181,7 +191,7 @@ final class R8RiscvProtectedMapping {
     }
     private Retirement settleRetirement(R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure{
         require(unmapped&&pendingRetirement!=null,"Actual local mapping disappearance unavailable");verifyRoot(request,host,directory);require(file.sameFile(observeFile(request,host,directory,slot,actual.mappedBytes()))&&channel.size()==actual.mappedBytes(),"Actual retiring file identity differs");
-        channel.force(true);String digest=hash(channel,actual.mappedBytes(),false,check);MeteredWrite terminal=Objects.requireNonNull(authority.finalWrite(request,reservation,actual,pendingRetirement,digest));verifyWrite(request,reservation,actual,terminal,digest,initial);authority.verifyFinalWrite(request,reservation,actual,initial,terminal,pendingRetirement);
+        channel.force(true);String digest=authority.hashFile(request,reservation,channel,false,check);MeteredWrite terminal=Objects.requireNonNull(authority.finalWrite(request,reservation,actual,pendingRetirement,digest));verifyWrite(request,reservation,actual,terminal,digest,initial);authority.verifyFinalWrite(request,reservation,actual,initial,terminal,pendingRetirement);
         channel.close();closed=true;require(file.sameFile(observeFile(request,host,directory,slot,actual.mappedBytes())),"Actual file identity changed before removal");
         directory.deleteFile(slot);try{directory.getFileAttributeView(slot,BasicFileAttributeView.class,NOFOLLOW).readAttributes();throw invalid("Actual fresh mapping file still exists after removal");}catch(NoSuchFileException absent){require(Files.notExists(request.freshFile(),NOFOLLOW),"Actual file removal path observation unavailable");removed=true;}
         verifyRoot(request,host,directory);directory.close();authority.release(request,reservation,actual,commit,initial,terminal,pendingRetirement,custody());state=State.RETIRED;return Retirement.RETIRED;
@@ -214,8 +224,7 @@ final class R8RiscvProtectedMapping {
         verifyRoot(request,host,directory);BasicFileAttributes relative=directory.getFileAttributeView(slot,BasicFileAttributeView.class,NOFOLLOW).readAttributes();FileKey file=key(request.freshFile());require(relative.isRegularFile()&&!relative.isSymbolicLink()&&relative.fileKey().equals(file.basicKey())&&relative.size()==size&&file.size()==size&&file.uid()==host.actual().filesystemUid()&&file.links()==1&&(file.mode()&0177777)==0100600,"Actual owner-only fresh backing file identity/extent differs");return file;
     }
     private static FileKey key(Path path)throws IOException{Map<String,Object> a=Files.readAttributes(path,"unix:dev,ino,size,uid,mode,nlink",NOFOLLOW);BasicFileAttributes b=Files.readAttributes(path,BasicFileAttributes.class,NOFOLLOW);Object fileKey=b.fileKey();require(fileKey!=null&&!b.isSymbolicLink(),"Actual RV64 file identity unavailable");return new FileKey(((Number)a.get("dev")).longValue(),unsigned(((Number)a.get("ino")).longValue()),((Number)a.get("size")).longValue(),Integer.toUnsignedLong(((Number)a.get("uid")).intValue()),((Number)a.get("mode")).intValue(),((Number)a.get("nlink")).intValue(),R8FileIdentity.identity(path),fileKey);}
-    private static void writeZero(FileChannel channel,long bytes,R8SymbolJson.Checkpoint check)throws IOException{ByteBuffer zeros=ByteBuffer.allocate(8192);long at=0;while(at<bytes){check.check();zeros.clear().limit((int)Math.min(zeros.capacity(),bytes-at));while(zeros.hasRemaining()){int n=channel.write(zeros,at);if(n<=0)throw new IOException("Actual mapping sizing write stalled");at+=n;}}}
-    private static String hash(FileChannel channel,long bytes,boolean requireZero,R8SymbolJson.Checkpoint check)throws IOException{MessageDigest digest;try{digest=MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException impossible){throw invalid("Actual SHA-256 implementation unavailable");}ByteBuffer buffer=ByteBuffer.allocate(8192);long at=0;while(at<bytes){check.check();buffer.clear().limit((int)Math.min(buffer.capacity(),bytes-at));int n=channel.read(buffer,at);if(n<=0)throw new IOException("Actual protected file readback stalled");if(requireZero)for(int i=0;i<n;i++)require(buffer.array()[i]==0,"Actual initial protected file contains nonzero bytes");digest.update(buffer.array(),0,n);at+=n;}require(channel.size()==bytes,"Actual protected file size changed during readback");return HexFormat.of().formatHex(digest.digest());}
+    private static void writeZero(Request request,Authority authority,Reservation reservation,FileChannel channel,long bytes,R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure{ByteBuffer zeros=ByteBuffer.allocate(8192);long at=0;while(at<bytes){check.check();zeros.clear().limit((int)Math.min(zeros.capacity(),bytes-at));while(zeros.hasRemaining()){int n=authority.writeFile(request,reservation,channel,zeros,at);if(n<=0)throw new IOException("Actual mapping sizing write stalled");at+=n;}}}
     private static void verifyWrite(Request request,Reservation reservation,Observation actual,MeteredWrite observed,String hash,MeteredWrite initial){
         R8GuardedWriteReceipt r=observed.actual();require(r.state()==R8GuardedWriteReceipt.State.KNOWN_COMPLETE&&r.runId().equals(Json.text(request.binding().plan().identity().get("run_id")))&&r.operationId().equals(reservation.operationId())&&r.actionId().equals(reservation.actionId())&&r.leaseId().equals(reservation.leaseId())&&r.slotId().equals(reservation.slotId())&&r.producerGuardIdentity().equals(request.binding().guardIdentity())&&r.path().equals(actual.file())&&actual.fileIdentity().equals(r.fileEntryIdentity())&&r.allocatedBytes()!=null&&r.cumulativeCreatedEntries()==1&&r.finalFileBytes()!=null&&r.finalFileBytes()==actual.mappedBytes()&&hash.equals(r.finalFileSha256())&&r.physicalWriteBytes()<=reservation.maximumWrites()&&r.physicalWriteOperations()>0&&observed.actualCumulativeIoBytes()<=reservation.maximumIo(),"Actual independently metered RV64 file receipt differs");
         if(initial!=null)require(!observed.proof().equals(initial.proof())&&r.physicalWriteBytes()>=initial.actual().physicalWriteBytes()&&r.physicalWriteOperations()>=initial.actual().physicalWriteOperations()&&observed.actualCumulativeIoBytes()>=Math.addExact(initial.actualCumulativeIoBytes(),actual.mappedBytes()),"Actual cumulative RV64 write/IO receipt regressed, omitted final readback or reused receipt");

@@ -8,6 +8,10 @@ import aic.R8NativeBootstrapHeap.Physical;
 import aic.R8ProtectedNativeManagedPlan.Binding;
 import aic.R8ProtectedNativeManagedPlan.LeaseIdentity;
 import java.math.BigInteger;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.SecureDirectoryStream;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -24,6 +28,9 @@ final class R8NativeMappingAuthorities {
         }
         Slot reserve(Binding b,LeaseIdentity l,R8RiscvProtectedMapping.Request r,long bytes,Ref heapReservation)throws R8ExecutionGuard.GuardFailure;
         void verifyReservation(Binding b,LeaseIdentity l,R8RiscvProtectedMapping.Request r,Slot slot,long bytes)throws R8ExecutionGuard.GuardFailure;
+        FileChannel create(Binding b,LeaseIdentity l,Slot slot,SecureDirectoryStream<Path> directory)throws IOException,R8ExecutionGuard.GuardFailure;
+        int write(Binding b,LeaseIdentity l,Slot slot,FileChannel channel,ByteBuffer buffer,long offset)throws IOException,R8ExecutionGuard.GuardFailure;
+        String readback(Binding b,LeaseIdentity l,Slot slot,FileChannel channel,boolean requireZero,R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure;
         R8RiscvProtectedMapping.MeteredWrite initial(Binding b,LeaseIdentity l,Slot slot,R8RiscvProtectedMapping.Observation a)throws R8ExecutionGuard.GuardFailure;
         void verifyInitial(Binding b,LeaseIdentity l,Slot slot,R8RiscvProtectedMapping.Observation a,R8RiscvProtectedMapping.MeteredWrite initial)throws R8ExecutionGuard.GuardFailure;
         R8RiscvProtectedMapping.MeteredWrite terminal(Binding b,LeaseIdentity l,Slot slot,R8RiscvProtectedMapping.Observation a,Ref retirement,String sha256)throws R8ExecutionGuard.GuardFailure;
@@ -50,6 +57,7 @@ final class R8NativeMappingAuthorities {
         Publication windowsLocal;R8ProtectedActorAuthority.NativeGate windowsGate;Ref windowsAdmission,windowsObserved,windowsRetirement;
         Ref windowsFresh,windowsRole,windowsGatedPublication,windowsInitializedTarget,windowsLedgerCompletion,windowsRootTransaction,windowsRootTarget;String windowsFreshHash,windowsGatedHash,windowsLedgerHash;
         R8WindowsProtectedMapping.TargetObservation windowsTarget;
+        Publication macLocal;R8ProtectedActorAuthority.NativeGate macGate;Ref macAdmission,macObserved,macRole,macLedgerCompletion;
         Entry(Verified verified,R8NativeBootstrapHeap.Reservation reservation){this.verified=verified;this.reservation=reservation;}
     }
     private static final class Core {
@@ -91,6 +99,8 @@ final class R8NativeMappingAuthorities {
             if(settle!=null)evidence.put("actual_local_ledger_settlement_transaction_ref",settle.wire());
             if(e.windowsRootTransaction!=null)evidence.put("actual_root_accounting_transaction_ref",e.windowsRootTransaction.wire());
             if(e.windowsRootTarget!=null)evidence.put("actual_root_accounted_target_view_ref",e.windowsRootTarget.wire());
+            if(e.macAdmission!=null)evidence.put("actual_darwin_target_mapping_admission_ref",e.macAdmission.wire());
+            if(e.macObserved!=null)evidence.put("actual_darwin_target_mapping_observation_ref",e.macObserved.wire());
             heap.holdUnknown(e.reservation,evidence);
         }
     }
@@ -314,12 +324,31 @@ final class R8NativeMappingAuthorities {
         private Entry e(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a){return c.observed(r,p.receipt(),mac(a.host()),a.sharedBackingIdentity(),a.address(),a.mappedBytes(),mac(a));}
         @Override public void verifyCommit(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,R8MacProtectedMapping.Committed k){c.verifiedCommit(e(r,p,a),k.receipt(),k.chargedBytes());}
         @Override public void verifyExclusiveStart(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,Claim claim){c.start(e(r,p,a),claim);}
-        @Override public void verifyLocalPublication(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,Claim claim,Publication publication){c.publish(e(r,p,a),claim,publication);}
+        @Override public synchronized void verifyLocalPublication(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,Claim claim,Publication publication){Entry entry=e(r,p,a);c.publish(entry,claim,publication);entry.macLocal=publication;}
         @Override public void verifyLocalLedgerTransaction(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,R8NativeBootstrapHeap.LocalLedgerTransaction tx){c.verifyLedgerTransaction(e(r,p,a),tx);}
         @Override public void verifyRetirement(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,Ref retirement){c.retirement(e(r,p,a),retirement);}
         @Override public void release(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,R8MacProtectedMapping.Committed k,Ref retirement,R8MacProtectedMapping.Custody u){require(u.viewReleased()&&u.descriptorClosed()&&u.nameUnlinked()&&u.viewObserved()&&u.descriptor()==a.descriptor()&&a.originalUnlinkedName().equals(u.temporaryName())&&a.address().equals(u.address())&&u.mappedBytes()==a.mappedBytes(),"Actual Darwin local mapping release incomplete");Map<String,Object> local=mac(u);local.put("all_local_views_and_handles_released",true);c.release(e(r,p,a),retirement,k.receipt(),k.chargedBytes(),local);}
         @Override public void cancelUnstarted(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p){c.cancel(c.entry(r,p.receipt()));}
         @Override public void holdUnknown(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Custody u){c.hold(c.entry(r,p.receipt()),mac(u));}
+        @Override public synchronized Ref admitGatedTarget(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,R8MacGuard.NativeRootGate guard,R8ActorLedger.ActorRecord root){
+            Entry entry=e(r,p,a);var actors=c.supervisor.nativeActorAuthority();var gate=actors.currentNativeGate(c.binding.plan().operationId());
+            require(gate.equals(guard.proof())&&gate.root().equals(root)&&"SUSPENDED_DARWIN_IMAGE".equals(gate.phase())&&actors.nativeGateAccess(c.binding.plan().operationId())==guard,"Actual guarded Darwin image mapping gate differs");
+            require(entry.macLocal!=null&&entry.macAdmission==null&&entry.macObserved==null,"Actual locally published Darwin mapped backing already delegated or unavailable");
+            entry.macRole=c.heap.bootstrapRoleAssignment(entry.reservation);
+            Map<String,Object> role=c.supervisor.readNativeAdmissionContent(entry.macRole);
+            require("COMMON_LEDGER".equals(role.get("role")),"Actual common ledger Darwin mapping role required");
+            entry.macLedgerCompletion=c.heap.localLedgerTransactionCompletion(entry.reservation);entry.macGate=gate;
+            Map<String,Object> admission=c.scope("ACTUAL_NATIVE_BOOTSTRAP_MAPPING_ADMISSION");admission.putAll(Json.obj("allocation_ref",entry.allocation.receipt().wire(),"actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_role_assignment_ref",entry.macRole.wire(),"local_publication_ref",entry.macLocal.observed().wire(),"actual_ledger_reservation_completion_ref",entry.macLedgerCompletion.wire(),"source_content","LOCALLY_INITIALIZED","local_mapping_identity",a.sharedBackingIdentity(),"selected_target_address",a.address().toString(),"selected_target_extent",Long.toString(a.mappedBytes()),"target_protection","MACH_VM_READ_WRITE_NX"));
+            entry.macAdmission=c.supervisor.retainMetadata("native-bootstrap-darwin-target-admission",admission);c.heap.beginGatedDelegation(entry.reservation,entry.macAdmission,gate);return entry.macAdmission;
+        }
+        @Override public synchronized Ref observeGatedTarget(R8MacProtectedMapping.Request r,R8MacProtectedMapping.Reservation p,R8MacProtectedMapping.Observation a,Ref admission,R8MacProtectedMapping.TargetObservation target){
+            Entry entry=e(r,p,a);require(entry.macGate!=null&&admission.equals(entry.macAdmission)&&entry.macObserved==null&&entry.macGate.root().birth().identity().equals(target.root())&&entry.macGate.evidence().equals(target.gateProof()),"Actual Darwin target mapping admission differs");
+            c.supervisor.nativeActorAuthority().verifyNativeGate(c.binding.plan().operationId(),entry.macGate);c.heap.verifyBootstrapDelegation(entry.reservation,admission);
+            Map<String,Object> completion=c.supervisor.readNativeAdmissionContent(entry.macLedgerCompletion);
+            require(a.sharedBackingIdentity().equals(target.backingIdentity())&&a.address().equals(target.address())&&a.mappedBytes()==target.mappedBytes()&&a.objectId()==target.objectId()&&target.protection()==3&&target.maximumProtection()==3&&target.inheritance()==2&&target.localAndTargetSha256().equals(completion.get("actual_full_backing_sha256")),"Actual Darwin complete target ledger or shared RW-NX mapping differs");
+            Map<String,Object> result=c.scope("ACTUAL_NATIVE_BOOTSTRAP_DARWIN_TARGET_VIEW");result.putAll(Json.obj("allocation_ref",entry.allocation.receipt().wire(),"mapping_admission_ref",entry.macAdmission.wire(),"actual_gate_ref",entry.macGate.evidence().wire(),"actual_root_birth_ref",entry.macGate.root().birth().observation().wire(),"actual_role_assignment_ref",entry.macRole.wire(),"actual_ledger_reservation_completion_ref",entry.macLedgerCompletion.wire(),"source_content","LOCALLY_INITIALIZED","target_mapping_identity",target.backingIdentity(),"target_region_address",target.address().toString(),"target_region_bytes",Long.toString(target.mappedBytes()),"target_vm_object_id",Long.toString(target.objectId()),"target_current_protection","MACH_VM_READ_WRITE_NX","target_maximum_protection","MACH_VM_READ_WRITE_NX","target_inheritance","VM_INHERIT_NONE","target_share_mode",Integer.toString(target.shareMode()),"actual_non_copy_remap_observed",true,"actual_exact_same_va",true,"actual_complete_target_byte_readback",true,"local_and_target_sha256",target.localAndTargetSha256(),"actual_native_payload_unstarted",true));
+            entry.macObserved=c.supervisor.retainMetadata("native-bootstrap-darwin-target-view",result);c.heap.observeDarwinTargetView(entry.reservation,entry.macAdmission,entry.macGate,entry.macObserved);return entry.macObserved;
+        }
     }
     private static final class Riscv implements R8RiscvProtectedMapping.Authority {
         private final Core c;private final FileAccounting file;Riscv(Core c,FileAccounting file){this.c=c;this.file=file;}
@@ -330,6 +359,9 @@ final class R8NativeMappingAuthorities {
             catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){var error=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual RV64 file reservation outcome unresolved",true);error.addSuppressed(failure);try{if(e.file!=null)file.holdUnknown(c.binding,c.lease,e.file,new R8RiscvProtectedMapping.Custody(r.freshFile(),null,null,bytes,false,false,false,false));}catch(RuntimeException|R8ExecutionGuard.GuardFailure unknown){error.addSuppressed(unknown);}try{c.hold(e,Json.obj("actual_file_creation_unstarted",true,"file_reservation_ref",e.file==null?null:e.file.evidence().wire()));}catch(RuntimeException unknown){error.addSuppressed(unknown);}throw error;}
         }
         @Override public void verifyReservation(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.HostObservation h,long bytes)throws R8ExecutionGuard.GuardFailure{Entry e=c.reservation(r,p.receipt(),p.chargeId(),p.allocationId(),p.generation(),p.maximumCharge(),bytes);FileAccounting.Slot s=e.file;require(s!=null&&s.operationId().equals(p.operationId())&&s.actionId().equals(p.actionId())&&s.leaseId().equals(p.leaseId())&&s.slotId().equals(p.slotId())&&s.file().equals(p.exactFile())&&s.maximumIo()==p.maximumIo()&&s.maximumWrites()==p.maximumWrites(),"Actual RV64 file reservation identity differs");file.verifyReservation(c.binding,c.lease,r,s,bytes);}
+        @Override public FileChannel createFile(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,SecureDirectoryStream<Path> directory)throws IOException,R8ExecutionGuard.GuardFailure{return file.create(c.binding,c.lease,c.entry(r,p.receipt()).file,directory);}
+        @Override public int writeFile(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,FileChannel channel,ByteBuffer buffer,long offset)throws IOException,R8ExecutionGuard.GuardFailure{return file.write(c.binding,c.lease,c.entry(r,p.receipt()).file,channel,buffer,offset);}
+        @Override public String hashFile(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,FileChannel channel,boolean requireZero,R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure{return file.readback(c.binding,c.lease,c.entry(r,p.receipt()).file,channel,requireZero,check);}
         @Override public R8RiscvProtectedMapping.MeteredWrite initialWrite(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a)throws R8ExecutionGuard.GuardFailure{Entry e=c.entry(r,p.receipt());var m=Objects.requireNonNull(file.initial(c.binding,c.lease,e.file,a));c.supervisor.verifyControllerNativeProof(m.proof());file.verifyInitial(c.binding,c.lease,e.file,a,m);return m;}
         @Override public R8RiscvProtectedMapping.Committed commit(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a,R8RiscvProtectedMapping.MeteredWrite initial)throws R8ExecutionGuard.GuardFailure{Entry e=c.entry(r,p.receipt());file.verifyInitial(c.binding,c.lease,e.file,a,initial);var allocation=c.commit(r,p.receipt(),riscv(a.host()),a.sharedBackingIdentity(),a.address(),a.mappedBytes(),riscv(a,e.file,initial));return new R8RiscvProtectedMapping.Committed(allocation.receipt(),allocation.chargedBytes());}
         private Entry e(R8RiscvProtectedMapping.Request r,R8RiscvProtectedMapping.Reservation p,R8RiscvProtectedMapping.Observation a){Entry e=c.entry(r,p.receipt());require(e.physical!=null,"Actual RV64 committed physical observation unavailable");Map<String,Object> raw=riscv(a);raw.put("actual_file_reservation_ref",e.file.evidence().wire());raw.put("actual_initial_write_ref",e.physical.actual().get("actual_initial_write_ref"));raw.put("actual_initial_write",e.physical.actual().get("actual_initial_write"));raw.put("actual_initial_io_bytes",e.physical.actual().get("actual_initial_io_bytes"));return c.observed(r,p.receipt(),riscv(a.host()),a.sharedBackingIdentity(),a.address(),a.mappedBytes(),raw);}

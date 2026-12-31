@@ -16,12 +16,20 @@ import java.util.*;
 final class R8WindowsStartupAllocator {
     enum State { NEW, LOCAL_PREPARING, LOCAL_PREPARED, LOCAL_INITIALIZED, TARGET_MAPPING, TARGET_MAPPED, REFUSED, TARGET_REFUSED, CLOSEOUT_PENDING, UNKNOWN, CLOSED }
 
+    /** Optional prior physical reservations for larger receipt tables. All remain charged until actual retirement. */
+    record GrowthSelection(long capacity,long maximumCharge){
+        GrowthSelection{require(capacity>0&&maximumCharge>=R8NativeReceiptBootstrap.recordBytes(capacity),"Actual receipt growth selection exceeds its charge reservation");}
+    }
     record ReceiptSelection(long capacity,long retentionBytes,long ledgerMaximumCharge,Map<Role,Long> receiptMaximumCharges,
-                            EvidenceDemand evidence,List<SlotDemand> slots){
+                            EvidenceDemand evidence,List<SlotDemand> slots,List<GrowthSelection> growthTables){
+        ReceiptSelection(long capacity,long retentionBytes,long ledgerMaximumCharge,Map<Role,Long> receiptMaximumCharges,
+                         EvidenceDemand evidence,List<SlotDemand> slots){this(capacity,retentionBytes,ledgerMaximumCharge,receiptMaximumCharges,evidence,slots,List.of());}
         ReceiptSelection{
-            receiptMaximumCharges=Map.copyOf(receiptMaximumCharges);slots=List.copyOf(slots);Objects.requireNonNull(evidence);
+            receiptMaximumCharges=Map.copyOf(receiptMaximumCharges);slots=List.copyOf(slots);growthTables=List.copyOf(growthTables);Objects.requireNonNull(evidence);
             require(capacity>0&&retentionBytes>0&&ledgerMaximumCharge>0&&receiptMaximumCharges.keySet().equals(EnumSet.allOf(Role.class))
                     &&receiptMaximumCharges.values().stream().allMatch(n->n>0)&&!slots.isEmpty(),"Actual Windows receipt startup selection unavailable");
+            long previous=capacity;
+            for(GrowthSelection growth:growthTables){require(growth.capacity()>previous,"Actual receipt growth capacities must increase");previous=growth.capacity();}
         }
         long bytes(Role role){return switch(role){
             case DIRECTORY->R8NativeReceiptBootstrap.directoryBytes();
@@ -32,13 +40,31 @@ final class R8WindowsStartupAllocator {
     record LocalReceipt(Role role,R8WindowsProtectedMapping mapping,Backing backing){
         LocalReceipt{Objects.requireNonNull(role);Objects.requireNonNull(mapping);Objects.requireNonNull(backing);}
     }
+    record GrowthBacking(GrowthSelection selection,R8WindowsProtectedMapping mapping,Backing backing,Ref role){
+        GrowthBacking{for(Object value:List.of(selection,mapping,backing,role))Objects.requireNonNull(value);require(backing.role()==Role.RECORDS&&backing.bytes()==R8NativeReceiptBootstrap.recordBytes(selection.capacity()),"Actual receipt growth backing differs from selected capacity");}
+    }
     record LocalPrepared(R8NativeMappedLedgerFactory.Mapped ledger,Map<Role,LocalReceipt> receipts,
-                         R8NativeReceiptRetention retention,Prepared receiptBootstrap){
-        LocalPrepared{Objects.requireNonNull(ledger);receipts=Map.copyOf(receipts);Objects.requireNonNull(retention);Objects.requireNonNull(receiptBootstrap);}
+                         R8NativeReceiptRetention retention,Prepared receiptBootstrap,List<GrowthBacking> growth){
+        LocalPrepared(R8NativeMappedLedgerFactory.Mapped ledger,Map<Role,LocalReceipt> receipts,
+                      R8NativeReceiptRetention retention,Prepared receiptBootstrap){this(ledger,receipts,retention,receiptBootstrap,List.of());}
+        LocalPrepared{Objects.requireNonNull(ledger);receipts=Map.copyOf(receipts);Objects.requireNonNull(retention);Objects.requireNonNull(receiptBootstrap);growth=List.copyOf(growth);}
     }
     record TargetPrepared(R8WindowsProtectedMapping.TargetView ledger,Map<Role,R8WindowsProtectedMapping.TargetView> physical,
-                          Map<Role,Mapped> receiptMappings){
-        TargetPrepared{Objects.requireNonNull(ledger);physical=Map.copyOf(physical);receiptMappings=Map.copyOf(receiptMappings);}
+                          Map<Role,Mapped> receiptMappings,Map<Allocation,R8WindowsProtectedMapping.TargetView> growth){
+        TargetPrepared(R8WindowsProtectedMapping.TargetView ledger,Map<Role,R8WindowsProtectedMapping.TargetView> physical,
+                       Map<Role,Mapped> receiptMappings){this(ledger,physical,receiptMappings,Map.of());}
+        TargetPrepared{Objects.requireNonNull(ledger);physical=Map.copyOf(physical);receiptMappings=Map.copyOf(receiptMappings);growth=Map.copyOf(growth);}
+        List<Map<String,Object>> growthPopulation(LocalPrepared local){
+            require(local.growth().size()==growth.size(),"Actual mapped receipt growth population differs");
+            List<Map<String,Object>> rows=new ArrayList<>();
+            for(GrowthBacking backing:local.growth()){
+                var actual=growth.get(backing.backing().allocation());
+                require(actual!=null,"Actual reserved receipt growth target mapping unavailable");
+                rows.add(Json.obj("capacity",Long.toString(backing.selection().capacity()),"backing",backing.backing().wire(),
+                        "role_ref",backing.role().wire(),"target_view_ref",actual.observed().wire()));
+            }
+            return List.copyOf(rows);
+        }
     }
     record Closeout(List<Allocation> retired,List<Allocation> retained,boolean retentionClosed,Ref commonLedgerTargetRetirement,List<String> unresolved,boolean complete){
         Closeout{retired=List.copyOf(retired);retained=List.copyOf(retained);unresolved=List.copyOf(unresolved);}
@@ -48,6 +74,9 @@ final class R8WindowsStartupAllocator {
     private final Binding binding;private final Path root;private final Ref exclusiveRoot,approvedPins;
     private final R8NativeMappedLedgerFactory.Windows windows;private final R8Policy.Action action;
     private final Map<Role,LocalReceipt> receipts=new EnumMap<>(Role.class);
+    private final List<GrowthBacking> receiptGrowth=new ArrayList<>();
+    private final Map<Allocation,R8WindowsProtectedMapping> growthAllocations=new LinkedHashMap<>();
+    private final Map<Allocation,R8WindowsProtectedMapping.TargetView> growthTargets=new LinkedHashMap<>();
     private final Map<Allocation,R8WindowsProtectedMapping> additional=new LinkedHashMap<>();
     private final Map<Role,R8WindowsProtectedMapping.TargetView> receiptTargets=new EnumMap<>(Role.class);
     private final Map<Role,Mapped> composed=new EnumMap<>(Role.class);
@@ -80,7 +109,7 @@ final class R8WindowsStartupAllocator {
     synchronized State state(){return state;}
     synchronized LocalPrepared local(){
         require(Set.of(State.LOCAL_PREPARED,State.LOCAL_INITIALIZED,State.TARGET_MAPPING,State.TARGET_MAPPED).contains(state)&&receiptBootstrap!=null&&retention!=null&&ledger!=null&&receipts.size()==Role.values().length,"Actual complete local receipt startup backing unavailable");
-        return new LocalPrepared(ledger,receipts,retention,receiptBootstrap);
+        return new LocalPrepared(ledger,receipts,retention,receiptBootstrap,receiptGrowth);
     }
     synchronized Map<Allocation,R8WindowsProtectedMapping> additional(){return Map.copyOf(additional);}
     synchronized Ref commonLedgerTargetRetirement(){return commonLedgerTargetRetirement;}
@@ -104,6 +133,21 @@ final class R8WindowsStartupAllocator {
             receiptBootstrap=R8NativeReceiptBootstrap.prepare(binding,heap,supervisor,selection.capacity(),
                     receipts.get(Role.DIRECTORY).backing().allocation(),receipts.get(Role.RECORDS).backing().allocation(),
                     receipts.get(Role.RETENTION).backing().allocation(),selection.retentionBytes(),selection.evidence(),retention.reservation(),check);
+            // A prior reservation and a distinct physical mapping are needed for each selected
+            // possible replacement; their simultaneous charges enter the same initial ledger.
+            for(GrowthSelection growth:selection.growthTables()){
+                check.check();long bytes=R8NativeReceiptBootstrap.recordBytes(growth.capacity());
+                R8WindowsProtectedMapping mapping=allocate(bytes,growth.maximumCharge(),check);
+                Allocation allocation=mapping.localAllocation();
+                require(growthAllocations.putIfAbsent(allocation,mapping)==null,"Actual receipt growth mapping was registered twice");
+                Backing backing=new Backing(Role.RECORDS,allocation,bytes);
+                Ref role=supervisor.retainMetadata("native-private-call-growth-backing-role",Json.obj(
+                        "kind","ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),
+                        "allocation_ref",allocation.receipt().wire(),"role","PRIVATE_CALL_RECORDS","selection_ref",receiptBootstrap.selection().wire(),
+                        "backing",backing.wire(),"growth_capacity",Long.toString(growth.capacity())));
+                heap.assignBootstrapRole(heap.reservationFor(allocation),role);
+                receiptGrowth.add(new GrowthBacking(growth,mapping,backing,role));
+            }
             state=State.LOCAL_PREPARED;return local();
         }catch(R8ExecutionGuard.GuardFailure failure){
             retentionUnresolved=retentionAttempted&&retention==null;
@@ -143,6 +187,8 @@ final class R8WindowsStartupAllocator {
             LocalReceipt item=receipts.get(role);
             heap.verifyBootstrapRole(heap.reservationFor(item.backing().allocation()),receiptBootstrap.roleAssignments().get(role.ordinal()));
         }
+        require(receiptGrowth.size()==growthAllocations.size(),"Actual receipt growth reservation population is incomplete");
+        for(GrowthBacking growth:receiptGrowth){check.check();heap.verifyBootstrapRole(heap.reservationFor(growth.backing().allocation()),growth.role());}
         try{
             initialized=ledger.initialize(prior,workers,stopSignal,actualStop,check);
             state=State.LOCAL_INITIALIZED;return initialized;
@@ -170,7 +216,11 @@ final class R8WindowsStartupAllocator {
                     Mapped mapped=R8WindowsReceiptMapping.compose(receiptBootstrap,heap,supervisor,role,local.mapping(),view,gate,actor,check);
                     composed.put(role,mapped);
                 }
-                return new TargetPrepared(ledgerTarget,receiptTargets,composed);
+                for(GrowthBacking growth:receiptGrowth){
+                    check.check();var actual=growth.mapping().mapFreshTarget(gate,actor,growth.role(),check);
+                    require(growthTargets.putIfAbsent(growth.backing().allocation(),actual)==null,"Actual receipt growth target backing was observed twice");
+                }
+                return new TargetPrepared(ledgerTarget,receiptTargets,composed,growthTargets);
             });
             state=State.TARGET_MAPPED;return result;
         }catch(R8ExecutionGuard.GuardFailure failure){
@@ -190,6 +240,7 @@ final class R8WindowsStartupAllocator {
         require(snapshot.runId().equals(heap.lease().runId())&&!snapshot.nativeDelegated()&&!snapshot.unresolved()&&snapshot.actors().stream().noneMatch(row->row.actor().admission().intent().domain()==R8ActorLedger.Domain.NATIVE),"Actual pre-root no-native-birth scope unavailable");
         cancelRetention(null,check);
         for(LocalReceipt local:receipts.values())retireLocal(local.backing().allocation(),local.mapping(),null,check);
+        growthAllocations.forEach((allocation,mapping)->retireLocal(allocation,mapping,null,check));
         additional.forEach((allocation,mapping)->retireLocal(allocation,mapping,null,check));
         if(ledger!=null){
             if(ledger.state()==R8NativeMappedLedgerFactory.State.RETIRED)retired.add(ledger.allocation());
@@ -207,6 +258,7 @@ final class R8WindowsStartupAllocator {
                 require(actualGate.evidence().equals(gateRef),"Actual startup cancellation gate differs");
                 cancelRetention(actualGate,check);
                 for(LocalReceipt local:receipts.values())retireGated(local.backing().allocation(),local.mapping(),receiptTargets.get(local.role()),gate,rootActor,false,check);
+                for(var growth:growthAllocations.entrySet())retireGated(growth.getKey(),growth.getValue(),growthTargets.get(growth.getKey()),gate,rootActor,false,check);
                 for(var extra:additional.entrySet())retireGated(extra.getKey(),extra.getValue(),null,gate,rootActor,false,check);
                 retireGated(ledger.allocation(),ledgerWindows(),ledgerTarget,gate,rootActor,true,check);
                 return closeout();
@@ -261,6 +313,7 @@ final class R8WindowsStartupAllocator {
         if(ledger!=null&&ledger.state()==R8NativeMappedLedgerFactory.State.RETIRED)retired.add(ledger.allocation());
         LinkedHashSet<Allocation> total=new LinkedHashSet<>();if(ledger!=null)total.add(ledger.allocation());
         receipts.values().forEach(r->total.add(r.backing().allocation()));total.addAll(additional.keySet());
+        total.addAll(growthAllocations.keySet());
         total.removeAll(retired);
         boolean retentionDone=retentionClosed||retention==null&&!retentionUnresolved;
         boolean complete=total.isEmpty()&&retentionDone&&unresolved.isEmpty();
@@ -284,6 +337,10 @@ final class R8WindowsStartupAllocator {
         for(Role role:Role.values()){
             long bytes=selection.bytes(role),maximum=selection.receiptMaximumCharges().get(role);
             require(maximum>=bytes&&maximum<=profile.cap("native_heap"),"Actual selected receipt backing reservation differs");requested=Math.addExact(requested,bytes);
+        }
+        for(GrowthSelection growth:selection.growthTables()){
+            require(growth.maximumCharge()<=profile.cap("native_heap"),"Actual receipt growth backing exceeds heap cap");
+            requested=Math.addExact(requested,R8NativeReceiptBootstrap.recordBytes(growth.capacity()));
         }
         require(requested<=profile.cap("native_heap")&&selection.ledgerMaximumCharge()<=profile.cap("native_heap"),"Actual Windows startup selected heap demand exceeds bound");
         long bytes=0,writes=0,records=0,perFile=0;

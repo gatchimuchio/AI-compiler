@@ -290,6 +290,58 @@ final class R8MacNative {
         int rc = integer(KILL, pid, 9);
         if (rc != 0) require(error() == 3, "SIGKILL failed"); // ESRCH still requires wait4
     }
+    /** Darwin PROC_PIDTBSDINFO, checked against the selected SDK before use. */
+    record ProcessState(int pid,int parent,int state,long generation) { }
+    static ProcessState processState(int pid)throws Exception{
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            MemorySegment before=nativeBuffer(96,s),bsd=nativeBuffer(136,s),after=nativeBuffer(96,s);
+            success(integer(RUSAGE,pid,0,before.address()),"pre-state process generation");
+            require(integer(PIDINFO,pid,3,0L,bsd.address(),136)==136,"PROC_PIDTBSDINFO layout unavailable");
+            success(integer(RUSAGE,pid,0,after.address()),"post-state process generation");
+            long generation=MemoryAccess.getLongAtOffset(before,80);
+            require(generation!=0&&generation==MemoryAccess.getLongAtOffset(after,80)
+                    &&MemoryAccess.getLongAtOffset(before,88)==0&&MemoryAccess.getLongAtOffset(after,88)==0
+                    &&MemoryAccess.getIntAtOffset(bsd,12)==pid,"Actual process generation/state differs");
+            return new ProcessState(pid,MemoryAccess.getIntAtOffset(bsd,16),MemoryAccess.getIntAtOffset(bsd,4),generation);
+        }
+    }
+    static void continueStopped(int pid)throws Exception{
+        // SIGCONT releases the kernel-created POSIX_SPAWN_START_SUSPENDED stop.
+        // The caller retains this unreaped child and has independently verified its state.
+        success(integer(KILL,pid,19),"SIGCONT guarded native image");
+    }
+    /** The task-port acquisition uses the actual host's task_for_pid policy; a denial is final. */
+    static final class TargetTask implements AutoCloseable {
+        private static final class Calls {
+            static final MethodHandle ACQUIRE=bind("task_for_pid",int.class,I,new Class<?>[]{int.class,int.class,A},I,I,P),
+                    VERIFY=bind("pid_for_task",int.class,I,new Class<?>[]{int.class,A},I,P),
+                    CLOSE=bind("mach_port_deallocate",int.class,I,new Class<?>[]{int.class,int.class},I,I);
+            static int self(){return MemoryAccess.getInt(CLinker.systemLookup().lookup("mach_task_self_").orElseThrow().asSegment(4,ResourceScope.globalScope()));}
+        }
+        private final int pid,self,port;
+        private boolean closed;
+        private TargetTask(int pid,int self,int port){this.pid=pid;this.self=self;this.port=port;}
+        static TargetTask open(int pid)throws Exception{
+            int self=Calls.self();require(self!=0&&pid>0,"Actual Mach task identity unavailable");
+            try(ResourceScope s=ResourceScope.newConfinedScope()){
+                MemorySegment value=nativeBuffer(4,s);
+                int result=integer(Calls.ACQUIRE,self,pid,value.address());
+                require(result==0,"Actual task_for_pid permission unavailable: "+result);
+                int port=MemoryAccess.getInt(value);require(port!=0&&port!=self,"Actual target task send right unavailable");
+                TargetTask task=new TargetTask(pid,self,port);
+                try{task.verify();return task;}catch(Exception|LinkageError e){try{task.close();}catch(Exception suppressed){e.addSuppressed(suppressed);}throw e;}
+            }
+        }
+        void verify()throws Exception{
+            require(!closed,"Actual guarded task port closed");
+            try(ResourceScope s=ResourceScope.newConfinedScope()){
+                MemorySegment value=nativeBuffer(4,s);success(integer(Calls.VERIFY,port,value.address()),"pid_for_task");
+                require(MemoryAccess.getInt(value)==pid,"Actual Mach task and owned process differ");
+            }
+        }
+        int port(){if(closed)throw new IllegalStateException("Actual guarded task port closed");return port;}
+        @Override public void close()throws Exception{if(!closed){closed=true;success(integer(Calls.CLOSE,self,port),"guarded Mach task right release");}}
+    }
     static int watchExec(int pid)throws Exception{
         int fd=integer(KQUEUE);
         require(fd>=0,"kqueue unavailable");
@@ -340,7 +392,7 @@ final class R8MacNative {
         }
     }
     static void redirectAndExec(String directory, List<String> argv, List<String> environment,
-                                String stdin, String stdout, String stderr,boolean guardWorker) throws Exception {
+                                String stdin, String stdout, String stderr,boolean guardWorker,boolean suspendedImage) throws Exception {
         try (ResourceScope s = ResourceScope.newConfinedScope()) {
             success(integer(CHDIR, str(directory, s)), "chdir");
             for (int fd = 0; fd < 3; fd++) {
@@ -357,6 +409,17 @@ final class R8MacNative {
             int max = integer(DTABLE);
             require(max >= 3 && max <= 1_048_576, "descriptor extent unavailable");
             for (int fd = 3; fd < max; fd++) close(fd);
+            if(suspendedImage){
+                // XNU 11417.121.6 kern_exec.c applies START_SUSPENDED at image
+                // activation before running the new task. SETEXEC prevents a fork.
+                MemorySegment attrs=nativeBuffer(8,s);
+                success(integer(ATTR_INIT,attrs.address()),"suspended exec attrs init");
+                try{
+                    success(integer(ATTR_FLAGS,attrs.address(),(short)(0x0040|0x0080)),"suspended exec flags");
+                    int result=integer(SPAWN,MemoryAddress.NULL,str(argv.get(0),s),MemoryAddress.NULL,attrs.address(),vector(argv,s),vector(environment,s));
+                    throw new IllegalStateException("Suspended SETEXEC returned "+result);
+                }finally{integer(ATTR_DESTROY,attrs.address());}
+            }
             int rc = integer(EXEC, str(argv.get(0), s), vector(argv, s), vector(environment, s));
             throw new IllegalStateException("execve returned " + rc + ", errno=" + error());
         }
