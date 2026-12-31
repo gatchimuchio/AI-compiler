@@ -363,10 +363,10 @@ final class R8MacGuard implements Provider {
             verifyPhysical();task=R8MacNative.TargetTask.open(session.child.pid());
             try{
                 verifyPhysical();task.verify();threadId=task.primaryThreadId();
-                Map<String,Object> dyld=observeInitialDyld();verifyPhysical();task.verify();
+                Map<String,Object> dyld=observeInitialDyld(),rootImage=observeRootImage();verifyPhysical();task.verify();
                 proof=session.compilerActor.gated("SUSPENDED_DARWIN_IMAGE",Json.obj("provider","AIC-HOST-MACOS-BROKER/1","pid",Integer.toString(session.child.pid()),"generation",Long.toString(session.generation),
                         "actual_bootstrap_ready",ready,"actual_exec_event",true,"actual_kernel_stopped",true,"actual_task_port_verified",true,"actual_primary_thread_count","1","actual_primary_thread_id",Long.toUnsignedString(threadId),
-                        "actual_controller_sdk_binding",R8MacBootstrapPins.observationWire(session.config.nativeSdk(),session.config.nativeController()),"actual_initial_dyld_state",dyld,
+                        "actual_controller_sdk_binding",R8MacBootstrapPins.observationWire(session.config.nativeSdk(),session.config.nativeController()),"actual_initial_dyld_state",dyld,"actual_initial_root_mapping",rootImage,
                         "actual_executable_path",session.config.executable.toString(),"actual_executable_sha256",imageHash,"actual_executable_file_identity",fileIdentity,"actual_argv",session.spec.argv(),"native_payload_image_observed",true,"payload_released",false));
                 authority.attachNativeGateAccess(proof,this);
             }catch(Exception|LinkageError failure){try{close();}catch(Exception suppressed){failure.addSuppressed(suppressed);}throw failure;}
@@ -391,10 +391,23 @@ final class R8MacGuard implements Provider {
         Map<String,Object> observeDyld(R8ActorLedger.ActorRecord root)throws GuardFailure{
             return withGatedRoot(root,(remote,gate)->observeInitialDyld());
         }
+        Map<String,Object> observeImage(R8ActorLedger.ActorRecord root)throws GuardFailure{
+            return withGatedRoot(root,(remote,gate)->observeRootImage());
+        }
+        private Map<String,Object> observeRootImage()throws Exception{
+            require(session.config.nativeSdk()!=null&&session.spec.control().get("grant") instanceof R8Policy.Grant,"Actual Darwin root mapping SDK identity unavailable");
+            var grant=(R8Policy.Grant)session.spec.control().get("grant");
+            long elapsed=R8MacNative.now(session.config.timebase)-session.startedAt;
+            long remaining=Math.multiplyExact(session.spec.wallMs(),1_000_000L)-elapsed;
+            require(remaining>0,"Actual Darwin root mapping observation deadline expired");
+            long start=System.nanoTime();
+            R8SymbolJson.Checkpoint check=()->{if(System.nanoTime()-start>=remaining||!Instant.now().isBefore(grant.expiry()))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Darwin root mapping observation expired");};
+            return R8MacRootImageObservation.observe(task,session.config.nativeSdk(),grant,session.config.executable,fileIdentity,imageHash,check);
+        }
         private Map<String,Object> observeInitialDyld()throws Exception{
             require(session.config.nativeSdk()!=null&&session.config.nativeController()!=null&&session.spec.control().get("grant") instanceof R8Policy.Grant,"Actual Darwin gate SDK identity unavailable");
             var grant=(R8Policy.Grant)session.spec.control().get("grant");var sdk=session.config.nativeSdk();
-            return task.observeDyld(sdk,grant.profile().cap("record_count"),grant.profile().cap("per_file_bytes"));
+            return task.observeDyld(sdk,grant.target(),grant.profile().cap("record_count"),grant.profile().cap("per_file_bytes"));
         }
         <T>T withGatedRoot(R8ActorLedger.ActorRecord root,GatedOperation<T> operation)throws GuardFailure{
             synchronized(session){try{verifyGate(root);T result=operation.perform(task.port(),proof);verifyGate(root);return result;}

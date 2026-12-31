@@ -66,6 +66,16 @@ final class R8MacBootstrapPins {
         require(actual.equals(selected.headerDigests()),"Actual Darwin SDK headers differ from approved gate ABI");return selected;
     }
 
+    /** An actual target header can be compared to independent approval even before the
+     * complete target dependency and cache population is observable. */
+    static Map<String,Object> compareTargetImage(Selection selected,String path,String uuid,String headerDigest){
+        ModulePin pin=selected.modules().get(path);
+        if(pin==null)return Json.obj("approved_header_pin_available",false,"approved_header_identity_verified",false,"actual_target_cache_binding_verified",false);
+        require(pin.uuid().equals(uuid)&&pin.identitySha256().equals(headerDigest),"Actual target Darwin system image header differs from independent approval: "+path);
+        return Json.obj("approved_header_pin_available",true,"approved_header_identity_verified",true,"actual_target_cache_binding_verified",false,
+                "approved_sdk_identity_sha256",selected.source().sha256(),"approved_header_identity_sha256",pin.identitySha256());
+    }
+
     static R8MacProtectedMapping.InstallationObservation observe(R8HostProviders.Bound host,Selection selected,R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure{
         return observe(host.grant,host.prepared.install.facts(),selected,check);
     }

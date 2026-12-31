@@ -326,6 +326,7 @@ final class R8MacNative {
                     THREADS=bind("task_threads",int.class,I,new Class<?>[]{int.class,A,A},I,P,P),
                     THREAD_INFO=bind("thread_info",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
                     TASK_INFO=bind("task_info",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
+                    VM_REGION=bind("mach_vm_region",int.class,I,new Class<?>[]{int.class,A,A,int.class,A,A,A},I,P,P,I,P,P,P),
                     VM_READ=bind("mach_vm_read_overwrite",int.class,I,new Class<?>[]{int.class,long.class,long.class,long.class,A},I,L,L,L,P),
                     VM_DEALLOCATE=bind("mach_vm_deallocate",int.class,I,new Class<?>[]{int.class,long.class,long.class},I,L,L);
             static int self(){return MemoryAccess.getInt(CLinker.systemLookup().lookup("mach_task_self_").orElseThrow().asSegment(4,ResourceScope.globalScope()));}
@@ -376,7 +377,7 @@ final class R8MacNative {
         }
         /** Read the actual initial dyld image-info state through the owned task send right.
          * The kernel-created exec stop can precede initialization of dyld's image table. */
-        Map<String,Object> observeDyld(R8MacBootstrapPins.Selection sdk,long recordLimit,long byteLimit)throws Exception{
+        Map<String,Object> observeDyld(R8MacBootstrapPins.Selection sdk,R8Product.Target target,long recordLimit,long byteLimit)throws Exception{
             verify();var layout=sdk.layout();int infoBytes=Math.toIntExact(layout.get("task_dyld_info_bytes")),
                     infoWords=Math.toIntExact(layout.get("task_dyld_info_count"));
             require(infoBytes==20&&infoWords==5&&recordLimit>0&&byteLimit>=40,"Actual adopted Darwin TASK_DYLD_INFO geometry unavailable");
@@ -409,7 +410,10 @@ final class R8MacNative {
                         require(image>0&&path>0&&remaining>0,"Actual dyld image address, path or evidence budget unavailable");
                         byte[] name=remoteCString(path,Math.toIntExact(Math.min(4096L,remaining)),page);remaining-=Math.addExact(name.length,1);
                         String text=new String(name,StandardCharsets.UTF_8);require(Arrays.equals(name,text.getBytes(StandardCharsets.UTF_8))&&text.startsWith("/"),"Actual Darwin loader image path is not exact UTF-8 absolute path");
-                        images.add(Json.obj("load_address",Long.toString(image),"file_path_address",Long.toString(path),"path",text,"file_mod_date",Long.toUnsignedString(rows.getLong(at+Math.toIntExact(layout.get("dyld_image_file_mod_date"))))));
+                        var header=remoteImageHeader(image,sdk,target,remaining);remaining-=header.observedBytes();
+                        var pin=R8MacBootstrapPins.compareTargetImage(sdk,text,header.uuid(),header.sha256());
+                        images.add(Json.obj("load_address",Long.toString(image),"file_path_address",Long.toString(path),"path",text,"file_mod_date",Long.toUnsignedString(rows.getLong(at+Math.toIntExact(layout.get("dyld_image_file_mod_date")))),
+                                "actual_mach_header_and_load_commands_sha256",header.sha256(),"actual_image_uuid",header.uuid(),"actual_target_header_pin",pin));
                     }
                     require(Arrays.equals(raw,remoteBytes(array,raw.length)),"Actual stopped Darwin image table changed during observation");
                     result.put("state","DYLD_IMAGE_ARRAY_OBSERVED");result.put("image_array_sha256",Archive.sha256(raw));result.put("images",images);
@@ -419,6 +423,26 @@ final class R8MacNative {
             require(Arrays.equals(first,dyldInfo(infoBytes,infoWords)),"Actual Darwin kernel dyld location changed during observation");verify();
             result.put("pre_initializer_barrier_proved",false);return Map.copyOf(result);
         }
+        private record RemoteImageHeader(String uuid,String sha256,long observedBytes){ }
+        private RemoteImageHeader remoteImageHeader(long address,R8MacBootstrapPins.Selection sdk,R8Product.Target target,long remaining)throws Exception{
+            var region=nextRegion(address,sdk);
+            require(region!=null&&region.includes(address,32)&&(region.protection()&1)!=0&&remaining>=32,"Actual target dyld Mach-O header not readable within indicated extent");
+            byte[] prefix=remoteBytes(address,32);ByteBuffer data=ByteBuffer.wrap(prefix).order(ByteOrder.LITTLE_ENDIAN);
+            int cpu=target==R8Product.Target.T_MX?0x01000007:0x0100000c,count=data.getInt(16),commands=data.getInt(20);
+            require((target==R8Product.Target.T_MX||target==R8Product.Target.T_MA)&&data.getInt(0)==0xfeedfacf&&data.getInt(4)==cpu&&count>0&&commands>=8&&count<=commands/8
+                    &&commands<=Integer.MAX_VALUE-32&&32+2*(32L+commands)<=remaining&&region.includes(address,32L+commands),"Actual target dyld Mach-O command geometry differs");
+            byte[] raw=remoteBytes(address,32+commands);require(Arrays.equals(prefix,Arrays.copyOf(raw,32)),"Actual target dyld image header changed");
+            ByteBuffer body=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);int cursor=32;String uuid=null;
+            for(int i=0;i<count;i++){
+                require(cursor<=raw.length-8,"Actual target dyld command header truncated");
+                int command=body.getInt(cursor),size=body.getInt(cursor+4);
+                require(size>=8&&(size&7)==0&&size<=raw.length-cursor,"Actual target dyld command extent differs");
+                if(command==0x1b){require(size==24&&uuid==null,"Actual target dyld UUID command differs");uuid=HexFormat.of().formatHex(raw,cursor+8,cursor+24);}
+                cursor+=size;
+            }
+            require(cursor==raw.length&&Arrays.equals(raw,remoteBytes(address,raw.length)),"Actual target dyld image commands changed");
+            return new RemoteImageHeader(uuid,Archive.sha256(raw),32+2L*raw.length);
+        }
         private byte[] dyldInfo(int bytes,int words)throws Exception{
             try(ResourceScope scope=ResourceScope.newConfinedScope()){
                 MemorySegment data=nativeBuffer(bytes,scope),count=nativeBuffer(4,scope);MemoryAccess.setInt(count,words);
@@ -426,7 +450,27 @@ final class R8MacNative {
                 require(MemoryAccess.getInt(count)==words,"Actual Darwin TASK_DYLD_INFO count differs");return data.toByteArray();
             }
         }
-        private byte[] remoteBytes(long address,int bytes)throws Exception{
+        record Region(long address,long bytes,int protection,int maximum){
+            boolean includes(long at,long extent){return at>=address&&extent>0&&at-address<bytes&&extent<=bytes-(at-address);}
+        }
+        /** Enumerate by kernel VM address, including the next mapping after an unmapped gap. */
+        Region nextRegion(long cursor,R8MacBootstrapPins.Selection sdk)throws Exception{
+            require(cursor>=0&&sdk.layout().get("vm_region_basic_info_64_bytes")==36L&&sdk.layout().get("vm_region_basic_count_64")==9L,"Actual Darwin VM region ABI unavailable");
+            try(ResourceScope s=ResourceScope.newConfinedScope()){
+                MemorySegment address=nativeBuffer(8,s),size=nativeBuffer(8,s),info=nativeBuffer(36,s),count=nativeBuffer(4,s),object=nativeBuffer(4,s);
+                MemoryAccess.setLong(address,cursor);MemoryAccess.setInt(count,9);
+                int status=integer(Calls.VM_REGION,port,address.address(),size.address(),9,info.address(),count.address(),object.address());
+                int right=MemoryAccess.getInt(object);
+                try{
+                    if(status==1)return null;
+                    success(status,"mach_vm_region actual target readback");
+                    long base=MemoryAccess.getLong(address),bytes=MemoryAccess.getLong(size);
+                    require(MemoryAccess.getInt(count)==9&&base>=0&&bytes>0&&base<=Long.MAX_VALUE-bytes&&base+bytes>cursor,"Actual Darwin VM region extent differs");
+                    return new Region(base,bytes,MemoryAccess.getInt(info),MemoryAccess.getIntAtOffset(info,4));
+                }finally{if(right!=0)success(integer(Calls.CLOSE,self,right),"Mach VM region right release");}
+            }
+        }
+        byte[] remoteBytes(long address,int bytes)throws Exception{
             require(address>0&&bytes>0&&address<=Long.MAX_VALUE-bytes,"Actual Darwin remote read extent invalid");
             try(ResourceScope scope=ResourceScope.newConfinedScope()){
                 MemorySegment data=nativeBuffer(bytes,scope),actual=nativeBuffer(8,scope);

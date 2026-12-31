@@ -1461,7 +1461,6 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         @Override public R8ExecutionGuard.Stop stop() throws R8ExecutionGuard.GuardFailure {
             synchronized(R8WindowsGuard.this){
                 if(result!=null)return result;
-                if(nativeGate!=null)nativeGate.closeForStop();
                 long began=System.nanoTime(),deadline=began+STOP_NS;
                 long stopClock=timeNs();
                 Map<String,Object> evidence=new LinkedHashMap<>();

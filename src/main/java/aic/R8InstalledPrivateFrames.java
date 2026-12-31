@@ -197,8 +197,8 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
         if(startup==null)throw unavailable("Actual native receipt endpoint unavailable");
         long lifecyclePhase=verifyAdapterPlan(call.actual(),kind);
         FunctionEntry entry=call.actual().entry();
-        boolean startupTokens=kind==SourceKind.ADMITTED_STARTUP_ENTRY&&R8NativeStartupBank.entryArguments(entry);
-        if((!startupTokens&&entry.args().slots().stream().anyMatch(slot->!R8NativeFunctionTransport.plainType(entry.graph(),slot.type())))||entry.result().slots().stream().anyMatch(slot->!R8NativeFunctionTransport.plainType(entry.graph(),slot.type())))
+        boolean startupProtected=kind==SourceKind.ADMITTED_STARTUP_ENTRY&&R8NativeStartupBank.entryArguments(entry);
+        if((!startupProtected&&entry.args().slots().stream().anyMatch(slot->!R8NativeFunctionTransport.plainType(entry.graph(),slot.type())))||entry.result().slots().stream().anyMatch(slot->!R8NativeFunctionTransport.plainType(entry.graph(),slot.type())))
             throw unavailable("Actual native adapter argument/result custody provider unavailable");
         Reg zero=b.literal(0);NativeContext caller=new NativeContext(root.context(),plan,zero,zero);
         var ids=R8NativePrivateFrameStorage.callIdentity(b,caller,root,refused);
@@ -265,19 +265,19 @@ final class R8InstalledPrivateFrames implements R8NativeCompilerMaterial.Frames,
     StartupStarted startStartupAdapter(R8WordBuilder b,NativeContext context,FrameTicket ticket,List<R8NativeValueLowering.Slot> arguments,R8NativeCallBorrow.ArgumentReceipt receipt,Label unknown){
         var actual=prepared(b,ticket.ticket());Root root=actual.root();FunctionEntry entry=actual.compiled().actual().entry();
         if(actual.kind()!=SourceKind.ADMITTED_STARTUP_ENTRY||!R8NativeStartupBank.entryArguments(entry))throw unavailable("Exact startup entry adapter required");
-        long count=R8NativeStartupBank.tokenCount(entry);
+        long count=R8NativeStartupBank.protectedCount(entry);
         if(count==0)return new StartupStarted(startAdapter(b,context,ticket,receipt,unknown),arguments);
         R8NativeFrameAdmission.verifyRoot(b,context,root,unknown);
         equal(b,context.context(),root.context(),unknown);equal(b,context.plan(),actual.plan(),unknown);
         var scope=R8NativeActorLowering.privateFrameRows(b,context,unknown);equal(b,scope.activeScope(),ticket.parentScope(),unknown);
         var runtime=new R8NativeArenaAllocator.Runtime(context,R8NativeOperationGuardRoot.validatedArenaDirectory(b,context,unknown),root.actor(),scope.activeScope());
         var identities=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(count),unknown);
-        Handle handle=startup.current(b,root,unknown);Reg gate=handle.gate();Label bad=b.label("startup-token-argument-custody-unresolved"),ready=b.label("startup-token-argument-custody-known");acquire(b,gate);
-        var transfer=R8NativeStartupBank.prepareTokenTransfer(b,root,ticket,entry,arguments,identities,bad);
+        Handle handle=startup.current(b,root,unknown);Reg gate=handle.gate();Label bad=b.label("startup-protected-argument-custody-unresolved"),ready=b.label("startup-protected-argument-custody-known");acquire(b,gate);
+        var transfer=R8NativeStartupBank.prepareProtectedTransfer(b,root,ticket,entry,arguments,identities,bad);
         Ticket selected=new Ticket(ticket.ticket(),actual.storage().generation());var g=grant(b,root,bad);
         Reg start=R8NativePrivatePhaseRetention.adapterArgumentObservationLocked(b,handle,g,context,selected,Phase.DEPTH_RESERVED,bad);
         receipt.observe(b,root.directory(),gate,true,start,bad);
-        R8NativeStartupBank.commitTokenTransfer(b,root,ticket,transfer,bad);
+        R8NativeStartupBank.commitProtectedTransfer(b,root,ticket,transfer,bad);
         Reg committed=R8NativePrivatePhaseRetention.adapterArgumentObservationLocked(b,handle,g,context,selected,Phase.ARGUMENT_START,bad);
         receipt.observe(b,root.directory(),gate,false,committed,bad);
         Reg row=R8NativePrivateReceipts.observationRowLocked(b,handle,selected,bad);

@@ -9,6 +9,7 @@ import aic.R8NativeFrameAdmission.FrameTicket;
 import aic.R8NativeFrameAdmission.Root;
 import aic.R8NativeValueLowering.Slot;
 import aic.R8TypedCore.TypeKind;
+import aic.R8TypedCore.Type;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -49,51 +50,81 @@ final class R8NativeStartupBank {
         return true;
     }
 
-    /** A startup token is a direct linear entry operand, never a copy or an address literal. */
+    /** Trusted startup capabilities and tokens use direct MOVE custody. */
+    private static boolean protectedEntry(Type type){
+        return type.kind()==TypeKind.EFFECT_TOKEN||type.kind()==TypeKind.CAPABILITY_HANDLE&&"ROOT".equals(type.field("kind_id"));
+    }
     static boolean entryArguments(FunctionEntry entry){
         var parameters=entry.function().signature().parameters();var slots=entry.args().slots();
         if(parameters.size()!=slots.size())return false;
         for(int i=0;i<slots.size();i++){
             var parameter=parameters.get(i);var slot=slots.get(i);
-            if(parameter.type().kind()==TypeKind.EFFECT_TOKEN){
+            if(protectedEntry(parameter.type())){
                 if(!parameter.passMode().equals("MOVE")||slot.pieces().size()!=1||slot.pieces().get(0).piece().bitWidth()!=64||!slot.pieces().get(0).piece().representation().equals("PROTECTED_DESCRIPTOR"))return false;
             }else if(!parameter.passMode().equals("COPY")||!R8NativeFunctionTransport.plainType(entry.graph(),parameter.type()))return false;
         }
         return true;
     }
 
-    private static final String DESCRIPTOR="DescriptorHeader",TOKEN="EffectTokenPayload",IDENTITY="IdentityRecord",OWNER="OwnerScopeRecord";
-    record TokenMove(Reg original,Reg successor,Reg type,Reg payload,Reg domain){}
-    record TokenTransfer(List<Slot> arguments,List<TokenMove> moves,R8NativeMemoryTransaction.PreparedInsertion insertion){
-        TokenTransfer{arguments=List.copyOf(arguments);moves=List.copyOf(moves);}
+    private static final String DESCRIPTOR="DescriptorHeader",TOKEN="EffectTokenPayload",CAPABILITY="CapabilityPayload",
+            IDENTITY="IdentityRecord",OWNER="OwnerScopeRecord";
+    record ProtectedMove(Reg original,Reg successor,Reg type,Reg payload){}
+    record ProtectedTransfer(List<Slot> arguments,List<ProtectedMove> moves,R8NativeMemoryTransaction.PreparedInsertion insertion){
+        ProtectedTransfer{arguments=List.copyOf(arguments);moves=List.copyOf(moves);}
     }
-    static long tokenCount(FunctionEntry entry){return entry.function().signature().parameters().stream().filter(p->p.type().kind()==TypeKind.EFFECT_TOKEN).count();}
+    static long protectedCount(FunctionEntry entry){return entry.function().signature().parameters().stream().filter(p->protectedEntry(p.type())).count();}
 
-    /** The receiving function observes the actual moved descriptor and its
-     * unique live chain in the protected recipient scope before user entry. */
-    static void verifyReceivedTokens(R8WordBuilder b,Root root,Reg recipientScope,Reg recipientLifetime,FunctionEntry entry,List<Slot> decoded,Label unknown){
-        require(entryArguments(entry)&&tokenCount(entry)>0&&decoded.size()==entry.args().slots().size(),"Actual startup token recipient signature differs");
+    /** Validate the actual protected payload and uniqueness of its live custody. */
+    private static Reg verifyProtected(R8WordBuilder b,Root root,Table descriptors,Reg id,Reg type,Type declared,
+                                       Reg holderScope,Reg initialLifetime,Label unknown){
+        Reg directory=root.directory();
+        boolean token=declared.kind()==TypeKind.EFFECT_TOKEN;
+        String kind=declared.kind().wire(),payloadKind=token?"EFFECT_TOKEN_PAYLOAD":"CAPABILITY_PAYLOAD",layout=token?TOKEN:CAPABILITY;
+        Reg descriptor=valueDescriptor(b,directory,id,kind,type,unknown);
+        equal(b,field(b,descriptor,DESCRIPTOR,"owner_actor_id"),root.actor(),unknown);
+        equal(b,field(b,descriptor,DESCRIPTOR,"scope_id"),holderScope,unknown);
+        Reg payload=fixedPayload(b,directory,descriptor,payloadKind,unknown),identity,generation;
+        if(token){
+            identity=field(b,payload,TOKEN,"domain");generation=b.literal(0);
+            constant(b,field(b,payload,TOKEN,"sequence"),0,unknown);
+            constant(b,field(b,payload,TOKEN,"predecessor"),0,unknown);
+            verifyDomain(b,directory,identity,declared.field("effect_domain"),unknown);
+        }else{
+            identity=field(b,payload,CAPABILITY,"handle");generation=field(b,payload,CAPABILITY,"generation");
+            nonzero(b,identity,unknown);nonzero(b,generation,unknown);
+            equal(b,field(b,payload,CAPABILITY,"owner_actor"),root.actor(),unknown);
+            equal(b,field(b,payload,CAPABILITY,"lifetime"),initialLifetime,unknown);
+            Reg scope=lookup(b,table(b,directory,IDENTITY,unknown),field(b,payload,CAPABILITY,"scope"),unknown);
+            expectedField(b,scope,IDENTITY,"namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","SCOPE"),unknown);
+        }
+        Reg cursor=b.literal(0),kindCode=b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE",kind));
+        Reg live=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE")),held=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"));
+        Label scan=b.label("startup-protected-chain-scan"),next=b.label("startup-protected-chain-next"),done=b.label("startup-protected-chain-checked");
+        b.mark(scan);b.branchZero(ult(b,cursor,descriptors.used()),done);Reg other=row(b,descriptors,cursor,unknown);
+        b.branchZero(eq(b,field(b,other,DESCRIPTOR,"value_kind"),kindCode),next);
+        b.branchZero(eq(b,field(b,other,DESCRIPTOR,"owner_actor_id"),root.actor()),next);
+        Reg state=field(b,other,DESCRIPTOR,"state");constant(b,eq(b,state,held),0,unknown);b.branchZero(eq(b,state,live),next);
+        Reg otherPayload=fixedPayload(b,directory,other,payloadKind,unknown);
+        b.branchZero(eq(b,field(b,otherPayload,layout,token?"domain":"handle"),identity),next);
+        if(!token)b.branchZero(eq(b,field(b,otherPayload,CAPABILITY,"generation"),generation),next);
+        equal(b,other,descriptor,unknown);
+        b.mark(next);b.move(cursor,checkedAdd(b,cursor,b.literal(1),unknown));b.jump(scan);b.mark(done);
+        return descriptor;
+    }
+
+    /** Observe the unique live custody in the recipient scope before user entry. */
+    static void verifyReceivedProtected(R8WordBuilder b,Root root,Reg recipientScope,Reg recipientLifetime,Reg parentLifetime,
+                                        FunctionEntry entry,List<Slot> decoded,Label unknown){
+        require(entryArguments(entry)&&protectedCount(entry)>0&&decoded.size()==entry.args().slots().size(),"Actual startup protected recipient signature differs");
         Reg directory=root.directory(),recipient=lookup(b,table(b,directory,OWNER,unknown),recipientScope,unknown);
         equal(b,field(b,recipient,OWNER,"actor_id"),root.actor(),unknown);equal(b,field(b,recipient,OWNER,"lifetime_id"),recipientLifetime,unknown);
         expectedField(b,recipient,OWNER,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),unknown);
-        Table descriptors=table(b,directory,DESCRIPTOR,unknown);Reg kind=b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE","effect_token"));
-        Reg live=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE")),held=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"));
-        List<Reg> domains=new ArrayList<>();
+        Table descriptors=table(b,directory,DESCRIPTOR,unknown);List<Reg> received=new ArrayList<>();
         for(int i=0;i<decoded.size();i++){
-            Slot slot=decoded.get(i);if(slot.type().kind()!=TypeKind.EFFECT_TOKEN)continue;
-            Reg descriptor=valueDescriptor(b,directory,slot.registers().get(0),"effect_token",b.literal(entry.args().slots().get(i).typeIndex()),unknown);
-            equal(b,field(b,descriptor,DESCRIPTOR,"owner_actor_id"),root.actor(),unknown);equal(b,field(b,descriptor,DESCRIPTOR,"scope_id"),recipientScope,unknown);
-            Reg payload=fixedPayload(b,directory,descriptor,"EFFECT_TOKEN_PAYLOAD",unknown),domain=field(b,payload,TOKEN,"domain");
-            constant(b,field(b,payload,TOKEN,"sequence"),0,unknown);constant(b,field(b,payload,TOKEN,"predecessor"),0,unknown);
-            verifyDomain(b,directory,domain,slot.type().field("effect_domain"),unknown);
-            for(Reg prior:domains)constant(b,eq(b,domain,prior),0,unknown);domains.add(domain);
-            Reg cursor=b.literal(0);Label scan=b.label("startup-received-token-chain-scan"),next=b.label("startup-received-token-chain-next"),done=b.label("startup-received-token-chain-checked");
-            b.mark(scan);b.branchZero(ult(b,cursor,descriptors.used()),done);Reg other=row(b,descriptors,cursor,unknown);
-            b.branchZero(eq(b,field(b,other,DESCRIPTOR,"value_kind"),kind),next);b.branchZero(eq(b,field(b,other,DESCRIPTOR,"owner_actor_id"),root.actor()),next);
-            Reg state=field(b,other,DESCRIPTOR,"state");constant(b,eq(b,state,held),0,unknown);b.branchZero(eq(b,state,live),next);
-            Reg otherPayload=fixedPayload(b,directory,other,"EFFECT_TOKEN_PAYLOAD",unknown);
-            b.branchZero(eq(b,field(b,otherPayload,TOKEN,"domain"),domain),next);equal(b,other,descriptor,unknown);
-            b.mark(next);b.move(cursor,checkedAdd(b,cursor,b.literal(1),unknown));b.jump(scan);b.mark(done);
+            Slot slot=decoded.get(i);if(!protectedEntry(slot.type()))continue;
+            Reg descriptor=verifyProtected(b,root,descriptors,slot.registers().get(0),b.literal(entry.args().slots().get(i).typeIndex()),
+                    slot.type(),recipientScope,parentLifetime,unknown);
+            for(Reg prior:received)constant(b,eq(b,descriptor,prior),0,unknown);received.add(descriptor);
         }
     }
 
@@ -106,59 +137,48 @@ final class R8NativeStartupBank {
         for(int n=0;n<name.length;n++)constant(b,loadByte(b,text.base(),n),name[n]&255,unknown);
     }
 
-    /** Preflight every actual startup descriptor under the directory gate before publishing any
-     * argument START. The read-only bank selects a descriptor but its bits alone grant no token. */
-    static TokenTransfer prepareTokenTransfer(R8WordBuilder b,Root root,FrameTicket ticket,FunctionEntry entry,List<Slot> decoded,
-                                               R8NativeArenaAllocator.IdentityRange ids,Label unknown){
-        require(entryArguments(entry)&&decoded.size()==entry.args().slots().size()&&tokenCount(entry)>0,"Actual protected entry token shape differs");
+    /** Reserve every successor under the directory gate before the argument START. */
+    static ProtectedTransfer prepareProtectedTransfer(R8WordBuilder b,Root root,FrameTicket ticket,FunctionEntry entry,List<Slot> decoded,
+                                                        R8NativeArenaAllocator.IdentityRange ids,Label unknown){
+        require(entryArguments(entry)&&decoded.size()==entry.args().slots().size()&&protectedCount(entry)>0,"Actual protected entry shape differs");
         Reg directory=root.directory();Table descriptors=table(b,directory,DESCRIPTOR,unknown);
         Reg recipient=lookup(b,table(b,directory,OWNER,unknown),ticket.recipientScope(),unknown);
         equal(b,field(b,recipient,OWNER,"actor_id"),root.actor(),unknown);equal(b,field(b,recipient,OWNER,"lifetime_id"),ticket.recipientLifetime(),unknown);
         expectedField(b,recipient,OWNER,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),unknown);
         Reg parent=lookup(b,table(b,directory,OWNER,unknown),ticket.parentScope(),unknown);
         equal(b,field(b,parent,OWNER,"actor_id"),root.actor(),unknown);expectedField(b,parent,OWNER,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","THREAD"),unknown);
-        Reg live=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE")),held=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"));
-        Reg kind=b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE","effect_token"));
-        List<Slot> transferred=new ArrayList<>(decoded);List<TokenMove> moves=new ArrayList<>();List<R8NativeMemoryTransaction.NewRecord> records=new ArrayList<>();
+        Reg parentLifetime=field(b,parent,OWNER,"lifetime_id"),held=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"));
+        List<Slot> transferred=new ArrayList<>(decoded);List<ProtectedMove> moves=new ArrayList<>();List<R8NativeMemoryTransaction.NewRecord> records=new ArrayList<>();
         for(int i=0;i<decoded.size();i++){
-            Slot source=decoded.get(i);if(source.type().kind()!=TypeKind.EFFECT_TOKEN)continue;
-            Reg id=source.registers().get(0),type=b.literal(entry.args().slots().get(i).typeIndex());
-            Reg original=valueDescriptor(b,directory,id,"effect_token",type,unknown);
-            equal(b,field(b,original,DESCRIPTOR,"owner_actor_id"),root.actor(),unknown);equal(b,field(b,original,DESCRIPTOR,"scope_id"),ticket.parentScope(),unknown);
-            Reg payload=fixedPayload(b,directory,original,"EFFECT_TOKEN_PAYLOAD",unknown),domain=field(b,payload,TOKEN,"domain");
-            constant(b,field(b,payload,TOKEN,"sequence"),0,unknown);constant(b,field(b,payload,TOKEN,"predecessor"),0,unknown);
-            verifyDomain(b,directory,domain,source.type().field("effect_domain"),unknown);
-            for(TokenMove prior:moves){constant(b,eq(b,original,prior.original()),0,unknown);constant(b,eq(b,domain,prior.domain()),0,unknown);}
-            Reg cursor=b.literal(0);Label scan=b.label("startup-token-chain-scan"),next=b.label("startup-token-chain-next"),done=b.label("startup-token-chain-checked");
-            b.mark(scan);b.branchZero(ult(b,cursor,descriptors.used()),done);Reg candidate=row(b,descriptors,cursor,unknown);
-            b.branchZero(eq(b,field(b,candidate,DESCRIPTOR,"value_kind"),kind),next);b.branchZero(eq(b,field(b,candidate,DESCRIPTOR,"owner_actor_id"),root.actor()),next);
-            Reg state=field(b,candidate,DESCRIPTOR,"state");constant(b,eq(b,state,held),0,unknown);b.branchZero(eq(b,state,live),next);
-            Reg other=fixedPayload(b,directory,candidate,"EFFECT_TOKEN_PAYLOAD",unknown);b.branchZero(eq(b,field(b,other,TOKEN,"domain"),domain),next);equal(b,candidate,original,unknown);
-            b.mark(next);b.move(cursor,checkedAdd(b,cursor,b.literal(1),unknown));b.jump(scan);b.mark(done);
+            Slot source=decoded.get(i);if(!protectedEntry(source.type()))continue;
+            Reg type=b.literal(entry.args().slots().get(i).typeIndex()),original=verifyProtected(b,root,descriptors,source.registers().get(0),
+                    type,source.type(),ticket.parentScope(),parentLifetime,unknown);
+            for(ProtectedMove prior:moves)constant(b,eq(b,original,prior.original()),0,unknown);
             Reg replacement=ids.next(b,unknown),originalPayload=field(b,original,DESCRIPTOR,"payload_ref");
-            // Monotone append preserves unchanged row addresses through a multi-token move.
-            Reg last=row(b,descriptors,checkedSubtract(b,descriptors.used(),b.literal(1),unknown),unknown);R8NativeGuardLowering.require(b,ult(b,field(b,last,DESCRIPTOR,"descriptor_id"),replacement),unknown);
+            Reg kind=b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE",source.type().kind().wire()));
+            Reg last=row(b,descriptors,checkedSubtract(b,descriptors.used(),b.literal(1),unknown),unknown);
+            R8NativeGuardLowering.require(b,ult(b,field(b,last,DESCRIPTOR,"descriptor_id"),replacement),unknown);
             records.add(new R8NativeMemoryTransaction.NewRecord(DESCRIPTOR,Map.of("descriptor_id",replacement,"value_kind",kind,"type_registry_index",type,"state",held,
                     "owner_actor_id",root.actor(),"scope_id",ticket.recipientScope(),"payload_ref",originalPayload,"charge_id",field(b,descriptors.descriptor(),"TableDescriptor","charge_id"))));
-            moves.add(new TokenMove(original,replacement,type,originalPayload,domain));transferred.set(i,new Slot(source.id(),source.type(),source.pieces(),List.of(replacement)));
+            moves.add(new ProtectedMove(original,replacement,type,originalPayload));transferred.set(i,new Slot(source.id(),source.type(),source.pieces(),List.of(replacement)));
         }
-        var insertion=R8NativeMemoryTransaction.prepareInsertion(b,descriptors,List.of("descriptor_id"),records,unknown);return new TokenTransfer(transferred,moves,insertion);
+        var insertion=R8NativeMemoryTransaction.prepareInsertion(b,descriptors,List.of("descriptor_id"),records,unknown);
+        return new ProtectedTransfer(transferred,moves,insertion);
     }
 
-    /** START has already been observed. MOVE publishes the exact same chain with a new
-     * descriptor and recipient scope before the caller's actual argument receipt commits. */
-    static void commitTokenTransfer(R8WordBuilder b,Root root,FrameTicket ticket,TokenTransfer transfer,Label unknown){
+    /** MOVE publishes the same protected payload with a new recipient descriptor after START. */
+    static void commitProtectedTransfer(R8WordBuilder b,Root root,FrameTicket ticket,ProtectedTransfer transfer,Label unknown){
         Reg held=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"));
-        for(TokenMove move:transfer.moves())setField(b,move.original(),DESCRIPTOR,"state",held);
+        for(ProtectedMove move:transfer.moves())setField(b,move.original(),DESCRIPTOR,"state",held);
         physicalFence(b);R8NativeMemoryTransaction.applyInsertion(b,transfer.insertion());
         Table descriptors=table(b,root.directory(),DESCRIPTOR,unknown);List<Reg> replacements=new ArrayList<>();
-        for(TokenMove move:transfer.moves()){
+        for(ProtectedMove move:transfer.moves()){
             Reg replacement=lookup(b,descriptors,move.successor(),unknown);
             equal(b,field(b,replacement,DESCRIPTOR,"state"),held,unknown);equal(b,field(b,replacement,DESCRIPTOR,"owner_actor_id"),root.actor(),unknown);
             equal(b,field(b,replacement,DESCRIPTOR,"scope_id"),ticket.recipientScope(),unknown);equal(b,field(b,replacement,DESCRIPTOR,"type_registry_index"),move.type(),unknown);
             equal(b,field(b,replacement,DESCRIPTOR,"payload_ref"),move.payload(),unknown);replacements.add(replacement);
         }
-        for(TokenMove move:transfer.moves())setField(b,move.original(),DESCRIPTOR,"state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED")));
+        for(ProtectedMove move:transfer.moves())setField(b,move.original(),DESCRIPTOR,"state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED")));
         physicalFence(b);for(Reg replacement:replacements)setField(b,replacement,DESCRIPTOR,"state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE")));physicalFence(b);
     }
     private static AicException invalid(String detail){return new AicException("E_ENFORCEMENT_UNAVAILABLE",detail);}

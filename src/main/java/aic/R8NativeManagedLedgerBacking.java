@@ -100,6 +100,7 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
             Map<String,Object> gateProof=prepared.supervisor().readNativeAdmissionContent(gate.evidence()),
                     guardObservation=Json.object(gateProof.get("actual_guard_observation"));
             require(Objects.equals(guardObservation.get("actual_initial_dyld_state"),mac.observeDyld(root)),"Actual Darwin loader state changed since protected exec suspension");
+            require(Objects.equals(guardObservation.get("actual_initial_root_mapping"),mac.observeImage(root)),"Actual Darwin root image and initial loader-owned coordinates changed since protected exec suspension");
             R8MacProtectedMapping mapping=((R8NativeMappedLedgerFactory.DarwinView)prepared.mapping().localView()).actual();
             var target=mapping.mapTarget(mac,root,launchCheck);
             var accounting=R8MacRootLedgerAccounting.consume(binding,prepared.heap(),prepared.supervisor(),prepared.ledger(),mapping,local,mac,root,launchCheck);

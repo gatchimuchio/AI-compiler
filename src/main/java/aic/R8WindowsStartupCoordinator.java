@@ -217,13 +217,100 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                         Ref history=supervisor.nativeActorAuthority().closedNativeHistory(lease.operationId(),material.scope().root());
                         // The actual runtime transaction source owns its receipt retention endpoint.
                         // Keep all startup backings charged until it has closed that endpoint.
-                        actual.acceptVerifiedSettlement(actualLease,settlement);
+                        try{
+                            verifyTerminalSettlementBytes(actual,settlement,history);
+                            actual.acceptVerifiedSettlement(actualLease,settlement);
+                        }
+                        catch(RuntimeException|R8ExecutionGuard.GuardFailure unresolved){
+                            try{retainUnresolvedTerminalReceipts(history,settlement.evidence());}
+                            catch(RuntimeException|R8ExecutionGuard.GuardFailure captureFailure){unresolved.addSuppressed(captureFailure);}
+                            throw unresolved;
+                        }
+                        if(!local.preallocation().receiptBacking().retention().closed()){
+                            retainUnresolvedTerminalReceipts(history,settlement.evidence());
+                            throw new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows native receipt retention still unresolved",true);
+                        }
                         allocator.closeSettledTarget(history,settlement.evidence(),baseCheck);
                     }
                     state=State.CLOSED;
                 }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){state=State.UNKNOWN;throw guard("Actual Windows startup settlement closeout unresolved",true,failure);}
             }
         }
+    }
+
+    /** The provider's typed settlement snapshot is also independently compared against the
+     * real section still held by this coordinator after all target actors have retired. */
+    private void verifyTerminalSettlementBytes(RuntimeTransactions actual,Receipt settlement,Ref history)throws R8ExecutionGuard.GuardFailure{
+        NativeCapture captured=Objects.requireNonNull(actual.capture(lease,settlement.afterSnapshot()));
+        require(settlement.afterSnapshot().equals(captured.snapshotRef()),"Actual Windows terminal settlement snapshot reference differs");
+        captured.verifyCaptured(lease,binding.actualControllerAdmission());
+        var mapping=((R8NativeMappedLedgerFactory.WindowsView)local.preallocation().receiptBacking().ledger().localView()).actual();
+        var admission=local.ledger().result().admission();
+        List<R8NativeLedgerBootstrap.Region> regions=new ArrayList<>();
+        regions.add(admission.ledger());
+        for(var table:List.of(admission.counters(),admission.depths(),admission.denials())){
+            regions.add(table.descriptor());
+            if(table.backing()!=null)regions.add(table.backing());
+        }
+        long deadline=Math.addExact(System.nanoTime(),5_000_000_000L);
+        R8SymbolJson.Checkpoint terminalCheck=()->require(System.nanoTime()-deadline<0,"Actual Windows terminal section readback deadline elapsed");
+        List<Map<String,Object>> observations=new ArrayList<>();
+        for(var region:regions){
+            byte[] retained=captured.read(region.address(),Math.toIntExact(region.bytes()),java.math.BigInteger.valueOf(region.charge()));
+            require(retained.length==region.bytes(),"Actual Windows terminal settlement snapshot extent differs");
+            for(long offset=0;offset<region.bytes();){
+                terminalCheck.check();int count=(int)Math.min(65536L,region.bytes()-offset);
+                byte[] bytes=mapping.terminalRead(heap,supervisor,material.scope().root(),history,region,offset,count,terminalCheck);
+                int from=Math.toIntExact(offset);
+                require(Arrays.equals(bytes,0,count,retained,from,from+count),"Actual Windows terminal settlement bytes differ from retained ledger section");
+                offset+=count;
+            }
+            observations.add(Json.obj("address",region.address().toString(),"bytes",Long.toString(region.bytes()),"sha256",Archive.sha256(retained)));
+        }
+        supervisor.retainMetadata("windows-native-terminal-settlement-readback",Json.obj("kind","ACTUAL_WINDOWS_NATIVE_TERMINAL_SETTLEMENT_READBACK",
+                "identity",binding.plan().identity(),"lease_id",lease.leaseId(),"actual_actor_history_ref",history.wire(),
+                "actual_settlement_ref",settlement.evidence().wire(),"actual_snapshot_ref",captured.snapshotRef().wire(),
+                "actual_ledger_allocation_ref",admission.ledger().allocation().receipt().wire(),"actual_regions",observations));
+    }
+
+    /** Preserve physically observed ticket, growth and phase bytes on unresolved terminal closure.
+     * These observations are intentionally not durable native-ticket acknowledgements. */
+    private void retainUnresolvedTerminalReceipts(Ref history,Ref settlement)throws R8ExecutionGuard.GuardFailure{
+        var backing=local.preallocation().receiptBacking();
+        if(backing.retention().closed())return;
+        var scope=material.scope();List<Map<String,Object>> retained=new ArrayList<>();
+        long deadline=Math.addExact(System.nanoTime(),5_000_000_000L);
+        R8SymbolJson.Checkpoint terminalCheck=()->require(System.nanoTime()-deadline<0,"Actual Windows terminal receipt capture deadline elapsed");
+        try{
+            for(Role role:Role.values()){
+                var selected=backing.receipts().get(role);var target=scope.receiptMappings().physical().get(role);
+                retained.add(retainReceiptSection(selected.mapping(),selected.backing(),target,history,role.name(),terminalCheck));
+            }
+            for(var grown:backing.growth()){
+                var target=scope.receiptMappings().growth().get(grown.backing().allocation());
+                retained.add(retainReceiptSection(grown.mapping(),grown.backing(),target,history,"RECORDS_GROWTH",terminalCheck));
+            }
+        }finally{
+            backing.retention().holdUnknown();
+            supervisor.retainMetadata("windows-native-terminal-receipt-unresolved",Json.obj("kind","ACTUAL_WINDOWS_NATIVE_RECEIPT_CUSTODY_UNKNOWN",
+                    "identity",binding.plan().identity(),"lease_id",lease.leaseId(),"actual_actor_history_ref",history.wire(),
+                    "actual_settlement_ref",settlement.wire(),"actual_retained_sections",retained,"all_receipts_known_and_retained",false));
+        }
+    }
+
+    private Map<String,Object> retainReceiptSection(R8WindowsProtectedMapping mapping,R8NativeReceiptBootstrap.Backing backing,
+            R8WindowsProtectedMapping.TargetView target,Ref history,String role,R8SymbolJson.Checkpoint terminalCheck)throws R8ExecutionGuard.GuardFailure{
+        require(target!=null&&backing.bytes()<=binding.grant().profile().cap("per_file_bytes"),"Actual terminal Windows receipt extent unavailable");
+        var region=new R8NativeLedgerBootstrap.Region(backing.allocation(),target.actual().address(),backing.bytes());
+        byte[] bytes=new byte[Math.toIntExact(region.bytes())];
+        for(int offset=0;offset<bytes.length;){
+            terminalCheck.check();int count=Math.min(65536,bytes.length-offset);
+            byte[] chunk=mapping.terminalRead(heap,supervisor,material.scope().root(),history,region,offset,count,terminalCheck);
+            System.arraycopy(chunk,0,bytes,offset,count);offset+=count;
+        }
+        Ref content=supervisor.retainNativeWitnessBytes("windows-terminal-private-receipt-partial","application/octet-stream",bytes);
+        return Json.obj("role",role,"allocation_ref",backing.allocation().receipt().wire(),"target_view_ref",target.observed().wire(),
+                "actual_bytes_ref",content.wire(),"sha256",Archive.sha256(bytes));
     }
 
     /** Invoked by the actual Windows controller only after its protected native-root birth and gate. */

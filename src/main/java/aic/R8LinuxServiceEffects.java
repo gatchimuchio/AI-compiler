@@ -37,6 +37,8 @@ final class R8LinuxServiceEffects {
     }
     /** Actual serialized cursor and held file identity, observed before dispatch. */
     record SeekAdmission(HandleKey handle,String fileSlot,EffectKey effect,long cursor,long originBase,Ref evidence){}
+    /** The exclusive namespace, exact authorized name and identities observed before effect start. */
+    record OpenAdmission(String fileSlot,String pathSha256,String rootIdentity,FileIdentity rootFileIdentity,FileIdentity parentFileIdentity,FileIdentity target,Ref evidence){}
     private record Handle(HandleKey key,FileAllowance allowance,OpenMode mode,int fd,FileIdentity identity,String pathSha256,String resourceId){}
     private static final class Identity {IdentityKey key;final FileIdentity actual;final FileAllowance allowance;final int fd;Identity(FileIdentity actual,FileAllowance allowance,int fd){this.actual=actual;this.allowance=allowance;this.fd=fd;}}
     private record ScopedFile(FileAllowance allowance,byte[] relative,String pathHash){ScopedFile{relative=relative.clone();}}
@@ -58,9 +60,43 @@ final class R8LinuxServiceEffects {
         supervisor.verifyControllerNativeProof(target.local().plan().exclusiveRoot());api=new Native();api.verifyInstallation(target.local().plan().libc(),grant.profile().cap("per_file_bytes"));
     }
 
+    synchronized OpenAdmission inspectOpen(EffectKey effect,Path root,byte[] relative,OpenMode mode,long deadline)throws IOException{
+        require(!unknown&&!retired&&System.nanoTime()-deadline<0&&Instant.now().isBefore(grant.expiry()),"Actual file open custody closed or expired");
+        require("io.file.open".equals(effect.serviceId()),"Actual file open effect differs");
+        grant.requireEffect(effect.effectId(),effect.serviceId(),effectLease.plan.operationId(),effect.resourceId());
+        Usage limit=effectLease.reservation.effects().get(effect),used=effects.getOrDefault(effect,new Usage(0,0));
+        require(limit!=null&&used.uses()<limit.uses(),"Actual file open effect reservation exhausted or absent");
+        ScopedFile scoped=file(root,relative,mode!=OpenMode.OPEN_EXISTING_R,mode==OpenMode.CREATE_NEW_RW);
+        return inspectOpen(effect,root,scoped);
+    }
+    private OpenAdmission inspectOpen(EffectKey effect,Path root,ScopedFile scoped)throws IOException{
+        try(RootHandle rootFd=rootHandle(root)){
+            FileIdentity actualRoot=identity(rootFd.fd()),parent;
+            int slash=lastSlash(scoped.relative());
+            int parentFd=slash<0?rootFd.fd():api.openAt2(rootFd.fd(),Arrays.copyOf(scoped.relative(),slash),O_PATH|O_NOFOLLOW|O_CLOEXEC|O_DIRECTORY,0);
+            FileIdentity existing;
+            try{
+                parent=identity(parentFd);require((parent.mode()&0170000)==0040000,"Actual rooted file parent is not a directory");
+                try{existing=metadata(parentFd,Arrays.copyOfRange(scoped.relative(),slash+1,scoped.relative().length));}
+                catch(NativeFailure absent){if(absent.error!=ENOENT)throw absent;existing=null;}
+            }finally{if(slash>=0)api.closeKnown(parentFd);}
+            String rootIdentity=R8FileIdentity.identity(root);
+            Ref proof=supervisor.retainMetadata("linux-owned-file-open-admission",Json.obj("kind","ACTUAL_LINUX_OWNED_FILE_OPEN_ADMISSION","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"effect_id",effect.effectId(),"resource_id",effect.resourceId(),"actual_file_slot",scoped.allowance().slotId(),"actual_relative_path_sha256",scoped.pathHash(),"actual_file_root_identity",rootIdentity,"actual_root_file_identity",actualRoot.wire(),"actual_parent_file_identity",parent.wire(),"actual_target_file_identity",existing==null?null:existing.wire(),"actual_dispatch_started",false));
+            return new OpenAdmission(scoped.allowance().slotId(),scoped.pathHash(),rootIdentity,actualRoot,parent,existing,proof);
+        }
+    }
     synchronized Result open(Ticket ticket,EffectKey effect,Path root,byte[] relative,OpenMode mode,Map<String,Long> otherCounters,Map<String,Long> otherFiles,long deadline){
+        return open(ticket,effect,root,relative,mode,otherCounters,otherFiles,null,deadline);
+    }
+    synchronized Result open(Ticket ticket,EffectKey effect,Path root,byte[] relative,OpenMode mode,Map<String,Long> otherCounters,Map<String,Long> otherFiles,OpenAdmission expected,long deadline){
         Objects.requireNonNull(mode);Admission admitted=admit(ticket,effect,"io.file.open",0,deadline);boolean write=mode!=OpenMode.OPEN_EXISTING_R,create=mode==OpenMode.CREATE_NEW_RW;ScopedFile scoped=file(root,relative,write,create);verifyFileResource(admitted,scoped);if(create)roomFile(scoped.allowance(),otherFiles);
-        Pending started=begin(ticket,admitted,effect,Json.obj("actual_open_mode",mode.name(),"actual_path_sha256",scoped.pathHash(),"actual_file_slot",scoped.allowance().slotId()));
+        if(expected!=null){
+            supervisor.verifyControllerNativeProof(expected.evidence());
+            OpenAdmission current;
+            try{current=inspectOpen(effect,root,scoped);}catch(IOException failed){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual rooted file pre-dispatch readback unavailable");}
+            require(expected.fileSlot().equals(current.fileSlot())&&expected.pathSha256().equals(current.pathSha256())&&expected.rootIdentity().equals(current.rootIdentity())&&expected.rootFileIdentity().sameFile(current.rootFileIdentity())&&expected.parentFileIdentity().sameFile(current.parentFileIdentity())&&(expected.target()==null?current.target()==null:expected.target().sameFile(current.target())),"Actual rooted file identity changed before dispatch");
+        }
+        Pending started=begin(ticket,admitted,effect,Json.obj("actual_open_mode",mode.name(),"actual_path_sha256",scoped.pathHash(),"actual_file_slot",scoped.allowance().slotId(),"actual_open_admission_ref",expected==null?null:expected.evidence().wire()));
         return execute(started,()->{
             int fd=-1;boolean published=false,created=false,truncated=false;FileIdentity identity=null;
             try (RootHandle rootFd=rootHandle(root)) {

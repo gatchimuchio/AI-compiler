@@ -8,6 +8,7 @@ import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.*;
 
 /** Independent controller readback at a stopped, linked DP09 private service adapter entry. */
@@ -17,10 +18,21 @@ final class R8LinuxServiceCallback {
     private static final long WORD_FRAME_HEADER=64L<<32|1;
     private static final long CONTEXT_MAGIC=ByteBuffer.wrap("AICRT\0\1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong();
     @FunctionalInterface interface ReadMemory {byte[] read(long address,int count)throws IOException;}
+    record FileOpen(Path root,byte[] relative,R8LinuxServiceEffects.OpenMode mode,R8LinuxServiceEffects.OpenAdmission admission,long handleTypeIndex,
+                    long rootHandle,long rootGeneration,long rootScope,long rootLifetime,long pathAddress,long pathExtent){
+        FileOpen{Objects.requireNonNull(root);relative=relative.clone();Objects.requireNonNull(mode);Objects.requireNonNull(admission);}
+        @Override public byte[] relative(){return relative.clone();}
+    }
+    record OpenHandle(long descriptor,long handleScope,long lifetime,long registrationEvidence,Ref evidence){}
     record Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
                   long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
-                  long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef){
-        Source{for(Object v:List.of(evidence,typedIr,siteIdentity,effect,handle,inputValues,authority))Objects.requireNonNull(v);canonicalToken=Map.copyOf(canonicalToken);}
+                  long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open){
+        Source{for(Object v:List.of(evidence,typedIr,siteIdentity,effect,inputValues,authority))Objects.requireNonNull(v);if(open==null)Objects.requireNonNull(handle);canonicalToken=Map.copyOf(canonicalToken);}
+        Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
+            long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
+            long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef){
+            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,null);
+        }
     }
     record Successor(long token,long tokenPayload,long originalState,Ref evidence,Map<String,Object> canonicalToken){
         Successor{Objects.requireNonNull(evidence);canonicalToken=Map.copyOf(canonicalToken);}
@@ -30,6 +42,8 @@ final class R8LinuxServiceCallback {
         Source observe(Invocation actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         long identity(R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         Ref begin(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
+        default void reserveOpenHandle(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability reservation unavailable");}
+        default OpenHandle publishOpenHandle(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability issuance unavailable");}
         Successor settle(Source actual,long event,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         Ref verifyPublication(Source actual,Invocation publication,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
     }
@@ -188,12 +202,13 @@ final class R8LinuxServiceCallback {
         Map<String,Long> actualWords=new LinkedHashMap<>();ByteBuffer words=buffer(a);
         for(int i=0;i<expected.args.ids().size();i++)actualWords.put(expected.args.ids().get(i),words.getLong(64+8*i));
         var invocation=new Invocation(expected,actualWords,r,rb);
-        if("io.stream.seek".equals(expected.site.service())){
-            exactWords(invocation,R8LinuxStreamServiceIssuer.INPUT);long phase=invocation.phase();
-            require(phase>=R8LinuxStreamServiceIssuer.RESERVE&&phase<=R8LinuxStreamServiceIssuer.PUBLISH,"Actual seek callback phase differs");
-            if(phase==R8LinuxStreamServiceIssuer.RESERVE||phase==R8LinuxStreamServiceIssuer.DISPATCH){
-                require((phase==R8LinuxStreamServiceIssuer.RESERVE)==(invocation.ticket().signum()==0)&&word(invocation,"event")==0&&word(invocation,"tag")==0&&invocation.frame()==0&&invocation.bitmap()==0,"Actual seek reservation or dispatch frame population differs");
-            }else require(invocation.ticket().signum()>0&&word(invocation,"event")!=0&&invocation.frame()>0&&invocation.bitmap()>0,"Actual seek capture or publication source unavailable");
+        if(Set.of("io.stream.seek","io.file.open").contains(expected.site.service())){
+            exactWords(invocation,R8LinuxStreamServiceIssuer.inputWords(expected.site.service()));long phase=invocation.phase();
+            boolean fileOpen=expected.site.service().equals("io.file.open");
+            require(phase>=R8LinuxStreamServiceIssuer.RESERVE&&phase<=(fileOpen?R8LinuxStreamServiceIssuer.START:R8LinuxStreamServiceIssuer.PUBLISH),"Actual controller service callback phase differs");
+            if(phase==R8LinuxStreamServiceIssuer.RESERVE||phase==R8LinuxStreamServiceIssuer.DISPATCH||phase==R8LinuxStreamServiceIssuer.START){
+                require((phase==R8LinuxStreamServiceIssuer.RESERVE)==(invocation.ticket().signum()==0)&&word(invocation,"event")==0&&word(invocation,"tag")==0&&invocation.frame()==0&&invocation.bitmap()==0,"Actual service reservation or dispatch frame population differs");
+            }else require(invocation.ticket().signum()>0&&word(invocation,"event")!=0&&invocation.frame()>0&&invocation.bitmap()>0,"Actual service capture or publication source unavailable");
         }
         return invocation;
     }

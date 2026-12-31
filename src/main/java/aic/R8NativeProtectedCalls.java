@@ -205,15 +205,20 @@ final class R8NativeProtectedCalls {
     }
     private R8NativeFrameAdmission.EntryAuthority entryAuthority(FunctionEntry entry){var authority=entries.get(entry);if(!preselected||authority==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual complete entry/call registry unavailable");return authority;}
     EntryBinding entry(FunctionEntry entry){return producer.entry(entry,endpoint.liveMask(),entryAuthority(entry));}
-    void verifyStartupTokenEntry(R8WordBuilder b,FunctionEntry entry,List<Slot> decoded,Label unknown){
+    void verifyStartupProtectedEntry(R8WordBuilder b,FunctionEntry entry,List<Slot> decoded,Label unknown){
         Receipt receipt=Objects.requireNonNull(enteredReceipts.get(b),"Actual startup invocation receipt required");
         var handle=directory(b,receipt.root(),unknown);Reg gate=handle.gate();
-        Label bad=b.label("startup-token-custody-unresolved"),ready=b.label("startup-token-custody-observed");
+        Label bad=b.label("startup-protected-custody-unresolved"),ready=b.label("startup-protected-custody-observed");
         acquire(b,gate);
         Reg row=R8NativePrivateReceipts.observationRowLocked(b,handle,receipt.ticket(),bad);
         constant(b,R8NativePrivateReceipts.observationWord(b,row,"source_kind"),R8NativePrivateReceipts.sourceCode(R8NativePrivateReceipts.SourceKind.ADMITTED_STARTUP_ENTRY),bad);
         Reg scope=R8NativePrivateReceipts.observationWord(b,row,"recipient_scope"),lifetime=R8NativePrivateReceipts.observationWord(b,row,"recipient_lifetime");
-        R8NativeStartupBank.verifyReceivedTokens(b,receipt.root(),scope,lifetime,entry,decoded,bad);
+        Reg parentScope=R8NativePrivateReceipts.observationWord(b,row,"parent_scope");
+        Reg directory=receipt.root().directory(),parent=lookup(b,table(b,directory,"OwnerScopeRecord",bad),parentScope,bad);
+        equal(b,field(b,parent,"OwnerScopeRecord","actor_id"),receipt.root().actor(),bad);
+        Reg parentLifetime=R8NativePrivateReceipts.observationWord(b,row,"parent_lifetime");
+        equal(b,field(b,parent,"OwnerScopeRecord","lifetime_id"),parentLifetime,bad);
+        R8NativeStartupBank.verifyReceivedProtected(b,receipt.root(),scope,lifetime,parentLifetime,entry,decoded,bad);
         release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
     void enter(R8WordBuilder b,NativeContext context,FunctionEntry entry,EntryFrames frames,Label unknown){

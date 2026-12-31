@@ -148,6 +148,7 @@ final class R8WindowsProtectedMapping {
     private InitializedTargetView initializedPeer;
     private int liveReadPins;
     private Ref rootAccountingTransaction,rootAccountingTarget;
+    private final Set<Ref> terminalMutations=new HashSet<>();
     private R8WindowsProtectedMapping(Request request,Authority authority,Native api,HostMaterial host,Reservation reservation,Observation actual,Committed commit,Allocation allocation,ResourceScope scope,MemorySegment memory){
         this.request=request;this.authority=authority;this.api=api;this.host=host;this.reservation=reservation;this.actual=actual;this.commit=commit;this.allocation=allocation;this.scope=scope;this.memory=memory;
     }
@@ -551,6 +552,48 @@ final class R8WindowsProtectedMapping {
     }
     synchronized boolean targetMappingUnattempted(){return peer==PeerState.NONE;}
     synchronized boolean targetRetirementObserved(){return (peer==PeerState.NEVER_MAPPED||peer==PeerState.RETIRED)&&peerRetirement!=null;}
+    /** Read the actual retained section only after the protected actor authority proves that
+     * every target actor using the section has retired. No local reconstruction is used. */
+    synchronized byte[] terminalRead(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8ActorLedger.ActorRecord root,Ref history,
+                                     Region region,long offset,int count,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        try{
+            verifyTerminalOwnership(heap,supervisor,root,history);observe(check);
+            require(region.allocation().equals(allocation)&&offset>=0&&count>0&&offset<=region.bytes()-count,"Actual Windows terminal region extent differs");
+            long absolute=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);
+            require(absolute>=0&&absolute<=allocation.mappedBytes()-count,"Actual Windows terminal read escaped retained section");
+            VarHandle.fullFence();byte[] result=memory.asSlice(absolute,count).toByteArray();VarHandle.fullFence();
+            observe(check);verifyTerminalOwnership(heap,supervisor,root,history);return result;
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    /** Post-target ledger writes are allowed only under a distinct protected transaction bound
+     * to the exact already-retired native actor population and the actual root-accounted ledger. */
+    synchronized <T>R8NativeLedgerReservationAccess.Result<T> terminalMutation(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,
+            R8ActorLedger.ActorRecord root,Ref history,R8NativeBootstrapHeap.LocalLedgerTransaction tx,
+            R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        try{
+            verifyTerminalOwnership(heap,supervisor,root,history);observe(check);
+            require(state==State.LOCALLY_PUBLISHED&&localPublication!=null&&freshRole==null&&rootAccountingTransaction!=null
+                    &&rootAccountingTarget!=null&&allocation.equals(tx.allocation())&&tx.kind()==R8NativeBootstrapHeap.LocalTransactionKind.SETTLE,
+                    "Actual Windows terminal common-ledger transaction unavailable");
+            supervisor.verifyControllerNativeProof(tx.evidence());Map<String,Object> proof=supervisor.readNativeAdmissionContent(tx.evidence());
+            require("ACTUAL_WINDOWS_NATIVE_TERMINAL_LEDGER_TRANSACTION".equals(proof.get("kind"))
+                    &&request.binding().plan().identity().equals(proof.get("identity"))&&heap.lease().leaseId().equals(proof.get("lease_id"))
+                    &&allocation.receipt().wire().equals(proof.get("allocation_ref"))&&history.wire().equals(proof.get("actual_actor_history_ref"))
+                    &&rootAccountingTarget.wire().equals(proof.get("actual_root_accounting_target_ref"))&&terminalMutations.add(tx.evidence()),
+                    "Actual Windows terminal mutation occurrence differs or was already attempted");
+            var result=R8NativeLedgerReservationAccess.perform(tx,allocation,mutation,check,
+                    (offset,count)->memory.asSlice(offset,count).toByteArray(),
+                    (offset,value)->memory.asSlice(offset,value.length).copyFrom(MemorySegment.ofArray(value)));
+            observe(check);verifyTerminalOwnership(heap,supervisor,root,history);return result;
+        }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    private void verifyTerminalOwnership(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8ActorLedger.ActorRecord root,Ref history){
+        require((state==State.LOCALLY_PUBLISHED||state==State.ALLOCATED)&&peer==PeerState.MAPPED&&peerView!=null
+                &&request.binding().equals(heap.binding())&&peerRoot.equals(root.birth().identity())&&liveReadPins==0,
+                "Actual Windows retained mapping or closed live-read custody unavailable");
+        supervisor.verifyControllerNativeProof(history);
+        supervisor.nativeActorAuthority().verifyClosedNativeHistory(history,heap.lease().operationId(),root);
+    }
     /** A live mapped peer may retire through the complete independently reconciled actor history. */
     synchronized Ref retireTargetAfterExit(Ref actualNativeTerminalHistory)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(actualNativeTerminalHistory);
