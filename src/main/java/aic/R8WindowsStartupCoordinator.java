@@ -228,7 +228,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 Ref primary=R8WindowsRuntimeTablesController.retainPrimaryWorkerThread(pre.runtime(),gate,actor,worker);
                 terminalController=new R8WindowsServiceTerminalBootstrap(pre.serviceTerminals(),gate,actor,check);
                 var terminalTarget=terminalController.map();
-                var arena=pre.arena()==null?null:R8WindowsArenaBootstrap.initialize(pre.arena(),ledger,gate,actor,check);
+                var receiptGrant=R8NativeReceiptBootstrap.nativeGrant(pre.receiptBacking().receiptBootstrap(),receiptMappings.receiptMappings(),pre.receiptBacking().retention().reservedSlotCount());
+                var arena=pre.arena()==null?null:R8WindowsArenaBootstrap.initialize(pre.arena(),ledger,gate,actor,receiptGrant,check);
                 TargetScope scope=new TargetScope(local,gate,actor,receiptMappings,runtimeTargets,terminalTarget,primary,arena);
                 provider.prepareOpaqueTargetRoots(scope,check);
                 var memorySource=Objects.requireNonNull(provider.initialMemory(scope,check));
@@ -263,6 +264,10 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 R8NativeReceiptBootstrap.TargetGrant receipts=R8NativeReceiptBootstrap.bindTarget(receiptBacking.receiptBootstrap(),heap,supervisor,heap.initialAccounting(),ledger,memory,runtime,worker,
                         receiptMappings.receiptMappings().get(Role.DIRECTORY),receiptMappings.receiptMappings().get(Role.RECORDS),receiptMappings.receiptMappings().get(Role.RETENTION),
                         custody.custody(),retentionAdmission,check);
+                if(arena!=null){
+                    byte[] nativeGrant=arena.readGuard(gate,actor,arena.guardEndpoint().backing(),R8NativeOperationGuardRoot.RECEIPT_OFFSET,receiptGrant.length,check);
+                    require(java.util.Arrays.equals(nativeGrant,receiptGrant),"Actual operation guard private receipt grant readback differs");
+                }
                 receiptBacking.retention().attach(receipts);
                 material=new TargetMaterial(scope,memory,runtime,custody,receipts,serviceTerminals,rootManaged);
                 Ref startup=Objects.requireNonNull(provider.publishStartup(material,check));
@@ -299,9 +304,37 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             same(proof,"actual_arena_directory_address",scope.arena().directory().address().toString());
         }
         same(proof,"actual_native_payload_unstarted",true);
-        supervisor.verifyControllerNativeProof(Ref.read(proof.get("actual_endpoint_observation_ref")));
+        Ref endpointObservation=Ref.read(proof.get("actual_endpoint_observation_ref"));supervisor.verifyControllerNativeProof(endpointObservation);
+        verifyActualLoaderDirectories(actual,endpointObservation);
         supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),root);
     }
+
+    /** Reobserve the exact linked private loader directories while the native root is still suspended. */
+    private void verifyActualLoaderDirectories(TargetMaterial actual,Ref endpointObservation){
+        Map<String,Object> nativeAdmission=supervisor.readNativeAdmissionContent(binding.plan().payload());
+        var exe=R8EvidenceStore.ContentRef.read(nativeAdmission.get("executable_or_loader_ref"));
+        var runner=supervisor.readNativeAdmissionContent(guardRef(R8EvidenceStore.ContentRef.read(nativeAdmission.get("runner_ref"))));
+        var linked=R8NativeRunnerPreparation.validateLinkEvidence(Json.object(runner.get("native_link_evidence")),exe,binding.grant().target(),binding.plan().identity(),ref->supervisor.readNativeAdmissionContent(guardRef(ref)));
+        Map<String,Object> contribution=supervisor.readNativeAdmissionContent(guardRef(linked.contribution()));
+        List<Object> anchors=Json.array(contribution.get("runtime_loader_admissions"));
+        Map<String,Object> endpoint=supervisor.readNativeAdmissionContent(endpointObservation);
+        List<Object> published=Json.array(endpoint.get("runtime_loader_admissions"));
+        require(!anchors.isEmpty()&&anchors.size()==published.size(),"Actual native root loader admission population unavailable");
+        Set<String> observed=new HashSet<>();
+        for(Object item:anchors){
+            Map<String,Object> anchor=Json.object(item);String symbol=Json.text(anchor.get("symbol_id"));
+            require("OBSERVED".equals(anchor.get("state"))&&observed.add(symbol),"Exact linked root loader admission anchor unavailable");
+            List<Map<String,Object>> matching=published.stream().map(Json::object).filter(row->symbol.equals(row.get("symbol_id"))).toList();
+            require(matching.size()==1,"Actual loader anchor publication occurrence differs");Map<String,Object> actualAnchor=matching.get(0);
+            require(Objects.equals(anchor.get("image_relative_address"),actualAnchor.get("image_relative_address")),"Actual loader image-relative placement differs");
+            try{
+                byte[] bytes=actual.scope().gate().observeSuspendedLoaderAdmission(actual.scope().root(),new java.math.BigInteger(Json.text(actualAnchor.get("actual_address"))),R8Budget.unsigned(anchor.get("image_relative_address")),exe.sha256(),baseCheck);
+                require(Archive.sha256(bytes).equals(actualAnchor.get("actual_sha256")),"Actual sealed loader directory readback differs");
+                R8NativeLoaderRoot.verifyWindowsDirectory(bytes,anchor,actual,supervisor,Json.array(actualAnchor.get("worker_observations")));
+            }catch(R8ExecutionGuard.GuardFailure failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual root loader directory cannot be independently observed: "+failure.getMessage());}
+        }
+    }
+    private static Ref guardRef(R8EvidenceStore.ContentRef ref){return new Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());}
 
     /** Actual pre-root cleanup retains the authoritative ledger until managed settlement. */
     synchronized R8WindowsStartupAllocator.Closeout closeBeforeRoot(){

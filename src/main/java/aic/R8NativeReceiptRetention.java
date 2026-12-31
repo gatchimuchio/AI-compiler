@@ -63,11 +63,13 @@ final class R8NativeReceiptRetention {
         this.binding=binding;this.heap=heap;this.supervisor=supervisor;this.backing=backing;this.capacity=capacity;this.demand=demand;this.slots=List.copyOf(slots);this.reservation=reservation;this.check=check;
     }
     Ref reservation(){return reservation;}
+    int reservedSlotCount(){return slots.size();}
     synchronized List<Ref> partialEvidence(){return List.copyOf(partialEvidence);}
 
     /** Reserve each actual controller evidence file, aggregate bytes, write bytes and file entries before native receipt effects. */
     static R8NativeReceiptRetention reserve(Binding binding,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Backing actualRetention,long capacity,EvidenceDemand demand,List<SlotDemand> selected,R8SymbolJson.Checkpoint check){
         check.check();require(binding.equals(heap.binding())&&actualRetention.role()==R8NativeReceiptBootstrap.Role.RETENTION&&capacity>0&&!selected.isEmpty(),"Actual retention storage/source reservation differs");heap.reservationFor(actualRetention.allocation());
+        require(actualRetention.bytes()>=R8InstalledPrivateFrames.minimumStartupRetentionBytes(),"Actual receipt retention mapping cannot hold process initialization, attachment and detachment observations");
         long bytes=0,writes=0,records=0,perFile=0;var profile=binding.grant().profile();for(SlotDemand slot:selected){check.check();bytes=Math.addExact(bytes,slot.maximumBytes());writes=Math.addExact(writes,slot.maximumWriteBytes());records=Math.addExact(records,slot.maximumRecords());perFile=Math.max(perFile,slot.maximumBytes());}
         require(bytes==demand.totalArtifactBytes()&&writes==demand.fileWriteBytes()&&records==demand.recordCount()&&perFile==demand.perFileBytes()&&bytes<=profile.cap("total_artifact_bytes")&&writes<=profile.cap("filesystem_write_bytes")&&records<=profile.cap("record_count")&&perFile<=profile.cap("per_file_bytes")&&perFile<=profile.cap("artifact_bytes"),"Actual complete receipt evidence demand differs from approved bounds");
         List<Slot> slots=new ArrayList<>();try{

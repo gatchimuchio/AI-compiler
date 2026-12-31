@@ -183,6 +183,17 @@ public final class R8GuardedCompilationWorker {
         }
     }
 
+    private static void refuseNativeStage(R8StageJournal journal,String attempt,ContentRef admission,String code,String detail,Status status){
+        var stages=journal.snapshot().stages();
+        var remaining=List.of(R8Product.Stage.LOWER,R8Product.Stage.ENCODE,R8Product.Stage.OBJECT_WRITE,R8Product.Stage.LINK,R8Product.Stage.RESULT_COMMIT);
+        R8Product.Stage stage=remaining.stream().filter(candidate->stages.stream().noneMatch(v->v.operation().stage()==candidate)).findFirst()
+                .orElseThrow(()->new AicException("E_ARTIFACT_CONFLICT","Native failure has no unfinished build occurrence"));
+        var previous=stages.stream().filter(v->v.status()==Status.PASS&&v.operation().stage().ordinal()<stage.ordinal())
+                .max(java.util.Comparator.comparingInt(v->v.operation().stage().ordinal())).orElseThrow();
+        Operation op=journal.open(stage,attempt,attempt+"-refused-"+stage.name(),List.of(previous.latestStageRef()),List.of(prior(journal,previous.operation())));
+        journal.refuse(op,status,List.of(R8StageJournal.Diagnostic.simple(stage,code,"NATIVE_BUILD",R8StageJournal.Severity.ERROR,detail,admission,R8StageJournal.Effects.NO_EFFECT)),admission);
+    }
+
     private static void execute(R8GuardWorker.Session worker,List<R8GuardChannel.Ref> imported)throws IOException{
         R8Policy.Grant grant=R8Policy.workerGrant(worker);R8Budget budget=new R8Budget(grant.profile());
         var scope=worker.scope();Map<String,Object> provider=Json.object(Json.parse(worker.readVerified(scope.providerProfile(),budget.profile().cap("per_file_bytes"))));
@@ -201,20 +212,47 @@ public final class R8GuardedCompilationWorker {
                 Prepared prepared=prepare(store,journal,grant,budget,inputs,guard,authorization,resources,target,admission,attempt,authorities);
                 status=prepared.validation().result().status();
                 if(status==Status.PASS){
-                    List<ContentRef> lowerInputs=new ArrayList<>(List.of(prepared.validation().result().accepted().typedRef()));
                     try{
                         ContentRef providerProfile=register(store,scope.providerProfile(),true);
                         var material=R8NativeTargetInstallation.material(store,journal,prepared.validation(),prepared.intent(),guard,authorization,resources,providerProfile,target,attempt+"-target");
-                        lowerInputs.addAll(List.of(material.abi(),material.runtime(),material.objectFormat(),material.root(),material.loader(),material.receipt()));
-                        lowerInputs.add(R8BuildProvenance.workerBasis(worker,prepared,material,attempt+"-build-identity"));
-                        code="E_ENFORCEMENT_UNAVAILABLE";
-                        detail="The installed target sources are admitted, but the physical native runtime root and private frame providers are unavailable";
-                        status=Status.BLOCKED;
+                        ContentRef basis=R8BuildProvenance.workerBasis(worker,prepared,material,attempt+"-build-identity");
+                        var selected=material.bind(R8NativeLoaderRoot.authority());
+                        var domains=prepared.validation().admitted(journal);
+                        var platform=new R8InstalledNativePlatform(store,selected.installation(),prepared.validation().result().accepted(),domains,resources,attempt+"-installed-native");
+                        var profiles=new R8NativeObjectPipeline.ObjectProfiles(selected.objectFormatProfile(),selected.objectFormat(),selected.abiProfile(),selected.abi(),selected.sdk(),absent(),absent(),Map.of());
+                        var unit=nativeRoot(prepared,platform,basis,admission,admission,admission,profiles,attempt+"-object",attempt+"-native");
+                        R8Product.ArtifactKind kind=prepared.intent().emittedKind();
+                        ContentRef staged;
+                        if(kind==R8Product.ArtifactKind.STATIC_LIBRARY){
+                            Map<String,Object> resourceBody=store.readJson(resources);
+                            Map<String,Object> resourceIdentity=R8ModuleResolver.profileRef(Json.text(resourceBody.get("id")),Json.text(resourceBody.get("version")),resources);
+                            var archive=R8NativeStaticArchivePipeline.buildAndArchive(store,journal,domains.resolved(),List.of(unit),
+                                    new R8NativeStaticArchivePipeline.BuildInputs(grant,target,unit.context().targetProfile(),resources,resourceIdentity,authorization,guard,basis,prepared.profiles(),attempt+"-archive",null,attempt+"-archive-build"),store::checkpointGuarded);
+                            if(archive.status()!=Status.PASS){
+                                var failed=journal.view(archive.operation());var diagnostic=failed.diagnostics().get(0);
+                                throw new AicException(diagnostic.code(),diagnostic.message());
+                            }
+                            staged=archive.archive().archive();
+                        }else{
+                            var objects=R8NativeObjectPipeline.buildAll(store,journal,List.of(unit),store::checkpointGuarded);
+                            require(objects.size()==1,"E_ARTIFACT_CONFLICT","Direct compile must retain its complete root object population");
+                            staged=objects.get(0).actual().emitted().objectRef();
+                            if(kind!=R8Product.ArtifactKind.OBJECT)
+                                throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual installed native linker and loader inputs unavailable for "+kind);
+                            Operation inactive=journal.open(R8Product.Stage.LINK,null,attempt+"-link-inactive",List.of(staged),List.of());
+                            journal.skip(inactive,admission,"Object emission has no link stage");
+                        }
+                        store.verifyPresent(staged);
+                        throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Native "+kind+" bytes retained in guarded staging; ordinary final publication is unavailable");
                     }catch(AicException failure){
-                        code=failure.code();detail=failure.getMessage();status=code.equals("E_ENFORCEMENT_UNAVAILABLE")?Status.BLOCKED:Status.REJECTED;
+                        code=failure.code();detail=failure.getMessage();
+                        var failed=journal.snapshot().stages().stream().filter(v->v.status().terminal()&&v.status()!=Status.PASS&&v.status()!=Status.NOT_APPLICABLE).findFirst().orElse(null);
+                        if(failed!=null)status=failed.status();
+                        else{
+                            status=code.equals("E_ENFORCEMENT_UNAVAILABLE")?Status.BLOCKED:Status.REJECTED;
+                            refuseNativeStage(journal,attempt,admission,code,detail,status);
+                        }
                     }
-                    Operation lower=journal.open(R8Product.Stage.LOWER,attempt,attempt+"-lower",List.copyOf(lowerInputs),List.of(prior(journal,prepared.validation().operation())));
-                    journal.refuse(lower,status,List.of(R8StageJournal.Diagnostic.simple(R8Product.Stage.LOWER,code,"NATIVE_INSTALLATION",R8StageJournal.Severity.ERROR,detail,admission,R8StageJournal.Effects.NO_EFFECT)),admission);
                 }
                 else if(!prepared.validation().result().diagnostics().isEmpty()){var diagnostic=prepared.validation().result().diagnostics().get(0);code=diagnostic.code();detail=diagnostic.message();}
             }else detail="Actual integrated worker operation unavailable for "+grant.operation();

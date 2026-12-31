@@ -1,0 +1,144 @@
+package aic;
+
+import aic.R8MachineIR.Label;
+import aic.R8MachineIR.Reg;
+import aic.R8MachineIR.Register;
+import aic.R8NativeFrameAdmission.Region;
+import aic.R8NativeFrameAdmission.Root;
+import aic.R8NativeRuntimeRoot.Endpoint;
+import aic.R8NativeRuntimeRoot.NativeGrant;
+import aic.R8NativeRuntimeRoot.SlotGrant;
+import aic.R8NativeRuntimeRoot.WorkerSlot;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import static aic.R8NativeGuardLowering.*;
+
+/** Direct machine-code consumer of an independently guarded loader's sealed admission directory.
+ * The object contains only a zero, read-only template. No physical address or observation ID
+ * is invented by compilation. A missing loader publication always rejects before TLS dereference. */
+final class R8NativeLoaderRoot implements R8NativeRuntimeTablesBootstrap.StartupSource {
+    private static final long MAGIC=word("AICLRG1\0".getBytes(StandardCharsets.US_ASCII),0);
+    static final int MAX_WORKERS=16, HEADER=128, WORDS=40, ROW_BYTES=8*WORDS, BYTES=HEADER+MAX_WORKERS*ROW_BYTES;
+    enum Field {
+        WORKER,WORKER_GENERATION,NATIVE_IDENTITY,RESOLVER_OBSERVATION,TLS_INDEX,TLS_VECTOR,TLS_VECTOR_EXTENT,TLS_BLOCK,TLS_BLOCK_EXTENT,
+        TLS_SLOT,TLS_SLOT_LOWER,TLS_SLOT_EXTENT,SLOT_OBSERVATION,CONTEXT,INSTANCE,LEDGER,DIRECTORY,ACTORS,SERVICES,OUTCOMES,GUARD,
+        RUN,LEDGER_GENERATION,AUTHORITY,PROCESS_SCOPE,ACTOR,ACTOR_GENERATION,ROOT_OBSERVATION,
+        CONTEXT_ALLOCATION,CONTEXT_GENERATION,CONTEXT_SCOPE,CONTEXT_SCOPE_IDENTITY,CONTEXT_LIFETIME,CONTEXT_CHARGE,CONTEXT_REGION_CONTRACT,CONTEXT_RECEIPT,
+        STACK_GRANT,STACK_LOWER,STACK_EXTENT,STACK_OBSERVATION;
+        long offset(){return ordinal()*8L;}
+    }
+    record StackAdmission(Reg grantId,Reg lower,Reg extent,Reg observation) {}
+    static R8NativeLoaderRoot authority(){return new R8NativeLoaderRoot();}
+    private R8NativeLoaderRoot(){}
+    private static boolean windows(R8Product.Target target){return target==R8Product.Target.T_WX||target==R8Product.Target.T_WA;}
+    private static Reg physical(String name){return new Reg(new Register("PHYSICAL",name,"GPR",64));}
+    private static Reg value(R8WordBuilder b,Reg row,Field field){return loadWord(b,row,field.offset());}
+    private static void digest(R8WordBuilder b,Reg directory,int at,String sha,Label refused){
+        byte[] bytes=HexFormat.of().parseHex(sha);for(int off=0;off<32;off+=8)constant(b,loadWord(b,directory,at+off),word(bytes,off),refused);
+    }
+    Reg beforeResolve(R8WordBuilder b,Endpoint endpoint,Label refused){
+        Reg directory=b.fresh("guarded-loader-admission-directory");
+        AtomicInteger fixup=new AtomicInteger();R8NativeSymbolAddress.emitPrivate(b,directory,endpoint.loaderAdmission(),()->directory.register().name()+"-fixup-"+fixup.getAndIncrement(),refused);
+        pointer(b,directory,8,refused);b.pointer(directory,"STATIC");
+        constant(b,loadWord(b,directory,0),MAGIC,refused);constant(b,loadWord(b,directory,8),BYTES,refused);
+        nonzero(b,loadWord(b,directory,16),refused);Reg count=loadWord(b,directory,24);nonzero(b,count,refused);atMost(b,count,b.literal(MAX_WORKERS),refused);
+        digest(b,directory,32,endpoint.profile().sha256(),refused);digest(b,directory,64,endpoint.loaderContract().sha256(),refused);digest(b,directory,96,endpoint.rootContract().sha256(),refused);
+        return directory;
+    }
+    /** No user address is followed: all rows lie within the statically bounded image anchor. */
+    private Reg select(R8WordBuilder b,Reg directory,Field match,Reg observed,Label refused){
+        pointer(b,observed,8,refused);Reg index=b.fresh("loader-worker-index"),found=b.fresh("loader-worker-row"),count=loadWord(b,directory,24);
+        b.literal(index,0);b.literal(found,0);Label scan=b.label("loader-worker-scan"),next=b.label("loader-worker-next"),done=b.label("loader-worker-done");
+        b.mark(scan);b.branchZero(ult(b,index,count),done);
+        Reg row=checkedAdd(b,checkedAdd(b,directory,b.literal(HEADER),refused),checkedMultiply(b,index,ROW_BYTES,refused),refused);b.pointer(row,"STATIC");
+        b.branchZero(eq(b,value(b,row,match),observed),next);constant(b,found,0,refused);b.move(found,row);
+        b.mark(next);b.move(index,checkedAdd(b,index,b.literal(1),refused));b.jump(scan);b.mark(done);
+        pointer(b,found,8,refused);b.pointer(found,"STATIC");return found;
+    }
+    private static NativeGrant material(R8WordBuilder b,Reg row,boolean windows,Label refused){
+        for(Field field:List.of(Field.WORKER,Field.WORKER_GENERATION,Field.NATIVE_IDENTITY,Field.RESOLVER_OBSERVATION,Field.SLOT_OBSERVATION,Field.ROOT_OBSERVATION))nonzero(b,value(b,row,field),refused);
+        return new NativeGrant(value(b,row,Field.WORKER),value(b,row,Field.WORKER_GENERATION),value(b,row,Field.NATIVE_IDENTITY),value(b,row,Field.RESOLVER_OBSERVATION),
+                windows?value(b,row,Field.TLS_INDEX):null,windows?value(b,row,Field.TLS_VECTOR):null,windows?value(b,row,Field.TLS_VECTOR_EXTENT):null,
+                windows?value(b,row,Field.TLS_BLOCK):null,windows?value(b,row,Field.TLS_BLOCK_EXTENT):null,row);
+    }
+    @Override public NativeGrant admit(R8WordBuilder b,Endpoint endpoint,Label refused){
+        if(!windows(b.target()))throw invalid("Actual non-Windows loader admission requires a verified resolver result");
+        Reg directory=beforeResolve(b,endpoint,refused),vector=b.fresh("actual-loader-tls-vector");
+        if(b.target()==R8Product.Target.T_WX)b.direct("windows.tls.teb_vector.gs58",java.util.Map.of("dest",vector));
+        else b.direct("ldr.8.unsignedoff",java.util.Map.of("rt",vector,"address",new aic.R8MachineIR.Mem(physical("x18").register(),null,1,java.math.BigInteger.valueOf(88),64,8,"TLS","BASE_ONLY")));
+        return material(b,select(b,directory,Field.TLS_VECTOR,vector,refused),true,refused);
+    }
+    NativeGrant admitResolved(R8WordBuilder b,Endpoint endpoint,Reg directory,Reg actualSlot,Label refused){
+        if(windows(b.target()))throw invalid("Windows slot requires prior TLS vector and block admission");
+        return material(b,select(b,directory,Field.TLS_SLOT,actualSlot,refused),false,refused);
+    }
+    @Override public SlotGrant observe(R8WordBuilder b,Endpoint endpoint,NativeGrant grant,Reg actualSlot,Label refused){
+        Reg row=grant.admissionRow();if(row==null)throw invalid("Actual independent loader worker row absent");
+        equal(b,actualSlot,value(b,row,Field.TLS_SLOT),refused);return new SlotGrant(value(b,row,Field.TLS_SLOT),value(b,row,Field.TLS_SLOT_LOWER),value(b,row,Field.TLS_SLOT_EXTENT),
+                value(b,row,Field.WORKER),value(b,row,Field.WORKER_GENERATION),value(b,row,Field.NATIVE_IDENTITY),value(b,row,Field.SLOT_OBSERVATION));
+    }
+    @Override public Root actualRoot(R8WordBuilder b,Endpoint endpoint,NativeGrant grant,SlotGrant slot,Label refused){
+        Reg row=grant.admissionRow();if(row==null)throw invalid("Actual independent loader worker row absent");
+        for(Field field:List.of(Field.CONTEXT,Field.LEDGER,Field.DIRECTORY,Field.ACTORS,Field.SERVICES,Field.OUTCOMES,Field.GUARD))pointer(b,value(b,row,field),8,refused);
+        for(Field field:List.of(Field.INSTANCE,Field.RUN,Field.LEDGER_GENERATION,Field.AUTHORITY,Field.PROCESS_SCOPE,Field.ACTOR,Field.ACTOR_GENERATION,Field.ROOT_OBSERVATION))nonzero(b,value(b,row,field),refused);
+        return new Root(value(b,row,Field.CONTEXT),value(b,row,Field.INSTANCE),value(b,row,Field.LEDGER),value(b,row,Field.DIRECTORY),value(b,row,Field.ACTORS),value(b,row,Field.SERVICES),value(b,row,Field.OUTCOMES),value(b,row,Field.GUARD),
+                value(b,row,Field.RUN),value(b,row,Field.LEDGER_GENERATION),value(b,row,Field.AUTHORITY),value(b,row,Field.PROCESS_SCOPE),value(b,row,Field.ACTOR),value(b,row,Field.ACTOR_GENERATION),value(b,row,Field.WORKER),value(b,row,Field.WORKER_GENERATION),value(b,row,Field.ROOT_OBSERVATION));
+    }
+    @Override public R8NativeRuntimeTablesBootstrap.StartupMaterial initialization(R8WordBuilder b,Endpoint endpoint,WorkerSlot admitted,Label refused){
+        Reg row=admitted.nativeGrant().admissionRow();Root root=actualRoot(b,endpoint,admitted.nativeGrant(),admitted.slotGrant(),refused);
+        for(Field field:List.of(Field.CONTEXT_ALLOCATION,Field.CONTEXT_GENERATION,Field.CONTEXT_SCOPE,Field.CONTEXT_SCOPE_IDENTITY,Field.CONTEXT_LIFETIME,Field.CONTEXT_CHARGE,Field.CONTEXT_REGION_CONTRACT,Field.CONTEXT_RECEIPT))nonzero(b,value(b,row,field),refused);
+        Region backing=new Region("HEAP","THREAD",root.context(),value(b,row,Field.CONTEXT_ALLOCATION),value(b,row,Field.CONTEXT_GENERATION),value(b,row,Field.CONTEXT_SCOPE),value(b,row,Field.CONTEXT_SCOPE_IDENTITY),value(b,row,Field.CONTEXT_LIFETIME),value(b,row,Field.CONTEXT_CHARGE),value(b,row,Field.CONTEXT_REGION_CONTRACT),value(b,row,Field.CONTEXT_RECEIPT));
+        return new R8NativeRuntimeTablesBootstrap.StartupMaterial(root,backing);
+    }
+    static StackAdmission stack(R8WordBuilder b,NativeGrant grant,Label refused){
+        Reg row=grant.admissionRow();if(row==null)throw invalid("Actual loader stack admission unavailable");
+        Reg id=value(b,row,Field.STACK_GRANT),lower=value(b,row,Field.STACK_LOWER),extent=value(b,row,Field.STACK_EXTENT),observation=value(b,row,Field.STACK_OBSERVATION);
+        nonzero(b,id,refused);pointer(b,lower,8,refused);nonzero(b,extent,refused);checkedAdd(b,lower,extent,refused);nonzero(b,observation,refused);return new StackAdmission(id,lower,extent,observation);
+    }
+    /** Guard-side independent readback. The immutable link anchor is checked against actual runtime-table
+     * publication and physical loader admission observations; caller bytes cannot establish identity. */
+    static void verifyWindowsDirectory(byte[] exact,java.util.Map<String,Object> anchor,
+            R8WindowsStartupCoordinator.TargetMaterial material,R8GuardSupervisor supervisor,List<Object> observations){
+        if(exact.length!=BYTES)throw invalid("Actual loader directory extent differs");
+        ByteBuffer bytes=ByteBuffer.wrap(exact).order(ByteOrder.LITTLE_ENDIAN);
+        if(bytes.getLong(0)!=MAGIC||bytes.getLong(8)!=BYTES||bytes.getLong(16)<=0)throw invalid("Actual sealed loader publication missing");
+        var runtime=material.runtime();var binding=material.scope().local().preallocation().binding();
+        int count=Math.toIntExact(bytes.getLong(24));if(count<1||count>MAX_WORKERS||count!=runtime.publication().roots().size()||count!=observations.size())throw invalid("Actual loader worker population differs");
+        for(int offset:new int[]{32,64,96}){
+            String key=offset==32?"runtime_profile_ref":offset==64?"loader_contract_ref":"root_contract_ref";
+            var ref=aic.R8EvidenceStore.ContentRef.read(anchor.get(key));
+            if(!ref.present()||!HexFormat.of().formatHex(exact,offset,offset+32).equals(ref.sha256()))throw invalid("Actual loader image directory contract digest differs");
+            supervisor.verifyReference(new aic.R8GuardChannel.Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location()),supervisor.nativeAdmissionScope());
+            if(offset==32&&!ref.sha256().equals(runtime.publication().runtimeProfile().sha256()))throw invalid("Actual target runtime profile not bound to loader directory");
+        }
+        java.util.Set<R8ProtectedNativeManagedPlan.Worker> seen=new java.util.HashSet<>();
+        for(int i=0;i<count;i++){
+            int at=HEADER+i*ROW_BYTES;java.util.function.ToLongFunction<Field> read=field->bytes.getLong(at+Math.toIntExact(field.offset()));
+            var worker=new R8ProtectedNativeManagedPlan.Worker(read.applyAsLong(Field.WORKER),read.applyAsLong(Field.WORKER_GENERATION));
+            if(!seen.add(worker))throw invalid("Repeated actual loader worker");
+            var root=runtime.publication().roots().get(worker);var seed=runtime.admission().activeWorkers().stream().filter(w->w.worker().equals(worker)).findFirst().orElseThrow(()->invalid("Actual admitted loader worker absent"));
+            if(root==null||read.applyAsLong(Field.NATIVE_IDENTITY)!=seed.nativeThreadIdentity()||read.applyAsLong(Field.ROOT_OBSERVATION)!=root.observationId())throw invalid("Actual loader worker root observation differs");
+            var context=root.registeredContext();var allocation=context.region().allocation();
+            if(!"THREAD".equals(context.scopeKind()))throw invalid("Actual loader context is outside worker lifetime");
+            java.util.Map<Field,Long> required=new java.util.EnumMap<>(Field.class);
+            required.put(Field.CONTEXT,root.context().longValueExact());required.put(Field.INSTANCE,binding.runtime().runtimeInstance());required.put(Field.LEDGER,root.ledger().longValueExact());required.put(Field.DIRECTORY,root.memoryDirectory().longValueExact());required.put(Field.ACTORS,root.actors().longValueExact());required.put(Field.SERVICES,root.services().longValueExact());required.put(Field.OUTCOMES,root.outcomes().longValueExact());required.put(Field.GUARD,root.guard().longValueExact());required.put(Field.RUN,binding.runtime().ledgerId());required.put(Field.LEDGER_GENERATION,binding.runtime().generation());required.put(Field.AUTHORITY,binding.runtime().authorityId());required.put(Field.PROCESS_SCOPE,material.memory().publication().processScope());required.put(Field.ACTOR,root.actor());required.put(Field.ACTOR_GENERATION,root.actorGeneration());
+            required.put(Field.CONTEXT_ALLOCATION,allocation.allocation());required.put(Field.CONTEXT_GENERATION,allocation.generation());required.put(Field.CONTEXT_SCOPE,context.scope());required.put(Field.CONTEXT_SCOPE_IDENTITY,context.scopeIdentity());required.put(Field.CONTEXT_LIFETIME,context.lifetime());required.put(Field.CONTEXT_CHARGE,allocation.charge());required.put(Field.CONTEXT_REGION_CONTRACT,context.regionContract());required.put(Field.CONTEXT_RECEIPT,context.receiptId());
+            for(var item:required.entrySet())if(read.applyAsLong(item.getKey())!=item.getValue())throw invalid("Actual initialized loader root field differs: "+item.getKey());
+            var observation=Json.object(observations.get(i));var source=aic.R8GuardChannel.Ref.read(observation.get("observation_ref"));supervisor.verifyControllerNativeProof(source);
+            var actual=supervisor.readNativeAdmissionContent(source);
+            if(!"ACTUAL_WINDOWS_LOADER_WORKER_ADMISSION".equals(actual.get("kind"))||!material.scope().gate().proof().evidence().wire().equals(actual.get("actual_root_gate_ref"))||!seed.nativeThreadObservation().wire().equals(actual.get("actual_native_thread_ref"))||!root.actualObservation().wire().equals(actual.get("actual_runtime_root_ref")))throw invalid("Actual independent Windows loader worker observation absent");
+            for(Field field:List.of(Field.RESOLVER_OBSERVATION,Field.TLS_INDEX,Field.TLS_VECTOR,Field.TLS_VECTOR_EXTENT,Field.TLS_BLOCK,Field.TLS_BLOCK_EXTENT,Field.TLS_SLOT,Field.TLS_SLOT_LOWER,Field.TLS_SLOT_EXTENT,Field.SLOT_OBSERVATION,Field.STACK_GRANT,Field.STACK_LOWER,Field.STACK_EXTENT,Field.STACK_OBSERVATION)){
+                long observed=R8Budget.unsigned(actual.get(field.name().toLowerCase(java.util.Locale.ROOT)));
+                if(field!=Field.TLS_INDEX&&observed<=0||read.applyAsLong(field)!=observed)throw invalid("Actual loader observation differs: "+field);
+            }
+            long index=read.applyAsLong(Field.TLS_INDEX),vectorExtent=read.applyAsLong(Field.TLS_VECTOR_EXTENT),block=read.applyAsLong(Field.TLS_BLOCK),blockExtent=read.applyAsLong(Field.TLS_BLOCK_EXTENT),slot=read.applyAsLong(Field.TLS_SLOT),slotLower=read.applyAsLong(Field.TLS_SLOT_LOWER),slotExtent=read.applyAsLong(Field.TLS_SLOT_EXTENT);
+            if(index>0xffffffffL||Math.addExact(Math.multiplyExact(index,8),8)>vectorExtent||slot<block||slotLower!=block||slotExtent!=blockExtent||Math.addExact(slot,8)>Math.addExact(block,blockExtent)||read.applyAsLong(Field.STACK_EXTENT)>binding.grant().profile().cap("native_memory"))throw invalid("Actual Windows loader TLS or stack geometry exceeds admission");
+        }
+        for(int offset=HEADER+count*ROW_BYTES;offset<BYTES;offset++)if(exact[offset]!=0)throw invalid("Unadmitted loader worker data in sealed directory");
+    }
+
+}

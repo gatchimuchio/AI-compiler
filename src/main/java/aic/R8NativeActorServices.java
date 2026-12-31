@@ -722,11 +722,42 @@ final class R8NativeActorServices {
     }
     record CheckpointResult(Result result,Reg originalRequest,Reg acknowledgement){}
     interface CheckpointAuthority {
-        /** Independently observe whether the actual active worker/actor is a managed task, including proved non-task presence/absence. Protected local read only. */
+        /** Independently observe whether the actual active worker/actor is a managed task, including proved non-task presence/absence. Protected local observation only. */
         CheckpointProbe probe(R8WordBuilder b,NativeContext context,R8NativeSelector.Admission occurrence,Label unknown);
+        default boolean supportsTask(){return true;}
         R8NativeActorWorkerThunk.Work task(R8WordBuilder b,NativeContext context,R8NativeSelector.Admission occurrence,CheckpointProbe actual,Label unknown);
         /** Retain the exact cooperative stop intent from this acknowledged request and currently admitted source occurrence. */
         Reg retainStopIntent(R8WordBuilder b,NativeContext context,R8NativeSelector.Admission occurrence,CheckpointProbe actual,CheckpointResult checkpoint,Label unknown);
+    }
+    /** Installed runtime currently admits the initial native worker/actor and only the exact selected resolved source catalog.
+     * A catalog without any task-spawn site therefore cannot create a task. Observe the admitted current actor and worker,
+     * and retain the source-specific absence observation before entering the source operation. A task-capable catalog
+     * requires the separate installed task registry/lifecycle producer, including its real cancellation observation. */
+    static CheckpointAuthority installedCheckpoint(R8NativeActorLowering actors,R8LegalIR.Operation operation){
+        actors.catalog().entry(operation);
+        if(actors.catalog().serviceEntries().stream().anyMatch(site->"task.spawn".equals(R8ServiceRegistry.selected(site.operation().node()))))
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual managed task checkpoint lifecycle and cancellation authority is unavailable");
+        return new CheckpointAuthority(){
+            @Override public boolean supportsTask(){return false;}
+            @Override public CheckpointProbe probe(R8WordBuilder b,NativeContext context,R8NativeSelector.Admission occurrence,Label unknown){
+                if(occurrence.operation()!=operation)throw invalid("Actual source checkpoint admission differs");
+                var admitted=actors.activeAdmission(b,context,operation,unknown);var actual=R8NativeActorLowering.currentIdentity(b,context,unknown);var slot=occurrence.slot();
+                equal(b,admitted.ordinal(),occurrence.ordinal(),unknown);equal(b,admitted.slot().occurrenceRecord(),slot.occurrenceRecord(),unknown);
+                equal(b,actual.admissionOrdinal(),occurrence.ordinal(),unknown);equal(b,actual.occurrenceSequence(),slot.eventSequence(),unknown);
+                equal(b,actual.actorId(),slot.actorId(),unknown);equal(b,actual.actorGeneration(),slot.actorGeneration(),unknown);equal(b,actual.workerId(),slot.workerId(),unknown);equal(b,actual.workerGeneration(),slot.workerGeneration(),unknown);
+                Reg arena=R8NativeOperationGuardRoot.validatedArenaDirectory(b,context,unknown);var runtime=new R8NativeArenaAllocator.Runtime(context,arena,actual.actorId(),actual.actorScope());
+                R8NativeArenaAllocator.validatedDirectory(b,runtime,unknown);var roots=R8NativeOperationEvents.roots(b,context,unknown);
+                var event=R8NativeOperationEvents.reserveMemory(b,runtime,roots,actual,slot.semanticSite(),1,unknown,unknown);
+                Reg directory=directory(b,context,unknown),gate=directoryLock(b,directory);Label bad=b.label("task-absence-observation-invalid"),ready=b.label("task-absence-observed");acquire(b,gate);
+                Reg row=R8NativeOperationEvents.memoryRow(b,event,bad),observation=loadWord(b,row,96);
+                nonzero(b,actual.actorLifecycle(),bad);nonzero(b,actual.workerAdmission(),bad);nonzero(b,actual.workerScope(),bad);
+                R8NativeOperationEvents.publishMemory(b,event,row,R8NativeOperationEvents.TASK_CHECKPOINT,List.of(b.literal(0),actual.actorLifecycle(),actual.workerAdmission(),actual.workerScope(),actual.workerLifetime(),actual.nativeThreadIdentity(),actual.frameSlot(),actual.frameDepth()),bad);
+                release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+                return new CheckpointProbe(b.literal(0),actual.actorId(),actual.actorGeneration(),actual.workerId(),actual.workerGeneration(),actual.actorScope(),slot.semanticSite(),slot.occurrenceRecord(),actual.occurrenceSequence(),actual.admissionOrdinal(),observation);
+            }
+            @Override public R8NativeActorWorkerThunk.Work task(R8WordBuilder b,NativeContext context,R8NativeSelector.Admission occurrence,CheckpointProbe actual,Label unknown){throw invalid("Actual installed task lifecycle producer unavailable");}
+            @Override public Reg retainStopIntent(R8WordBuilder b,NativeContext context,R8NativeSelector.Admission occurrence,CheckpointProbe actual,CheckpointResult checkpoint,Label unknown){throw invalid("Actual installed cancellation observation unavailable");}
+        };
     }
     record ReaperShutdown(Reg requested,Reg admissionsClosed,Reg reaper,Reg generation,Reg reservation,Reg observation){}
     record ReaperIteration(Result result,Reg retirement){}
@@ -1102,6 +1133,7 @@ final class R8NativeActorServices {
         Reg stop=b.literal(0);Label done=b.label("task-source-checkpoint-complete"),none=b.label("task-source-no-cancellation");b.branchZero(ancestryAllowed,done);
         CheckpointProbe actual=Objects.requireNonNull(authority.probe(b,context,occurrence,unknown));var slot=occurrence.slot();atMost(b,actual.task(),b.literal(1),unknown);
         equal(b,actual.actor(),slot.actorId(),unknown);equal(b,actual.actorGeneration(),slot.actorGeneration(),unknown);equal(b,actual.worker(),slot.workerId(),unknown);equal(b,actual.workerGeneration(),slot.workerGeneration(),unknown);equal(b,actual.sourceSite(),slot.semanticSite(),unknown);equal(b,actual.sourceOccurrence(),slot.occurrenceRecord(),unknown);equal(b,actual.semanticSequence(),slot.eventSequence(),unknown);equal(b,actual.ordinal(),occurrence.ordinal(),unknown);nonzero(b,actual.actualObservation(),unknown);
+        if(!authority.supportsTask()){constant(b,actual.task(),0,unknown);b.mark(done);return stop;}
         b.branchZero(actual.task(),done);var actor=actorAuthority.scope(b,context,unknown);equal(b,actual.actor(),actor.actor(),unknown);equal(b,actual.actorGeneration(),actor.generation(),unknown);equal(b,actual.scope(),actor.scope(),unknown);equal(b,actual.worker(),actor.worker(),unknown);equal(b,actual.workerGeneration(),actor.workerGeneration(),unknown);
         var work=Objects.requireNonNull(authority.task(b,context,occurrence,actual,unknown));Request request=work.request();if(request.originalAdmission()!=occurrence||request.environment().graph()!=legal.graph())throw invalid("Actual cooperative checkpoint belongs to a different typed source");equal(b,request.environment().context().context(),context.context(),unknown);equal(b,request.environment().actor(),actor.actor(),unknown);equal(b,request.environment().scope(),actor.scope(),unknown);
         CheckpointResult checkpoint=cancellationCheckpoint(b,work.runtime(),request);constant(b,checkpoint.result().completion(),0,unknown);nonzero(b,checkpoint.result().observation(),unknown);b.branchZero(checkpoint.result().outcome(),none);

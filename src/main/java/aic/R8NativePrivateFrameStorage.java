@@ -29,7 +29,7 @@ final class R8NativePrivateFrameStorage {
     record Reservation(Calling calling,List<RoleBacking> backing,Reg generation,Reg parentIdentity,Reg parentLifetime,Reg module,Reg function,Reg beforeEffectObservation){
         Reservation{backing=List.copyOf(backing);}
     }
-    record HelperReservation(Frames frames,Reg reservation,List<RoleBacking> backing,Reg parentIdentity,Reg parentLifetime){
+    record HelperReservation(Frames frames,Reg reservation,List<RoleBacking> backing,Reg parentIdentity,Reg parentLifetime,MemoryRun completion){
         HelperReservation{backing=List.copyOf(backing);}
     }
     private record Owner(Reg scope,Reg identity,Reg lifetime){}
@@ -80,7 +80,7 @@ final class R8NativePrivateFrameStorage {
                                            Reg immutablePlan,Label refused,Label unknown){
         R8NativeFrameAdmission.verifyRoot(b,context,root,unknown);nonzero(b,immutablePlan,refused);
         var active=R8NativeActorLowering.privateFrameRows(b,context,unknown);Runtime runtime=runtime(b,context,root,active.activeScope(),unknown);
-        int roles=roleCount(args,result);MemoryRun events=memoryEvents(b,runtime,roles,refused,unknown);
+        int roles=roleCount(args,result);MemoryRun events=memoryEvents(b,runtime,roles+1,refused,unknown);
         var ids=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,b.literal(1L+roles),refused);
         Reg reservation=loadWord(b,events.first(),8),interval=ids.next(b,unknown);List<PrivatePacketRole> requested=roles(b,args,result,ids,events,unknown);
         Reg gate=directoryLock(b,root.directory());Label noStart=b.label("private-helper-storage-unavailable"),failed=b.label("private-helper-storage-unresolved"),ready=b.label("private-helper-storage-ready");
@@ -88,7 +88,7 @@ final class R8NativePrivateFrameStorage {
         List<RoleBacking> backing=R8NativeArenaAllocator.allocatePrivatePacketLocked(b,runtime,root.directory(),requested,"FUNCTION_FRAME",parent.identity(),parent.lifetime(),interval,null,noStart,failed);
         for(var role:backing)observeRole(b,root,events,role,reservation,immutablePlan,failed);
         release(b,gate);b.jump(ready);b.mark(noStart);R8NativeOperationEvents.finishMemory(b,events,failed);release(b,gate);b.jump(refused);b.mark(failed);release(b,gate);b.jump(unknown);b.mark(ready);
-        return new HelperReservation(frames(backing),reservation,backing,parent.identity(),parent.lifetime());
+        return new HelperReservation(frames(backing),reservation,backing,parent.identity(),parent.lifetime(),events);
     }
 
     /** Resolve the exact live helper packet from the pre-consumption operation rows;

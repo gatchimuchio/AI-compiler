@@ -65,13 +65,11 @@ final class R8NativeProtectedCalls {
         void registerReceiptStartup(R8NativePrivateReceiptStartup actual);
         Entering entry(R8WordBuilder b,NativeContext received,Root root,FunctionEntry entry,Label refused);
         Calling call(R8WordBuilder b,NativeContext caller,Root root,R8LegalIR.Operation operation,Candidate selected,PreparedCall prepared,Admission admission,Label refused);
-        /** Observe exact helper frame settlement once after status; the product owns subsequent backing release. */
-        Reg observeHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperCalling actual,Reg status,Label unavailable);
         PublicEntry publicEntry(R8TypedCore.Decl export,FunctionEntry entry,R8NativePlanProducer.Call actual);
     }
     private record Receipt(Root root,Ticket ticket){}
     record Reservation(Root root,FrameTicket ticket,EntryFrames frames,NativeContext context,Ticket receipt,List<R8NativePrivateReceipts.RoleBacking> backing,boolean productBacking){}
-    record HelperReservation(Root root,HelperCalling actual,EntryFrames frames,NativeContext context,List<R8NativePrivateReceipts.RoleBacking> backing){}
+    record HelperReservation(Root root,HelperCalling actual,EntryFrames frames,NativeContext context,List<R8NativePrivateReceipts.RoleBacking> backing,R8NativeOperationEvents.MemoryRun completion){}
     private record PhysicalPreparation(Root root,R8NativePrivateFrameStorage.Reservation storage,PhysicalAdmission admission){}
     private final R8NativePlanProducer producer;private final R8NativeRuntimeRoot.Endpoint endpoint;private final R8NativeRuntimeRoot.Authority rootAuthority;
     private final Material material;private final Supplier<String> ids;private final R8SymbolJson.Checkpoint check;
@@ -410,6 +408,18 @@ final class R8NativeProtectedCalls {
     void invocationIntent(R8WordBuilder b,NativeContext caller,PreparedCall prepared,Label unknown){
         invocationIntent(b,caller,Objects.requireNonNull(reservation(b,prepared)),unknown);
     }
+    /** The product has already reserved and read back the complete fixed value packet. */
+    void startPlainCall(R8WordBuilder b,NativeContext caller,PreparedCall prepared,Reg immutablePlan,Label unknown){
+        Reservation actual=Objects.requireNonNull(reservation(b,prepared));require(actual.productBacking(),"Actual plain dispatch requires product-owned frame backing");
+        R8NativeFrameAdmission.verifyRoot(b,caller,actual.root(),unknown);
+        R8NativePrivateReceipts.verifyPlainDispatch(b,directory(b,actual.root(),unknown),actual.receipt(),immutablePlan,unknown);
+    }
+    /** No custody transfer exists for a fixed value-only frame; the callee observation remains the child cause. */
+    Reg reconcilePlainCall(R8WordBuilder b,NativeContext caller,PreparedCall prepared,Reg physicalStatus,int classification,Label unknown){
+        Reservation actual=Objects.requireNonNull(reservation(b,prepared));require(actual.productBacking(),"Actual plain failure reconciliation requires product-owned frame backing");
+        R8NativeFrameAdmission.verifyRoot(b,caller,actual.root(),unknown);
+        return R8NativePrivateReceipts.plainFailureObservation(b,directory(b,actual.root(),unknown),actual.receipt(),physicalStatus,classification,unknown);
+    }
     void invocationIntent(R8WordBuilder b,NativeContext caller,Reservation actual,Label unknown){
         phase(b,new Receipt(actual.root(),actual.receipt()),caller,Phase.ARGUMENT_PACKET_READY,Phase.INVOCATION_START_INTENT,Map.of(),unknown);
     }
@@ -589,11 +599,34 @@ final class R8NativeProtectedCalls {
         HelperCalling actual=new HelperCalling(physical.frames(),physical.reservation(),actualSite,current.frameSlot(),current.admissionOrdinal());
         NativeContext outgoing=new NativeContext(root.context(),immutablePlan,actual.frames().arguments().address(),actual.frames().result().address());
         EntryFrames frames=R8NativeFrameAdmission.initializeCallerFrames(b,outgoing,root,actual.frames(),plan.args(),plan.result(),refused);R8NativeValueFrame.storeFrame(b,graph,frames.arguments(),args,refused);
-        return new HelperReservation(root,actual,frames,outgoing,physical.backing());
+        return new HelperReservation(root,actual,frames,outgoing,physical.backing(),physical.completion());
     }
-    Reg observeHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperReservation actual,Reg status,Label unknown){Reg observed=Objects.requireNonNull(material.observeHelper(b,caller,operation,plan,actual.actual(),status,unknown));nonzero(b,observed,unknown);return observed;}
+    Reg observeHelper(R8WordBuilder b,NativeContext caller,HelperReservation actual,Reg status,int classification,Label unknown){
+        constant(b,status,classification,unknown);
+        Reg source=classification==1?R8NativeActorLowering.helperTrapObservation(b,caller,unknown):b.literal(0);
+        if(classification!=2){
+            var current=classification==1?R8NativeActorLowering.cleanupIdentity(b,caller,unknown):R8NativeActorLowering.currentIdentity(b,caller,unknown);
+            equal(b,current.frameSlot(),actual.actual().originalSlot(),unknown);equal(b,current.admissionOrdinal(),actual.actual().originalOrdinal(),unknown);
+            if(classification==3)R8NativeValueFrame.requireEmpty(b,actual.frames().result(),unknown);
+        }
+        var completion=actual.completion();Reg gate=directoryLock(b,actual.root().directory());
+        Label invalid=b.label("private-helper-terminal-observation-unresolved"),done=b.label("private-helper-terminal-observed");acquire(b,gate);
+        Reg row=R8NativeOperationEvents.memoryRow(b,completion,invalid),observation=loadWord(b,row,0);
+        nonzero(b,observation,invalid);equal(b,completion.site(),actual.actual().originalSite(),invalid);
+        List<Reg> fields=List.of(actual.actual().reservation(),status,actual.actual().frames().arguments().allocation(),actual.actual().frames().result().allocation(),actual.context().plan(),source);
+        if(classification==2){
+            b.storeWord(row,72,b.literal(R8NativeOperationEvents.PRIVATE_HELPER_RETURN));
+            for(int i=0;i<fields.size();i++)b.storeWord(row,R8NativeOperationEvents.MEMORY_PAYLOAD+8L*i,fields.get(i));
+            R8NativeOperationEvents.unknownMemory(b,completion,invalid);
+        }else R8NativeOperationEvents.publishMemory(b,completion,row,R8NativeOperationEvents.PRIVATE_HELPER_RETURN,fields,invalid);
+        release(b,gate);b.jump(done);b.mark(invalid);release(b,gate);b.jump(unknown);b.mark(done);return observation;
+    }
     void releaseHelper(R8WordBuilder b,NativeContext caller,R8LegalIR.Operation operation,Compiled plan,HelperReservation actual,Reg observation,Label unknown){
         nonzero(b,observation,unknown);
+        var event=actual.completion();Reg gate=directoryLock(b,actual.root().directory());Label bad=b.label("private-helper-release-unresolved"),ready=b.label("private-helper-release-claim");acquire(b,gate);
+        equal(b,event.cursor(),event.count(),bad);Reg row=checkedAdd(b,event.first(),checkedMultiply(b,checkedSubtract(b,event.count(),b.literal(1),bad),R8NativeOperationGuardRoot.MEMORY_EVENT_BYTES,bad),bad);
+        equal(b,loadWord(b,row,0),observation,bad);constant(b,loadWord(b,row,72),R8NativeOperationEvents.PRIVATE_HELPER_RETURN,bad);constant(b,loadWord(b,row,80),R8NativeOperationEvents.KNOWN,bad);
+        equal(b,loadWord(b,row,R8NativeOperationEvents.MEMORY_PAYLOAD),actual.actual().reservation(),bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
         for(var role:actual.backing())R8NativePrivateFrameStorage.releaseSemanticRole(b,caller,actual.root(),role,unknown);
     }
 }

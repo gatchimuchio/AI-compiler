@@ -241,6 +241,31 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 return value.toByteArray();
             }
         }
+        /** Observe the exact guard-published private loader directory in the suspended image.
+         * The target is admitted only with stable, read-only, pinned-image-resident bytes. */
+        byte[] observeSuspendedLoaderAdmission(R8ActorLedger.ActorRecord root,BigInteger at,long rva,String imageSha,R8SymbolJson.Checkpoint check)
+                throws R8ExecutionGuard.GuardFailure{
+            if(at==null||at.signum()<=0||at.bitLength()>64||rva<0||rva>0xffffffffL||!imagePin.sha256().equals(imageSha))throw fail("Exact pinned loader directory placement unavailable",false);
+            return withSuspendedRoot(root,(process,gate)->{
+                check.check();try{imagePin.verify();}catch(IOException failure){throw fail("Actual loader image pin changed",false);}
+                BigInteger end=at.add(BigInteger.valueOf(R8NativeLoaderRoot.BYTES)),cursor=at;List<ImagePage> pages=new ArrayList<>();
+                while(cursor.compareTo(end)<0){
+                    check.check();ImagePage page=imagePage(process,cursor);
+                    if(page.size()<=0||page.base().compareTo(cursor)>0||!at.subtract(page.allocation()).equals(BigInteger.valueOf(rva))||page.protection()!=2||page.state()!=0x1000||page.type()!=0x1000000
+                            ||!imagePin.deviceName().equalsIgnoreCase(mappedImageName(process,cursor)))throw fail("Root loader directory is not in the exact sealed linked image",false);
+                    pages.add(page);cursor=page.base().add(BigInteger.valueOf(page.size()));if(pages.size()>R8NativeLoaderRoot.BYTES)throw fail("Loader directory mapping extent unresolved",false);
+                }
+                byte[] first,second;
+                try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                    int size=R8NativeLoaderRoot.BYTES;MemorySegment bytes=mem(size,scope),count=mem(8,scope);
+                    api.ok("ReadProcessMemory",process,MemoryAddress.ofLong(at.longValue()),bytes.address(),(long)size,count.address());if(getJ(count,0)!=size)throw fail("Actual loader directory readback incomplete",true);first=bytes.toByteArray();check.check();
+                    api.ok("ReadProcessMemory",process,MemoryAddress.ofLong(at.longValue()),bytes.address(),(long)size,count.address());if(getJ(count,0)!=size)throw fail("Actual loader directory repeated readback incomplete",true);second=bytes.toByteArray();
+                }
+                cursor=at;for(ImagePage page:pages){if(!page.equals(imagePage(process,cursor))||!imagePin.deviceName().equalsIgnoreCase(mappedImageName(process,cursor)))throw fail("Actual loader directory mapping changed",false);cursor=page.base().add(BigInteger.valueOf(page.size()));}
+                if(!Arrays.equals(first,second))throw fail("Actual sealed loader directory bytes changed",false);
+                try{imagePin.verify();}catch(IOException failure){throw fail("Actual loader image pin changed during readback",false);}return first;
+            });
+        }
         /** Observe only the linked immutable CallPlan in the retained root executable. */
         ImagePlanObservation observeLiveImagePlan(R8ProtectedActorAuthority.LiveWindowsRoot live,BigInteger at,
                 long expectedRva,String expectedImageSha256,byte[] expected,R8SymbolJson.Checkpoint check)

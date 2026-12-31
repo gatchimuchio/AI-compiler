@@ -533,6 +533,9 @@ final class R8NativeCleanupLowering {
 
     private static void exitRequest(ExitRequest request,BoundProvider provider,ExitPlan plan){
         if(!provider.exit||request.environment().graph()!=provider.graph||request.function()!=provider.function||request.node()!=provider.node)throw invalid("Cleanup exit source differs from actual typed occurrence");
+        validateExitShape(request,plan.scopes().stream().map(scope->new Policy(scope.policyId(),scope.handlerId())).toList());
+    }
+    private static void validateExitShape(ExitRequest request,List<Policy> selected){
         boolean valid=switch(request.cause()){
             case NORMAL_RETURN->request.node().opId().equals("ret");
             case RETURN_ERROR->Set.of("ret","error.return").contains(request.node().opId());
@@ -541,16 +544,16 @@ final class R8NativeCleanupLowering {
             case UNKNOWN->false;
         };
         if(!valid)throw invalid("Cleanup exit cause is not relevant to the actual typed source occurrence");
-        if(request.exitedPolicies().size()!=plan.scopes().size()||new HashSet<>(request.exitedPolicies()).size()!=request.exitedPolicies().size())throw invalid("Exact ordered scope-exit policy population differs");
+        if(request.exitedPolicies().size()!=selected.size()||new HashSet<>(request.exitedPolicies()).size()!=request.exitedPolicies().size())throw invalid("Exact ordered scope-exit policy population differs");
         var attributes=R8TypedCore.record(request.function().syntax().field("attributes"));Map<String,RecordValue> policies=R8TypedCore.index(attributes,"cleanup_policies","E_TYPE"),handlers=R8TypedCore.index(attributes,"handler_scopes","E_TYPE");
         String earlier=null;boolean frameSeen=false;
-        for(int i=0;i<plan.scopes().size();i++){
-            Scope scope=plan.scopes().get(i);same(request.exitedPolicies().get(i),scope.policyId(),"Actual ordered exit policy");
-            RecordValue policy=policies.get(scope.policyId());if(policy==null||frameSeen)throw invalid("Unknown or unordered cleanup exit policy");
+        for(int i=0;i<selected.size();i++){
+            Policy scope=selected.get(i);same(request.exitedPolicies().get(i),scope.id(),"Actual ordered exit policy");
+            RecordValue policy=policies.get(scope.id());if(policy==null||frameSeen)throw invalid("Unknown or unordered cleanup exit policy");
             if(scope.handlerId()==null){same("FUNCTION_FRAME",R8TypedCore.text(policy,"scope_kind"),"Function frame cleanup");frameSeen=true;}
             else{
                 RecordValue handler=handlers.get(scope.handlerId());if(handler==null)throw invalid("Actual cleanup exit handler absent");
-                same(scope.policyId(),R8TypedCore.text(handler,"cleanup_policy_id"),"Exact handler cleanup policy");
+                same(scope.id(),R8TypedCore.text(handler,"cleanup_policy_id"),"Exact handler cleanup policy");
                 if(earlier!=null){
                     boolean outer=false;Set<String> seen=new HashSet<>();
                     for(String id=earlier;id!=null;){if(!seen.add(id))throw invalid("Cleanup exit handler cycle");var p=R8TypedCore.option(handlers.get(id).field("parent_scope_id"));id=p==null?null:R8TypedCore.text(p);if(scope.handlerId().equals(id)){outer=true;break;}}
@@ -560,6 +563,46 @@ final class R8NativeCleanupLowering {
             }
         }
         exitMask(request.cause());
+    }
+
+    static boolean supportsInstalledExit(Function function){return function.nodes().values().stream().noneMatch(R8NativeCleanupLowering::supports);}
+
+    /** The installed empty-cleanup path checks the complete actual frame inventory under the directory gate.
+     * This is a real closure observation; the existing callback-enabled path remains required for any function
+     * that can register or operate on cleanup entries. No root, capture or invocation receipt is manufactured. */
+    static ExitResult emitInstalledExit(R8WordBuilder b,ExitRequest request,R8NativeActorLowering actors,R8LegalIR.Operation operation,Label unknown){
+        Environment env=request.environment();Function function=request.function();
+        if(actors.catalog().entry(operation).legal().graph()!=env.graph()||env.graph().functions().get(function.id())!=function||function.nodes().get(request.node().id())!=request.node()||operation.node()!=request.node()||!supportsInstalledExit(function))throw invalid("Actual no-cleanup source/function ownership differs");
+        var attributes=R8TypedCore.record(function.syntax().field("attributes"));Map<String,RecordValue> policies=R8TypedCore.index(attributes,"cleanup_policies","E_MEMORY");
+        List<Policy> selected=new ArrayList<>();for(String id:request.exitedPolicies()){
+            RecordValue policy=policies.get(id);if(policy==null)throw invalid("Actual cleanup exit policy absent");
+            var handler=R8TypedCore.option(policy.field("handler_scope_id"));selected.add(new Policy(id,handler==null?null:R8TypedCore.text(handler)));
+        }
+        validateExitShape(request,selected);
+        var context=env.context();var current=R8NativeActorLowering.cleanupIdentity(b,context,unknown);equal(b,current.actorId(),env.actor(),unknown);equal(b,current.actorScope(),env.scope(),unknown);
+        Reg occurrence=R8NativeActorLowering.privateFrameOccurrence(b,context,current.frameDepth(),unknown),site=field(b,occurrence,"StepOccurrenceRecord","semantic_site");constant(b,site,actors.catalog().site(operation),unknown);
+        equal(b,field(b,occurrence,"StepOccurrenceRecord","observed_admission_ordinal"),current.admissionOrdinal(),unknown);equal(b,field(b,occurrence,"StepOccurrenceRecord","slot_id"),current.frameSlot(),unknown);
+        Reg arena=R8NativeOperationGuardRoot.validatedArenaDirectory(b,context,unknown);var runtime=new R8NativeArenaAllocator.Runtime(context,arena,current.actorId(),current.actorScope());R8NativeArenaAllocator.validatedDirectory(b,runtime,unknown);
+        Label unavailable=b.label("installed-cleanup-exit-capacity"),bad=b.label("installed-cleanup-inventory-invalid"),receiptBad=b.label("installed-cleanup-receipt-unknown"),done=b.label("installed-cleanup-exit-observed");
+        Reg status=b.fresh(),observation=b.fresh(),secondary=b.literal(0);b.literal(status,3);b.literal(observation,0);
+        var event=R8NativeOperationEvents.reserveMemory(b,runtime,R8NativeOperationEvents.roots(b,context,unknown),current,site,1,unavailable,unknown);
+        Reg directory=directory(b,context,unknown),gate=directoryLock(b,directory);acquire(b,gate);
+        Reg ownerRow=lookup(b,table(b,directory,"OwnerScopeRecord",bad),current.actorScope(),bad),functionIdentity=field(b,ownerRow,"OwnerScopeRecord","scope_identity"),lifetime=field(b,ownerRow,"OwnerScopeRecord","lifetime_id");
+        equal(b,field(b,ownerRow,"OwnerScopeRecord","actor_id"),current.actorId(),bad);expectedField(b,ownerRow,"OwnerScopeRecord","scope_kind",enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),bad);
+        nonzero(b,lifetime,bad);identityText(b,directory,functionIdentity,"FUNCTION",function.id(),bad);Reg functionRow=lookup(b,table(b,directory,"IdentityRecord",bad),functionIdentity,bad);
+        identityText(b,directory,field(b,functionRow,"IdentityRecord","module_index"),"MODULE",env.graph().moduleId(),bad);
+        // No selected scope may hide an entry. A resource row owned by this frame without a reservation is equally unresolved.
+        verifyNoCleanupRows(b,directory,current.actorScope(),ENTRY,"frame_scope",bad);verifyNoCleanupRows(b,directory,current.actorScope(),RESOURCE,"owner_scope",bad);
+        Reg eventRow=R8NativeOperationEvents.memoryRow(b,event,bad),observed=loadWord(b,eventRow,96);nonzero(b,observed,bad);
+        ByteBuffer digest=ByteBuffer.wrap(HexFormat.of().parseHex(Archive.sha256(Json.bytes(request.exitedPolicies())))).order(ByteOrder.LITTLE_ENDIAN);
+        R8NativeOperationEvents.publishMemory(b,event,eventRow,R8NativeOperationEvents.CLEANUP_EXIT,List.of(current.actorScope(),functionIdentity,lifetime,b.literal(exitMask(request.cause())),b.literal(selected.size()),b.literal(digest.getLong()),b.literal(digest.getLong()),b.literal(digest.getLong()),b.literal(digest.getLong())),bad);
+        b.move(observation,observed);b.literal(status,0);release(b,gate);b.jump(done);
+        b.mark(bad);R8NativeOperationEvents.unknownMemory(b,event,receiptBad);b.mark(receiptBad);release(b,gate);b.jump(unknown);
+        b.mark(unavailable);b.mark(done);return new ExitResult(status,observation,secondary);
+    }
+    private static void verifyNoCleanupRows(R8WordBuilder b,Reg directory,Reg scope,String kind,String ownerField,Label bad){
+        Table entries=table(b,directory,kind,bad);Reg index=b.fresh();b.literal(index,0);Label scan=b.label("installed-cleanup-inventory-scan"),done=b.label("installed-cleanup-inventory-empty");
+        b.mark(scan);b.branchZero(ult(b,index,entries.used()),done);Reg row=row(b,entries,index,bad);constant(b,eq(b,field(b,row,kind,ownerField),scope),0,bad);b.move(index,add(b,index,b.literal(1)));b.jump(scan);b.mark(done);
     }
     /** Scan exactly the still-authorized frame, rejecting a newly inserted entry beyond its sealed exit ceiling. */
     private static Reg nextExitEntry(R8WordBuilder b,Reg directory,Frame frame,Scope scope,Reg ceiling,Reg cursor,Label unknown){

@@ -544,6 +544,34 @@ final class R8NativePrivateReceipts {
         Reg row=findLocked(b,handle,ticket,bad);ownerLocked(b,handle,row,bad);require(b,is(b,row,Phase.CALLER_RECONCILE_PENDING),bad);constant(b,cell(b,row,"terminal_status"),0,bad);nonzero(b,cell(b,row,"caller_claim"),bad);nonzero(b,cell(b,row,"caller_reconciliation_start"),bad);
         equal(b,cell(b,row,"terminal_origin"),observedOrigin,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
+    /** Reobserve the sealed caller packet and the actual already acquired dispatch prerequisites. */
+    static void verifyPlainDispatch(R8WordBuilder b,Handle handle,Ticket ticket,Reg immutablePlan,Label unknown){
+        Reg gate=handle.gate();Label bad=b.label("private-plain-dispatch-invalid"),ready=b.label("private-plain-dispatch-ready");
+        acquire(b,gate);validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);ownerLocked(b,handle,row,bad);
+        require(b,is(b,row,Phase.ARGUMENT_PACKET_READY),bad);equal(b,cell(b,row,"immutable_call_plan_address"),immutablePlan,bad);
+        for(String evidence:List.of("frame_resource_reservation","physical_stack_grant","depth_reserved","argument_start","argument_custody_committed","argument_packet_staged"))nonzero(b,cell(b,row,evidence),bad);
+        constant(b,cell(b,row,"variadic_binding"),0,bad);constant(b,cell(b,row,"invocation_dispatch_intent"),0,bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+    }
+    /** Read the actual previously claimed callee terminal or retained caller uncertainty.
+     * The following reconciliation transition still consumes its own protected observation. */
+    static Reg plainFailureObservation(R8WordBuilder b,Handle handle,Ticket ticket,Reg physicalStatus,int classification,Label unknown){
+        shape(classification>=1&&classification<=3,"Actual private failed-call classification differs");
+        Reg gate=handle.gate();Label bad=b.label("private-plain-failure-invalid"),ready=b.label("private-plain-failure-observed");
+        acquire(b,gate);validateLocked(b,handle,bad);Reg row=findLocked(b,handle,ticket,bad);ownerLocked(b,handle,row,bad);
+        constant(b,physicalStatus,classification,bad);constant(b,cell(b,row,"variadic_binding"),0,bad);
+        Reg observed;
+        if(classification==2){
+            require(b,is(b,row,Phase.UNKNOWN_HELD),bad);constant(b,cell(b,row,"caller_terminal_status"),2,bad);
+            observed=cell(b,row,"caller_failure_record");
+        }else{
+            require(b,is(b,row,Phase.CALLER_RECONCILE_PENDING),bad);constant(b,cell(b,row,"terminal_status"),classification,bad);
+            nonzero(b,cell(b,row,"caller_claim"),bad);nonzero(b,cell(b,row,"caller_reconciliation_start"),bad);
+            nonzero(b,cell(b,row,"first_failure_observation"),bad);nonzero(b,cell(b,row,"resource_disposition_evidence"),bad);
+            observed=cell(b,row,"callee_terminal");
+        }
+        nonzero(b,observed,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return observed;
+    }
     static Reg phaseValue(R8WordBuilder b,Phase phase){return phase(b,phase);}
     /** Claim and check actual physical status before permitting any ordinary result read or owner consumption. */
     static void claim(R8WordBuilder b,Handle handle,Ticket ticket,Phase from,Reg physicalStatus,Reg claimObservation,Map<String,Reg> observed,Authority authority,Label unknown){

@@ -786,6 +786,15 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         }
         return new RuntimeTlsStorage(symbolId,template,offsetSymbol,source);
     }
+    /** Read-only image anchor. The guarded loader may publish it once while payload is stopped.
+     * A direct object contains zero bytes and cannot confer execution admission. */
+    SymbolSpec runtimeLoaderAdmission(String symbolId,ContentRef source,ContentRef runtime,ContentRef loader,int bytes){
+        mutable();id(symbolId);proof(source);proof(runtime);proof(loader);
+        String section=sectionId("RODATA","ROOT_ADMISSION_"+digest(symbolId));
+        SymbolSpec anchor=internalData(symbolId,"OBJECT",source,Json.obj("native_metadata_role","RUNTIME_LOADER_ADMISSION","runtime_loader_admission",true,"root_contract_ref",source.wire(),"runtime_profile_ref",runtime.wire(),"loader_contract_ref",loader.wire()));
+        registerData(new DataSpec(section,"RODATA",ORDINARY,8,bytes,zeroTemplate(bytes,"runtime-loader-admission"),null,source,List.of(new DataEntity(anchor,0,bytes,8)),List.of(),Map.of(),Map.of(),List.of()));
+        return anchor;
+    }
     private boolean declared(SymbolKind kind,String logical){return switch(kind){case FUNCTION->graph.functions().containsKey(logical);case GLOBAL->graph.globals().containsKey(logical);case IMPORT->graph.imports().containsKey(logical);};}
     private SymbolSpec sourceSpec(SymbolKind kind,String logical){
         return switch(kind){case FUNCTION->{Body b=logicalBodies.get(logical);yield b==null?null:b.symbol();}case GLOBAL->globals.get(logical);case IMPORT->imports.get(logical);};

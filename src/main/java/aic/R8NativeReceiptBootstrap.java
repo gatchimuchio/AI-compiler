@@ -5,6 +5,8 @@ import aic.R8NativeLedgerBootstrap.Allocation;
 import aic.R8ProtectedNativeManagedPlan.Binding;
 import aic.R8ProtectedNativeManagedPlan.Worker;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +44,22 @@ final class R8NativeReceiptBootstrap {
 
     static long directoryBytes(){return R8NativePrivateReceipts.directoryBytes();}
     static long recordBytes(long capacity){return R8NativePrivateReceipts.recordBytes(capacity);}
+
+    /** Project already observed target mappings and the existing reserved identities before image release.
+     * TargetGrant admission must still succeed after the common ledger/runtime publication. */
+    static byte[] nativeGrant(Prepared prepared,Map<Role,Mapped> actual,int slotCount){
+        require(actual.keySet().equals(java.util.EnumSet.allOf(Role.class))&&slotCount>0,"Actual receipt native mapping/retention population differs");
+        for(Backing expected:prepared.backings())require(expected.equals(actual.get(expected.role()).backing()),"Actual receipt native mapping backing differs");
+        Mapped directory=actual.get(Role.DIRECTORY),records=actual.get(Role.RECORDS),retention=actual.get(Role.RETENTION);
+        require(disjoint(directory.targetBase(),directory.backing().bytes(),records.targetBase(),records.backing().bytes())
+                &&disjoint(directory.targetBase(),directory.backing().bytes(),retention.targetBase(),retention.backing().bytes())
+                &&disjoint(records.targetBase(),records.backing().bytes(),retention.targetBase(),retention.backing().bytes()),"Actual native receipt target roles overlap");
+        return ByteBuffer.allocate(120).order(ByteOrder.LITTLE_ENDIAN)
+                .putLong(directory.targetBase().longValue()).putLong(directory.backing().bytes()).putLong(prepared.directoryIdentity()).putLong(directory.backing().allocation().charge())
+                .putLong(prepared.tableIdentity()).putLong(records.targetBase().longValue()).putLong(prepared.capacity()).putLong(records.backing().bytes()).putLong(records.backing().allocation().charge())
+                .putLong(prepared.retentionAuthority()).putLong(retention.targetBase().longValue()).putLong(retention.backing().bytes()).putLong(retention.backing().allocation().charge())
+                .putLong(prepared.admissionObservation()).putLong(slotCount).array();
+    }
 
     /** Called before the complete pre-payload ledger snapshot; no mapping creation or target publication here.
      * Every supplied allocation is already charged by the same actual controller. */

@@ -233,6 +233,17 @@ final class R8NativeActorLowering {
         b.mark(retained);nonzero(b,ring.receipt(),bad);b.jump(done);
         b.mark(bad);release(b,lock);b.jump(invalid);b.mark(done);release(b,lock);
     }
+    /** Observe the actual current helper source trap before releasing its physical packet. */
+    static Reg helperTrapObservation(R8WordBuilder b,NativeContext context,Label invalid){
+        Current c=current(b,context,invalid);Reg slot=slotAtDepth(b,c,actualDepth(b,c,invalid),invalid);
+        expectedField(b,slot,STEP,"evidence_state",KNOWN,invalid);Reg observation=field(b,slot,STEP,"observation_id");nonzero(b,observation,invalid);
+        Reg lock=ledgerLock(b,c.ledger());Label bad=b.label("helper-terminal-trap-invalid"),ready=b.label("helper-terminal-trap-observed");
+        acquire(b,lock);Ring ring=ring(b,c,bad);prior(b,c,ring,slot,bad);Reg sequence=get(b,slot,BINDING,"reserved_outcome_sequence");
+        // A packet release requires the actual trap row, not merely a retained-prefix count.
+        require(b,ult(b,ring.retained(),sequence),bad);Reg row=ringRow(b,ring,sequence,bad);
+        equal(b,get(b,row,OUTCOME,"outcome_id"),observation,bad);equal(b,get(b,row,OUTCOME,"outcome_code"),b.literal(outcomeCode("TRAPPED")),bad);nonzero(b,get(b,row,OUTCOME,"diagnostic_id"),bad);
+        release(b,lock);b.jump(ready);b.mark(bad);release(b,lock);b.jump(invalid);b.mark(ready);return observation;
+    }
     /** A private AIC call has its own descendant occurrence. The caller records a separately linked terminal outcome. */
     void verifyCallTerminal(R8WordBuilder b,NativeContext context,Admission admission,int status,Reg callerObservation,Label invalid){
         String outcome=switch(status){case 1->"TRAPPED";case 2->"UNKNOWN";case 3->"BLOCKED";default->throw defect("Invalid nested call terminal status");};

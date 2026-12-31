@@ -20,13 +20,14 @@ final class R8NativeRuntimeRoot {
     private R8NativeRuntimeRoot(){}
     record Endpoint(Target target,R8NativeSectionProducer.RuntimeTlsStorage storage,ContentRef rootContract,
                     ContentRef profile,ContentRef loaderContract,SymbolSpec resolver,R8NativeSymbolAddress.Binding tlsIndex,
-                    R8NativeSymbolAddress.Binding sectionOffset,long liveMask){
-        Endpoint{Objects.requireNonNull(target);Objects.requireNonNull(storage);Objects.requireNonNull(rootContract);Objects.requireNonNull(profile);Objects.requireNonNull(loaderContract);if(liveMask==0)throw invalid("Actual runtime live mask required");}
+                    R8NativeSymbolAddress.Binding sectionOffset,R8NativeSymbolAddress.Binding loaderAdmission,long liveMask){
+        Endpoint{Objects.requireNonNull(target);Objects.requireNonNull(storage);Objects.requireNonNull(rootContract);Objects.requireNonNull(profile);Objects.requireNonNull(loaderContract);Objects.requireNonNull(loaderAdmission);if(liveMask==0)throw invalid("Actual runtime live mask required");}
     }
     /** Actual independent worker and loader admission. The Windows vector/block extents are OS-owned observations. */
     record NativeGrant(Reg worker,Reg generation,Reg nativeIdentity,Reg resolverObservation,Reg tlsIndex,Reg tlsVector,Reg tlsVectorExtent,
-                       Reg tlsBlock,Reg tlsBlockExtent){
+                       Reg tlsBlock,Reg tlsBlockExtent,Reg admissionRow){
         NativeGrant{for(Reg r:List.of(worker,generation,nativeIdentity,resolverObservation))Objects.requireNonNull(r);}
+        NativeGrant(Reg worker,Reg generation,Reg nativeIdentity,Reg resolverObservation,Reg tlsIndex,Reg tlsVector,Reg tlsVectorExtent,Reg tlsBlock,Reg tlsBlockExtent){this(worker,generation,nativeIdentity,resolverObservation,tlsIndex,tlsVector,tlsVectorExtent,tlsBlock,tlsBlockExtent,null);}
     }
     record SlotGrant(Reg address,Reg lower,Reg extent,Reg worker,Reg generation,Reg nativeIdentity,Reg observation){
         SlotGrant{for(Reg r:List.of(address,lower,extent,worker,generation,nativeIdentity,observation))Objects.requireNonNull(r);}
@@ -63,7 +64,12 @@ final class R8NativeRuntimeRoot {
             ContentRef actual=store.putBytes(prefix+"-runtime-root-tls-offset-plan","application/json",Json.canonicalBytes(body,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
             offset=R8NativeSymbolAddress.bind(store,request,ignored->actual);
         }
-        return new Endpoint(target,storage,rootContract,profile,loaderContract,dependency,tlsIndex,offset,liveMask);
+        var anchor=sections.runtimeLoaderAdmission(rootSymbol+"-loader-admission",rootContract,profile,loaderContract,R8NativeLoaderRoot.BYTES);
+        var request=new R8NativeSymbolAddress.Request(target,moduleId,rootSymbol+"-loader-admission",anchor.id(),R8NativeSymbolAddress.Route.DIRECT_LOCAL,"STATIC",BigInteger.ZERO);
+        var body=Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),"declaration_ref",rootContract.wire(),"symbol_plan_ref",anchor.source().wire(),"linkage_authority_ref",loaderContract.wire(),"resolution","LOCAL_DEFINITION");
+        ContentRef actual=store.putBytes(prefix+"-runtime-loader-admission-plan","application/json",Json.canonicalBytes(body,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
+        var admission=R8NativeSymbolAddress.bind(store,request,ignored->actual);
+        return new Endpoint(target,storage,rootContract,profile,loaderContract,dependency,tlsIndex,offset,admission,liveMask);
     }
     private static Reg gp(String name){return new Reg(new Register("PHYSICAL",name,"GPR",64));}
     private static Imm u(long value,int width){return new Imm(BigInteger.valueOf(value),width,"UNSIGNED");}
@@ -120,10 +126,23 @@ final class R8NativeRuntimeRoot {
         Reg offsetAddress=b.fresh("runtime-root-tls-relative-offset");R8NativeSymbolAddress.emitPrivate(b,offsetAddress,e.sectionOffset(),ids,refused);Reg offset=dword(b,offsetAddress);
         atMost(b,checkedAdd(b,offset,b.literal(8),refused),grant.tlsBlockExtent(),refused);return checkedAdd(b,block,offset,refused);
     }
+    private static Reg resolveNonWindows(R8WordBuilder b,Endpoint endpoint,Supplier<String> ids,Label refused){
+        return switch(b.target()){case T_LX->x64Descriptor(b,endpoint,ids);case T_LA->a64Elf(b,endpoint,ids);case T_LR->rvElf(b,endpoint,ids);case T_MX->x64Mach(b,endpoint,ids,refused);case T_MA->a64Mach(b,endpoint,ids,refused);default->throw invalid("Unexpected non-Windows TLS resolver route");};
+    }
     static WorkerSlot slot(R8WordBuilder b,Endpoint endpoint,Authority source,Supplier<String> ids,Label refused){
-        check(endpoint.target()==b.target(),"Actual root TLS target differs");NativeGrant grant=Objects.requireNonNull(source.admit(b,endpoint,refused));
+        check(endpoint.target()==b.target(),"Actual root TLS target differs");
+        NativeGrant grant;Reg actual;
+        if(!windows(b.target())&&source instanceof R8NativeLoaderRoot loader){
+            // Verify the protected image's loader/resolver publication before a native TLS resolver call;
+            // then match its returned address against the independently published worker slot directory.
+            Reg admitted=loader.beforeResolve(b,endpoint,refused);
+            actual=resolveNonWindows(b,endpoint,ids,refused);
+            grant=loader.admitResolved(b,endpoint,admitted,actual,refused);
+        }else{
+            grant=Objects.requireNonNull(source.admit(b,endpoint,refused));
+            actual=windows(b.target())?windows(b,endpoint,grant,ids,refused):resolveNonWindows(b,endpoint,ids,refused);
+        }
         for(Reg r:List.of(grant.worker(),grant.generation(),grant.nativeIdentity(),grant.resolverObservation()))nonzero(b,r,refused);
-        Reg actual=switch(b.target()){case T_LX->x64Descriptor(b,endpoint,ids);case T_LA->a64Elf(b,endpoint,ids);case T_LR->rvElf(b,endpoint,ids);case T_MX->x64Mach(b,endpoint,ids,refused);case T_MA->a64Mach(b,endpoint,ids,refused);case T_WX,T_WA->windows(b,endpoint,grant,ids,refused);};
         SlotGrant admitted=Objects.requireNonNull(source.observe(b,endpoint,grant,actual,refused));equal(b,actual,admitted.address(),refused);equal(b,grant.worker(),admitted.worker(),refused);equal(b,grant.generation(),admitted.generation(),refused);equal(b,grant.nativeIdentity(),admitted.nativeIdentity(),refused);nonzero(b,admitted.observation(),refused);
         pointer(b,actual,8,refused);pointer(b,admitted.lower(),1,refused);atMost(b,admitted.lower(),actual,refused);atMost(b,checkedAdd(b,actual,b.literal(8),refused),checkedAdd(b,admitted.lower(),admitted.extent(),refused),refused);b.pointer(actual,"TLS");
         return new WorkerSlot(grant,admitted,actual);
