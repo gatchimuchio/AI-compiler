@@ -47,8 +47,8 @@ final class R8NativeAbiTransfer {
     }
     private record ReadSource(Reg base,long low,long availableBits){}
     static final class Arguments {
-        private final Captured captured;private final List<Image> images;private final Reg hiddenReturn;
-        private Arguments(Captured captured,List<Image> images,Reg hiddenReturn){this.captured=captured;this.images=List.copyOf(images);this.hiddenReturn=hiddenReturn;}
+        private final Captured captured;private final List<Image> images;private final Reg hiddenReturn;private final CopyRegion hiddenRegion;private final CopyAuthority copyAuthority;
+        private Arguments(Captured captured,List<Image> images,Reg hiddenReturn,CopyRegion hiddenRegion,CopyAuthority copyAuthority){this.captured=captured;this.images=List.copyOf(images);this.hiddenReturn=hiddenReturn;this.hiddenRegion=hiddenRegion;this.copyAuthority=copyAuthority;}
         List<Image> images(){return images;}Reg hiddenReturn(){return hiddenReturn;}Plan plan(){return captured.plan();}
     }
     private static AicException invalid(String message){return new AicException("E_ABI_MISMATCH",message);}
@@ -126,6 +126,14 @@ final class R8NativeAbiTransfer {
         long bias=exact(plan.entryStackBias());aligned(b,checkedAdd(b,admission.entrySp(),b.literal(bias),unknown),exact(plan.stackAlignment()),unknown);
         for(Reg proof:List.of(admission.callerObservation(),admission.frameReservation(),admission.stackAuthority()))nonzero(b,proof,denied);
         long stackRequired=addExact(exact(plan.entryStackBias()),exact(plan.stackBytes()));atMost(b,b.literal(stackRequired),admission.entryExtent(),denied);checkedAdd(b,admission.entrySp(),admission.entryExtent(),unknown);
+        Reg hidden=null;CopyRegion hiddenRegion=null;
+        if(plan.hiddenReturn()!=null){
+            if(copies==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual hidden-result region must be independently admitted before invocation");
+            ReadSource pointer=readSource(b,captured,admission,plan.hiddenReturn(),denied,unknown);hidden=R8NativeCursorEntry.bits(b,pointer.base(),pointer.low(),64);
+            Copy copy=plan.copies().stream().filter(Copy::returnBuffer).findFirst().orElseThrow(()->invalid("Actual hidden return lacks native buffer plan"));
+            hiddenRegion=Objects.requireNonNull(copies.admit(b,copy,hidden,true,denied,unknown));
+            verifyCopy(b,copy,hidden,hiddenRegion,true,denied,unknown);
+        }
         List<Image> result=new ArrayList<>();
         for(Placement argument:plan.arguments().subList(0,prefixCount)){
             long size=exact(argument.argument().nativeType().size()),transport=argument.indirect()?8:size,extent=Math.max(transport,size);
@@ -149,10 +157,7 @@ final class R8NativeAbiTransfer {
             }
             result.add(new Image(argument.argument().paramId(),argument.argument().typeId(),argument.argument().nativeLayoutRef(),image,size));
         }
-        Reg hidden=null;if(plan.hiddenReturn()!=null){
-            ReadSource pointer=readSource(b,captured,admission,plan.hiddenReturn(),denied,unknown);hidden=R8NativeCursorEntry.bits(b,pointer.base(),pointer.low(),64);
-        }
-        return new Arguments(captured,result,hidden);
+        return new Arguments(captured,result,hidden,hiddenRegion,copies);
     }
     private static ReadSource readSource(R8WordBuilder b,Captured captured,EntryAdmission actual,Piece piece,Label denied,Label unknown){
         if(piece.location() instanceof R8AbiClassifier.Register register){
@@ -192,13 +197,13 @@ final class R8NativeAbiTransfer {
             if(observed>width){Reg bit=extensionBit(b,piece.extension(),address,low+width-1);for(long j=width;j<observed;j++)writeBit(b,address,low+j,bit);}
         }
         if(plan.hiddenReturn()!=null){
-            if(copies==null||incoming.hiddenReturn==null||!plan.hiddenReturn().nativeLayoutRef().equals(result.layout())||!plan.hiddenReturn().typeId().equals(result.typeId()))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual admitted native hidden-result region unavailable");
+            if(copies==null||copies!=incoming.copyAuthority||incoming.hiddenReturn==null||!plan.hiddenReturn().nativeLayoutRef().equals(result.layout())||!plan.hiddenReturn().typeId().equals(result.typeId()))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual admitted native hidden-result region unavailable");
             Copy copy=plan.copies().stream().filter(Copy::returnBuffer).findFirst().orElseThrow(()->invalid("Actual hidden return lacks native buffer plan"));
             if(exact(copy.extent())!=result.extent())throw invalid("Actual hidden native result extent differs");
-            CopyRegion region=Objects.requireNonNull(copies.admit(b,copy,incoming.hiddenReturn,true,denied,unknown));
+            CopyRegion region=Objects.requireNonNull(incoming.hiddenRegion,"Actual hidden-result grant was not admitted before invocation");
             verifyCopy(b,copy,incoming.hiddenReturn,region,true,denied,unknown);disjoint(b,result.bytes(),result.extent(),incoming.hiddenReturn,result.extent(),unknown);
             Reg started=copies.start(b,region,denied,unknown);nonzero(b,started,unknown);b.pointer(incoming.hiddenReturn,"REGISTERED_EXTERN");gather(b,result.bytes(),0,incoming.hiddenReturn,0,Math.multiplyExact(result.extent(),8));
-            physicalFence(b);copies.complete(b,region,started,unknown);
+            physicalFence(b);compare(b,result.bytes(),0,incoming.hiddenReturn,0,Math.multiplyExact(result.extent(),8),unknown);copies.complete(b,region,started,unknown);
         }
         // Only now publish every physical carrier. Liveness keeps all staged carrier addresses intact.
         for(var entry:carriers.entrySet())transfer(b,physical.get(entry.getKey()),entry.getValue(),true);
@@ -239,6 +244,13 @@ final class R8NativeAbiTransfer {
         b.storeByte(target,offset,b.binary("OR",and(b,old,b.binary("XOR",mask,b.literal(255))),b.binary("SHL",bit,b.literal(shift))));
     }
     private static void compare(R8WordBuilder b,Reg a,long from,Reg c,long to,long width,Label denied){
+        if((from|to|width)%8==0){
+            Reg first=from==0?a:add(b,a,b.literal(from/8)),second=to==0?c:add(b,c,b.literal(to/8)),cursor=b.literal(0);
+            Label loop=b.label("abi-compare-bytes"),done=b.label("abi-compare-confirmed");
+            b.mark(loop);b.branchZero(ult(b,cursor,b.literal(width/8)),done);
+            equal(b,b.loadByte(add(b,first,cursor),0),b.loadByte(add(b,second,cursor),0),denied);
+            b.binary("ADD",cursor,cursor,b.literal(1));b.jump(loop);b.mark(done);return;
+        }
         Reg cursor=b.literal(0);Label loop=b.label("abi-duplicate-bits"),done=b.label("abi-duplicate-confirmed");b.mark(loop);b.branchZero(ult(b,cursor,b.literal(width)),done);
         equal(b,readBit(b,a,add(b,b.literal(from),cursor)),readBit(b,c,add(b,b.literal(to),cursor)),denied);b.binary("ADD",cursor,cursor,b.literal(1));b.jump(loop);b.mark(done);
     }

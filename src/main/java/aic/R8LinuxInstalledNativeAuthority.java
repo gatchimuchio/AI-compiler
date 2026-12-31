@@ -24,7 +24,7 @@ import java.util.function.Supplier;
 final class R8LinuxInstalledNativeAuthority implements R8NativeManagedAuthority.LinuxSelectionProducer {
     private record HostReadback(String rootIdentity,String libcIdentity,Map<String,Object> root,Map<String,Object> libc,Map<String,Object> manager,Map<String,Object> stop){ }
     private static final LinkOption NOFOLLOW=LinkOption.NOFOLLOW_LINKS;
-    private static final List<String> REQUIRED_SYMBOLS=List.of("getpagesize","memfd_create","fchmod","ftruncate","fallocate","fcntl","mmap","munmap","close","ptrace","waitpid","dlinfo","dlopen");
+    private static final List<String> REQUIRED_SYMBOLS=List.of("getpagesize","memfd_create","fchmod","ftruncate","fallocate","fcntl","mmap","munmap","close","ptrace","waitpid","dlinfo","dlopen","sched_getaffinity","sched_setaffinity","gnu_get_libc_version");
     private final R8Policy.Grant grant;
     private final R8HostProviders.Bound host;
     private final R8PrivateStage stage;

@@ -389,6 +389,7 @@ final class R8HostProviders {
             verifyLaunch(i,action,stage,l);verifyLimits(grant.profile(),stage,l);
             Map<String,Object> c=new LinkedHashMap<>();
             c.put("grant",grant);c.put("action",action.name());c.put("sdkIdentity",i.facts().sdkIdentity());
+            c.put("actualInstalledHostFacts",i.facts());
             c.put("providerId",prepared.providerId);c.put("hostProfileId",grant.host().id);
             c.put("targetProfileId",grant.target()==null?"NONE":grant.target().id);
             c.put("hostInstallationSha256",prepared.configDigest);c.put("authorizationSha256",prepared.authDigest);

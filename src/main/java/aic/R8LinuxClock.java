@@ -52,10 +52,28 @@ final class R8LinuxClock {
     private static final MethodHandle FCNTL_GET=sym("fcntl",MethodType.methodType(int.class,int.class,int.class),
             FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_INT));
     private static final MethodHandle GETTID=sym("gettid",MethodType.methodType(int.class),FunctionDescriptor.of(CLinker.C_INT));
+    private static final MethodHandle GET_AFFINITY=sym("sched_getaffinity",MethodType.methodType(int.class,int.class,long.class,MemoryAddress.class),FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_LONG,CLinker.C_POINTER));
+    private static final MethodHandle SET_AFFINITY=sym("sched_setaffinity",MethodType.methodType(int.class,int.class,long.class,MemoryAddress.class),FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_LONG,CLinker.C_POINTER));
     private static final MethodHandle SECCOMP_SYSCALL=sym("syscall",MethodType.methodType(long.class,long.class,long.class,long.class,MemoryAddress.class),
             FunctionDescriptor.of(CLinker.C_LONG,CLinker.C_LONG,CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_POINTER)));
 
     private R8LinuxClock() {}
+
+    /** Actual LP64 Linux CPU mask. Bound includes every processor index representable in the retained mask. */
+    static byte[] cpuAffinity(int tid)throws Exception{
+        if(tid<=0)throw new IllegalArgumentException("Actual native actor identity unavailable");
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            MemorySegment mask=MemorySegment.allocateNative(8192,8,scope);mask.fill((byte)0);
+            if((int)GET_AFFINITY.invokeExact(tid,mask.byteSize(),mask.address())!=0)throw new IllegalStateException("Actual Linux CPU affinity unavailable");return mask.toByteArray();
+        }catch(Throwable failure){if(failure instanceof Exception e)throw e;throw new IllegalStateException("Actual Linux affinity binding unavailable",failure);}
+    }
+    static void cpuAffinity(int tid,byte[] exact)throws Exception{
+        if(tid<=0||exact.length!=8192||java.util.BitSet.valueOf(exact).isEmpty())throw new IllegalArgumentException("Actual native CPU affinity mask differs");
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            MemorySegment mask=MemorySegment.allocateNative(exact.length,8,scope);mask.copyFrom(MemorySegment.ofArray(exact));
+            if((int)SET_AFFINITY.invokeExact(tid,mask.byteSize(),mask.address())!=0||!java.util.Arrays.equals(exact,cpuAffinity(tid)))throw new IllegalStateException("Actual Linux CPU affinity readback differs");
+        }catch(Throwable failure){if(failure instanceof Exception e)throw e;throw new IllegalStateException("Actual Linux affinity change unavailable",failure);}
+    }
 
     static long boottime() throws Exception {
         try (ResourceScope scope = ResourceScope.newConfinedScope()) {

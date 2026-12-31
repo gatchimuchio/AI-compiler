@@ -79,6 +79,56 @@ final class R8LinuxSyscallTrace {
             else{for(int i=0;i<31;i++)result.put("x"+i,Long.toUnsignedString(b.getLong()));result.put("sp",Long.toUnsignedString(b.getLong()));result.put("pc",Long.toUnsignedString(b.getLong()));result.put("pstate",Long.toUnsignedString(b.getLong()));}
             return Json.obj("audit_arch",Integer.toUnsignedString(auditArchitecture()),"actual_register_bytes",java.util.HexFormat.of().formatHex(raw),"registers",result);
     }
+    record CallRegisters(long pc,long sp,java.util.Map<String,java.math.BigInteger> registers,
+                         java.util.Map<String,java.math.BigInteger> fpControl,byte[] gpBytes,byte[] fpBytes){
+        CallRegisters{registers=java.util.Map.copyOf(registers);fpControl=java.util.Map.copyOf(fpControl);gpBytes=gpBytes.clone();fpBytes=fpBytes.clone();}
+        @Override public byte[] gpBytes(){return gpBytes.clone();}
+        @Override public byte[] fpBytes(){return fpBytes.clone();}
+    }
+    /** LP64 NT_PRSTATUS/NT_PRFPREG kernel readback. The 128-bit SIMD lanes are retained intact. */
+    static CallRegisters callRegisters(int tid)throws IOException{
+        boolean x64=auditArchitecture()==0xc000003e;byte[] gp=rawRegisters(tid),fp=readRegset(tid,2,x64?512:528);
+        return decodeCallRegisters(x64,gp,fp);
+    }
+    static CallRegisters decodeCallRegisters(boolean x64,byte[] gp,byte[] fp)throws IOException{
+        if(gp.length!=(x64?216:272))throw new IOException("Actual native call general register extent differs");
+        ByteBuffer general=words(gp),floating=words(fp);var registers=new java.util.LinkedHashMap<String,java.math.BigInteger>();var control=new java.util.LinkedHashMap<String,java.math.BigInteger>();
+        if(x64){
+            if(fp.length!=512)throw new IOException("Actual x64 NT_PRFPREG extent differs");
+            String[] names={"r15","r14","r13","r12","rbp","rbx","r11","r10","r9","r8","rax","rcx","rdx","rsi","rdi","orig_rax","rip","cs","rflags","rsp","ss","fs_base","gs_base","ds","es","fs","gs"};
+            for(String name:names)registers.put(name,unsignedWord(general.getLong()));
+            for(int i=0;i<16;i++)registers.put("xmm"+i,littleUnsigned(fp,160+16*i,16));
+            control.put("fcw",java.math.BigInteger.valueOf(Short.toUnsignedInt(floating.getShort(0))));
+            control.put("mxcsr",java.math.BigInteger.valueOf(Integer.toUnsignedLong(floating.getInt(24))));
+        }else{
+            if(fp.length<520||fp.length>528)throw new IOException("Actual AArch64 NT_PRFPREG extent differs");
+            for(int i=0;i<31;i++)registers.put("x"+i,unsignedWord(general.getLong()));
+            for(String name:new String[]{"sp","pc","pstate"})registers.put(name,unsignedWord(general.getLong()));
+            for(int i=0;i<32;i++)registers.put("v"+i,littleUnsigned(fp,16*i,16));
+            control.put("fpsr",java.math.BigInteger.valueOf(Integer.toUnsignedLong(floating.getInt(512))));
+            control.put("fpcr",java.math.BigInteger.valueOf(Integer.toUnsignedLong(floating.getInt(516))));
+        }
+        long pc=registers.get(x64?"rip":"pc").longValueExact(),sp=registers.get(x64?"rsp":"sp").longValueExact();
+        if(pc<=0||sp<=0)throw new IOException("Actual native call program or stack address unavailable");
+        return new CallRegisters(pc,sp,registers,control,gp,fp);
+    }
+    /** Execute the adopted user CPUID probe only at a held native entry stop, then restore the exact target state. */
+    static int[] observeCpuid(int tid,int leaf,int subleaf,long deadline)throws IOException{
+        if(auditArchitecture()!=0xc000003e)throw new IOException("Actual x86 CPUID target unavailable");
+        byte[] prior=rawRegisters(tid),changed=prior.clone();long at=words(prior).getLong(pcOffset());byte[] original=read(tid,at,3);byte[] probe={(byte)0x0f,(byte)0xa2,(byte)0xcc};
+        words(changed).putLong(10*8,Integer.toUnsignedLong(leaf)).putLong(11*8,Integer.toUnsignedLong(subleaf));
+        setRegisters(tid,changed);write(tid,at,probe);resumeTrap(tid,Math.addExact(at,3),deadline);byte[] result=rawRegisters(tid);
+        write(tid,at,original);setRegisters(tid,prior);if(!Arrays.equals(original,read(tid,at,3)))throw new IOException("Actual CPUID probe original code restoration differs");
+        ByteBuffer values=words(result);return new int[]{(int)values.getLong(10*8),(int)values.getLong(5*8),(int)values.getLong(11*8),(int)values.getLong(12*8)};
+    }
+    static void observeOsXmm(int tid,long deadline)throws IOException{
+        if(auditArchitecture()!=0xc000003e)throw new IOException("Actual x86 SIMD target unavailable");
+        byte[] prior=rawRegisters(tid),fp=readRegset(tid,0x202,65536);long at=words(prior).getLong(pcOffset());byte[] original=read(tid,at,5),probe={(byte)0x66,(byte)0x0f,(byte)0xef,(byte)0xc0,(byte)0xcc};
+        write(tid,at,probe);resumeTrap(tid,Math.addExact(at,5),deadline);byte[] observed=readRegset(tid,2,512);if(observed.length!=512||littleUnsigned(observed,160,16).signum()!=0)throw new IOException("Actual OS-enabled SSE2 register observation unavailable");
+        write(tid,at,original);restoreRegset(tid,0x202,fp);setRegisters(tid,prior);if(!Arrays.equals(original,read(tid,at,5)))throw new IOException("Actual SSE2 probe original code restoration differs");
+    }
+    private static java.math.BigInteger unsignedWord(long value){return new java.math.BigInteger(Long.toUnsignedString(value));}
+    private static java.math.BigInteger littleUnsigned(byte[] bytes,int offset,int length){byte[] big=new byte[length];for(int i=0;i<length;i++)big[length-1-i]=bytes[offset+i];return new java.math.BigInteger(1,big);}
     private static void setRegisters(int tid,byte[] exact)throws IOException{
         int extent=auditArchitecture()==0xc000003e?216:272;if(exact.length!=extent)throw new IOException("Actual target register restore extent differs");
         try(ResourceScope scope=ResourceScope.newConfinedScope()){
@@ -102,6 +152,13 @@ final class R8LinuxSyscallTrace {
         return new Breakpoint(address,original);
     }
     static long breakpointAddress(int tid)throws IOException{return Math.subtractExact(programCounter(tid),auditArchitecture()==0xc000003e?1:0);}
+    static int breakpointSignalCode(int tid)throws IOException{
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            MemorySegment info=MemorySegment.allocateNative(128,8,scope);
+            if(trace(0x4202,tid,0,info.address())!=0||MemoryAccess.getIntAtOffset(info,0)!=5)throw new IOException("Actual breakpoint signal information unavailable");
+            int code=MemoryAccess.getIntAtOffset(info,8);if(code!=1&&code!=128)throw new IOException("Actual native call stop is not a kernel breakpoint");return code;
+        }
+    }
     /** An independently trapped private call, with its actual ABI arguments and return site. */
     record CallbackCall(long address,long continuation,long stack,long context,long plan,long arguments,long result,byte[] registers){
         CallbackCall{registers=registers.clone();}

@@ -351,6 +351,8 @@ final class R8LinuxGuard implements Provider {
         Map<String,Object> queryLoader(long function,long linkMap,int request,R8NativeLedgerBootstrap.Region scratch)throws IOException{return meter.loaderQuery(function,linkMap,request,scratch);}
         byte[] publishLoaderAnchor(long address,byte[] exact,byte[] virgin,String mappingLine)throws IOException{return meter.publishLoaderAnchor(address,exact,virgin,mappingLine);}
         Map<String,Object> installServiceCallbacks(List<R8LinuxLinkMeter.ServiceCallback> selected)throws IOException{return meter.installServiceCallbacks(selected);}
+        R8GuardChannel.Ref installNativeCall(R8LinuxLinkMeter.NativeCallPlan call)throws IOException{return meter.installNativeCall(call);}
+        void installNativeImageWitness(R8LinuxStartupCoordinator.Target target,R8GuardChannel.Ref loadedBarrier,R8SymbolJson.Checkpoint check)throws IOException{meter.installNativeImageWitness(target,loadedBarrier,check);}
     }
 
     private static final class LinuxSession implements Session {

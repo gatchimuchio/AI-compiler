@@ -126,7 +126,14 @@ final class R8NativeConsumerCaller {
         ContentRef object=store.putBytes(prefix+"-caller-object","application/octet-stream",written.bytes());byte[] actual=store.readVerified(object);
         Map<String,Object> observation=R8ObjectWriter.read(target,actual,budget.cap("artifact_bytes"),check);require(Arrays.equals(Json.canonicalBytes(written.expectedObservation(),budget.cap("per_file_bytes")),Json.canonicalBytes(observation,budget.cap("per_file_bytes"))),"Independent native consumer object readback differs");
         ContentRef machineRef=evidence("caller-machine",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_MACHINE","source_ref",source.wire(),"frame_ref",frameRef.wire(),"instructions",body.stream().map(Instruction::wire).toList(),"relocation_intents",relocations.stream().map(R8ObjectModel.Relocation::intent).toList(),"machine_bytes_sha256",Archive.sha256(bytes),"before_call_offset",Long.toString(beforeAddress),"after_call_offset",Long.toString(afterAddress)));
-        ContentRef abiPlan=evidence("caller-abi",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_WITNESS_PLAN","target_id",target.id,"abi",R8Product.current().target(target).abi(),"signature_ref",input.signature().wire(),"result_type_id",function.signature().resultType()==null?"void":function.signature().resultType().id(),"required_checks",List.of("ARGUMENT_CLASS","RETURN_CLASS","LAYOUT","STACK_ALIGNMENT","NONVOLATILE_GP","NONVOLATILE_FP_CONTROL","CALL_CONVENTION"),"actual_caller_source_ref",source.wire(),"actual_caller_machine_ref",machineRef.wire(),"actual_caller_object_ref",object.wire(),"before_call_symbol",nativeName("aic_consumer_before_call"),"after_call_symbol",nativeName("aic_consumer_after_call"),"actual_argument_registers",arguments.registers().stream().map(a->carrierEvidence(Json.obj("register_id",a.name(),"bank",a.bank(),"width_bits",Integer.toString(a.width())),a.bits(),a.pointerSlot())).toList(),"actual_argument_stack",arguments.stack().stream().map(a->carrierEvidence(Json.obj("offset",Long.toString(a.offset()),"size",Integer.toString(a.bytes())),a.bits(),a.pointerSlot())).toList(),"actual_return_placement",placement.get("returns"),"actual_hidden_return_placement",placement.get("hidden_return"),"actual_copy_regions",arguments.copies().stream().map(c->Json.obj("parameter_id",c.parameter(),"offset",Long.toString(physicalFrame.slot(c.slot()).offset()),"size",Integer.toString(c.bytes()),"alignment",Long.toString(c.alignment()),"return_buffer",c.returned(),"native_layout_ref",c.layout().wire(),"initial_bits_hex",c.bits().toString(16))).toList()));
+        var returnType=function.signature().resultType();
+        ContentRef returnLayout=returnLayout(placement,returnType);
+        var typePopulation=new LinkedHashMap<String,Object>();
+        if(returnType!=null)retainReturnType(context.accepted().graph(),returnType,typePopulation);
+        ContentRef logicalReturn=evidence("caller-return-types",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_RETURN_TYPES","signature_ref",input.signature().wire(),"typed_ir_ref",context.accepted().typedRef().wire(),"actual_caller_source_ref",source.wire(),"result_type_id",returnType==null?"void":returnType.id(),"types",typePopulation));
+        ContentRef placementRef=ContentRef.read(store.readJson(export.physical()).get("actual_native_placement_ref"));
+        store.verifyPresent(placementRef);
+        ContentRef abiPlan=evidence("caller-abi",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_WITNESS_PLAN","target_id",target.id,"abi",R8Product.current().target(target).abi(),"signature_ref",input.signature().wire(),"result_type_id",function.signature().resultType()==null?"void":function.signature().resultType().id(),"required_checks",List.of("ARGUMENT_CLASS","RETURN_CLASS","LAYOUT","STACK_ALIGNMENT","NONVOLATILE_GP","NONVOLATILE_FP_CONTROL","CALL_CONVENTION"),"actual_caller_source_ref",source.wire(),"actual_caller_machine_ref",machineRef.wire(),"actual_caller_object_ref",object.wire(),"before_call_symbol",nativeName("aic_consumer_before_call"),"after_call_symbol",nativeName("aic_consumer_after_call"),"actual_argument_registers",arguments.registers().stream().map(a->carrierEvidence(Json.obj("register_id",a.name(),"bank",a.bank(),"width_bits",Integer.toString(a.width())),a.bits(),a.pointerSlot())).toList(),"actual_argument_stack",arguments.stack().stream().map(a->carrierEvidence(Json.obj("offset",Long.toString(a.offset()),"size",Integer.toString(a.bytes())),a.bits(),a.pointerSlot())).toList(),"actual_native_placement_ref",placementRef.wire(),"actual_result_native_layout_ref",returnLayout.wire(),"actual_result_type_population_ref",logicalReturn.wire(),"actual_return_placement",placement.get("returns"),"actual_hidden_return_placement",placement.get("hidden_return"),"actual_copy_regions",arguments.copies().stream().map(c->Json.obj("parameter_id",c.parameter(),"offset",Long.toString(physicalFrame.slot(c.slot()).offset()),"size",Integer.toString(c.bytes()),"alignment",Long.toString(c.alignment()),"return_buffer",c.returned(),"native_layout_ref",c.layout().wire(),"initial_bits_hex",c.bits().toString(16))).toList()));
         Map<String,R8StaticLinker.Linkage> linkage=new LinkedHashMap<>();for(var symbol:symbols)if(!symbol.binding().equals("LOCAL"))linkage.put(symbol.id(),new R8StaticLinker.Linkage(symbol.id().equals(callee)?dependencyVersion:"1",installation.abi().sha256(),symbol.id().equals(callee)?input.signature().sha256():export.physical().sha256(),symbol.id().equals(callee),false,symbol.id().equals(callee)?dependencyId:null));
         ContentRef format=retainFormat(object,actual,written,observation,machineRef,frameRef,installation.abiProfile(),
                 Json.object(store.readJson(export.owner().emitted().formatRef()).get("format_profile")),dependencyLock,input.signature());
@@ -216,6 +223,36 @@ final class R8NativeConsumerCaller {
     }
     private Map<String,Object> carrierEvidence(Map<String,Object> row,BigInteger bits,String pointerSlot){Map<String,Object> actual=new LinkedHashMap<>(row);if(pointerSlot==null)actual.put("bits_hex",bits.toString(16));else actual.put("call_sp_relative_pointer",Long.toString(physicalFrame.slot(pointerSlot).offset()));return actual;}
 
+    private ContentRef returnLayout(Map<String,Object> placement,R8TypedCore.Type type){
+        var pieces=new ArrayList<Map<String,Object>>();
+        for(Object raw:Json.array(placement.get("returns")))pieces.add(Json.object(raw));
+        if(placement.get("hidden_return")!=null)pieces.add(Json.object(placement.get("hidden_return")));
+        if(type==null||type.isVoid()){
+            require(pieces.isEmpty(),"Void native return has nonempty ABI placement");
+            return ContentRef.notCreated("Void native return does not have an ABI value layout");
+        }
+        if(pieces.isEmpty())return ContentRef.notCreated("No carrier exists for the selected empty native return");
+        ContentRef layout=ContentRef.read(pieces.get(0).get("native_layout_ref"));store.verifyPresent(layout);
+        for(var piece:pieces)require(type.id().equals(piece.get("type_id"))&&layout.wire().equals(piece.get("native_layout_ref")),"Actual return ABI piece layout differs");
+        return layout;
+    }
+    private void retainReturnType(R8TypedCore.Graph graph,R8TypedCore.Type type,Map<String,Object> byId){
+        check.check();if(byId.containsKey(type.id()))return;
+        var row=new LinkedHashMap<String,Object>();
+        row.put("type_id",type.id());row.put("kind",type.kind().name());row.put("declaration",R8ForeignBinding.wire(type.syntax()));
+        switch(type.kind()){
+            case INT->{row.put("width_bits",Integer.toString(type.width()));row.put("signed",type.signed());}
+            case FLOAT->row.put("width_bits",Integer.toString(type.width()));
+            case BOOL->row.put("width_bits","1");
+            case ARRAY,VECTOR->{row.put("element_type_id",type.elementTypeId());row.put("element_count",type.field(type.kind()==R8TypedCore.TypeKind.ARRAY?"length":"lane_count"));}
+            case RECORD,TUPLE,UNION,VARIANT->{row.put("components",type.components().stream().map(c->Json.obj("id",c.id(),"type_id",c.typeId(),"tag",c.tag()==null?null:c.tag().toString())).toList());if(type.kind()==R8TypedCore.TypeKind.VARIANT)row.put("tag_type_id",type.field("tag_type"));}
+            default->{}
+        }
+        byId.put(type.id(),row);
+        if(type.kind()==R8TypedCore.TypeKind.ARRAY||type.kind()==R8TypedCore.TypeKind.VECTOR)retainReturnType(graph,graph.type(type.elementTypeId()),byId);
+        if(type.kind()==R8TypedCore.TypeKind.VARIANT)retainReturnType(graph,graph.type(type.field("tag_type")),byId);
+        for(var component:type.components())if(component.typeId()!=null)retainReturnType(graph,graph.type(component.typeId()),byId);
+    }
     private int nativeBytes(Map<String,Object> nativeType){long bytes=R8Budget.unsigned(nativeType.get("size"));require(bytes<=Math.min(budget.cap("native_memory"),budget.cap("per_file_bytes"))&&bytes<=Integer.MAX_VALUE/8,"Actual native consumer value extent exceeds bounded image");require("LE".equals(nativeType.get("endian")),"Actual native consumer byte order differs");return Math.toIntExact(bytes);}
     private BigInteger nativeBits(R8TypedCore.Graph graph,R8LogicalValue.Value value,Map<String,Object> layout){
         require("NativeAbiLayout".equals(layout.get("kind"))&&value.type().id().equals(layout.get("logical_type_id")),"Actual logical to native consumer layout differs");
