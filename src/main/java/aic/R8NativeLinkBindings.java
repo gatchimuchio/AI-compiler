@@ -300,6 +300,9 @@ final class R8NativeLinkBindings {
                                         &&selected.dependency().proof().wire().equals(plan.get("dependency_ref")),"Actual emitted Windows data import slot plan differs");
                     }else {
                         require(symbol.name().equals(selected.nativeSymbol().nativeName()),"Actual emitted native import name differs from locked native declaration");
+                        if(Boolean.TRUE.equals(symbol.attributes().get("native_import_static"))){
+                            validateStaticNativeImport(store,target,selected,symbol,input,locks,check);
+                        }
                         if(Boolean.TRUE.equals(symbol.attributes().get("native_import_got"))){
                             String kind=R8TypedCore.text(selected.declaration().syntax(),"kind");
                             require(target!=Target.T_WX&&target!=Target.T_WA&&symbol.visibility().equals("DEFAULT")
@@ -400,6 +403,62 @@ final class R8NativeLinkBindings {
         }
         Linkage linkage=new Linkage(version,abi,signature,input.required(),weakGuarded,dependency);
         return new NativeDeclaration(owner,symbol,input,logicalId,logicalName,signature,linkage,declaration,dependency);
+    }
+
+    /** A direct address must bind an actual static definition, never a DLL import slot or an unindexed member. */
+    private static void validateStaticNativeImport(R8EvidenceStore store,Target target,R8ModuleResolver.Import selected,
+            Symbol symbol,R8ObjectWriter.SymbolInput input,Map<String,ActualLock> locks,Checkpoint check){
+        check.check();
+        boolean windows=target==Target.T_WX||target==Target.T_WA;
+        boolean elf=target==Target.T_LX||target==Target.T_LA||target==Target.T_LR;
+        String kind=R8TypedCore.text(selected.declaration().syntax(),"kind");
+        var nativeSymbol=selected.nativeSymbol();
+        require(nativeSymbol!=null&&(windows||elf&&Set.of("HIDDEN","PROTECTED").contains(nativeSymbol.visibility()))
+                &&"STATIC".equals(R8TypedCore.text(selected.dependency().declaration().syntax(),"kind"))
+                &&(kind.equals("DATA")&&symbol.kind().equals("OBJECT")||kind.equals("FUNCTION")&&symbol.kind().equals("FUNCTION"))
+                &&symbol.visibility().equals(nativeSymbol.visibility())&&symbol.name().equals(nativeSymbol.nativeName())
+                &&!Boolean.TRUE.equals(symbol.attributes().get("native_import_pointer_slot"))
+                &&!Boolean.TRUE.equals(symbol.attributes().get("native_import_got")),
+                "Actual direct native import target, kind or visibility differs");
+        ContentRef ref=ContentRef.read(symbol.attributes().get("native_import_static_ref"));
+        store.verifyPresent(ref);
+        Map<String,Object> plan=store.readJson(ref);
+        require("NATIVE_STATIC_IMPORT_ADDRESS_PLAN".equals(plan.get("kind"))&&"COMPILE_PLAN".equals(plan.get("state"))
+                &&target.id.equals(plan.get("target"))&&symbol.id().equals(plan.get("symbol_id"))
+                &&symbol.name().equals(plan.get("native_symbol_name"))&&kind.equals(plan.get("import_kind"))
+                &&nativeSymbol.visibility().equals(plan.get("native_visibility"))
+                &&nativeSymbol.declaration().wire().equals(plan.get("native_declaration_ref"))
+                &&selected.evidence().wire().equals(plan.get("import_resolution_ref"))
+                &&selected.dependency().proof().wire().equals(plan.get("dependency_ref"))
+                &&input.dependency().equals(selected.dependency().proof()),
+                "Actual direct native import plan differs from its resolved declaration");
+        ActualLock locked=locks.get(dependencyId(selected.dependency()));
+        require(locked!=null&&locked.lock().kind().equals("STATIC")
+                &&Set.of("ARCHIVE","IMPORT_LIBRARY").contains(locked.role())
+                &&locked.artifact().equals(selected.dependency().artifact())
+                &&locked.proof().equals(selected.dependency().lock())
+                &&locked.resolution().equals(selected.dependency().proof()),
+                "Actual direct native import lacks its exact locked archive");
+        Map<String,Object> archive=locked.observation();
+        Set<String> importMembers=new HashSet<>();
+        for(Object raw:Json.array(archive.getOrDefault("long_form_import_bindings",List.of()))){
+            check.check();importMembers.add(String.valueOf(Json.object(raw).get("member_header_offset")));
+        }
+        List<Map<String,Object>> members=Json.array(archive.get("members")).stream().map(Json::object).toList();
+        boolean found=false;
+        for(Object raw:Json.array(archive.get("primary_index"))){
+            check.check();Map<String,Object> entry=Json.object(raw);
+            if(!symbol.name().equals(entry.get("symbol")))continue;
+            int ordinal=Math.toIntExact(Long.parseLong(String.valueOf(entry.get("member_ordinal"))));
+            require(ordinal>=0&&ordinal<members.size(),"Actual native archive index member is out of bounds");
+            Map<String,Object> member=members.get(ordinal);
+            String offset=String.valueOf(entry.get("member_header_offset"));
+            require(offset.equals(String.valueOf(member.get("header_offset")))&&"OBJECT".equals(member.get("member_kind"))
+                    &&!importMembers.contains(offset)&&Json.array(member.get("eligible_symbols")).contains(symbol.name()),
+                    "Actual direct native import resolves to a DLL import or invalid archive member");
+            found=true;
+        }
+        require(found,"Actual direct native import is absent from the locked archive index");
     }
 
 
