@@ -25,7 +25,7 @@ final class R8NativeStartupEntry {
         Binding{Objects.requireNonNull(call);Objects.requireNonNull(function);Objects.requireNonNull(symbol);Objects.requireNonNull(frame);Objects.requireNonNull(selection);Objects.requireNonNull(physicalSignature);}
     }
     /** Actual request-selected artifact/module/entry, including the explicit absence of startup on a library or dependency object. */
-    record Selection(R8IntentPlanner.Plan intent,boolean primaryModule,Binding binding,Provider provider){
+    record Selection(R8NativeCompilation.Intent intent,boolean primaryModule,Binding binding,Provider provider){
         Selection{Objects.requireNonNull(intent);boolean selected=intent.emittedKind()==ArtifactKind.EXE&&primaryModule;if(selected!=(binding!=null&&provider!=null))throw unavailable("Actual executable startup selection differs");if(!selected&&(binding!=null||provider!=null))throw unavailable("Unexpected startup body for non-entry module");}
         boolean selected(){return intent.emittedKind()==ArtifactKind.EXE&&primaryModule;}
     }

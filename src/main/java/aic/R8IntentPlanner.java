@@ -99,13 +99,13 @@ final class R8IntentPlanner {
     record Plan(ContentRef requestEnvelope,ContentRef clauseMap,ContentRef operationGraph,ContentRef intentPlan,ContentRef decision,
                 R8Product.ArtifactKind emittedKind,OperationIds operationIds,List<Node> nodes,List<Diagnostic> diagnostics,
                 List<Diagnostic> deferredDiagnostics,List<Map<String,Object>> questions,Status status,boolean allRequestedReady,
-                Map<String,EffectAdmission> effectAdmissions){
+                Map<String,EffectAdmission> effectAdmissions) implements R8NativeCompilation.Intent {
         Plan{
             nodes=List.copyOf(nodes);diagnostics=List.copyOf(diagnostics);deferredDiagnostics=List.copyOf(deferredDiagnostics);
             questions=questions.stream().map(R8RequestIntake::fixed).toList();
             effectAdmissions=Map.copyOf(effectAdmissions);
         }
-        boolean readyForAuthorization(){return status==Status.PASS&&intentPlan.present();}
+        @Override public boolean readyForAuthorization(){return status==Status.PASS&&intentPlan.present();}
     }
 
     private final RunIdentity identity;

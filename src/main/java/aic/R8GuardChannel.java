@@ -39,6 +39,7 @@ final class R8GuardChannel {
     static final long MAX_HEARTBEAT_GAP_NS = 500_000_000L;
     private static final String PROVIDER_SCHEMA = "DP20_RevisedProviderProtocol.schema.json";
     private static final String GUARD_SCHEMA = "DP20_RevisedGuardProtocol.schema.json";
+    private static final String SLOT_PROTOCOL = "AIC.InternalWorkerArtifactReservation/1";
 
     enum Kind { CONTROLLER, WORKER }
     enum Command {
@@ -144,6 +145,37 @@ final class R8GuardChannel {
         ReplyProof { Objects.requireNonNull(effect); nonempty(observationIdentity); }
     }
 
+    /** Internal staging allocation on the inherited worker transport. The adopted guard
+     * commands and their schemas remain unchanged. No effect start is authorized here. */
+    record SlotRequest(long sequence,String requestId,String sessionId,Ref binding,String artifactId,
+                       String mediaType,long bytes,boolean metadata) {
+        SlotRequest {
+            nonempty(requestId);nonempty(sessionId);nonempty(artifactId);nonempty(mediaType);
+            Objects.requireNonNull(binding);
+            if(sequence<0||bytes<0||metadata&&!mediaType.equals("application/json"))throw invalid("Invalid internal staging allocation");
+        }
+        Map<String,Object> wire(){return Json.obj("protocol",SLOT_PROTOCOL,"frame_kind","WORKER_SLOT_REQUEST","sequence",Long.toString(sequence),
+                "request_id",requestId,"session_id",sessionId,"binding_ref",binding.wire(),"artifact_id",artifactId,
+                "media_type",mediaType,"bytes",Long.toString(bytes),"metadata",metadata);}
+        static SlotRequest read(Map<String,Object> m){
+            if(!SLOT_PROTOCOL.equals(m.get("protocol"))||!m.keySet().equals(Set.of("protocol","frame_kind","sequence","request_id","session_id","binding_ref","artifact_id","media_type","bytes","metadata"))||!(m.get("metadata") instanceof Boolean metadata))throw invalid("Invalid internal staging request frame");
+            return new SlotRequest(dec(m.get("sequence")),text(m,"request_id"),text(m,"session_id"),ref(m,"binding_ref"),
+                    text(m,"artifact_id"),text(m,"media_type"),dec(m.get("bytes")),metadata);
+        }
+    }
+    record SlotReply(long sequence,String requestId,String sessionId,Map<String,Object> permit,String errorCode) {
+        SlotReply {
+            nonempty(requestId);nonempty(sessionId);permit=immutableObject(permit);
+            if(sequence<0||errorCode==null&&permit.isEmpty()||errorCode!=null&&!permit.isEmpty())throw invalid("Invalid internal staging reply");
+        }
+        Map<String,Object> wire(){return Json.obj("protocol",SLOT_PROTOCOL,"frame_kind","WORKER_SLOT_RESPONSE","sequence",Long.toString(sequence),
+                "request_id",requestId,"session_id",sessionId,"permit",permit,"error_code",errorCode);}
+        static SlotReply read(Map<String,Object> m){
+            if(!SLOT_PROTOCOL.equals(m.get("protocol"))||!m.keySet().equals(Set.of("protocol","frame_kind","sequence","request_id","session_id","permit","error_code"))||m.get("error_code")!=null&&!(m.get("error_code") instanceof String))throw invalid("Invalid internal staging reply frame");
+            return new SlotReply(dec(m.get("sequence")),text(m,"request_id"),text(m,"session_id"),object(m.get("permit")),(String)m.get("error_code"));
+        }
+    }
+
     /**
      * Actual trusted supervisor/launcher implements these methods, inaccessible from public API
      * or model payload. Authenticate the private OS peer independently of nonce; authorize actual
@@ -159,6 +191,9 @@ final class R8GuardChannel {
         void verifyEvent(Event event, Scope scope, PeerBinding peer);
         void retainFrame(String direction, byte[] exactUtf8Body, Scope scope, PeerBinding peer);
         void requestProtectiveStop(Scope scope, PeerBinding peer, String reason);
+        default Map<String,Object> reserveWorkerArtifact(SlotRequest request,Scope scope,PeerBinding peer,long deadline){
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual supervised staging allocator unavailable");
+        }
     }
 
     interface Handler { HandlerReply execute(Request request, long absoluteDeadlineNanos); }
@@ -319,6 +354,22 @@ final class R8GuardChannel {
             run.attach(scope);
         }
         String sessionId() { synchronized (run) { return session; } }
+
+        void prepareSlot(SlotRequest q){
+            synchronized(run){
+                if(scope.kind()!=Kind.WORKER||closed||pending!=null||session==null||run.stopped||run.unknown||run.workerDone||
+                        q.sequence()<=lastRequest||requestIds.size()>=peer.maximumRequests()||!requestIds.add(q.requestId()))
+                    throw invalid("Invalid or unavailable internal worker allocation session");
+                same(session,q.sessionId(),"internal staging session");same(scope.workerBinding(),q.binding(),"internal staging binding");
+                lastRequest=q.sequence();
+            }
+        }
+        void acceptSlot(SlotRequest q,SlotReply r){
+            synchronized(run){
+                if(scope.kind()!=Kind.WORKER||r.sequence()!=q.sequence()||r.sequence()<=lastResponse||!q.requestId().equals(r.requestId()))throw invalid("Uncorrelated internal staging response");
+                same(session,r.sessionId(),"internal staging response session");lastResponse=r.sequence();
+            }
+        }
 
         void prepare(Request q) {
             synchronized (run) {
@@ -813,12 +864,14 @@ final class R8GuardChannel {
 
     static final class Client extends Endpoint {
         private final ArrayBlockingQueue<Received> inbound = new ArrayBlockingQueue<>(MAX_PENDING_FRAMES);
+        private final ArrayBlockingQueue<SlotReply> slotInbound=new ArrayBlockingQueue<>(1);
         private final AtomicBoolean busy = new AtomicBoolean();
         private final String nonce;
         private final ScheduledExecutorService watchdog;
         private volatile long lastHeartbeat = System.nanoTime();
         private volatile AtomicInteger currentSend;
         private volatile Request currentRequest;
+        private volatile SlotRequest currentSlot;
         private volatile boolean heartbeatRequired;
         private long nextSequence;
 
@@ -844,6 +897,32 @@ final class R8GuardChannel {
 
         Response request(Command command, Map<String, Object> body, Ref deadlineGrant, long deadline) {
             return requestWithId(upcomingRequestId(), command, body, deadlineGrant, deadline);
+        }
+
+        Map<String,Object> reserveWorkerArtifact(String artifactId,String mediaType,long bytes,boolean metadata,long deadline){
+            if(!busy.compareAndSet(false,true))throw invalid("Only one outstanding private request is permitted");
+            AtomicInteger sent=new AtomicInteger();SlotRequest request=null;boolean prepared=false;
+            try{
+                if(ended()||System.nanoTime()>=deadline)throw invalid("Internal staging allocation unavailable");
+                synchronized(this){
+                    if(nextSequence==Long.MAX_VALUE)throw invalid("Guard request sequence exhausted");
+                    request=new SlotRequest(nextSequence,upcomingRequestId(),state.sessionId(),scope.workerBinding(),artifactId,mediaType,bytes,metadata);nextSequence++;
+                }
+                state.prepareSlot(request);prepared=true;currentSlot=request;currentSend=sent;
+                send(request.wire(),deadline,sent);
+                long remaining=deadline-System.nanoTime();if(remaining<=0)throw new TimeoutException();
+                SlotReply reply=null;
+                while(reply==null){
+                    if(ended())throw stoppedFailure("Internal staging allocation channel closed",request.requestId());
+                    remaining=deadline-System.nanoTime();if(remaining<=0)throw new TimeoutException();
+                    reply=slotInbound.poll(Math.min(remaining,100_000_000L),TimeUnit.NANOSECONDS);
+                }
+                if(reply.errorCode()!=null){prepared=false;throw new AicException(reply.errorCode(),"Actual supervisor refused staging reservation");}
+                return reply.permit();
+            }catch(InterruptedException e){Thread.currentThread().interrupt();if(prepared)stopChannel("Internal staging allocation interrupted",sent.get()>0,request.requestId());throw stoppedFailure("Internal staging allocation interrupted",request==null?null:request.requestId());}
+            catch(IOException|TimeoutException e){stopChannel("Internal staging allocation observation unavailable",sent.get()>0,request==null?null:request.requestId());throw stoppedFailure("Internal staging allocation observation unavailable",request==null?null:request.requestId());}
+            catch(RuntimeException e){if(prepared&&!ended())stopChannel("Internal staging allocation correlation failed",sent.get()>0,request.requestId());throw e;}
+            finally{currentSlot=null;currentSend=null;busy.set(false);}
         }
 
         /** The caller may pin this exact request ID in a CommitTicket or FailureEvidenceTicket before transmission. */
@@ -894,6 +973,11 @@ final class R8GuardChannel {
                         Event event = Event.read(m); authority.verifyEvent(event, scope, peer); state.acceptEvent(event);
                         if (event.kind().equals("HEARTBEAT")) lastHeartbeat = System.nanoTime();
                         stopForEvent(event);
+                    } else if (text(m,"frame_kind").equals("WORKER_SLOT_RESPONSE")){
+                        SlotRequest request=currentSlot;AtomicInteger actualSend=currentSend;
+                        if(!busy.get()||request==null||actualSend==null||actualSend.get()<=0)throw invalid("Unsolicited internal staging response");
+                        SlotReply reply=SlotReply.read(m);state.acceptSlot(request,reply);
+                        if(!slotInbound.offer(reply))throw invalid("Duplicate internal staging response");
                     } else if (text(m, "frame_kind").equals("RESPONSE")) {
                         AtomicInteger actualSend = currentSend;
                         Request request = currentRequest;
@@ -936,10 +1020,22 @@ final class R8GuardChannel {
             Request request = null; boolean dispatched = false;
             try {
                 if (ended()) throw failure == null ? new ChannelFailure("Guard server closed", false, null) : failure;
-                Future<byte[]> incoming = reads.submit(framing::read);
-                byte[] bytes = await(incoming, deadline);
-                authority.retainFrame("INBOUND", bytes.clone(), scope, peer);
-                Map<String, Object> m = decode(bytes);
+                Map<String,Object> m;
+                while(true){
+                    Future<byte[]> incoming=reads.submit(framing::read);byte[] bytes=await(incoming,deadline);
+                    authority.retainFrame("INBOUND",bytes.clone(),scope,peer);m=decode(bytes);
+                    if(!text(m,"frame_kind").equals("WORKER_SLOT_REQUEST"))break;
+                    SlotRequest slot=SlotRequest.read(m);state.prepareSlot(slot);
+                    SlotReply reply;
+                    try{
+                        Map<String,Object> permit=authority.reserveWorkerArtifact(slot,scope,peer,deadline);
+                        reply=new SlotReply(slot.sequence(),slot.requestId(),slot.sessionId(),permit,null);
+                    }catch(AicException failure){
+                        if(failure.getSuppressed().length!=0)throw failure;
+                        reply=new SlotReply(slot.sequence(),slot.requestId(),slot.sessionId(),Map.of(),failure.code());
+                    }
+                    state.acceptSlot(slot,reply);send(reply.wire(),deadline,new AtomicInteger());
+                }
                 if (!text(m, "frame_kind").equals("REQUEST")) throw invalid("Server received nonrequest frame");
                 request = Request.read(m); long exactDeadline = authorize(request, deadline); state.prepare(request);
                 Request actualRequest = request;
@@ -1056,6 +1152,8 @@ final class R8GuardChannel {
         return bytes;
     }
     private static void validateFrame(Map<String, Object> m) {
+        if("WORKER_SLOT_REQUEST".equals(m.get("frame_kind"))){SlotRequest.read(m);return;}
+        if("WORKER_SLOT_RESPONSE".equals(m.get("frame_kind"))){SlotReply.read(m);return;}
         String definition = switch (text(m, "frame_kind")) {
             case "REQUEST" -> "RequestFrame";
             case "RESPONSE" -> "ResponseFrame";

@@ -221,7 +221,11 @@ final class R8NativeFunctionTransport {
     R8NativeOrdinaryLoanEntry.EntryRows ordinaryEntryRows(R8WordBuilder builder){return entered(builder).ordinaryLoans();}
     R8NativeDynamicLoanEntry.EntryRows dynamicEntryRows(R8WordBuilder builder){return entered(builder).dynamicLoans();}
     R8NativeDynamicReadLoans.Binding dynamicReadRegistry(R8WordBuilder builder){return entered(builder).dynamicReadRegistry();}
-    void enter(R8WordBuilder b,Function function,Registers values,NativeContext context,Label preflightFailure,Label unknown){checkpoint.check();FunctionEntry entry=entry(function);EntryBinding binding=bound(function);if(active.containsKey(b))throw invalid("Duplicate private function entry construction");EntryFrames frames=R8NativeValueFrame.validateFunctionEntry(b,context,entry,binding.runtimeProfileDigest(),binding.liveMask(),binding.admission(),preflightFailure);List<Slot> decoded=R8NativeValueFrame.loadFrame(b,graph,frames.arguments(),preflightFailure);List<Slot> actual=List.copyOf(authority.enter(b,context,entry,frames,decoded,preflightFailure,unknown));if(actual.size()!=decoded.size())throw invalid("Actual private entry argument population differs");for(int i=0;i<actual.size();i++){preservePacket(b,graph,decoded.get(i),actual.get(i),unknown);Slot destination=values.get(decoded.get(i).id().kind(),decoded.get(i).id().id());copy(b,actual.get(i),destination);}protectedCalls.enter(b,context,entry,frames,unknown);R8NativeOrdinaryLoanEntry.EntryRows loans=null;if(R8NativeOrdinaryLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);loans=R8NativeOrdinaryLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority.enteredOrdinaryLoans(b,context,entry,frames,actual,unknown)),unknown);}R8NativeImmutableLoanEntry.EntryRows immutableLoans=null;if(R8NativeImmutableLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);immutableLoans=R8NativeImmutableLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority.enteredImmutableLoans(b,context,entry,frames,actual,unknown)),unknown);}R8NativeDynamicLoanEntry.EntryRows dynamicLoans=null;if(R8NativeDynamicLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);dynamicLoans=R8NativeDynamicLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority.enteredDynamicLoans(b,context,entry,frames,actual,unknown)),unknown);}EnteredCapability capabilityLoans=captureCapabilityLoans(b,context,entry,frames,actual,unknown);R8NativeDynamicReadLoans.Binding dynamicReadRegistry=null;
+    void enter(R8WordBuilder b,Function function,Registers values,NativeContext context,Label preflightFailure,Label unknown){checkpoint.check();FunctionEntry entry=entry(function);EntryBinding binding=bound(function);if(active.containsKey(b))throw invalid("Duplicate private function entry construction");EntryFrames frames=R8NativeValueFrame.validateFunctionEntry(b,context,entry,binding.runtimeProfileDigest(),binding.liveMask(),binding.admission(),preflightFailure);List<Slot> decoded=R8NativeValueFrame.loadFrame(b,graph,frames.arguments(),preflightFailure);
+        // The exact committed packet/entry receipt was independently checked above. Plain copyable
+        // values have no dependent runtime identity to adopt from the caller.
+        List<Slot> actual=decoded.stream().allMatch(value->plain(graph,value))?decoded:List.copyOf(authority.enter(b,context,entry,frames,decoded,preflightFailure,unknown));
+        if(actual.size()!=decoded.size())throw invalid("Actual private entry argument population differs");for(int i=0;i<actual.size();i++){preservePacket(b,graph,decoded.get(i),actual.get(i),unknown);Slot destination=values.get(decoded.get(i).id().kind(),decoded.get(i).id().id());copy(b,actual.get(i),destination);}protectedCalls.enter(b,context,entry,frames,unknown);R8NativeOrdinaryLoanEntry.EntryRows loans=null;if(R8NativeOrdinaryLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);loans=R8NativeOrdinaryLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority.enteredOrdinaryLoans(b,context,entry,frames,actual,unknown)),unknown);}R8NativeImmutableLoanEntry.EntryRows immutableLoans=null;if(R8NativeImmutableLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);immutableLoans=R8NativeImmutableLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority.enteredImmutableLoans(b,context,entry,frames,actual,unknown)),unknown);}R8NativeDynamicLoanEntry.EntryRows dynamicLoans=null;if(R8NativeDynamicLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);dynamicLoans=R8NativeDynamicLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority.enteredDynamicLoans(b,context,entry,frames,actual,unknown)),unknown);}EnteredCapability capabilityLoans=captureCapabilityLoans(b,context,entry,frames,actual,unknown);R8NativeDynamicReadLoans.Binding dynamicReadRegistry=null;
         if(R8NativeDynamicReadLoans.needed(entry)){var env=managed.actual(b,context,unknown);var material=Objects.requireNonNull(authority.enteredDynamicReadRegistry(b,context,entry,frames,unknown));dynamicReadRegistry=R8NativeDynamicReadLoans.capture(b,env,entry,frames,material,unknown);}
         protectedCalls.entryReady(b,context,unknown);
         DepthExit depthExit=new DepthExit(b.literal(0),b.literal(2),b.literal(0));active.put(b,new Entered(entry,frames,actual,loans,immutableLoans,dynamicLoans,capabilityLoans,dynamicReadRegistry,depthExit));}
@@ -241,7 +245,7 @@ final class R8NativeFunctionTransport {
     /** Protected boundary preparation may rebind authenticated handles, but cannot alter logical scalar bits or active selectors. */
     static void preserveBits(R8WordBuilder b,Graph graph,Slot source,Slot receiving,Label invalid){
         if(source==null||receiving==null){if(source!=receiving)throw invalid("Exact boundary value/void population differs");return;}
-        Slot recipient=R8NativeValueFrame.rebind(receiving,source.id(),source.type(),source.pieces());
+        Slot recipient=boundaryRebind(graph,source,receiving);
         List<Reg> before=R8NativeValueLowering.snapshotActive(b,graph,source,invalid),after=R8NativeValueLowering.snapshotActive(b,graph,recipient,invalid);
         for(int i=0;i<source.pieces().size();i++){
             var piece=source.pieces().get(i);
@@ -253,11 +257,47 @@ final class R8NativeFunctionTransport {
     /** The sealed private frame already names actual receiving carriers. Entry/receipt can bind them, but cannot substitute another protected handle or data word. */
     static void preservePacket(R8WordBuilder b,Graph graph,Slot source,Slot receiving,Label invalid){
         if(source==null||receiving==null){if(source!=receiving)throw invalid("Actual sealed packet value/void differs");return;}
-        Slot recipient=R8NativeValueFrame.rebind(receiving,source.id(),source.type(),source.pieces());
+        Slot recipient=boundaryRebind(graph,source,receiving);
         List<Reg> before=R8NativeValueLowering.snapshotActive(b,graph,source,invalid),after=R8NativeValueLowering.snapshotActive(b,graph,recipient,invalid);
         for(int i=0;i<before.size();i++)equal(b,before.get(i),after.get(i),invalid);
     }
+    private static Slot boundaryRebind(Graph graph,Slot source,Slot receiving){
+        if(source.type()==receiving.type())return R8NativeValueFrame.rebind(receiving,source.id(),source.type(),source.pieces());
+        if(!plain(graph,source)||!plain(graph,receiving)||!sameType(source.type(),receiving.type())||source.pieces().size()!=receiving.pieces().size())
+            throw invalid("Actual cross-module boundary nominal type differs");
+        for(int i=0;i<source.pieces().size();i++){
+            var a=source.pieces().get(i);var c=receiving.pieces().get(i);
+            if(!sameType(a.type(),c.type())||a.byteOffset()!=c.byteOffset()||a.bitWidth()!=c.bitWidth()||!a.path().equals(c.path())||!a.representation().equals(c.representation()))throw invalid("Actual cross-module boundary piece differs");
+        }
+        return new Slot(source.id(),source.type(),source.pieces(),receiving.registers());
+    }
     private static void copy(R8WordBuilder b,Slot source,Slot destination){Slot mapped=R8NativeValueFrame.rebind(source,destination.id(),destination.type(),destination.pieces());R8NativeValueLowering.copy(b,destination.registers(),mapped.registers());}
+    private static boolean plainType(Graph graph,Type type){
+        if(type==null||!type.copyable()||type.linear())return false;
+        return switch(type.kind()){
+            case BOOL,INT,FLOAT->true;
+            case VECTOR,ARRAY->plainType(graph,graph.type(type.elementTypeId()));
+            case RECORD,TUPLE,UNION,VARIANT->type.components().stream().allMatch(c->c.typeId()==null||plainType(graph,graph.type(c.typeId())));
+            default->false;
+        };
+    }
+    private static boolean plain(Graph graph,Slot value){return value==null||plainType(graph,value.type());}
+    /** Rebind only independently resolved plain values across module-local type registries.
+     * The destination pieces are produced by the caller's accepted FunctionEntry. */
+    private Slot plainResult(Function caller,Graph owner,Slot source){
+        if(source==null||owner==graph)return source;
+        Type type=graph.type(source.type().id());if(!plainType(owner,source.type())||!plainType(graph,type)||!sameType(source.type(),type))throw invalid("Exact cross-module plain result type differs");
+        var pieces=entry(caller).transportPieces(source.id(),type);
+        if(pieces.size()!=source.pieces().size())throw invalid("Actual cross-module plain result piece count differs");
+        List<Reg> words=new ArrayList<>();
+        for(int i=0;i<pieces.size();i++){
+            var a=source.pieces().get(i);var target=pieces.get(i);checkpoint.check();
+            if(!sameType(a.type(),target.type())||a.byteOffset()!=target.byteOffset()||a.bitWidth()!=target.bitWidth()||!a.path().equals(target.path())||!a.representation().equals(target.representation()))throw invalid("Actual cross-module plain result representation differs");
+            words.add(source.registers().get(i));
+        }
+        return new Slot(source.id(),type,pieces,words);
+    }
+    private static boolean sameType(Type a,Type c){return c!=null&&a.id().equals(c.id())&&a.kind()==c.kind()&&R8ForeignBinding.wire(a.syntax()).equals(R8ForeignBinding.wire(c.syntax()));}
     private static String attrId(Node node,String name){Value v=R8SymbolCodec.content(node.attributes().field(name));return v instanceof RecordValue r?R8TypedCore.text(r,"id"):R8TypedCore.text(v);}
     private Signature signature(Node node){Signature expected=graph.signatures().get(attrId(node,node.opId().equals("call.indirect")?"expected_signature":"signature"));if(expected==null||!"DP09-PRIVATE-CALL".equals(expected.abi())||!expected.abi().equals(expected.callingConvention()))throw invalid("Actual private callable signature absent");return expected;}
     private static List<Slot> arguments(Node node,Registers values){List<Slot> result=new ArrayList<>();for(Value v:R8TypedCore.seq(node.operands().get(1)))result.add(values.reference(R8TypedCore.record(v)));return List.copyOf(result);}
@@ -492,7 +532,8 @@ final class R8NativeFunctionTransport {
         RetirementResult retired=retireKnownFrame(b,context,admission.operation(),cleanupCause(cause),prepared.value(),prepared.ticket(),actualCleanup,admission,invalid);constant(b,retired.attempted(),1,invalid);Label success=b.label("private-frame-retirement-accepted");b.branchZero(retired.actual().status(),success);Terminal refused=Objects.requireNonNull(authority.finishRetirementFailure(b,context,state.entry(),state.frames(),cause,prepared,retired,admission,invalid));Label held=b.label("private-frame-retirement-held");b.branchZero(eq(b,refused.status(),b.literal(2)),held);equal(b,refused.status(),retired.actual().status(),invalid);b.mark(held);terminal(b,refused,continuation,invalid,false);b.mark(success);nonzero(b,retired.actual().observation(),invalid);R8NativeValueFrame.storePacket(b,graph,state.frames().result(),choice,prepared.value(),prepared.origin(),invalid);protectedCalls.resultPacketReady(b,context,state.frames().result(),choice,prepared.value(),prepared.origin(),invalid);Terminal actual=authority.finishExit(b,context,state.entry(),state.frames(),cause,prepared,retired,admission,invalid);terminal(b,actual,continuation,invalid,true);}
     void leave(R8WordBuilder b,Function function,NativeContext context,Slot result,Admission admission,Continuation continuation,Label invalid){if(entered(b).entry().function()!=function)throw invalid("Actual return frame/function differs");Type expected=function.signature().resultType();if((result==null)!=(expected==null||expected.isVoid())||result!=null&&result.type()!=expected)throw invalid("Actual normal return TypeId/void differs");RecordValue policy=returns(function.signature());if(result!=null&&R8TypedCore.text(policy,"kind").equals("TYPED_RESULT_VARIANT")){BigInteger tag=new BigInteger(R8TypedCore.text(policy,"error_tag"));Label normal=b.label("return-normal"),done=b.label("return-completed");b.branchZero(tagEquals(b,result,tag),normal);exit(b,context,Cause.RETURN_ERROR,result,result,b.literal(0),admission,continuation,invalid);b.jump(done);b.mark(normal);exit(b,context,Cause.NORMAL_RETURN,result,result,b.literal(0),admission,continuation,invalid);b.mark(done);}else exit(b,context,Cause.NORMAL_RETURN,result,result,b.literal(0),admission,continuation,invalid);}
     private Edge edge(Function function,Node node,String id,PayloadKind kind,Type payload){Edge edge=function.edges().get(id);if(edge==null||!edge.sourceBlock().equals(node.blockId())||edge.payloadKind()!=kind||!Objects.equals(edge.payloadType(),payload))throw invalid("Actual selected CFG edge/payload differs from accepted source");return edge;}
-    private void publish(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Slot original,Slot projected,Slot destination,Reg origin,Admission admission,Label invalid){if(destination==null){if(original!=null||projected!=null)throw invalid("Void selected result carries a payload");return;}if(original==null||projected==null)throw invalid("Actual selected payload unavailable");Slot bound=Objects.requireNonNull(authority.publish(b,context,operation,original,projected,destination,origin,admission,invalid));copy(b,bound,destination);}
+    private void publish(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Slot original,Slot projected,Slot destination,Reg origin,Admission admission,Label invalid){if(destination==null){if(original!=null||projected!=null)throw invalid("Void selected result carries a payload");return;}if(original==null||projected==null)throw invalid("Actual selected payload unavailable");
+        Slot bound=plain(graph,original)&&plain(graph,projected)&&plain(graph,destination)?projected:Objects.requireNonNull(authority.publish(b,context,operation,original,projected,destination,origin,admission,invalid));copy(b,bound,destination);}
     private void edgeResult(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Registers values,Edge edge,Slot original,Slot projected,Reg origin,Admission admission,Continuation continuation,Label invalid){Slot destination=edge.payloadKind()==PayloadKind.NONE?null:values.payload(edge.id());publish(b,context,operation,original,projected,destination,origin,admission,invalid);continuation.completedEdge(edge.id());}
     private BigInteger caseTag(RecordValue delivery,String cause,String typeId){RecordValue found=null;for(RecordValue item:R8TypedCore.records(delivery,"cases"))if(cause.equals(R8TypedCore.text(item,"cause"))&&typeId.equals(R8TypedCore.text(item,"payload_type"))){if(found!=null)throw invalid("Ambiguous exact invoke error carrier case");found=item;}if(found==null)throw invalid("Actual typed invoke error case missing");return new BigInteger(R8TypedCore.text(found,"tag"));}
     private void errorEdge(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,Registers values,Signature expected,Slot original,Component projectedError,Reg origin,Admission admission,Continuation continuation,Label invalid){
@@ -505,13 +546,24 @@ final class R8NativeFunctionTransport {
         Edge edge=edge(function,operation.node(),R8TypedCore.text(operation.node().attributes(),"success_edge"),actual==null?PayloadKind.NONE:PayloadKind.NORMAL,actual==null?null:actual.type());Slot destination=actual==null?null:values.payload(edge.id());Slot projected=actual==null?null:R8NativeValueFrame.rebind(actual,destination.id(),destination.type(),destination.pieces());edgeResult(b,context,operation,values,edge,actual,projected,origin,admission,continuation,invalid);
     }
     private void completion(R8WordBuilder b,NativeContext context,Function function,R8LegalIR.Operation operation,Registers values,Signature expected,Candidate selected,PreparedCall prepared,FrameAccess result,PacketHeader header,PacketChoice choice,Admission admission,Continuation continuation,Label join,Label invalid){
-        Slot decoded=R8NativeValueFrame.loadPacketChoice(b,selected.plan().entry().graph(),result,header,choice,invalid);Received observed=Objects.requireNonNull(authority.receive(b,context,operation,selected,prepared,header,choice,decoded,admission,invalid));Slot actual=observed.value();if((choice.typeId()==null)!=(actual==null)||actual!=null&&graph.type(choice.typeId())!=actual.type())throw invalid("Actual caller completion TypeId differs from selected packet");nonzero(b,observed.actualObservation(),invalid);equal(b,observed.origin(),header.origin(),invalid);preservePacket(b,graph,decoded,actual,invalid);protectedCalls.settleReturned(b,context,prepared,observed.actualObservation(),invalid);
-        if(choice.exception()){
-            if(operation.opcode().equals("invoke"))errorEdge(b,context,function,operation,values,expected,actual,null,observed.origin(),admission,continuation,invalid);
-            else{exit(b,context,Cause.TYPED_EXCEPTION,actual,actual,observed.origin(),admission,continuation,invalid);continuation.terminal(0,"COMPLETED",null,null);}return;
+        Graph owner=selected.plan().entry().graph();Slot decoded=R8NativeValueFrame.loadPacketChoice(b,owner,result,header,choice,invalid);Slot actual;Reg origin;
+        if(plain(owner,decoded)&&prepared.variadicPlan()==null&&prepared.sharedReceipts()==null&&prepared.ownerReceipt()==null&&prepared.borrowReceipt()==null&&prepared.dynamicLoanReceipt()==null&&prepared.carrierReceipt()==null&&prepared.arguments().stream().allMatch(value->plain(owner,value))){
+            actual=plainResult(function,owner,decoded);origin=header.origin();
+            if((choice.typeId()==null)!=(actual==null)||actual!=null&&graph.type(choice.typeId())!=actual.type())throw invalid("Actual caller completion TypeId differs from selected packet");
+            // The independently admitted packet has already been read and the selected result has no
+            // protected identity. The receipt authority observes and settles the actual caller frame.
+            protectedCalls.settlePlainReturn(b,context,prepared,invalid);
+        }else{
+            Received observed=Objects.requireNonNull(authority.receive(b,context,operation,selected,prepared,header,choice,decoded,admission,invalid));actual=observed.value();origin=observed.origin();
+            if((choice.typeId()==null)!=(actual==null)||actual!=null&&graph.type(choice.typeId())!=actual.type())throw invalid("Actual caller completion TypeId differs from selected packet");
+            nonzero(b,observed.actualObservation(),invalid);equal(b,origin,header.origin(),invalid);preservePacket(b,owner,decoded,actual,invalid);protectedCalls.settleReturned(b,context,prepared,observed.actualObservation(),invalid);
         }
-        if(operation.opcode().equals("invoke")){normalInvoke(b,context,function,operation,values,expected,actual,observed.origin(),admission,continuation,invalid);return;}
-        Slot destination=operation.node().resultType()==null?null:values.value(operation.node().id());if((destination==null)!=(actual==null))throw invalid("Actual private call result/void differs");Slot projected=actual==null?null:R8NativeValueFrame.rebind(actual,destination.id(),destination.type(),destination.pieces());publish(b,context,operation,actual,projected,destination,observed.origin(),admission,invalid);b.jump(join);
+        if(choice.exception()){
+            if(operation.opcode().equals("invoke"))errorEdge(b,context,function,operation,values,expected,actual,null,origin,admission,continuation,invalid);
+            else{exit(b,context,Cause.TYPED_EXCEPTION,actual,actual,origin,admission,continuation,invalid);continuation.terminal(0,"COMPLETED",null,null);}return;
+        }
+        if(operation.opcode().equals("invoke")){normalInvoke(b,context,function,operation,values,expected,actual,origin,admission,continuation,invalid);return;}
+        Slot destination=operation.node().resultType()==null?null:values.value(operation.node().id());if((destination==null)!=(actual==null))throw invalid("Actual private call result/void differs");Slot projected=actual==null?null:R8NativeValueFrame.rebind(actual,destination.id(),destination.type(),destination.pieces());publish(b,context,operation,actual,projected,destination,origin,admission,invalid);b.jump(join);
     }
     private Slot privateShape(R8WordBuilder b,Function function,String site,String label,Type type){
         R8LegalIR.LogicalId logical=new R8LegalIR.LogicalId(function.id(),"PRIVATE_VARIADIC",site+"/"+label);List<R8LegalIR.Piece> pieces=entry(function).transportPieces(logical,type);List<Reg> registers=new ArrayList<>();for(var ignored:pieces){Reg reg=b.fresh("variadic-carrier");b.literal(reg,0);registers.add(reg);}return new Slot(logical,type,pieces,registers);

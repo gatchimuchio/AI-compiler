@@ -262,6 +262,9 @@ final class R8GuardWorker {
         private final R8GuardChannel.Client client;
         private final Map<String,Object> launchPlan;
         private final long deadline;
+        private final Map<String,MetadataSlot> metadataByArtifact=new java.util.LinkedHashMap<>();
+        private final Map<String,PayloadSlot> payloadByArtifact=new java.util.LinkedHashMap<>();
+        private final R8Budget.Profile resourceProfile;
         private final Set<String> producedControlSlots=new java.util.HashSet<>();
         private final Set<String> producedPayloadSlots=new java.util.HashSet<>();
         private final Set<String> completedControlSlots=new java.util.HashSet<>(),completedPayloadSlots=new java.util.HashSet<>();
@@ -273,6 +276,9 @@ final class R8GuardWorker {
             authority = new PrivateAuthority(boot, pipe);
             deadline = authority.deadline;
             launchPlan = authority.verifyLaunchPlan();
+            for(MetadataSlot slot:boot.controlSlots())metadataByArtifact.put(slot.artifactId(),slot);
+            for(PayloadSlot slot:boot.payloadSlots())payloadByArtifact.put(slot.artifactId(),slot);
+            resourceProfile=R8Budget.Profile.from(Json.object(Json.parse(authority.readVerifiedMetadata(boot.scope().resourceProfile(),MAX_BOOTSTRAP_BYTES,boot.scope()))));
             client = new R8GuardChannel.Client(pipe, boot.scope(), authority, new R8GuardChannel.RunState(boot.scope()));
             try { acknowledge(client.hello(null, deadline)); }
             catch (RuntimeException e) { client.close(); throw e; }
@@ -282,6 +288,7 @@ final class R8GuardWorker {
         String physicalActorId() { requireActive(); return Long.toString(boot.workerPhysicalPid()); }
         Path metadataRoot() { return boot.metadataRoot(); }
         Map<String,Object> launchPlan() { return launchPlan; }
+        R8Budget.Profile resourceProfile(){return resourceProfile;}
         long deadline() { return deadline; }
         boolean active() { return !done && !client.ended() && !client.run.snapshot().unknown() && System.nanoTime() - deadline < 0; }
 
@@ -321,7 +328,7 @@ final class R8GuardWorker {
         /** The controller reserves every exact slot and maximum before worker start. */
         synchronized R8GuardChannel.Ref produceControlMetadata(String slot,Object value) throws IOException {
             requireActive(); authority.requireRoot();
-            MetadataSlot permit=boot.controlSlots().stream().filter(candidate->candidate.slot().equals(slot)).findFirst()
+            MetadataSlot permit=metadataByArtifact.values().stream().filter(candidate->candidate.slot().equals(slot)).findFirst()
                     .orElseThrow(()->invalid("Control metadata slot was not pre-reserved"));
             byte[] content=Json.boundedBytes(value,permit.maxBytes());
             return writeControlMetadata(permit,content);
@@ -329,12 +336,27 @@ final class R8GuardWorker {
 
         synchronized R8GuardChannel.Ref produceControlMetadataBytes(String slot,byte[] exact) throws IOException {
             requireActive();authority.requireRoot();
-            MetadataSlot permit=boot.controlSlots().stream().filter(candidate->candidate.slot().equals(slot)).findFirst()
+            MetadataSlot permit=metadataByArtifact.values().stream().filter(candidate->candidate.slot().equals(slot)).findFirst()
                     .orElseThrow(()->invalid("Control metadata slot was not pre-reserved"));
             if(exact==null||exact.length>permit.maxBytes())throw invalid("Actual control metadata exceeds its reserved slot");
             byte[] content=exact.clone();
             Json.parse(content);
             return writeControlMetadata(permit,content);
+        }
+
+        /** The real artifact ID is known only once the compiler has produced the metadata.
+         * Obtain an exact one-use slot from the actual supervisor before opening the file. */
+        synchronized R8GuardChannel.Ref produceMetadata(String artifactId,byte[] exact)throws IOException{
+            requireActive();authority.requireRoot();Objects.requireNonNull(exact);
+            if(exact.length>resourceProfile.cap("per_file_bytes"))throw new AicException("E_LIMIT","Worker metadata exceeds actual per-file cap");
+            MetadataSlot permit=metadataByArtifact.get(artifactId);
+            if(permit==null){
+                permit=MetadataSlot.read(client.reserveWorkerArtifact(artifactId,"application/json",exact.length,true,deadline));
+                same(artifactId,permit.artifactId(),"actual allocated metadata identity");same("application/json",permit.mediaType(),"actual allocated metadata type");
+                same(Math.max(1L,exact.length),permit.maxBytes(),"actual allocated metadata extent");
+                metadataByArtifact.put(artifactId,permit);
+            }
+            return produceControlMetadataBytes(permit.slot(),exact);
         }
 
         private R8GuardChannel.Ref writeControlMetadata(MetadataSlot permit,byte[] content)throws IOException{
@@ -353,21 +375,35 @@ final class R8GuardWorker {
 
         /** Ordinary payload bytes are written and independently read back inside the measured worker. */
         synchronized void requirePayloadCapacity(String artifactId,String mediaType,long bytes){
-            if(bytes<0||bytes>payloadCapacity(artifactId,mediaType))throw new AicException("E_LIMIT","Materialization exceeds actual worker payload pre-reservation");
+            if(bytes<0||bytes>payloadCapacity(artifactId,mediaType))throw new AicException("E_LIMIT","Materialization exceeds actual worker payload limit");
+            reservePayload(artifactId,mediaType,bytes);
         }
 
         synchronized long payloadCapacity(String artifactId,String mediaType){
             requireActive();
-            PayloadSlot permit=boot.payloadSlots().stream().filter(p->p.artifactId().equals(artifactId)&&p.mediaType().equals(mediaType)).findFirst()
-                    .orElseThrow(()->invalid("Actual payload slot and media type were not pre-reserved"));
+            PayloadSlot permit=payloadByArtifact.get(artifactId);
+            if(permit==null)return resourceProfile.cap("artifact_bytes");
+            same(mediaType,permit.mediaType(),"actual allocated payload type");
             if(producedPayloadSlots.contains(permit.slot()))throw invalid("Actual payload slot was already used");
             return permit.maxBytes();
         }
 
+        private PayloadSlot reservePayload(String artifactId,String mediaType,long bytes){
+            requireActive();PayloadSlot permit=payloadByArtifact.get(artifactId);
+            if(permit==null){
+                permit=PayloadSlot.read(client.reserveWorkerArtifact(artifactId,mediaType,bytes,false,deadline));
+                same(artifactId,permit.artifactId(),"actual allocated payload identity");same(mediaType,permit.mediaType(),"actual allocated payload type");
+                same(bytes,permit.maxBytes(),"actual allocated payload extent");payloadByArtifact.put(artifactId,permit);
+            }
+            same(mediaType,permit.mediaType(),"actual allocated payload type");
+            if(producedPayloadSlots.contains(permit.slot())||bytes>permit.maxBytes())throw invalid("Actual payload slot unavailable or too small");
+            return permit;
+        }
+
         synchronized R8GuardChannel.Ref producePayload(String artifactId,String mediaType,byte[] exact)throws IOException{
             requireActive();authority.requireRoot();Objects.requireNonNull(exact);
-            PayloadSlot permit=boot.payloadSlots().stream().filter(p->p.artifactId().equals(artifactId)&&p.mediaType().equals(mediaType)).findFirst()
-                    .orElseThrow(()->invalid("Actual payload slot and media type were not pre-reserved"));
+            if(exact.length>resourceProfile.cap("artifact_bytes"))throw new AicException("E_LIMIT","Worker payload exceeds actual artifact cap");
+            PayloadSlot permit=reservePayload(artifactId,mediaType,exact.length);
             if(exact.length>permit.maxBytes())throw new AicException("E_LIMIT","Worker payload exceeds actual pre-reservation");
             if(!producedPayloadSlots.add(permit.slot()))throw invalid("Actual payload slot was already used");
             Path target=metadataRoot().resolve(permit.slot()),receipt=metadataRoot().resolve(permit.receiptSlot());
@@ -434,7 +470,7 @@ final class R8GuardWorker {
             requireActive();
             authority.requireRoot();
             for(String slot:producedControlSlots)if(!completedControlSlots.contains(slot)&&!Files.notExists(metadataRoot().resolve(slot),NOFOLLOW))throw invalid("Actual incomplete control metadata remains in an attempted worker slot");
-            for(PayloadSlot slot:boot.payloadSlots())if(producedPayloadSlots.contains(slot.slot())&&!completedPayloadSlots.contains(slot.slot())
+            for(PayloadSlot slot:payloadByArtifact.values())if(producedPayloadSlots.contains(slot.slot())&&!completedPayloadSlots.contains(slot.slot())
                     &&(!Files.notExists(metadataRoot().resolve(slot.slot()),NOFOLLOW)||!Files.notExists(metadataRoot().resolve(slot.receiptSlot()),NOFOLLOW)))
                 throw invalid("Actual incomplete payload or receipt remains in an attempted worker slot");
             if(applicationOutput!=null){applicationOutput.flush();if(applicationOutput.checkError())throw invalid("Actual application stdout settlement failed");}

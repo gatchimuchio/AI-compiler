@@ -131,6 +131,22 @@ final class R8LocalApprovalLedger implements R8Policy.ApprovalResolver {
             if(bytes.length!=ref.sizeBytes()||!Archive.sha256(bytes).equals(ref.sha256()))throw denied("Independent control evidence bytes changed");return bytes;
         }catch(IOException e){throw denied("Independent control evidence unavailable");}
     }
+    /** Append a product-observed control receipt without changing the installed approval index. */
+    R8GuardChannel.Ref retainLinuxControlReceipt(String name,Object actual){
+        if(R8Product.Host.current()!=R8Product.Host.LINUX||!name.matches("[a-z0-9-]{1,64}"))throw denied("Actual Linux control receipt scope unavailable");
+        byte[] bytes=Json.canonicalBytes(actual,MAX_METADATA);String id="control-"+name+"-"+java.util.UUID.randomUUID();
+        Path path=root.resolve(id+".json");
+        try{
+            verifyOwned(root,true);verifyOwned(index,false);
+            if(!rootIdentity.equals(R8FileIdentity.identity(root))||!indexIdentity.equals(R8FileIdentity.identity(index))||!indexSha256.equals(Archive.sha256(read(index))))throw denied("Actual deployment identity changed");
+            try(var file=java.nio.channels.FileChannel.open(path,Set.of(java.nio.file.StandardOpenOption.CREATE_NEW,java.nio.file.StandardOpenOption.WRITE,NOFOLLOW),
+                    java.nio.file.attribute.PosixFilePermissions.asFileAttribute(Set.of(PosixFilePermission.OWNER_READ,PosixFilePermission.OWNER_WRITE)))){
+                java.nio.ByteBuffer data=java.nio.ByteBuffer.wrap(bytes);while(data.hasRemaining())if(file.write(data)<=0)throw denied("Actual control receipt write stalled");file.force(true);
+            }
+            verifyOwned(path,false);R8GuardChannel.Ref ref=new R8GuardChannel.Ref(id,Archive.sha256(bytes),bytes.length,"application/json",path.toString());
+            if(!java.util.Arrays.equals(bytes,readProtectedRef(ref)))throw denied("Actual control receipt readback differs");return ref;
+        }catch(IOException failure){throw denied("Actual control receipt could not be retained");}
+    }
     @Override public R8Policy.ApprovalEvidence resolve(R8Policy.ApprovalKey expected,byte[] authorization,String role){
         Objects.requireNonNull(expected);String digest=Archive.sha256(authorization);
         Map<String,Object> auth=Json.object(Json.parse(authorization));

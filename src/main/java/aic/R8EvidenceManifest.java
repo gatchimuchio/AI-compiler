@@ -485,19 +485,7 @@ final class R8EvidenceManifest {
     private static boolean completeControlScope(Collection<OperationScope> scopes){
         Set<String> admitted=new HashSet<>();Set<R8Product.Stage> stages=EnumSet.noneOf(R8Product.Stage.class);
         for(OperationScope s:scopes)if(s.applicable()){admitted.addAll(s.requiredFields());stages.addAll(s.requiredStages());}
-        Set<String> required=new HashSet<>(Set.of("id","version","approval_ref","allowed_ops","filesystem_roots","authorization_expiry",
-                "aggregate_stage_budgets","process_tree_limit","child_count","compile_cpu_time","compile_peak_memory","compile_wall_time",
-                "aggregate_input_bytes","per_file_bytes","stream_seekability_and_byte_cap","artifact_bytes","total_artifact_bytes",
-                "filesystem_write_bytes","per_path_file_count","total_file_count","stdout_bytes","stderr_bytes","io_bytes","commit_start_deadline"));
-        if(!Collections.disjoint(stages,Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK,R8Product.Stage.LOWER,R8Product.Stage.ENCODE,R8Product.Stage.OBJECT_WRITE)))
-            required.addAll(Set.of("record_count","parse_depth","max_identifiers","max_modules","max_functions","max_blocks","max_nodes","max_constants","max_types"));
-        if(!Collections.disjoint(stages,Set.of(R8Product.Stage.MODEL_PREPARE,R8Product.Stage.MODEL_INVOKE,R8Product.Stage.EXTRACT)))
-            required.addAll(Set.of("model_logical_attempts","model_physical_requests","model_input_tokens","model_output_tokens","model_wall_time",
-                    "network_in_bytes","network_out_bytes","network_request_count","model_cost"));
-        if(stages.contains(R8Product.Stage.EXECUTE))required.addAll(Set.of("native_cpu_time","native_memory","native_wall_time","native_steps",
-                "native_heap","native_stack_depth","native_threads"));
-        if(!stages.isEmpty())required.addAll(Set.of("per_stage_cpu","per_stage_memory","per_stage_wall"));
-        return admitted.containsAll(required);
+        return admitted.containsAll(R8ControlInventory.requiredFields(stages));
     }
     static Gate evaluate(R8EvidenceStore store,GateRequest request){
         return evaluate(store,request,null,null);

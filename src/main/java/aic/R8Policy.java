@@ -217,6 +217,40 @@ final class R8Policy {
         }
     }
 
+    /** Only the supervisor that has independently authorized the exact grant produces this
+     * projection. The worker consumes it through the guard-pinned provider source registry. */
+    static Map<String,Object> workerProjection(Grant grant,R8GuardChannel.Ref authorization,R8GuardChannel.Ref resources){
+        grant.requireCurrent();
+        if(!grant.authorizationDigest().equals(authorization.sha256()))throw new AicException("E_PERMISSION","Worker grant authorization identity differs");
+        return Json.obj("schema","AIC.InternalWorkerGrant/1","authorization_ref",authorization.wire(),"resource_profile_ref",resources.wire(),
+                "authorization_id",grant.authorizationId(),"task_id",grant.taskId(),"request_revision",Long.toString(grant.revision()),
+                "expiry",grant.expiry().toString(),"operation",grant.operation().name(),"host",grant.host().name(),"target",grant.target()==null?null:grant.target().name(),
+                "actions",grant.actions.stream().map(Enum::name).sorted().toList(),
+                "roots",grant.roots.stream().map(root->Json.obj("path",root.path().toString(),"access",root.access().name(),"identity",root.stableIdentity(),"approval",root.approvalRef())).toList(),
+                "endpoints",grant.endpoints.stream().map(e->Json.obj("provider",e.providerId(),"endpoint",e.endpoint(),"model_profile",e.modelProfile(),"actions",e.actions().stream().map(Enum::name).sorted().toList())).toList(),
+                "effects",grant.effects.stream().map(e->Json.obj("effect_id",e.effectId(),"service_id",e.serviceId(),"operations",e.operationIds().stream().sorted().toList(),"resources",e.resourceIds().stream().sorted().toList(),"max_uses",Long.toString(e.maxUses()),"max_bytes",Long.toString(e.maxBytes()),"irreversible",e.irreversible())).toList());
+    }
+
+    static Grant workerGrant(R8GuardWorker.Session worker){
+        R8GuardChannel.Scope scope=worker.scope();
+        Map<String,Object> provider=Json.object(Json.parse(worker.readVerified(scope.providerProfile(),worker.resourceProfile().cap("per_file_bytes"))));
+        List<R8GuardChannel.Ref> matches=Json.array(provider.get("source_evidence_refs")).stream().map(R8GuardChannel.Ref::read)
+                .filter(ref->ref.artifactId().equals("actual-worker-grant")).toList();
+        if(matches.size()!=1)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual supervisor-admitted worker grant unavailable");
+        Map<String,Object> m=Json.object(Json.parse(worker.readVerified(matches.get(0),worker.resourceProfile().cap("per_file_bytes"))));
+        if(!m.keySet().equals(Set.of("schema","authorization_ref","resource_profile_ref","authorization_id","task_id","request_revision","expiry","operation","host","target","actions","roots","endpoints","effects"))||!"AIC.InternalWorkerGrant/1".equals(m.get("schema"))||
+                !scope.authorization().equals(R8GuardChannel.Ref.read(m.get("authorization_ref")))||!scope.resourceProfile().equals(R8GuardChannel.Ref.read(m.get("resource_profile_ref")))||
+                !scope.identity().get("task_id").equals(m.get("task_id"))||!scope.identity().get("request_revision").equals(m.get("request_revision")))
+            throw new AicException("E_PERMISSION","Actual protected worker grant scope differs");
+        List<Root> roots=new ArrayList<>();for(Object value:Json.array(m.get("roots"))){Map<String,Object> root=Json.object(value);roots.add(new Root(Path.of(Json.text(root.get("path"))),RootAccess.valueOf(Json.text(root.get("access"))),Json.text(root.get("identity")),Json.text(root.get("approval"))));}
+        List<Endpoint> endpoints=new ArrayList<>();for(Object value:Json.array(m.get("endpoints"))){Map<String,Object> e=Json.object(value);endpoints.add(new Endpoint(Json.text(e.get("provider")),Json.text(e.get("endpoint")),Json.object(e.get("model_profile")),actions(e.get("actions"))));}
+        List<EffectPermit> effects=new ArrayList<>();for(Object value:Json.array(m.get("effects"))){Map<String,Object> e=Json.object(value);effects.add(new EffectPermit(Json.text(e.get("effect_id")),Json.text(e.get("service_id")),strings(e.get("operations")),strings(e.get("resources")),R8Budget.unsigned(e.get("max_uses")),R8Budget.unsigned(e.get("max_bytes")),Boolean.TRUE.equals(e.get("irreversible"))));}
+        Grant grant=new Grant(Json.text(m.get("authorization_id")),Json.text(m.get("task_id")),R8Budget.unsigned(m.get("request_revision")),Instant.parse(Json.text(m.get("expiry"))),
+                actions(m.get("actions")),roots,endpoints,effects,worker.resourceProfile(),scope.authorization().sha256(),R8Product.Operation.valueOf(Json.text(m.get("operation"))),
+                R8Product.Host.valueOf(Json.text(m.get("host"))),m.get("target")==null?null:R8Product.Target.valueOf(Json.text(m.get("target"))));
+        grant.requireCurrent();return grant;
+    }
+
     static Grant authorize(byte[] authorizationBytes,byte[] resourceBytes,String taskId,long revision,
                            String subject,String purpose,R8Product.Operation operation,R8Product.Host host,
                            R8Product.Target target,Set<Action> requested,ApprovalResolver resolver) {

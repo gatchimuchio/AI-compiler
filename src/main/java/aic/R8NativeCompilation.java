@@ -23,6 +23,13 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Actual common D12 compilation authority shared by the normal source and private helper paths. */
 final class R8NativeCompilation implements R8Lowering.NativeAuthority {
+    /** Exact admitted emission intent shared by direct compile and request-driven run. */
+    interface Intent {
+        R8Product.ArtifactKind emittedKind();
+        ContentRef intentPlan();
+        ContentRef requestEnvelope();
+        boolean readyForAuthorization();
+    }
     record AtomicMachine(R8NativeAtomicLowering.Binding geometry,R8NativeAtomicWitness trace,Reg fenceSuccessor){AtomicMachine{Objects.requireNonNull(geometry);Objects.requireNonNull(trace);}}
     record LifecycleInputs(R8ModuleResolver.ResolvedGraph resolution,Map<String,R8NativeHelperPlans.FunctionCall> calls,R8NativeModuleLifecycleLowering.Environment environment){LifecycleInputs{Objects.requireNonNull(resolution);calls=Map.copyOf(calls);Objects.requireNonNull(environment);}}
     /** The platform supplies actual registered native services; AICompiler owns the service plan and ordered value-bank construction. */

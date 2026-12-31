@@ -175,15 +175,62 @@ final class R8NativePrivateReceipts {
         void holdUnknownLocked(R8WordBuilder b,Handle handle,Ticket ticket,Reg actualPriorPhase,Reg transitionObservation,Map<String,Reg> observed,Label unknown);
         void roleReleaseLocked(R8WordBuilder b,Handle handle,Ticket ticket,Role role,Reg actualObservation,Label unknown);
     }
+    private static final Set<String> ENTRY_IMMUTABLE=Set.of("ticket_id","row_generation","worker_id","worker_generation","actor_id","actor_generation","parent_depth","reserved_before","unknown_hold_before",
+            "parent_scope","parent_scope_identity","parent_lifetime","recipient_scope","recipient_scope_identity","recipient_lifetime","parent_ticket_id","source_kind","source_authority","source_site",
+            "source_occurrence_slot","source_semantic_sequence","source_admission_ordinal","source_observation","callee_function_registry_index","callee_module_id","callee_module_generation","immutable_call_plan_address",
+            "frame_resource_reservation","physical_stack_grant","cleanup_plan","continuation_plan","variadic_binding");
     /** At an entry with multiple admitted CallPlans, the actual selected source identity is a native value. */
     record EntryProof(Map<String,Reg> immutable,List<RoleBacking> backing){
         EntryProof{
             immutable=Map.copyOf(immutable);backing=List.copyOf(backing);
-            shape(immutable.keySet().equals(Set.of("ticket_id","row_generation","worker_id","worker_generation","actor_id","actor_generation","parent_depth","reserved_before","unknown_hold_before",
-                "parent_scope","parent_scope_identity","parent_lifetime","recipient_scope","recipient_scope_identity","recipient_lifetime","parent_ticket_id","source_kind","source_authority","source_site",
-                "source_occurrence_slot","source_semantic_sequence","source_admission_ordinal","source_observation","callee_function_registry_index","callee_module_id","callee_module_generation","immutable_call_plan_address",
-                "frame_resource_reservation","physical_stack_grant","cleanup_plan","continuation_plan","variadic_binding")),"Actual entry immutable receipt field population differs");
+            shape(immutable.keySet().equals(ENTRY_IMMUTABLE),"Actual entry immutable receipt field population differs");
         }
+    }
+
+    /** Emission-time address-space selection from the installed frame provider. Geometry is taken only from FunctionEntry. */
+    record EntryRegion(String space,String scopeKind){
+        EntryRegion{shape(Set.of("STACK","HEAP").contains(space)&&Set.of("FUNCTION_FRAME","THREAD","MODULE","HEAP_OWNER").contains(scopeKind),"Actual entry storage kind unavailable");}
+    }
+    record EntrySnapshot(Frames frames,FrameTicket ticket,Reg planAddress,Reg functionIndex){}
+
+    /** Read the actual unique invocation already published by the caller. Every address and identity is read
+     * under the protected directory gate and checked against live allocation metadata before it is used.
+     * This does not authorize an entry: resolveEntry still independently checks the immutable CallPlan and
+     * invokes the installed Authority.entryLocked, then the ordinary entry admission advances the depth. */
+    static EntrySnapshot readEntering(R8WordBuilder b,Handle handle,NativeContext received,R8NativeHelperPlans.FunctionEntry entry,
+                                      Map<Role,EntryRegion> regions,Label unknown){
+        for(Role role:Role.values())shape((extent(entry.args(),entry.result(),role)>0)==regions.containsKey(role),"Actual installed entry frame role population differs");
+        Root root=handle.root();R8NativeFrameAdmission.verifyRoot(b,received,root,unknown);
+        Reg gate=handle.gate();Label bad=b.label("private-entry-material-invalid"),ready=b.label("private-entry-material-ready");
+        acquire(b,gate);validateLocked(b,handle,bad);
+        var current=R8NativeActorLowering.privateFrameRows(b,received,bad);
+        Reg depth=field(b,current.depthRow(),DEPTH,"current_depth"),cursor=b.literal(0),found=b.literal(0),matches=b.literal(0);
+        Label loop=b.label("private-entry-material-scan"),next=b.label("private-entry-material-next"),done=b.label("private-entry-material-found");
+        b.mark(loop);b.branchZero(ult(b,cursor,handle.grant().capacity()),done);Reg candidate=rowAt(b,handle,cursor,bad);
+        b.branchZero(is(b,candidate,Phase.INVOCATION_START_INTENT),next);b.branchZero(eq(b,cell(b,candidate,"worker_id"),root.worker()),next);
+        b.branchZero(eq(b,cell(b,candidate,"worker_generation"),root.workerGeneration()),next);b.branchZero(eq(b,cell(b,candidate,"parent_depth"),depth),next);
+        ownerLocked(b,handle,candidate,bad);equal(b,cell(b,candidate,"parent_scope"),current.activeScope(),bad);
+        equal(b,cell(b,candidate,"immutable_call_plan_address"),received.plan(),bad);constant(b,cell(b,candidate,"callee_function_registry_index"),entry.functionIndex(),bad);
+        b.move(found,cursor);b.binary("ADD",matches,matches,b.literal(1));b.mark(next);b.binary("ADD",cursor,cursor,b.literal(1));b.jump(loop);
+        b.mark(done);constant(b,matches,1,bad);Reg selected=rowAt(b,handle,found,bad);
+        FrameTicket ticket=new FrameTicket(cell(b,selected,"ticket_id"),cell(b,selected,"frame_resource_reservation"),cell(b,selected,"argument_start"),cell(b,selected,"argument_custody_committed"),
+                cell(b,selected,"parent_scope"),cell(b,selected,"recipient_scope"),cell(b,selected,"recipient_scope_identity"),cell(b,selected,"recipient_lifetime"),cell(b,selected,"parent_depth"),cell(b,selected,"reserved_before"),cell(b,selected,"unknown_hold_before"));
+        for(Reg proof:List.of(ticket.ticket(),ticket.reservation(),ticket.startObservation(),ticket.argumentsObservation(),cell(b,selected,"row_generation"),cell(b,selected,"source_observation"),cell(b,selected,"physical_stack_grant")))nonzero(b,proof,bad);
+        equal(b,checkedAdd(b,ticket.reservedBefore(),b.literal(1),bad),field(b,current.depthRow(),DEPTH,"reserved_depth"),bad);
+        equal(b,ticket.unknownHold(),field(b,current.depthRow(),DEPTH,"unknown_hold"),bad);
+        Map<Role,Region> decoded=new LinkedHashMap<>();
+        for(Role role:Role.values()){
+            long size=extent(entry.args(),entry.result(),role),align=alignment(entry.args(),entry.result(),role);Reg tuple=tuple(b,selected,role,bad);
+            if(size==0){for(String name:contract().backing.fields().keySet())constant(b,part(b,tuple,name),0,bad);continue;}
+            EntryRegion kind=regions.get(role);Region region=new Region(kind.space(),kind.scopeKind(),part(b,tuple,"physical_subrange"),part(b,tuple,"allocation_id"),part(b,tuple,"allocation_generation"),part(b,tuple,"expected_owner_scope"),part(b,tuple,"expected_scope_identity"),part(b,tuple,"expected_lifetime"),part(b,tuple,"charge"),part(b,tuple,"arena_region_contract"),part(b,tuple,"admission_observation"));
+            Reg exclusive=part(b,tuple,"exclusive_frame_reservation");nonzero(b,exclusive,bad);RoleBacking material=new RoleBacking(role,region,size,align,part(b,tuple,"expected_rights"),exclusive);
+            exactRoleLocked(b,handle,selected,role,material,bad);decoded.put(role,region);
+        }
+        Frames frames=new Frames(decoded.get(Role.ARGUMENT_FRAME),decoded.get(Role.ARGUMENT_BITMAP),decoded.get(Role.RESULT_FRAME),decoded.get(Role.RESULT_BITMAP));
+        equal(b,received.arguments(),frames.arguments().address(),bad);equal(b,received.stagedResult(),frames.result().address(),bad);
+        Reg planAddress=cell(b,selected,"immutable_call_plan_address"),functionIndex=cell(b,selected,"callee_function_registry_index");
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        return new EntrySnapshot(frames,ticket,planAddress,functionIndex);
     }
     private static Reg rowAt(R8WordBuilder b,Handle handle,Reg index,Label bad){
         require(b,ult(b,index,handle.grant().capacity()),bad);Reg offset=checkedMultiply(b,index,contract().record.stride(),bad);atMost(b,checkedAdd(b,offset,b.literal(contract().record.stride()),bad),handle.grant().recordsExtent(),bad);Reg row=checkedAdd(b,handle.grant().records(),offset,bad);b.pointer(row,"HEAP");return row;

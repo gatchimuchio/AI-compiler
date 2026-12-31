@@ -14,7 +14,7 @@ final class R8NativeExternalIncomingMaterial {
     record Peer(R8SemanticValidation.Accepted accepted,R8LegalIR.Result legal,R8ServiceDomain services){Peer{for(Object value:List.of(accepted,legal,services))Objects.requireNonNull(value);require(accepted.graph()==legal.graph(),"Actual peer legalized graph differs");}}
     record Key(R8ModuleResolver.ModuleKey caller,IncomingKind kind,String operation,String importId,String function){Key{for(Object value:List.of(caller,kind,operation,importId,function))Objects.requireNonNull(value);}}
     record Source(IncomingKind kind,Signature signature,R8ServiceDomain.Binding service){}
-    private record Expected(Key key,Peer peer,R8LegalIR.Operation operation,Signature signature,R8ServiceDomain.Binding service,R8ModuleResolver.Import dependency,FunctionEntry target){}
+    record Expected(Key key,Peer peer,R8LegalIR.Operation operation,Signature signature,R8ServiceDomain.Binding service,R8ModuleResolver.Import dependency,FunctionEntry target){}
     static Source source(Peer caller,R8LegalIR.Operation operation){
         if(operation.node()==null)return null;String service=R8ServiceRegistry.selected(operation.node()),signature;IncomingKind kind;R8ServiceDomain.Binding binding=null;
         if("thread.spawn".equals(service)||"task.spawn".equals(service)||"once.run".equals(service)){
@@ -25,15 +25,7 @@ final class R8NativeExternalIncomingMaterial {
     }
     static List<R8NativeCompilerPreflight.ExternalIncoming> build(R8NativeCompilerPreflight.Context context,R8ModuleResolver.ResolvedGraph resolved,Map<String,FunctionEntry> entries,List<Peer> peers,
                                                                   Map<Key,R8NativeCompilerMaterial.TransportSource> supplied,Set<R8GuardChannel.Ref> pinned,Supplier<String> ids){
-        R8EvidenceStore store=context.store();Graph callee=context.legal().graph();Map<Graph,Peer> actualPeers=new IdentityHashMap<>();Set<Graph> expectedPeers=Collections.newSetFromMap(new IdentityHashMap<>());
-        for(var m:resolved.resolution().modules())if(m.graph()!=callee)expectedPeers.add(m.graph());
-        for(Peer peer:peers){context.checkpoint().check();require(actualPeers.putIfAbsent(peer.legal().graph(),peer)==null&&expectedPeers.contains(peer.legal().graph()),"Unexpected or duplicate actual peer legalization");for(ContentRef ref:List.of(peer.accepted().typedRef(),peer.accepted().reportRef(),peer.legal().ref(),peer.legal().sourceMap(),peer.legal().chargeMap()))store.verifyPresent(ref);Map<String,Object> report=store.readJson(peer.accepted().reportRef());require("PASS".equals(report.get("status"))&&peer.accepted().typedRef().wire().equals(report.get("typed_ir_ref")),"Actual peer typed acceptance receipt differs");}
-        require(actualPeers.keySet().equals(expectedPeers),"Complete actual resolved peer legalizations unavailable for incoming callback prepass");
-        Map<Key,Expected> expected=new LinkedHashMap<>();for(var module:resolved.resolution().modules())if(module.graph()!=callee){Peer peer=actualPeers.get(module.graph());for(var operation:peer.legal().operations()){
-            context.checkpoint().check();Source callback=source(peer,operation);if(callback==null)continue;
-            for(var dependency:R8NativeExternalCallbacks.expected(resolved,module.graph(),callback.signature(),context.checkpoint()))if(dependency.module().graph()==callee){
-                FunctionEntry target=Objects.requireNonNull(entries.get(dependency.function().id()),"Actual callback callee function entry unavailable");require(target.function()==dependency.function(),"Actual D10 import refers to another local callee definition");Key key=new Key(module.key(),callback.kind(),operation.id(),dependency.declaration().id(),target.function().id());require(expected.putIfAbsent(key,new Expected(key,peer,operation,callback.signature(),callback.service(),dependency,target))==null,"Duplicate exact actual external incoming callback source");}
-        }}
+        R8EvidenceStore store=context.store();Map<Key,Expected> expected=expected(store,context.legal(),resolved,entries,peers,context.checkpoint());
         require(expected.keySet().equals(supplied.keySet()),"Actual external incoming transport population differs from complete resolved peer callback sources");List<R8NativeCompilerPreflight.ExternalIncoming> result=new ArrayList<>();
         for(Expected selected:expected.values()){
             context.checkpoint().check();var source=supplied.get(selected.key());require(source.adapter()==null,"Owning callee incoming callback cannot substitute caller-native worker body");verifyPinned(store,pinned,source.installedProvider());for(ContentRef ref:List.of(source.actualTransport(),source.resource(),source.effect(),source.guard(),selected.dependency().evidence(),selected.target().ref()))store.verifyPresent(ref);
@@ -43,6 +35,18 @@ final class R8NativeExternalIncomingMaterial {
             var registration=new R8NativeCompilerPreflight.Incoming(key.kind(),key.operation(),key.function(),incoming,transport,source.resource(),source.effect(),source.guard());result.add(new R8NativeCompilerPreflight.ExternalIncoming(registration,selected.peer().accepted(),selected.peer().legal(),selected.operation(),selected.signature(),key.importId(),selected.dependency().evidence()));
         }
         return List.copyOf(result);
+    }
+    static Map<Key,Expected> expected(R8EvidenceStore store,R8LegalIR.Result legal,R8ModuleResolver.ResolvedGraph resolved,Map<String,FunctionEntry> entries,List<Peer> peers,R8SymbolJson.Checkpoint check){
+        Graph callee=legal.graph();Map<Graph,Peer> actualPeers=new IdentityHashMap<>();Set<Graph> expectedPeers=Collections.newSetFromMap(new IdentityHashMap<>());
+        for(var m:resolved.resolution().modules())if(m.graph()!=callee)expectedPeers.add(m.graph());
+        for(Peer peer:peers){check.check();require(actualPeers.putIfAbsent(peer.legal().graph(),peer)==null&&expectedPeers.contains(peer.legal().graph()),"Unexpected or duplicate actual peer legalization");for(ContentRef ref:List.of(peer.accepted().typedRef(),peer.accepted().reportRef(),peer.legal().ref(),peer.legal().sourceMap(),peer.legal().chargeMap()))store.verifyPresent(ref);Map<String,Object> report=store.readJson(peer.accepted().reportRef());require("PASS".equals(report.get("status"))&&peer.accepted().typedRef().wire().equals(report.get("typed_ir_ref")),"Actual peer typed acceptance receipt differs");}
+        require(actualPeers.keySet().equals(expectedPeers),"Complete actual resolved peer legalizations unavailable for incoming callback prepass");
+        Map<Key,Expected> expected=new LinkedHashMap<>();for(var module:resolved.resolution().modules())if(module.graph()!=callee){Peer peer=actualPeers.get(module.graph());for(var operation:peer.legal().operations()){
+            check.check();Source callback=source(peer,operation);if(callback==null)continue;
+            for(var dependency:R8NativeExternalCallbacks.expected(resolved,module.graph(),callback.signature(),check))if(dependency.module().graph()==callee){
+                FunctionEntry target=Objects.requireNonNull(entries.get(dependency.function().id()),"Actual callback callee function entry unavailable");require(target.function()==dependency.function(),"Actual D10 import refers to another local callee definition");Key key=new Key(module.key(),callback.kind(),operation.id(),dependency.declaration().id(),target.function().id());require(expected.putIfAbsent(key,new Expected(key,peer,operation,callback.signature(),callback.service(),dependency,target))==null,"Duplicate exact actual external incoming callback source");}
+        }}
+        return Collections.unmodifiableMap(expected);
     }
     private static ContentRef retain(R8NativeCompilerPreflight.Context context,String id,Object value){return context.store().putBytes(id,"application/json",Json.canonicalBytes(value,context.grant().profile().cap("per_file_bytes"),Math.toIntExact(context.grant().profile().cap("parse_depth")),context.checkpoint()::check));}
     private static void verifyPinned(R8EvidenceStore store,Set<R8GuardChannel.Ref> pinned,ContentRef ref){store.verifyPresent(ref);require(pinned.contains(store.guardRef(ref)),"Actual external incoming provider outside installed guard sources");}

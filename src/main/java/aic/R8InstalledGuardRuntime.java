@@ -1,0 +1,134 @@
+package aic;
+
+import aic.R8GuardChannel.Ref;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Product-owned admission of the actual compiler worker and its common resource controllers. */
+final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegrations {
+    private R8Policy.Grant grant;
+    private R8Budget budget;
+    private R8ProtectedActorAuthority actors;
+    private R8GuardWorkerOutputBudget streams;
+    private Ref resource,authorization,workerJar,privateRoot,ownerApproval;
+    private Map<String,Object> resourceDocument;
+    private R8SymbolCodec.Limits graphLimits;
+    private boolean stopped;
+
+    static R8GuardAssembly.RequiredControlScope scope(R8Policy.Grant grant){
+        var actions=grant.permittedActions();
+        var stages=EnumSet.of(R8Product.Stage.REQUEST_CHECK,R8Product.Stage.AUTHORIZATION);
+        if(grant.operation()==R8Product.Operation.COMPILE||grant.operation()==R8Product.Operation.RUN){
+            stages.addAll(Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.LOWER,R8Product.Stage.ENCODE,R8Product.Stage.OBJECT_WRITE));
+            // A direct editor may use this stage as well. The exact granted profile must admit it.
+            if(List.of("per_stage_wall","per_stage_cpu","per_stage_memory").stream().allMatch(group->grant.profile().stageLimits(group).containsKey("EDIT_CHECK")))
+                stages.add(R8Product.Stage.EDIT_CHECK);
+        }
+        if(actions.stream().anyMatch(a->Set.of(R8Policy.Action.MODEL_INTAKE,R8Policy.Action.MODEL_GENERATE,R8Policy.Action.MODEL_EDIT,R8Policy.Action.MODEL_REPAIR).contains(a)))
+            stages.addAll(Set.of(R8Product.Stage.MODEL_PREPARE,R8Product.Stage.MODEL_INVOKE,R8Product.Stage.EXTRACT));
+        if(actions.contains(R8Policy.Action.MODEL_EDIT)||actions.contains(R8Policy.Action.MODEL_REPAIR))stages.add(R8Product.Stage.EDIT_CHECK);
+        if(actions.contains(R8Policy.Action.LINK)||actions.contains(R8Policy.Action.SIGN))stages.add(R8Product.Stage.LINK);
+        if(actions.contains(R8Policy.Action.EXECUTE))stages.add(R8Product.Stage.EXECUTE);
+        if(actions.contains(R8Policy.Action.VERIFY))stages.add(R8Product.Stage.VERIFY);
+        if(actions.contains(R8Policy.Action.COMMIT_ARTIFACT))stages.add(R8Product.Stage.RESULT_COMMIT);
+        return new R8GuardAssembly.RequiredControlScope(R8ControlInventory.requiredFields(stages),stages);
+    }
+    @Override public R8HostProviders.RuntimeAdapters hostAdapters(){
+        // The ordinary effect-free POSIX compiler worker uses the concrete provider's own isolation.
+        // A Windows confinement/typed POSIX external-effect controller must be actually installed; it remains unavailable here.
+        return new R8HostProviders.RuntimeAdapters(null,null);
+    }
+    @Override public R8GuardAssembly.RequiredControlScope requiredScope(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant){return scope(grant);}
+    @Override public String attemptId(R8GuardLauncher.VerifiedBootstrap verified){return verified.bootstrap().request().runId()+"-attempt-1";}
+    @Override public void attachActorAuthority(R8ProtectedActorAuthority actual){
+        if(actors!=null)throw blocked("Common actor admission already bound");actors=java.util.Objects.requireNonNull(actual);
+    }
+    @Override public void configure(R8Policy.Grant actual,R8Budget actualBudget,R8ExecutionGuard.Spec spec,
+                                    Ref authorization,Ref resource,Ref workerJar,Ref privateRoot,Ref ownerApproval,
+                                    Map<String,Object> resourceDocument){
+        if(grant!=null||actualBudget.profile()!=actual.profile()||!actual.authorizationDigest().equals(authorization.sha256())
+                ||spec.control().get("grant")!=actual||actors==null||!actors.ledger().snapshot().runId().equals(spec.runId()))
+            throw blocked("Actual worker guard authority differs");
+        this.grant=actual;this.budget=actualBudget;this.authorization=authorization;this.resource=resource;
+        this.workerJar=workerJar;this.privateRoot=privateRoot;this.ownerApproval=ownerApproval;
+        this.resourceDocument=Map.copyOf(resourceDocument);
+        var required=scope(actual);
+        if(required.fields().contains("max_nodes"))graphLimits=R8SymbolCodec.Limits.from(actual.profile());
+        streams=new R8GuardWorkerOutputBudget(spec,actual,actualBudget);
+    }
+    @Override public R8GuardWorkerOutputBudget streamBudget(){return streams;}
+    private static AicException blocked(String reason){return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
+    private Map<String,Object> readback(R8ControlInventory.Definition d,R8ExecutionGuard.Spec spec){
+        String field=d.field();var p=budget.profile();
+        return switch(field){
+            case "id","version","approval_ref" -> Json.obj("controller","R8Policy.authorize","actual_resource_value",resourceDocument.get(field));
+            case "allowed_ops" -> Json.obj("controller","R8Policy.Grant.require","actual_actions",grant.permittedActions().stream().map(Enum::name).sorted().toList());
+            case "filesystem_roots" -> {
+                var roots=grant.coveringRootIdentities(R8Policy.RootAccess.CREATE_PRIVATE,spec.approvedRoot(),true);
+                yield Json.obj("controller","R8Policy.Grant.requireRoot","actual_worker_root",spec.approvedRoot().toString(),"actual_root_identities",roots.stream().sorted().toList());
+            }
+            case "authorization_expiry" -> {
+                if(!Instant.now().isBefore(grant.expiry()))throw blocked("Actual guard authorization expired");
+                yield Json.obj("controller","R8Policy.Grant.require","actual_expiry",grant.expiry().toString());
+            }
+            case "process_tree_limit","child_count" -> {
+                var a=actors.ledger().snapshot();
+                if(a.unresolved()||a.admissionsClosed()||a.knownLimitViolation())throw blocked("Actual actor admission ledger unavailable");
+                yield Json.obj("controller","R8ActorLedger","process_limit",a.processLimit(),"child_limit",a.childLimit(),
+                        "process_spent",a.processSpent(),"child_spent",a.childSpent(),"process_held",a.processHeld(),"child_held",a.childHeld(),
+                        "actual_history",a.retainedHistory().stream().map(Ref::wire).toList());
+            }
+            case "compile_wall_time" -> {
+                if(spec.wallMs()>d.limit())throw blocked("Actual compiler wall control exceeds admitted limit");
+                yield Json.obj("controller","R8ExecutionGuard/R8Budget","actual_worker_wall_ms",spec.wallMs(),"actual_remaining_run_wall_ms",budget.remainingRunWallMs());
+            }
+            case "per_stage_wall" -> {
+                var stage=R8Product.Stage.valueOf(d.scope().substring("STAGE:".length()));
+                yield Json.obj("controller","R8Budget.startStage/finishStage","actual_stage",stage.name(),"actual_stage_wall_ms",p.stageCap(field,stage),"actual_allowance",budget.allowance(stage).wallMs());
+            }
+            case "aggregate_stage_budgets" -> Json.obj("controller","R8Budget","actual_limits",p.aggregateLimits(),"actual_snapshot",budget.snapshot());
+            case "commit_start_deadline" -> {
+                budget.requireCommitStart();yield Json.obj("controller","R8Budget.requireCommitStart","actual_snapshot",budget.snapshot());
+            }
+            case "stream_seekability_and_byte_cap" -> Json.obj("controller","R8GuardWorker.importPending/R8GuardSupervisor.import","actual_stream_cap",p.streamCap(),"actual_seekability",p.streamSeekability());
+            case "per_file_bytes","artifact_bytes" -> Json.obj("controller","R8PrivateStage.reserve/R8GuardWorker.importPending","actual_limit",p.cap(field),"actual_snapshot",budget.snapshot());
+            case "aggregate_input_bytes","total_artifact_bytes","filesystem_write_bytes","total_file_count","io_bytes" -> Json.obj("controller","R8Budget.reserve/R8PrivateStage/R8GuardSupervisor","actual_limit",p.cap(field),"actual_remaining",budget.remaining(field),"actual_output_reservation",streams.reservationReadback());
+            case "per_path_file_count" -> Json.obj("controller","R8Budget.reserveFileEntries/R8PrivateStage","actual_limit",p.cap(field),"actual_output_reservation",streams.reservationReadback(),"actual_snapshot",budget.snapshot());
+            case "stdout_bytes","stderr_bytes" -> streams.reservationReadback();
+            case "parse_depth","record_count","max_identifiers","max_modules","max_functions","max_blocks","max_nodes","max_constants","max_types" -> {
+                if(graphLimits==null)throw blocked("Actual symbol codec limits unavailable");
+                yield Json.obj("controller","R8SymbolCodec.Limits/R8SymbolJson","per_file_bytes",graphLimits.perFileBytes(),"parse_depth",graphLimits.parseDepth(),
+                        "record_count",graphLimits.records(),"max_identifiers",graphLimits.identifiers(),"max_modules",graphLimits.modules(),"max_functions",graphLimits.functions(),
+                        "max_blocks",graphLimits.blocks(),"max_nodes",graphLimits.nodes(),"max_constants",graphLimits.constants(),"max_types",graphLimits.types());
+            }
+            default -> throw blocked("Actual worker control producer not supplied: "+d.field()+"/"+d.scope());
+        };
+    }
+    @Override public R8GuardEvidence.ActualControl control(R8ControlInventory.Definition definition,R8ExecutionGuard.Spec spec,R8Policy.Grant actual,R8GuardEvidence.Retainer retain){
+        if(stopped||actual!=grant||spec.control().get("grant")!=grant)throw blocked("Actual logical guard producer is unbound");
+        Map<String,Object> readback=readback(definition,spec);
+        Ref configuration=retain.retain("actual-compiler-logical-control",Json.obj("kind","ACTUAL_COMPILER_LOGICAL_CONTROL_CONFIGURATION",
+                "run_id",spec.runId(),"operation_id",spec.operationId(),"control_id",definition.id(),"metric",definition.metric(),"scope",definition.scope(),
+                "limit",Long.toString(definition.limit()),"unit",definition.unit(),"actual_consumer_readback",readback,
+                "authorization_ref",authorization.wire(),"resource_profile_ref",resource.wire(),"worker_jar_ref",workerJar.wire(),"private_root_ref",privateRoot.wire()));
+        return new R8GuardEvidence.ActualControl(spec.runId()+"/"+definition.id(),configuration,privateRoot,null,workerJar,
+                List.of(configuration,authorization,resource,workerJar,ownerApproval,privateRoot),
+                "Verified same-JAR admission and reservation configuration; consumption and terminal effects require later independent evidence.");
+    }
+    @Override public Map<String,Object> meterMap(){return R8GuardChannel.na("No native execution is admitted by the currently installed compiler-only runtime producer");}
+    @Override public Map<String,Object> runtime(){return R8GuardChannel.na("No native execution is admitted by the currently installed compiler-only runtime producer");}
+    @Override public void stop(String reason){stopped=true;if(actors!=null)actors.ledger().closeAdmissions();}
+    @Override public R8EffectBroker.Provider effectProvider(R8Policy.Grant actual,R8Budget actualBudget){
+        if(actual!=grant||actualBudget!=budget)throw blocked("Actual common effect ledger differs");
+        return new R8EffectBroker.Provider(){
+            @Override public R8EffectBroker.ReservationPlan prepare(R8EffectBroker.Plan plan,R8Policy.Grant g,long deadline){throw blocked("Actual requested external effect provider unavailable");}
+            @Override public R8EffectBroker.Observation start(R8EffectBroker.Lease lease,R8EffectBroker.ReservationPlan reservation,long deadline){throw blocked("No admitted external effect reservation");}
+            @Override public R8EffectBroker.Observation observe(R8EffectBroker.Lease lease,Ref event,R8GuardChannel.Effect expected){throw blocked("No admitted external effect observation");}
+            @Override public R8EffectBroker.SettlementObservation finalizeSettlement(R8EffectBroker.Lease lease,Ref settlement){throw blocked("No admitted external effect settlement");}
+            @Override public void closeAdmissions(String reason){stop(reason);}
+        };
+    }
+}

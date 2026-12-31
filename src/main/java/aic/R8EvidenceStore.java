@@ -172,8 +172,7 @@ final class R8EvidenceStore {
         for(WorkerMetadataPermit permit:permits)if(byId.putIfAbsent(permit.artifactId(),permit)!=null)throw invalid("Duplicate worker metadata permit");
         return guarded(identity,bundleRoot,worker,actualOrigin,profile,payloadWriter,(id,payload)->{
             WorkerMetadataPermit permit=byId.get(id);
-            if(permit==null)throw invalid("Actual pre-reserved worker metadata slot unavailable: "+id);
-            try{return worker.produceControlMetadataBytes(permit.slot(),payload);}
+            try{return permit==null?worker.produceMetadata(id,payload):worker.produceControlMetadataBytes(permit.slot(),payload);}
             catch(IOException failure){throw new AicException("E_RESULT_COMMIT","Actual worker metadata write incomplete");}
         });
     }
@@ -219,6 +218,13 @@ final class R8EvidenceStore {
     void checkpointGuarded(){
         if(worker==null||!worker.active())
             throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual bounded guarded worker no longer active");
+    }
+
+    boolean guardStageBoundary(R8StageJournal.Operation operation,ContentRef snapshot,boolean entering){
+        if(worker==null)return false; // The separate publication controller is observed by its own guard gate.
+        verifyPresent(snapshot);
+        worker.stageBoundary(operation.id(),operation.stage(),entering,guardRef(snapshot),null,worker.deadline());
+        return true;
     }
 
     synchronized ContentRef putJson(String artifactId,String schemaAsset,String def,Map<String,Object> payload){

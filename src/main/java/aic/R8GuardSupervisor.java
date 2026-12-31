@@ -31,6 +31,10 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         Probe probe(R8ExecutionGuard.Spec spec, Set<String> requiredIds, long deadline);
         Armed arm(R8ExecutionGuard.Spec spec, R8ExecutionGuard.Pending pending, Map<String,Object> exactArmRequest, long deadline);
         void protectiveStop(String reason);
+        default void requireStage(R8Product.Stage stage){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual stage admission unavailable");}
+        default void beforeArm(){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual worker stream admission unavailable");}
+        default void armFailed(){}
+        default void settleWorkerStreams(R8ExecutionGuard.Outcome outcome){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual worker stream settlement unavailable");}
     }
     record Probe(R8GuardChannel.Ref hostIdentity, Set<String> availableControls,
                  List<R8GuardChannel.Ref> actualControlProofs, R8GuardChannel.Ref measurement,
@@ -354,14 +358,22 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         return e;
     }
     synchronized void reserveWorkerSlot(R8GuardWorker.MetadataSlot slot) {
-        if(monitor!=null||workerSlots.containsKey(slot.slot()))throw rejected("Worker slot already used or launch begun");
+        if(monitor!=null)throw rejected("Prelaunch worker slot requested after launch");
+        reserveMetadataSlot(slot);
+    }
+    private void reserveMetadataSlot(R8GuardWorker.MetadataSlot slot){
+        if(workerSlots.containsKey(slot.slot()))throw rejected("Worker slot already used");
         if(!slot.mediaType().equals("application/json"))throw rejected("Only bounded control metadata in worker slot");
         requireWorkerArtifactIdAvailable(slot.artifactId());
         workerSlots.put(slot.slot(),new WorkerSlot(slot,evidence.reserve(slot.slot(),slot.maxBytes())));
     }
     /** Exact bounded payload and immutable receipt reservation; no unguarded payload writer. */
     synchronized void reserveWorkerPayloadSlot(R8GuardWorker.PayloadSlot slot){
-        Objects.requireNonNull(slot);if(monitor!=null||workerPayloadSlots.containsKey(slot.slot()))throw rejected("Worker payload slot used or launch begun");
+        if(monitor!=null)throw rejected("Prelaunch worker payload slot requested after launch");
+        reservePayloadSlot(slot);
+    }
+    private void reservePayloadSlot(R8GuardWorker.PayloadSlot slot){
+        Objects.requireNonNull(slot);if(workerPayloadSlots.containsKey(slot.slot()))throw rejected("Worker payload slot used");
         if(slot.receiptMaxBytes()>budget.profile().cap("per_file_bytes"))throw new AicException("E_LIMIT","Worker receipt metadata exceeds actual per-file cap");
         requireWorkerArtifactIdAvailable(slot.artifactId());requireWorkerArtifactIdAvailable(slot.receiptArtifactId());
         R8PrivateStage.Reservation payload=evidence.reserve(slot.slot(),slot.maxBytes());
@@ -369,6 +381,30 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             R8PrivateStage.Reservation receipt=evidence.reserve(slot.receiptSlot(),slot.receiptMaxBytes());
             workerPayloadSlots.put(slot.slot(),new WorkerPayloadSlot(slot,payload,receipt));
         }catch(RuntimeException failure){try{evidence.cancelNotCreated(payload);}catch(RuntimeException cancelFailure){failure.addSuppressed(cancelFailure);}throw failure;}
+    }
+    /** Dynamic compiler output allocation uses the same supervisor staging and common budget
+     * as every other artifact. The worker cannot choose a path or consume an unreserved slot. */
+    @Override public synchronized Map<String,Object> reserveWorkerArtifact(R8GuardChannel.SlotRequest request,
+            R8GuardChannel.Scope scope,R8GuardChannel.PeerBinding actualPeer,long deadline){
+        peer(scope,actualPeer);before(Math.min(deadline,workerDeadlineNanos));grant.require(R8Policy.Action.WRITE_STAGING);
+        if(scope.kind()!=R8GuardChannel.Kind.WORKER||workerPipe==null||terminal.isDone()||stopRequested||
+                !Objects.equals(binding,request.binding())||!current().sample().processIds().contains(workerPipe.pid()))
+            throw blocked("Actual active guarded worker allocation unavailable");
+        // The next request follows the previous synchronous worker write. Admit observed complete
+        // slots first, so unused reservations are returned only after independent readback.
+        try{acceptWorkerPayloadOutputs();acceptWorkerControlOutputs();}
+        catch(RuntimeException incomplete){protectiveStop("Actual earlier worker artifact observation incomplete");throw new R8GuardChannel.ChannelFailure("Earlier worker artifact settlement unavailable",true,request.requestId());}
+        if(request.bytes()>budget.profile().cap(request.metadata()?"per_file_bytes":"artifact_bytes"))
+            throw new AicException("E_LIMIT","Worker output exceeds actual artifact cap");
+        String slot="worker-output-"+id()+".data";
+        if(request.metadata()){
+            R8GuardWorker.MetadataSlot permit=new R8GuardWorker.MetadataSlot(slot,request.artifactId(),request.mediaType(),Math.max(1,request.bytes()));
+            reserveMetadataSlot(permit);return permit.wire();
+        }
+        String receiptSlot="worker-output-receipt-"+id()+".json",receiptId="worker-receipt-"+id();
+        long receiptBound=Math.min(budget.profile().cap("per_file_bytes"),Math.addExact(8192L,Math.multiplyExact(4L,request.artifactId().getBytes(java.nio.charset.StandardCharsets.UTF_8).length)));
+        R8GuardWorker.PayloadSlot permit=new R8GuardWorker.PayloadSlot(slot,receiptSlot,request.artifactId(),receiptId,request.mediaType(),request.bytes(),receiptBound);
+        reservePayloadSlot(permit);return permit.wire();
     }
     private void requireWorkerArtifactIdAvailable(String id){
         if(nativeReceiptSlots.containsKey(id)||entries.keySet().stream().anyMatch(r->r.artifactId().equals(id))||workerSlots.values().stream().anyMatch(s->s.metadata().artifactId().equals(id))
@@ -784,8 +820,10 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     private Reply arm(R8GuardChannel.Request q,long deadline) {
         before(deadline);same(capability,ref(q.body(),"capability_snapshot_ref"),"capability");
+        admission.beforeArm();
         try { pending=provider.arm(spec); }
         catch(R8ExecutionGuard.GuardFailure e){
+            admission.armFailed();
             if(e.startedUnknown()){protectiveStop(e.getMessage());throw new IllegalStateException("Actual initial arming uncertain");}
             throw blocked(e.getMessage());
         }
@@ -814,7 +852,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
             broker=Objects.requireNonNull(brokerFactory.create(binding));
             return ack(q,Json.obj("guard_binding_ref",binding.wire(),"measurement_plan_ref",measurement.wire(),
                      "staging_root_ref",a.privateRoot().wire(),"session_scope_ref",a.sessionScope().wire()),binding);
-        }catch(RuntimeException e){protectiveStop("Guard arm evidence incomplete");throw e;}
+        }catch(RuntimeException e){admission.armFailed();protectiveStop("Guard arm evidence incomplete");throw e;}
     }
     synchronized void registerLaunchPlan(R8GuardChannel.Ref r) {
         if(binding==null||launchPlan!=null||monitor!=null)throw blocked("No available armed launch scope");
@@ -1011,14 +1049,21 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     private Reply stageBoundary(R8GuardChannel.Request q,long deadline) {
         before(deadline);Map<String,Object> b=q.body();String op=text(b,"operation_id");
-        R8Product.Stage stage=R8Product.Stage.valueOf(text(b,"stage"));SamplePoint p=current();
+        R8Product.Stage stage=R8Product.Stage.valueOf(text(b,"stage"));admission.requireStage(stage);SamplePoint p=current();
         if("ENTER".equals(b.get("transition"))){
             if(stages.containsKey(op))throw rejected("Stage duplicated");
-            stages.put(op,new Stage(budget.startStage(stage),stage,p));
-            stageContext=new StageContext(stage.name(),groupMetrics(p.sample(),"groupCpuNs"),p.sample());
+            Stage active=stages.values().stream().findFirst().orElse(null);
+            if(active==null){
+                active=new Stage(budget.startStage(stage),stage,p);
+                stageContext=new StageContext(stage.name(),groupMetrics(p.sample(),"groupCpuNs"),p.sample());
+            }else if(active.stage()!=stage)throw rejected("Different actual stage already active");
+            // Several same-stage module occurrences share one measured physical group interval.
+            stages.put(op,active);
         }else{
-            Stage active=stages.remove(op);
+            Stage active=stages.get(op);
             if(active==null||active.stage()!=stage)throw rejected("No matching actual stage");
+            stages.remove(op);
+            if(stages.isEmpty()){
             long at=System.nanoTime();
             while(p.received()<at){
                 before(deadline);try{Thread.sleep(5);}catch(InterruptedException e){Thread.currentThread().interrupt();throw blocked("Stage sample interrupted");}
@@ -1034,6 +1079,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                 peak=Math.max(peak,groupMetrics(observed.sample(),"groupRssBytes").getOrDefault(group,0L));
             peak=Math.max(peak,groupMetrics(p.sample(),"groupRssBytes").getOrDefault(group,0L));
             stageContext=null;budget.finishStage(active.ticket(),Math.addExact(cpu,999999L)/1_000_000L,peak,true);
+            }
         }
         R8GuardChannel.Ref sample=retainSample(p.sample());
         R8GuardChannel.Ref event=retainMetadata("guard-stage-boundary",Json.obj("operation_id",op,"stage",stage.name(),
@@ -1184,6 +1230,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         R8GuardChannel.Ref declared=optionalRef(q.body().get("worker_terminal_payload_ref"));
         if(workerTerminal!=null)same(workerTerminal,declared,"terminal worker payload");
         if(managedLedger!=null)same(managedLedger,optionalRef(q.body().get("managed_ledger_ref")),"managed ledger");
+        admission.settleWorkerStreams(result);
         List<R8ExecutionGuard.Outcome> all=new ArrayList<>(externalOutcomes.values());all.add(result);
         Set<String> expected=new HashSet<>(requiredOperations);expected.add(spec.operationId());
         publicationProof=R8ExecutionGuard.publicationProof(provider,spec.runId(),expected,all,

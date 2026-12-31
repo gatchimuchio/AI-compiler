@@ -30,6 +30,22 @@ final class R8ControlInventory {
             return new R8GuardEvidence.ControlRequirement(id,List.of(field),layer,operationId,metric,scope,limit,unit,mode,mechanism,actual);
         }
     }
+    /** Required resource fields for the actual admitted stage population, shared with the publication gate. */
+    static Set<String> requiredFields(Set<R8Product.Stage> stages){
+        Set<String> fields=new HashSet<>(Set.of("id","version","approval_ref","allowed_ops","filesystem_roots","authorization_expiry",
+                "aggregate_stage_budgets","process_tree_limit","child_count","compile_cpu_time","compile_peak_memory","compile_wall_time",
+                "aggregate_input_bytes","per_file_bytes","stream_seekability_and_byte_cap","artifact_bytes","total_artifact_bytes",
+                "filesystem_write_bytes","per_path_file_count","total_file_count","stdout_bytes","stderr_bytes","io_bytes","commit_start_deadline"));
+        if(!java.util.Collections.disjoint(stages,Set.of(R8Product.Stage.PARSE_VALIDATE,R8Product.Stage.EDIT_CHECK,R8Product.Stage.LOWER,R8Product.Stage.ENCODE,R8Product.Stage.OBJECT_WRITE)))
+            fields.addAll(GRAPH_FIELDS);
+        if(!java.util.Collections.disjoint(stages,Set.of(R8Product.Stage.MODEL_PREPARE,R8Product.Stage.MODEL_INVOKE,R8Product.Stage.EXTRACT))){
+            fields.addAll(MODEL_FIELDS);fields.add("model_cost");
+        }
+        if(stages.contains(R8Product.Stage.EXECUTE))fields.addAll(Set.of("native_cpu_time","native_memory","native_wall_time","native_steps",
+                "native_heap","native_stack_depth","native_threads"));
+        if(!stages.isEmpty())fields.addAll(Set.of("per_stage_cpu","per_stage_memory","per_stage_wall"));
+        return Set.copyOf(fields);
+    }
     private final List<Definition> definitions;
     private final Set<String> absentFields;
 

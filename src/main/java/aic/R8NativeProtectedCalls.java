@@ -463,6 +463,21 @@ final class R8NativeProtectedCalls {
         phase(b,receipt,context,Phase.CALLER_RECONCILE_PENDING,Phase.BACKING_RELEASE_PENDING,Map.of("caller_reconciliation",observation,"caller_terminal_status",status),unknown);
         releaseBacking(b,context,actual,Phase.CALLER_SETTLED,status,unknown);
     }
+    /** A value-only packet has no owner/view/loan to adopt. Its decoded payload is already verified
+     * by the product; the actual protected receipt provider still must observe the known reconciliation
+     * and one-shot backing release. It cannot be replaced by a literal success or the native status. */
+    void settlePlainReturn(R8WordBuilder b,NativeContext context,PreparedCall prepared,Label unknown){
+        Reservation actual=Objects.requireNonNull(reservation(b,prepared));
+        require(prepared.sharedReceipts()==null&&prepared.ownerReceipt()==null&&prepared.borrowReceipt()==null&&prepared.dynamicLoanReceipt()==null&&prepared.carrierReceipt()==null&&prepared.variadicPlan()==null,
+                "Actual value-only call cannot omit owned or borrowed argument settlement");
+        Receipt receipt=new Receipt(actual.root(),actual.receipt());var handle=directory(b,actual.root(),unknown);Reg status=b.literal(0),gate=handle.gate();
+        Label bad=b.label("plain-return-reconciliation-invalid"),ready=b.label("plain-return-reconciled");acquire(b,gate);
+        PhaseEvidence proof=evidenceLocked(b,handle,context,receipt.ticket(),Phase.CALLER_RECONCILE_PENDING,Phase.BACKING_RELEASE_PENDING,Map.of("caller_terminal_status",status),bad);
+        Reg reconciliation=Objects.requireNonNull(proof.fields().get("caller_reconciliation"),"Actual value-only caller reconciliation observation unavailable");nonzero(b,reconciliation,bad);
+        R8NativePrivateReceipts.advanceLocked(b,handle,receipt.ticket(),Phase.CALLER_RECONCILE_PENDING,Phase.BACKING_RELEASE_PENDING,proof.observation(),proof.fields(),receipts(),bad);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        releaseBacking(b,context,actual,Phase.CALLER_SETTLED,status,unknown);
+    }
     void verifyClaimedPacket(R8WordBuilder b,PreparedCall prepared,Reg origin,Label unknown){
         verifyClaimedPacket(b,Objects.requireNonNull(reservation(b,prepared)),origin,unknown);
     }

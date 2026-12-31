@@ -90,18 +90,32 @@ final class R8GuardEvidence {
         private final Map<String,R8ControlInventory.Definition> inventory;
         private final Retainer retain;
         private final Consumer<String> stopAction;
+        private final R8GuardWorkerOutputBudget streams;
         private Set<String> probed=Set.of();
         Admission(R8ExecutionGuard.Provider provider,R8Policy.Grant grant,R8GuardChannel.Scope scope,BindingInputs in,
-                  List<ControlRequirement> controls,Retainer retain,Consumer<String> protectiveStop){
+                  List<ControlRequirement> controls,Retainer retain,Consumer<String> protectiveStop,R8GuardWorkerOutputBudget streams){
             this.provider=Objects.requireNonNull(provider);this.grant=Objects.requireNonNull(grant);this.scope=Objects.requireNonNull(scope);
             this.in=Objects.requireNonNull(in);this.controls=List.copyOf(controls);this.retain=Objects.requireNonNull(retain);
-            this.stopAction=Objects.requireNonNull(protectiveStop);
+            this.stopAction=Objects.requireNonNull(protectiveStop);this.streams=streams;
             require(scope.authorization().sha256().equals(grant.authorizationDigest()),"Admission authorization differs");
             Map<String,R8ControlInventory.Definition> derived=new HashMap<>();
             for(R8ControlInventory.Definition d:R8ControlInventory.from(grant).definitions())derived.put(d.id(),d);
             inventory=Map.copyOf(derived);
             require(new HashSet<>(controls.stream().map(ControlRequirement::id).toList()).size()==controls.size(),
                     "Duplicate actual control requirement");
+        }
+        @Override public void requireStage(R8Product.Stage stage){
+            String scope="STAGE:"+stage.name();
+            require(controls.stream().filter(c->c.scope().equals(scope)&&probed.contains(c.id())).count()==3,
+                    "Stage outside actual guard control admission: "+stage);
+        }
+        @Override public void beforeArm(){
+            require(streams!=null,"Actual guarded worker stream reservation unavailable");streams.beforeArm();
+        }
+        @Override public void armFailed(){if(streams!=null)streams.armFailed();}
+        @Override public void settleWorkerStreams(R8ExecutionGuard.Outcome outcome){
+            require(streams!=null,"Actual guarded worker stream reservation unavailable");
+            retain.retain("guard-worker-stream-settlement",streams.settle(outcome));
         }
         @Override public R8GuardSupervisor.Probe probe(R8ExecutionGuard.Spec spec,Set<String> requiredIds,long deadline){
             require(System.nanoTime()<deadline,"Control probe deadline expired");

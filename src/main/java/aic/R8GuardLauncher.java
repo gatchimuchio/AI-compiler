@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Product-owned private same-JAR supervisor launch; no native OS binding in the public façade. */
+/** Product-owned private same-JAR supervisor launch; no native OS binding in the public faﾃｧade. */
 public final class R8GuardLauncher {
     private static final String ENTRY="aic.internal.guard.GuardSupervisorMain";
     private static final String BOOTSTRAP="AIC.GuardSupervisorBootstrap/1", READY="AIC.GuardSupervisorReady/1";
@@ -101,6 +101,21 @@ public final class R8GuardLauncher {
         void serve(VerifiedBootstrap verified,R8GuardChannel.Transport transport)throws IOException;
     }
 
+    /** Independent pre-start reservation. The observed child's identity cannot yet exist. */
+    record ControlReservation(String runId,R8GuardChannel.Ref reservation,R8GuardChannel.Ref measurement,
+                              R8GuardChannel.Ref independentStop,int reservedProcessIdentities,
+                              int reservedChildStarts,long cpuMs,long rssBytes,long wallMs){
+        ControlReservation{
+            required(runId);Objects.requireNonNull(reservation);Objects.requireNonNull(measurement);
+            Objects.requireNonNull(independentStop);
+            if(reservedProcessIdentities<1||reservedProcessIdentities>32||reservedChildStarts<1||reservedChildStarts>16
+                    ||cpuMs<=0||rssBytes<=0||wallMs<=0)throw unavailable("Actual bounded control-plane reservation required");
+        }
+        ControlAdmission withObservedDomain(R8GuardChannel.Ref actualDomain){
+            return new ControlAdmission(runId,reservation,actualDomain,measurement,independentStop,
+                    reservedProcessIdentities,reservedChildStarts,cpuMs,rssBytes,wallMs);
+        }
+    }
     record ControlAdmission(String runId,R8GuardChannel.Ref reservation,R8GuardChannel.Ref actualDomain,
                             R8GuardChannel.Ref measurement,R8GuardChannel.Ref independentStop,
                             int reservedProcessIdentities,int reservedChildStarts,long cpuMs,long rssBytes,long wallMs){
@@ -118,12 +133,13 @@ public final class R8GuardLauncher {
     enum LaunchOutcome { PRESTART_REFUSED, FAILED_QUIESCENT, INTERRUPTED_UNKNOWN }
     /** Failure carries the actual start and settlement evidence separately from its diagnostic. */
     static final class LaunchFailure extends RuntimeException{
-        final LaunchStart start;final LaunchOutcome outcome;final String diagnosticCode;final ControlAdmission admission;
+        final LaunchStart start;final LaunchOutcome outcome;final String diagnosticCode;
+        final ControlReservation reservation;final ControlAdmission admission;
         final ChildPeer child;final ControlObservation initial,terminal;final R8GuardChannel.Ref settlementReceipt;
-        LaunchFailure(LaunchStart start,LaunchOutcome outcome,String diagnosticCode,ControlAdmission admission,ChildPeer child,
+        LaunchFailure(LaunchStart start,LaunchOutcome outcome,String diagnosticCode,ControlReservation reservation,ControlAdmission admission,ChildPeer child,
                       ControlObservation initial,ControlObservation terminal,R8GuardChannel.Ref receipt,Throwable cause){
             super("Private supervisor launch "+outcome,cause);this.start=start;this.outcome=outcome;this.diagnosticCode=diagnosticCode;
-            this.admission=admission;this.child=child;this.initial=initial;this.terminal=terminal;settlementReceipt=receipt;
+            this.reservation=Objects.requireNonNull(reservation);this.admission=admission;this.child=child;this.initial=initial;this.terminal=terminal;settlementReceipt=receipt;
         }
     }
     static final class PublicationControlFailure extends RuntimeException{
@@ -134,26 +150,28 @@ public final class R8GuardLauncher {
     }
     /** Actual host adapter; establish the bounded control domain and reserve before any supervisor process start. */
     interface ControlPlane{
-        ControlAdmission reserve(R8HostProviders.Selection selection,R8HostProviders.Installation installation,RunRequest run,Bounds bounds,long deadline);
+        ControlReservation reserve(R8HostProviders.Selection selection,R8HostProviders.Installation installation,RunRequest run,Bounds bounds,long deadline);
         /** Start the exact pinned builder only under independently proved prelaunch domain control (or approved suspended-start equivalent). */
-        Process startAdmitted(ControlAdmission admission,ProcessBuilder exactBuilder,long deadline)throws IOException;
+        Process startAdmitted(ControlReservation reservation,ProcessBuilder exactBuilder,long deadline)throws IOException;
+        /** Retain the actual observed child/domain before forming bootstrap bytes. */
+        R8GuardChannel.Ref bindObservedDomain(ControlReservation reservation,ChildPeer actualChild,long deadline);
         ControlObservation observeStarted(ControlAdmission admission,ChildPeer actualChild,long deadline);
         /** Independent fresh whole-control-domain observation immediately before publication. */
         ControlObservation observeCurrent(ControlAdmission admission,ChildPeer actualChild,long deadline);
-        R8GuardChannel.Ref cancelNotStarted(ControlAdmission admission,RunRequest run,String reason);
-        R8GuardChannel.Ref requestStop(ControlAdmission admission,ChildPeer actualChild,RunRequest run,String reason);
-        ControlObservation observeTerminal(ControlAdmission admission,ChildPeer actualChild,long deadline);
+        R8GuardChannel.Ref cancelNotStarted(ControlReservation reservation,RunRequest run,String reason);
+        R8GuardChannel.Ref requestStop(ControlReservation reservation,ChildPeer actualChild,RunRequest run,String reason);
+        ControlObservation observeTerminal(ControlReservation reservation,ChildPeer actualChild,long deadline);
     }
 
     static final class Launched implements AutoCloseable{
         private final Bootstrap bootstrap;private final Process process;private final ReadyInfo ready;
-        private final ControlPlane control;private final ControlAdmission admission;private final ControlObservation initialObservation;private final StderrCapture stderr;
+        private final ControlPlane control;private final ControlReservation reservation;private final ControlAdmission admission;private final ControlObservation initialObservation;private final StderrCapture stderr;
         private final R8GuardChannel.Transport transport;private final AtomicBoolean closed=new AtomicBoolean();
         private volatile boolean quiescent;
         private volatile R8GuardChannel.Ref stopReceipt;
         private volatile ControlObservation publicationObservation;
-        private Launched(Bootstrap b,Process p,ReadyInfo r,ControlPlane control,ControlAdmission admission,ControlObservation initialObservation,StderrCapture c){
-            bootstrap=b;process=p;ready=r;this.control=control;this.admission=admission;this.initialObservation=initialObservation;stderr=c;
+        private Launched(Bootstrap b,Process p,ReadyInfo r,ControlPlane control,ControlReservation reservation,ControlAdmission admission,ControlObservation initialObservation,StderrCapture c){
+            bootstrap=b;process=p;ready=r;this.control=control;this.reservation=reservation;this.admission=admission;this.initialObservation=initialObservation;stderr=c;
             transport=new R8GuardChannel.Transport(p.getInputStream(),p.getOutputStream(),this::close);
         }
         R8GuardChannel.Transport transport(){return transport;}
@@ -176,13 +194,13 @@ public final class R8GuardLauncher {
                 if(!actual.complete()||actual.quiescent()||!process.isAlive())throw unavailable("Current independent control-plane measurement or membership unavailable");
                 before(deadline);return actual;
             }catch(RuntimeException e){failure=e;}
-            try{stopReceipt=control.requestStop(admission,child(),bootstrap.request(),"Current control-plane conformity not established before publication");}
+            try{stopReceipt=control.requestStop(reservation,child(),bootstrap.request(),"Current control-plane conformity not established before publication");}
             catch(RuntimeException stopFailure){failure.addSuppressed(stopFailure);}
             String code=failure instanceof AicException a?a.code():"E_ENFORCEMENT_UNAVAILABLE";
             throw new PublicationControlFailure(code,actual,stopReceipt,failure);
         }
         ControlObservation observeTerminal(long deadline){
-            ControlObservation v=Objects.requireNonNull(control.observeTerminal(admission,child(),deadline));
+            ControlObservation v=Objects.requireNonNull(control.observeTerminal(reservation,child(),deadline));
             same(child(),v.child(),"terminal control-plane participant");quiescent=v.complete()&&v.quiescent();return v;
         }
         byte[] capturedStderr(){return stderr.bytes();}
@@ -192,11 +210,21 @@ public final class R8GuardLauncher {
             if(!closed.compareAndSet(false,true))return;
             try{process.getOutputStream().close();}catch(IOException ignored){}
             // Neither pipe close nor process exit establishes actual descendant quiescence.
-            try{if(!quiescent)stopReceipt=control.requestStop(admission,ready.child(),bootstrap.request(),"Private supervisor transport closed");}
+            try{if(!quiescent)stopReceipt=control.requestStop(reservation,ready.child(),bootstrap.request(),"Private supervisor transport closed");}
             finally{try{process.getInputStream().close();}catch(IOException ignored){}}
         }
     }
 
+    /** Ordinary controller route selects an actually implemented same-JAR host control plane. */
+    static Launched launch(R8HostProviders.Selection selection,R8HostProviders.Installation installation,
+                           RunRequest request,List<ApprovalSource> approvals,R8Policy.ApprovalResolver resolver,
+                           Bounds bounds,long deadline){
+        ControlPlane control=switch(selection.host()){
+            case LINUX->new R8LinuxControlPlane(R8LocalApprovalLedger.openInstalled());
+            case WINDOWS,MACOS->throw unavailable("Actual installed host control-plane producer unavailable: "+selection.host().id);
+        };
+        return launch(selection,installation,request,approvals,resolver,bounds,control,deadline);
+    }
     static Launched launch(R8HostProviders.Selection selection,R8HostProviders.Installation installation,
                            RunRequest request,List<ApprovalSource> approvals,R8Policy.ApprovalResolver resolver,
                            Bounds bounds,ControlPlane control,long deadline){
@@ -219,40 +247,43 @@ public final class R8GuardLauncher {
         if(!hasControl)throw unavailable("No independently reacquirable actual host-control approval source");
         ParentProcess parent=observeParentController(installation);
         byte[] random=new byte[32];new SecureRandom().nextBytes(random);
-        ControlAdmission admission=Objects.requireNonNull(control.reserve(selection,installation,request,bounds,deadline));
-        Process process=null;ChildPeer observed=null;ControlObservation initial=null;boolean dispatchEntered=false;
+        ControlReservation reservation=Objects.requireNonNull(control.reserve(selection,installation,request,bounds,deadline));
+        Process process=null;ChildPeer observed=null;ControlAdmission admission=null;ControlObservation initial=null;boolean dispatchEntered=false;
+        String nonce=HexFormat.of().formatHex(random);
         try{
-            same(request.runId(),admission.runId(),"actual control-plane run");
-            Bootstrap bootstrap=new Bootstrap(selection,installation,request,approvals,bounds,admission,parent,HexFormat.of().formatHex(random));
-            byte[] body=encodeBootstrap(bootstrap);
+            same(request.runId(),reservation.runId(),"actual control-plane run");
             before(deadline);verifyPin(installation.supervisorJava());verifyPin(installation.supervisorJar());
             ProcessBuilder builder=new ProcessBuilder(argv(installation));builder.directory(installation.workingRoot().toFile());builder.redirectErrorStream(false);
             Map<String,String> env=builder.environment();env.clear();env.putAll(installation.approvedEnvironment());
-            dispatchEntered=true;process=Objects.requireNonNull(control.startAdmitted(admission,builder,deadline));Process actual=process;
-            StderrCapture stderr=new StderrCapture(actual.getErrorStream(),bounds.maximumStderrBytes(),()->control.requestStop(admission,null,request,"Bounded supervisor diagnostics exceeded"));
-            stderr.start();observed=observeChild(actual,installation,bootstrap.nonce(),deadline);
+            dispatchEntered=true;process=Objects.requireNonNull(control.startAdmitted(reservation,builder,deadline));Process actual=process;
+            StderrCapture stderr=new StderrCapture(actual.getErrorStream(),bounds.maximumStderrBytes(),()->control.requestStop(reservation,null,request,"Bounded supervisor diagnostics exceeded"));
+            stderr.start();observed=observeChild(actual,installation,nonce,deadline);
+            R8GuardChannel.Ref actualDomain=Objects.requireNonNull(control.bindObservedDomain(reservation,observed,deadline));
+            admission=reservation.withObservedDomain(actualDomain);
             ControlObservation actualStart=Objects.requireNonNull(control.observeStarted(admission,observed,deadline));initial=actualStart;
             same(observed,actualStart.child(),"actual controlled participant");
             if(actualStart.exceeded())throw new AicException("E_LIMIT","Observed supervisor control-plane limit exceeded");
             if(!actualStart.complete()||actualStart.quiescent())throw unavailable("Supervisor control-plane start observation unavailable");
+            Bootstrap bootstrap=new Bootstrap(selection,installation,request,approvals,bounds,admission,parent,nonce);
+            byte[] body=encodeBootstrap(bootstrap);
             ReadyInfo ready=decodeReady(boundedExchange(actual,body,deadline),bootstrap,observed);
-            return new Launched(bootstrap,actual,ready,control,admission,actualStart,stderr);
+            return new Launched(bootstrap,actual,ready,control,reservation,admission,actualStart,stderr);
         }catch(IOException|RuntimeException failure){
             R8GuardChannel.Ref receipt=null;ControlObservation terminal=null;
             try{
-                if(dispatchEntered)receipt=control.requestStop(admission,observed,request,"Supervisor startup or handshake not established");
-                else receipt=control.cancelNotStarted(admission,request,"Supervisor start not dispatched");
+                if(dispatchEntered)receipt=control.requestStop(reservation,observed,request,"Supervisor startup or handshake not established");
+                else receipt=control.cancelNotStarted(reservation,request,"Supervisor start not dispatched");
             }
             catch(RuntimeException stopFailure){failure.addSuppressed(stopFailure);}
             finally{if(process!=null)try{process.getOutputStream().close();}catch(IOException ignored){}}
             if(dispatchEntered&&observed!=null&&deadline-System.nanoTime()>0)try{
-                ControlObservation candidate=control.observeTerminal(admission,observed,deadline);
+                ControlObservation candidate=control.observeTerminal(reservation,observed,deadline);
                 if(candidate!=null){same(observed,candidate.child(),"actual terminal control-plane participant");terminal=candidate;}
             }catch(RuntimeException observationFailure){failure.addSuppressed(observationFailure);}
             LaunchStart start=!dispatchEntered?LaunchStart.PROVED_UNSTARTED:process!=null?LaunchStart.START_OBSERVED:LaunchStart.START_UNKNOWN;
             LaunchOutcome outcome=!dispatchEntered?LaunchOutcome.PRESTART_REFUSED:terminal!=null&&terminal.complete()&&terminal.quiescent()?LaunchOutcome.FAILED_QUIESCENT:LaunchOutcome.INTERRUPTED_UNKNOWN;
             String diagnostic=failure instanceof AicException a?a.code():"E_ENFORCEMENT_UNAVAILABLE";
-            throw new LaunchFailure(start,outcome,diagnostic,admission,observed,initial,terminal,receipt,failure);
+            throw new LaunchFailure(start,outcome,diagnostic,reservation,admission,observed,initial,terminal,receipt,failure);
         }
     }
     static List<String> argv(R8HostProviders.Installation installation){

@@ -78,7 +78,7 @@ final class R8StageJournal {
         final LinkedHashSet<ContentRef> outputs=new LinkedHashSet<>();
         Status status=Status.NOT_RUN;ContentRef latest,resource=ContentRef.notCreated("No resource ledger observed");
         List<ContentRef> inputs;List<Diagnostic> diagnostics=List.of();Instant started,completed;
-        boolean closed,externalStart,commitObserved,rejectedPrivatePatch,directPatchFailed;Operation failedContainment;StageView persisted;
+        boolean closed,externalStart,commitObserved,rejectedPrivatePatch,directPatchFailed,guardEntered;Operation failedContainment;StageView persisted;
         ContentRef directCandidate;
         State(Operation op,List<ContentRef> inputs,List<Dependency> predecessors){operation=op;this.inputs=List.copyOf(inputs);dependencies=List.copyOf(predecessors);}
     }
@@ -251,7 +251,7 @@ final class R8StageJournal {
         usable();if(publicationOnly)throw invalid("Publication continuation cannot open worker stages");Operation operation=new Operation(operationId,attemptId,stage);
         if(operations.containsKey(operation.id()))throw invalid("Operation identity already used");
         if(attemptId!=null&&!attempts.containsKey(attemptId))throw invalid("Unknown stage attempt");
-        if(isModel(stage)&&(attemptId==null||!Set.of(AttemptKind.INTAKE,AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(attempts.get(attemptId).kind())))throw invalid("Model occurrence requires an actual declared model attempt");
+        if(isModel(stage)&&attemptId!=null&&!Set.of(AttemptKind.INTAKE,AttemptKind.GENERATE,AttemptKind.EDIT,AttemptKind.REPAIR).contains(attempts.get(attemptId).kind()))throw invalid("Model occurrence requires an actual declared model attempt");
         if(attemptId!=null&&(isModel(stage)||stage==R8Product.Stage.PARSE_VALIDATE||stage==R8Product.Stage.EDIT_CHECK)&&operations.values().stream().anyMatch(s->stage==s.operation.stage()&&attemptId.equals(s.operation.attemptId())))throw invalid("Repeated candidate/model stage needs a distinct attempt");
         List<Dependency> dependencies=List.copyOf(predecessors);Set<String> unique=new HashSet<>();
         for(Dependency d:dependencies){state(d.predecessor());if(!unique.add(d.predecessor().id()))throw invalid("Duplicate predecessor occurrence");validateDependency(operation,d,false);}
@@ -296,12 +296,14 @@ final class R8StageJournal {
     }
     synchronized void ready(Operation operation,List<ContentRef> inputs,ContentRef resource){
         usable();State s=state(operation);same(Status.NOT_RUN,s.status,"READY predecessor state");requireOpen(s);checked(resource);
+        if(isModel(operation.stage())&&operation.attemptId()==null)throw invalid("Inactive model occurrence cannot enter READY without an actual model attempt");
         for(Dependency d:s.dependencies)validateDependency(operation,d,true);
         requireStageChain(s);List<ContentRef> admitted=checkedInputs(operation,s.dependencies,inputs,true);
         // A later READY snapshot may add acquired prerequisite evidence but may not silently drop original inputs.
         Set<ContentRef> all=new LinkedHashSet<>(s.inputs);all.addAll(withPredecessors(admitted,s.dependencies));
         for(ContentRef r:all)if(r.present())present(r);
         s.inputs=List.copyOf(all);s.resource=resource;s.status=Status.READY;persistTransition(s,resource);
+        if(operation.stage()!=R8Product.Stage.RESULT_COMMIT)s.guardEntered=store.guardStageBoundary(operation,s.latest,true);
     }
     private static boolean isModel(R8Product.Stage stage){return stage==R8Product.Stage.MODEL_PREPARE||stage==R8Product.Stage.MODEL_INVOKE||stage==R8Product.Stage.EXTRACT;}
     private static boolean isExternal(R8Product.Stage stage){return stage==R8Product.Stage.MODEL_INVOKE||stage==R8Product.Stage.LINK||stage==R8Product.Stage.EXECUTE||stage==R8Product.Stage.RESULT_COMMIT;}
@@ -686,12 +688,14 @@ final class R8StageJournal {
         List<ContentRef> listed=List.copyOf(outputs);Set<ContentRef> unique=new LinkedHashSet<>(listed);if(unique.size()!=listed.size()||!unique.equals(s.outputs))throw invalid("Terminal outputs must be actual role-bound content");
         checked(resource);validateDiagnostics(s,status,diagnostics,true);
         if(status==Status.PASS){requirePassOutputs(s);if(operation.stage()==R8Product.Stage.RESULT_COMMIT&&!s.commitObserved)throw invalid("Commit PASS requires actual distinct commit observation");}
-        s.diagnostics=List.copyOf(diagnostics);s.resource=resource;s.status=status;s.completed=Instant.now();s.closed=true;persistTransition(s,resource);return s.latest;
+        s.diagnostics=List.copyOf(diagnostics);s.resource=resource;s.status=status;s.completed=Instant.now();s.closed=true;persistTransition(s,resource);
+        if(s.guardEntered)store.guardStageBoundary(operation,s.latest,false);return s.latest;
     }
     synchronized ContentRef refuse(Operation operation,Status terminal,List<Diagnostic> diagnostics,ContentRef resource){
         usable();State s=state(operation);requireOpen(s);if(s.status!=Status.NOT_RUN&&s.status!=Status.READY)throw invalid("Prestart refusal after actual work began");
         if(!terminal.terminal()||terminal==Status.PASS||terminal==Status.NOT_APPLICABLE)throw invalid("Invalid prestart refusal classification");
-        checked(resource);validateDiagnostics(s,terminal,diagnostics,false);s.diagnostics=List.copyOf(diagnostics);s.resource=resource;s.status=terminal;s.completed=Instant.now();s.closed=true;persistTransition(s,resource);return s.latest;
+        checked(resource);validateDiagnostics(s,terminal,diagnostics,false);s.diagnostics=List.copyOf(diagnostics);s.resource=resource;s.status=terminal;s.completed=Instant.now();s.closed=true;persistTransition(s,resource);
+        if(s.guardEntered)store.guardStageBoundary(operation,s.latest,false);return s.latest;
     }
     synchronized ContentRef skip(Operation operation,ContentRef actualScopeProof,String reason){
         usable();State s=state(operation);same(Status.NOT_RUN,s.status,"Nonapplicable predecessor state");requireOpen(s);present(actualScopeProof);required(reason);

@@ -42,6 +42,10 @@ public final class R8GuardAssembly {
         }
         default R8NativeProcessBrokerProvider.Authority nativeProcessAuthority(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){R8NativeManagedAuthority.AdmissionProducer actual=nativeManagedAdmission(verified,grant,host,stage,supervisor);return new R8NativeProcessAuthority(supervisor,host,actual==null?null:new R8NativeManagedAuthority(supervisor,actual));}
         default void attachActorAuthority(R8ProtectedActorAuthority actual){ }
+        default void configure(R8Policy.Grant actual,R8Budget budget,R8ExecutionGuard.Spec spec,
+                               R8GuardChannel.Ref authorization,R8GuardChannel.Ref resource,R8GuardChannel.Ref workerJar,
+                               R8GuardChannel.Ref privateRoot,R8GuardChannel.Ref ownerApproval,Map<String,Object> resourceDocument){ }
+        default R8GuardWorkerOutputBudget streamBudget(){return null;}
         String attemptId(R8GuardLauncher.VerifiedBootstrap verified);
         Map<String,Object> meterMap();
         Map<String,Object> runtime();
@@ -59,7 +63,7 @@ public final class R8GuardAssembly {
         }
         @Override public void serve(R8GuardLauncher.VerifiedBootstrap verified,R8GuardChannel.Transport transport)throws IOException{
             require(ledger!=null&&actualPeer!=null,"Independent inherited controller admission absent");
-            assemble(verified,transport,actualPeer,ledger,new BootstrapOnlyRuntime());
+            assemble(verified,transport,actualPeer,ledger,new R8InstalledGuardRuntime());
         }
     }
     private static Map<String,Object> verifyPeerAndDomain(R8GuardLauncher.BootstrapClaim claim,R8GuardLauncher.ChildPeer child,R8LocalApprovalLedger ledger){
@@ -159,21 +163,17 @@ public final class R8GuardAssembly {
     private static String smallFile(Path path)throws IOException{
         try(var in=Files.newInputStream(path)){byte[] b=in.readNBytes(65_537);require(b.length<=65_536,"Control-plane readback bound exceeded");return new String(b,java.nio.charset.StandardCharsets.UTF_8).strip();}
     }
-    private static final class BootstrapOnlyRuntime implements RuntimeIntegrations{
-        @Override public R8HostProviders.RuntimeAdapters hostAdapters(){return new R8HostProviders.RuntimeAdapters(null,null);}
-        @Override public RequiredControlScope requiredScope(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant){throw blocked("Actual downstream control scope unavailable");}
-        @Override public R8GuardEvidence.ActualControl control(R8ControlInventory.Definition d,R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8GuardEvidence.Retainer retain){throw blocked("Actual downstream control producer unavailable");}
-        @Override public R8EffectBroker.Provider effectProvider(R8Policy.Grant grant,R8Budget budget){return new R8EffectBroker.Provider(){
-            @Override public R8EffectBroker.ReservationPlan prepare(R8EffectBroker.Plan plan,R8Policy.Grant g,long deadline){throw blocked("Actual downstream effect adapter unavailable");}
-            @Override public R8EffectBroker.Observation start(R8EffectBroker.Lease lease,R8EffectBroker.ReservationPlan reservation,long deadline){throw blocked("No actual effect adapter reservation");}
-            @Override public R8EffectBroker.Observation observe(R8EffectBroker.Lease lease,R8GuardChannel.Ref event,R8GuardChannel.Effect expected){throw blocked("No actual effect adapter observation");}
-            @Override public R8EffectBroker.SettlementObservation finalizeSettlement(R8EffectBroker.Lease lease,R8GuardChannel.Ref settlement){throw blocked("No actual effect adapter settlement");}
-            @Override public void closeAdmissions(String reason){}
-        };}
-        @Override public String attemptId(R8GuardLauncher.VerifiedBootstrap verified){return null;}
-        @Override public Map<String,Object> meterMap(){return R8GuardChannel.unknown("Actual downstream meter map not constructed");}
-        @Override public Map<String,Object> runtime(){return R8GuardChannel.unknown("Actual downstream managed runtime not constructed");}
-        @Override public void stop(String reason){}
+    static Set<String> requiredControlIds(R8Policy.Grant grant){
+        RequiredControlScope required=R8InstalledGuardRuntime.scope(grant);
+        R8ControlInventory inventory=R8ControlInventory.from(grant);
+        inventory.requireScope(required.fields(),required.stages());
+        Set<String> ids=new java.util.HashSet<>();
+        for(var definition:inventory.definitions()){
+            if(!required.fields().contains(definition.field()))continue;
+            if(definition.scope().startsWith("STAGE:")&&!required.stages().contains(R8Product.Stage.valueOf(definition.scope().substring(6))))continue;
+            ids.add(definition.id());
+        }
+        return Set.copyOf(ids);
     }
     private record Stored(R8PrivateStage.Prepared item,R8GuardChannel.Ref ref,boolean metadata){}
     /** Common construction used by the fixed entrypoint and the later concrete runtime integrations. */
@@ -211,7 +211,21 @@ public final class R8GuardAssembly {
                 return store(stage,pre,id,actualBytes,"application/octet-stream",false).wire();
             }
         };
-        R8GuardChannel.Ref providerProfile=storeJson(stage,pre,"provider-profile",host.providerProfile(retained));
+        R8GuardChannel.Ref workerGrant=storeJson(stage,pre,"actual-worker-grant",R8Policy.workerProjection(grant,authorization,profile));
+        grant.require(R8Policy.Action.COMMIT_ARTIFACT);
+        Path bundle=stage.directory(),marker=bundle.resolve(Archive.MANIFEST);
+        R8Policy.Root create=grant.approvedRoot(R8Policy.RootAccess.CREATE_PRIVATE,bundle,true);
+        R8Policy.Root commit=grant.approvedRoot(R8Policy.RootAccess.COMMIT_DESTINATION,marker,false);
+        R8EvidenceStore.Origin origin=new R8EvidenceStore.Origin(new R8EvidenceStore.RunIdentity(request.taskId(),request.revision(),request.runId()),
+                bundle,R8FileIdentity.identity(bundle),Files.getOwner(bundle,java.nio.file.LinkOption.NOFOLLOW_LINKS).getName(),
+                create.path(),create.stableIdentity(),commit.path(),commit.stableIdentity(),Archive.MANIFEST,
+                R8EvidenceManifest.guardRef(authorization.wire()));
+        R8GuardChannel.Ref runOrigin=storeJson(stage,pre,"run-origin",origin.wire());
+        Map<String,Object> providerDocument=new java.util.LinkedHashMap<>(host.providerProfile(retained));
+        List<Object> sources=new ArrayList<>(Json.array(providerDocument.get("source_evidence_refs")));
+        sources.add(workerGrant.wire());sources.add(runOrigin.wire());providerDocument.put("source_evidence_refs",List.copyOf(sources));
+        R8Schema.ofAsset("DP20_RevisedProviderProtocol.schema.json").validate("ProviderProfile",providerDocument);
+        R8GuardChannel.Ref providerProfile=storeJson(stage,pre,"provider-profile",providerDocument);
         R8GuardChannel.Ref reservationEvidence=store(stage,pre,"control-reservation",ledger.readProtectedRef(boot.controlAdmission().reservation()),"application/json",true);
         R8GuardChannel.Ref domainEvidence=store(stage,pre,"control-domain",ledger.readProtectedRef(boot.controlAdmission().actualDomain()),"application/json",true);
         R8GuardChannel.Ref measurementEvidence=store(stage,pre,"control-measurement",ledger.readProtectedRef(boot.controlAdmission().measurement()),"application/json",true);
@@ -233,21 +247,32 @@ public final class R8GuardAssembly {
             if(supervisor==null)return storeJson(stage,pre,"actual-control-"+(pre.size()+1),value);
             return supervisor.retainMetadata(name,value);
         };
-        String attempt=runtime.attemptId(verified);R8GuardSupervisor.AdmissionControl admission;
-        if(attempt==null){
-            admission=new R8GuardSupervisor.AdmissionControl(){
-                @Override public R8GuardSupervisor.Probe probe(R8ExecutionGuard.Spec s,Set<String> required,long deadline){throw blocked("Actual downstream guard binding inputs and control producers unavailable");}
-                @Override public R8GuardSupervisor.Armed arm(R8ExecutionGuard.Spec s,R8ExecutionGuard.Pending pending,Map<String,Object> request,long deadline){throw blocked("No actual downstream admission established");}
-                @Override public void protectiveStop(String reason){runtime.stop(reason);}
-            };
-        }else{
-            RequiredControlScope required=runtime.requiredScope(verified,grant);inventory.requireScope(required.fields(),required.stages());
-            R8GuardChannel.Ref actualJava=storePin(stage,pre,budget,request.workerLaunch().executable(),"actual-worker-java");
-            R8GuardChannel.Ref actualJar=storePin(stage,pre,budget,boot.installation().supervisorJar(),"supervisor-jar");
-            R8GuardEvidence.BindingInputs inputs=new R8GuardEvidence.BindingInputs(actualJava,actualJar,targets,ownerApproval,privilege,
-                    actualJar,actualProvider,isolation,stop,privateRoot,scopeRef,runtime.meterMap(),runtime.runtime(),prepared.install.facts().actualOsBuild(),prepared.install.facts().nativeArchitecture().name(),attempt);
-            admission=new R8GuardEvidence.Admission(provider,grant,scope,inputs,inventory.bindScope(spec.operationId(),required.fields(),required.stages(),d->runtime.control(d,spec,grant,retain)),retain,runtime::stop);
-        }
+        String attempt=runtime.attemptId(verified);
+        require(attempt!=null&&!attempt.isBlank(),"Actual initial worker attempt identity unavailable");
+        // Establish the protected actor admission history before producing logical actor control proofs.
+        R8ProtectedActorAuthority authority=R8ProtectedActorAuthority.initialize(verified,grant,peerEvidence,reservationEvidence,domainEvidence,retain,ref->{
+            for(Stored actual:pre)if(actual.metadata()&&actual.ref().equals(ref)){
+                byte[] bytes=R8FileIdentity.read(actual.item().path(),ref.sizeBytes());
+                require(bytes.length==ref.sizeBytes()&&Archive.sha256(bytes).equals(ref.sha256()),"Actual pre-retained actor proof differs");return bytes;
+            }
+            R8GuardSupervisor actual=holder[0];
+            require(actual!=null,"Actual later actor proof producer unavailable");
+            actual.verifyControllerNativeProof(ref);return actual.readNativeAdmissionBytes(ref);
+        });
+        R8ActorLedger.Snapshot activeActors=authority.ledger().snapshot();
+        same(request.runId(),activeActors.runId(),"Actual actor ledger run differs");
+        same(processLimit,(long)activeActors.processLimit(),"Actual actor ledger process cap differs");
+        same(childLimit,(long)activeActors.childLimit(),"Actual actor ledger child cap differs");
+        require(!activeActors.knownLimitViolation(),"Observed whole-run actor cap violation");
+        runtime.attachActorAuthority(authority);
+        RequiredControlScope required=runtime.requiredScope(verified,grant);inventory.requireScope(required.fields(),required.stages());
+        R8GuardChannel.Ref actualJava=storePin(stage,pre,budget,request.workerLaunch().executable(),"actual-worker-java");
+        R8GuardChannel.Ref actualJar=storePin(stage,pre,budget,boot.installation().supervisorJar(),"supervisor-jar");
+        runtime.configure(grant,budget,spec,authorization,profile,actualJar,privateRoot,ownerApproval,Json.object(Json.parse(resources)));
+        R8GuardEvidence.BindingInputs inputs=new R8GuardEvidence.BindingInputs(actualJava,actualJar,targets,ownerApproval,privilege,
+                actualJar,actualProvider,isolation,stop,privateRoot,scopeRef,runtime.meterMap(),runtime.runtime(),prepared.install.facts().actualOsBuild(),prepared.install.facts().nativeArchitecture().name(),attempt);
+        R8GuardSupervisor.AdmissionControl admission=new R8GuardEvidence.Admission(provider,grant,scope,inputs,
+                inventory.bindScope(spec.operationId(),required.fields(),required.stages(),d->runtime.control(d,spec,grant,retain)),retain,runtime::stop,runtime.streamBudget());
         R8GuardSupervisor supervisor=new R8GuardSupervisor(scope,grant,budget,stage,provider,spec,admission,binding->{
             R8EffectBroker.Provider effects=runtime.effectProvider(grant,budget);
             R8NativeProcessBrokerProvider.Authority nativeAuthority=runtime.nativeProcessAuthority(verified,grant,host,stage,()->holder[0]);
@@ -257,16 +282,7 @@ public final class R8GuardAssembly {
         holder[0]=supervisor;
         try(supervisor){
             for(Stored s:pre)same(s.ref(),supervisor.register(stage,s.item(),s.ref().artifactId(),s.ref().mediaType(),s.metadata()),"Actual retained source registration differs");
-            if(attempt!=null){
-                R8ProtectedActorAuthority authority=R8ProtectedActorAuthority.initialize(verified,grant,peerEvidence,reservationEvidence,domainEvidence,retain,ref->{
-                    if(!ref.equals(reservationEvidence)&&!ref.equals(domainEvidence))supervisor.verifyControllerNativeProof(ref);
-                    return supervisor.readNativeAdmissionBytes(ref);
-                });
-                R8ActorLedger actors=authority.ledger();
-                R8ActorLedger.Snapshot snapshot=actors.snapshot();same(request.runId(),snapshot.runId(),"Actual actor ledger run differs");
-                same(processLimit,(long)snapshot.processLimit(),"Actual actor ledger process cap differs");same(childLimit,(long)snapshot.childLimit(),"Actual actor ledger child cap differs");
-                require(!snapshot.knownLimitViolation(),"Observed whole-run actor cap violation");supervisor.attachActorAuthority(authority);runtime.attachActorAuthority(authority);
-            }
+            supervisor.attachActorAuthority(authority);
             R8GuardSupervisor.VerifiedPeer peer=new R8GuardSupervisor.VerifiedPeer(channel,actualProvider,boot.parent().pid(),boot.parent().generation(),peerEvidence);
             R8GuardLauncher.Bounds bounds=boot.bounds();long wall=Math.multiplyExact(boot.controlAdmission().wallMs(),1_000_000L);
             long authorized=Duration.between(Instant.now(),grant.expiry()).toNanos();require(authorized>0,"Guard authorization expired before private channel");long deadline=System.nanoTime()+Math.min(wall,authorized);
