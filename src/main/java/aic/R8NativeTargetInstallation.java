@@ -99,10 +99,13 @@ final class R8NativeTargetInstallation {
         Object selection=Json.object(parsed).get("native_target_installation");if(selection==null)return List.copyOf(refs);
         Map<String,Object> selected=Json.object(selection);
         Set<String> required=Set.of("target_id","page_observation","stack_bound_bytes","frame_pointer_policy","resolver","stack_probe");
-        Set<String> allowed=new LinkedHashSet<>(required);allowed.add("export_conversion_sources");
+        Set<String> allowed=new LinkedHashSet<>(required);allowed.add("export_conversion_sources");allowed.add("native_link_inputs");
         require(selected.keySet().containsAll(required)&&allowed.containsAll(selected.keySet()),"Malformed actual selected target SDK installation");
         same(t.id,selected.get("target_id"),"Selected SDK installation target differs");
         if(selected.containsKey("export_conversion_sources"))publishExportSources(host,retain,refs,Json.array(selected.get("export_conversion_sources")),target);
+        if(host.grant.permittedActions().contains(R8Policy.Action.LINK)&&selected.containsKey("native_link_inputs")){
+            refs.addAll(R8InstalledNativeLinkInputs.publish(host,retain,sdkPin,selected.get("native_link_inputs")));
+        }
         long bound=R8Budget.unsigned(selected.get("stack_bound_bytes"));require(bound>0&&bound<=host.grant.profile().compilationNativeCap("native_memory"),"Target SDK compile-time stack bound exceeds adopted geometry");
         String frame=text(selected,"frame_pointer_policy");require(Set.of("REQUIRED","WHEN_NEEDED").contains(frame),"Exact target frame-pointer policy unavailable");
         byte[] pageBytes=R8GuardLauncher.readPinnedMetadata(pin(selected.get("page_observation")));

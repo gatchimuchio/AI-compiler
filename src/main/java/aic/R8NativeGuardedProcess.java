@@ -64,10 +64,11 @@ final class R8NativeGuardedProcess {
         R8ExecutionGuard.Spec spec=new R8ExecutionGuard.Spec(selected.runId(),selected.operationId(),selected.domain(),selected.argv(),selected.workingDirectory(),selected.stdin(),selected.stdout(),selected.stderr(),selected.environment(),selected.approvedRoot(),selected.wallMs(),selected.cpuMs(),selected.rssBytes(),selected.processLimit(),selected.outputLimit(),selected.allowedEffects(),control);
         lease.claimNativeProcessActivation(permission,spec.runId(),spec.operationId());
         Objects.requireNonNull(prepareOutputSlots).run();
-        R8ExecutionGuard.MonitorControl additional=supervisor.additionalMonitorControl(spec);Running running=new Running();
+        R8ExecutionGuard.MonitorControl additional=supervisor.additionalMonitorControl(spec,lease,launch,startDeadline);Running running=new Running();
         Thread monitor=new Thread(()->{
             try{
                 R8ExecutionGuard.MonitorControl tracking=new R8ExecutionGuard.MonitorControl(){
+                    @Override public void armedForRelease(R8ExecutionGuard.Pending actual)throws R8ExecutionGuard.GuardFailure{additional.armedForRelease(actual);}
                     @Override public boolean nativeStartupRequired(){return windowsConsumer||darwinConsumer;}
                     @Override public R8GuardChannel.Ref beforeNativeRelease(R8ExecutionGuard.Pending pending)throws R8ExecutionGuard.GuardFailure{
                         require(nativeManaged!=null&&(windowsConsumer||darwinConsumer)&&spec.domain()==R8ExecutionGuard.Domain.NATIVE,"Actual suspended native consumer startup unavailable");

@@ -243,6 +243,13 @@ final class R8EvidenceStore {
         return putMetadata(artifactId,Json.canonicalBytes(Json.obj("schema","AIC.NativeProcessObservationScope/1","operation_id",operationId,"binding_ref",worker.scope().workerBinding().wire(),"lease_ref",guardRef(lease).wire(),"phase",phase),profile.cap("per_file_bytes")),null);
     }
 
+    synchronized ContentRef putNativeLinkCapacityScope(String artifactId,String operationId){
+        checkpointGuarded();
+        return putMetadata(artifactId,Json.canonicalBytes(Json.obj("schema","AIC.NativeLinkCapacityScope/1",
+                "binding_ref",worker.scope().workerBinding().wire(),"operation_id",operationId,
+                "identity",identity.wire()),profile.cap("per_file_bytes")),null);
+    }
+
     synchronized ContentRef putNativeWitness(String artifactId,Map<String,Object> payload){
         if(worker==null||!Set.of("ActualNativeOS","ActualNativeCPU","ActualNativeLoader","ActualNativeABI","ActualNativeRuntimeExit").contains(payload.get("kind")))throw invalid("Unregistered guarded native witness kind");
         ContentRef admission=ContentRef.read(payload.get("admission_ref")),terminal=ContentRef.read(payload.get("actual_terminal_ref"));verifyPresent(admission);verifyPresent(terminal);

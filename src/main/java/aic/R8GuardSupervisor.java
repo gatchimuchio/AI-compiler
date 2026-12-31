@@ -570,6 +570,14 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         Set<String> provided=Set.copyOf(Json.array(actual.get("available_control_ids")).stream().map(Json::text).toList());
         if(new HashSet<>(declared).size()!=declared.size()||!declared.containsAll(mandatory)||!provided.containsAll(declared))throw blocked("Native action omits required or unavailable actual guard controls");
     }
+    synchronized void requireActualLinkIsolation(R8HostProviders.Launch launch){
+        nativeAdmissionScope();same(evidence.directory(),launch.approvedRoot(),"actual link output root");
+        same(evidence.directory(),launch.workingDirectory(),"actual link working directory");
+        if(grant.host()==R8Product.Host.MACOS){
+            if(!(spec.control().get("macHostIsolation") instanceof R8MacGuard.HostIsolation actual))throw blocked("Actual approved Darwin host isolation unavailable");
+            same(new R8MacGuard.HostIsolation(actual.osVersion(),actual.sdkIdentity(),evidence.directory(),actual.sandboxSha256(),launch.executable().sha256(),actual.actualEvidenceRefs()),launch.macIsolation(),"actual Darwin link isolation scope");
+        }
+    }
     synchronized R8GuardChannel.Ref retainNativeActorPermit(String operationId,String activeStageOperation){
         R8GuardChannel.Scope scope=nativeAdmissionScope();Stage parent=stages.get(activeStageOperation);
         if(parent==null||!Set.of(R8Product.Stage.LINK,R8Product.Stage.EXECUTE,R8Product.Stage.AUTHORIZATION).contains(parent.stage())||actorLedger==null)
@@ -1234,13 +1242,16 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         return ack(q,q.sessionId(),Json.obj("actual_observation_ref",event.wire()),o.effect(),event);
     }
     private Reply settleAction(R8GuardChannel.Request q){
-        R8EffectBroker.SettlementResult result=broker.settle(lease(q),ref(q.body(),"settlement_evidence_ref"));
+        R8EffectBroker.Lease lease=lease(q);R8EffectBroker.SettlementResult result=broker.settle(lease,ref(q.body(),"settlement_evidence_ref"));
         R8GuardChannel.Ref event=retainMetadata("guard-effect-settlement",result.evidence());
+        if(childCompileGuards.containsKey(lease.plan.operationId())&&nativeCompileSettlements.putIfAbsent(lease.plan.operationId(),event)!=null)
+            throw rejected("Repeated native compile effect settlement observation");
         return ack(q,q.sessionId(),Json.obj("settlement_ref",event.wire()),result.effect(),event);
     }
     private Reply observe(R8GuardChannel.Request q,long deadline) {
         R8GuardChannel.Ref scope=ref(q.body(),"observation_scope_ref");
         Map<String,Object> actual=Json.object(Json.parse(readVerifiedMetadata(scope,budget.profile().cap("per_file_bytes"),controller)));
+        if("AIC.NativeLinkCapacityScope/1".equals(actual.get("schema")))return observeNativeLinkCapacity(q,scope,actual,deadline);
         if("AIC.NativeProcessObservationScope/1".equals(actual.get("schema"))){
             same(binding,R8GuardChannel.Ref.read(actual.get("binding_ref")),"native observation binding");
             same(q.body().get("operation_id"),actual.get("operation_id"),"native observation requested operation");
@@ -1253,6 +1264,50 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         same(spec.operationId(),q.body().get("operation_id"),"observation operation");
         R8GuardChannel.Ref sample=retainSample(current().sample());
         return ack(q,Json.obj("observation_ref",sample.wire()),sample);
+    }
+    /** Read-only observation of the actual common budget and guarded staging scope. The native
+     * effect reservation remains a separate action and rechecks the live resource balance. */
+    private synchronized Reply observeNativeLinkCapacity(R8GuardChannel.Request q,R8GuardChannel.Ref requested,
+                                                         Map<String,Object> actual,long deadline){
+        before(Math.min(deadline,workerDeadlineNanos));grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.WRITE_STAGING);
+        R8GuardChannel.Scope scope=nativeAdmissionScope();
+        same(scope.workerBinding(),ref(actual,"binding_ref"),"native link capacity binding");
+        same(scope.identity(),actual.get("identity"),"native link capacity run");
+        String operation=text(actual,"operation_id");same(operation,q.body().get("operation_id"),"native link capacity operation");
+        Stage link=stages.get(operation);
+        if((link==null&&!operation.equals(spec.operationId()))||(link!=null&&link.stage()!=R8Product.Stage.LINK))
+            throw rejected("Native link capacity observation outside authorized worker or LINK occurrence");
+        SamplePoint sample=current();
+        if(!sample.sample().processIds().contains(workerPipe.pid())||actorLedger==null)throw blocked("Actual worker or native actor scope unavailable");
+        R8ActorLedger.Snapshot actors=actorLedger.snapshot();
+        if(actors.unresolved()||actors.knownLimitViolation()||actors.admissionsClosed())throw blocked("Actual native actor admissions unavailable");
+        int processLimit=Math.min(actors.processLimit()-actors.processSpent()-actors.processHeld(),actors.childLimit()-actors.childSpent()-actors.childHeld());
+        if(grant.host()==R8Product.Host.LINUX)processLimit=Math.min(processLimit,Integer.parseInt(String.valueOf(spec.control().get("compilerTaskLimit"))));
+        if(processLimit<=0)throw new AicException("E_LIMIT","Actual native actor capacity unavailable");
+        R8Budget.Allowance allowance=budget.allowance(R8Product.Stage.LINK);
+        long cpu=allowance.cpuMs(),wall=Math.min(allowance.wallMs(),(workerDeadlineNanos-System.nanoTime())/1_000_000L);
+        if(link!=null){
+            long used=Math.subtractExact(groupMetrics(sample.sample(),"groupCpuNs").getOrDefault("COMPILER",0L),
+                    groupMetrics(link.before().sample(),"groupCpuNs").getOrDefault("COMPILER",0L));
+            cpu-=Math.addExact(used,999_999L)/1_000_000L;
+            wall=Math.min(wall,allowance.wallMs()-Math.max(0L,(System.nanoTime()-link.before().received())/1_000_000L));
+        }
+        if(cpu<=0||wall<=0)throw new AicException("E_LIMIT","Actual LINK CPU or wall capacity exhausted");
+        Path root=evidence.directory();grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,root,true);
+        Map<String,Object> remaining=new LinkedHashMap<>();
+        for(String field:List.of("stdout_bytes","stderr_bytes","io_bytes","total_artifact_bytes","filesystem_write_bytes"))
+            remaining.put(field,Long.toString(budget.remaining(field)));
+        Map<String,Object> mac=null;
+        if(grant.host()==R8Product.Host.MACOS){
+            if(!(spec.control().get("macHostIsolation") instanceof R8MacGuard.HostIsolation isolation))throw blocked("Actual approved Darwin isolation unavailable");
+            mac=Json.obj("os_version",isolation.osVersion(),"sdk_identity",isolation.sdkIdentity(),"sandbox_sha256",isolation.sandboxSha256(),"actual_evidence_refs",isolation.actualEvidenceRefs());
+        }
+        R8GuardChannel.Ref retained=retainMetadata("native-link-capacity",Json.obj("schema","AIC.NativeLinkCapacity/1","identity",scope.identity(),
+                "binding_ref",scope.workerBinding().wire(),"operation_id",operation,"scope_ref",requested.wire(),
+                "root",root.toString(),"root_identity",R8Policy.stableFileIdentity(root),"remaining",remaining,
+                "wall_ms",Long.toString(wall),"cpu_ms",Long.toString(cpu),"rss_bytes",Long.toString(allowance.rssBytes()),
+                "process_limit",Integer.toString(processLimit),"mac_isolation",mac));
+        return ack(q,Json.obj("observation_ref",retained.wire()),retained);
     }
     private Reply workerDone(R8GuardChannel.Request q) {
         if(!imports.isEmpty()||!stages.isEmpty()||!broker.allSettled())
@@ -1282,14 +1337,118 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     private final Map<String,R8ExecutionGuard.Outcome> externalOutcomes=new ConcurrentHashMap<>();
     private final Set<String> requiredOperations=ConcurrentHashMap.newKeySet();
+    private record ChildCompileGuard(R8EffectBroker.Lease lease,R8GuardChannel.Ref scopeRef,
+                                     Set<String> fields,Set<R8Product.Stage> stages,String stageOperation,
+                                     R8GuardEvidence.Admission admission,Probe probe,
+                                     List<Map<String,Object>> events){}
+    private final Map<String,ChildCompileGuard> childCompileGuards=new ConcurrentHashMap<>();
+    private final Map<String,Armed> childArmed=new ConcurrentHashMap<>();
+    private final Map<String,R8GuardChannel.Ref> childBindings=new ConcurrentHashMap<>(),childMeasurements=new ConcurrentHashMap<>();
+    private final Map<String,R8GuardEvidence.Final> childGuardFinals=new LinkedHashMap<>();
+    private final Map<String,R8GuardChannel.Ref> nativeCompileTerminals=new ConcurrentHashMap<>(),nativeCompileSettlements=new ConcurrentHashMap<>();
+    synchronized void registerNativeCompileTerminal(R8EffectBroker.Lease lease,R8GuardChannel.Ref terminal){
+        if(!childCompileGuards.containsKey(lease.plan.operationId()))return;
+        verifyControllerNativeProof(terminal);
+        if(nativeCompileTerminals.putIfAbsent(lease.plan.operationId(),terminal)!=null)throw rejected("Repeated native compile terminal observation");
+    }
+    private record NativeOutputReceipt(R8GuardChannel.Ref terminal,R8GuardedWriteReceipt write){}
+    private final Map<R8GuardChannel.Ref,NativeOutputReceipt> nativeOutputReceipts=new LinkedHashMap<>();
+
+    synchronized void registerSettledNativeOutput(R8GuardChannel.Ref output,R8GuardChannel.Ref terminal,R8GuardedWriteReceipt receipt){
+        verifyReference(output,controller);verifyControllerNativeProof(terminal);
+        Map<String,Object> actual=metadata(terminal,null,null);
+        same("AIC.NativeProcessTerminal/1",actual.get("schema"),"Native output terminal schema");
+        same(receipt.operationId(),actual.get("operation_id"),"Native output operation");
+        same(receipt.leaseId(),actual.get("lease_id"),"Native output lease");
+        same(receipt.finalFileSha256(),output.sha256(),"Native output retained SHA");
+        same(receipt.finalFileBytes(),output.sizeBytes(),"Native output retained extent");
+        same(receipt.path(),requireEntry(output).item().path(),"Native output retained path");
+        if(nativeOutputReceipts.putIfAbsent(output,new NativeOutputReceipt(terminal,receipt))!=null)
+            throw rejected("Repeated actual settled native output");
+    }
+
+    private synchronized ChildCompileGuard admitCompileTool(R8ExecutionGuard.Spec child,R8EffectBroker.Lease lease,
+                                                              R8HostProviders.Launch launch,long deadline){
+        if(grant.operation()!=R8Product.Operation.COMPILE||child.domain()!=R8ExecutionGuard.Domain.COMPILER)return null;
+        if(lease.plan.operation()!=R8EffectBroker.Operation.LINK&&lease.plan.operation()!=R8EffectBroker.Operation.SIGN)
+            throw rejected("Unexpected direct compile external operation");
+        Map<String,Object> proposal=metadata(lease.plan.reservationPlan(),null,null);
+        String stageOperation=text(proposal,"parent_stage_operation_id");
+        Stage stage=stages.get(stageOperation);
+        if(stage==null||stage.stage()!=R8Product.Stage.LINK)throw blocked("Actual external tool lacks active LINK stage");
+        Set<R8Product.Stage> childStages=Set.of(R8Product.Stage.LINK);
+        Set<String> fields=new HashSet<>(Set.of("id","version","approval_ref","allowed_ops","filesystem_roots","authorization_expiry",
+                "process_tree_limit","child_count","aggregate_stage_budgets","compile_cpu_time","compile_peak_memory","compile_wall_time",
+                "per_stage_cpu","per_stage_memory","per_stage_wall","artifact_bytes","total_artifact_bytes",
+                "filesystem_write_bytes","total_file_count","per_path_file_count","stdout_bytes","stderr_bytes","io_bytes"));
+        fields.addAll(lease.reservation.counters().keySet());
+        Map<String,Object> parent=metadata(binding,GUARD,"GuardBinding"),parentPlan=metadata(measurement,GUARD,"MeasurementPlan");
+        Map<String,Map<String,Object>> parentProofs=new LinkedHashMap<>();
+        for(Object value:Json.array(parent.get("control_proofs"))){Map<String,Object> proof=Json.object(value);parentProofs.put(text(proof,"control_id"),proof);}
+        R8GuardChannel.Ref executable=entries.entrySet().stream().filter(e->!e.getValue().metadata()&&e.getKey().sha256().equals(launch.executable().sha256())&&e.getKey().sizeBytes()==launch.executable().sizeBytes())
+                .map(Map.Entry::getKey).findFirst()
+                .orElseThrow(()->blocked("Actual approved native tool binary occurrence unavailable"));
+        verifyReference(executable,controller);
+        R8GuardChannel.Ref admitted=retainMetadata("native-compile-tool-admission",Json.obj("kind","ACTUAL_NATIVE_COMPILE_TOOL_ADMISSION","identity",controller.identity(),
+                "operation_id",child.operationId(),"parent_stage_operation_id",stageOperation,"action_ref",lease.plan.ref().wire(),
+                "lease",broker.leaseWire(lease),"executable_ref",executable.wire(),"tool_path",launch.executionPath().toString(),
+                "argv",child.argv(),"working_directory",child.workingDirectory().toString(),"wall_ms",child.wallMs(),"cpu_ms",child.cpuMs(),
+                "rss_bytes",child.rssBytes(),"process_limit",child.processLimit(),"actual_parent_binding_ref",binding.wire(),"observed_at",now()));
+        List<R8GuardEvidence.ControlRequirement> controls=R8ControlInventory.from(grant).bindScope(child.operationId(),fields,childStages,d->{
+            Map<String,Object> proof=parentProofs.get(d.id());
+            if(proof==null||!"ESTABLISHED".equals(proof.get("proof_state")))throw blocked("Actual shared compiler control unavailable for tool: "+d.id());
+            R8GuardChannel.Ref parentConfiguration=optionalRef(proof.get("configuration_readback_ref"));
+            verifyReference(parentConfiguration,controller);
+            R8GuardChannel.Ref configuration=retainMetadata("native-compile-tool-control",Json.obj("kind","ACTUAL_SHARED_COMPILE_TOOL_CONTROL",
+                    "operation_id",child.operationId(),"control_id",d.id(),"limit",Long.toString(d.limit()),"actual_parent_control_ref",parentConfiguration.wire(),"actual_tool_admission_ref",admitted.wire()));
+            return new R8GuardEvidence.ActualControl(child.operationId()+"/"+d.id(),configuration,optionalRef(proof.get("domain_membership_ref")),
+                    optionalRef(proof.get("hard_bound_ref")),admitted,List.of(configuration,parentConfiguration,admitted,lease.plan.ref()),
+                    "Shared admitted compiler controls and actual child effect reservation apply to this measured LINK tool.");
+        });
+        Set<String> ids=Set.copyOf(controls.stream().map(R8GuardEvidence.ControlRequirement::id).toList());
+        if(!new HashSet<>(lease.plan.requiredControls()).containsAll(ids))throw blocked("Actual tool action omitted required LINK control population");
+        R8GuardEvidence.BindingInputs inputs=new R8GuardEvidence.BindingInputs(executable,ref(parent,"compiler_jar_ref"),ref(parent,"target_profile_ref"),
+                ref(parent,"owner_approval_ref"),ref(parent,"privilege_scope_ref"),optionalRef(parent.get("guard_binary_ref")),providerIdentity,
+                ref(parentPlan,"actual_host_control_ref"),ref(parentPlan,"stop_capability_ref"),admitted,admitted,
+                Json.object(parent.get("meter_map_ref")),Json.object(parent.get("runtime_ref")),text(parent,"actual_os_build"),text(parent,"architecture"),text(parent,"attempt_id"));
+        R8GuardEvidence.Admission actual=new R8GuardEvidence.Admission(provider,grant,controller,inputs,controls,this::retainMetadata,this::protectiveStop,null);
+        Probe probe=actual.probe(child,ids,deadline);
+        ChildCompileGuard result=new ChildCompileGuard(lease,admitted,fields,childStages,stageOperation,actual,probe,new ArrayList<>());
+        if(childCompileGuards.putIfAbsent(child.operationId(),result)!=null)throw rejected("Repeated child compiler guard scope");
+        return result;
+    }
+
+    private void childEvent(ChildCompileGuard child,Map<String,Object> armed,String kind,List<R8GuardChannel.Ref> refs,String observationTime){
+        Map<String,Object> bound=childArmed.get(child.lease().plan.operationId()).binding();
+        Map<String,Object> event=Json.obj("event_seq",Long.toString(child.events().size()+1L),"binding_id",bound.get("binding_id"),
+                "actor_identity",R8GuardChannel.known(child.lease().plan.actorId()),"domain_identity",R8GuardChannel.known(R8GuardEvidence.domainIdentity(armed)),
+                "observed_at",R8GuardChannel.known(observationTime),"event_kind",kind,"evidence_refs",refs.stream().map(R8GuardChannel.Ref::wire).toList(),"state","PASS","reason","Actual guarded native compile tool observation");
+        schema(GUARD,"AdmissionEvent",event);child.events().add(event);
+    }
     synchronized void admitAdditionalOperation(R8ExecutionGuard.Spec child) {
         same(spec.runId(),child.runId(),"child run");if(finalResource!=null||!requiredOperations.add(child.operationId()))
             throw rejected("Repeated/closed additional operation");
     }
-    R8ExecutionGuard.MonitorControl additionalMonitorControl(R8ExecutionGuard.Spec child){
+    R8ExecutionGuard.MonitorControl additionalMonitorControl(R8ExecutionGuard.Spec child){return additionalMonitorControl(child,null,null,Long.MAX_VALUE);}
+    R8ExecutionGuard.MonitorControl additionalMonitorControl(R8ExecutionGuard.Spec child,R8EffectBroker.Lease lease,R8HostProviders.Launch launch,long deadline){
+        ChildCompileGuard compile=lease==null?null:admitCompileTool(child,lease,launch,deadline);
         admitAdditionalOperation(child);
         return new R8ExecutionGuard.MonitorControl(){
-            @Override public void started(R8ExecutionGuard.Sample firstSample){/* actual child start separately recorded by broker */}
+            private Map<String,Object> armedEvidence;
+            @Override public void armedForRelease(R8ExecutionGuard.Pending pending){
+                if(compile==null)return;
+                armedEvidence=pending.evidence();Armed actual=compile.admission().arm(child,pending,Map.of(),deadline);
+                R8GuardChannel.Ref childMeasurement=optionalRef(actual.binding().get("measurement_plan_ref"));
+                R8GuardChannel.Ref childBinding=retainMetadata("native-compile-tool-guard-binding",actual.binding());
+                childArmed.put(child.operationId(),actual);childBindings.put(child.operationId(),childBinding);childMeasurements.put(child.operationId(),childMeasurement);
+                childEvent(compile,armedEvidence,"VERIFY_IDENTITY",List.of(compile.scopeRef(),ref(actual.binding(),"executable_ref")),now());
+                childEvent(compile,armedEvidence,"AUTHORIZE",List.of(compile.scopeRef(),compile.lease().plan.ref()),now());
+                childEvent(compile,armedEvidence,"CONTROL_READBACK",List.of(childMeasurement,retainMetadata("native-compile-tool-armed-readback",armedEvidence)),now());
+                childEvent(compile,armedEvidence,"ARM",List.of(childBinding,childMeasurement),now());
+            }
+            @Override public void started(R8ExecutionGuard.Sample firstSample){
+                if(compile!=null)childEvent(compile,armedEvidence,"START_OBSERVED",List.of(retainSample(firstSample)),now());
+            }
             @Override public void observed(R8ExecutionGuard.Sample sample){
                 StageContext c=stageContext;
                 stageSamples.add(new StageSample(sample,c==null?null:c.stageId(),c==null?Map.of():c.baselineCpuNs(),c==null?null:c.baselineSample()));
@@ -1359,10 +1518,33 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         if(result.stop()!=null&&result.stop().complete()&&result.stop().quiescent())
             admissionEvent("TERM_OBSERVED",List.of(retainMetadata("guard-worker-actual-stop",result.stop().evidence())),
                     workerPipe==null?null:Long.toString(workerPipe.pid())+"/"+workerPipe.processGeneration(),"Actual guarded worker and descendants terminated",true);
+        boolean completeChildGuards=true;
+        for(var entry:childCompileGuards.entrySet()){
+            String operation=entry.getKey();ChildCompileGuard child=entry.getValue();R8ExecutionGuard.Outcome outcome=externalOutcomes.get(operation);
+            R8GuardChannel.Ref terminalRef=nativeCompileTerminals.get(operation),settlement=nativeCompileSettlements.get(operation);
+            try{
+                if(outcome==null||!outcome.started()||terminalRef==null||settlement==null||childArmed.get(operation)==null)throw blocked("Actual native compile guard terminal missing");
+                Map<String,Object> term=metadata(terminalRef,null,null),settled=metadata(settlement,null,null);
+                same(operation,term.get("operation_id"),"Native terminal operation");same(operation,settled.get("operation_id"),"Native settlement operation");
+                same(child.lease().id,term.get("lease_id"),"Native terminal lease");same(child.lease().id,settled.get("lease_id"),"Native settled lease");
+                if(!"COMPLETED".equals(term.get("effect"))||!"COMPLETE".equals(term.get("guard_status"))||!"SETTLED".equals(settled.get("state"))
+                        ||!Boolean.FALSE.equals(settled.get("unknown"))||!Boolean.FALSE.equals(settled.get("known_violation"))
+                        ||!R8GuardChannel.known("COMPLETED").equals(settled.get("terminal_effect"))||!R8GuardChannel.known(true).equals(settled.get("unused_reservation_proved")))
+                    throw blocked("Actual native compile terminal effect or settlement incomplete");
+                childEvent(child,Json.object(outcome.evidence().get("armed")),"TERM_OBSERVED",List.of(terminalRef,settlement),text(term,"observed_end_at"));
+                Set<R8ExecutionGuard.Sample> actualSamples=Collections.newSetFromMap(new IdentityHashMap<>());actualSamples.addAll(outcome.samples());
+                List<StageSample> selected=actualStageSamples().stream().filter(sample->actualSamples.contains(sample.sample())).toList();
+                R8GuardEvidence.Final segment=R8GuardEvidence.finish(this::retainMetadata,childArmed.get(operation).binding(),childBindings.get(operation),childMeasurements.get(operation),
+                        budget,broker,selected,List.of(outcome),publicationProof,terminalRef,managedLedger,actorLifecycle,actors.reference(),actors.complete(),actors.violation(),
+                        child.events(),na("Compiler tool has no native semantic trap"),stopRequested);
+                childGuardFinals.put(operation,segment);completeChildGuards&=segment.complete();
+            }catch(RuntimeException incomplete){completeChildGuards=false;}
+        }
+        if(grant.operation()==R8Product.Operation.COMPILE&&!childGuardFinals.keySet().equals(requiredOperations))completeChildGuards=false;
         R8GuardEvidence.Final actual=R8GuardEvidence.finish(this::retainMetadata,metadata(binding,GUARD,"GuardBinding"),
                 binding,measurement,budget,broker,actualStageSamples(),all,publicationProof,workerTerminal,managedLedger,
-                actorLifecycle,actors.reference(),actors.complete(),actors.violation(),admissionEvents,firstTrap,stopRequested);
-        finalResource=actual.resourceRef();finalGuardObservation=actual.observationRef();finalEligible=actual.eligible();
+                actorLifecycle,actors.reference(),actors.complete()&&completeChildGuards,actors.violation(),admissionEvents,firstTrap,stopRequested);
+        finalResource=actual.resourceRef();finalGuardObservation=actual.observationRef();finalEligible=actual.eligible()&&childGuardFinals.values().stream().allMatch(R8GuardEvidence.Final::eligible);
         if(finalEligible)evidence.retireSharedAccess(publicationProof);
         return ack(q,Json.obj("execution_guard_observation_ref",actual.observationRef().wire(),"final_resource_evidence_ref",finalResource.wire()),finalResource);
     }
@@ -1417,6 +1599,65 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         if(matches.size()!=1)throw blocked("Actual ordinary source occurrence missing or ambiguous: "+artifactId);
         R8GuardChannel.Ref ref=matches.get(0);verifyReference(ref,controller);return ref;
     }
+    /** Verify the independently retained, settled physical tool occurrences
+     * named by the worker's typed LINK plan and its terminal stage output. */
+    private String requireNativeToolOccurrence(R8EvidenceStore store,ContentRef terminal,ContentRef result,ContentRef requiredOutput){
+        R8GuardChannel.Ref terminalRef=store.guardRef(terminal),resultRef=store.guardRef(result);
+        verifyControllerNativeProof(terminalRef);verifyControllerNativeProof(resultRef);
+        Map<String,Object> actual=store.readJson(terminal),outputs=store.readJson(result);
+        String operation=text(actual,"operation_id");
+        same(nativeCompileTerminals.get(operation),terminalRef,"Exact actual native tool terminal");
+        same("AIC.NativeProcessResult/1",outputs.get("schema"),"Actual tool result schema");
+        same(terminalRef.wire(),outputs.get("terminal_ref"),"Actual tool result terminal");
+        same(actual.get("lease_id"),outputs.get("lease_id"),"Actual tool result lease");
+        if(!nativeCompileSettlements.containsKey(operation)||!childGuardFinals.containsKey(operation)||!childGuardFinals.get(operation).eligible())
+            throw blocked("Actual native tool settlement or independent resource proof unavailable");
+        Set<R8GuardChannel.Ref> observed=new HashSet<>();
+        for(Object value:Json.array(outputs.get("outputs"))){
+            Map<String,Object> output=Json.object(value);R8GuardChannel.Ref retained=ref(output,"ref");NativeOutputReceipt receipt=nativeOutputReceipts.get(retained);
+            if(receipt==null||!receipt.terminal().equals(terminalRef)||!observed.add(retained))throw rejected("Actual native output receipt differs from settled tool occurrence");
+            same(Json.parse(Json.bytes(receipt.write().evidence())),output.get("actual_write_receipt"),"Native output write receipt");
+            verifyReference(retained,controller);
+        }
+        if(observed.isEmpty()||requiredOutput!=null&&!observed.contains(store.guardRef(requiredOutput)))
+            throw rejected("Actual selected native output not in the settled physical output population");
+        return operation;
+    }
+    private void requireLinkedPublication(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,
+                                           R8Product.ArtifactKind kind,ContentRef output){
+        ContentRef detail=journal.actualBoundOutput(operation,R8StageJournal.Role.LINK_OUTPUT,"TOOL_STDOUT_STDERR_STATUS");
+        Map<String,Object> row=store.readJson(detail);same("OS_NATIVE_LINKER",row.get("kind"),"Actual native LINK result source");
+        ContentRef linkRecord=ContentRef.read(row.get("actual_link_record_ref"));Map<String,Object> link=store.readJson(linkRecord);
+        schema(R8NativeLinkCommand.SCHEMA,"LinkRecord",link);same("PASS",link.get("state"),"Native LINK result status");
+        same(store.identity().wire(),link.get("identity"),"Native LINK record run");
+        ContentRef linkPlan=ContentRef.read(link.get("plan_ref"));Map<String,Object> plan=store.readJson(linkPlan);
+        schema(R8NativeLinkCommand.SCHEMA,"LinkPlan",plan);same(kind.name(),plan.get("artifact_kind"),"Native LINK artifact kind");
+        same("OS_NATIVE_LINKER",plan.get("mode"),"Native LINK realization");
+        Map<String,Object> startup=store.readJson(ContentRef.read(plan.get("startup_and_export_ref")));
+        Map<String,Object> qualification=store.readJson(ContentRef.read(startup.get("actual_tool_qualification_ref")));
+        same("ADMITTED_NATIVE_LINKER",qualification.get("kind"),"Native LINK qualification kind");same("OBSERVED",qualification.get("state"),"Native LINK qualification status");
+        same(grant.target().id,qualification.get("target_id"),"Qualified native LINK target");
+        ContentRef version=ContentRef.read(qualification.get("version_terminal_ref")),help=ContentRef.read(qualification.get("map_option_terminal_ref"));
+        Set<String> actualOperations=new HashSet<>();
+        actualOperations.add(requireNativeToolOccurrence(store,version,ContentRef.read(qualification.get("version_output_record_ref")),null));
+        if(!actualOperations.add(requireNativeToolOccurrence(store,help,ContentRef.read(qualification.get("map_option_output_record_ref")),null)))throw rejected("Native LINK qualification probes alias");
+        ContentRef emitted=ContentRef.read(link.get("output_ref")),linkTerminal=ContentRef.read(row.get("actual_terminal_ref"));
+        String linked=requireNativeToolOccurrence(store,linkTerminal,ContentRef.read(row.get("actual_output_record_ref")),emitted);
+        if(!actualOperations.add(linked))throw rejected("Native LINK terminal aliases qualification occurrence");
+        same(operation.operationId(),linked,"Actual native LINK operation");
+        same(nativeCompileSettlements.get(linked),store.guardRef(ContentRef.read(row.get("actual_settlement_ref"))),"Native LINK exact effect settlement");
+        ContentRef binary=ContentRef.read(qualification.get("actual_executable_ref"));store.verifyPresent(binary);
+        for(ContentRef occurrence:List.of(version,help,linkTerminal))same(binary.sha256(),store.readJson(occurrence).get("actual_program_sha256"),"Qualified native tool byte identity");
+        if(Boolean.TRUE.equals(row.get("sign_required"))){
+            same(output,ContentRef.read(row.get("final_artifact_ref")),"Actual final signed artifact");
+            same("PASS",row.get("state"),"Native signing result state");
+            String signed=requireNativeToolOccurrence(store,ContentRef.read(row.get("sign_terminal_ref")),ContentRef.read(row.get("sign_output_record_ref")),output);
+            if(!actualOperations.add(signed))throw rejected("Native SIGN terminal aliases prior occurrence");
+            same(nativeCompileSettlements.get(signed),store.guardRef(ContentRef.read(row.get("sign_settlement_ref"))),"Native SIGN exact effect settlement");
+        }else same(output,emitted,"Actual unsigned native LINK artifact");
+        same(requiredOperations,actualOperations,"Exact required physical native tool occurrence population");
+        same(externalOutcomes.keySet(),actualOperations,"Observed physical native tool occurrence population");
+    }
     /** Reacquire the exact worker publication prefix under the independent
      * final resource proof. The controller may request preparation once. */
     private synchronized Map<String,Object> prepareDirectPublication(Map<String,Object> command){
@@ -1460,8 +1701,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                 journal.actualBoundOutput(commit,R8StageJournal.Role.AUTHORIZATION,"COMMIT_GRANT"),"Worker commit authority");
         Map<String,Object> compile=store.readJson(request);R8Schema.ofAsset("DP18_PublicContracts.candidate.schema.json").validate("CompileRequest",compile);
         R8Product.ArtifactKind kind=R8Product.ArtifactKind.from(text(compile,"emit_kind"));
-        if(kind!=R8Product.ArtifactKind.OBJECT&&kind!=R8Product.ArtifactKind.STATIC_LIBRARY)
-            throw blocked("External native linker output publication not installed");
+        boolean external=kind==R8Product.ArtifactKind.EXE||kind==R8Product.ArtifactKind.SHARED_LIBRARY;
         R8Product.Stage outputStage=kind==R8Product.ArtifactKind.OBJECT?R8Product.Stage.OBJECT_WRITE:R8Product.Stage.LINK;
         List<R8StageJournal.StageView> outputs=journal.snapshot().stages().stream().filter(v->v.operation().stage()==outputStage&&v.status()==R8StageJournal.Status.PASS).toList();
         if(outputs.size()!=1)throw rejected("Ordinary direct compile output producer absent or ambiguous");
@@ -1486,21 +1726,29 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         grant.requireRoot(R8Policy.RootAccess.COMMIT_DESTINATION,destination,false);
         same(R8FileIdentity.identity(destination.getParent()),placement.get("parent_identity"),"Actual output parent identity");
         Entry actualOutput=requireEntry(store.guardRef(output));
-        if(actualOutput.metadata()||actualOutput.stage()!=evidence||!workerPayloadReceipts.containsKey(store.guardRef(output)))
-            throw rejected("Output is not the exact independently received worker payload");
+        if(actualOutput.metadata()||actualOutput.stage()!=evidence||!(external?nativeOutputReceipts.containsKey(store.guardRef(output)):workerPayloadReceipts.containsKey(store.guardRef(output))))
+            throw rejected("Output is not the exact independently received result payload");
+        if(external)requireLinkedPublication(store,journal,outputs.get(0).operation(),kind,output);
         if(!R8FileIdentity.sameVolume(actualOutput.item().path(),destination.getParent()))throw blocked("Actual output and result bundle require the same local filesystem");
 
         R8GuardAssembly.RequiredControlScope required=R8InstalledGuardRuntime.scope(grant);
         Set<String> stageOperations=journal.snapshot().stages().stream().filter(v->required.stages().contains(v.operation().stage()))
                 .map(v->v.operation().operationId()).collect(java.util.stream.Collectors.toSet());
-        if(!externalOutcomes.isEmpty()||!requiredOperations.isEmpty())throw blocked("Direct internal object/archive publication has an unexpected external operation");
+        if(!external&&(!externalOutcomes.isEmpty()||!requiredOperations.isEmpty()))throw blocked("Direct internal object/archive publication has an unexpected external operation");
         ContentRef resource=R8EvidenceManifest.guardRef(controller.resourceProfile().wire()),protocol=R8EvidenceManifest.guardRef(ordinarySource("host-guard-protocol").wire());
         ContentRef resourceFinal=R8EvidenceManifest.guardRef(finalResource.wire()),guardFinal=R8EvidenceManifest.guardRef(finalGuardObservation.wire());
         R8EvidenceManifest.OperationScope operation=new R8EvidenceManifest.OperationScope(spec.operationId(),R8EvidenceManifest.Phase.COMPILE,true,
                 R8EvidenceManifest.guardRef(publicationScope.wire()),required.fields(),required.stages(),stageOperations);
         R8EvidenceManifest.OperationObservation observation=new R8EvidenceManifest.OperationObservation(spec.operationId(),terminal.getNow(null),
                 guardFinal,ContentRef.notCreated("Actual compiler worker has terminal observation"),List.of());
-        R8EvidenceManifest.Gate gate=R8EvidenceManifest.evaluate(store,new R8EvidenceManifest.GateRequest(grant,budget,List.of(operation),List.of(observation),
+        List<R8EvidenceManifest.OperationScope> scopes=new ArrayList<>(List.of(operation));List<R8EvidenceManifest.OperationObservation> observations=new ArrayList<>(List.of(observation));
+        for(String childId:requiredOperations.stream().sorted().toList()){
+            ChildCompileGuard child=childCompileGuards.get(childId);R8GuardEvidence.Final childFinal=childGuardFinals.get(childId);
+            if(child==null||childFinal==null)throw blocked("Required actual external compile segment evidence missing");
+            scopes.add(new R8EvidenceManifest.OperationScope(childId,R8EvidenceManifest.Phase.COMPILE,true,R8EvidenceManifest.guardRef(child.scopeRef().wire()),child.fields(),child.stages(),Set.of(child.stageOperation())));
+            observations.add(new R8EvidenceManifest.OperationObservation(childId,externalOutcomes.get(childId),R8EvidenceManifest.guardRef(childFinal.observationRef().wire()),ContentRef.notCreated("Actual native tool has terminal observation"),List.of()));
+        }
+        R8EvidenceManifest.Gate gate=R8EvidenceManifest.evaluate(store,new R8EvidenceManifest.GateRequest(grant,budget,scopes,observations,
                 journal.snapshot(),resource,protocol,resourceFinal,publicationProof));
         gate.requireAllow(store);
         budget.requireCommitStart();

@@ -67,6 +67,7 @@ final class R8PrivateStage {
     private final Map<String,Reservation> pending = new LinkedHashMap<>();
     private final Map<String,Prepared> prepared = new LinkedHashMap<>();
     private final Set<String> measuredWorkerDigests=new java.util.HashSet<>();
+    private final Set<String> settledNativeDigests=new java.util.HashSet<>();
     private final Set<Prepared> outputAliasesAttempted=new java.util.HashSet<>();
     private final Map<Publication,Prepared> observedPublications = new java.util.IdentityHashMap<>();
     private final Map<String,SlotBudget> reservations = new LinkedHashMap<>();
@@ -268,7 +269,7 @@ final class R8PrivateStage {
             byte[] bytes=R8FileIdentity.read(reservation.path(),reservation.maximumBytes());BasicFileAttributes completed=Archive.fileAttributes(reservation.path());
             if(!receipt.fileEntryIdentity().equals(R8FileIdentity.identity(reservation.path()))||initial.size()!=completed.size()||!initial.lastModifiedTime().equals(completed.lastModifiedTime())||!Archive.sha256(bytes).equals(receipt.finalFileSha256()))
                 throw new AicException("E_ARTIFACT_HASH","Native output differs from its actual cumulative write receipt");
-            Prepared result=finishPrepared(reservation,bytes,completed);nativeReservations.remove(reservation.slot());return result;
+            Prepared result=finishPrepared(reservation,bytes,completed);nativeReservations.remove(reservation.slot());settledNativeDigests.add(result.slot());return result;
         }catch(RuntimeException failure){poisoned=true;throw failure;}
     }
 
@@ -818,7 +819,7 @@ final class R8PrivateStage {
     /** Direct compile's explicit output path is a no-replace alias of the
      * unchanged measured payload. It is not the ordinary result marker. */
     synchronized Publication publishOutputAlias(Prepared item,Path destination,R8ExecutionGuard.PublicationProof proof){
-        if(item==null||prepared.get(item.slot)!=item||!measuredWorkerDigests.contains(item.slot)
+        if(item==null||prepared.get(item.slot)!=item||!(measuredWorkerDigests.contains(item.slot)||settledNativeDigests.contains(item.slot))
                 ||poisoned||!pending.isEmpty()||!outputAliasesAttempted.add(item))
             throw new AicException("E_RESULT_COMMIT","Actual one-shot measured compile output unavailable");
         if(proof==null||!runId.equals(proof.runId()))throw new AicException("E_RESULT_COMMIT","Missing exact guarded-run output proof");

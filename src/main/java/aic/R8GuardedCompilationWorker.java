@@ -254,10 +254,10 @@ public final class R8GuardedCompilationWorker {
                         var profiles=new R8NativeObjectPipeline.ObjectProfiles(selected.objectFormatProfile(),selected.objectFormat(),selected.abiProfile(),selected.abi(),selected.sdk(),absent(),absent(),Map.of());
                         var unit=nativeRoot(prepared,platform,basis,admission,admission,admission,profiles,attempt+"-object",attempt+"-native");
                         R8Product.ArtifactKind kind=prepared.intent().emittedKind();
+                        Map<String,Object> resourceBody=store.readJson(resources);
+                        Map<String,Object> resourceIdentity=R8ModuleResolver.profileRef(Json.text(resourceBody.get("id")),Json.text(resourceBody.get("version")),resources);
                         ContentRef staged;
                         if(kind==R8Product.ArtifactKind.STATIC_LIBRARY){
-                            Map<String,Object> resourceBody=store.readJson(resources);
-                            Map<String,Object> resourceIdentity=R8ModuleResolver.profileRef(Json.text(resourceBody.get("id")),Json.text(resourceBody.get("version")),resources);
                             var archive=R8NativeStaticArchivePipeline.buildAndArchive(store,journal,domains.resolved(),List.of(unit),
                                     new R8NativeStaticArchivePipeline.BuildInputs(grant,target,unit.context().targetProfile(),resources,resourceIdentity,authorization,guard,basis,prepared.profiles(),attempt+"-archive",null,attempt+"-archive-build"),store::checkpointGuarded);
                             if(archive.status()!=Status.PASS){
@@ -268,11 +268,30 @@ public final class R8GuardedCompilationWorker {
                         }else{
                             var objects=R8NativeObjectPipeline.buildAll(store,journal,List.of(unit),store::checkpointGuarded);
                             require(objects.size()==1,"E_ARTIFACT_CONFLICT","Direct compile must retain its complete root object population");
-                            staged=objects.get(0).actual().emitted().objectRef();
-                            if(kind!=R8Product.ArtifactKind.OBJECT)
-                                throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual installed native linker and loader inputs unavailable for "+kind);
-                            Operation inactive=journal.open(R8Product.Stage.LINK,null,attempt+"-link-inactive",List.of(staged),List.of());
-                            journal.skip(inactive,admission,"Object emission has no link stage");
+                            if(kind==R8Product.ArtifactKind.OBJECT){
+                                staged=objects.get(0).actual().emitted().objectRef();
+                                Operation inactive=journal.open(R8Product.Stage.LINK,null,attempt+"-link-inactive",List.of(staged),List.of());
+                                journal.skip(inactive,admission,"Object emission has no link stage");
+                            }else{
+                                var installed=R8InstalledNativeLinkInputs.read(store,grant,providerProfile,authorization,kind);
+                                var launch=R8InstalledNativeLinkLaunch.prepare(store,worker,grant,target,providerProfile,attempt+"-native-link");
+                                // A required separate signer must have its own installed, authorized producer.
+                                require(grant.target()!=R8Product.Target.T_MA,
+                                        "E_ENFORCEMENT_UNAVAILABLE","Actual separate native signing producer unavailable");
+                                var linkInputs=new R8NativeLinkCoordinator.Inputs(grant,kind,target,unit.context().targetProfile(),
+                                        resources,resourceIdentity,authorization,guard,basis,prepared.profiles(),installed.startupObjects(),
+                                        installed.startupOrder(),installed.sdk(),installed.loader(),providerProfile,launch.linker(),launch.version(),
+                                        launch.options(),launch.destination(),launch.mapDestination(),launch.logicalBase(),launch.maximumBytes(),
+                                        installed.dependencies(),launch.launch(),null,launch.startDeadline(),launch.terminalDeadline(),attempt+"-native-link");
+                                var linked=R8NativeLinkCoordinator.linkBuilt(store,journal,new R8NativeProcessClient(worker,store),
+                                        domains.resolved(),List.of(unit),objects,linkInputs,store::checkpointGuarded);
+                                if(linked.status()!=Status.PASS){
+                                    var failed=journal.view(linked.operation());var diagnostic=failed.diagnostics().get(0);
+                                    throw new AicException(diagnostic.code(),diagnostic.message());
+                                }
+                                require(linked.linked()!=null&&linked.linked().artifact().present(),"E_ARTIFACT_CONFLICT","Successful native link has no final linked artifact");
+                                staged=linked.linked().artifact();
+                            }
                         }
                         stagedResult=preparePublication(prepared,staged,admission);
                         stagedOutput=staged;publicationRequest=prepared.request();publicationProfiles=prepared.profiles();

@@ -192,6 +192,7 @@ final class R8ExecutionGuard {
     interface MonitorControl {
         void started(Sample firstSample);
         default void released(Session session) {}
+        default void armedForRelease(Pending actual) throws GuardFailure {}
         default boolean nativeStartupRequired(){return false;}
         default R8GuardChannel.Ref beforeNativeRelease(Pending actual)throws GuardFailure{throw new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual pre-payload startup producer unavailable",false);}
         void observed(Sample sample);
@@ -244,6 +245,10 @@ final class R8ExecutionGuard {
                 evidence.put("native_arm_attempted",true);pending=provider.arm(spec);evidence.put("armed",pending.evidence());
                 if(startDeadline-System.nanoTime()<=0||control.stopRequested()){
                     Stop actual=pending.stop();pending.close();evidence.put("reason","Native payload release prevented after guard arm");
+                    return new Outcome(spec,actual.complete()&&actual.quiescent()?Status.BLOCKED:Status.UNKNOWN,false,null,samples,actual,evidence);
+                }
+                try{control.armedForRelease(pending);}catch(GuardFailure|RuntimeException failure){
+                    Stop actual=pending.stop();pending.close();evidence.put("reason","Actual armed operation evidence unavailable before payload release");
                     return new Outcome(spec,actual.complete()&&actual.quiescent()?Status.BLOCKED:Status.UNKNOWN,false,null,samples,actual,evidence);
                 }
                 if(control.nativeStartupRequired()){

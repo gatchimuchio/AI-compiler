@@ -94,18 +94,39 @@ final class R8NativeLinkCoordinator {
     static Result buildAndLink(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
                                R8ModuleResolver.ResolvedGraph resolved,List<R8NativeObjectPipeline.BuildUnit> units,
                                Inputs in,R8SymbolJson.Checkpoint check) {
+        validateScope(store,resolved,units,in,check);
+        var objects=R8NativeObjectPipeline.buildAll(store,journal,units,check);
+        return linkBuilt(store,journal,client,resolved,units,objects,in,check);
+    }
+
+    private static void validateScope(R8EvidenceStore store,R8ModuleResolver.ResolvedGraph resolved,
+                                      List<R8NativeObjectPipeline.BuildUnit> units,Inputs in,R8SymbolJson.Checkpoint check) {
         check.check();store.checkpointGuarded();
-        var grant=in.grant();var budget=grant.profile();var target=resolved.resolution().root().graph().target();
+        var grant=in.grant();var target=resolved.resolution().root().graph().target();
         require(target==grant.target()&&!units.isEmpty(),"Actual resolved native build target differs from grant");
         store.requireGuardedAdmission(in.guard(),in.authorization(),in.resources());
         R8RequestScope.validateProfile(store,in.targetProfile(),R8RequestScope.ProfileKind.TARGET,in.target(),grant);
         for(var unit:units)require(unit.context().actualPlatform().compilerInstallation().resolved()==resolved,
                 "Native build unit belongs to a different resolved graph");
-        var objects=R8NativeObjectPipeline.buildAll(store,journal,units,check);
+    }
+
+    static Result linkBuilt(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,
+                            R8ModuleResolver.ResolvedGraph resolved,List<R8NativeObjectPipeline.BuildUnit> units,
+                            List<R8NativeObjectPipeline.Written> objects,Inputs in,R8SymbolJson.Checkpoint check) {
+        validateScope(store,resolved,units,in,check);
+        var grant=in.grant();var budget=grant.profile();var target=resolved.resolution().root().graph().target();
+        require(objects.size()==units.size(),"Native link requires the complete written object population");
+        String attempt=units.get(0).attempt();
+        for(var unit:units) {
+            require(attempt.equals(unit.attempt())&&objects.stream().filter(object->
+                    object.encoded().lower().context()==unit.context()
+                    &&attempt.equals(object.operation().attemptId())
+                    &&journal.view(object.operation()).status()==R8StageJournal.Status.PASS).count()==1,
+                    "Native link requires one successful object occurrence per build unit in the same attempt");
+        }
         ContentRef registry=R8NativeObjectPipeline.registry(store,objects,resolved,budget,in.prefix()+"-registry",check);
         var selected=R8NativeLinkStaging.select(store,journal,resolved,objects,in.startupObjects(),in.logicalBase(),
                 in.maximumBytes(),budget,in.prefix()+"-selection",check);
-        String attempt=units.get(0).attempt();
         List<R8StageJournal.Dependency> predecessors=new ArrayList<>();
         var admittedInputs=new java.util.LinkedHashSet<ContentRef>();
         admittedInputs.addAll(List.of(selected.staging().selection(),registry,in.target(),in.resources(),in.authorization(),in.guard(),in.buildBasis()));

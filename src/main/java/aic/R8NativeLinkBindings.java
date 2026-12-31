@@ -20,7 +20,7 @@ final class R8NativeLinkBindings {
     /** Extra startup/runtime/import-library input must have actual independently approved D10-compatible lock and acquisition proofs. */
     record RuntimeRegistration(String role, ContentRef artifact, ContentRef dependencyLock, ContentRef resolution) {
         RuntimeRegistration {
-            require(Set.of("CRT", "RUNTIME_OBJECT", "IMPORT_LIBRARY", "LOCKED_LIBRARY", "ARCHIVE").contains(role), "Unadmitted D10-compatible startup/runtime native input role");
+            require(Set.of("CRT", "RUNTIME_OBJECT", "IMPORT_LIBRARY", "LOCKED_LIBRARY", "ARCHIVE", "LOADER_IMAGE").contains(role), "Unadmitted D10-compatible startup/runtime native input role");
             Objects.requireNonNull(artifact); Objects.requireNonNull(dependencyLock); Objects.requireNonNull(resolution);
         }
     }
@@ -183,7 +183,7 @@ final class R8NativeLinkBindings {
                 case "SHARED"->{
                     observation=R8NativeImageReader.readDependency(target,bytes,maximum,check);
                     role=target==Target.T_WX||target==Target.T_WA?"LOADER_IMAGE":"LOCKED_LIBRARY";
-                    require(requestedRole==null||requestedRole.equals("LOCKED_LIBRARY")&&role.equals("LOCKED_LIBRARY"),"A PE DLL is a locked loader image; an actual import library is required for link input");
+                    require(requestedRole==null||requestedRole.equals(role),"A PE DLL is a locked loader image; an actual import library is required for link input");
                 }
                 default->throw invalid("Unsupported actual native dependency declaration kind: "+declared);
             }

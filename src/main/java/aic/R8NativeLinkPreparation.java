@@ -111,7 +111,7 @@ final class R8NativeLinkPreparation {
             Map<String,Object> resolution=store.readJson(artifact.resolution()),lock=store.readJson(artifact.dependencyLock());
             require(artifact.dependencyLock().wire().equals(resolution.get("lock_ref"))&&artifact.artifact().wire().equals(lock.get("content_ref")),"Actual linker dependency differs from exact admitted lock");
             Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition"));Path original=Path.of(Json.text(acquisition.get("absolute_path")));exactPath(original);
-            FileObservation observed=observe(grant,R8Policy.RootAccess.READ_ONLY,original,artifact.artifact(),budget,check);
+            FileObservation observed=observeOriginal(store,grant,original,artifact.artifact(),acquisition,budget,check);
             require(observed.fileIdentity().equals(acquisition.get("file_identity"))&&observed.rootIdentity().equals(acquisition.get("root_identity")),"Current linker dependency file/root differs from actual D10 acquisition");
             require(artifact.artifact().wire().equals(acquisition.get("content_ref")),"Dependency actual acquired content differs");
             Input input=artifact.role().equals("LOADER_IMAGE")?null:retainedInput(store,grant,artifact.id(),artifact.role(),artifact.artifact(),prefix+"-input-"+ordinal++,budget,check);
@@ -192,17 +192,29 @@ final class R8NativeLinkPreparation {
 
     private static QualifiedSdk sdk(R8EvidenceStore store,Target target,HostInputs host,Sdk sdk,R8Budget.Profile budget,String prefix,Checkpoint check){
         fact(sdk!=null,"Actual selected SDK/sysroot identity unavailable");R8Policy.Grant grant=host.grant();grant.require(R8Policy.Action.READ_INPUT);
-        R8Policy.Root root=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,sdk.physicalRoot(),true);
-        require(Files.isDirectory(sdk.physicalRoot(),NOFOLLOW)&&sdk.physicalRoot().equals(executionPhysical(host,sdk.executionRoot())),"Actual SDK root and execution root binding differ");
+        require(sdk.physicalRoot().equals(executionPhysical(host,sdk.executionRoot())),"Actual SDK root and execution root binding differ");
         require(sdk.versionFile().file().path().startsWith(sdk.physicalRoot()),"SDK version file outside exact selected SDK directory");
         FileObservation version=observeAcquired(store,grant,sdk.versionFile(),budget,check);
         store.verifyPresent(sdk.actualQualification());R8HostProviders.PinnedFile approvedSdk=host.sdkPin();
         fact(approvedSdk!=null&&approvedSdk.sha256().equals(sdk.actualQualification().sha256())&&approvedSdk.sizeBytes()==sdk.actualQualification().sizeBytes(),"SDK qualification is not the exact host-approved SDK identity proof");
         FileObservation sdkProofReadback=host.sdkObservation();
-        Map<String,Object> actual=store.readJson(sdk.actualQualification());
-        fact("ACTUAL_NATIVE_SDK_QUALIFICATION".equals(actual.get("kind"))&&"OBSERVED".equals(actual.get("state"))&&target.id.equals(actual.get("target_id"))
-                        &&sdk.physicalRoot().toString().equals(actual.get("physical_root"))&&sdk.executionRoot().toString().equals(actual.get("execution_root"))
-                        &&sdk.versionFile().artifact().wire().equals(actual.get("version_file_ref")),"Actual selected SDK root/version qualification unavailable or mismatched");
+        Map<String,Object> actual=store.readJson(sdk.actualQualification());String rootIdentity;
+        if(actual.get("native_target_installation") instanceof Map<?,?>){
+            Map<String,Object> selected=Json.object(actual.get("native_target_installation"));
+            fact(target.id.equals(selected.get("target_id")),"Actual SDK target qualification differs");
+            actual=Json.object(Json.object(selected.get("native_link_inputs")).get("sdk"));
+            Map<String,Object> pin=Json.object(actual.get("version_file"));
+            fact(sdk.versionFile().file().path().toString().equals(pin.get("path"))&&sdk.versionFile().artifact().sha256().equals(pin.get("sha256"))&&sdk.versionFile().artifact().sizeBytes()==R8Budget.unsigned(pin.get("size_bytes")),"Actual SDK version file differs from independent installation selection");
+            Map<String,Object> acquisition=store.readJson(sdk.versionFile().actualAcquisition());
+            fact(R8InstalledNativeLinkInputs.observedFile(store,acquisition,sdk.versionFile().artifact())!=null,"Actual supervisor SDK file acquisition unavailable");
+            Map<String,Object> source=store.readJson(ContentRef.read(acquisition.get("proof_ref")));
+            fact(sdk.physicalRoot().toString().equals(source.get("sdk_root")),"Actual acquired SDK root differs from approved SDK directory");rootIdentity=Json.text(source.get("sdk_root_identity"));
+        }else{
+            fact("ACTUAL_NATIVE_SDK_QUALIFICATION".equals(actual.get("kind"))&&"OBSERVED".equals(actual.get("state"))&&target.id.equals(actual.get("target_id"))&&sdk.versionFile().artifact().wire().equals(actual.get("version_file_ref")),"Actual selected SDK root/version qualification unavailable or mismatched");
+            R8Policy.Root root=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,sdk.physicalRoot(),true);
+            require(Files.isDirectory(sdk.physicalRoot(),NOFOLLOW),"Actual SDK directory unavailable");rootIdentity=root.stableIdentity();
+        }
+        fact(sdk.physicalRoot().toString().equals(actual.get("physical_root"))&&sdk.executionRoot().toString().equals(actual.get("execution_root")),"Actual selected SDK roots differ");
         String selectedVersion=Json.text(actual.get("sdk_version"));Map<String,Object> actualSettings=null;
         if(mach(target)){
             fact(selectedVersion.equals("15.5")&&"16.4".equals(actual.get("xcode_version")),"Actual Apple SDK/Xcode version differs from adopted profile");
@@ -230,8 +242,8 @@ final class R8NativeLinkPreparation {
             List<Map<String,Object>> libSystem=observedStubs.stream().filter(row->"/usr/lib/libSystem.B.dylib".equals(Json.object(row.get("actual_observation")).get("actual_install_name"))).toList();
             fact(libSystem.size()==1,"Exact unique actual macOS libSystem SDK stub is unavailable");libSystemId=Json.text(libSystem.get(0).get("id"));
         }
-        ContentRef identity=evidence(store,budget,prefix+"-sdk-identity",Json.obj("kind","ACTUAL_NATIVE_SDK_IDENTITY","target",target.id,"sdk_version",selectedVersion,"xcode_version",actual.get("xcode_version"),"toolset",actual.get("toolset"),"physical_root",sdk.physicalRoot().toString(),"execution_root",sdk.executionRoot().toString(),"actual_root_identity",root.stableIdentity(),
-                "actual_version_file",version.wire(),"actual_qualification_ref",sdk.actualQualification().wire(),"actual_qualification_file_readback",sdkProofReadback.wire(),"actual_sdk_settings",actualSettings,"actual_sdk_stubs",observedStubs),check);
+        ContentRef identity=evidence(store,budget,prefix+"-sdk-identity",Json.obj("kind","ACTUAL_NATIVE_SDK_IDENTITY","target",target.id,"sdk_version",selectedVersion,"xcode_version",actual.get("xcode_version"),"toolset",actual.get("toolset"),"physical_root",sdk.physicalRoot().toString(),"execution_root",sdk.executionRoot().toString(),"actual_root_identity",rootIdentity,
+                "actual_version_file",version.wire(),"actual_version_file_ref",sdk.versionFile().artifact().wire(),"actual_qualification_ref",sdk.actualQualification().wire(),"actual_qualification_file_readback",sdkProofReadback.wire(),"actual_sdk_settings",actualSettings,"actual_sdk_stubs",observedStubs),check);
         return new QualifiedSdk(identity,sdk.executionRoot(),stubs,libSystemId);
     }
 
@@ -326,11 +338,19 @@ final class R8NativeLinkPreparation {
     }
     private static FileObservation observeAcquired(R8EvidenceStore store,R8Policy.Grant grant,PinnedInput input,R8Budget.Profile budget,Checkpoint check){
         store.verifyPresent(input.artifact());store.verifyPresent(input.actualAcquisition());require(input.file().sha256().equals(input.artifact().sha256())&&input.file().sizeBytes()==input.artifact().sizeBytes(),"Actual acquired input pin differs from immutable content reference");
-        FileObservation actual=observe(grant,R8Policy.RootAccess.READ_ONLY,input.file().path(),input.artifact(),budget,check);Map<String,Object> acquisition=store.readJson(input.actualAcquisition());
+        Map<String,Object> acquisition=store.readJson(input.actualAcquisition());
         if("DependencyResolution".equals(acquisition.get("kind")))acquisition=Json.object(acquisition.get("actual_acquisition"));
+        FileObservation actual=observeOriginal(store,grant,input.file().path(),input.artifact(),acquisition,budget,check);
         require("FILE".equals(acquisition.get("kind"))&&input.artifact().wire().equals(acquisition.get("content_ref"))&&input.file().path().toString().equals(acquisition.get("absolute_path"))
                         &&actual.rootIdentity().equals(acquisition.get("root_identity"))&&actual.fileIdentity().equals(acquisition.get("file_identity")),"Current acquired SDK/loader file differs from actual authorized acquisition");
         return actual;
+    }
+    private static FileObservation observeOriginal(R8EvidenceStore store,R8Policy.Grant grant,Path path,ContentRef expected,Map<String,Object> acquisition,R8Budget.Profile budget,Checkpoint check){
+        Map<String,Object> observed=R8InstalledNativeLinkInputs.observedFile(store,acquisition,expected);
+        if(observed==null)return observe(grant,R8Policy.RootAccess.READ_ONLY,path,expected,budget,check);
+        check.check();grant.require(R8Policy.Action.READ_INPUT);
+        require(path.toString().equals(observed.get("absolute_path")),"Actual supervisor acquisition path differs");
+        return new FileObservation(path,Json.text(observed.get("file_identity")),Json.text(observed.get("root_identity")),expected.sizeBytes(),expected.sha256());
     }
     private static FileObservation observe(R8Policy.Grant grant,R8Policy.RootAccess access,Path path,ContentRef expected,R8Budget.Profile budget,Checkpoint check){
         grant.require(access==R8Policy.RootAccess.READ_ONLY?R8Policy.Action.READ_INPUT:R8Policy.Action.WRITE_STAGING);
@@ -341,7 +361,8 @@ final class R8NativeLinkPreparation {
         Path path=Path.of(Json.text(claimed.get("physical_path")));
         R8Policy.Root root=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,path,true);
         require(expected.present()&&expected.sha256().equals(claimed.get("sha256"))&&expected.sizeBytes()==R8Budget.unsigned(claimed.get("size_bytes"))&&root.stableIdentity().equals(claimed.get("root_identity")),"Actual native input readback differs from retained acquired content or granted root");
-        require(R8Policy.stableFileIdentity(path).equals(claimed.get("file_identity"))&&Archive.fileAttributes(path).size()==expected.sizeBytes(),"Actual native input file identity or extent changed after acquisition");
+        FileObservation current=readFile(path,root.stableIdentity(),expected,grant.profile(),()->grant.require(R8Policy.Action.READ_INPUT));
+        require(current.fileIdentity().equals(claimed.get("file_identity")),"Actual native input file identity changed after acquisition");
         R8Policy.verifyIdentity(root);
     }
     private static FileObservation readFile(Path path,String root,ContentRef expected,R8Budget.Profile budget,Checkpoint check){
