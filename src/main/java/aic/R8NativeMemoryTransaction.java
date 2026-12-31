@@ -645,6 +645,7 @@ final class R8NativeMemoryTransaction {
     static final class PreparedInsertion {
         private final Table table;private final List<Insertion> insertions;private final Reg finalUsed;private boolean used;
         private PreparedInsertion(Table table,List<Insertion> insertions,Reg finalUsed){this.table=table;this.insertions=List.copyOf(insertions);this.finalUsed=finalUsed;}
+        Reg singleAddress(){if(insertions.size()!=1)throw invalid("Actual single prepared metadata insertion required");return insertions.get(0).destination();}
     }
     private static Reg less(R8WordBuilder b,List<Reg> a,List<Reg> c){
         Reg less=b.literal(0),same=b.literal(1);

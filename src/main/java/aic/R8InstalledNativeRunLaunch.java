@@ -86,7 +86,8 @@ final class R8InstalledNativeRunLaunch {
                 ContentRef argumentPlan=R8NativeStartupBank.arguments(store,selected,material,executable,arguments,casePrefix+"-arguments",grant.profile(),check);
                 var type=function.signature().resultType();String resultType=type==null||type.isVoid()?"void":type.id();
                 boolean aggregate=type!=null&&AGGREGATES.contains(type.kind())||function.signature().parameters().stream().anyMatch(p->AGGREGATES.contains(p.type().kind()));
-                ContentRef abiPlan=R8NativeStartupBank.abiWitnessPlan(store,grant.target(),material,binding.physicalSignature(),resultType,aggregate,casePrefix+"-abi",grant.profile(),check);
+                var resultTypes=new java.util.LinkedHashMap<String,Object>();if(!resultType.equals("void"))R8NativeConsumerCaller.retainReturnType(graph,type,resultTypes,check);
+                ContentRef abiPlan=R8NativeStartupBank.abiWitnessPlan(store,grant.target(),material,binding.physicalSignature(),resultType,aggregate,resultTypes,casePrefix+"-abi",grant.profile(),check);
                 var actualProfiles=new R8NativeExecutableLaunch.Profiles(profiles.target(),lower.context().targetProfile(),hostIdentity,provider,
                         profiles.resource(),resourceIdentity,matched.authorizationRef(),matched.guardRef(),abiPlan);
                 return settings(store,journal,worker,grant,operation,image,actualProfiles,argumentPlan,arguments,environment,effects,permission,casePrefix);

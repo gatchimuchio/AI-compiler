@@ -35,6 +35,8 @@ final class R8LinuxServiceEffects {
         Result{facts=Collections.unmodifiableMap(new LinkedHashMap<>(facts));returned=returned==null?null:returned.clone();}
         @Override public byte[] returned(){return returned==null?null:returned.clone();}
     }
+    /** Actual serialized cursor and held file identity, observed before dispatch. */
+    record SeekAdmission(HandleKey handle,String fileSlot,EffectKey effect,long cursor,long originBase,Ref evidence){}
     private record Handle(HandleKey key,FileAllowance allowance,OpenMode mode,int fd,FileIdentity identity,String pathSha256){}
     private static final class Identity {IdentityKey key;final FileIdentity actual;final FileAllowance allowance;final int fd;Identity(FileIdentity actual,FileAllowance allowance,int fd){this.actual=actual;this.allowance=allowance;this.fd=fd;}}
     private record ScopedFile(FileAllowance allowance,byte[] relative,String pathHash){ScopedFile{relative=relative.clone();}}
@@ -101,8 +103,38 @@ final class R8LinuxServiceEffects {
         byte[] exact=bytes.clone();Admission admitted=admit(ticket,effect,"io.stream.write",exact.length,deadline);Handle actual=handle(handle,false,true);verifyHandleResource(admitted,actual);boundedTransfer(exact.length);room("io_bytes",exact.length,otherCounters);room("filesystem_write_bytes",exact.length,otherCounters);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"requested",Integer.toString(exact.length),"actual_input_sha256",Archive.sha256(exact)));
         return execute(started,()->{verifyHandle(actual);long count=api.write(actual.fd(),exact);require(count>=0&&count<=exact.length,"Actual native write count differs from admitted extent");consume("io_bytes",count);consume("filesystem_write_bytes",count);consumeEffect(effect,count);return new Actual(count==exact.length?R8EffectRuntime.Kind.COMPLETED:R8EffectRuntime.Kind.PARTIAL,0,Json.obj("owned_handle",keyWire(handle),"count",Long.toString(count),"actual_input_prefix_sha256",Archive.sha256(Arrays.copyOf(exact,Math.toIntExact(count)))),null);});
     }
+    synchronized SeekAdmission inspectSeek(HandleKey key,EffectKey effect,Origin origin,long deadline)throws IOException{
+        Objects.requireNonNull(origin);
+        require(!unknown&&!retired&&System.nanoTime()-deadline<0&&Instant.now().isBefore(grant.expiry()),"Actual Linux seek custody closed or expired");
+        require("io.stream.seek".equals(effect.serviceId()),"Actual seek effect differs");
+        grant.requireEffect(effect.effectId(),effect.serviceId(),effectLease.plan.operationId(),effect.resourceId());
+        Usage bound=effectLease.reservation.effects().get(effect),used=effects.getOrDefault(effect,new Usage(0,0));
+        require(bound!=null&&used.uses()<bound.uses(),"Actual seek effect reservation exhausted or absent");
+        Handle actual=handle(key,false,false);FileIdentity identity=identity(actual.fd());
+        require(identity.regular()&&actual.identity().sameFile(identity)&&identity.size()>=0,"Actual seek file identity or extent differs");
+        long cursor=cursor(actual.fd(),identity),base=switch(origin){case BEGIN->0;case CURRENT->cursor;case END->identity.size();};
+        Ref proof=supervisor.retainMetadata("linux-owned-stream-seek-admission",Json.obj("kind","ACTUAL_LINUX_OWNED_STREAM_SEEK_ADMISSION","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"effect_id",effect.effectId(),"resource_id",effect.resourceId(),"owned_handle",keyWire(key),"actual_file_slot",actual.allowance().slotId(),"actual_file_identity",identity.wire(),"actual_cursor",Long.toString(cursor),"actual_origin",origin.name(),"actual_origin_base",Long.toString(base),"actual_dispatch_started",false));
+        return new SeekAdmission(key,actual.allowance().slotId(),effect,cursor,base,proof);
+    }
     synchronized Result seek(Ticket ticket,EffectKey effect,HandleKey handle,long offset,Origin origin,long deadline){
-        Admission admitted=admit(ticket,effect,"io.stream.seek",0,deadline);Handle actual=handle(handle,false,false);verifyHandleResource(admitted,actual);Objects.requireNonNull(origin);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"offset",Long.toString(offset),"origin",origin.name()));return execute(started,()->{verifyHandle(actual);long position=api.seek(actual.fd(),offset,origin.ordinal());return Actual.completed(Json.obj("owned_handle",keyWire(handle),"actual_position",Long.toString(position)));});
+        Admission admitted=admit(ticket,effect,"io.stream.seek",0,deadline);Handle actual=handle(handle,false,false);
+        verifyHandleResource(admitted,actual);Objects.requireNonNull(origin);
+        SeekAdmission before;
+        try{before=inspectSeek(handle,effect,origin,deadline);}catch(IOException failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual seek pre-dispatch cursor observation unavailable");}
+        Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"offset",Long.toString(offset),"origin",origin.name(),"actual_seek_admission_ref",before.evidence().wire()));
+        return execute(started,()->{
+            FileIdentity identity=identity(actual.fd());require(actual.identity().sameFile(identity)&&identity.regular(),"Actual seek file identity changed");
+            long prior=cursor(actual.fd(),identity);require(prior==before.cursor()&&(origin!=Origin.END||identity.size()==before.originBase()),"Actual serialized seek origin changed before dispatch");
+            long position;
+            try{position=api.seek(actual.fd(),offset,origin.ordinal());}
+            catch(NativeFailure failure){
+                FileIdentity after=identity(actual.fd());require(identity.sameFile(after)&&cursor(actual.fd(),after)==prior,"Actual failed seek cursor changed or became unobservable");
+                return new Actual(R8EffectRuntime.Kind.KNOWN_ERROR,failure.error,Json.obj("owned_handle",keyWire(handle),"actual_native_errno",Integer.toString(failure.error),"actual_position_known",false,"actual_origin_base_known",true,"actual_origin_base",Long.toString(before.originBase()),"actual_cursor_after",Long.toString(prior),"actual_cursor_unchanged",true,"actual_seek_admission_ref",before.evidence().wire()),null);
+            }
+            FileIdentity after=identity(actual.fd());long observed=cursor(actual.fd(),after);
+            require(identity.sameFile(after)&&position>=0&&position==observed&&position==Math.addExact(before.originBase(),offset)&&(origin!=Origin.END||after.size()==identity.size()),"Actual native seek result differs from observed serialized cursor or origin");
+            return Actual.completed(Json.obj("owned_handle",keyWire(handle),"actual_position_known",true,"actual_position",Long.toString(position),"actual_origin_base_known",true,"actual_origin_base",Long.toString(before.originBase()),"actual_cursor_before",Long.toString(prior),"actual_cursor_after",Long.toString(observed),"actual_cursor_committed",true,"actual_seek_admission_ref",before.evidence().wire()));
+        });
     }
     synchronized Result flush(Ticket ticket,EffectKey effect,HandleKey handle,long deadline){
         Admission admitted=admit(ticket,effect,"io.stream.flush",0,deadline);Handle actual=handle(handle,false,true);verifyHandleResource(admitted,actual);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle)));return execute(started,()->{verifyHandle(actual);return Actual.completed(Json.obj("owned_handle",keyWire(handle),"actual_unbuffered_pending_bytes","0","actual_written_bytes","0","durability_requested",false));});
@@ -139,6 +171,19 @@ final class R8LinuxServiceEffects {
     private final class RootHandle implements AutoCloseable {private final int fd;RootHandle(int fd){this.fd=fd;}int fd(){return fd;}public void close(){api.closeKnown(fd);}}
     private FileIdentity metadata(int root,byte[] relative)throws IOException{int fd=api.openAt2(root,relative,O_PATH|O_NOFOLLOW|O_CLOEXEC,0);try{FileIdentity result=identity(fd);require(result.regular(),"Actual target is not an admitted regular file");return result;}finally{api.closeKnown(fd);}}
     private static FileIdentity identity(int fd)throws IOException{Map<String,Object> row=Files.readAttributes(Path.of("/proc/self/fd",Integer.toString(fd)),"unix:dev,ino,mode,size,nlink");return new FileIdentity(((Number)row.get("dev")).longValue(),((Number)row.get("ino")).longValue(),((Number)row.get("mode")).intValue(),((Number)row.get("size")).longValue(),((Number)row.get("nlink")).longValue());}
+    private static long cursor(int fd,FileIdentity expected)throws IOException{
+        // The held controller descriptor is observed without another lseek or
+        // dispatch. Bounded fdinfo must identify the same open file.
+        byte[] raw;try(var in=Files.newInputStream(Path.of("/proc/self/fdinfo",Integer.toString(fd)))){raw=in.readNBytes(4097);}
+        require(raw.length<=4096,"Actual stream fdinfo exceeds observation bound");
+        Map<String,String> values=new HashMap<>();
+        for(String line:new String(raw,StandardCharsets.US_ASCII).split("\\R")){
+            int colon=line.indexOf(':');if(colon>0){String key=line.substring(0,colon);require(values.putIfAbsent(key,line.substring(colon+1).trim())==null,"Actual stream fdinfo key repeated");}
+        }
+        String position=values.get("pos"),inode=values.get("ino");
+        require(position!=null&&position.matches("[0-9]+")&&inode!=null&&inode.equals(Long.toUnsignedString(expected.inode()))&&expected.sameFile(identity(fd)),"Actual stream fdinfo position or inode differs");
+        return Long.parseLong(position);
+    }
     private static String identityDigest(Path root,ScopedFile file,FileIdentity actual){return Archive.sha256(Json.bytes(Json.obj("root_identity",R8FileIdentity.identity(root),"path_sha256",file.pathHash(),"device",Long.toUnsignedString(actual.device()),"inode",Long.toUnsignedString(actual.inode()))));}
     private Handle handle(HandleKey key,boolean read,boolean write){Handle actual=handles.get(key);require(actual!=null&&(!read||Set.of(OpenMode.OPEN_EXISTING_R,OpenMode.OPEN_EXISTING_RW,OpenMode.CREATE_NEW_RW).contains(actual.mode()))&&(!write||actual.mode()!=OpenMode.OPEN_EXISTING_R),"Actual owned service handle identity or access right differs");return actual;}
     private void verifyHandle(Handle handle)throws IOException{FileIdentity current=identity(handle.fd());require(current.regular()&&handle.identity().sameFile(current),"Actual owned service descriptor identity changed");}

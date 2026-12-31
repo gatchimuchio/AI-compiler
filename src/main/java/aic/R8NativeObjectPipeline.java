@@ -42,7 +42,7 @@ final class R8NativeObjectPipeline {
                     &&context.accepted().typedRef().wire().equals(row.get("typed_ir_ref"))
                     &&"COMPILE_PLAN".equals(row.get("state")),"Actual native registry differs from its accepted module");
             require(context.actualPlatform() instanceof R8InstalledNativePlatform,"Actual installed native runtime startup source unavailable");
-            ContentRef startup=((R8InstalledNativePlatform)context.actualPlatform()).runtimeStartupSource();store.verifyPresent(startup);
+            ContentRef startup=((R8InstalledNativePlatform)context.actualPlatform()).runtimeStartupSource(lower.actual().sections().globals());store.verifyPresent(startup);
             rows.add(Json.obj("module",context.module().wire(),"object_id",object.actual().id(),
                     "typed_ir_ref",context.accepted().typedRef().wire(),"registry_ref",proof.wire(),
                     "object_ref",object.actual().emitted().objectRef().wire(),"runtime_startup_source_ref",startup.wire()));

@@ -53,7 +53,7 @@ final class R8LinuxServiceCallback {
         private final Bound bound;
         private final Map<String,Long> arguments;
         private final byte[] resultBytes,resultBitmap;
-        private boolean consumed;
+        private boolean consumed,published;
         private Invocation(Bound bound,Map<String,Long> arguments,byte[] resultBytes,byte[] resultBitmap){
             this.bound=bound;this.arguments=Map.copyOf(arguments);this.resultBytes=resultBytes.clone();this.resultBitmap=resultBitmap.clone();
         }
@@ -63,6 +63,51 @@ final class R8LinuxServiceCallback {
         List<String> resultWords(){return bound.result.ids();}
         Ref transport(){return bound.transport;}
         long sourceSite(){return bound.site.numericId();}
+        long phase(){return word(this,"phase");}
+        BigInteger ticket(){return unsigned(word(this,"ticket"));}
+        long frame(){return word(this,"frame");}
+        long bitmap(){return word(this,"bitmap");}
+        /** Retain the actual non-owning typed staging frame before any SSA
+         * publication. The protected placement is independently registered at
+         * bootstrap; the target's callback arguments cannot select a substitute. */
+        Ref captureProjection(R8GuardSupervisor supervisor,R8LinuxServiceTerminalBootstrap.Installation installed,ReadMemory memory,Ref actualTicket)throws IOException{
+            require(phase()==R8LinuxStreamServiceIssuer.CLAIM&&installed.site().source().equals(bound.site),"Actual typed capture callback source differs");
+            supervisor.verifyControllerNativeProof(installed.physicalRegistration());supervisor.verifyControllerNativeProof(actualTicket);
+            Map<String,Object> admission=read(supervisor,actualTicket);
+            require("ACTUAL_NATIVE_SERVICE_TERMINAL_TICKET_RESERVATION".equals(admission.get("kind"))&&ticket().toString().equals(Json.object(admission.get("key")).get("ticket_id"))&&Long.toString(sourceSite()).equals(Json.object(admission.get("key")).get("source_site")),"Actual protected typed capture ticket differs");
+            var frameBacking=installed.site().regions().get(R8LinuxServiceRuntimeRoot.Role.CAPTURE_FRAME);
+            var bitmapBacking=installed.site().regions().get(R8LinuxServiceRuntimeRoot.Role.CAPTURE_BITMAP);
+            require(frameBacking!=null&&bitmapBacking!=null&&frameBacking.region().address().longValueExact()==frame()&&bitmapBacking.region().address().longValueExact()==bitmap(),"Actual capture frame outside independently admitted backing");
+            Map<String,Object> helper=read(supervisor,bound.site.plan().helper());Ref layout=reference(helper,"result_layout_ref");
+            Map<String,Object> shape=read(supervisor,layout);long bytes=R8Budget.unsigned(shape.get("total_bytes")),bitmapBytes=R8Budget.unsigned(shape.get("init_bitmap_bytes")),payload=R8Budget.unsigned(shape.get("payload_bytes"));
+            require("AIC.ValueFrameLayout/1".equals(shape.get("schema"))&&bytes==frameBacking.region().bytes()&&bitmapBytes==bitmapBacking.region().bytes(),"Actual non-owning typed capture extent differs");
+            byte[] frameImage=memory.read(frame(),Math.toIntExact(bytes)),bitmapImage=memory.read(bitmap(),Math.toIntExact(bitmapBytes));
+            require(frameImage!=null&&frameImage.length==bytes&&bitmapImage!=null&&bitmapImage.length==bitmapBytes,"Actual typed capture bytes unavailable");
+            var header=buffer(frameImage);require(header.getLong(0)==WORD_FRAME_HEADER&&hash(frameImage,8,layout)&&header.getLong(40)==payload&&header.getLong(48)==bitmap()&&header.getLong(56)==bound.placement.instance(),"Actual non-owning typed capture header differs");
+            require(Arrays.equals(frameImage,memory.read(frame(),frameImage.length))&&Arrays.equals(bitmapImage,memory.read(bitmap(),bitmapImage.length)),"Actual stopped typed capture changed during observation");
+            Ref frameRef=supervisor.retainNativeWitnessBytes("linux-service-projection-frame","application/octet-stream",frameImage);
+            Ref bitmapRef=supervisor.retainNativeWitnessBytes("linux-service-projection-bitmap","application/octet-stream",bitmapImage);
+            return supervisor.retainMetadata("linux-native-service-projection-readback",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_PROJECTION_FRAME_READBACK","actual_ticket_reservation_ref",actualTicket.wire(),"actual_provider_registration_ref",installed.physicalRegistration().wire(),"actual_layout_ref",layout.wire(),"actual_frame_ref",frameRef.wire(),"actual_bitmap_ref",bitmapRef.wire(),"actual_frame_backing_receipt",Long.toString(frameBacking.receipt()),"actual_bitmap_backing_receipt",Long.toString(bitmapBacking.receipt()),"actual_effect_event_id",Long.toUnsignedString(word(this,"event")),"actual_result_tag",Long.toUnsignedString(word(this,"tag")),"actual_raw_non_owning_readback",true));
+        }
+        /** Publish only complete independently retained controller words. The
+         * payload is made visible before the initialization bitmap. A failed
+         * compare or readback leaves the invocation unresolved. */
+        Ref publish(R8GuardSupervisor supervisor,R8LinuxLinkMeter.CallbackAccess memory,Map<String,Long> words,Ref actualPhase)throws IOException{
+            require(!published&&words.keySet().equals(new LinkedHashSet<>(bound.result.ids())),"Actual callback response population differs or was already published");
+            supervisor.verifyControllerNativeProof(actualPhase);
+            Placement p=bound.placement;byte[] response=resultBytes.clone(),bitmap=resultBitmap.clone();
+            ByteBuffer payload=buffer(response);for(int i=0;i<bound.result.ids().size();i++)payload.putLong(64+8*i,words.get(bound.result.ids().get(i)));
+            Arrays.fill(bitmap,(byte)0xff);
+            require(Arrays.equals(resultBytes,read(memory::read,p.result()))&&Arrays.equals(resultBitmap,read(memory::read,p.resultBitmap())),"Actual callback result frame changed before publication");
+            published=true;
+            memory.compareAndWrite(p.result().address(),resultBytes,response);
+            require(Arrays.equals(response,read(memory::read,p.result())),"Actual callback response payload readback differs");
+            memory.compareAndWrite(p.resultBitmap().address(),resultBitmap,bitmap);
+            byte[] actual=read(memory::read,p.result()),actualBitmap=read(memory::read,p.resultBitmap());
+            require(Arrays.equals(response,actual)&&Arrays.equals(bitmap,actualBitmap),"Actual callback response publication readback differs");
+            verifyFrame(bound.result,actual,actualBitmap,p.resultBitmap(),p.instance(),true);
+            return supervisor.retainMetadata("linux-native-service-callback-response",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_RESPONSE","source_site",Long.toString(sourceSite()),"actual_callback_registration_ref",bound.callbackRegistration.wire(),"actual_transport_ref",bound.transport.wire(),"actual_phase_ref",actualPhase.wire(),"actual_result_address",Long.toString(p.result().address()),"actual_result_bitmap_address",Long.toString(p.resultBitmap().address()),"actual_result_sha256",Archive.sha256(actual),"actual_bitmap_sha256",Archive.sha256(actualBitmap),"actual_publication_readback_verified",true));
+        }
     }
 
     /** Select the exact callback from the retained provider's independent endpoint registry and bind the actual placed mapping. */
@@ -113,7 +158,15 @@ final class R8LinuxServiceCallback {
         verifyFrame(expected.result,r,rb,p.resultBitmap(),p.instance(),false);
         Map<String,Long> actualWords=new LinkedHashMap<>();ByteBuffer words=buffer(a);
         for(int i=0;i<expected.args.ids().size();i++)actualWords.put(expected.args.ids().get(i),words.getLong(64+8*i));
-        return new Invocation(expected,actualWords,r,rb);
+        var invocation=new Invocation(expected,actualWords,r,rb);
+        if("io.stream.seek".equals(expected.site.service())){
+            exactWords(invocation,R8LinuxStreamServiceIssuer.INPUT);long phase=invocation.phase();
+            require(phase>=R8LinuxStreamServiceIssuer.RESERVE&&phase<=R8LinuxStreamServiceIssuer.PUBLISH,"Actual seek callback phase differs");
+            if(phase==R8LinuxStreamServiceIssuer.RESERVE||phase==R8LinuxStreamServiceIssuer.DISPATCH){
+                require((phase==R8LinuxStreamServiceIssuer.RESERVE)==(invocation.ticket().signum()==0)&&word(invocation,"event")==0&&word(invocation,"tag")==0&&invocation.frame()==0&&invocation.bitmap()==0,"Actual seek reservation or dispatch frame population differs");
+            }else require(invocation.ticket().signum()>0&&word(invocation,"event")!=0&&invocation.frame()>0&&invocation.bitmap()>0,"Actual seek capture or publication source unavailable");
+        }
+        return invocation;
     }
 
     /**
@@ -130,10 +183,13 @@ final class R8LinuxServiceCallback {
         Map<String,Object> owned=Json.object(proof.get("actual_owned_service_handle"));
         BigInteger id=u64(owned.get("id")),generation=u64(owned.get("generation"));
         var handle=new R8LinuxServiceEffects.HandleKey(id,generation);
-        require(id.equals(unsigned(word(call,"handle")))&&u64(proof.get("actual_effect_token")).equals(unsigned(word(call,"effect"))),"Actual stopped callback handle or effect token differs from pre-admitted protected ticket");
+        // The argument is a managed descriptor identity. The actual broker
+        // handle/generation are independently resolved from its protected payload.
+        require(u64(proof.get("actual_handle_descriptor")).equals(unsigned(word(call,"handle")))&&u64(proof.get("actual_effect_token")).equals(unsigned(word(call,"effect"))),"Actual stopped callback descriptor or effect token differs from pre-admitted protected ticket");
         String service=effect.serviceId();
         if("io.stream.seek".equals(service)){
-            exactWords(call,List.of("handle","offset","origin","effect"));
+            exactWords(call,R8LinuxStreamServiceIssuer.INPUT);
+            require(call.phase()==R8LinuxStreamServiceIssuer.DISPATCH&&admission.key().ticket().equals(call.ticket()),"Actual stopped seek callback dispatch ticket differs");
             long origin=word(call,"origin");require(origin>=0&&origin<=2,"Exact admitted SeekOrigin unavailable");
             call.consumed=true;
             return backend.seek(ticket,effect,handle,word(call,"offset"),R8LinuxServiceEffects.Origin.values()[(int)origin],deadline);

@@ -67,7 +67,7 @@ final class R8NativeAddressLowering {
     private static boolean nonowner(Type type){return "NONOWNING".equals(type.field("ownership"));}
     private static boolean rw(Type type){return "RW".equals(type.field("rights"));}
     private static boolean writable(Decl global){return "mutable".equals(R8TypedCore.text(global.syntax(),"mutability"));}
-    private static Decl global(Graph graph,Node node){return graph.globals().get(node.opId().equals("ref.addr.global")?id(node.attributes().field("global_id")):id(node.operands().get(0)));}
+    static Decl global(Graph graph,Node node){return graph.globals().get(node.opId().equals("ref.addr.global")?id(node.attributes().field("global_id")):id(node.operands().get(0)));}
     private static Node local(Function function,Node node){return function==null?null:function.node(id(node.attributes().field("local_id")));}
     private static Type localReference(Graph graph,Node local){
         Type result=local.resultType();if(refType(result))return result;

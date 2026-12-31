@@ -43,10 +43,11 @@ final class R8InstalledNativeStartup implements Provider {
                 ||!R8NativeStartupBank.valueOnly(entry.args())||!R8NativeStartupBank.valueOnly(entry.result()))
             throw missing("Actual startup managed/non-copy value transport requires protected custody");
         var result=signature.resultType();
-        if(installation.resolved().resolution().modules().stream().anyMatch(module->!module.graph().globals().isEmpty()))
+        var kind=entry.graph().target().id;
+        if(installation.resolved().resolution().modules().stream().flatMap(module->module.graph().globals().values().stream()).anyMatch(global->
+                !List.of("T-LX","T-LA").contains(kind)||!R8LinuxGlobalStorage.supportsDeclaration(global)))
             throw missing("Actual protected general static and TLS startup registration provider unavailable");
         for(ContentRef ref:List.of(entry.ref(),entry.signature(),installation.intent().intentPlan(),installation.guard(),installation.runtime(),installation.resolved().initPlan(),installation.installedReceiptProvider()))store.verifyPresent(ref);
-        var kind=entry.graph().target().id;
         ContentRef physical=retain(store,installation,ids,Json.obj("kind","NATIVE_EXECUTABLE_STARTUP_SIGNATURE","state","COMPILE_PLAN","target",kind,
                 "abi_id","DP09-ABI-"+kind,"arguments",List.of("I32","NATIVE_POINTER64"),"result","I32","actual_entry_ref",entry.ref().wire(),"actual_guard_ref",installation.guard().wire()));
         ContentRef cleanup=retain(store,installation,ids,Json.obj("kind","NATIVE_EXECUTABLE_STARTUP_CLEANUP","state","COMPILE_PLAN","actual_lifecycle_plan_ref",installation.resolved().initPlan().wire(),

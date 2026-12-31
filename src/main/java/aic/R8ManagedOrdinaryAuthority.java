@@ -67,10 +67,15 @@ final class R8ManagedOrdinaryAuthority implements R8NativeOrdinaryDispatch.Autho
     @Override public void admitAccess(R8WordBuilder b,Runtime actual,Reg directory,Node node,AccessPlan selected,Label denied,Label invalid){
         source(actual,node);access=selected;Reference ref=selected.reference();String a="AllocationHeader",d="DescriptorHeader",l="LeaseRecord";
         Reg allocation=ref.allocation(),kind=field(b,allocation,a,"kind");
+        var current=R8NativeActorLowering.currentIdentity(b,runtime.context(),invalid);equal(b,current.actorId(),receipt.current().actorId(),invalid);equal(b,current.actorGeneration(),receipt.current().actorGeneration(),invalid);equal(b,current.actorScope(),runtime.scope(),invalid);
+        Label managed=b.label("ordinary-managed-storage"),all=b.label("ordinary-storage-admitted");b.branchZero(eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","STATIC"))),managed);
+        expectedField(b,allocation,a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),denied);equal(b,field(b,allocation,a,"owner_actor_id"),runtime.actor(),denied);
+        Reg moduleScope=lookup(b,table(b,directory,"OwnerScopeRecord",invalid),field(b,allocation,a,"scope_id"),invalid);expectedField(b,moduleScope,"OwnerScopeRecord","scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","MODULE"),denied);equal(b,field(b,moduleScope,"OwnerScopeRecord","actor_id"),runtime.actor(),denied);equal(b,field(b,moduleScope,"OwnerScopeRecord","lifetime_id"),ref.life(),invalid);nonzero(b,field(b,allocation,a,"region_contract_id"),invalid);
+        constant(b,ref.leaseId(),0,denied);if(ref.registeredPath()==null){equal(b,field(b,ref.descriptor(),d,"owner_actor_id"),runtime.actor(),denied);equal(b,field(b,ref.descriptor(),d,"scope_id"),runtime.scope(),denied);}b.jump(all);b.mark(managed);
+        if(ref.registeredPath()!=null)b.jump(invalid);else{
         require(b,binary(b,"OR",eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","HEAP"))),eq(b,kind,b.literal(R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","STACK")))),denied);
         expectedField(b,allocation,a,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),denied);
         R8NativeArenaAllocator.verifyManagedArenaLocked(b,runtime,allocation,denied,invalid);
-        var current=R8NativeActorLowering.currentIdentity(b,runtime.context(),invalid);equal(b,current.actorId(),receipt.current().actorId(),invalid);equal(b,current.actorGeneration(),receipt.current().actorGeneration(),invalid);equal(b,current.actorScope(),runtime.scope(),invalid);
         equal(b,field(b,ref.descriptor(),d,"owner_actor_id"),runtime.actor(),denied);equal(b,field(b,ref.descriptor(),d,"scope_id"),runtime.scope(),denied);
         Label owner=b.label("ordinary-actual-owner"),done=b.label("ordinary-lease-observed");b.branchZero(ref.leaseId(),owner);
         Reg lease=lookup(b,table(b,directory,l,invalid),ref.leaseId(),denied);
@@ -78,7 +83,8 @@ final class R8ManagedOrdinaryAuthority implements R8NativeOrdinaryDispatch.Autho
         equal(b,field(b,lease,l,"allocation_id"),ref.allocationId(),denied);equal(b,field(b,lease,l,"generation"),ref.generation(),denied);equal(b,field(b,lease,l,"holder_scope"),runtime.scope(),denied);
         atMost(b,field(b,lease,l,"lower"),selected.access().offset(),denied);atMost(b,checkedAdd(b,selected.access().offset(),selected.access().size(),invalid),field(b,lease,l,"upper"),denied);
         Reg mode=field(b,lease,l,"access");if(selected.write())constant(b,mode,R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE"),denied);else require(b,binary(b,"OR",eq(b,mode,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","READ"))),eq(b,mode,b.literal(R8NativeSidecars.enumCode("ENUM_LEASE_ACCESS","WRITE")))),denied);
-        b.jump(done);b.mark(owner);equal(b,field(b,allocation,a,"owner_actor_id"),runtime.actor(),denied);equal(b,field(b,allocation,a,"scope_id"),runtime.scope(),denied);b.mark(done);
+        b.jump(done);b.mark(owner);equal(b,field(b,allocation,a,"owner_actor_id"),runtime.actor(),denied);equal(b,field(b,allocation,a,"scope_id"),runtime.scope(),denied);b.mark(done);}
+        b.mark(all);
     }
 
     @Override public Occurrence prepare(R8WordBuilder b,Runtime actual,Reg directory,Node node,boolean nonempty,Label unavailable,Label invalid){

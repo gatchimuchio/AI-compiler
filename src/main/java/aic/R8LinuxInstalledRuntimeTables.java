@@ -47,6 +47,7 @@ final class R8LinuxInstalledRuntimeTables {
     private R8NativeMemoryBootstrap.Result memory;
     private R8NativeRuntimeTablesBootstrap.Result runtime;
     private Map<String,List<RecordImage>> initialRows;
+    private List<Ref> staticRegistration=List.of();
     private boolean initialized;
 
     R8LinuxInstalledRuntimeTables(Binding binding,R8GuardSupervisor supervisor){this.binding=Objects.requireNonNull(binding);this.supervisor=Objects.requireNonNull(supervisor);}
@@ -89,13 +90,14 @@ final class R8LinuxInstalledRuntimeTables {
         Ref slotProof=evidence("linux-root-occurrence-reservation","ACTUAL_NATIVE_ROOT_OCCURRENCE_RESERVATION","worker",s(worker.id()),"worker_generation",s(worker.generation()),"actor",s(actorIdentity),"slot_ids",ids.stream().map(R8LinuxInstalledRuntimeTables::s).toList(),"physical_backing",view(occurrences),"actual_worker_seed_ref",workerSeedProof.wire());
         slots=ids.stream().map(v->new R8NativeRuntimeTablesBootstrap.Slot(v,slotProof)).toList();
         registry.add("OwnerScopeRecord",ownerScope,actorIdentity,code("ENUM_SCOPE_KIND","THREAD"),scopeIdentity,lifetime);
+        registry.prepareStatic(sources.globals(),actorIdentity,check);
         registerBacking(context,regionContract);
         publicCopies=R8LinuxPublicCopyGrants.preallocate(binding,supervisor,registry,stackGrant,stackObservation,actorIdentity,ownerScope,lifetime,check);
         services=new R8LinuxServiceTerminalBootstrap(binding,heap,supervisor,physical,registry,sources,actorIdentity,ownerScope,scopeIdentity,lifetime,processScope,this::registerBacking,check);
         long tableRows=Math.max(1,Math.min(records,Math.max(depth,Math.max(1,profile.cap("native_heap")/32768))));
         directory=allocate("MEMORY_DIRECTORY",1600);registry.allocate(physical,check);Map<String,List<RecordImage>> immutable=registry.rows();
         for(var g:R8NativeSidecars.geometries().stream().filter(x->x.tableOrdinal()!=null).sorted(Comparator.comparingInt(Geometry::tableOrdinal)).toList()){
-            int initial=immutable.get(g.id()).size();int extra=g.id().equals("FreeIntervalRecord")?1:Set.of("AllocationHeader","LeaseRecord").contains(g.id())?R8LinuxPublicCopyGrants.count(publicCopies):0;int capacity=Math.toIntExact(Math.max(Math.addExact(initial,extra),tableRows));
+            int initial=immutable.get(g.id()).size();int extra=g.id().equals("FreeIntervalRecord")?1:Set.of("AllocationHeader","LeaseRecord").contains(g.id())?R8LinuxPublicCopyGrants.count(publicCopies):0;if(g.id().equals("AllocationHeader"))extra=Math.addExact(extra,registry.pendingStaticAllocations());int capacity=Math.toIntExact(Math.max(Math.addExact(initial,extra),tableRows));
             capacities.put(g.id(),capacity);generations.put(g.id(),id());tables.put(g.id(),allocate("MEMORY_TABLE_"+g.id(),Math.multiplyExact(capacity,g.stride())));
         }
         arenaDirectory=allocate("NATIVE_ARENA_DIRECTORY",112);arenaTable=allocate("NATIVE_ARENA_TABLE",80);guard=allocate("NATIVE_OPERATION_GUARD",R8NativeOperationGuardRoot.BYTES);
@@ -127,6 +129,7 @@ final class R8LinuxInstalledRuntimeTables {
         require(!initialized&&preallocation!=null&&target.local().binding().equals(binding)&&target.local().heap()==heap&&target.local().runtimeBackings()==physical&&target.local().startupSources().equals(sources),"Actual Linux target startup table scope differs");
         initialized=true;actual=target;check=checkpoint;supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),target.gate().proof());
         try{
+            var observedGlobals=R8LinuxGlobalStorage.observe(target,sources.globals(),check);staticRegistration=registry.registerStatic(observedGlobals,actorIdentity,check);initialRows=registry.rows();
             publishWholeBacking(registry.backing(),registry.backingBytes(),"linux-immutable-runtime-registry");
             Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> mapped=mapReceipts();publishArena(mapped);
             memory=R8NativeMemoryBootstrap.initialize(binding,target.local().ledger().result(),new MemoryController(),check);publishServices();
@@ -187,7 +190,7 @@ final class R8LinuxInstalledRuntimeTables {
         List<Region> allRegions(){List<Region> result=new ArrayList<>(physical.regions());result.addAll(ledgerRegions());return result;}
         @Override public void protectedExtent(BigInteger address,BigInteger extent,int alignment,BigInteger charge){live();require(address.signum()>0&&extent.signum()>0&&alignment>0&&address.mod(n(alignment)).signum()==0,"Actual protected extent malformed");var region=allRegions().stream().filter(r->r.charge()==charge.longValueExact()&&address.compareTo(r.address())>=0&&address.add(extent).compareTo(r.address().add(n(r.bytes())))<=0).findFirst().orElseThrow(()->blocked("Address/charge outside actual held mapped backing"));verifyRegion(region);}
         private void verifyRegion(Region r){if(physical.regions().stream().anyMatch(x->x.allocation().equals(r.allocation())))supervisor.verifyControllerNativeProof(physical.freshView(r));else supervisor.verifyControllerNativeProof(actual.ledger().observed());heap.reservationFor(r.allocation());}
-        @Override public void pointer(RecordImage image,Field field,BigInteger address){live();require(allRegions().stream().anyMatch(r->address.compareTo(r.address())>=0&&address.compareTo(r.address().add(n(r.bytes())))<0),"Actual protected pointer outside mapped allocation");}
+        @Override public void pointer(RecordImage image,Field field,BigInteger address){live();require(allRegions().stream().anyMatch(r->address.compareTo(r.address())>=0&&address.compareTo(r.address().add(n(r.bytes())))<0)||registry.staticPointer(image,field,address),"Actual protected pointer outside mapped allocation");}
         @Override public void identity(RecordImage row,Field field,BigInteger id){live();long value=id.longValueExact();var accounting=heap.initialAccounting();boolean known=registry.identities().contains(value)||accounting.allocations().stream().anyMatch(a->a.allocation()==value||a.charge()==value||a.generation()==value)||List.of(binding.runtime().runtimeInstance(),binding.runtime().ledgerId(),binding.runtime().generation(),binding.runtime().authorityId(),worker.id(),worker.generation()).contains(value)||row.geometry().id().equals("TypeLayoutRecord")&&field.name().equals("type_index")&&initialRows.get("TypeLayoutRecord").contains(row);require(known,"Actual protected row identity unavailable: "+row.geometry().id()+"/"+field.name());}
         @Override public void reference(RecordImage row,Field field,String domain,BigInteger id){live();require(initialRows.getOrDefault(domain,List.of()).stream().anyMatch(r->r.word(r.geometry().fields().get(0).name()).equals(id)),"Actual protected row reference unavailable: "+domain);}
         @Override public void processIdentity(BigInteger instance,BigInteger generation,BigInteger scope){live();require(instance.equals(n(binding.runtime().runtimeInstance()))&&generation.equals(n(domainGeneration))&&scope.equals(n(processScope)),"Actual protected process identity differs");}
@@ -206,8 +209,8 @@ final class R8LinuxInstalledRuntimeTables {
         @Override public R8NativeMemoryBootstrap.Admission prepare(Binding b,R8NativeLedgerBootstrap.Result ledger,List<Geometry> exact){
             live();require(binding.equals(b)&&ledger==actual.local().ledger().result()&&admitted==null&&exact.size()==19,"Actual memory startup lineage differs");
             List<R8NativeMemoryBootstrap.Table> selected=exact.stream().map(g->new R8NativeMemoryBootstrap.Table(g,generations.get(g.id()),capacities.get(g.id()),tables.get(g.id()),initialRows.get(g.id()))).toList();
-            Ref reservation=reservation("linux-memory-initialization-reservation",regions());var accounting=heap.initialAccounting();
-            admitted=new R8NativeMemoryBootstrap.Admission(reservation,preallocation,accounting.actual(),processScope,domainGeneration,directory,selected,accounting.used());return admitted;
+            Ref reservation=reservation("linux-memory-initialization-reservation",regions());var accounting=heap.initialAccounting();Ref actualAdmission=R8LinuxInstalledRuntimeTables.this.evidence("linux-native-memory-admission","ACTUAL_LINUX_RUNTIME_MEMORY_ADMISSION","preallocation_ref",preallocation.wire(),"actual_root_gate_ref",actual.gate().proof().evidence().wire(),"actual_static_global_registration_refs",staticRegistration.stream().map(Ref::wire).toList());
+            admitted=new R8NativeMemoryBootstrap.Admission(reservation,actualAdmission,accounting.actual(),processScope,domainGeneration,directory,selected,accounting.used());return admitted;
         }
         @Override public void verifyAdmission(Binding b,R8NativeLedgerBootstrap.Result ledger,R8NativeMemoryBootstrap.Admission a){live();require(binding.equals(b)&&ledger==actual.local().ledger().result()&&a==admitted,"Actual Linux memory admission changed");supervisor.verifyControllerNativeProof(a.actualAdmission());supervisor.verifyControllerNativeProof(a.actualHeapAccounting());}
         @Override public Claim claim(Binding b,R8NativeMemoryBootstrap.Admission a)throws R8ExecutionGuard.GuardFailure{require(b.equals(binding)&&a==admitted&&claim==null,"Actual Linux memory claim repeated");claim=physical.claim(a.reservation(),regions(),check);return claim;}

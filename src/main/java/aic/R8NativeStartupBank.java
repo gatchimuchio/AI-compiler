@@ -160,7 +160,7 @@ final class R8NativeStartupBank {
     /** The witness plan pins both sides of the generated wrapper. It asks the actual guard for
      * observations, never claims ABI success merely from the retained compiler signature. */
     static ContentRef abiWitnessPlan(R8EvidenceStore store,R8Product.Target target,Material input,ContentRef physicalSignature,String resultType,
-                                     boolean aggregate,String id,R8Budget.Profile budget,R8SymbolJson.Checkpoint check){
+                                     boolean aggregate,Map<String,Object> resultTypes,String id,R8Budget.Profile budget,R8SymbolJson.Checkpoint check){
         check.check();store.verifyPresent(input.entry());store.verifyPresent(input.signature());store.verifyPresent(physicalSignature);
         var actual=store.readJson(physicalSignature);
         require("NATIVE_EXECUTABLE_STARTUP_SIGNATURE".equals(actual.get("kind"))&&target.id.equals(actual.get("target"))
@@ -170,9 +170,10 @@ final class R8NativeStartupBank {
         var normal=Json.array(packet.get("choices")).stream().map(Json::object).filter(choice->"NORMAL_RESULT".equals(choice.get("kind"))).findFirst().orElseThrow(()->invalid("Actual startup return packet unavailable"));
         require(resultType.equals(normal.get("type_id")==null?"void":normal.get("type_id")),"Actual native startup result type differs from retained logical signature");
         List<String> checks=new ArrayList<>(List.of("ARGUMENT_CLASS","RETURN_CLASS","LAYOUT","STACK_ALIGNMENT","NONVOLATILE_GP","NONVOLATILE_FP_CONTROL","CALL_CONVENTION","FRAME","TLS","UNWIND"));if(aggregate)checks.add("AGGREGATE");
+        require(resultType.equals("void")?resultTypes.isEmpty():resultTypes.containsKey(resultType),"Actual selected startup result TypeId population unavailable");
         return store.putBytes(id,"application/json",Json.canonicalBytes(Json.obj("kind","NATIVE_ABI_WITNESS_PLAN","state","ADMITTED_PLAN","target_id",target.id,
                 "abi",R8Product.current().target(target).abi(),"signature_ref",input.signature().wire(),"physical_signature_ref",physicalSignature.wire(),
-                "actual_entry_ref",input.entry().wire(),"startup_bank_ref",input.proof().wire(),"result_type_id",resultType,"required_checks",checks),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
+                "actual_entry_ref",input.entry().wire(),"startup_bank_ref",input.proof().wire(),"result_type_id",resultType,"actual_result_types",resultTypes,"required_checks",checks),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
     }
 
     private static ContentRef content(R8GuardChannel.Ref ref){return ContentRef.present(ref.artifactId(),ref.mediaType(),ref.sizeBytes(),ref.sha256(),ref.location());}

@@ -97,7 +97,8 @@ final class R8NativeLinkContribution {
         for(Source source:sources.values()){
             check.check();String object=source.staged().objectId();
             for(Symbol symbol:source.staged().plan().symbols())if(symbol.definition().equals("SECTION")){
-                Where at=where(placements,new SectionKey(object,symbol.sectionId()),symbol.offset(),symbol.size());symbols.add(Json.obj("object_id",object,"symbol_id",symbol.id(),"native_name",symbol.name(),"state",at==null?"UNKNOWN":at.place().state(),"linked_address",at==null?null:num(at.address()),"size_bytes",num(symbol.size()),"owner_evidence",at==null?null:at.place().ownerEvidence()));
+                Where at=where(placements,new SectionKey(object,symbol.sectionId()),symbol.offset(),symbol.size());Map<String,Object> linkedSymbol=Json.obj("object_id",object,"symbol_id",symbol.id(),"native_name",symbol.name(),"state",at==null?"UNKNOWN":at.place().state(),"linked_address",at==null?null:num(at.address()),"size_bytes",num(symbol.size()),"owner_evidence",at==null?null:at.place().ownerEvidence());
+                if(symbol.attributes().containsKey("native_startup_call_marker"))linkedSymbol.put("actual_startup_call_marker",symbol.attributes());symbols.add(linkedSymbol);
             }
             for(SourceSection material:source.sections().values()){
                 Section section=material.section();SectionKey key=new SectionKey(object,section.id());Object raw=section.attributes().get("ranges");if(raw==null)continue;

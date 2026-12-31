@@ -352,6 +352,7 @@ final class R8LinuxGuard implements Provider {
         byte[] publishLoaderAnchor(long address,byte[] exact,byte[] virgin,String mappingLine)throws IOException{return meter.publishLoaderAnchor(address,exact,virgin,mappingLine);}
         Map<String,Object> installServiceCallbacks(List<R8LinuxLinkMeter.ServiceCallback> selected)throws IOException{return meter.installServiceCallbacks(selected);}
         R8GuardChannel.Ref installNativeCall(R8LinuxLinkMeter.NativeCallPlan call)throws IOException{return meter.installNativeCall(call);}
+        void installExecutableStartup(R8LinuxStartupCallWitness witness)throws IOException{meter.installExecutableStartup(witness);}
         void installPublicCopyGrants(R8LinuxPublicCopyGrants.Prepared prepared)throws IOException{meter.installPublicCopyGrants(prepared);}
         R8GuardChannel.Ref installSharedFini(R8LinuxLinkMeter.SharedFiniPlan plan)throws IOException{return meter.installSharedFini(plan);}
         void installNativeImageWitness(R8LinuxStartupCoordinator.Target target,R8GuardChannel.Ref loadedBarrier,R8SymbolJson.Checkpoint check)throws IOException{meter.installNativeImageWitness(target,loadedBarrier,check);}

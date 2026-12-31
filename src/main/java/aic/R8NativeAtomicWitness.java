@@ -44,10 +44,14 @@ final class R8NativeAtomicWitness implements R8NativeAtomicLowering.Trace {
         Reservation{Objects.requireNonNull(directory);Objects.requireNonNull(eventRow);Objects.requireNonNull(eventId);Objects.requireNonNull(reservation);Objects.requireNonNull(sourceSite);Objects.requireNonNull(actorGeneration);Objects.requireNonNull(semanticSequence);Objects.requireNonNull(stepOrdinal);Objects.requireNonNull(charge);Objects.requireNonNull(actorPrior);Objects.requireNonNull(clockTick);Objects.requireNonNull(clock);}
     }
     private record Directory(Reg root,Reg base,Reg used,Reg capacity,Reg extent){}
-    private record Prepared(Reservation reservation,R8NativeClockLowering.Prepared clock,boolean sc) implements R8NativeAtomicLowering.PreparedObservation{}
+    private record Prepared(Reservation reservation,R8NativeClockLowering.Prepared clock,boolean sc,R8NativeFenceToken.Prepared token) implements R8NativeAtomicLowering.PreparedObservation{
+        Prepared(Reservation reservation,R8NativeClockLowering.Prepared clock,boolean sc){this(reservation,clock,sc,null);}
+    }
     private final Reservation reserved;
+    private R8NativeFenceToken fenceToken;
     R8NativeAtomicWitness(Reservation reserved){this.reserved=Objects.requireNonNull(reserved);}
     Reservation reservation(){return reserved;}
+    void bindFenceToken(R8NativeFenceToken actual){if(fenceToken!=null)throw invalid("Managed fence token already bound");fenceToken=Objects.requireNonNull(actual);}
     private static Reg read(R8WordBuilder b,Reg record,String kind,String field){return loadWord(b,record,offset(kind,field));}
     private static void write(R8WordBuilder b,Reg record,String kind,String field,Reg value){b.storeWord(record,offset(kind,field),value);}
     private static void expected(R8WordBuilder b,Reg record,String kind,String field,long value,Label failed){constant(b,read(b,record,kind,field),value,failed);}
@@ -158,10 +162,17 @@ final class R8NativeAtomicWitness implements R8NativeAtomicLowering.Trace {
         write(b,current,EVENT,"state",b.literal(STARTED));return new Prepared(reserved,clock,sc);
     }
     @Override public R8NativeAtomicLowering.PreparedObservation prepare(R8WordBuilder b,Binding binding,String opcode,Reg location,Reg predecessor,WordBits old,WordBits replacement,boolean modified,Reg success,String effectiveOrder,Receipt receipt,Label unresolved){return stage(b,binding,opcode,location,predecessor,old,replacement,modified,success,effectiveOrder,unresolved);}
-    @Override public R8NativeAtomicLowering.PreparedObservation prepareFence(R8WordBuilder b,Binding binding,Receipt receipt,Label unresolved){return stage(b,binding,"atomic.fence",null,null,null,null,false,null,binding.order(),unresolved);}
+    @Override public R8NativeAtomicLowering.PreparedObservation prepareFence(R8WordBuilder b,Binding binding,Receipt receipt,Label unresolved){
+        if(fenceToken==null)throw invalid("Actual managed fence token custody unavailable");
+        var original=fenceToken.inspect(b,unresolved);
+        Prepared observed=stage(b,binding,"atomic.fence",null,null,null,null,false,null,binding.order(),unresolved);
+        // Clock preparation may insert protected slices. Stage the token from that actual current directory.
+        var token=fenceToken.begin(b,original,receipt,unresolved);
+        return new Prepared(observed.reservation(),observed.clock(),observed.sc(),token);
+    }
     @Override public void commit(R8WordBuilder b,R8NativeAtomicLowering.PreparedObservation observation){
         if(!(observation instanceof Prepared prepared)||prepared.reservation()!=reserved)throw invalid("Atomic observation belongs to another reservation");
-        R8NativeClockLowering.commit(b,prepared.clock());if(prepared.sc())write(b,reserved.directory(),DIRECTORY,"last_managed_sc",reserved.eventId());physicalFence(b);write(b,reserved.eventRow(),EVENT,"state",b.literal(KNOWN));
+        R8NativeClockLowering.commit(b,prepared.clock());if(prepared.token()!=null)R8NativeFenceToken.commit(b,prepared.token());if(prepared.sc())write(b,reserved.directory(),DIRECTORY,"last_managed_sc",reserved.eventId());physicalFence(b);write(b,reserved.eventRow(),EVENT,"state",b.literal(KNOWN));
     }
     @Override public void notStarted(R8WordBuilder b,Binding binding,Receipt receipt){write(b,reserved.eventRow(),EVENT,"state",b.literal(NOT_STARTED));}
     @Override public void unknown(R8WordBuilder b,Binding binding,Receipt receipt){write(b,reserved.eventRow(),EVENT,"state",b.literal(UNKNOWN));}

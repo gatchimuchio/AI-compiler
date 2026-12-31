@@ -107,18 +107,27 @@ final class R8NativeStartupEntry {
         Label entered=b.label("startup-initialization-completed");b.branchZero(init,entered);atMost(b,init,b.literal(3),unknown);R8NativeGuardLowering.require(b,not(b,eq(b,init,b.literal(2))),unknown);
         Primary failed=Objects.requireNonNull(provider.observeInitializationFailure(b,binding,root,admitted,init,unknown));
         finish(b,binding,provider,calls,root,admitted,context,lifecycle,lifecycleEnvironment,instance,reaperRunning,failed,Cause.INITIALIZATION_FAILED,ids,epilogue,unknown);
-        b.mark(entered);executeEntry(b,binding,provider,calls,root,admitted,nativeInput,plan,context,lifecycle,lifecycleEnvironment,instance,reaperRunning,ids,epilogue,unknown);
+        Label callBegin=b.label("startup-private-call-before"),callEnd=b.label("startup-private-call-after");
+        b.mark(entered);executeEntry(b,binding,provider,calls,root,admitted,nativeInput,plan,context,lifecycle,lifecycleEnvironment,instance,reaperRunning,ids,epilogue,unknown,callBegin,callEnd);
         b.mark(refused);provider.terminate(b,binding,"STARTUP_PRECHECK_REFUSED",b.literal(3));b.jump(guardStop);
         b.mark(unknown);provider.terminate(b,binding,"STARTUP_OR_FINALIZATION_UNRESOLVED",b.literal(2));b.jump(guardStop);
         b.mark(guardStop);provider.unexpectedTerminalReturn(b,binding);Label held=b.label("startup-guard-stop-pending");b.jump(held);b.mark(held);b.jump(held);
         b.mark(epilogue);b.terminate();R8WordBuilder.Output output=b.finish();long actualScratch=Math.max(16,output.scratchBytes());
         if(Math.addExact(scratchOffset,actualScratch)>binding.scratchBound())throw new AicException("E_LIMIT","Actual generated native main exceeds admitted frame bound");
         sections.registerBody(null,binding.machineId(),symbol,binding.frame());
+        if(graph.target()==Target.T_LX||graph.target()==Target.T_LA){
+            registerCallMarker(sections,binding,callBegin,"aic_startup_before_private_call","BEFORE");
+            registerCallMarker(sections,binding,callEnd,"aic_startup_after_private_call","AFTER");
+        }
         return new R8NativeSelector.FunctionBody(new MachineFunction(binding.machineId(),frame.signature(),frame.abi(),frame.frameRequirements(),output.blocks()),actualScratch,scratchOffset,output.fixups(),Map.of(),prefix+"-entry",epilogue.labelId());
+    }
+    private static void registerCallMarker(R8NativeSectionProducer sections,Binding binding,Label label,String name,String phase){
+        var call=binding.call();var attributes=Json.obj("native_startup_call_marker",phase,"actual_startup_entry_ref",call.actual().entry().ref().wire(),"actual_startup_call_plan_ref",call.actual().ref().wire(),"actual_startup_callee_symbol_id",call.callee().symbolId(),"actual_startup_main_symbol_id",binding.symbol().id());
+        sections.registerLabel(label.labelId(),new R8NativeSectionProducer.SymbolSpec(label.labelId(),name,"LOCAL","DEFAULT","NOTYPE",binding.selection(),ContentRef.notCreated("Generated startup call marker"),binding.physicalSignature(),true,attributes,binding.symbol().abiProfile()));
     }
     private static void executeEntry(R8WordBuilder b,Binding binding,Provider provider,R8NativeProtectedCalls calls,Root root,MainAdmission admitted,NativeInput input,Reg plan,NativeContext context,
                                      R8NativeModuleLifecycleLowering.BoundPlan lifecycle,R8NativeModuleLifecycleLowering.Environment environment,R8NativeModuleLifecycleLowering.Instance instance,
-                                     R8NativeActorReaperThunk.Running reaperRunning,Supplier<String> ids,Label epilogue,Label unknown){
+                                     R8NativeActorReaperThunk.Running reaperRunning,Supplier<String> ids,Label epilogue,Label unknown,Label callBegin,Label callEnd){
         var function=binding.call().actual().entry();var graph=function.graph();
         List<Slot> decoded=List.copyOf(provider.decodeArguments(b,binding,root,admitted,input,unknown));R8NativeValueFrame.validateRegisters(b,graph,function.args(),decoded,unknown);
         Prepared prepared=Objects.requireNonNull(provider.prepareEntry(b,binding,root,admitted,plan,decoded,unknown));R8NativeValueFrame.validateRegisters(b,graph,function.args(),prepared.arguments(),unknown);
@@ -130,7 +139,9 @@ final class R8NativeStartupEntry {
         calls.verifyAdapterArguments(b,reservation,started.start(),started.committed(),held);R8NativeValueFrame.storeFrame(b,graph,frames.arguments(),started.arguments(),held);
         calls.argumentPacketReady(b,context,reservation,started.arguments(),graph,held);calls.invocationIntent(b,context,reservation,held);
         var candidate=calls.startupTarget(binding.call());
+        b.mark(callBegin);
         Reg status=R8NativePrivateCalls.emit(b,candidate,new R8NativePrivateCalls.Pointers(root.context(),plan,frames.arguments().base(),frames.result().base()),ids);
+        b.mark(callEnd);
         R8NativePrivateCalls.dispatchStatus(b,status,new R8NativePrivateCalls.StatusEdges(normal,trap,interrupted,refused));
         b.mark(trap);calls.beginFailedReturn(b,context,reservation,status,1,held);
         completeEntry(b,binding,provider,calls,root,admitted,prepared,reservation,context,lifecycle,environment,instance,reaperRunning,Cause.TRAP,status,1,null,null,null,ids,epilogue,held,unknown);

@@ -25,6 +25,12 @@ final class R8LinuxRuntimeRegistry {
     private final Set<Long> registeredTypes=new HashSet<>();
     private final Map<List<Object>,Long> names=new LinkedHashMap<>();
     private final Map<Long,List<RecordImage>> components=new LinkedHashMap<>();
+    private record ModuleTypes(R8TypedCore.Graph graph,R8LogicalLayout.Layouts layouts,Map<String,Object> indices){}
+    private record StaticScope(long module,long generation,long owner,long lifetime){}
+    private record StaticPlan(R8LinuxGlobalStorage.Source source,StaticScope scope,long global,long allocation,long generation,long contract,long type,long init,long cells,long leases){}
+    private final Map<R8ModuleResolver.ModuleKey,ModuleTypes> staticTypes=new LinkedHashMap<>();
+    private final List<StaticPlan> staticPlans=new ArrayList<>();
+    private final Map<Long,R8LinuxGlobalStorage.Observed> staticObserved=new LinkedHashMap<>();
     private long layoutProfile;
     private Region backing;
     R8LinuxRuntimeRegistry(Binding binding,R8GuardSupervisor supervisor,R8NativeBootstrapHeap heap){
@@ -74,6 +80,7 @@ final class R8LinuxRuntimeRegistry {
             List<Map<String,Object>> projections=Json.array(protectedPopulation.get("module_projections")).stream().map(Json::object).filter(p->module.module().wire().equals(p.get("module"))).toList();
             require(projections.size()==1&&Objects.equals(projections.get(0).get("type_indices"),registry.get("type_indices"))&&Objects.equals(projections.get(0).get("function_indices"),registry.get("function_indices")),"Actual compiled protected identity projection differs");
             Map<String,Object> indices=Json.object(registry.get("type_indices"));require(indices.keySet().equals(graph.types().keySet()),"Actual native registered type population differs");
+            require(staticTypes.putIfAbsent(module.module(),new ModuleTypes(graph,layouts,Map.copyOf(indices)))==null,"Actual native static module projection repeated");
             long mod=name("MODULE",0,0,0,0,graph.moduleId());name("MODULE_GENERATION",mod,0,0,0,module.module().sourceSha256());
             for(var signature:graph.signatures().values()){long sid=name("CALL_SIGNATURE",mod,0,0,0,signature.id());name("PROFILE",0,0,0,0,signature.abi());for(var p:signature.parameters())name("SIGNATURE_PARAMETER",mod,0,0,sid,p.id());}
             for(var function:graph.functions().values()){
@@ -83,7 +90,7 @@ final class R8LinuxRuntimeRegistry {
             for(var decl:graph.imports().values())name("IMPORT",mod,0,0,0,decl.id());
             for(var type:graph.types().values()){
                 check.check();long index=R8Budget.unsigned(indices.get(type.id()));if(!registeredTypes.add(index))continue;
-                var layout=layouts.get(type.id());long nominal=name("TYPE",mod,0,0,0,type.id());List<RecordImage> componentRows=new ArrayList<>();int ordinal=0;
+                var layout=layouts.get(type.id());long nominal=name("TYPE",mod,0,0,0,type.id());if(type.kind()==R8TypedCore.TypeKind.EFFECT_TOKEN)name("EFFECT_DOMAIN",0,0,0,0,type.field("effect_domain"));List<RecordImage> componentRows=new ArrayList<>();int ordinal=0;
                 for(var slot:layout.slots()){
                     if(slot.kind().equals("VARIANT_TAG"))continue;
                     String namespace=switch(slot.kind()){case "RECORD_FIELD"->"FIELD";case "TUPLE_POSITION"->"POSITION";case "UNION_MEMBER"->"MEMBER";case "VARIANT_PAYLOAD"->"VARIANT_ALTERNATIVE";default->throw blocked("Actual retained type component differs");};
@@ -99,6 +106,38 @@ final class R8LinuxRuntimeRegistry {
                 add("TypeLayoutRecord",n(index),n(nominal),n(layoutProfile),layout.size(),layout.alignment(),layout.stride(),n(code("TYPE_KIND_CODE",type.kind().wire())),n(flags),n(componentMap),BigInteger.ZERO);
             }
         }
+    }
+    /** Reserve all static owner/cell/bitmap identities and physical metadata
+     * before the common native heap ledger is sealed. Actual image addresses
+     * are bound only after the independently stopped ELF image is read back. */
+    void prepareStatic(List<R8LinuxGlobalStorage.Source> globals,long actor,R8SymbolJson.Checkpoint check){
+        require(backing==null&&staticPlans.isEmpty(),"Actual static registration reservation repeated");
+        Ref executable=ref(supervisor.readNativeAdmissionContent(binding.plan().payload()).get("executable_or_loader_ref"));Map<R8ModuleResolver.ModuleKey,StaticScope> scopes=new LinkedHashMap<>();Set<List<Object>> declarations=new HashSet<>();
+        for(var source:globals){
+            check.check();require(Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA).contains(binding.grant().target())&&source.image().equals(executable),"Actual non-main or non-Linux static initialization admission unavailable");
+            var module=staticTypes.get(source.module());require(module!=null&&declarations.add(List.of(source.module(),source.global())),"Actual retained static source repeated or unrelated");var decl=module.graph().globals().get(source.global());require(decl!=null&&R8LinuxGlobalStorage.supportsDeclaration(decl)&&decl.type().id().equals(source.type()),"Actual declared static type requires qualified initializer custody");var layout=module.layouts().get(source.type());require(layout.size().longValueExact()==source.bytes()&&R8CoreTypes.unsigned(decl.syntax().field("alignment"),64).longValueExact()==source.alignment()&&R8TypedCore.text(decl.syntax(),"storage").equals(source.storage())&&R8TypedCore.text(decl.syntax(),"mutability").equals(source.mutability()),"Actual retained global storage differs from independently rebuilt DP07 layout");
+            StaticScope scope=scopes.get(source.module());if(scope==null){long moduleId=name("MODULE",0,0,0,0,source.module().moduleId()),moduleGeneration=name("MODULE_GENERATION",moduleId,0,0,0,source.module().sourceSha256()),owner=id(),lifetime=id();scope=new StaticScope(moduleId,moduleGeneration,owner,lifetime);scopes.put(source.module(),scope);add("OwnerScopeRecord",owner,actor,code("ENUM_SCOPE_KIND","MODULE"),moduleGeneration,lifetime);}
+            long global=name("GLOBAL",scope.module(),0,0,0,source.global()),allocation=id(),generation=id(),contract=id(),type=R8Budget.unsigned(module.indices().get(source.type())),init=id(),cell=id(),path=slice("PATH_STEP",0,new byte[0]);
+            int bitmapBytes=Math.toIntExact(Math.addExact(source.bytes(),7)/8);byte[] bitmap=new byte[bitmapBytes];Arrays.fill(bitmap,(byte)0xff);if(source.bytes()%8!=0)bitmap[bitmap.length-1]=(byte)((1<<(source.bytes()%8))-1);
+            long bits=slice("INIT_BITMAP",bitmapBytes,bitmap),cells=slice("ID_WORD",1,ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(cell).array()),leases=slice("ID_WORD",0,new byte[0]);
+            add("InitMapRecord",init,source.bytes(),bits,0,code("ENUM_INIT_EVIDENCE","KNOWN"),0);
+            add("TypedCellRecord",cell,allocation,generation,type,path,0,source.bytes(),code("ENUM_VALUE_STATE","VALID"),code("ENUM_INIT_STATE","INITIALIZED"),0,0,0,0,0,0,0,0);
+            staticPlans.add(new StaticPlan(source,scope,global,allocation,generation,contract,type,init,cells,leases));
+        }
+    }
+    int pendingStaticAllocations(){return staticPlans.size();}
+    List<Ref> registerStatic(List<R8LinuxGlobalStorage.Observed> observed,long actor,R8SymbolJson.Checkpoint check){
+        require(backing!=null&&staticObserved.isEmpty()&&observed.size()==staticPlans.size(),"Actual loaded static registration population differs");List<Ref> proofs=new ArrayList<>();
+        for(int i=0;i<staticPlans.size();i++){
+            check.check();var plan=staticPlans.get(i);var actual=observed.get(i);var source=plan.source();require(source.equals(actual.source())&&staticObserved.putIfAbsent(plan.allocation(),actual)==null,"Actual loaded static registration source differs");supervisor.verifyControllerNativeProof(actual.evidence());
+            add("AllocationHeader",plan.allocation(),plan.generation(),code("ENUM_ALLOCATION_KIND","STATIC"),code("ENUM_ALLOC_STATE","LIVE"),source.bytes(),source.alignment(),actual.address(),source.bytes(),actor,plan.scope().owner(),source.writable()?3:1,code("ENUM_SHARED_MODE","EXCLUSIVE"),0,plan.init(),plan.cells(),plan.leases(),0,0,plan.contract(),plan.scope().lifetime());
+            proofs.add(supervisor.retainMetadata("linux-native-static-global-registration",Json.obj("kind","ACTUAL_NATIVE_STATIC_GLOBAL_REGISTRATION","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"actual_global_storage_observation_ref",actual.evidence().wire(),"module",source.module().wire(),"global_id",source.global(),"module_identity",Long.toString(plan.scope().module()),"module_generation",Long.toString(plan.scope().generation()),"global_identity",Long.toString(plan.global()),"allocation_id",Long.toString(plan.allocation()),"allocation_generation",Long.toString(plan.generation()),"module_scope",Long.toString(plan.scope().owner()),"module_lifetime",Long.toString(plan.scope().lifetime()),"region_contract",Long.toString(plan.contract()),"type_index",Long.toString(plan.type()),"initialized_map",Long.toString(plan.init()),"cell_table_ref",Long.toString(plan.cells()),"actual_value_address",Long.toString(actual.address()),"actual_value_extent",Long.toString(source.bytes()),"rights",source.writable()?"RW":"RO","actual_backing_kind","MAPPED_IMAGE_STATIC","heap_charge_for_backing","0")));
+        }return List.copyOf(proofs);
+    }
+    boolean staticPointer(RecordImage row,R8NativeSidecars.Field field,BigInteger address){
+        if(!row.geometry().id().equals("AllocationHeader")||!field.name().equals("physical_base")||!row.word("kind").equals(n(code("ENUM_ALLOCATION_KIND","STATIC"))))return false;
+        var actual=staticObserved.get(row.word("allocation_id").longValueExact());if(actual==null||!address.equals(n(actual.address()))||!row.word("size_bytes").equals(n(actual.source().bytes())))return false;
+        supervisor.verifyControllerNativeProof(actual.evidence());return true;
     }
     private static R8EvidenceStore.ContentRef typedRef(R8NativeStartupSources.ModuleSource module){Ref ref=module.inputs().get("typed_ir_ref");return R8EvidenceStore.ContentRef.present(ref.artifactId(),ref.mediaType(),ref.sizeBytes(),ref.sha256(),ref.location());}
     void allocate(R8LinuxRuntimeBackings physical,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{

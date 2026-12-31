@@ -68,6 +68,13 @@ final class R8LinuxServiceTerminalBootstrap {
             if(args.bitmapBytes()>0)regions.put(Role.ADAPTER_ARGUMENT_BITMAP,grant(root,sub(root,argsBitmapStart,args.bitmapBytes()),contract));if(result.bitmapBytes()>0)regions.put(Role.ADAPTER_RESULT_BITMAP,grant(root,sub(root,resultBitmapStart,result.bitmapBytes()),contract));
             regions.put(Role.TICKET_TABLE,grant(backing,sub(backing,offset,ticketBytes),commonContract));offset=Math.addExact(offset,ticketBytes);
             regions.put(Role.RECEIPT_TABLE,grant(backing,sub(backing,offset,receiptBytes),commonContract));offset=Math.addExact(offset,receiptBytes);
+            // These are independent precharged protected extents, disjoint
+            // from the adapter and each other. Capture is a non-owning copy.
+            Map<String,Object> terminalLayout=supervisor.readNativeAdmissionContent(plan.layout());
+            Map<String,Object> helper=supervisor.readNativeAdmissionContent(plan.helper());
+            frame(regions,source.numericId(),Role.CONTROL_FRAME,Role.CONTROL_BITMAP,reference(terminalLayout,"control_frame_ref"),register,check);
+            frame(regions,source.numericId(),Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,reference(terminalLayout,"evidence_frame_ref"),register,check);
+            frame(regions,source.numericId(),Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,reference(helper,"result_layout_ref"),register,check);
             Map<String,Long> immutable=new LinkedHashMap<>();for(String field:R8LinuxServiceRuntimeRoot.IMMUTABLE_FIELDS)immutable.put(field,field.equals("adopted_count_unit_identity")&&!plan.pinned().containsKey("adopted_count_unit_ref")?0L:id());
             rows.add(new Site(source,id(),id(),plan.countUnit(),immutable,id(),plan.normalProjection()?id():0,plan.partialProjection()?id():0,plan.normalProjection()?id():0,plan.partialProjection()?id():0,new Table(id(),id(),tickets),new Table(id(),id(),receipts),regions));
         }
@@ -82,12 +89,18 @@ final class R8LinuxServiceTerminalBootstrap {
         byte[] directoryImage=encode("directory",fields),indexImage=R8LinuxServiceRuntimeRoot.image(binding,processScope,directoryIdentity,directoryGeneration,publicationIdentity,providerTable,header,sites);
         Map<Region,byte[]> records=new LinkedHashMap<>();records.put(directory,directoryImage);records.put(index,indexImage);long stride=R8NativeServiceTerminalGeometry.layout("provider_row").stride();
         List<Region> allocations=new ArrayList<>();allocations.add(backing);
-        for(int i=0;i<sites.size();i++){Site site=sites.get(i);records.put(sub(providers,Math.multiplyExact((long)i,stride),stride),providerRow(site));allocations.add(site.regions().get(Role.PROVIDER_ROOT).region());}
+        for(int i=0;i<sites.size();i++){Site site=sites.get(i);records.put(sub(providers,Math.multiplyExact((long)i,stride),stride),providerRow(site));allocations.add(site.regions().get(Role.PROVIDER_ROOT).region());
+            for(Role role:List.of(Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP)){
+                Backing actual=site.regions().get(role);if(actual!=null)allocations.add(actual.region());
+            }
+        }
         Ref reservation=supervisor.retainMetadata("linux-native-service-initialization",body("ACTUAL_NATIVE_SERVICE_TERMINAL_INITIALIZATION_RESERVATION","preallocation_ref",preallocation.wire(),"actual_gate_ref",gate.evidence().wire(),"actual_root_birth_ref",target.root().birth().observation().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_site_plans",sites.stream().map(site->site.source().plan().plan().wire()).toList(),"allocation_refs",allocations.stream().map(r->r.allocation().receipt().wire()).toList()));
         var claim=physical.claim(reservation,allocations,check);for(var entry:records.entrySet()){check.check();physical.write(claim,entry.getKey(),0,entry.getValue());}physical.fence(claim);
         for(var entry:records.entrySet())require(Arrays.equals(entry.getValue(),physical.read(entry.getKey(),0,entry.getValue().length)),"Actual populated Linux service registry readback differs");
         if(sites.isEmpty())verifyZero(providers,check);
-        for(Site site:sites){verifyZero(site.regions().get(Role.TICKET_TABLE).region(),check);verifyZero(site.regions().get(Role.RECEIPT_TABLE).region(),check);verifyZero(site.regions().get(Role.PROVIDER_ROOT).region(),check);}
+        for(Site site:sites){verifyZero(site.regions().get(Role.TICKET_TABLE).region(),check);verifyZero(site.regions().get(Role.RECEIPT_TABLE).region(),check);verifyZero(site.regions().get(Role.PROVIDER_ROOT).region(),check);
+            for(Role role:List.of(Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP)){Backing actual=site.regions().get(role);if(actual!=null)verifyZero(actual.region(),check);}
+        }
         var actual=physical.publish(claim,check);List<Installation> installed=new ArrayList<>();List<Service> services=new ArrayList<>();
         for(Site site:sites){
             var source=site.source();var plan=source.plan();var root=site.regions().get(Role.PROVIDER_ROOT);var view=actual.targetViews().get(root.region().allocation());require(view!=null,"Actual provider root readback unavailable");
@@ -103,6 +116,18 @@ final class R8LinuxServiceTerminalBootstrap {
     private static void table(Map<String,Long> row,String prefix,Table table,Backing backing,int used){row.put(prefix+"_table_identity",table.identity());row.put(prefix+"_table_generation",table.generation());row.put(prefix+"_base",backing.region().address().longValueExact());row.put(prefix+"_used",(long)used);row.put(prefix+"_capacity",(long)table.capacity());row.put(prefix+"_extent",backing.region().bytes());row.put(prefix+"_charge_id",backing.region().charge());row.put(prefix+"_backing_receipt_id",backing.receipt());}
     private void verifyZero(Region region,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{for(long offset=0;offset<region.bytes();){check.check();int count=(int)Math.min(8192,region.bytes()-offset);byte[] bytes=physical.read(region,offset,count);for(byte value:bytes)require(value==0,"Actual unused service terminal backing is not zero");offset=Math.addExact(offset,count);}}
     private Backing grant(Region whole,Region region,long contract){return new Backing(region,whole.address(),id(),actor,scope,scopeIdentity,lifetime,contract);}
+    private static Ref reference(Map<String,Object> source,String field){
+        var ref=R8EvidenceStore.ContentRef.read(source.get(field));require(ref.present(),"Actual service frame layout unavailable: "+field);return new Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());
+    }
+    private void frame(Map<Role,Backing> regions,long site,Role frame,Role bitmap,Ref layout,BiConsumer<Region,Long> register,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        supervisor.verifyNativeAdmissionReference(layout);Map<String,Object> shape=supervisor.readNativeAdmissionContent(layout);
+        require("AIC.ValueFrameLayout/1".equals(shape.get("schema")),"Actual service frame layout differs");
+        long bytes=R8Budget.unsigned(shape.get("total_bytes")),bitmapBytes=R8Budget.unsigned(shape.get("init_bitmap_bytes")),alignment=R8Budget.unsigned(shape.get("alignment_bytes"));
+        require(bytes>=64&&alignment>=8&&(alignment&(alignment-1))==0&&bitmapBytes>0,"Actual service terminal frame or bitmap extent differs");
+        for(Role role:List.of(frame,bitmap)){
+            Region actual=physical.allocate("NATIVE_SERVICE_"+site+"_"+role.name(),role==frame?bytes:bitmapBytes,role==frame?Math.toIntExact(alignment):8,check);long contract=id();register.accept(actual,contract);regions.put(role,grant(actual,actual,contract));
+        }
+    }
     private long id(){return registry.id();}
     private Map<String,Object> body(String kind,Object... entries){Map<String,Object> result=new LinkedHashMap<>(Json.obj("kind",kind,"identity",binding.plan().identity(),"lease_id",heap.lease().leaseId()));for(int i=0;i<entries.length;i+=2)result.put((String)entries[i],entries[i+1]);return result;}
     private static Region sub(Region parent,long offset,long bytes){require(offset>=0&&bytes>0&&offset<=parent.bytes()-bytes,"Actual service backing subrange differs");return new Region(parent.allocation(),parent.address().add(BigInteger.valueOf(offset)),bytes);}

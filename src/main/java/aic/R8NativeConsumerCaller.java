@@ -129,7 +129,7 @@ final class R8NativeConsumerCaller {
         var returnType=function.signature().resultType();
         ContentRef returnLayout=returnLayout(placement,returnType);
         var typePopulation=new LinkedHashMap<String,Object>();
-        if(returnType!=null)retainReturnType(context.accepted().graph(),returnType,typePopulation);
+        if(returnType!=null)retainReturnType(context.accepted().graph(),returnType,typePopulation,check);
         ContentRef logicalReturn=evidence("caller-return-types",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_RETURN_TYPES","signature_ref",input.signature().wire(),"typed_ir_ref",context.accepted().typedRef().wire(),"actual_caller_source_ref",source.wire(),"result_type_id",returnType==null?"void":returnType.id(),"types",typePopulation));
         ContentRef placementRef=ContentRef.read(store.readJson(export.physical()).get("actual_native_placement_ref"));
         store.verifyPresent(placementRef);
@@ -236,7 +236,7 @@ final class R8NativeConsumerCaller {
         for(var piece:pieces)require(type.id().equals(piece.get("type_id"))&&layout.wire().equals(piece.get("native_layout_ref")),"Actual return ABI piece layout differs");
         return layout;
     }
-    private void retainReturnType(R8TypedCore.Graph graph,R8TypedCore.Type type,Map<String,Object> byId){
+    static void retainReturnType(R8TypedCore.Graph graph,R8TypedCore.Type type,Map<String,Object> byId,R8SymbolJson.Checkpoint check){
         check.check();if(byId.containsKey(type.id()))return;
         var row=new LinkedHashMap<String,Object>();
         row.put("type_id",type.id());row.put("kind",type.kind().name());row.put("declaration",R8ForeignBinding.wire(type.syntax()));
@@ -249,9 +249,9 @@ final class R8NativeConsumerCaller {
             default->{}
         }
         byId.put(type.id(),row);
-        if(type.kind()==R8TypedCore.TypeKind.ARRAY||type.kind()==R8TypedCore.TypeKind.VECTOR)retainReturnType(graph,graph.type(type.elementTypeId()),byId);
-        if(type.kind()==R8TypedCore.TypeKind.VARIANT)retainReturnType(graph,graph.type(type.field("tag_type")),byId);
-        for(var component:type.components())if(component.typeId()!=null)retainReturnType(graph,graph.type(component.typeId()),byId);
+        if(type.kind()==R8TypedCore.TypeKind.ARRAY||type.kind()==R8TypedCore.TypeKind.VECTOR)retainReturnType(graph,graph.type(type.elementTypeId()),byId,check);
+        if(type.kind()==R8TypedCore.TypeKind.VARIANT)retainReturnType(graph,graph.type(type.field("tag_type")),byId,check);
+        for(var component:type.components())if(component.typeId()!=null)retainReturnType(graph,graph.type(component.typeId()),byId,check);
     }
     private int nativeBytes(Map<String,Object> nativeType){long bytes=R8Budget.unsigned(nativeType.get("size"));require(bytes<=Math.min(budget.cap("native_memory"),budget.cap("per_file_bytes"))&&bytes<=Integer.MAX_VALUE/8,"Actual native consumer value extent exceeds bounded image");require("LE".equals(nativeType.get("endian")),"Actual native consumer byte order differs");return Math.toIntExact(bytes);}
     private BigInteger nativeBits(R8TypedCore.Graph graph,R8LogicalValue.Value value,Map<String,Object> layout){

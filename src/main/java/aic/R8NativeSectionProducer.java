@@ -835,6 +835,25 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         boolean initializerBound=image!=null&&(image.runtimeInitializer()==null||runtimeInitializerBindings.containsKey(address.symbolId()));
         return image!=null&&bound&&!image.storage().equals("TLS")&&initializerBound&&image.fixups().isEmpty()&&image.activeMembers().isEmpty();
     }
+    /** Compiler-owned lookup of one registered static object. This address is
+     * used to correlate protected storage, never to issue a user raw pointer. */
+    R8NativeSymbolAddress.Binding registeredStaticAddress(R8TypedCore.Decl declaration){
+        mutable();check.check();String id=declaration.id();var image=staticImages.get(id);var symbol=globalAddressSymbol(id);
+        require(graph.globals().get(id)==declaration&&R8LinuxGlobalStorage.supportsDeclaration(declaration)&&image!=null&&symbol!=null&&!symbol.binding().equals("WEAK")&&globalGroups.get(id)==null&&globalAliases.getOrDefault(id,List.of()).isEmpty()&&image.runtimeInitializer()==null&&image.relocations().isEmpty()&&image.fixups().isEmpty()&&image.activeMembers().isEmpty(),"Actual installed plain static global source differs");
+        return globalAddressBinding(id,BigInteger.ZERO);
+    }
+    private R8NativeSymbolAddress.Binding globalAddressBinding(String id,BigInteger addend){
+        SymbolSpec symbol=globalAddressSymbol(id);registered(symbol);
+        boolean local=symbol.binding().equals("LOCAL"),got=!local&&!windows()&&symbol.visibility().equals("DEFAULT");ContentRef groupProof=globalGroupProofs.get(id);if(groupProof!=null)proof(groupProof);
+        if(got)proof(nativeGlobalLinkPlan);
+        var route=got?R8NativeSymbolAddress.Route.GOT_DEFINITION:R8NativeSymbolAddress.Route.DIRECT_LOCAL;
+        var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),id,symbol.id(),route,"STATIC",addend);
+        ContentRef initializer=runtimeInitializerBindings.get(id);if(initializer!=null)proof(initializer);
+        ContentRef plan=evidence("global-address-plan",Json.obj("kind","NATIVE_GLOBAL_ADDRESS_PLAN","state","COMPILE_PLAN",
+                "target",target.id,"route",route.name(),"symbol_id",symbol.id(),"native_name",symbol.name(),"binding",symbol.binding(),"visibility",symbol.visibility(),"typed_ir_ref",accepted.typedRef().wire(),"declaration_ref",symbol.source().wire(),"type_ref",symbol.signature().wire(),"coff_group_ref",groupProof==null?null:groupProof.wire(),"runtime_initializer_binding_ref",initializer==null?null:initializer.wire(),"resolution",local?"LOCAL_DEFINITION":got?"LINKER_GOT_DEFINITION":"NONPREEMPTIBLE_DEFINITION"));
+        ContentRef binding=evidence("global-address-binding",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),"resolution",local?"LOCAL_DEFINITION":got?"LINKER_GOT_DEFINITION":"NONPREEMPTIBLE_DEFINITION","declaration_ref",symbol.source().wire(),"symbol_plan_ref",plan.wire(),"linkage_authority_ref",got?nativeGlobalLinkPlan.wire():plan.wire()));
+        return R8NativeSymbolAddress.bind(store,request,ignored->binding);
+    }
     R8NativeSymbolAddress.Binding definedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.IMPORT){
             mutable();check.check();require(supportsDefinedAddress(address),"Exact native import slot required");
@@ -864,19 +883,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             return R8NativeSymbolAddress.bind(store,request,ignored->binding);
         }
         if(address.symbolKind()==SymbolKind.GLOBAL){
-            mutable();check.check();require(supportsDefinedAddress(address),"Exact native global address required");SymbolSpec symbol=globalAddressSymbol(address.symbolId());registered(symbol);
-            boolean local=symbol.binding().equals("LOCAL"),got=!local&&!windows()&&symbol.visibility().equals("DEFAULT");ContentRef groupProof=globalGroupProofs.get(address.symbolId());if(groupProof!=null)proof(groupProof);
-            if(got)proof(nativeGlobalLinkPlan);
-            var route=got?R8NativeSymbolAddress.Route.GOT_DEFINITION:R8NativeSymbolAddress.Route.DIRECT_LOCAL;
-            var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),symbol.id(),route,"STATIC",address.addend());
-            ContentRef initializer=runtimeInitializerBindings.get(address.symbolId());if(initializer!=null)proof(initializer);
-            ContentRef plan=evidence("global-address-plan",Json.obj("kind","NATIVE_GLOBAL_ADDRESS_PLAN","state","COMPILE_PLAN",
-                    "target",target.id,"route",route.name(),"symbol_id",symbol.id(),"native_name",symbol.name(),"binding",symbol.binding(),"visibility",symbol.visibility(),"typed_ir_ref",accepted.typedRef().wire(),
-                    "declaration_ref",symbol.source().wire(),"type_ref",symbol.signature().wire(),"coff_group_ref",groupProof==null?null:groupProof.wire(),"runtime_initializer_binding_ref",initializer==null?null:initializer.wire(),
-                    "resolution",local?"LOCAL_DEFINITION":got?"LINKER_GOT_DEFINITION":"NONPREEMPTIBLE_DEFINITION"));
-            ContentRef binding=evidence("global-address-binding",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
-                    "resolution",local?"LOCAL_DEFINITION":got?"LINKER_GOT_DEFINITION":"NONPREEMPTIBLE_DEFINITION","declaration_ref",symbol.source().wire(),"symbol_plan_ref",plan.wire(),"linkage_authority_ref",got?nativeGlobalLinkPlan.wire():plan.wire()));
-            return R8NativeSymbolAddress.bind(store,request,ignored->binding);
+            mutable();check.check();require(supportsDefinedAddress(address),"Exact native global address required");return globalAddressBinding(address.symbolId(),address.addend());
         }
         mutable();check.check();require(supportsPrivateFunctionAddress(address),"Exact private function address required");
         Function function=graph.functions().get(address.symbolId());
