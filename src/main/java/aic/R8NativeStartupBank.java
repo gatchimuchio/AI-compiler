@@ -32,9 +32,33 @@ final class R8NativeStartupBank {
     private static final int HEADER_BYTES=64;
     private R8NativeStartupBank(){}
 
+    record ProtectedArgument(String parameterId,String typeId,String kind,String effectDomain,String resourceId,
+                             String rootPath,String rootIdentity,String rootAccess,ContentRef source,ContentRef plan,long offset){
+        ProtectedArgument{
+            for(Object value:List.of(parameterId,typeId,kind,effectDomain,resourceId,rootPath,rootIdentity,rootAccess,source,plan))Objects.requireNonNull(value);
+            require(source.present()&&plan.present()&&offset>=0&&(offset&7)==0,"Invalid protected startup argument reservation");
+        }
+        Map<String,Object> wire(){return Json.obj("parameter_id",parameterId,"type_id",typeId,"kind",kind,"effect_domain",effectDomain,
+                "resource_id",resourceId,"root_path",rootPath,"root_identity",rootIdentity,"root_access",rootAccess,
+                "source_ref",source.wire(),"plan_ref",plan.wire(),"payload_offset",Long.toString(offset));}
+        static ProtectedArgument read(Object value){
+            Map<String,Object> row=Json.object(value);
+            require(row.keySet().equals(Set.of("parameter_id","type_id","kind","effect_domain","resource_id","root_path","root_identity","root_access","source_ref","plan_ref","payload_offset")),"Invalid protected startup reservation record");
+            return new ProtectedArgument(Json.text(row.get("parameter_id")),Json.text(row.get("type_id")),Json.text(row.get("kind")),Json.text(row.get("effect_domain")),
+                    Json.text(row.get("resource_id")),Json.text(row.get("root_path")),Json.text(row.get("root_identity")),Json.text(row.get("root_access")),
+                    ContentRef.read(row.get("source_ref")),ContentRef.read(row.get("plan_ref")),amount(row,"payload_offset"));
+        }
+    }
     record Material(ContentRef proof,ContentRef entry,ContentRef signature,ContentRef layout,ContentRef payload,ContentRef bitmap,
-                    long frameBytes,long bitmapBytes,long alignment){
-        Material{for(ContentRef ref:List.of(proof,entry,signature,layout,payload,bitmap))Objects.requireNonNull(ref);}
+                    long frameBytes,long bitmapBytes,long alignment,List<ProtectedArgument> protectedArguments){
+        Material{
+            for(ContentRef ref:List.of(proof,entry,signature,layout,payload,bitmap))Objects.requireNonNull(ref);
+            protectedArguments=List.copyOf(protectedArguments);
+            var offsets=new java.util.HashSet<Long>();var ids=new java.util.HashSet<String>();
+            for(var argument:protectedArguments)require(frameBytes!=0&&argument.offset()<=payload.sizeBytes()-8&&offsets.add(argument.offset())&&ids.add(argument.parameterId()),"Overlapping or invalid protected startup arguments");
+        }
+        Material(ContentRef proof,ContentRef entry,ContentRef signature,ContentRef layout,ContentRef payload,ContentRef bitmap,
+                 long frameBytes,long bitmapBytes,long alignment){this(proof,entry,signature,layout,payload,bitmap,frameBytes,bitmapBytes,alignment,List.of());}
         boolean absent(){return frameBytes==0;}
     }
     record Mapping(long address,long bytes,long bitmap,long bitmapBytes,long observation){
@@ -186,7 +210,7 @@ final class R8NativeStartupBank {
     private static long amount(Map<String,Object> object,String key){return R8Budget.unsigned(object.get(key));}
     private static BigInteger mask(int bits){return BigInteger.ONE.shiftLeft(bits).subtract(BigInteger.ONE);}
 
-    static Material prepare(R8EvidenceStore store,ContentRef entry,ContentRef selectedInput,List<R8LogicalValue.Value> values,String id,
+    static Material prepare(R8EvidenceStore store,ContentRef entry,ContentRef selectedInput,List<R8NativeInputValues.EntryValue> values,String id,
                             R8Budget.Profile budget,R8SymbolJson.Checkpoint check){
         store.checkpointGuarded();store.verifyPresent(entry);store.verifyPresent(selectedInput);Map<String,Object> actual=store.readJson(entry);
         require("AIC.PrivateFunctionEntry/1".equals(actual.get("schema")),"Actual resolved startup entry required");
@@ -202,12 +226,28 @@ final class R8NativeStartupBank {
                 &&alignment>=8&&(alignment&(alignment-1))==0&&total<=Integer.MAX_VALUE&&bitmapBytes<=Integer.MAX_VALUE
                 &&Math.addExact(total,bitmapBytes)<=budget.compilationNativeCap("native_memory"),"Actual startup argument frame extent exceeds admitted contract");
         byte[] payload=new byte[Math.toIntExact(payloadBytes)],bitmap=new byte[Math.toIntExact(bitmapBytes)];
-        List<Object> bindings=new ArrayList<>();
+        List<Object> bindings=new ArrayList<>();List<ProtectedArgument> protectedArguments=new ArrayList<>();
         for(int i=0;i<values.size();i++){
-            check.check();Map<String,Object> slot=Json.object(slots.get(i)),parameter=Json.object(parameters.get(i));R8LogicalValue.Value value=values.get(i);
-            require(value.type().copyable()&&"COPY".equals(parameter.get("pass_mode"))&&value.type().id().equals(slot.get("type_id"))
-                    &&value.type().id().equals(parameter.get("type_id"))&&Objects.equals(parameter.get("parameter_id"),slot.get("logical_id")),"Actual typed startup parameter requires an admitted fixed value-copy transport");
-            List<Object> pieces=Json.array(slot.get("pieces"));
+            check.check();Map<String,Object> slot=Json.object(slots.get(i)),parameter=Json.object(parameters.get(i));
+            var input=values.get(i);List<Object> pieces=Json.array(slot.get("pieces"));
+            require(Objects.equals(parameter.get("parameter_id"),slot.get("logical_id")),"Actual startup parameter and frame slot differ");
+            if(input.protectedSource()!=null){
+                var requested=input.protectedSource();
+                require("MOVE".equals(parameter.get("pass_mode"))&&requested.parameterId().equals(parameter.get("signature_parameter_id"))
+                        &&requested.typeId().equals(parameter.get("type_id"))&&requested.typeId().equals(slot.get("type_id"))&&pieces.size()==1,"Actual protected startup parameter requires exact fixed MOVE transport");
+                Map<String,Object> piece=Json.object(pieces.get(0));
+                require("PROTECTED_DESCRIPTOR".equals(piece.get("representation"))&&amount(piece,"bit_width")==64&&Json.array(piece.get("path")).isEmpty(),"Actual protected entry slot is not a direct descriptor");
+                long relative=Math.subtractExact(amount(piece,"offset_bytes"),start);
+                require(relative>=0&&relative<=payload.length-8&&(relative&7)==0,"Actual protected startup descriptor outside frame payload");
+                protectedArguments.add(new ProtectedArgument(requested.parameterId(),requested.typeId(),requested.kind(),requested.effectDomain(),
+                        requested.resourceId(),requested.root()==null?"":requested.root().toString(),requested.rootIdentity(),requested.rootAccess()==null?"":requested.rootAccess().name(),
+                        input.sourceRef(),input.planRef(),relative));
+                bindings.add(Json.obj("parameter_id",parameter.get("parameter_id"),"signature_parameter_id",parameter.get("signature_parameter_id"),"type_id",requested.typeId()));
+                continue;
+            }
+            R8LogicalValue.Value value=input.literal();
+            require(value!=null&&value.type().copyable()&&"COPY".equals(parameter.get("pass_mode"))&&value.type().id().equals(slot.get("type_id"))
+                    &&value.type().id().equals(parameter.get("type_id")),"Actual typed startup parameter requires an admitted fixed value-copy transport");
             for(int n=0;n<pieces.size();n++){
                 check.check();Map<String,Object> piece=Json.object(pieces.get(n));int bits=Math.toIntExact(amount(piece,"bit_width"));
                 require(bits>0&&bits<=64,"Actual startup piece width differs");
@@ -224,15 +264,19 @@ final class R8NativeStartupBank {
             }
             bindings.add(Json.obj("parameter_id",parameter.get("parameter_id"),"signature_parameter_id",parameter.get("signature_parameter_id"),"type_id",value.type().id()));
         }
+        for(var argument:protectedArguments)for(int n=0;n<8;n++){
+            int index=Math.toIntExact(argument.offset()+n);
+            require(payload[index]==0&&(bitmap[index/8]&(1<<(index&7)))==0,"Protected entry descriptor reservation overlaps scalar input");
+        }
         boolean absent=values.isEmpty();
         ContentRef bytes=absent?ContentRef.notCreated("Parameterless native startup has no input frame"):store.putBytes(id+"-payload","application/octet-stream",payload);
         ContentRef marks=absent?ContentRef.notCreated("Parameterless native startup has no input bitmap"):store.putBytes(id+"-bitmap","application/octet-stream",bitmap);
         long frame=absent?0:total,mark=absent?0:bitmapBytes;
         ContentRef proof=store.putBytes(id,"application/json",Json.canonicalBytes(Json.obj("kind","ACTUAL_NATIVE_STARTUP_ARGUMENT_MATERIALIZATION","state","PREPARED_FOR_PROTECTED_MAPPING",
                 "input_ref",selectedInput.wire(),"entry_ref",entry.wire(),"signature_ref",signature.wire(),"layout_ref",layout.wire(),
-                "argument_bindings",bindings,"payload_ref",bytes.wire(),"bitmap_ref",marks.wire(),"frame_bytes",Long.toString(frame),
+                 "argument_bindings",bindings,"protected_arguments",protectedArguments.stream().map(ProtectedArgument::wire).toList(),"payload_ref",bytes.wire(),"bitmap_ref",marks.wire(),"frame_bytes",Long.toString(frame),
                 "bitmap_bytes",Long.toString(mark),"alignment_bytes",Long.toString(alignment)),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
-        return new Material(proof,entry,signature,layout,bytes,marks,frame,mark,alignment);
+        return new Material(proof,entry,signature,layout,bytes,marks,frame,mark,alignment,protectedArguments);
     }
 
     /** Resolve one exact canonical value leaf. Inactive aggregate alternatives are never materialized. */
@@ -291,7 +335,8 @@ final class R8NativeStartupBank {
     static Material readMaterial(ContentRef proof,Map<String,Object> record){
         require("ACTUAL_NATIVE_STARTUP_ARGUMENT_MATERIALIZATION".equals(record.get("kind"))&&"PREPARED_FOR_PROTECTED_MAPPING".equals(record.get("state")),"Actual startup material proof differs");
         Material actual=new Material(proof,ContentRef.read(record.get("entry_ref")),ContentRef.read(record.get("signature_ref")),ContentRef.read(record.get("layout_ref")),
-                ContentRef.read(record.get("payload_ref")),ContentRef.read(record.get("bitmap_ref")),amount(record,"frame_bytes"),amount(record,"bitmap_bytes"),amount(record,"alignment_bytes"));
+                ContentRef.read(record.get("payload_ref")),ContentRef.read(record.get("bitmap_ref")),amount(record,"frame_bytes"),amount(record,"bitmap_bytes"),amount(record,"alignment_bytes"),
+                Json.array(record.getOrDefault("protected_arguments",List.of())).stream().map(ProtectedArgument::read).toList());
         require(actual.absent()?actual.bitmapBytes()==0&&!actual.payload().present()&&!actual.bitmap().present():actual.frameBytes()>=HEADER_BYTES&&actual.payload().present()&&actual.bitmap().present()
                 &&actual.frameBytes()>=Math.addExact(HEADER_BYTES,actual.payload().sizeBytes())&&actual.bitmapBytes()==actual.bitmap().sizeBytes()&&actual.bitmapBytes()==(actual.payload().sizeBytes()+7)/8,
                 "Actual startup material frame geometry differs");

@@ -78,6 +78,8 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
             require(slots.add(output.slot()),"Repeated native output proposal");Path path=launch.approvedRoot().resolve(output.slot()).normalize();require(path.getParent().equals(launch.approvedRoot())&&path.getFileName().toString().equals(output.slot()),"Native output proposal escapes admitted root");Set<String> covering=grant.coveringRootIdentities(R8Policy.RootAccess.CREATE_PRIVATE,path,false);files.add(new R8EffectBroker.FileAllowance(output.slot(),path,R8Policy.RootAccess.CREATE_PRIVATE,false,covering,output.entries(),true));outputs.add(output);}
         Map<String,Long> counters=new LinkedHashMap<>();Json.object(proposal.get("counter_bounds")).forEach((field,value)->counters.put(field,R8Budget.unsigned(value)));
         Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effects=new LinkedHashMap<>();for(Object item:Json.array(proposal.get("effect_bounds"))){Map<String,Object> raw=Json.object(item);require(raw.keySet().equals(Set.of("effect_id","service_id","resource_id","uses","bytes")),"Invalid native effect proposal");R8EffectBroker.EffectKey key=new R8EffectBroker.EffectKey(Json.text(raw.get("effect_id")),Json.text(raw.get("service_id")),(String)raw.get("resource_id"));require(effects.putIfAbsent(key,new R8EffectBroker.Usage(R8Budget.unsigned(raw.get("uses")),R8Budget.unsigned(raw.get("bytes"))))==null,"Repeated native effect proposal");}
+        if(plan.operation()==R8EffectBroker.Operation.EXECUTE||plan.operation()==R8EffectBroker.Operation.VERIFY)
+            addProtectedEntryFiles(guard,plan,grant,launch,roots,effects,slots,files);
         R8EffectBroker.ManagedPlan managed=null;if(plan.operation()==R8EffectBroker.Operation.EXECUTE||plan.operation()==R8EffectBroker.Operation.VERIFY){require(managedAuthority!=null,"Actual protected native managed authority unavailable");managed=managedAuthority.authorize(plan,launch,grant,Map.copyOf(counters),List.copyOf(files),Map.copyOf(effects),deadline);require(managed!=null&&managed.mode()==R8EffectBroker.ManagedMode.PROTECTED_NATIVE,"Actual protected native managed plan unavailable");
             // The verified managed reservation owns these fields and is mirrored into the same run-wide budget.
             for(String field:managed.cumulativeFields())if(counters.containsKey(field)){require(counters.get(field).equals(managed.bounds().get(field)),"Actual native managed counter reservation differs from launch proposal: "+field);counters.remove(field);}
@@ -87,6 +89,56 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
         R8NativeSigning.Scope sign=plan.operation()==R8EffectBroker.Operation.SIGN?signingScope(guard,guard.readNativeAdmissionMetadata(plan.payload(),null,null),launch,outputs):null;
         return new Registration(plan.operationId(),plan.actorId(),plan.attemptId(),plan.operation(),plan.payload(),plan.targetOrService(),plan.effectPermissionRef(),plan.rootScopes(),plan.requiredControls(),Instant.parse(plan.expiresAt()),actor,new R8NativeProcessBrokerProvider.Admission(launch,reservation,outputs,sign));
     }
+    /** Derive service file slots from the independently acquired typed sources.
+     * Worker output reservations cannot stand in for service permissions. */
+    private void addProtectedEntryFiles(R8GuardSupervisor guard,R8EffectBroker.Plan plan,R8Policy.Grant grant,
+                                        R8HostProviders.Launch launch,List<R8EffectBroker.RootNeed> roots,
+                                        Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effects,Set<String> slots,
+                                        List<R8EffectBroker.FileAllowance> files){
+        Map<String,Object> run=guard.readNativeAdmissionContent(plan.payload());
+        Map<String,Object> runner=guard.readNativeAdmissionContent(content(run.get("runner_ref")));
+        Map<String,Object> abi=guard.readNativeAdmissionContent(content(runner.get("abi_witness_plan_ref")));
+        if(!abi.containsKey("startup_bank_ref"))return;
+        ContentRef materialRef=ContentRef.read(abi.get("startup_bank_ref"));
+        Map<String,Object> template=guard.readNativeAdmissionContent(content(materialRef.wire()));
+        var material=R8NativeStartupBank.readMaterial(materialRef,template);
+        if(material.protectedArguments().isEmpty())return;
+        require(Objects.equals(template.get("input_ref"),run.get("input_ref")),"Actual protected startup material belongs to another input");
+        Map<String,Object> input=guard.readNativeAdmissionContent(content(run.get("input_ref")));
+        Map<String,Object> state=Json.object(input.get("initial_state_ref"));
+        require(R8NativeEntryInput.isPlan(state),"Actual protected initialization source is missing");
+        require(grant.host()==R8Product.Host.LINUX,"Actual protected entry file authority unavailable on this host");
+        ContentRef planRef=ContentRef.read(state.get("value")),signature=ContentRef.read(input.get("signature_ref"));
+        guard.requireNativeAcquiredInput(content(planRef.wire()));guard.requireNativeAcquiredInput(content(signature.wire()));
+        var initial=R8NativeEntryInput.parsePlan(guard.readNativeAdmissionContent(content(planRef.wire())));
+        List<R8NativeEntryInput.Binding> bindings=new ArrayList<>();Set<Path> filePaths=new HashSet<>();
+        files.forEach(file->filePaths.add(file.path()));
+        Set<String> selectedIds=initial.protectedArguments().stream().map(R8NativeEntryInput.Binding::parameterId).collect(java.util.stream.Collectors.toUnmodifiableSet());
+        for(Object raw:Json.array(input.get("arguments"))){
+            Map<String,Object> argument=Json.object(raw);String parameter=Json.text(argument.get("parameter_id"));
+            if(!selectedIds.contains(parameter))continue;
+            ContentRef sourceRef=ContentRef.read(argument.get("typed_value_ref"));guard.requireNativeAcquiredInput(content(sourceRef.wire()));
+            var source=R8NativeEntryInput.parseSource(guard.readNativeAdmissionContent(content(sourceRef.wire())));
+            require(source.parameterId().equals(parameter)&&source.typeId().equals(argument.get("type_id")),"Actual initial protected source identity differs");
+            bindings.add(new R8NativeEntryInput.Binding(parameter,source.typeId(),sourceRef.sha256()));
+            R8NativeEntryInput.validateRoot(source,grant);
+            if(!"ROOT".equals(source.kind()))continue;
+            require(!source.root().startsWith(launch.approvedRoot())&&!launch.approvedRoot().startsWith(source.root()),"Actual protected service root overlaps compiler evidence");
+            require(roots.stream().anyMatch(root->root.scope().equals(plan.authorization())&&root.path().equals(source.root())
+                    &&root.access()==source.rootAccess()&&root.existing()),"Protected ROOT source is absent from actual launch scope");
+            require(effects.keySet().stream().anyMatch(key->Objects.equals(key.resourceId(),source.resourceId())),"Protected ROOT resource is absent from actual effect reservation");
+            for(var file:source.files()){
+                Path path=file.path(source.root());
+                require(roots.stream().anyMatch(root->root.scope().equals(plan.authorization())&&root.path().equals(path)
+                        &&root.access()==file.access()&&root.existing()==file.existing()),"Protected file source is absent from actual launch scope");
+                require(slots.add(file.slotId())&&filePaths.add(path),"Protected service file conflicts with another native slot");
+                Set<String> covering=grant.coveringRootIdentities(file.access(),path,file.existing());
+                files.add(new R8EffectBroker.FileAllowance(file.slotId(),path,file.access(),file.existing(),covering,file.existing()?0:1,false));
+            }
+        }
+        R8NativeEntryInput.verifyPlan(initial,Json.text(input.get("entry_id")),signature,bindings);
+    }
+
     private void verifyPayload(R8GuardSupervisor guard,Registration entry,R8GuardChannel.Scope scope){
         R8HostProviders.Launch launch=entry.admission().launch();List<String> argv=new ArrayList<>(List.of(launch.executionPath().toString()));argv.addAll(launch.arguments());
         Map<String,Object> payload=guard.readNativeAdmissionMetadata(entry.payload(),null,null);
@@ -143,7 +195,7 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
                     host.grant.profile(),()->{if(!Instant.now().isBefore(entry.expiry()))throw new AicException("E_DEADLINE","Native image admission deadline expired");});
             if(kind.equals("EXE")){same(original,executableRef,"direct native executable source");require(!consumerRef.present(),"Direct executable has an independent consumer substitution");}
             else{guard.verifyNativeAdmissionReference(content(consumerRef.wire()));Map<String,Object> consumer=guard.readNativeAdmissionContent(content(consumerRef.wire()));same(original.wire(),consumer.get("original_artifact_ref"),"independent native consumer original artifact");same(executableRef.wire(),consumer.get("executable_ref"),"independent native consumer executable");same(kind,consumer.get("artifact_kind"),"independent native consumer route");require(!original.equals(executableRef),"Non-executable artifact cannot act as its own native consumer");if(consumer.containsKey("abi_witness_plan_ref"))same(runner.get("abi_witness_plan_ref"),consumer.get("abi_witness_plan_ref"),"independent consumer ABI witness plan");}
-            Map<String,Object> root=guard.readNativeAdmissionContent(content(payload.get("workdir_root_ref")));same("ACTUAL_NATIVE_WORKDIR_ROOT",root.get("kind"),"native root evidence kind");same(scope.identity().get("run_id"),root.get("run_id"),"native root run");same(host.grant.authorizationDigest(),root.get("authorization_sha256"),"native root authorization");same(launch.approvedRoot().toString(),root.get("approved_root"),"native actual output root");same(launch.workingDirectory().toString(),root.get("working_directory"),"native actual working directory");same(R8Policy.stableFileIdentity(launch.approvedRoot()),root.get("approved_root_identity"),"native actual output root generation");same(R8Policy.stableFileIdentity(launch.workingDirectory()),root.get("working_directory_identity"),"native actual work directory generation");same(host.grant.approvedRoot(R8Policy.RootAccess.CREATE_PRIVATE,launch.approvedRoot(),true).stableIdentity(),root.get("grant_root_identity"),"native granted root identity");
+            Map<String,Object> root=guard.readNativeAdmissionContent(content(payload.get("workdir_root_ref")));same("ACTUAL_NATIVE_WORKDIR_ROOT",root.get("kind"),"native root evidence kind");same(scope.identity().get("run_id"),root.get("run_id"),"native root run");same(host.grant.authorizationDigest(),root.get("authorization_sha256"),"native root authorization");same(launch.approvedRoot().toString(),root.get("approved_root"),"native actual output root");same(launch.workingDirectory().toString(),root.get("working_directory"),"native actual working directory");same(R8Policy.stableDirectoryIdentity(launch.approvedRoot()),root.get("approved_root_identity"),"native actual output root generation");same(R8Policy.stableDirectoryIdentity(launch.workingDirectory()),root.get("working_directory_identity"),"native actual work directory generation");same(host.grant.approvedRoot(R8Policy.RootAccess.CREATE_PRIVATE,launch.approvedRoot(),true).stableIdentity(),root.get("grant_root_identity"),"native granted root identity");
             Map<String,Object> env=guard.readNativeAdmissionContent(content(payload.get("authorized_env_ref")));same("ACTUAL_NATIVE_AUTHORIZED_ENVIRONMENT",env.get("kind"),"native authorized environment record");same(scope.identity().get("run_id"),env.get("run_id"),"native environment run");same(host.grant.authorizationDigest(),env.get("authorization_sha256"),"native environment authorization");Map<String,Object> hashes=new LinkedHashMap<>();launch.environment().forEach((key,value)->hashes.put(key,Archive.sha256(value.getBytes(java.nio.charset.StandardCharsets.UTF_8))));same(hashes,env.get("value_sha256"),"exact native authorized environment values");
             ContentRef input=ContentRef.read(payload.get("input_ref"));Map<String,Object> inputBinding=guard.readNativeAdmissionContent(content(runner.get("input_binding_ref")));R8NativeRunnerPreparation.validateInputBinding(inputBinding,input,argv,launch.stdin());if(launch.stdin()!=null)same(guard.nativeAdmissionPath(content(input.wire())),launch.stdin(),"actual native stdin occurrence path");else{Map<String,Object> materialized=guard.readNativeAdmissionContent(content(inputBinding.get("typed_argument_plan_ref")));same("ACTUAL_NATIVE_ARGUMENT_MATERIALIZATION",materialized.get("kind"),"actual native argument producer");same(input.wire(),materialized.get("input_ref"),"native argument materialization input");same(argv,materialized.get("argv"),"native argument materialization actual argv");}
         }

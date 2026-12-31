@@ -176,7 +176,7 @@ final class R8LinuxStartupEndpoint {
         }return List.copyOf(observations);
     }
     static Ref publish(R8LinuxStartupCoordinator.Target target,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
-                       Region scratch,long stackGrant,long stackObservation,Ref inputMapping,Map<String,Ids> ids,List<R8LinuxServiceTerminalBootstrap.Installation> serviceInstallations,R8LinuxServiceSourceAuthority.Pool serviceTokens,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+                       Region scratch,long stackGrant,long stackObservation,Ref inputMapping,Map<String,Ids> ids,List<R8LinuxServiceTerminalBootstrap.Installation> serviceInstallations,R8LinuxServiceSourceAuthority.Pool serviceTokens,List<R8LinuxEntryIssuance.Issued> entryIssues,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         var local=target.local();var s=local.supervisor();var binding=local.binding();var gate=target.gate();var profile=binding.grant().target();
         try{
             check.check();s.nativeActorAuthority().verifyNativeGate(local.lease().operationId(),gate.proof());
@@ -213,7 +213,7 @@ final class R8LinuxStartupEndpoint {
             }
             check.check();require(published.size()==anchors.size(),"Actual loader anchor readback population incomplete");
             List<Map<String,Object>> globals=recheckStaticGlobals(target,memory,check);
-            Ref callbacks=bindServiceCallbacks(target,generated,page,linkMaps,memory,runtime,root,serviceInstallations,serviceTokens,check);
+            Ref callbacks=bindServiceCallbacks(target,generated,page,linkMaps,memory,runtime,root,serviceInstallations,serviceTokens,entryIssues,check);
             Ref call="EXE".equals(request.get("artifact_kind"))?installExecutableCallWitness(target,request,runner,caller,main,page,linkMaps,read,root,memory,runtime,published,check):installIndependentCallWitness(target,request,runner,caller,generated,page,linkMaps,read,check);
             Ref fini=installSharedFiniWitness(target,request,generated,page,linkMaps,call,check);
             gate.installNativeImageWitness(target,loadedBarrier,check);
@@ -310,12 +310,12 @@ final class R8LinuxStartupEndpoint {
         return gate.installNativeCall(new R8LinuxLinkMeter.NativeCallPlan(guarded(abi),guarded(main.ref),guarded(exportImage.ref),guarded(export),guarded(targetContribution),exportName,beforeName,afterName,callAddress,continuation,branchTarget,exportAddress,callCode,afterCode,exportCode,callerMap.line(),targetMap.line(),branchMaps.get(0).line(),stackBytes,request));
     }
     private static void verifyCallLabel(Map<String,Object> contribution,String object,String name,long address){List<Map<String,Object>> rows=Json.array(contribution.get("symbols")).stream().map(Json::object).filter(row->object.equals(row.get("object_id"))&&name.equals(row.get("native_name"))&&Set.of("MAP_BYTES_OBSERVED","SYMBOL_BYTES_CORRELATED").contains(row.get("state"))).toList();require(rows.size()==1&&R8Budget.unsigned(rows.get(0).get("linked_address"))==address,"Actual native call witness symbol is outside independent caller contribution");}
-    private static Ref bindServiceCallbacks(R8LinuxStartupCoordinator.Target target,List<Image> generated,long page,Map<Long,Long> linkMaps,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,R8NativeRuntimeTablesBootstrap.WorkerRoot root,List<R8LinuxServiceTerminalBootstrap.Installation> installations,R8LinuxServiceSourceAuthority.Pool serviceTokens,R8SymbolJson.Checkpoint check)throws IOException{
+    private static Ref bindServiceCallbacks(R8LinuxStartupCoordinator.Target target,List<Image> generated,long page,Map<Long,Long> linkMaps,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,R8NativeRuntimeTablesBootstrap.WorkerRoot root,List<R8LinuxServiceTerminalBootstrap.Installation> installations,R8LinuxServiceSourceAuthority.Pool serviceTokens,List<R8LinuxEntryIssuance.Issued> entryIssues,R8SymbolJson.Checkpoint check)throws IOException{
         var local=target.local();var supervisor=local.supervisor();var gate=target.gate();var profile=local.binding().grant().target();Set<Long> sites=new HashSet<>();
         if(installations.isEmpty()){require(local.startupSources().services().isEmpty()&&serviceTokens==null,"Actual service callback population incomplete");return supervisor.retainMetadata("linux-native-service-callback-installation",gate.installServiceCallbacks(List.of(),null));}
         R8EffectBroker.Lease lease=gate.serviceLease();require(serviceTokens!=null&&local.lease().leaseId().equals(lease.id),"Actual service continuation backing or lease unavailable");
         var registry=new R8NativeServiceEvidenceRegistry(supervisor,local.binding(),local.lease());var backend=new R8LinuxServiceEffects(supervisor,target,lease,registry);
-        var authority=new R8LinuxServiceSourceAuthority(target,lease,registry,backend,memory,runtime,root,serviceTokens,gate.serviceDeadline());
+        var authority=new R8LinuxServiceSourceAuthority(target,lease,registry,backend,memory,runtime,root,serviceTokens,entryIssues,gate.serviceDeadline());
         List<R8LinuxLinkMeter.ServiceCallback> callbacks=new ArrayList<>();
         for(var installation:installations){
             check.check();var site=installation.site().source();require(sites.add(site.numericId())&&site.equals(local.startupSources().services().get(site.numericId())),"Actual callback installation differs from retained service population");
@@ -336,7 +336,7 @@ final class R8LinuxStartupEndpoint {
             supervisor.retainMetadata("linux-native-service-callback-linked-binding",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_LINKED_BINDING","identity",local.binding().plan().identity(),"lease_id",local.lease().leaseId(),"actual_physical_registration_ref",installation.physicalRegistration().wire(),"source_site",Long.toString(site.numericId()),"actual_loaded_image_ref",image.ref.wire(),"actual_callback_symbol",bound.symbol(),"actual_callback_address",Long.toString(address),"actual_callback_mapping",callbackMap.line(),"actual_immutable_plan_address",Long.toString(planAddress),"actual_immutable_plan_ref",callback.immutablePlan().wire(),"actual_callback_frames_verified",true,"dispatch_state","HANDLER_BOUND","payload_unstarted",true));
         }
         require(sites.equals(local.startupSources().services().keySet()),"Actual service callback installation population incomplete");
-        return supervisor.retainMetadata("linux-native-service-callback-installation",gate.installServiceCallbacks(callbacks,backend));
+        return supervisor.retainMetadata("linux-native-service-callback-installation",gate.installServiceCallbacks(callbacks,backend,entryIssues));
     }
     private static R8LinuxServiceCallback.Region callbackRegion(Map<R8LinuxServiceRuntimeRoot.Role,R8LinuxServiceRuntimeRoot.Backing> regions,R8LinuxServiceRuntimeRoot.Role role){var backing=regions.get(role);require(backing!=null,"Actual service callback protected frame or bitmap absent: "+role);var region=backing.region();return new R8LinuxServiceCallback.Region(region.address().longValueExact(),region.bytes());}
     private static void require(boolean ok,String why){if(!ok)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",why);}

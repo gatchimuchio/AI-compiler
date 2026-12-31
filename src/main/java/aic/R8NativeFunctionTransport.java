@@ -408,7 +408,7 @@ final class R8NativeFunctionTransport {
         Reg attempted=b.literal(0),status=b.literal(2),observation=b.literal(0),storage=b.literal(0),aliases=b.literal(0);Label done=b.label("private-frame-retirement-final");
         if(cleanup!=null){b.branchZero(ult(b,cleanup.status(),b.literal(2)),done);Entered current=entered(b);
             if(plainFrame(current)&&plain(graph,primaryValue)){
-                var actual=protectedCalls.retirePlainScope(b,context,terminalEvidence,cleanup.observation(),invalid);
+                var actual=protectedCalls.retirePlainScope(b,context,terminalEvidence,cleanup.observation(),current.entry(),current.arguments(),cause==R8CallRuntime.Cause.NORMAL_RETURN,cleanup.status(),invalid);
                 b.literal(attempted,1);b.move(status,actual.status());b.move(observation,actual.observation());b.move(storage,actual.storageCount());b.move(aliases,actual.aliasCount());
             }else{
             R8NativeManagedLowering.Environment env=managed.actual(b,context,invalid);

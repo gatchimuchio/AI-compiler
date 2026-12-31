@@ -92,7 +92,7 @@ final class R8LinuxRuntimeRegistry {
             for(var decl:graph.imports().values())name("IMPORT",mod,0,0,0,decl.id());
             for(var type:graph.types().values()){
                 check.check();long index=R8Budget.unsigned(indices.get(type.id()));if(!registeredTypes.add(index))continue;
-                var layout=layouts.get(type.id());long nominal=name("TYPE",mod,0,0,0,type.id());if(type.kind()==R8TypedCore.TypeKind.EFFECT_TOKEN)name("EFFECT_DOMAIN",0,0,0,0,type.field("effect_domain"));List<RecordImage> componentRows=new ArrayList<>();int ordinal=0;
+                var layout=layouts.get(type.id());long nominal=name("TYPE",mod,0,0,0,type.id());if(type.kind()==R8TypedCore.TypeKind.EFFECT_TOKEN)name("EFFECT_DOMAIN",0,0,0,0,type.field("effect_domain"));if(type.kind()==R8TypedCore.TypeKind.CAPABILITY_HANDLE){name("CAPABILITY",0,0,0,0,type.field("kind_id"));name("CAPABILITY",0,0,0,0,type.field("rights_class"));}List<RecordImage> componentRows=new ArrayList<>();int ordinal=0;
                 for(var slot:layout.slots()){
                     if(slot.kind().equals("VARIANT_TAG"))continue;
                     String namespace=switch(slot.kind()){case "RECORD_FIELD"->"FIELD";case "TUPLE_POSITION"->"POSITION";case "UNION_MEMBER"->"MEMBER";case "VARIANT_PAYLOAD"->"VARIANT_ALTERNATIVE";default->throw blocked("Actual retained type component differs");};
@@ -108,6 +108,12 @@ final class R8LinuxRuntimeRegistry {
                 add("TypeLayoutRecord",n(index),n(nominal),n(layoutProfile),layout.size(),layout.alignment(),layout.stride(),n(code("TYPE_KIND_CODE",type.kind().wire())),n(flags),n(componentMap),BigInteger.ZERO);
             }
         }
+    }
+    /** Immutable scope of a payload reserved by the installed entry or service
+     * producer. Actual LIVE descriptor and payload readback are independently required. */
+    void carrierIssuer(String role,long payload){
+        require(payload>0&&Set.of("entry-root","entry-token","service-file","service-token").contains(role),"Actual protected carrier issuer reservation differs");
+        name("SCOPE",0,0,0,0,R8InstalledSsaCarrierAuthority.issuerPrefix(role)+String.format(Locale.ROOT,"%016x",payload));
     }
     /** Reserve all static owner/cell/bitmap identities and physical metadata
      * before the common native heap ledger is sealed. Actual image addresses

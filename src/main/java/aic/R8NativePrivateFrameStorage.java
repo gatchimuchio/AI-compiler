@@ -14,6 +14,8 @@ import aic.R8NativeProtectedCalls.Calling;
 import aic.R8NativePrivateReceipts.Role;
 import aic.R8NativePrivateReceipts.RoleBacking;
 import aic.R8NativeOperationEvents.MemoryRun;
+import aic.R8NativeValueLowering.Slot;
+import aic.R8TypedCore.TypeKind;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -199,23 +201,173 @@ final class R8NativePrivateFrameStorage {
         release(b,gate);b.jump(done);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(done);return release;
     }
 
+    record StartupExit(FunctionEntry entry,List<Slot> arguments,Reg scope,Reg lifetime,Reg parent,Reg parentLifetime){
+        StartupExit{arguments=List.copyOf(arguments);}
+    }
     /** Complete a value-only recipient scope using a real protected inventory and retained event.
      * No storage or alias is retired speculatively. A live/unknown record prevents this specialized path. */
     static R8NativeScopeRetirement.Outcome retireEmptyScope(R8WordBuilder b,NativeContext context,Root root,Reg terminalEvidence,Reg cleanupEvidence,Label unknown){
+        return retireEmptyScope(b,context,root,terminalEvidence,cleanupEvidence,null,unknown);
+    }
+    static R8NativeScopeRetirement.Outcome retireEmptyScope(R8WordBuilder b,NativeContext context,Root root,Reg terminalEvidence,Reg cleanupEvidence,StartupExit startup,Label unknown){
         R8NativeFrameAdmission.verifyRoot(b,context,root,unknown);nonzero(b,terminalEvidence,unknown);nonzero(b,cleanupEvidence,unknown);
         var current=R8NativeActorLowering.cleanupIdentity(b,context,unknown);Runtime runtime=runtime(b,context,root,current.actorScope(),unknown);
         var roots=R8NativeOperationEvents.roots(b,context,unknown);Reg occurrence=R8NativeActorLowering.privateFrameOccurrence(b,context,current.frameDepth(),unknown);
         Reg site=field(b,occurrence,"StepOccurrenceRecord","semantic_site");nonzero(b,site,unknown);
+        Reg gate=directoryLock(b,root.directory());List<Reg> scopedAuthorities=List.of();Reg storageCount=b.literal(0);
+        if(startup!=null){
+            Label unresolved=b.label("startup-scope-inventory-unresolved"),observed=b.label("startup-scope-inventory-observed");
+            acquire(b,roots.atomicGate());acquire(b,gate);Owner initial=owner(b,root,current.actorScope(),"FUNCTION_FRAME",unresolved);
+            verifyNoLiveScopeRows(b,root.directory(),initial.scope(),"LeaseRecord","holder_scope","state","ENUM_LEASE_STATE","RELEASED",unresolved);
+            scopedAuthorities=startupAuthorities(b,root,initial,startup,unresolved);
+            verifyScopeDescriptors(b,root.directory(),initial.scope(),scopedAuthorities,true,true,unresolved);
+            verifyActorAuthorities(b,root,scopedAuthorities,unresolved);
+            release(b,gate);release(b,roots.atomicGate());b.jump(observed);b.mark(unresolved);release(b,gate);release(b,roots.atomicGate());b.jump(unknown);b.mark(observed);
+            storageCount=R8NativeArenaAllocator.retireScopedImmutables(b,runtime,roots,current,site,unknown);
+        }
         MemoryRun event=R8NativeOperationEvents.reserveMemory(b,runtime,roots,current,site,1,unknown,unknown);
-        Reg gate=directoryLock(b,root.directory());Label failed=b.label("plain-scope-retirement-unresolved"),ready=b.label("plain-scope-retirement-observed");
+        Label failed=b.label("plain-scope-retirement-unresolved"),commitFailed=b.label("plain-scope-retirement-commit-unresolved"),ready=b.label("plain-scope-retirement-observed");
         acquire(b,roots.atomicGate());acquire(b,gate);Owner scope=owner(b,root,current.actorScope(),"FUNCTION_FRAME",failed);
+        if(startup!=null){equal(b,scope.scope(),startup.scope(),failed);equal(b,scope.lifetime(),startup.lifetime(),failed);}
         verifyNoLiveScopeRows(b,root.directory(),scope.scope(),"AllocationHeader","scope_id","state","ENUM_ALLOC_STATE","RETIRED",failed);
-        verifyNoLiveScopeRows(b,root.directory(),scope.scope(),"DescriptorHeader","scope_id","state","ENUM_VALUE_STATE","INVALIDATED",failed);
         verifyNoLiveScopeRows(b,root.directory(),scope.scope(),"LeaseRecord","holder_scope","state","ENUM_LEASE_STATE","RELEASED",failed);
+        verifyScopeDescriptors(b,root.directory(),scope.scope(),scopedAuthorities,startup!=null,false,failed);
+        if(startup!=null)verifyActorAuthorities(b,root,scopedAuthorities,failed);
         Reg row=R8NativeOperationEvents.memoryRow(b,event,failed),observation=loadWord(b,row,0);nonzero(b,observation,failed);
-        R8NativeOperationEvents.publishMemory(b,event,row,9,List.of(scope.scope(),scope.identity(),scope.lifetime(),terminalEvidence,cleanupEvidence,current.frameDepth(),current.workerId(),current.workerGeneration()),failed);
-        release(b,gate);release(b,roots.atomicGate());b.jump(ready);b.mark(failed);release(b,gate);release(b,roots.atomicGate());b.jump(unknown);b.mark(ready);
-        return new R8NativeScopeRetirement.Outcome(b.literal(0),observation,b.literal(0),b.literal(0));
+        for(Reg authority:scopedAuthorities)setField(b,authority,"DescriptorHeader","state",b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED")));
+        physicalFence(b);
+        R8NativeOperationEvents.publishMemory(b,event,row,9,List.of(scope.scope(),scope.identity(),scope.lifetime(),terminalEvidence,cleanupEvidence,current.frameDepth(),current.workerId(),current.workerGeneration()),commitFailed);
+        release(b,gate);release(b,roots.atomicGate());b.jump(ready);b.mark(commitFailed);for(Reg authority:scopedAuthorities)setField(b,authority,"DescriptorHeader","state",valueState(b,"UNKNOWN"));physicalFence(b);b.jump(failed);b.mark(failed);release(b,gate);release(b,roots.atomicGate());b.jump(unknown);b.mark(ready);
+        return new R8NativeScopeRetirement.Outcome(b.literal(0),observation,storageCount,b.literal(scopedAuthorities.size()));
+    }
+    private static final String DESCRIPTOR="DescriptorHeader",TOKEN="EffectTokenPayload",CAPABILITY="CapabilityPayload";
+    private static Reg valueState(R8WordBuilder b,String state){return b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE",state));}
+    private static Reg valueKind(R8WordBuilder b,TypeKind kind){return b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE",kind.wire()));}
+    /** A normal admitted startup may end only the exact ROOT payloads and effect domains
+     * delivered to the original frame. No other live resource is selected for retirement. */
+    private static List<Reg> startupAuthorities(R8WordBuilder b,Root root,Owner scope,StartupExit startup,Label bad){
+        equal(b,scope.scope(),startup.scope(),bad);equal(b,scope.lifetime(),startup.lifetime(),bad);
+        Owner parent=owner(b,root,startup.parent(),"THREAD",bad);equal(b,parent.lifetime(),startup.parentLifetime(),bad);
+        Reg directory=root.directory();Table descriptors=table(b,directory,DESCRIPTOR,bad);List<Reg> selected=new ArrayList<>();
+        for(int i=0;i<startup.arguments().size();i++){
+            Slot argument=startup.arguments().get(i);boolean token=argument.type().kind()==TypeKind.EFFECT_TOKEN;
+            if(!token&&(argument.type().kind()!=TypeKind.CAPABILITY_HANDLE||!"ROOT".equals(argument.type().field("kind_id"))))continue;
+            var parameter=startup.entry().function().signature().parameters().get(i);if(!parameter.passMode().equals("MOVE"))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual trusted startup authority pass mode differs");
+            Reg type=b.literal(startup.entry().args().slots().get(i).typeIndex()),original=lookup(b,descriptors,argument.registers().get(0),bad);
+            equal(b,field(b,original,DESCRIPTOR,"type_registry_index"),type,bad);equal(b,field(b,original,DESCRIPTOR,"owner_actor_id"),root.actor(),bad);
+            equal(b,field(b,original,DESCRIPTOR,"scope_id"),scope.scope(),bad);equal(b,field(b,original,DESCRIPTOR,"value_kind"),valueKind(b,argument.type().kind()),bad);
+            Reg originalState=field(b,original,DESCRIPTOR,"state");require(b,binary(b,"OR",eq(b,originalState,valueState(b,"LIVE")),eq(b,originalState,valueState(b,"MOVED"))),bad);
+            Reg originalPayloadId=field(b,original,DESCRIPTOR,"payload_ref"),originalPayload=fixedPayload(b,directory,original,token?"EFFECT_TOKEN_PAYLOAD":"CAPABILITY_PAYLOAD",bad);
+            Reg identifier;
+            if(token){
+                constant(b,field(b,originalPayload,TOKEN,"sequence"),0,bad);constant(b,field(b,originalPayload,TOKEN,"predecessor"),0,bad);
+                identifier=field(b,originalPayload,TOKEN,"domain");equal(b,identifier,identity(b,directory,"EFFECT_DOMAIN",argument.type().field("effect_domain"),null,bad),bad);
+            }else{
+                identifier=field(b,originalPayload,CAPABILITY,"handle");nonzero(b,identifier,bad);nonzero(b,field(b,originalPayload,CAPABILITY,"generation"),bad);
+                equal(b,field(b,originalPayload,CAPABILITY,"owner_actor"),root.actor(),bad);equal(b,field(b,originalPayload,CAPABILITY,"lifetime"),parent.lifetime(),bad);
+                Reg resourceScope=lookup(b,table(b,directory,"IdentityRecord",bad),field(b,originalPayload,CAPABILITY,"scope"),bad);
+                expectedField(b,resourceScope,"IdentityRecord","namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","SCOPE"),bad);
+            }
+            Reg current=b.literal(0),cursor=b.literal(0);Label loop=b.label("startup-authority-population"),next=b.label("startup-authority-next"),done=b.label("startup-authority-selected");
+            b.mark(loop);b.branchZero(ult(b,cursor,descriptors.used()),done);Reg candidate=row(b,descriptors,cursor,bad);
+            b.branchZero(eq(b,field(b,candidate,DESCRIPTOR,"owner_actor_id"),root.actor()),next);b.branchZero(eq(b,field(b,candidate,DESCRIPTOR,"value_kind"),valueKind(b,argument.type().kind())),next);
+            Reg state=field(b,candidate,DESCRIPTOR,"state");constant(b,eq(b,state,valueState(b,"UNKNOWN")),0,bad);
+            b.branchZero(eq(b,state,valueState(b,"LIVE")),next);
+            Reg payload=fixedPayload(b,directory,candidate,token?"EFFECT_TOKEN_PAYLOAD":"CAPABILITY_PAYLOAD",bad);
+            b.branchZero(eq(b,field(b,payload,token?TOKEN:CAPABILITY,token?"domain":"handle"),identifier),next);
+            if(!token)b.branchZero(eq(b,field(b,payload,CAPABILITY,"generation"),field(b,originalPayload,CAPABILITY,"generation")),next);
+            constant(b,current,0,bad);equal(b,field(b,candidate,DESCRIPTOR,"scope_id"),scope.scope(),bad);equal(b,field(b,candidate,DESCRIPTOR,"type_registry_index"),type,bad);
+            if(!token)equal(b,field(b,candidate,DESCRIPTOR,"payload_ref"),originalPayloadId,bad);
+            b.move(current,candidate);b.mark(next);b.move(cursor,checkedAdd(b,cursor,b.literal(1),bad));b.jump(loop);b.mark(done);nonzero(b,current,bad);
+            if(token)verifyTokenChain(b,root,scope,descriptors,current,type,identifier,originalPayloadId,bad);
+            for(Reg prior:selected)constant(b,eq(b,current,prior),0,bad);selected.add(current);
+        }
+        return List.copyOf(selected);
+    }
+    /** Walk the immutable predecessor event chain back to the single issued zero token. */
+    private static void verifyTokenChain(R8WordBuilder b,Root root,Owner scope,Table descriptors,Reg live,Reg type,Reg domain,Reg initialPayload,Label bad){
+        Reg current=b.fresh("terminal-token-chain-row"),remaining=b.literal(0);b.move(current,live);
+        Reg first=fixedPayload(b,root.directory(),current,"EFFECT_TOKEN_PAYLOAD",bad);b.move(remaining,field(b,first,TOKEN,"sequence"));atMost(b,remaining,descriptors.used(),bad);
+        Label loop=b.label("terminal-token-predecessor-chain"),done=b.label("terminal-token-initial-chain");b.mark(loop);
+        Reg physical=fixedPayload(b,root.directory(),current,"EFFECT_TOKEN_PAYLOAD",bad);equal(b,field(b,physical,TOKEN,"domain"),domain,bad);equal(b,field(b,physical,TOKEN,"sequence"),remaining,bad);
+        b.branchZero(remaining,done);
+        Reg event=field(b,physical,TOKEN,"predecessor");nonzero(b,event,bad);
+        Reg previous=lookup(b,descriptors,knownServicePredecessor(b,root,scope.scope(),event,bad),bad);
+        require(b,ult(b,field(b,previous,DESCRIPTOR,"descriptor_id"),field(b,current,DESCRIPTOR,"descriptor_id")),bad);
+        equal(b,field(b,previous,DESCRIPTOR,"value_kind"),valueKind(b,TypeKind.EFFECT_TOKEN),bad);equal(b,field(b,previous,DESCRIPTOR,"type_registry_index"),type,bad);
+        equal(b,field(b,previous,DESCRIPTOR,"owner_actor_id"),root.actor(),bad);equal(b,field(b,previous,DESCRIPTOR,"scope_id"),scope.scope(),bad);equal(b,field(b,previous,DESCRIPTOR,"state"),valueState(b,"MOVED"),bad);
+        b.move(current,previous);b.move(remaining,checkedSubtract(b,remaining,b.literal(1),bad));b.jump(loop);b.mark(done);
+        equal(b,field(b,current,DESCRIPTOR,"payload_ref"),initialPayload,bad);constant(b,field(b,physical,TOKEN,"predecessor"),0,bad);
+    }
+    private static Reg serviceWord(R8WordBuilder b,Reg address,String kind,String name){return loadWord(b,address,R8NativeServiceTerminalGeometry.layout(kind).offset(name));}
+    private static void serviceEqual(R8WordBuilder b,Reg address,String kind,String name,Reg expected,Label bad){equal(b,serviceWord(b,address,kind,name),expected,bad);}
+    /** Event identity publication and the same retired terminal ticket identify the exact
+     * original token. Bound every physical table read by an actual live allocation. */
+    private static Reg knownServicePredecessor(R8WordBuilder b,Root root,Reg scope,Reg event,Label bad){
+        String dir="directory",provider="provider_row",ticket="ticket_row",receipt="receipt_binding_row";
+        Reg d=root.services();verifyServiceRange(b,root,d,b.literal(R8NativeServiceTerminalGeometry.layout(dir).bytes()),null,bad);b.pointer(d,"HEAP");
+        constant(b,serviceWord(b,d,dir,"magic"),0x0032455453434941L,bad);constant(b,serviceWord(b,d,dir,"version"),2,bad);
+        serviceEqual(b,d,dir,"runtime_instance",root.instance(),bad);serviceEqual(b,d,dir,"run_ledger_identity",root.run(),bad);serviceEqual(b,d,dir,"ledger_generation",root.generation(),bad);serviceEqual(b,d,dir,"authority_id",root.authority(),bad);serviceEqual(b,d,dir,"process_scope",root.processScope(),bad);serviceEqual(b,d,dir,"directory_gate",directoryLock(b,root.directory()),bad);
+        Reg providers=serviceTable(b,root,d,dir,"provider",provider,bad),providerCount=serviceWord(b,d,dir,"provider_used"),p=b.literal(0),result=b.literal(0);
+        Label pLoop=b.label("terminal-event-provider-scan"),pNext=b.label("terminal-event-provider-next"),pDone=b.label("terminal-event-provider-done");
+        b.mark(pLoop);b.branchZero(ult(b,p,providerCount),pDone);Reg pr=serviceRow(b,providers,p,provider,bad);constant(b,serviceWord(b,pr,provider,"state"),1,bad);
+        Reg receipts=serviceTable(b,root,pr,provider,"receipt",receipt,bad),receiptCount=serviceWord(b,pr,provider,"receipt_used"),r=b.literal(0);
+        Label rLoop=b.label("terminal-event-receipt-scan"),rNext=b.label("terminal-event-receipt-next"),rDone=b.label("terminal-event-receipt-done");
+        b.mark(rLoop);b.branchZero(ult(b,r,receiptCount),rDone);Reg rr=serviceRow(b,receipts,r,receipt,bad);
+        b.branchZero(eq(b,serviceWord(b,rr,receipt,"effect_event_id"),event),rNext);b.branchZero(eq(b,serviceWord(b,rr,receipt,"role_code"),b.literal(R8NativeServiceTerminalGeometry.receiptRole("EVENT_IDENTITY_PUBLICATION"))),rNext);
+        Reg receiptState=serviceWord(b,rr,receipt,"state");require(b,binary(b,"OR",eq(b,receiptState,b.literal(2)),eq(b,receiptState,b.literal(3))),bad);
+        serviceEqual(b,rr,receipt,"provider_registration_id",serviceWord(b,pr,provider,"provider_registration_id"),bad);serviceEqual(b,rr,receipt,"provider_generation",serviceWord(b,pr,provider,"provider_generation"),bad);
+        for(String field:List.of("origin_receipt_identity","actual_observation_identity","actual_capture_source_receipt_id","controller_registry_entry_id"))nonzero(b,serviceWord(b,rr,receipt,field),bad);
+        Reg tickets=serviceTable(b,root,pr,provider,"ticket",ticket,bad),ticketCount=serviceWord(b,pr,provider,"ticket_used"),t=b.literal(0),found=b.literal(0);
+        Label tLoop=b.label("terminal-event-ticket-scan"),tNext=b.label("terminal-event-ticket-next"),tDone=b.label("terminal-event-ticket-done");
+        b.mark(tLoop);b.branchZero(ult(b,t,ticketCount),tDone);Reg tr=serviceRow(b,tickets,t,ticket,bad);
+        b.branchZero(eq(b,serviceWord(b,tr,ticket,"ticket_id"),serviceWord(b,rr,receipt,"ticket_id")),tNext);constant(b,found,0,bad);b.move(found,tr);
+        b.mark(tNext);b.move(t,checkedAdd(b,t,b.literal(1),bad));b.jump(tLoop);b.mark(tDone);nonzero(b,found,bad);
+        for(String field:List.of("record_generation","provider_registration_id","provider_generation","semantic_outcome_reservation_id","semantic_outcome_sequence","source_site","semantic_sequence","admission_ordinal","retention_ticket_id"))serviceEqual(b,found,ticket,field,serviceWord(b,rr,receipt,field),bad);
+        serviceEqual(b,found,ticket,"runtime_instance",root.instance(),bad);serviceEqual(b,found,ticket,"run_ledger_identity",root.run(),bad);serviceEqual(b,found,ticket,"ledger_generation",root.generation(),bad);serviceEqual(b,found,ticket,"authority_id",root.authority(),bad);
+        serviceEqual(b,found,ticket,"actor_id",root.actor(),bad);serviceEqual(b,found,ticket,"actor_generation",root.actorGeneration(),bad);serviceEqual(b,found,ticket,"actor_scope",scope,bad);
+        constant(b,serviceWord(b,found,ticket,"phase"),R8NativeServiceTerminalGeometry.phase("RETIRED"),bad);constant(b,serviceWord(b,found,ticket,"publication_kind"),1,bad);
+        for(String field:List.of("terminal_receipt_id","terminal_commit_receipt_id","result_publication_receipt_id","durable_ack_id","ticket_retirement_receipt_id"))nonzero(b,serviceWord(b,found,ticket,field),bad);
+        constant(b,result,0,bad);b.move(result,serviceWord(b,found,ticket,"source_token_id"));nonzero(b,result,bad);
+        b.mark(rNext);b.move(r,checkedAdd(b,r,b.literal(1),bad));b.jump(rLoop);b.mark(rDone);
+        b.mark(pNext);b.move(p,checkedAdd(b,p,b.literal(1),bad));b.jump(pLoop);b.mark(pDone);nonzero(b,result,bad);return result;
+    }
+    private static Reg serviceTable(R8WordBuilder b,Root root,Reg owner,String kind,String prefix,String rowKind,Label bad){
+        Reg base=serviceWord(b,owner,kind,prefix+"_base"),capacity=serviceWord(b,owner,kind,prefix+"_capacity"),used=serviceWord(b,owner,kind,prefix+"_used"),extent=serviceWord(b,owner,kind,prefix+"_extent"),charge=serviceWord(b,owner,kind,prefix+"_charge_id");
+        atMost(b,used,capacity,bad);equal(b,extent,checkedMultiply(b,capacity,R8NativeServiceTerminalGeometry.layout(rowKind).stride(),bad),bad);nonzero(b,charge,bad);
+        verifyServiceRange(b,root,base,extent,charge,bad);b.pointer(base,"HEAP");return base;
+    }
+    private static Reg serviceRow(R8WordBuilder b,Reg base,Reg index,String kind,Label bad){Reg address=checkedAdd(b,base,checkedMultiply(b,index,R8NativeServiceTerminalGeometry.layout(kind).stride(),bad),bad);b.pointer(address,"HEAP");return address;}
+    private static void verifyServiceRange(R8WordBuilder b,Root root,Reg base,Reg extent,Reg charge,Label bad){
+        pointer(b,base,8,bad);nonzero(b,extent,bad);Reg end=checkedAdd(b,base,extent,bad);String allocation="AllocationHeader";Table table=table(b,root.directory(),allocation,bad);
+        Reg index=b.literal(0),found=b.literal(0);Label loop=b.label("terminal-event-allocation-scan"),next=b.label("terminal-event-allocation-next"),done=b.label("terminal-event-allocation-done");
+        b.mark(loop);b.branchZero(ult(b,index,table.used()),done);Reg row=row(b,table,index,bad);
+        b.branchZero(eq(b,field(b,row,allocation,"state"),b.literal(R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"))),next);
+        Reg start=field(b,row,allocation,"physical_base"),size=field(b,row,allocation,"size_bytes");b.branchZero(not(b,ult(b,base,start)),next);b.branchZero(not(b,ult(b,checkedAdd(b,start,size,bad),end)),next);
+        constant(b,found,0,bad);expectedField(b,row,allocation,"kind",R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","HEAP"),bad);expectedField(b,row,allocation,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),bad);
+        equal(b,field(b,row,allocation,"owner_actor_id"),root.actor(),bad);if(charge!=null)equal(b,field(b,row,allocation,"charge_id"),charge,bad);
+        atMost(b,size,field(b,row,allocation,"charged_extent_bytes"),bad);b.move(found,row);
+        b.mark(next);b.move(index,checkedAdd(b,index,b.literal(1),bad));b.jump(loop);b.mark(done);nonzero(b,found,bad);
+    }
+    private static void verifyScopeDescriptors(R8WordBuilder b,Reg directory,Reg scope,List<Reg> authorized,boolean startup,boolean scopedImmutable,Label bad){
+        Table descriptors=table(b,directory,DESCRIPTOR,bad);Reg i=b.literal(0);Label loop=b.label("scope-descriptor-inventory"),next=b.label("scope-descriptor-next"),done=b.label("scope-descriptor-clear");
+        b.mark(loop);b.branchZero(ult(b,i,descriptors.used()),done);Reg row=row(b,descriptors,i,bad);b.branchZero(eq(b,field(b,row,DESCRIPTOR,"scope_id"),scope),next);
+        Reg state=field(b,row,DESCRIPTOR,"state"),allowed=binary(b,"OR",eq(b,state,valueState(b,"MOVED")),eq(b,state,valueState(b,"INVALIDATED")));
+        if(startup)allowed=binary(b,"OR",allowed,and(b,eq(b,state,valueState(b,"CLOSED")),eq(b,field(b,row,DESCRIPTOR,"value_kind"),valueKind(b,TypeKind.CAPABILITY_HANDLE))));
+        if(scopedImmutable)allowed=binary(b,"OR",allowed,and(b,eq(b,state,valueState(b,"LIVE")),binary(b,"OR",eq(b,field(b,row,DESCRIPTOR,"value_kind"),valueKind(b,TypeKind.BYTES)),eq(b,field(b,row,DESCRIPTOR,"value_kind"),valueKind(b,TypeKind.STRING)))));
+        for(Reg selected:authorized)allowed=binary(b,"OR",allowed,and(b,eq(b,row,selected),eq(b,state,valueState(b,"LIVE"))));
+        require(b,allowed,bad);b.mark(next);b.move(i,checkedAdd(b,i,b.literal(1),bad));b.jump(loop);b.mark(done);
+    }
+    /** The startup ROOT and token scope may end only once its native actor has no
+     * unresolved or live owned external authority even outside this frame. */
+    private static void verifyActorAuthorities(R8WordBuilder b,Root root,List<Reg> authorized,Label bad){
+        Table descriptors=table(b,root.directory(),DESCRIPTOR,bad);Reg i=b.literal(0);Label loop=b.label("startup-external-owner-inventory"),next=b.label("startup-external-owner-next"),done=b.label("startup-external-owners-known");
+        b.mark(loop);b.branchZero(ult(b,i,descriptors.used()),done);Reg row=row(b,descriptors,i,bad);b.branchZero(eq(b,field(b,row,DESCRIPTOR,"owner_actor_id"),root.actor()),next);
+        Reg kind=field(b,row,DESCRIPTOR,"value_kind"),state=field(b,row,DESCRIPTOR,"state");
+        Reg authority=b.literal(0);for(TypeKind selected:List.of(TypeKind.CAPABILITY_HANDLE,TypeKind.EFFECT_TOKEN,TypeKind.TASK,TypeKind.THREAD))b.move(authority,binary(b,"OR",authority,eq(b,kind,valueKind(b,selected))));b.branchZero(authority,next);
+        constant(b,eq(b,state,valueState(b,"UNKNOWN")),0,bad);b.branchZero(eq(b,state,valueState(b,"LIVE")),next);
+        Reg accepted=b.literal(0);for(Reg selected:authorized)b.move(accepted,binary(b,"OR",accepted,eq(b,row,selected)));require(b,accepted,bad);
+        b.mark(next);b.move(i,checkedAdd(b,i,b.literal(1),bad));b.jump(loop);b.mark(done);
     }
     private static void verifyNoLiveScopeRows(R8WordBuilder b,Reg directory,Reg scope,String kind,String ownerField,String stateField,String states,String terminal,Label unknown){
         var table=table(b,directory,kind,unknown);Reg i=b.literal(0);Label loop=b.label("plain-scope-inventory"),next=b.label("plain-scope-inventory-next"),done=b.label("plain-scope-inventory-clear");

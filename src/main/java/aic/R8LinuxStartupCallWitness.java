@@ -38,7 +38,19 @@ final class R8LinuxStartupCallWitness {
             long planAddress,Ref installation,Ref loader,long mainAddress,byte[] mainCode,String mainMapping){
         this.target=target;supervisor=target.local().supervisor();this.root=root;this.memory=memory;this.runtime=runtime;this.abiPlan=abiPlan;this.privatePlan=privatePlan;this.privateBytes=privateBytes;this.planAddress=planAddress;this.installation=installation;this.loader=loader;this.mainAddress=mainAddress;this.mainCode=mainCode.clone();this.mainMapping=mainMapping;
         x64=target.local().binding().grant().target()==R8Product.Target.T_LX;rv64=target.local().binding().grant().target()==R8Product.Target.T_LR;plan=read(abiPlan);entryRef=guarded(plan.get("actual_entry_ref"));signature=guarded(plan.get("signature_ref"));entry=read(entryRef);argumentRef=guarded(entry.get("args_layout_ref"));resultRef=guarded(entry.get("result_layout_ref"));argumentLayout=read(argumentRef);resultLayout=read(resultRef);
-        Ref material=guarded(plan.get("startup_bank_ref"));bank=R8NativeStartupBank.readMaterial(content(material),read(material));
+        Ref template=guarded(plan.get("startup_bank_ref"));Ref material=template;
+        if(target.local().bank()!=null){
+            same(template,target.local().bank().materialRef(),"Actual startup bank template differs from ABI witness");
+            material=target.local().bank().resolvedMaterialRef();
+            if(!material.equals(template)){
+                Map<String,Object> resolved=controller(material);same(template.wire(),resolved.get("actual_startup_template_ref"),"Actual protected startup bank resolution belongs to another template");
+                Ref issuance=target.local().bank().issuanceProof();require(issuance!=null,"Actual protected startup issuance population unavailable");
+                same(issuance.wire(),resolved.get("actual_entry_issuance_population_ref"),"Actual protected startup resolution issuance differs");
+                Map<String,Object> population=controller(issuance);same(target.gate().proof().evidence().wire(),population.get("actual_root_gate_ref"),"Actual startup issuance root differs");
+                same(root.actualObservation().wire(),population.get("actual_runtime_root_ref"),"Actual startup issuance worker differs");
+            }
+        }
+        bank=R8NativeStartupBank.readMaterial(content(material),material.equals(template)?read(material):controller(material));
         var physical=read(guarded(plan.get("physical_signature_ref")));same("NATIVE_EXECUTABLE_STARTUP_SIGNATURE",physical.get("kind"),"Actual startup physical signature differs");same(entryRef.wire(),guarded(physical.get("actual_entry_ref")).wire(),"Actual startup physical entry differs");same(signature,guarded(entry.get("signature_ref")),"Actual startup private signature differs");same(bank.entry(),content(entryRef),"Actual input bank entry differs");
         var worker=controller(loader);same("ACTUAL_LINUX_LOADER_WORKER_ADMISSION",worker.get("kind"),"Actual startup TLS loader observation differs");same(root.actualObservation().wire(),worker.get("actual_runtime_root_ref"),"Actual startup runtime root differs");tlsSlot=number(worker,"tls_slot");
     }
@@ -74,11 +86,53 @@ final class R8LinuxStartupCallWitness {
         require(header.getInt(0)==1&&header.getInt(4)==64&&Arrays.equals(Arrays.copyOfRange(data,8,40),HexFormat.of().parseHex(shapeRef.sha256()))&&header.getLong(40)==payload&&header.getLong(56)==instance(),"Actual startup frame identity/shape differs");long bitmapAddress=header.getLong(48);require(bitmapBytes==0?bitmapAddress==0:bitmapAddress>0,"Actual startup frame bitmap placement differs");mapped(reader,bitmapAddress,bitmapBytes);byte[] bitmap=bitmapBytes==0?new byte[0]:exact(reader,bitmapAddress,bitmapBytes);
         return new Frame(address,bitmapAddress,data,bitmap,retain("linux-startup-private-frame",data),retain("linux-startup-private-bitmap",bitmap));
     }
-    private void verifyInput(Frame actual){
+    private List<Object> verifyInput(Frame actual,R8LinuxRuntimeTransactions.LiveExitReader reader)throws IOException{
         int start=Math.toIntExact(number(argumentLayout,"payload_start"));byte[] expected=bank.absent()?new byte[0]:bytes(guarded(bank.payload().wire())),marks=bank.absent()?new byte[0]:bytes(guarded(bank.bitmap().wire()));
         require(actual.bytes().length-start==expected.length&&actual.bitmap().length==marks.length,"Actual startup copied arguments differ in extent");
+        List<Object> moves=new ArrayList<>();
+        if(!bank.protectedArguments().isEmpty()){
+            Ref population=Objects.requireNonNull(target.local().bank().issuanceProof());var issues=Json.array(controller(population).get("actual_issues"));
+            require(issues.size()==bank.protectedArguments().size(),"Actual protected startup call issuance population differs");Set<Long> replacements=new HashSet<>();
+            for(int i=0;i<issues.size();i++){
+                var argument=bank.protectedArguments().get(i);Ref issued=Ref.read(issues.get(i));var proof=controller(issued);
+                long original=word(expected,argument.offset()),replacement=word(actual.bytes(),start+argument.offset());
+                require(original==number(proof,"actual_descriptor_id")&&replacement>0&&replacement!=original&&replacements.add(replacement)
+                        &&argument.parameterId().equals(proof.get("parameter_id"))&&argument.typeId().equals(proof.get("type_id")),"Actual protected startup call descriptor occurrence differs");
+                var old=liveRow(reader,"DescriptorHeader",original);var next=liveRow(reader,"DescriptorHeader",replacement);
+                long scope=next.row().word("scope_id").longValueExact();var owner=liveRow(reader,"OwnerScopeRecord",scope);
+                require(old.row().word("state").longValueExact()==R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED")
+                        &&next.row().word("state").longValueExact()==R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE")
+                        &&old.row().word("payload_ref").longValueExact()==number(proof,"actual_payload_id")
+                        &&old.row().word("type_registry_index").longValueExact()==number(proof,"type_index")
+                        &&old.row().word("owner_actor_id").longValueExact()==root.actor()&&next.row().word("owner_actor_id").equals(old.row().word("owner_actor_id"))
+                        &&old.row().word("scope_id").longValueExact()==number(proof,"owner_scope")&&scope>0&&scope!=number(proof,"owner_scope")
+                        &&owner.row().word("actor_id").longValueExact()==root.actor()&&owner.row().word("scope_kind").longValueExact()==R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME")
+                        &&next.row().word("payload_ref").equals(old.row().word("payload_ref"))&&next.row().word("type_registry_index").equals(old.row().word("type_registry_index"))
+                        &&next.row().word("value_kind").equals(old.row().word("value_kind"))&&next.row().word("charge_id").equals(old.row().word("charge_id")),"Actual startup protected MOVE custody differs");
+                ByteBuffer.wrap(expected).order(ByteOrder.LITTLE_ENDIAN).putLong(Math.toIntExact(argument.offset()),replacement);
+                moves.add(Json.obj("actual_issuance_ref",issued.wire(),"actual_original_moved_ref",retain("linux-startup-original-moved",old.bytes()).wire(),
+                        "actual_recipient_descriptor_ref",retain("linux-startup-recipient-descriptor",next.bytes()).wire(),"actual_recipient_scope_ref",retain("linux-startup-recipient-scope",owner.bytes()).wire()));
+            }
+        }
         for(int i=0;i<expected.length;i++)if((marks[i/8]&(1<<(i%8)))!=0)require(actual.bytes()[start+i]==expected[i]&&(actual.bitmap()[i/8]&(1<<(i%8)))!=0,"Actual startup copied argument value/initialization differs");
         require(Arrays.equals(actual.bitmap(),marks),"Actual startup copied argument bitmap differs");
+        return List.copyOf(moves);
+    }
+    private record PhysicalRow(R8NativeSidecars.RecordImage row,byte[] bytes){}
+    private PhysicalRow liveRow(R8LinuxRuntimeTransactions.LiveExitReader reader,String kind,long key)throws IOException{
+        var table=memory.admission().tables().stream().filter(t->kind.equals(t.geometry().id())).findFirst().orElseThrow();
+        long header=Math.addExact(memory.publication().directoryAddress().longValueExact(),Math.addExact(80L,Math.multiplyExact(80L,table.geometry().tableOrdinal())));
+        byte[] headerBytes=exact(reader,header,80);var td=R8NativeSidecars.decode("TableDescriptor",headerBytes,0);long used=td.word("used_count").longValueExact();
+        require(td.word("generation").longValueExact()==table.generation()&&td.word("base").equals(table.backing().address())&&td.word("capacity_count").longValueExact()==table.capacity()
+                &&td.word("record_stride").longValueExact()==table.geometry().stride()&&td.word("backing_extent").longValueExact()==table.backing().bytes()
+                &&td.word("charge_id").longValueExact()==table.backing().charge()&&td.word("lock_owner").signum()==0&&used>=table.initial().size()&&used<=table.capacity(),"Actual stopped protected descriptor registry differs");
+        long lo=0,hi=used;
+        while(lo<hi){
+            long mid=lo+(hi-lo)/2;byte[] raw=exact(reader,Math.addExact(table.backing().address().longValueExact(),Math.multiplyExact(mid,table.geometry().stride())),table.geometry().stride());
+            var row=R8NativeSidecars.decode(kind,raw,0);long actual=row.word(row.geometry().fields().get(0).name()).longValueExact();
+            if(actual<key)lo=mid+1;else if(actual>key)hi=mid;else{require(Arrays.equals(headerBytes,exact(reader,header,80)),"Actual stopped protected registry changed during custody readback");return new PhysicalRow(row,raw);}
+        }
+        throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual stopped protected startup registry key unavailable: "+kind);
     }
     private Ref stop(String phase,R8LinuxSyscallTrace.CallRegisters registers,Map<String,Object> witnessIdentity,Map<String,Object> process,long ordinal,Map<String,Object> fields){
         Ref gp=retain("linux-startup-gp",registers.gpBytes()),fp=retain("linux-startup-fp",registers.fpBytes());Map<String,Object> record=new LinkedHashMap<>(witnessIdentity);record.putAll(Json.obj("kind","ACTUAL_LINUX_EXECUTABLE_STARTUP_STOP","phase",phase,"process",process,"actual_installation_ref",installation.wire(),"program_counter",Long.toString(registers.pc()),"stack_pointer",Long.toString(registers.sp()),"trace_stop_ordinal",Long.toString(ordinal),"actual_raw_gp_ref",gp.wire(),"actual_raw_fp_ref",fp.wire()));record.putAll(fields);return supervisor.retainMetadata("linux-startup-actual-stop",record);
@@ -91,8 +145,8 @@ final class R8LinuxStartupCallWitness {
     void privateStop(String phase,R8LinuxSyscallTrace.CallRegisters regs,Ref kernelStop,Map<String,Object> witnessIdentity,Map<String,Object> process,long ordinal,R8LinuxRuntimeTransactions.LiveExitReader reader)throws IOException{
         require(mainBefore!=null&&mainAfter==null,"Actual startup private call occurred outside C main");long slot=word(exact(reader,tlsSlot,8),0);require(slot==root.context().longValueExact(),"Actual startup private call worker TLS root differs");Map<String,Object> fields=Json.obj("actual_kernel_stop_ref",kernelStop.wire(),"actual_tls_slot",Long.toString(tlsSlot),"actual_tls_slot_value",Long.toString(slot),"actual_loader_worker_ref",loader.wire());
         if(!phase.equals("AFTER")){
-            long[] current=arguments(regs);require(current[0]==root.context().longValueExact()&&current[1]==planAddress&&current[2]>0&&current[3]>0,"Actual startup four-pointer ABI arguments differ");require(Arrays.equals(exact(reader,planAddress,privateBytes.sizeBytes()),bytes(privateBytes)),"Actual startup private CallPlan bytes changed");Frame observedArgs=frame(reader,current[2],argumentRef,argumentLayout),observedResult=frame(reader,current[3],resultRef,resultLayout);verifyInput(observedArgs);
-            fields.putAll(Json.obj("actual_argument_frame_ref",observedArgs.frame().wire(),"actual_argument_bitmap_ref",observedArgs.bitmapRef().wire(),"actual_result_frame_ref",observedResult.frame().wire(),"actual_result_bitmap_ref",observedResult.bitmapRef().wire(),"actual_pointer_carriers",Arrays.stream(current).mapToObj(Long::toString).toList()));
+            long[] current=arguments(regs);require(current[0]==root.context().longValueExact()&&current[1]==planAddress&&current[2]>0&&current[3]>0,"Actual startup four-pointer ABI arguments differ");require(Arrays.equals(exact(reader,planAddress,privateBytes.sizeBytes()),bytes(privateBytes)),"Actual startup private CallPlan bytes changed");Frame observedArgs=frame(reader,current[2],argumentRef,argumentLayout),observedResult=frame(reader,current[3],resultRef,resultLayout);List<Object> actualMoves=verifyInput(observedArgs,reader);
+            fields.putAll(Json.obj("actual_argument_frame_ref",observedArgs.frame().wire(),"actual_argument_bitmap_ref",observedArgs.bitmapRef().wire(),"actual_result_frame_ref",observedResult.frame().wire(),"actual_result_bitmap_ref",observedResult.bitmapRef().wire(),"actual_pointer_carriers",Arrays.stream(current).mapToObj(Long::toString).toList(),"actual_protected_argument_moves",actualMoves));
             if(phase.equals("BEFORE")){require(privateBefore==null,"Actual startup private call before occurrence repeated");pointers=current;args=observedArgs;resultBefore=observedResult;privateBefore=new Stop(regs,stop(phase,regs,witnessIdentity,process,ordinal,fields),ordinal);}
             else{require(privateBefore!=null&&privateEntryInstallation!=null&&privateEntry==null&&Arrays.equals(pointers,current)&&Arrays.equals(args.bytes(),observedArgs.bytes())&&Arrays.equals(args.bitmap(),observedArgs.bitmap())&&Arrays.equals(resultBefore.bytes(),observedResult.bytes())&&Arrays.equals(resultBefore.bitmap(),observedResult.bitmap()),"Actual startup private entry arguments or frame changed");fields.put("actual_private_entry_installation_ref",privateEntryInstallation.wire());privateEntry=new Stop(regs,stop(phase,regs,witnessIdentity,process,ordinal,fields),ordinal);}
         }else{require(privateEntry!=null&&privateAfter==null,"Actual startup private return lacks selected entry");resultAfter=frame(reader,pointers[3],resultRef,resultLayout);fields.putAll(Json.obj("actual_private_status",Long.toString(status(regs)),"actual_result_frame_ref",resultAfter.frame().wire(),"actual_result_bitmap_ref",resultAfter.bitmapRef().wire(),"actual_private_entry_ref",privateEntry.evidence().wire()));privateAfter=new Stop(regs,stop(phase,regs,witnessIdentity,process,ordinal,fields),ordinal);}

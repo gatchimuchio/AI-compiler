@@ -22,7 +22,8 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
     private static final Set<String> COUNTERS=Set.of("stdout_bytes","stderr_bytes","io_bytes","total_artifact_bytes","filesystem_write_bytes");
     private static final LinkOption NOFOLLOW=LinkOption.NOFOLLOW_LINKS;
     private final Map<String,Entry> entries=new LinkedHashMap<>();
-    private record Entry(R8ExecutionGuard.Spec spec,R8EffectBroker.Lease lease,Admission admission,Map<Path,Slot> slots,String rootIdentity){}
+    private record ServiceFile(R8EffectBroker.FileAllowance allowance,String initialIdentity){}
+    private record Entry(R8ExecutionGuard.Spec spec,R8EffectBroker.Lease lease,Admission admission,Map<Path,Slot> slots,Map<String,ServiceFile> serviceFiles,String rootIdentity){}
     record CallbackRegion(long address,long bytes){
         CallbackRegion{if(address<=0||bytes<=0||address>Long.MAX_VALUE-bytes)throw new IllegalArgumentException("Actual service callback region extent differs");}
         boolean contains(long at,long length){return at>=address&&length>0&&length<=bytes&&at-address<=bytes-length;}
@@ -77,7 +78,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             R8EffectBroker.Lease lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
             Set<String> reservedCounters=new HashSet<>(lease.reservation.counters().keySet());if(lease.reservation.managed()!=null)reservedCounters.addAll(lease.reservation.managed().cumulativeFields());
             Set<String> effects=lease.reservation.effects().keySet().stream().map(R8EffectBroker.EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());
-            need(spec.allowedEffects().equals(effects)&&(nativeRoot?lease.reservation.effects().keySet().stream().allMatch(e->"io.stream.seek".equals(e.serviceId())):effects.isEmpty()),"Actual native service provider population differs from the protected effect lease");
+            need(spec.allowedEffects().equals(effects)&&(nativeRoot?lease.reservation.effects().keySet().stream().allMatch(e->Set.of("io.stream.seek","io.file.open","io.handle.close").contains(e.serviceId())):effects.isEmpty()),"Actual native service provider population differs from the protected effect lease");
             need((nativeRoot?Set.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(lease.plan.operation())&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan actual&&actual.supportsLinuxStartup():lease.plan.operation()==R8EffectBroker.Operation.LINK&&lease.reservation.managed()==null)&&spec.operationId().equals(lease.plan.operationId())&&spec.runId().equals(lease.plan.identity().get("run_id"))&&lease.id.equals(spec.control().get("effectLeaseId"))&&(nativeRoot?reservedCounters.containsAll(COUNTERS):COUNTERS.equals(reservedCounters)),"Actual native lease, protected runtime or counter population differs");
             need(spec.control().get("linuxPrivilegeScopeSha256") instanceof String hash&&hash.matches("[0-9a-f]{64}")&&spec.control().get("hostControlApprovalSource") instanceof String source&&!source.isBlank(),"Independently approved Linux privilege/control source unavailable");
             String caps=field(Path.of("/proc/self/status"),"CapEff:");need(new java.math.BigInteger(caps,16).testBit(19),"Actual approved supervisor CAP_SYS_PTRACE unavailable");
@@ -94,9 +95,28 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 var allowance=lease.reservation.files().stream().filter(f->f.slotId().equals(out.slot())).findFirst().orElseThrow(()->new IOException("Actual output file reservation missing"));
                 grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,path,false);need(allowance.path().equals(path)&&allowance.writeSlot()&&!allowance.existing()&&allowance.maximumEntries()>=out.entries(),"Actual output slot differs from the common reservation");slots.put(path,new Slot(out,path));
             }
-            need(slots.containsKey(spec.stdout())&&slots.containsKey(spec.stderr())&&!spec.stdout().equals(spec.stderr())&&lease.reservation.files().size()==slots.size(),"Actual stream and write closure population differs");
-            Admission admission=new Admission(spec.runId(),spec.operationId(),provider,effects,Json.obj("kind","ACTUAL_LINUX_LINK_SYSCALL_CONTROL_PREFLIGHT","approved_privilege_scope_sha256",spec.control().get("linuxPrivilegeScopeSha256"),"actual_supervisor_cap_eff",caps,"audit_arch",Integer.toUnsignedString(arch),"actual_lease_id",lease.id,"exact_output_slots",names.stream().sorted().toList(),"trace_arm_required_before_exec",true));
-            entries.put(spec.operationId(),new Entry(spec,lease,admission,Map.copyOf(slots),R8FileIdentity.identity(root)));return admission;
+            need(slots.containsKey(spec.stdout())&&slots.containsKey(spec.stderr())&&!spec.stdout().equals(spec.stderr()),"Actual stream and write closure population differs");
+            Map<String,ServiceFile> serviceFiles=new LinkedHashMap<>();Set<Path> paths=new HashSet<>();
+            boolean openAllowed=nativeRoot&&lease.reservation.effects().keySet().stream().anyMatch(e->"io.file.open".equals(e.serviceId()));
+            for(var close:lease.reservation.effects().keySet())if("io.handle.close".equals(close.serviceId()))
+                need(close.resourceId()!=null&&lease.reservation.effects().keySet().stream().anyMatch(open->"io.file.open".equals(open.serviceId())&&close.resourceId().equals(open.resourceId())),"Actual handle-close lease lacks a file-open resource authority");
+            for(var allowance:lease.reservation.files()){
+                need(paths.add(allowance.path()),"Actual rooted file path is reserved more than once");
+                if(slots.containsKey(allowance.path())){need(slots.get(allowance.path()).bounds.slot().equals(allowance.slotId()),"Actual ptrace output and lease file identity differ");continue;}
+                need(openAllowed&&!allowance.path().startsWith(root)&&!root.startsWith(allowance.path())&&names.add(allowance.slotId()),"Actual service file allowance overlaps the evidence namespace or lacks admitted file service");
+                need(!allowance.writeSlot(),"Actual service file slot must carry typed service receipts");
+                grant.requireRoot(allowance.access(),allowance.path(),allowance.existing());
+                String initial=null;
+                if(allowance.existing()){
+                    var attributes=Files.readAttributes(allowance.path(),BasicFileAttributes.class,NOFOLLOW);
+                    need(attributes.isRegularFile()&&!attributes.isOther()&&!attributes.isSymbolicLink()&&allowance.path().equals(allowance.path().toRealPath()),"Actual existing service file is not the exact rooted regular file");
+                    initial=R8Policy.stableFileIdentity(allowance.path());
+                }else need(absent(allowance.path()),"Actual reserved fresh service file already exists");
+                need(serviceFiles.putIfAbsent(allowance.slotId(),new ServiceFile(allowance,initial))==null,"Actual service file allowance repeated");
+            }
+            need(lease.reservation.files().size()==slots.size()+serviceFiles.size()&&(!openAllowed||!serviceFiles.isEmpty()),"Actual complete distinct file-service and ptrace allowance population differs");
+            Admission admission=new Admission(spec.runId(),spec.operationId(),provider,effects,Json.obj("kind","ACTUAL_LINUX_LINK_SYSCALL_CONTROL_PREFLIGHT","approved_privilege_scope_sha256",spec.control().get("linuxPrivilegeScopeSha256"),"actual_supervisor_cap_eff",caps,"audit_arch",Integer.toUnsignedString(arch),"actual_lease_id",lease.id,"exact_output_slots",slots.values().stream().map(slot->slot.bounds.slot()).sorted().toList(),"exact_service_file_slots",serviceFiles.keySet().stream().sorted().toList(),"trace_arm_required_before_exec",true));
+            entries.put(spec.operationId(),new Entry(spec,lease,admission,Map.copyOf(slots),Map.copyOf(serviceFiles),R8FileIdentity.identity(root)));return admission;
         }catch(IOException|RuntimeException|LinkageError failure){throw blocked(String.valueOf(failure.getMessage()));}
     }
     @Override public Armed arm(Admission admission,Domain domain)throws R8ExecutionGuard.GuardFailure{throw blocked("Exact observed Linux bootstrap exec-caller identity required before physical trace arm");}
@@ -120,6 +140,10 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         private final List<Map<String,Object>> loaderSamples=new ArrayList<>();
         private final Map<Long,ServiceCallback> serviceCallbacks=new LinkedHashMap<>();
         private R8LinuxServiceEffects serviceBackend;
+        private List<R8GuardChannel.Ref> serviceInitialIssues=List.of();
+        private record IssuedFileRoot(Path path,String identity){}
+        private final Map<String,IssuedFileRoot> serviceFileRoots=new LinkedHashMap<>();
+        private boolean initialOpenAuthority;
         private final List<R8GuardChannel.Ref> callbackObservations=new ArrayList<>();
         private NativeCallPlan nativeCall;private R8GuardChannel.Ref nativeCallInstallation,exportEntry;
         private final Map<Long,R8LinuxSyscallTrace.Breakpoint> nativeCallBreakpoints=new LinkedHashMap<>();
@@ -280,9 +304,15 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         R8EffectBroker.Lease serviceLease()throws IOException{return gateCall(()->entry.lease());}
         long serviceDeadline(){return deadline;}
         Map<String,Object> installServiceCallbacks(List<ServiceCallback> selected,R8LinuxServiceEffects backend)throws IOException{
+            return installServiceCallbacks(selected,backend,List.of());
+        }
+        Map<String,Object> installServiceCallbacks(List<ServiceCallback> selected,R8LinuxServiceEffects backend,List<R8LinuxEntryIssuance.Issued> initialIssues)throws IOException{
             List<ServiceCallback> callbacks=List.copyOf(selected);
+            List<R8LinuxEntryIssuance.Issued> issued=List.copyOf(initialIssues);
             return gateCall(()->{
                 live();need(loaderBarrier!=null&&!callbackInstallationsObserved&&serviceCallbacks.isEmpty()&&(backend==null)==callbacks.isEmpty(),"Actual service callback installation is outside the held linked-image boundary");
+                serviceInitialIssues=verifyInitialIssues(issued);
+                if(backend!=null)backend.bindServiceFileSlots(entry.serviceFiles().keySet());
                 String maps=text(proc.resolve("maps"));Set<String> names=new HashSet<>(),effects=new HashSet<>();Set<Long> addresses=new HashSet<>();
                 for(ServiceCallback callback:callbacks){
                     need(callback.symbol().matches("aic_d20_service_callback_[0-9a-f]{64}")&&names.add(callback.symbol())&&addresses.add(callback.address())&&callback.original().length==(x64?1:4)&&executableMappingContains(callback.mapping(),callback.address(),callback.original().length)&&maps.lines().anyMatch(callback.mapping()::equals)&&Arrays.equals(callback.original(),R8LinuxSyscallTrace.read(pid,callback.address(),callback.original().length))&&!callback.writable().isEmpty(),"Actual linked service callback symbol or code differs");
@@ -297,8 +327,59 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                     serviceCallbacks.put(callback.address(),callback);
                     installed.add(Json.obj("symbol",callback.symbol(),"address",Long.toString(callback.address()),"actual_mapping",callback.mapping(),"actual_original_sha256",Archive.sha256(callback.original()),"actual_trap_bytes_sha256",Archive.sha256(R8LinuxSyscallTrace.read(pid,callback.address(),callback.original().length)),"writable_subranges",callback.writable().stream().map(r->Json.obj("address",Long.toString(r.address()),"bytes",Long.toString(r.bytes()))).toList()));
                 }
-                serviceBackend=backend;callbackInstallationsObserved=true;return Json.obj("kind","ACTUAL_LINUX_SERVICE_CALLBACK_TRAP_INSTALLATION","actual_pid",Integer.toString(pid),"generation",generation,"actual_callback_entries",installed,"actual_effect_ids",effects.stream().sorted().toList(),"payload_unstarted",true);
+                serviceBackend=backend;callbackInstallationsObserved=true;return Json.obj("kind","ACTUAL_LINUX_SERVICE_CALLBACK_TRAP_INSTALLATION","actual_pid",Integer.toString(pid),"generation",generation,"actual_callback_entries",installed,"actual_effect_ids",effects.stream().sorted().toList(),"actual_initial_issuance_refs",serviceInitialIssues.stream().map(R8GuardChannel.Ref::wire).toList(),"actual_service_file_slots",entry.serviceFiles().keySet().stream().sorted().toList(),"payload_unstarted",true);
             });
+        }
+        private List<R8GuardChannel.Ref> verifyInitialIssues(List<R8LinuxEntryIssuance.Issued> issued)throws IOException{
+            var supervisor=supervisor();var authority=supervisor.nativeActorAuthority();var gate=authority.currentNativeGate(entry.spec().operationId());
+            need(gate.root().birth().identity().pid()==pid&&gate.root().birth().identity().generation().equals(generation),"Actual initial authority root gate differs from ptrace occurrence");
+            var managed=(R8ProtectedNativeManagedPlan)entry.lease().reservation.managed();var binding=managed.actualGuardBinding();var admission=binding.actualControllerAdmission();supervisor.verifyControllerNativeProof(admission);
+            var containment=R8GuardChannel.Ref.read(supervisor.readNativeAdmissionContent(admission).get("actual_containment_ref"));
+            Set<String> openResources=new HashSet<>();
+            for(var effect:entry.lease().reservation.effects().keySet())if("io.file.open".equals(effect.serviceId())){
+                need(effect.resourceId()!=null,"Actual open effect resource is absent");openResources.add(effect.resourceId());
+            }
+            Set<String> rootResources=new HashSet<>(),tokens=new HashSet<>(),descriptors=new HashSet<>(),issuedSlots=new HashSet<>();List<R8GuardChannel.Ref> refs=new ArrayList<>();
+            for(var issue:issued){
+                var ref=Objects.requireNonNull(issue.proof());supervisor.verifyControllerNativeProof(ref);Map<String,Object> proof=supervisor.readNativeAdmissionContent(ref);
+                need("ACTUAL_LINUX_ENTRY_ISSUANCE".equals(proof.get("kind"))&&entry.lease().plan.identity().equals(proof.get("identity"))&&entry.lease().id.equals(proof.get("lease_id"))
+                        &&gate.evidence().wire().equals(proof.get("actual_root_gate_ref"))&&entry.lease().plan.authorization().wire().equals(proof.get("actual_authorization_ref"))
+                        &&Long.toString(issue.descriptorId()).equals(proof.get("actual_descriptor_id"))&&Long.toString(issue.payloadId()).equals(proof.get("actual_payload_id"))
+                        &&Long.toString(issue.actor()).equals(proof.get("actor"))&&Long.toString(issue.generation()).equals(proof.get("actor_generation"))
+                        &&Long.toString(issue.resourceScope()).equals(proof.get("resource_scope"))&&Long.toString(issue.lifetime()).equals(proof.get("lifetime"))
+                        &&issue.kind().equals(proof.get("argument_kind"))&&descriptors.add(Json.text(proof.get("actual_descriptor_id")))&&!refs.contains(ref),"Actual controller initial issuance scope or descriptor differs");
+                for(String name:List.of("actual_runtime_root_ref","actual_startup_template_ref","actual_memory_publication_ref","actual_source_ref","actual_plan_ref","actual_descriptor_bytes_ref","actual_slice_bytes_ref","actual_payload_bytes_ref","actual_source_acquisition_ref","actual_plan_acquisition_ref","actual_signature_acquisition_ref")){
+                    var source=R8GuardChannel.Ref.read(proof.get(name));supervisor.verifyNativeAdmissionReference(source);
+                }
+                String kind=Json.text(proof.get("argument_kind"));
+                if("ROOT".equals(kind)){
+                    String resource=Json.text(proof.get("resource_id"));
+                    need(issue.root()!=null&&issue.root().isAbsolute()&&issue.root().equals(issue.root().normalize())&&!issue.root().startsWith(entry.spec().approvedRoot())&&!entry.spec().approvedRoot().startsWith(issue.root())&&issue.root().toString().equals(proof.get("root_path"))&&issue.rootIdentity().equals(proof.get("root_identity"))&&resource.equals(issue.resourceId())&&issue.rootAccess().name().equals(proof.get("root_access"))
+                            &&entry.lease().reservation.effects().keySet().stream().anyMatch(effect->resource.equals(effect.resourceId())),"Actual issued root is outside the exact lease resource or private file namespace");
+                    String observedRoot=R8LinuxServiceRoot.verify(supervisor,binding.grant(),containment,issue.root(),issue.rootIdentity(),issue.rootAccess());
+                    need(issue.rootIdentity().equals(observedRoot),"Actual independently contained service root identity differs");
+                    for(Object raw:Json.array(proof.get("actual_file_slots"))){
+                        Map<String,Object> file=Json.object(raw);String slot=Json.text(file.get("slot_id"));ServiceFile selected=entry.serviceFiles().get(slot);
+                        need(selected!=null&&!selected.allowance().path().equals(issue.root())&&selected.allowance().path().startsWith(issue.root())&&selected.allowance().path().toString().equals(file.get("path"))&&selected.allowance().access().name().equals(file.get("access"))&&Boolean.valueOf(selected.allowance().existing()).equals(file.get("existing"))&&observedRoot.equals(file.get("root_identity")),"Actual ROOT issuance file scope differs from controller-owned file reservation");
+                        var witness=new IssuedFileRoot(issue.root(),observedRoot);var prior=serviceFileRoots.putIfAbsent(slot,witness);need(prior==null||prior.equals(witness),"Actual service slot belongs to conflicting dedicated roots");
+                        issuedSlots.add(slot);
+                    }
+                    rootResources.add(resource);
+                }else if("EFFECT_TOKEN".equals(kind)){
+                    need(issue.effectDomain().equals(proof.get("effect_domain")),"Actual issued token effect-domain differs");tokens.add(issue.effectDomain());
+                }
+                else throw new IOException("Actual initial authority kind is unavailable for the service gate");
+                refs.add(ref);
+            }
+            need(openResources.isEmpty()||rootResources.containsAll(openResources)&&issuedSlots.equals(entry.serviceFiles().keySet())&&!tokens.isEmpty(),"Actual initial ROOT and EFFECT_TOKEN issuance unavailable for admitted file open");
+            if(!openResources.isEmpty()){
+                for(String service:List.of("io.file.open","io.handle.close")){
+                    if(entry.lease().reservation.effects().keySet().stream().noneMatch(effect->service.equals(effect.serviceId())))continue;
+                    Map<String,Object> contract=Json.object(R8ServiceRegistry.row(service).get("canonical_effect_contract"));
+                    need(Json.array(contract.get("admission_base")).stream().anyMatch(tokens::contains),"Actual initial token is not authorized for rooted file service domain: "+service);
+                }
+            }
+            initialOpenAuthority=!openResources.isEmpty();return List.copyOf(refs);
         }
         private static boolean executableMappingContains(String mapping,long address,long bytes){
             String[] row=mapping.trim().split("\\s+",6);if(row.length<5||!"r-xp".equals(row[1])||"0".equals(row[4]))return false;String[] bounds=row[0].split("-");if(bounds.length!=2)return false;
@@ -519,7 +600,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             var observed=supervisor.retainMetadata("linux-native-service-callback-return",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_RETURN","identity",entry.lease().plan.identity(),"lease_id",entry.lease().id,"symbol",callback.symbol(),"address",Long.toString(address),"return_address",Long.toString(call.continuation()),"actual_argument_frame",Long.toString(call.arguments()),"actual_result_frame",Long.toString(call.result()),"actual_private_status",Integer.toString(result.status()),"actual_provider_terminal_ref",result.actualTerminal().wire()));
             supervisor.verifyControllerNativeProof(observed);R8LinuxSyscallTrace.returnCallback(pid,call,result.status());callbackObservations.add(observed);return true;
         }
-        void releaseNative()throws IOException{gateCall(()->{need(loaderBarrier!=null&&publishedLoaderAnchors>0&&callbackInstallationsObserved&&imageWitness!=null,"Actual native loader, process witness or service callback startup publication missing");need(serviceBackend==null||serviceBackend.ownedStreamAvailable(),"Actual trusted initial handle unavailable for the installed seek-only service");need(!imageWitness.shared()||sharedFiniInstallation!=null,"Actual requested shared finalizer population unavailable before payload release");need(nativeCall==null||!"EXE".equals(nativeCall.admitted().get("artifact_kind"))||executableStartup!=null&&startupMainTrap!=null,"Actual executable C main/private entry witness unavailable before payload release");startupSample(true);nativeReleased=true;return null;});await(nativeResume,deadline);}
+        void releaseNative()throws IOException{gateCall(()->{need(loaderBarrier!=null&&publishedLoaderAnchors>0&&callbackInstallationsObserved&&imageWitness!=null,"Actual native loader, process witness or service callback startup publication missing");need(serviceBackend==null||!serviceBackend.unknown()&&(initialOpenAuthority&&!serviceInitialIssues.isEmpty()||serviceBackend.ownedStreamAvailable()),"Actual initial file-open authority or trusted owned-stream handle unavailable");need(!imageWitness.shared()||sharedFiniInstallation!=null,"Actual requested shared finalizer population unavailable before payload release");need(nativeCall==null||!"EXE".equals(nativeCall.admitted().get("artifact_kind"))||executableStartup!=null&&startupMainTrap!=null,"Actual executable C main/private entry witness unavailable before payload release");startupSample(true);nativeReleased=true;return null;});await(nativeResume,deadline);}
         Map<String,Object> kernelExit(){if(!done.isDone())return null;return exitObservation;}
         Map<String,Object> awaitNativeExit()throws IOException{await(done,System.nanoTime()+500_000_000L);return exitObservation;}
         private void nativeHold()throws Exception{while(!nativeReleased&&!closed&&System.nanoTime()<deadline){startupSample(false);GateRequest<?> request=gateRequests.poll(5,TimeUnit.MILLISECONDS);if(request!=null)request.perform();}need(nativeReleased&&!closed,"Actual protected Linux root startup never released");R8LinuxSyscallTrace.next(pid,0);nativeResume.complete(null);}
@@ -740,6 +821,93 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             var attributes=Files.readAttributes(slot.path,BasicFileAttributes.class,NOFOLLOW);need(attributes.isRegularFile()&&!attributes.isSymbolicLink()&&!attributes.isOther(),"Actual LINK created entry is not a regular file");
             slot.identity=R8Policy.stableFileIdentity(slot.path);slot.created=Math.incrementExact(slot.created);need(slot.created<=slot.bounds.entries(),"Actual LINK creation count exceeded reservation");
         }
+        private record ServiceTotals(Map<String,Long> counters,Map<String,Long> files,List<Map<String,Object>> effects,List<R8GuardChannel.Ref> observations,List<Map<String,Object>> finalFiles){}
+        /** Independently retained kernel service terminal occurrences must reconcile to the
+         * actual backend's current cumulative ledger before settlement is possible. */
+        private ServiceTotals serviceTotals()throws IOException{
+            Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> actualEffects=new LinkedHashMap<>();
+            Map<String,Long> counters=new LinkedHashMap<>(),files=new LinkedHashMap<>();
+            Map<String,Map<String,Object>> createdIdentity=new LinkedHashMap<>();
+            Map<Map<String,Object>,String> openedHandles=new HashMap<>();
+            List<R8GuardChannel.Ref> refs=List.of();
+            if(serviceBackend!=null){
+                need(!serviceBackend.unknown(),"Actual controller service settlement unresolved");refs=serviceBackend.observations();
+                need(new HashSet<>(refs).size()==refs.size(),"Actual controller service observation repeated");
+                var supervisor=supervisor();Set<R8GuardChannel.Ref> dispatches=new HashSet<>();
+                for(var ref:refs){
+                    supervisor.verifyControllerNativeProof(ref);Map<String,Object> terminal=supervisor.readNativeAdmissionContent(ref);
+                    need("ACTUAL_LINUX_OS_SERVICE_TERMINAL_OBSERVATION".equals(terminal.get("kind"))&&entry.lease().plan.identity().equals(terminal.get("identity"))&&entry.lease().id.equals(terminal.get("lease_id"))&&"STARTED".equals(terminal.get("start"))&&Set.of("COMPLETED","KNOWN_ERROR","PARTIAL").contains(terminal.get("outcome")),"Actual controller service terminal occurrence differs or remains unknown");
+                    var dispatchRef=R8GuardChannel.Ref.read(terminal.get("actual_dispatch_intent_ref"));need(dispatches.add(dispatchRef),"Actual controller service dispatch repeated");supervisor.verifyControllerNativeProof(dispatchRef);Map<String,Object> dispatch=supervisor.readNativeAdmissionContent(dispatchRef);
+                    need("ACTUAL_LINUX_OS_SERVICE_DISPATCH_INTENT".equals(dispatch.get("kind"))&&entry.lease().plan.identity().equals(dispatch.get("identity"))&&entry.lease().id.equals(dispatch.get("lease_id"))&&Objects.equals(terminal.get("key"),dispatch.get("key"))&&Objects.equals(terminal.get("service_id"),dispatch.get("service_id"))&&Objects.equals(terminal.get("effect_id"),dispatch.get("effect_id")),"Actual service request and terminal occurrence differ");
+                    var effect=new R8EffectBroker.EffectKey(Json.text(dispatch.get("effect_id")),Json.text(dispatch.get("service_id")),(String)dispatch.get("resource_id"));
+                    var bound=entry.lease().reservation.effects().get(effect);need(bound!=null,"Actual service dispatch is outside protected effect reservation");
+                    var prior=actualEffects.getOrDefault(effect,new R8EffectBroker.Usage(0,0));actualEffects.put(effect,new R8EffectBroker.Usage(Math.incrementExact(prior.uses()),prior.bytes()));
+                    var observedEffects=serviceEffectRows(terminal.get("cumulative_effects"));
+                    need(observedEffects.equals(actualEffects),"Actual controller service use count differs from retained dispatch population");
+                    Map<String,Long> next=serviceAmounts(terminal.get("cumulative_counters"));
+                    for(var amount:next.entrySet())need(Set.of("io_bytes","total_artifact_bytes","filesystem_write_bytes").contains(amount.getKey())&&amount.getValue()>=counters.getOrDefault(amount.getKey(),0L)&&amount.getValue()<=entry.lease().reservation.bound(amount.getKey()),"Actual service cumulative resource counter differs");
+                    for(var previous:counters.entrySet())need(next.containsKey(previous.getKey()),"Actual service cumulative counter disappeared");
+                    counters=next;
+                    Map<String,Long> nextFiles=serviceAmounts(terminal.get("cumulative_file_entries"));
+                    Map<String,Object> facts=Json.object(terminal.get("actual_kernel_observation"));
+                    if("io.file.open".equals(effect.serviceId())){
+                        Map<String,Object> operands=Json.object(dispatch.get("actual_operand_scope"));String slot=Json.text(operands.get("actual_file_slot"));ServiceFile selected=entry.serviceFiles().get(slot);
+                        need(selected!=null,"Actual controller file open targeted an independently metered ptrace slot");
+                        if(Boolean.TRUE.equals(facts.get("created"))){
+                            need(!selected.allowance().existing()&&"CREATE_NEW_RW".equals(operands.get("actual_open_mode"))&&selected.allowance().access()==R8Policy.RootAccess.CREATE_PRIVATE&&!selected.allowance().writeSlot(),"Actual created service file was not pre-reserved");
+                            files.merge(slot,1L,Math::addExact);need(files.get(slot)<=selected.allowance().maximumEntries(),"Actual service file creation exceeds reservation");
+                            need(createdIdentity.putIfAbsent(slot,Json.object(facts.get("actual_file_identity")))==null,"Actual open-only service file creation occurred more than once");
+                        }
+                        if(Boolean.TRUE.equals(facts.get("truncated")))need(!selected.allowance().writeSlot()&&selected.allowance().access()==R8Policy.RootAccess.CREATE_PRIVATE&&"TRUNCATE_EXISTING_W".equals(operands.get("actual_open_mode")),"Actual service truncation exceeds rooted write authority");
+                        if(Boolean.TRUE.equals(facts.get("handle_issued"))){
+                            Map<String,Object> handle=Json.object(facts.get("owned_handle"));
+                            need("COMPLETED".equals(terminal.get("outcome"))&&effect.resourceId()!=null&&openedHandles.putIfAbsent(handle,effect.resourceId())==null,"Actual opened file handle issuance differs or was repeated");
+                        }
+                    }else if("io.handle.close".equals(effect.serviceId())){
+                        Map<String,Object> scope=Json.object(dispatch.get("actual_operand_scope")),handle=Json.object(scope.get("owned_handle"));
+                        need("COMPLETED".equals(terminal.get("outcome"))&&handle.equals(facts.get("owned_handle"))&&effect.resourceId()!=null&&effect.resourceId().equals(openedHandles.remove(handle))
+                                &&Boolean.TRUE.equals(facts.get("actual_handle_closed"))&&Boolean.TRUE.equals(facts.get("actual_flush_completed"))
+                                &&"0".equals(facts.get("actual_unbuffered_pending_bytes"))&&"0".equals(facts.get("actual_written_bytes")),"Actual handle close lacks the independently observed owned file handle and drained write state");
+                    }
+                    need(nextFiles.equals(files),"Actual service file count differs from independently observed creation events");
+                }
+                need(counters.equals(serviceBackend.cumulativeCounters())&&files.equals(serviceBackend.cumulativeFileEntries())&&actualEffects.equals(serviceBackend.cumulativeEffects()),"Actual retained and live controller cumulative service accounting differs");
+            }else need(entry.serviceFiles().isEmpty()&&entry.lease().reservation.effects().isEmpty(),"Actual reserved service population is missing its controller");
+            List<Map<String,Object>> effects=new ArrayList<>();
+            for(var row:entry.lease().reservation.effects().entrySet()){
+                var amount=actualEffects.getOrDefault(row.getKey(),new R8EffectBroker.Usage(0,0));need(amount.uses()<=row.getValue().uses()&&amount.bytes()<=row.getValue().bytes(),"Actual service effect exceeds protected lease");
+                effects.add(Json.obj("effectId",row.getKey().effectId(),"serviceId",row.getKey().serviceId(),"resourceId",row.getKey().resourceId(),"uses",Long.toString(amount.uses()),"bytes",Long.toString(amount.bytes())));
+            }
+            List<Map<String,Object>> finalFiles=new ArrayList<>();
+            for(var item:entry.serviceFiles().entrySet()){
+                String slot=item.getKey();ServiceFile selected=item.getValue();Path path=selected.allowance().path();long created=files.getOrDefault(slot,0L);files.put(slot,created);boolean exists=!absent(path);
+                var root=serviceFileRoots.get(slot);need(root!=null&&path.startsWith(root.path())&&root.identity().equals(R8FileIdentity.identity(root.path())),"Actual terminal dedicated service root identity differs");
+                need(exists==((created>0)||selected.allowance().existing()),"Actual terminal service file entry differs from independently metered creation");
+                String identity=null;
+                if(exists){
+                    var attributes=Files.readAttributes(path,BasicFileAttributes.class,NOFOLLOW);need(attributes.isRegularFile()&&!attributes.isOther()&&!attributes.isSymbolicLink()&&path.equals(path.toRealPath()),"Actual terminal service file path or type differs");
+                    identity=R8Policy.stableFileIdentity(path);
+                    if(created==0)need(selected.initialIdentity().equals(identity),"Actual pre-existing service file identity changed");
+                    else{
+                        Map<String,Object> actual=Files.readAttributes(path,"unix:dev,ino,size",NOFOLLOW),observed=createdIdentity.get(slot);
+                        need(observed!=null&&Long.toUnsignedString(((Number)actual.get("dev")).longValue()).equals(observed.get("device"))&&Long.toUnsignedString(((Number)actual.get("ino")).longValue()).equals(observed.get("inode")),"Actual service-created entry differs from retained kernel identity");
+                    }
+                }
+                finalFiles.add(Json.obj("slot_id",slot,"actual_entry_identity",identity,"created_entries",Long.toString(created),"exists",exists));
+            }
+            return new ServiceTotals(Map.copyOf(counters),Map.copyOf(files),List.copyOf(effects),List.copyOf(refs),List.copyOf(finalFiles));
+        }
+        private static Map<String,Long> serviceAmounts(Object value){
+            Map<String,Long> result=new LinkedHashMap<>();Json.object(value).forEach((name,amount)->result.put(name,serviceAmount(amount)));return result;
+        }
+        private static long serviceAmount(Object value){long amount=value instanceof Number n?new java.math.BigDecimal(n.toString()).longValueExact():R8Budget.unsigned(value);if(amount<0)throw new IllegalArgumentException("Negative actual service counter");return amount;}
+        private static Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> serviceEffectRows(Object value)throws IOException{
+            Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> result=new LinkedHashMap<>();
+            for(Object raw:Json.array(value)){
+                Map<String,Object> row=Json.object(raw);var key=new R8EffectBroker.EffectKey(Json.text(row.get("effect_id")),Json.text(row.get("service_id")),(String)row.get("resource_id"));
+                need(result.putIfAbsent(key,new R8EffectBroker.Usage(serviceAmount(row.get("uses")),serviceAmount(row.get("bytes"))))==null,"Actual service effect counter repeated");
+            }return result;
+        }
         @Override public void closeAdmissions(){closed=true;}
         @Override public Settlement settlementEvidence()throws R8ExecutionGuard.GuardFailure{
             try{
@@ -751,15 +919,11 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                     if(slot.path.equals(entry.spec().stdout()))out=slot.written;if(slot.path.equals(entry.spec().stderr()))err=slot.written;writes=Math.addExact(writes,slot.written);
                     receipts.add(new R8GuardedWriteReceipt(domain.runId(),domain.operationId(),entry.lease().plan.ref().artifactId(),entry.lease().id,slot.bounds.slot(),slot.path,slot.identity,null,slot.operations,slot.written,slot.created,size,sha,size==null||denied?R8GuardedWriteReceipt.State.KNOWN_PARTIAL:R8GuardedWriteReceipt.State.KNOWN_COMPLETE,domain.identity(),entry.lease().id+"-linux-slot-"+slot.bounds.slot()));
                 }
-                Map<String,Long> counters=Map.of("stdout_bytes",out,"stderr_bytes",err,"io_bytes",Math.addExact(out,err),"total_artifact_bytes",total,"filesystem_write_bytes",writes);
-                List<Map<String,Object>> serviceEffects=new ArrayList<>();
-                if(serviceBackend!=null){
-                    need(!serviceBackend.unknown()&&serviceBackend.cumulativeCounters().isEmpty()&&serviceBackend.cumulativeFileEntries().isEmpty(),"Actual seek-only service settlement has unresolved or unexpected file effects");
-                    for(var effect:serviceBackend.cumulativeEffects().entrySet()){
-                        var bound=entry.lease().reservation.effects().get(effect.getKey());need(bound!=null&&effect.getValue().uses()<=bound.uses()&&effect.getValue().bytes()<=bound.bytes(),"Actual service effect exceeds protected lease");
-                        serviceEffects.add(Json.obj("effectId",effect.getKey().effectId(),"serviceId",effect.getKey().serviceId(),"resourceId",effect.getKey().resourceId(),"uses",Long.toString(effect.getValue().uses()),"bytes",Long.toString(effect.getValue().bytes())));
-                    }
-                }
+                Map<String,Long> counters=new LinkedHashMap<>(Map.of("stdout_bytes",out,"stderr_bytes",err,"io_bytes",Math.addExact(out,err),"total_artifact_bytes",total,"filesystem_write_bytes",writes));
+                ServiceTotals service=serviceTotals();
+                for(var resource:service.counters().entrySet())counters.merge(resource.getKey(),resource.getValue(),Math::addExact);
+                for(var file:service.files().entrySet())need(files.putIfAbsent(file.getKey(),file.getValue())==null,"Actual service and ptrace file ledgers overlap");
+                List<Map<String,Object>> serviceEffects=service.effects();
                 for(var amount:counters.entrySet())need(amount.getValue()<=entry.lease().reservation.bound(amount.getKey()),"Actual LINK cumulative counter exceeded reservation");
                 Map<String,Object> actual=new LinkedHashMap<>(Json.obj("leaseId",entry.lease().id,"actionId",entry.lease().plan.ref().artifactId(),"actorId",entry.lease().plan.actorId(),"cumulativeCounters",counters,"cumulativeFileEntries",files,"cumulativeEffects",List.copyOf(serviceEffects),"unusedProved",true,"known_resource_violation",false,"actual_exec",actualExec(),"actual_trace_arm",armedEvidence(),"actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,"all_mutating_calls_observed",true,"actual_cgroup_quiescence",true,"actual_denied_syscall",reason));
                 if(nativeRoot()){
@@ -773,7 +937,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                             "actual_kernel_exit",exitObservation,"actual_exec_stop",actualExec(),"actual_trace_arm",armedEvidence(),
                             "actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,
                             "actual_cgroup_quiescent",true,"actual_single_root_trace_complete",true,"actual_no_unregistered_actor_birth",true,
-                            "actual_cumulative_counters",counters,"actual_file_entries",files,"actual_cumulative_effects",serviceEffects,"actual_service_callback_refs",callbackObservations.stream().map(R8GuardChannel.Ref::wire).toList(),"actual_service_kernel_refs",serviceBackend==null?List.of():serviceBackend.observations().stream().map(R8GuardChannel.Ref::wire).toList(),
+                            "actual_cumulative_counters",counters,"actual_file_entries",files,"actual_cumulative_effects",serviceEffects,"actual_service_callback_refs",callbackObservations.stream().map(R8GuardChannel.Ref::wire).toList(),"actual_service_kernel_refs",service.observations().stream().map(R8GuardChannel.Ref::wire).toList(),"actual_service_cumulative_counters",service.counters(),"actual_service_file_entries",service.files(),"actual_service_final_files",service.finalFiles(),"actual_service_initial_issuance_refs",serviceInitialIssues.stream().map(R8GuardChannel.Ref::wire).toList(),
                             "actual_native_call_installation_ref",nativeCallInstallation==null?null:nativeCallInstallation.wire(),"actual_native_call_before_ref",callBefore==null?null:callBefore.evidence().wire(),"actual_native_export_entry_ref",exportEntry==null?null:exportEntry.wire(),"actual_native_call_after_ref",callAfter==null?null:callAfter.evidence().wire(),"actual_public_copy_admission_ref",copyAdmission==null?null:copyAdmission.wire(),"actual_public_copy_retirement_ref",copyRetirement==null?null:copyRetirement.wire(),"actual_shared_fini_installation_ref",sharedFiniInstallation==null?null:sharedFiniInstallation.wire(),"actual_shared_fini_observations",List.copyOf(sharedFiniObservations),"actual_startup_main_entry_ref",executableStartup==null||executableStartup.mainEntry()==null?null:executableStartup.mainEntry().wire(),"actual_startup_main_return_ref",executableStartup==null||executableStartup.mainReturn()==null?null:executableStartup.mainReturn().wire(),"actual_startup_memory_rows_ref",executableStartup==null||executableStartup.memoryRows()==null?null:executableStartup.memoryRows().wire()));
                     Map<String,Object> terminalInput=new LinkedHashMap<>(exitObservation);terminalInput.put("actual_trace_terminal_ref",trace.wire());
                     var managed=(R8ProtectedNativeManagedPlan)entry.lease().reservation.managed();var terminal=managed.linuxTerminal(entry.lease(),Map.copyOf(terminalInput),counters,files);

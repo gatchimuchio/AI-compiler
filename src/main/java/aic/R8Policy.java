@@ -69,6 +69,15 @@ final class R8Policy {
         return identity(path);
     }
 
+    static String stableDirectoryIdentity(Path path) {
+        if (!path.isAbsolute() || !path.equals(path.normalize()))
+            throw new AicException("E_PERMISSION","Exact absolute directory identity required");
+        noFollow(path,true);
+        if (!Files.isDirectory(path,NOFOLLOW))
+            throw new AicException("E_PERMISSION","Actual directory required");
+        return identity(path);
+    }
+
     private static String identity(Path path) {
         return R8FileIdentity.identity(path);
     }

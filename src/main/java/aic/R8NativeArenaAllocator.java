@@ -396,6 +396,159 @@ final class R8NativeArenaAllocator {
         PreparedInsertion slices=insert(b,table(b,directory,"SliceDescriptor",invalid),"slice_id",plan.slices(),invalid);
         writeImmutable(b,plan);commitMetadataBacking(b,backing);R8NativeMemoryTransaction.applyInsertion(b,slices);publishImmutable(b,plan);return plan.allocation();
     }
+
+    /** Close only the exact scope-owned immutable allocations whose backing was
+     * allocated by prepareImmutableLocked. No dynamic owner or external alias
+     * can be retired by this specialized plain-frame path. */
+    static Reg retireScopedImmutables(R8WordBuilder b,Runtime rt,R8NativeOperationEvents.Roots roots,
+                                      R8NativeActorLowering.IdentityCurrent current,Reg site,Label unknown){
+        String a="AllocationHeader",o="OwnerScopeRecord";
+        Reg directory=directory(b,rt.context(),unknown),gate=directoryLock(b,directory);
+        constant(b,eq(b,gate,roots.atomicGate()),0,unknown);equal(b,current.actorScope(),rt.scope(),unknown);equal(b,current.actorId(),rt.actor(),unknown);nonzero(b,site,unknown);
+        Reg count=b.literal(0),index=b.literal(0),id=b.fresh();
+        Label scan=b.label("immutable-scope-retirement-scan"),next=b.label("immutable-scope-next-allocation"),candidate=b.label("immutable-scope-candidate"),
+                doneLocked=b.label("immutable-scope-storage-ready"),failedLocked=b.label("immutable-scope-retirement-unresolved"),complete=b.label("immutable-scope-retirement-complete");
+        b.mark(scan);acquire(b,roots.atomicGate());acquire(b,gate);
+        Reg owner=lookup(b,table(b,directory,o,failedLocked),rt.scope(),failedLocked);
+        equal(b,field(b,owner,o,"actor_id"),rt.actor(),failedLocked);expectedField(b,owner,o,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),failedLocked);
+        Reg lifetime=field(b,owner,o,"lifetime_id");nonzero(b,lifetime,failedLocked);
+        Table allocations=table(b,directory,a,failedLocked);
+        b.branchZero(ult(b,index,allocations.used()),doneLocked);Reg allocation=row(b,allocations,index,failedLocked);
+        Reg selected=and(b,eq(b,field(b,allocation,a,"scope_id"),rt.scope()),and(b,eq(b,field(b,allocation,a,"state"),code(b,"ENUM_ALLOC_STATE","LIVE")),and(b,eq(b,field(b,allocation,a,"kind"),code(b,"ENUM_ALLOCATION_KIND","HEAP")),eq(b,field(b,allocation,a,"rights_mask"),b.literal(1)))));
+        b.branchZero(selected,next);b.move(id,field(b,allocation,a,"allocation_id"));nonzero(b,id,failedLocked);b.jump(candidate);
+        b.mark(next);release(b,gate);release(b,roots.atomicGate());b.move(index,add(b,index,b.literal(1)));b.jump(scan);
+        b.mark(candidate);
+        // Reserve the exact observation and potential interval row before the
+        // allocation's metadata or bytes are changed. No ledger lock nests
+        // inside the atomic/directory gate pair.
+        release(b,gate);release(b,roots.atomicGate());
+        Reg interval=reserveIdentityRange(b,rt,b.literal(1),unknown).next(b,unknown);
+        var event=R8NativeOperationEvents.reserveMemory(b,rt,roots,current,site,1,unknown,unknown);
+        acquire(b,roots.atomicGate());acquire(b,gate);
+        Reg actual=lookup(b,table(b,directory,a,failedLocked),id,failedLocked);
+        ImmutableRetirement prepared=prepareScopedImmutableRetirement(b,rt,directory,actual,lifetime,interval,failedLocked);
+        Reg eventRow=R8NativeOperationEvents.memoryRow(b,event,failedLocked);
+        // All matching aliases, inline metadata slice geometry, initialization,
+        // effect and free-list capacity have been checked under the gates.
+        commitScopedImmutableRetirement(b,prepared);
+        R8NativeOperationEvents.publishMemory(b,event,eventRow,R8NativeOperationEvents.FREE,List.of(id,prepared.identity().generation(),prepared.arena().id(),prepared.lower(),prepared.upper(),prepared.arena().charge(),prepared.base(),lifetime),failedLocked);
+        release(b,gate);release(b,roots.atomicGate());b.move(count,add(b,count,b.literal(1)));b.move(index,add(b,index,b.literal(1)));b.jump(scan);
+        b.mark(doneLocked);release(b,gate);release(b,roots.atomicGate());b.jump(complete);
+        b.mark(failedLocked);release(b,gate);release(b,roots.atomicGate());b.jump(unknown);
+        b.mark(complete);return count;
+    }
+
+    private record ImmutableRetirement(AllocationIdentity identity,Arena arena,Reg base,Reg lower,Reg upper,Reg payloadId,
+                                       Table payload,RetireSlices slices,Table descriptors,Table races,Table views,ReturnedExtent returned){}
+    private static Reg immutableKind(R8WordBuilder b,Reg kind){
+        return binary(b,"OR",eq(b,kind,code(b,"TYPE_KIND_CODE","bytes")),eq(b,kind,code(b,"TYPE_KIND_CODE","string")));
+    }
+    private static ImmutableRetirement prepareScopedImmutableRetirement(R8WordBuilder b,Runtime rt,Reg directory,Reg allocation,
+                                                                        Reg lifetime,Reg interval,Label bad){
+        String a="AllocationHeader",d="DescriptorHeader",s="SliceDescriptor",m="InitMapRecord",v="ImmutableViewPayload";
+        expectedField(b,allocation,a,"kind",R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","HEAP"),bad);
+        expectedField(b,allocation,a,"state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),bad);
+        equal(b,field(b,allocation,a,"owner_actor_id"),rt.actor(),bad);equal(b,field(b,allocation,a,"scope_id"),rt.scope(),bad);
+        equal(b,field(b,allocation,a,"lifetime_id"),lifetime,bad);constant(b,field(b,allocation,a,"rights_mask"),1,bad);constant(b,field(b,allocation,a,"alignment_bytes"),1,bad);
+        AllocationIdentity identity=new AllocationIdentity(allocation,field(b,allocation,a,"allocation_id"),field(b,allocation,a,"generation"));
+        nonzero(b,identity.allocationId(),bad);constant(b,identity.generation(),1,bad);
+        Reg size=field(b,allocation,a,"size_bytes"),base=field(b,allocation,a,"physical_base");nonzero(b,size,bad);pointer(b,base,8,bad);
+        Reg payloadOffset=alignDynamic(b,size,b.literal(8),bad),bitmapOffset=checkedAdd(b,payloadOffset,b.literal(R8NativeSidecars.stride(v)),bad);
+        Reg bitmapBytes=add(b,binary(b,"LSHR",size,b.literal(3)),not(b,eq(b,and(b,size,b.literal(7)),b.literal(0))));
+        Reg total=checkedAdd(b,bitmapOffset,bitmapBytes,bad);equal(b,total,field(b,allocation,a,"charged_extent_bytes"),bad);
+        Directory arenas=arenaDirectory(b,rt,bad);Arena storage=arena(b,arenas,field(b,allocation,a,"region_contract_id"),bad);
+        constant(b,storage.kind(),R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","HEAP"),bad);constant(b,storage.state(),R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),bad);
+        equal(b,storage.charge(),field(b,allocation,a,"charge_id"),bad);Reg lower=checkedSubtract(b,base,storage.base(),bad),upper=checkedAdd(b,lower,total,bad);atMost(b,upper,storage.extent(),bad);
+        scopeStorageClear(b,directory,identity,bad,bad);
+        RetireSlices slices=retireSlices(b,directory,identity,arenas,bad);
+        constant(b,slices.cellIds().used(),0,bad);constant(b,slices.cellIds().capacity(),0,bad);constant(b,slices.cellIds().extent(),0,bad);
+        constant(b,slices.leaseIds().used(),0,bad);constant(b,slices.leaseIds().capacity(),0,bad);constant(b,slices.leaseIds().extent(),0,bad);constant(b,slices.known().descriptor(),0,bad);
+        expectedField(b,slices.initRecord(),m,"evidence",R8NativeSidecars.enumCode("ENUM_INIT_EVIDENCE","KNOWN"),bad);
+        equal(b,slices.bitmap().base(),checkedAdd(b,base,bitmapOffset,bad),bad);equal(b,slices.bitmap().used(),bitmapBytes,bad);equal(b,slices.bitmap().capacity(),bitmapBytes,bad);equal(b,slices.bitmap().extent(),bitmapBytes,bad);
+        for(Table slice:List.of(slices.bitmap(),slices.cellIds(),slices.leaseIds()))equal(b,field(b,slice.descriptor(),s,"charge_id"),storage.charge(),bad);
+        initialized(b,directory,new Access(base,b.literal(0),size,allocation,slices.initRecord()),bad);
+        matchingReferences(b,directory,identity,(alias,payload,payloadSlice,path)->b.jump(bad),bad);
+        // Select the real inline immutable payload through protected descriptors,
+        // then prove every live immutable alias is confined to this scope.
+        Table descriptors=table(b,directory,d,bad),types=table(b,directory,"TypeLayoutRecord",bad);Reg cursor=b.literal(0),payloadId=b.literal(0);
+        Label scan=b.label("immutable-retirement-aliases"),next=b.label("immutable-retirement-other-alias"),matched=b.label("immutable-retirement-payload-known"),done=b.label("immutable-retirement-aliases-ready");
+        b.mark(scan);b.branchZero(ult(b,cursor,descriptors.used()),done);Reg descriptor=row(b,descriptors,cursor,bad),kind=field(b,descriptor,d,"value_kind"),state=field(b,descriptor,d,"state");
+        b.branchZero(immutableKind(b,kind),next);constant(b,eq(b,state,code(b,"ENUM_VALUE_STATE","UNKNOWN")),0,bad);b.branchZero(eq(b,state,code(b,"ENUM_VALUE_STATE","LIVE")),next);
+        Reg actualPayload=field(b,descriptor,d,"payload_ref"),payload=fixedPayload(b,directory,descriptor,"IMMUTABLE_VIEW_PAYLOAD",bad);
+        b.branchZero(eq(b,field(b,payload,v,"allocation_id"),identity.allocationId()),next);
+        equal(b,field(b,payload,v,"generation"),identity.generation(),bad);constant(b,field(b,payload,v,"offset"),0,bad);equal(b,field(b,payload,v,"length"),size,bad);
+        equal(b,field(b,descriptor,d,"owner_actor_id"),rt.actor(),bad);equal(b,field(b,descriptor,d,"scope_id"),rt.scope(),bad);
+        Reg type=lookup(b,types,field(b,descriptor,d,"type_registry_index"),bad);equal(b,field(b,type,"TypeLayoutRecord","kind"),kind,bad);constant(b,and(b,field(b,type,"TypeLayoutRecord","lifecycle_flags"),b.literal(128)),0,bad);
+        noCleanupForDescriptor(b,directory,descriptor,bad,bad);
+        b.branchZero(eq(b,payloadId,b.literal(0)),matched);b.move(payloadId,actualPayload);b.mark(matched);equal(b,payloadId,actualPayload,bad);
+        b.mark(next);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(scan);b.mark(done);nonzero(b,payloadId,bad);
+        Table payloadTable=R8NativeGuardLowering.slice(b,directory,payloadId,"IMMUTABLE_VIEW_PAYLOAD",bad);
+        equal(b,payloadTable.base(),checkedAdd(b,base,payloadOffset,bad),bad);constant(b,payloadTable.used(),1,bad);constant(b,payloadTable.capacity(),1,bad);constant(b,payloadTable.extent(),R8NativeSidecars.stride(v),bad);
+        equal(b,field(b,payloadTable.descriptor(),s,"charge_id"),storage.charge(),bad);
+        b.literal(cursor,0);Label payloadScan=b.label("immutable-retirement-payload-aliases"),payloadNext=b.label("immutable-retirement-other-payload"),payloadDone=b.label("immutable-retirement-payload-confined");
+        b.mark(payloadScan);b.branchZero(ult(b,cursor,descriptors.used()),payloadDone);Reg alias=row(b,descriptors,cursor,bad);
+        b.branchZero(eq(b,field(b,alias,d,"payload_ref"),payloadId),payloadNext);nonzero(b,immutableKind(b,field(b,alias,d,"value_kind")),bad);
+        Reg aliasState=field(b,alias,d,"state");constant(b,eq(b,aliasState,code(b,"ENUM_VALUE_STATE","UNKNOWN")),0,bad);
+        b.branchZero(eq(b,aliasState,code(b,"ENUM_VALUE_STATE","LIVE")),payloadNext);equal(b,field(b,alias,d,"scope_id"),rt.scope(),bad);equal(b,field(b,alias,d,"owner_actor_id"),rt.actor(),bad);
+        b.mark(payloadNext);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(payloadScan);b.mark(payloadDone);
+        // Returning the charged span must not release a second live slice
+        // that was never part of the immutable allocation's construction.
+        Table allSlices=table(b,directory,s,bad);Reg bitmapId=field(b,slices.bitmap().descriptor(),s,"slice_id"),end=checkedAdd(b,base,total,bad);b.literal(cursor,0);
+        Label sliceScan=b.label("immutable-retirement-inline-extents"),sliceNext=b.label("immutable-retirement-other-extent"),sliceDone=b.label("immutable-retirement-inline-extents-clear");
+        b.mark(sliceScan);b.branchZero(ult(b,cursor,allSlices.used()),sliceDone);Reg slice=row(b,allSlices,cursor,bad),sliceState=field(b,slice,s,"state"),extent=field(b,slice,s,"backing_extent");
+        b.branchZero(and(b,eq(b,field(b,slice,s,"charge_id"),storage.charge()),not(b,eq(b,extent,b.literal(0)))),sliceNext);
+        Reg sliceBase=field(b,slice,s,"base"),sliceEnd=checkedAdd(b,sliceBase,extent,bad);b.branchZero(and(b,ult(b,base,sliceEnd),ult(b,sliceBase,end)),sliceNext);
+        constant(b,eq(b,sliceState,code(b,"ENUM_ALLOC_STATE","UNKNOWN")),0,bad);
+        b.branchZero(eq(b,sliceState,code(b,"ENUM_ALLOC_STATE","LIVE")),sliceNext);
+        Reg sliceId=field(b,slice,s,"slice_id");nonzero(b,binary(b,"OR",eq(b,sliceId,payloadId),eq(b,sliceId,bitmapId)),bad);
+        b.mark(sliceNext);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(sliceScan);b.mark(sliceDone);
+        // A value may also be copied into an initialized typed cell. A live
+        // such occurrence must not silently outlive this frame's backing.
+        ensureNoStoredImmutableAlias(b,directory,identity,payloadId,descriptors,types,bad);
+        Table leases=table(b,directory,"LeaseRecord",bad);b.literal(cursor,0);
+        Label leaseScan=b.label("immutable-retirement-lease-inventory"),leaseNext=b.label("immutable-retirement-other-lease"),leaseDone=b.label("immutable-retirement-leases-clear");
+        b.mark(leaseScan);b.branchZero(ult(b,cursor,leases.used()),leaseDone);Reg lease=row(b,leases,cursor,bad);
+        b.branchZero(eq(b,field(b,lease,"LeaseRecord","allocation_id"),identity.allocationId()),leaseNext);equal(b,field(b,lease,"LeaseRecord","generation"),identity.generation(),bad);expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","RELEASED"),bad);constant(b,field(b,lease,"LeaseRecord","pin_count"),0,bad);
+        b.mark(leaseNext);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(leaseScan);b.mark(leaseDone);
+        Table races=table(b,directory,"RaceIntervalRecord",bad),views=table(b,directory,"LogicalViewRecord",bad);
+        ReturnedExtent returned=prepareReturn(b,directory,storage,lower,upper,interval,bad,bad);
+        return new ImmutableRetirement(identity,storage,base,lower,upper,payloadId,payloadTable,slices,descriptors,races,views,returned);
+    }
+    private static void ensureNoStoredImmutableAlias(R8WordBuilder b,Reg directory,AllocationIdentity identity,Reg payloadId,
+                                                     Table descriptors,Table types,Label bad){
+        String c="TypedCellRecord",a="AllocationHeader",d="DescriptorHeader";Table cells=table(b,directory,c,bad),allocations=table(b,directory,a,bad);
+        Reg cursor=b.literal(0);Label scan=b.label("immutable-retirement-stored-values"),next=b.label("immutable-retirement-other-cell"),done=b.label("immutable-retirement-no-stored-alias");
+        b.mark(scan);b.branchZero(ult(b,cursor,cells.used()),done);Reg cell=row(b,cells,cursor,bad);
+        constant(b,eq(b,field(b,cell,c,"allocation_id"),identity.allocationId()),0,bad);
+        Reg state=field(b,cell,c,"value_state");constant(b,eq(b,state,code(b,"ENUM_VALUE_STATE","UNKNOWN")),0,bad);
+        b.branchZero(eq(b,state,code(b,"ENUM_VALUE_STATE","VALID")),next);
+        Reg type=lookup(b,types,field(b,cell,c,"type_index"),bad),kind=field(b,type,"TypeLayoutRecord","kind");b.branchZero(immutableKind(b,kind),next);
+        Reg allocation=lookup(b,allocations,field(b,cell,c,"allocation_id"),bad);expectedField(b,allocation,a,"state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),bad);equal(b,field(b,allocation,a,"generation"),field(b,cell,c,"generation"),bad);
+        Reg lo=field(b,cell,c,"lower"),hi=field(b,cell,c,"upper"),size=checkedSubtract(b,hi,lo,bad);constant(b,size,16,bad);atMost(b,hi,field(b,allocation,a,"size_bytes"),bad);
+        Reg base=field(b,allocation,a,"physical_base");pointer(b,base,1,bad);Reg address=checkedAdd(b,base,lo,bad);
+        Reg init=lookup(b,table(b,directory,"InitMapRecord",bad),field(b,allocation,a,"init_bitmap_ref"),bad);equal(b,field(b,init,"InitMapRecord","byte_size"),field(b,allocation,a,"size_bytes"),bad);
+        initialized(b,directory,new Access(address,lo,size,allocation,init),bad);Reg stored=b.literal(0);
+        for(int i=0;i<Long.BYTES;i++)b.move(stored,binary(b,"OR",stored,binary(b,"SHL",loadByte(b,address,i),b.literal(i*8))));
+        b.branchZero(stored,next);Reg descriptor=lookup(b,descriptors,stored,bad);equal(b,field(b,descriptor,d,"value_kind"),kind,bad);constant(b,eq(b,field(b,descriptor,d,"payload_ref"),payloadId),0,bad);
+        b.mark(next);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(scan);b.mark(done);
+    }
+    /** Commit contains no further allocation, lookup, proof, or capacity
+     * branch. The prepared free interval becomes reusable only after every
+     * live alias and all inline metadata are terminal. */
+    private static void commitScopedImmutableRetirement(R8WordBuilder b,ImmutableRetirement prepared){
+        Reg cursor=b.literal(0);Table descriptors=prepared.descriptors();String d=descriptors.kind();
+        Label scan=b.label("immutable-retirement-invalidate-aliases"),next=b.label("immutable-retirement-invalidate-next"),done=b.label("immutable-retirement-aliases-invalidated");
+        b.mark(scan);b.branchZero(ult(b,cursor,descriptors.used()),done);
+        Reg descriptor=add(b,descriptors.base(),binary(b,"MULLO",cursor,b.literal(descriptors.stride())));
+        b.branchZero(and(b,eq(b,field(b,descriptor,d,"payload_ref"),prepared.payloadId()),eq(b,field(b,descriptor,d,"state"),code(b,"ENUM_VALUE_STATE","LIVE"))),next);
+        setField(b,descriptor,d,"state",code(b,"ENUM_VALUE_STATE","INVALIDATED"));
+        b.mark(next);b.move(cursor,add(b,cursor,b.literal(1)));b.jump(scan);b.mark(done);
+        for(Table slice:List.of(prepared.payload(),prepared.slices().bitmap(),prepared.slices().cellIds(),prepared.slices().leaseIds()))
+            setField(b,slice.descriptor(),"SliceDescriptor","state",code(b,"ENUM_ALLOC_STATE","RETIRED"));
+        setField(b,prepared.slices().initRecord(),"InitMapRecord","evidence",code(b,"ENUM_INIT_EVIDENCE","UNKNOWN"));
+        compactAllocationRecords(b,prepared.races(),"allocation_id","generation",prepared.identity());compactAllocationRecords(b,prepared.views(),"allocation_id","generation",prepared.identity());
+        setField(b,prepared.identity().allocation(),"AllocationHeader","state",code(b,"ENUM_ALLOC_STATE","RETIRED"));applyReturn(b,prepared.returned());
+    }
     private record DynamicCells(Reg firstCell,Reg firstPath,Reg cellList,Reg pathBase,Reg count,Reg elementType,long elementSize,long stride,
                                 R8NativeCellLowering.Block cellBlock,R8NativeCellLowering.Block pathBlock){}
     private record DynamicBacking(Allocation allocation,Fit fit,IntervalChange interval,Reg payload,Reg bitmap,Reg bitmapBytes,

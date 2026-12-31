@@ -139,7 +139,7 @@ final class R8InstalledNativeLinkLaunch {
                 &&worker.scope().workerBinding().wire().equals(row.get("binding_ref"))&&operation.equals(row.get("operation_id"))
                 &&store.guardRef(request).wire().equals(row.get("scope_ref")),"Actual native link capacity observation mismatch");
         Path root=Path.of(Json.text(row.get("root")));
-        require(worker.metadataRoot().equals(root)&&R8Policy.stableFileIdentity(root).equals(row.get("root_identity")),"Actual private link root identity mismatch");
+        require(worker.metadataRoot().equals(root)&&R8Policy.stableDirectoryIdentity(root).equals(row.get("root_identity")),"Actual private link root identity mismatch");
         R8MacGuard.HostIsolation isolation=null;
         if(grant.host()==R8Product.Host.MACOS){
             Map<String,Object> mac=Json.object(row.get("mac_isolation"));Map<String,String> refs=new LinkedHashMap<>();

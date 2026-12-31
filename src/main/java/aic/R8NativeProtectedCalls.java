@@ -464,9 +464,20 @@ final class R8NativeProtectedCalls {
         release(b,gate);b.jump(ready);b.mark(failed);release(b,gate);b.jump(unknown);b.mark(ready);
         return new R8NativeFunctionTransport.ExitPrepared(value,origin,receipt.ticket().id(),new Terminal(b.literal(0),proof.observation()));
     }
-    R8NativeScopeRetirement.Outcome retirePlainScope(R8WordBuilder b,NativeContext context,Reg terminalEvidence,Reg cleanupEvidence,Label unknown){
+    R8NativeScopeRetirement.Outcome retirePlainScope(R8WordBuilder b,NativeContext context,Reg terminalEvidence,Reg cleanupEvidence,FunctionEntry entry,List<Slot> arguments,boolean normal,Reg cleanupStatus,Label unknown){
         Receipt receipt=Objects.requireNonNull(enteredReceipts.get(b));
-        return R8NativePrivateFrameStorage.retireEmptyScope(b,context,receipt.root(),terminalEvidence,cleanupEvidence,unknown);
+        if(!normal||!R8NativeStartupBank.entryArguments(entry)||R8NativeStartupBank.protectedCount(entry)==0)return R8NativePrivateFrameStorage.retireEmptyScope(b,context,receipt.root(),terminalEvidence,cleanupEvidence,unknown);
+        // A trusted startup entry with committed normal return custody alone may end
+        // its issued scoped authority. Ordinary private-call receipts cannot authorize it.
+        constant(b,cleanupStatus,0,unknown);equal(b,terminalEvidence,receipt.ticket().id(),unknown);
+        var handle=directory(b,receipt.root(),unknown);Reg gate=handle.gate();Label bad=b.label("startup-authority-retirement-unresolved"),ready=b.label("startup-authority-retirement-admitted");
+        acquire(b,gate);Reg row=R8NativePrivateReceipts.observationRowLocked(b,handle,receipt.ticket(),bad);
+        constant(b,R8NativePrivateReceipts.observationWord(b,row,"source_kind"),R8NativePrivateReceipts.sourceCode(R8NativePrivateReceipts.SourceKind.ADMITTED_STARTUP_ENTRY),bad);
+        equal(b,R8NativePrivateReceipts.currentPhaseLocked(b,handle,receipt.ticket(),bad),R8NativePrivateReceipts.phaseValue(b,Phase.RETURN_CUSTODY_COMMITTED),bad);
+        Reg scope=R8NativePrivateReceipts.observationWord(b,row,"recipient_scope"),lifetime=R8NativePrivateReceipts.observationWord(b,row,"recipient_lifetime"),parent=R8NativePrivateReceipts.observationWord(b,row,"parent_scope"),parentLifetime=R8NativePrivateReceipts.observationWord(b,row,"parent_lifetime");
+        var startup=new R8NativePrivateFrameStorage.StartupExit(entry,arguments,scope,lifetime,parent,parentLifetime);
+        release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        return R8NativePrivateFrameStorage.retireEmptyScope(b,context,receipt.root(),terminalEvidence,cleanupEvidence,startup,unknown);
     }
     R8NativeCallBorrow.ArgumentReceipt returnReceipt(R8WordBuilder b,NativeContext context,Label unknown){
         Receipt receipt=Objects.requireNonNull(enteredReceipts.get(b));var handle=directory(b,receipt.root(),unknown);

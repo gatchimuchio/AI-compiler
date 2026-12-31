@@ -398,13 +398,51 @@ final class R8InstalledRequestAuthority implements R8RequestIntake.SourceAuthori
         Domain domain=domain(ref);R8TypedCore.Type type=domain.types().get(typeId);require(type!=null,"E_TYPE","Input/expected TypeId outside independently fixed domain");
         if(use==ValueUse.INDEPENDENT_EXPECTED){var actual=R8TypedCore.signature(decodeDefinition("Signature",signature.canonicalSignature()),domain.types(),grant.target(),false);var result=actual.resultType();require(result!=null&&result.id().equals(typeId),"E_TYPE","Expected value TypeId differs from independent entry result");}
         else require(signature.actualArguments().stream().anyMatch(p->p.typeId().equals(typeId)),"E_TYPE","Input TypeId outside independently fixed argument signature");
+        if(use==ValueUse.INPUT&&R8NativeEntryInput.supports(type)){
+            var source=R8NativeEntryInput.parseSource(store.readJson(value));
+            R8NativeEntryInput.validateType(source,type);R8NativeEntryInput.validateRoot(source,grant);
+            require(signature.actualArguments().stream().anyMatch(p->p.id().equals(source.parameterId())&&p.typeId().equals(typeId)),"E_TYPE","Protected source parameter differs from independent signature");
+            return ready("Exact independently acquired protected entry request",value,proof(value),ref,signature.signatureRef());
+        }
         byte[] bytes=store.readVerified(value);var limits=R8SymbolCodec.Limits.from(grant.profile());try{
             var decoded=R8SymbolCodec.decodeLiteral(R8SymbolJson.parse(bytes,limits.perFileBytes(),limits.parseDepth(),store::checkpointGuarded),R8Product.SEMANTIC_VERSION,limits,store::checkpointGuarded);
             R8CoreTypes.validateLiteral(type,R8TypedCore.record(decoded),domain.types(),store::checkpointGuarded);
         }catch(R8SymbolJson.Fault e){throw new AicException(e.code(),e.getMessage());}catch(R8TypedCore.Fault e){throw new AicException(e.code(),e.getMessage());}
         return ready("Exact independently acquired typed literal",value,proof(value),ref,signature.signatureRef());
     }
-    @Override public Check initialState(Map<String,Object> declared,SignatureProof signature,ContentRef ref){return "NOT_APPLICABLE".equals(declared.get("state"))?ready("Explicit no initial-state input",signature.signatureRef(),ref):unknown("Managed initial-state admission requires actual typed runtime-state provider");}
+    @Override public Check initialState(Map<String,Object> declared,SignatureProof signature,ContentRef ref){
+        return initialState(declared,signature,ref,List.of());
+    }
+    @Override public Check initialState(Map<String,Object> declared,SignatureProof signature,ContentRef ref,List<Map<String,Object>> arguments){
+        Domain domain=domain(ref);
+        var fixed=R8TypedCore.signature(decodeDefinition("Signature",signature.canonicalSignature()),domain.types(),grant.target(),false);
+        List<R8NativeEntryInput.Binding> bindings=new ArrayList<>();
+        List<ContentRef> evidence=new ArrayList<>(List.of(signature.signatureRef(),ref));
+        Set<String> tokenDomains=new HashSet<>();
+        for(int i=0;i<signature.actualArguments().size();i++){
+            Parameter parameter=signature.actualArguments().get(i);
+            var type=domain.types().get(parameter.typeId());
+            if(!R8NativeEntryInput.supports(type))continue;
+            require(i<fixed.parameters().size()&&"MOVE".equals(fixed.parameters().get(i).passMode())&&i<arguments.size(),"E_INPUT","Protected entry requires direct fixed MOVE parameter");
+            var argument=arguments.get(i);
+            ContentRef sourceRef=ContentRef.read(argument.get("typed_value_ref"));
+            var source=R8NativeEntryInput.parseSource(store.readJson(sourceRef));
+            require(parameter.id().equals(source.parameterId())&&parameter.typeId().equals(source.typeId()),"E_INPUT","Protected entry source does not bind exact parameter");
+            R8NativeEntryInput.validateType(source,type);R8NativeEntryInput.validateRoot(source,grant);
+            if("EFFECT_TOKEN".equals(source.kind()))require(tokenDomains.add(source.effectDomain()),"E_INPUT","Duplicate initial effect token domain");
+            bindings.add(new R8NativeEntryInput.Binding(parameter.id(),parameter.typeId(),sourceRef.sha256()));
+            evidence.add(sourceRef);evidence.add(proof(sourceRef));
+        }
+        if(bindings.isEmpty()){
+            return "NOT_APPLICABLE".equals(declared.get("state"))?ready("Explicit no initial-state input",signature.signatureRef(),ref):unknown("Managed initial-state admission requires actual typed runtime-state provider");
+        }
+        if(!R8NativeEntryInput.isPlan(declared))return unknown("Exact independently acquired protected initial-state input unavailable");
+        ContentRef planRef=ContentRef.read(declared.get("value"));
+        var plan=R8NativeEntryInput.parsePlan(store.readJson(planRef));
+        R8NativeEntryInput.verifyPlan(plan,signature.entryId(),signature.signatureRef(),bindings);
+        evidence.add(planRef);evidence.add(proof(planRef));
+        return ready("Exact protected runtime-entry source and independent input binding",evidence.toArray(ContentRef[]::new));
+    }
     @Override public Check inputOrigin(String kind,ContentRef origin,ContentRef raw,String inputId,boolean ordinaryRaw){
         if(ordinaryRaw&&(kind.equals("FIXTURE")||kind.equals("REPLAY")))throw new AicException("E_INPUT","Ordinary raw user input cannot be replaced with fixture/replay");
         if(!Set.of("USER_INPUT","INDEPENDENT_ADOPTED_INPUT").contains(kind)){

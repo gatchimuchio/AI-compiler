@@ -354,6 +354,7 @@ final class R8LinuxGuard implements Provider {
         R8EffectBroker.Lease serviceLease()throws IOException{return meter.serviceLease();}
         long serviceDeadline(){return meter.serviceDeadline();}
         Map<String,Object> installServiceCallbacks(List<R8LinuxLinkMeter.ServiceCallback> selected,R8LinuxServiceEffects backend)throws IOException{return meter.installServiceCallbacks(selected,backend);}
+        Map<String,Object> installServiceCallbacks(List<R8LinuxLinkMeter.ServiceCallback> selected,R8LinuxServiceEffects backend,List<R8LinuxEntryIssuance.Issued> issued)throws IOException{return meter.installServiceCallbacks(selected,backend,issued);}
         R8GuardChannel.Ref installNativeCall(R8LinuxLinkMeter.NativeCallPlan call)throws IOException{return meter.installNativeCall(call);}
         void installExecutableStartup(R8LinuxStartupCallWitness witness)throws IOException{meter.installExecutableStartup(witness);}
         void installPublicCopyGrants(R8LinuxPublicCopyGrants.Prepared prepared)throws IOException{meter.installPublicCopyGrants(prepared);}

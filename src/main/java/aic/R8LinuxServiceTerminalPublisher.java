@@ -26,7 +26,7 @@ final class R8LinuxServiceTerminalPublisher {
     private final SourceAuthority authority;
     private final Site site;
     private final long deadline;
-    private final boolean fileOpen;
+    private final boolean fileOpen,close;
     private final Ref controlLayout,evidenceLayout,carrierLayout;
     private final Map<String,Object> terminalLayout;
     private final Map<String,Long> ticketWords=new LinkedHashMap<>(),control=new LinkedHashMap<>();
@@ -40,7 +40,7 @@ final class R8LinuxServiceTerminalPublisher {
     private OpenHandle opened;
     private Map<String,Long> openWords;
     private Map<String,Long> inputs;
-    private Ref startIntent;
+    private Ref startIntent,closedHandle;
     private Key key;
     private Ticket ticket;
     private Ref reservation,typedResult,capture,visibility,terminalSource,resource,actualEffects;
@@ -50,12 +50,12 @@ final class R8LinuxServiceTerminalPublisher {
             R8LinuxServiceEffects backend,R8LinuxServiceTerminalBootstrap.Installation installed,Bound bound,SourceAuthority authority,long deadline){
         this.target=Objects.requireNonNull(target);this.lease=Objects.requireNonNull(lease);this.registry=Objects.requireNonNull(registry);
         this.backend=Objects.requireNonNull(backend);this.installed=Objects.requireNonNull(installed);this.bound=Objects.requireNonNull(bound);this.authority=Objects.requireNonNull(authority);this.deadline=deadline;
-        supervisor=target.local().supervisor();site=installed.site();providerBytes=installed.providerImage();fileOpen=site.source().service().equals("io.file.open");
-        require((fileOpen||"io.stream.seek".equals(site.source().service()))&&lease.id.equals(target.local().lease().leaseId()),"Actual Linux seek controller installation differs");
+        supervisor=target.local().supervisor();site=installed.site();providerBytes=installed.providerImage();fileOpen=site.source().service().equals("io.file.open");close=site.source().service().equals("io.handle.close");
+        require((fileOpen||close||"io.stream.seek".equals(site.source().service()))&&lease.id.equals(target.local().lease().leaseId()),"Actual Linux seek controller installation differs");
         supervisor.verifyControllerNativeProof(installed.physicalRegistration());
         terminalLayout=read(site.source().plan().layout());controlLayout=ref(terminalLayout,"control_frame_ref");evidenceLayout=ref(terminalLayout,"evidence_frame_ref");
         carrierLayout=ref(Json.object(terminalLayout.get("normal_projection")),"frame_ref");
-        require(fileOpen||"u64".equals(Json.object(terminalLayout.get("normal_projection")).get("type_id")),"Actual seek normal carrier type differs");
+        require(fileOpen||close||"u64".equals(Json.object(terminalLayout.get("normal_projection")).get("type_id")),"Actual seek normal carrier type differs");
     }
     List<R8LinuxLinkMeter.CallbackRegion> writable(){
         var p=bound.placement();List<R8LinuxLinkMeter.CallbackRegion> ranges=new ArrayList<>();
@@ -93,11 +93,11 @@ final class R8LinuxServiceTerminalPublisher {
         require(phase==0&&source==null,"Actual service terminal reservation cannot be repeated");
         source=Objects.requireNonNull(authority.observe(call,m));verifySource(call);
         inputs=new LinkedHashMap<>(call.arguments());for(String phase:List.of("phase","ticket","event","tag","frame","bitmap"))inputs.remove(phase);
-        R8LinuxServiceEffects.SeekAdmission seek=null;
+        R8LinuxServiceEffects.SeekAdmission seek=null;R8LinuxServiceEffects.CloseAdmission closeAdmission=null;
         if(fileOpen){
             var open=source.open();var admission=open.admission();supervisor.verifyControllerNativeProof(admission.evidence());verifyOpenPath(m);
             openWords=new LinkedHashMap<>(Map.ofEntries(Map.entry("root_identity",identity(m)),Map.entry("namespace_guard",identity(m)),Map.entry("root_policy",identity(m)),Map.entry("rights_evidence",identity(m)),Map.entry("root_handle",open.rootHandle()),Map.entry("root_generation",open.rootGeneration()),Map.entry("root_scope",open.rootScope()),Map.entry("root_lifetime",open.rootLifetime()),Map.entry("file_type_index",open.handleTypeIndex()),Map.entry("token_domain",source.domain()),Map.entry("token_sequence",source.sequence()),Map.entry("token_predecessor",source.predecessor()),Map.entry("path_limit",4095L),Map.entry("component_limit",4095L),Map.entry("path_address",open.pathAddress()),Map.entry("path_length",(long)open.relative().length),Map.entry("path_extent",open.pathExtent()),Map.entry("parent_identity",identity(m)),Map.entry("path_evidence",identity(m)),Map.entry("exists",admission.target()==null?0L:1L),Map.entry("regular_file",admission.target()==null?0L:1L),Map.entry("target_identity",admission.target()==null?0L:identity(m)),Map.entry("target_generation",admission.target()==null?0L:identity(m)),Map.entry("target_guard",admission.target()==null?0L:identity(m))));
-        }else{offset=call.word("offset");origin=call.word("origin");seek=backend.inspectSeek(source.handle(),source.effect(),origin(call),deadline);}
+        }else if(close)closeAdmission=backend.inspectClose(source.handle(),source.effect(),deadline);else{offset=call.word("offset");origin=call.word("origin");seek=backend.inspectSeek(source.handle(),source.effect(),origin(call),deadline);}
         require(Arrays.equals(providerBytes,read(m,installed.providerRow().address().longValueExact(),providerBytes.length)),"Actual protected provider row changed before reservation");
         require(site.tickets().capacity()>0&&site.receipts().capacity()>=24,"Actual terminal receipt population insufficient");
         // The initial ticket-owned backing is provisioned once. A later
@@ -110,7 +110,7 @@ final class R8LinuxServiceTerminalPublisher {
         Map<String,Object> evidence=proof("ACTUAL_NATIVE_SERVICE_TERMINAL_TICKET_RESERVATION");
         evidence.putAll(Json.obj("actual_provider_registration_ref",installed.physicalRegistration().wire(),"typed_ir_ref",source.typedIr().wire(),"service_binding_ref",serviceBinding().wire(),"actual_semantic_site_catalog_ref",target.local().startupSources().catalog().wire(),"actual_service_site",source.siteIdentity(),"actual_effect_id",source.effect().effectId(),"actual_effect_resource_id",source.effect().resourceId(),"actual_service_start_unobserved",true,"actual_ticket_backing_verified",true,"actual_directory_generation",s(installed.directoryGeneration()),"actual_receipt_table_generation",s(site.receipts().generation()),"actual_source_ref",source.evidence().wire(),"actual_handle_descriptor",s(source.handleDescriptor()),"actual_effect_token",s(source.token())));
         if(fileOpen){var actual=source.open().admission();evidence.putAll(Json.obj("actual_open_admission_ref",actual.evidence().wire(),"actual_file_slot",actual.fileSlot(),"actual_relative_path_sha256",actual.pathSha256(),"actual_file_root_identity",actual.rootIdentity(),"actual_open_mode",source.open().mode().name(),"actual_open_admission_identities",openWords));}
-        else evidence.putAll(Json.obj("actual_seek_admission_ref",seek.evidence().wire(),"actual_file_slot",seek.fileSlot(),"actual_owned_service_handle",Json.obj("id",source.handle().id().toString(),"generation",source.handle().generation().toString())));
+        else evidence.putAll(Json.obj(close?"actual_close_admission_ref":"actual_seek_admission_ref",close?closeAdmission.evidence().wire():seek.evidence().wire(),"actual_file_slot",close?closeAdmission.fileSlot():seek.fileSlot(),"actual_owned_service_handle",Json.obj("id",source.handle().id().toString(),"generation",source.handle().generation().toString())));
         if(source.predecessorRef()!=null)evidence.putAll(Json.obj("actual_predecessor_ref",source.predecessorRef().wire(),"actual_predecessor_event_id",s(source.predecessor()),"actual_predecessor_birth_or_handoff_verified",false));
         reservation=supervisor.retainMetadata("linux-native-service-ticket-reservation",evidence);
         long cap=Math.min(65536,target.local().binding().grant().profile().cap("per_file_bytes"));
@@ -129,7 +129,7 @@ final class R8LinuxServiceTerminalPublisher {
         transition(m,"RESERVED",Map.of());
         setProvider(m,"ticket_used",1);
         out.putAll(Map.ofEntries(Map.entry("ticket_id",id),Map.entry("ticket_generation",generation),Map.entry("provider_admission",providerAdmission),Map.entry("reservation_receipt",reservationId),Map.entry("retention_ticket",retention)));
-        if(fileOpen)out.putAll(openWords);else out.putAll(Map.of("handle_generation",source.handle().generation().longValueExact(),"serialized",1L,"seekable",1L,"cursor",seek.cursor(),"max_dispatches",1L));
+        if(fileOpen)out.putAll(openWords);else out.putAll(Map.of("handle_generation",source.handle().generation().longValueExact(),"serialized",1L,"seekable",1L,"cursor",close?0L:seek.cursor(),"max_dispatches",1L));
         return reservation;
     }
     private void verifySource(Invocation call){
@@ -184,6 +184,9 @@ final class R8LinuxServiceTerminalPublisher {
         if(fileOpen){
             require(Boolean.TRUE.equals(result.facts().get("handle_issued"))&&Boolean.TRUE.equals(result.facts().get("created"))==(source.open().mode()==R8LinuxServiceEffects.OpenMode.CREATE_NEW_RW)&&Boolean.TRUE.equals(result.facts().get("truncated"))==(source.open().mode()==R8LinuxServiceEffects.OpenMode.TRUNCATE_EXISTING_W),"Actual completed file open effects differ from requested mode");
             var handle=Json.object(result.facts().get("owned_handle"));require(key.ticket().toString().equals(handle.get("id"))&&key.generation().toString().equals(handle.get("generation")),"Actual file descriptor custody differs from the ticket");
+        }else if(close){
+            require(Boolean.TRUE.equals(result.facts().get("actual_handle_closed"))&&Boolean.TRUE.equals(result.facts().get("actual_flush_completed"))&&"0".equals(result.facts().get("actual_unbuffered_pending_bytes"))&&"0".equals(result.facts().get("actual_written_bytes")),"Actual completed close or unbuffered flush observation differs");
+            closedHandle=authority.retireClosedHandle(source,result,m);supervisor.verifyControllerNativeProof(closedHandle);
         }else{
             require(Boolean.TRUE.equals(result.facts().get("actual_position_known"))&&Boolean.TRUE.equals(result.facts().get("actual_cursor_committed"))&&Boolean.TRUE.equals(result.facts().get("actual_origin_base_known")),"Actual completed seek cursor/position evidence unavailable");
             position=Long.parseLong(Json.text(result.facts().get("actual_position")));originBase=Long.parseLong(Json.text(result.facts().get("actual_origin_base")));
@@ -198,10 +201,10 @@ final class R8LinuxServiceTerminalPublisher {
         transitionObservation=identity(m);
         receipt(m,"EVENT_IDENTITY_PUBLICATION",identity(m),event,startIntent,null,true);
         Registered started=receipt(m,"START",identity(m),event,terminalSource,null,true);control.put("start_observation_id",started.bindingId().longValueExact());transition(m,"START_OBSERVED",Map.of());
-        actualEffects=terminalSource;resource=supervisor.retainMetadata("linux-native-seek-resource-settlement",with("ACTUAL_LINUX_NATIVE_SERVICE_RESOURCE_SETTLEMENT","actual_kernel_terminal_ref",terminalSource.wire(),"actual_token_settlement_ref",successor.evidence().wire(),"actual_observation_reservation_ref",ticket.reservation().wire(),"actual_opened_handle_ref",fileOpen?opened.evidence().wire():null));
+        actualEffects=terminalSource;resource=supervisor.retainMetadata("linux-native-seek-resource-settlement",with("ACTUAL_LINUX_NATIVE_SERVICE_RESOURCE_SETTLEMENT","actual_kernel_terminal_ref",terminalSource.wire(),"actual_token_settlement_ref",successor.evidence().wire(),"actual_observation_reservation_ref",ticket.reservation().wire(),"actual_opened_handle_ref",fileOpen?opened.evidence().wire():null,"actual_closed_handle_ref",close?closedHandle.wire():null));
         receipt(m,"ACTUAL_EFFECTS",identity(m),event,terminalSource,actualEffects,true);
         receipt(m,"ACTUAL_RESOURCE",identity(m),event,resource,resource,true);
-        receipt(m,"RESULT_CUSTODY",identity(m),event,fileOpen?opened.evidence():successor.evidence(),null,true);
+        receipt(m,"RESULT_CUSTODY",identity(m),event,fileOpen?opened.evidence():close?closedHandle:successor.evidence(),null,true);
         initialiseCarrier(m);
         receipt(m,"TYPED_RESULT",identity(m),event,typedResult,typedResult,true);
         receipt(m,"TERMINAL",identity(m),event,terminalSource,null,true);
@@ -213,43 +216,52 @@ final class R8LinuxServiceTerminalPublisher {
         receipt(m,"TERMINAL_COMMIT",commit,event,coherent,null,true);
         transition(m,"TERMINAL_COMMITTED",Map.of("terminal_commit_receipt_id",commit));
         out.putAll(Map.of("start_status",0L,"disposition",0L,"observation",transitionObservation,"terminal_completion",0L,"terminal_observation",transitionObservation,"settlement_verified",0L));
-        if(fileOpen)out.putAll(openWords);else out.putAll(Map.of("position_known",1L,"position",position,"origin_base_known",1L,"origin_base",originBase,"cursor_committed",0L));
+        if(fileOpen)out.putAll(openWords);else if(close)out.putAll(Map.of("flush_state",1L,"delivered_known",1L,"delivered",0L,"close_state",1L,"cursor_committed",0L));else out.putAll(Map.of("position_known",1L,"position",position,"origin_base_known",1L,"origin_base",originBase,"cursor_committed",0L));
         return coherent;
     }
     private Map<String,Long> evidence(long commit){
         Map<String,Long> values=new LinkedHashMap<>(ticketWords);
-        values.putAll(Map.ofEntries(Map.entry("format_version",1L),Map.entry("terminal_observation_id",transitionObservation),Map.entry("effect_event_id",event),Map.entry("event_sequence",source.ordinal()),Map.entry("start_code",R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION","STARTED")),Map.entry("outcome_tag",0L),Map.entry("observed_state",1L),Map.entry("progress",2L),Map.entry("original_token_id",source.token()),Map.entry("original_sequence",source.sequence()),Map.entry("original_predecessor",source.predecessor()),Map.entry("original_state",successor.originalState()),Map.entry("effect_domain",source.domain()),Map.entry("continuation_code",2L),Map.entry("continuation_token_id",successor.token()),Map.entry("error_word_count",(long)Json.array(Json.object(terminalLayout.get("error_projection")).get("piece_map")).size()),Map.entry("detail_kind",fileOpen?1L:2L),Map.entry("detail_word_count",0L),Map.entry("count_unit_code",site.countUnit()),Map.entry("authority_receipt_id",rid("AUTHORITY")),Map.entry("start_observation_receipt_id",rid("START")),Map.entry("actual_effects_receipt_id",rid("ACTUAL_EFFECTS")),Map.entry("actual_resource_receipt_id",rid("ACTUAL_RESOURCE")),Map.entry("typed_result_receipt_id",rid("TYPED_RESULT")),Map.entry("result_custody_receipt_id",rid("RESULT_CUSTODY")),Map.entry("result_carrier_kind",2L),Map.entry("result_carrier_identity",backing(Role.CARRIER_FRAME).region().allocation().allocation()),Map.entry("result_carrier_generation",backing(Role.CARRIER_FRAME).region().allocation().generation()),Map.entry("service_observation_retention_ticket_id",key.retentionTicket().longValueExact()),Map.entry("provider_terminal_commit_receipt_id",commit),Map.entry("error_projection_identity",site.errorProjection()),Map.entry("result_carrier_layout_identity",site.normalLayout()),Map.entry("result_type_registry_index",carrierType()),Map.entry("result_projection_identity",site.normalProjection()),Map.entry("carrier_observation_receipt_id",rid("TYPED_RESULT")),Map.entry("input_values_receipt_id",rid("INPUT_VALUES")),Map.entry("terminal_observation_source_receipt_id",rid("TERMINAL_SOURCE_OBSERVATION"))));
+        values.putAll(Map.ofEntries(Map.entry("format_version",1L),Map.entry("terminal_observation_id",transitionObservation),Map.entry("effect_event_id",event),Map.entry("event_sequence",source.ordinal()),Map.entry("start_code",R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION","STARTED")),Map.entry("outcome_tag",0L),Map.entry("observed_state",1L),Map.entry("progress",2L),Map.entry("original_token_id",source.token()),Map.entry("original_sequence",source.sequence()),Map.entry("original_predecessor",source.predecessor()),Map.entry("original_state",successor.originalState()),Map.entry("effect_domain",source.domain()),Map.entry("continuation_code",2L),Map.entry("continuation_token_id",successor.token()),Map.entry("error_word_count",(long)Json.array(Json.object(terminalLayout.get("error_projection")).get("piece_map")).size()),Map.entry("detail_kind",fileOpen?1L:close?4L:2L),Map.entry("detail_word_count",close?1L:0L),Map.entry("count_unit_code",site.countUnit()),Map.entry("authority_receipt_id",rid("AUTHORITY")),Map.entry("start_observation_receipt_id",rid("START")),Map.entry("actual_effects_receipt_id",rid("ACTUAL_EFFECTS")),Map.entry("actual_resource_receipt_id",rid("ACTUAL_RESOURCE")),Map.entry("typed_result_receipt_id",rid("TYPED_RESULT")),Map.entry("result_custody_receipt_id",rid("RESULT_CUSTODY")),Map.entry("result_carrier_kind",2L),Map.entry("result_carrier_identity",backing(Role.CARRIER_FRAME).region().allocation().allocation()),Map.entry("result_carrier_generation",backing(Role.CARRIER_FRAME).region().allocation().generation()),Map.entry("service_observation_retention_ticket_id",key.retentionTicket().longValueExact()),Map.entry("provider_terminal_commit_receipt_id",commit),Map.entry("error_projection_identity",site.errorProjection()),Map.entry("result_carrier_layout_identity",site.normalLayout()),Map.entry("result_type_registry_index",carrierType()),Map.entry("result_projection_identity",site.normalProjection()),Map.entry("carrier_observation_receipt_id",rid("TYPED_RESULT")),Map.entry("input_values_receipt_id",rid("INPUT_VALUES")),Map.entry("terminal_observation_source_receipt_id",rid("TERMINAL_SOURCE_OBSERVATION"))));
+        if(close)values.putAll(Map.of("count_present",1L,"actual_count",0L,"close_flush_present",1L));
         return values;
     }
     private long carrierType(){return R8Budget.unsigned(Json.object(Json.array(read(carrierLayout).get("slots")).get(0)).get("type_registry_index"));}
     private void initialiseCarrier(R8LinuxLinkMeter.CallbackAccess m)throws IOException{
         Map<String,Object> shape=read(carrierLayout);List<Object> slots=Json.array(shape.get("slots"));require(slots.size()==1,"Actual typed carrier slot population differs");
         var slot=Json.object(slots.get(0));
-        if(fileOpen){
+        if(fileOpen||close){
             Backing frame=backing(Role.CARRIER_FRAME),bitmap=backing(Role.CARRIER_BITMAP);
             byte[] old=readBacking(m,Role.CARRIER_FRAME),oldBitmap=readBacking(m,Role.CARRIER_BITMAP),bytes=new byte[old.length],bits=new byte[oldBitmap.length];
             require(old.length==R8Budget.unsigned(shape.get("total_bytes"))&&oldBitmap.length==R8Budget.unsigned(shape.get("init_bitmap_bytes"))&&R8Budget.unsigned(shape.get("payload_start"))==64,"Actual opened-file typed carrier extent differs");
             ByteBuffer b=buffer(bytes);b.putLong(0,64L<<32|1);System.arraycopy(HexFormat.of().parseHex(carrierLayout.sha256()),0,bytes,8,32);b.putLong(40,old.length-64L).putLong(48,address(bitmap)).putLong(56,target.local().binding().runtime().runtimeInstance());
             int active=0;
             for(Object raw:Json.array(slot.get("pieces"))){
-                var piece=Json.object(raw);var path=Json.array(piece.get("path")).stream().map(Json::object).toList();require(path.size()==1,"Actual OpenedFile variant piece path differs");
-                long value;if("VARIANT_TAG".equals(path.get(0).get("kind"))){value=source.open().mode().ordinal();active|=1;}
-                else if("VARIANT_PAYLOAD".equals(path.get(0).get("kind"))&&source.open().mode().name().equals(path.get(0).get("id"))){value=opened.descriptor();active|=2;}
-                else continue;
+                var piece=Json.object(raw);var path=Json.array(piece.get("path")).stream().map(Json::object).toList();
+                Long value=normalPiece(path);if(value==null)continue;active++;
                 int offset=Math.toIntExact(R8Budget.unsigned(piece.get("offset_bytes"))),width=Math.toIntExact(R8Budget.unsigned(piece.get("bit_width"))),count=(width+7)/8;
-                require(width>0&&width<=64&&offset>=64&&offset<=bytes.length-count,"Actual OpenedFile carrier piece extent differs");
+                require(width>0&&width<=64&&offset>=64&&offset<=bytes.length-count,"Actual service carrier piece extent differs");
                 for(int i=0;i<count;i++){bytes[offset+i]=(byte)(value>>>(8*i));int bit=offset-64+i;bits[bit/8]|=(byte)(1<<(bit&7));}
             }
-            require(active==3,"Actual OpenedFile carrier active pieces unavailable");write(m,address(frame),old,bytes);write(m,address(bitmap),oldBitmap,bits);
+            require(active==(fileOpen?2:5),"Actual service carrier active pieces unavailable");write(m,address(frame),old,bytes);write(m,address(bitmap),oldBitmap,bits);
         }else{
             require("u64".equals(slot.get("type_id"))&&Json.array(slot.get("pieces")).size()==1,"Actual seek typed carrier is not an exact u64");
             writeFrame(m,carrierLayout,Role.CARRIER_FRAME,Role.CARRIER_BITMAP,Map.of(Json.text(slot.get("logical_id")),position));
         }
         Ref frame=supervisor.retainNativeWitnessBytes("linux-native-service-normal-carrier","application/octet-stream",readBacking(m,Role.CARRIER_FRAME));
         Ref bitmap=supervisor.retainNativeWitnessBytes("linux-native-service-normal-carrier-bitmap","application/octet-stream",readBacking(m,Role.CARRIER_BITMAP));
-        Map<String,Object> actual=with(fileOpen?"ACTUAL_LINUX_NATIVE_OPENED_FILE_TYPED_RESULT":"ACTUAL_LINUX_NATIVE_SEEK_TYPED_RESULT","type_id",slot.get("type_id"),"actual_layout_ref",carrierLayout.wire(),"actual_frame_ref",frame.wire(),"actual_bitmap_ref",bitmap.wire(),"actual_kernel_terminal_ref",terminalSource.wire());
-        if(fileOpen)actual.putAll(Json.obj("actual_open_mode",source.open().mode().name(),"actual_handle_descriptor",s(opened.descriptor()),"actual_issued_handle_ref",opened.evidence().wire()));else actual.put("actual_position",s(position));
+        Map<String,Object> actual=with(fileOpen?"ACTUAL_LINUX_NATIVE_OPENED_FILE_TYPED_RESULT":close?"ACTUAL_LINUX_NATIVE_CLOSED_FILE_TYPED_RESULT":"ACTUAL_LINUX_NATIVE_SEEK_TYPED_RESULT","type_id",slot.get("type_id"),"actual_layout_ref",carrierLayout.wire(),"actual_frame_ref",frame.wire(),"actual_bitmap_ref",bitmap.wire(),"actual_kernel_terminal_ref",terminalSource.wire());
+        if(fileOpen)actual.putAll(Json.obj("actual_open_mode",source.open().mode().name(),"actual_handle_descriptor",s(opened.descriptor()),"actual_issued_handle_ref",opened.evidence().wire()));else if(close)actual.putAll(Json.obj("actual_close_completed",true,"actual_delivered_count","0","actual_closed_handle_ref",closedHandle.wire()));else actual.put("actual_position",s(position));
         typedResult=supervisor.retainMetadata("linux-native-service-typed-result",actual);
+    }
+    private Long normalPiece(List<Map<String,Object>> path){
+        if(fileOpen){require(path.size()==1,"Actual OpenedFile variant piece path differs");if("VARIANT_TAG".equals(path.get(0).get("kind")))return (long)source.open().mode().ordinal();if("VARIANT_PAYLOAD".equals(path.get(0).get("kind"))&&source.open().mode().name().equals(path.get(0).get("id")))return opened.descriptor();return null;}
+        if(close){
+            List<Object> ids=path.stream().map(p->p.get("id")).toList();String last=Json.text(path.get(path.size()-1).get("kind"));
+            if("VARIANT_TAG".equals(last)&&((ids.size()==2&&Set.of("close_completed","flush").contains(ids.get(0)))||(ids.size()==4&&"flush".equals(ids.get(0))&&"SOME".equals(ids.get(1))&&Set.of("flush_completed","delivered_count").contains(ids.get(2)))))return 1L;
+            if(ids.equals(List.of("flush","SOME","delivered_count","SOME"))&&"VARIANT_PAYLOAD".equals(last))return 0L;
+            throw blocked("Actual CloseObservation carrier contains unexpected piece");
+        }
+        require(path.isEmpty(),"Actual seek payload piece geometry differs");return position;
     }
     private Ref claim(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
         sameOccurrence(call,"TERMINAL_COMMITTED");require(call.word("event")==event&&call.word("tag")==0,"Actual typed claim event or result arm differs");
@@ -329,20 +341,17 @@ final class R8LinuxServiceTerminalPublisher {
         var proof=read(actual);byte[] frame=supervisor.readNativeAdmissionBytes(Ref.read(proof.get("actual_frame_ref"))),bitmap=supervisor.readNativeAdmissionBytes(Ref.read(proof.get("actual_bitmap_ref")));
         Map<String,Object> shape=read(ref(read(site.source().plan().helper()),"result_layout_ref"));
         byte[] expectedBitmap=new byte[bitmap.length];require(R8Budget.unsigned(shape.get("payload_start"))==64,"Actual seek result payload geometry differs");
-        int observed=0;for(Object item:Json.array(shape.get("slots"))){var slot=Json.object(item);for(Object raw:Json.array(slot.get("pieces"))){var piece=Json.object(raw);var path=Json.array(piece.get("path")).stream().map(Json::object).toList();int member=0;long expected=0;
-            if(path.size()==2&&"outcome".equals(path.get(0).get("id"))&&"VARIANT_TAG".equals(path.get(1).get("kind")))member=1;
-            else if(!fileOpen&&path.size()==2&&"outcome".equals(path.get(0).get("id"))&&"COMPLETED".equals(path.get(1).get("id"))){member=2;expected=position;}
-            else if(fileOpen&&path.size()==3&&"outcome".equals(path.get(0).get("id"))&&"COMPLETED".equals(path.get(1).get("id"))){
-                if("VARIANT_TAG".equals(path.get(2).get("kind"))){member=2;expected=source.open().mode().ordinal();}
-                else if("VARIANT_PAYLOAD".equals(path.get(2).get("kind"))&&source.open().mode().name().equals(path.get(2).get("id"))){member=16;expected=opened.descriptor();}
+        Set<String> observed=new HashSet<>();int count=0;
+        for(Object item:Json.array(shape.get("slots"))){var slot=Json.object(item);for(Object raw:Json.array(slot.get("pieces"))){var piece=Json.object(raw);var path=Json.array(piece.get("path")).stream().map(Json::object).toList();Long expected=null;
+            if(path.size()==2&&"outcome".equals(path.get(0).get("id"))&&"VARIANT_TAG".equals(path.get(1).get("kind")))expected=0L;
+            else if(path.size()>=2&&"outcome".equals(path.get(0).get("id"))&&"COMPLETED".equals(path.get(1).get("id")))expected=normalPiece(path.subList(2,path.size()));
+            else if(path.size()==2&&"continuation".equals(path.get(0).get("id"))&&"VARIANT_TAG".equals(path.get(1).get("kind")))expected=0L;
+            else if(path.size()==2&&"continuation".equals(path.get(0).get("id"))&&"AVAILABLE".equals(path.get(1).get("id")))expected=successor.token();
+            if(expected!=null){
+                require(observed.add(Archive.sha256(Json.canonicalBytes(path,8192)))&&pieceWord(frame,bitmap,piece)==expected,"Actual canonical service capture value differs");count++;
+                int offset=Math.toIntExact(R8Budget.unsigned(piece.get("offset_bytes")))-64,size=(Math.toIntExact(R8Budget.unsigned(piece.get("bit_width")))+7)/8;for(int i=offset;i<offset+size;i++)expectedBitmap[i/8]|=(byte)(1<<(i&7));
             }
-            else if(path.size()==2&&"continuation".equals(path.get(0).get("id"))&&"VARIANT_TAG".equals(path.get(1).get("kind")))member=4;
-            else if(path.size()==2&&"continuation".equals(path.get(0).get("id"))&&"AVAILABLE".equals(path.get(1).get("id"))){member=8;expected=successor.token();}
-            if(member!=0){
-                require((observed&member)==0&&pieceWord(frame,bitmap,piece)==expected,"Actual canonical seek capture value differs");observed|=member;
-                int offset=Math.toIntExact(R8Budget.unsigned(piece.get("offset_bytes")))-64,count=(Math.toIntExact(R8Budget.unsigned(piece.get("bit_width")))+7)/8;for(int i=offset;i<offset+count;i++)expectedBitmap[i/8]|=(byte)(1<<(i&7));
-            }
-        }}require(observed==(fileOpen?31:15)&&Arrays.equals(expectedBitmap,bitmap),"Actual canonical seek capture initialized piece population differs");
+        }}require(count==(fileOpen?5:close?8:4)&&Arrays.equals(expectedBitmap,bitmap),"Actual canonical service capture initialized piece population differs");
     }
     private static long pieceWord(byte[] frame,byte[] bitmap,Map<String,Object> piece){int at=Math.toIntExact(R8Budget.unsigned(piece.get("offset_bytes"))),width=Math.toIntExact(R8Budget.unsigned(piece.get("bit_width"))),size=(width+7)/8;require(width>0&&width<=64&&at>=64&&at<=frame.length-size,"Actual typed capture piece outside frame");long value=0;for(int i=0;i<size;i++){int bit=at-64+i;require((bitmap[bit/8]&(1<<(bit&7)))!=0,"Actual typed capture active piece uninitialized");value|=(long)(frame[at+i]&255)<<(8*i);}return value;}
     private void verifyPublicationBytes(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Ref actual)throws IOException{

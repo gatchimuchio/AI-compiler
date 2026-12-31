@@ -67,6 +67,9 @@ final class R8EffectBroker {
     record Usage(long uses, long bytes) {
         Usage { if (uses < 0 || bytes < 0) throw invalid("Negative actual effect usage"); }
     }
+    /** Rooted file entry reservation. writeSlot selects an artifact output with
+     * a guarded write receipt; typed service effects use their actual service
+     * receipts and the same cumulative rooted file ledger. access governs permission. */
     record FileAllowance(String slotId, Path path, R8Policy.RootAccess access, boolean existing,
                          Set<String> coveringRoots, long maximumEntries, boolean writeSlot) {
         FileAllowance {

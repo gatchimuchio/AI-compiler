@@ -574,6 +574,21 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
     }
     synchronized Path nativeAdmissionPath(R8GuardChannel.Ref ref){verifyReference(ref,controller);return requireEntry(ref).item().path();}
     synchronized void verifyNativeAdmissionReference(R8GuardChannel.Ref ref){verifyReference(ref,controller);}
+    synchronized R8GuardChannel.Ref requireNativeAcquiredInput(R8GuardChannel.Ref source){
+        verifyNativeAdmissionReference(source);
+        R8GuardChannel.Ref acquisition=sourceAcquisitions.get(source);
+        if(acquisition==null)throw blocked("Actual independent native input acquisition unavailable");
+        verifyControllerNativeProof(acquisition);
+        Map<String,Object> actual=readNativeAdmissionContent(acquisition);
+        same("ACTUAL_GUARDED_SOURCE_ACQUISITION",actual.get("kind"),"Actual native input acquisition kind");
+        same("OBSERVED",actual.get("state"),"Actual native input acquisition state");
+        same(controller.identity(),actual.get("identity"),"Actual native input run");
+        same(controller.authorization().wire(),actual.get("authorization_ref"),"Actual native input authorization");
+        same(binding.wire(),actual.get("binding_ref"),"Actual native input worker binding");
+        same(source.wire(),actual.get("source_ref"),"Actual native input source occurrence");
+        same(source.sha256(),actual.get("sha256"),"Actual native input digest");
+        return acquisition;
+    }
     synchronized void verifyControllerNativeProof(R8GuardChannel.Ref ref){
         if(!controllerProducedMetadata.contains(ref))throw blocked("Actual native authority proof is not a controller-produced occurrence");verifyReference(ref,controller);
     }
@@ -1470,7 +1485,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         }
         R8GuardChannel.Ref retained=retainMetadata("native-link-capacity",Json.obj("schema","AIC.NativeLinkCapacity/1","identity",scope.identity(),
                 "binding_ref",scope.workerBinding().wire(),"operation_id",operation,"scope_ref",requested.wire(),
-                "root",root.toString(),"root_identity",R8Policy.stableFileIdentity(root),"remaining",remaining,
+                "root",root.toString(),"root_identity",R8Policy.stableDirectoryIdentity(root),"remaining",remaining,
                 "wall_ms",Long.toString(wall),"cpu_ms",Long.toString(cpu),"rss_bytes",Long.toString(allowance.rssBytes()),
                 "process_limit",Integer.toString(processLimit),"file_entries_available",Long.toString(budget.remainingFileEntries(grant.coveringRootIdentities(R8Policy.RootAccess.CREATE_PRIVATE,root,true))),"mac_isolation",mac));
         return ack(q,Json.obj("observation_ref",retained.wire()),retained);
@@ -1506,7 +1521,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         }
         R8GuardChannel.Ref retained=retainMetadata("native-run-capacity",Json.obj("schema","AIC.NativeRunCapacity/1","identity",scope.identity(),
                 "binding_ref",scope.workerBinding().wire(),"operation_id",operation,"scope_ref",requested.wire(),"stage_ref",stageRef.wire(),
-                "root",root.toString(),"root_identity",R8Policy.stableFileIdentity(root),"remaining",remaining,
+                "root",root.toString(),"root_identity",R8Policy.stableDirectoryIdentity(root),"remaining",remaining,
                 "wall_ms",Long.toString(wall),"cpu_ms",Long.toString(allowance.cpuMs()),"rss_bytes",Long.toString(allowance.rssBytes()),
                 "process_limit",Integer.toString(processLimit),"file_entries_available",Long.toString(budget.remainingFileEntries(grant.coveringRootIdentities(R8Policy.RootAccess.CREATE_PRIVATE,root,true))),"mac_isolation",mac));
         return ack(q,Json.obj("observation_ref",retained.wire()),retained);

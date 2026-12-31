@@ -234,6 +234,10 @@ final class R8CoreFlow {
                 if(def.kind()==ValueKind.PARAMETER){RecordValue attrs=record(def.syntax().field("attributes")),binding=record(attrs.field("binding"));if(text(binding,"kind").equals("FIXED")){
                     ParamSpec parameter=function.signature().parameters().stream().filter(p->p.id().equals(text(binding,"signature_param_id"))).findFirst().orElse(null);
                     if(parameter!=null&&Set.of("BORROW","SHARE_SYNC").contains(parameter.passMode())){guard(terminal,id,"Terminate actual call-scoped parameter lease",true);continue;}
+                    if(parameter!=null&&parameter.passMode().equals("MOVE")&&cause.equals("NORMAL_RETURN")&&def.type().kind()==TypeKind.CAPABILITY_HANDLE&&"ROOT".equals(def.type().field("kind_id"))
+                            &&seq(graph.module().field("entrypoints")).stream().map(R8TypedCore::record).anyMatch(entry->function.id().equals(text(entry,"id")))){
+                        guard(terminal,id,"End the exact trusted startup ROOT authority in its original actor scope after normal return and external ownership settlement",true);continue;
+                    }
                 }}
                 Node origin=function.nodes().get(id);if(origin!=null&&origin.opId().equals("alloc")&&text(origin.attributes(),"kind").equals("STACK")){guard(terminal,id,"Release actual frame-owned stack storage at frame exit",true);continue;}
                 if(origin!=null&&origin.opId().equals("cleanup.register")&&set(record(origin.attributes().field("condition")),"on_exit").contains(cause)){guard(terminal,id,"Execute matching registered cleanup entry once at actual exit",true);continue;}

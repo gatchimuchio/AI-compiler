@@ -46,6 +46,7 @@ final class R8NativeSsaCarrier {
     /** Exact validated carrier and, for actor handles, its actual pinned protected registry row. */
     record BoundaryCarrier(Reg identity,Reg descriptor,Reg payload,FunctionGrant function,CapabilityGrant capability,ActorGrant actor,Reg actorRow,TokenGrant token){}
     interface Authority {
+        default boolean supportsCarrier(Type type){return true;}
         FunctionGrant function(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,IdentityCurrent current,Label unavailable,Label denied,Label unknown);
         RawGrant raw(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,IdentityCurrent current,Label unavailable,Label denied,Label unknown);
         CapabilityGrant capability(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,IdentityCurrent current,Label unavailable,Label denied,Label unknown);
@@ -62,7 +63,7 @@ final class R8NativeSsaCarrier {
     /** The caller has observed the exact current typed cell under access/ownership guards; a MOVE may consume only this stored owner. */
     static Reg validateStored(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,Authority authority,Reg storedCell,Label unavailable,Label denied,Label unknown){
         if(!supports(value.type())||moving&&!value.type().movable())throw invalid("Exact nonordinary SSA carrier lifecycle required");
-        env.actualContext();if(authority==null){b.jump(unavailable);return b.literal(0);}
+        env.actualContext();if(authority==null||!authority.supportsCarrier(value.type())){b.jump(unavailable);return b.literal(0);}
         IdentityCurrent current=R8NativeActorLowering.currentIdentity(b,env.context(),unknown);equal(b,current.actorId(),env.actor(),unknown);equal(b,current.actorScope(),env.scope(),unknown);
         Context c=new Context(b,env,directory,source,value,moving,current,unavailable,denied,unknown);Reg result=switch(value.type().kind()){
             case FUNCTION_REF->function(c,authority.function(b,env,directory,source,value,moving,current,unavailable,denied,unknown));

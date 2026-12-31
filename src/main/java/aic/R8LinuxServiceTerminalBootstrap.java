@@ -78,7 +78,7 @@ final class R8LinuxServiceTerminalBootstrap {
             frame(regions,source.numericId(),Role.CONTROL_FRAME,Role.CONTROL_BITMAP,reference(terminalLayout,"control_frame_ref"),register,check);
             frame(regions,source.numericId(),Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,reference(terminalLayout,"evidence_frame_ref"),register,check);
             frame(regions,source.numericId(),Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,reference(helper,"result_layout_ref"),register,check);
-            if(Set.of("io.stream.seek","io.file.open").contains(source.service())&&plan.normalProjection())frame(regions,source.numericId(),Role.CARRIER_FRAME,Role.CARRIER_BITMAP,reference(Json.object(terminalLayout.get("normal_projection")),"frame_ref"),register,check);
+            if(Set.of("io.stream.seek","io.file.open","io.handle.close").contains(source.service())&&plan.normalProjection())frame(regions,source.numericId(),Role.CARRIER_FRAME,Role.CARRIER_BITMAP,reference(Json.object(terminalLayout.get("normal_projection")),"frame_ref"),register,check);
             Map<String,Long> immutable=new LinkedHashMap<>();for(String field:R8LinuxServiceRuntimeRoot.IMMUTABLE_FIELDS)immutable.put(field,field.equals("adopted_count_unit_identity")&&!plan.pinned().containsKey("adopted_count_unit_ref")?0L:id());
             rows.add(new Site(source,id(),id(),plan.countUnit(),immutable,id(),plan.normalProjection()?id():0,plan.partialProjection()?id():0,plan.normalProjection()?id():0,plan.partialProjection()?id():0,new Table(id(),id(),tickets),new Table(id(),id(),receipts),regions));
         }

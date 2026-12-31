@@ -44,6 +44,7 @@ final class R8LinuxServiceCallback {
         Ref begin(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         default void reserveOpenHandle(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability reservation unavailable");}
         default OpenHandle publishOpenHandle(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability issuance unavailable");}
+        default Ref retireClosedHandle(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability retirement unavailable");}
         Successor settle(Source actual,long event,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         Ref verifyPublication(Source actual,Invocation publication,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
     }
@@ -202,7 +203,7 @@ final class R8LinuxServiceCallback {
         Map<String,Long> actualWords=new LinkedHashMap<>();ByteBuffer words=buffer(a);
         for(int i=0;i<expected.args.ids().size();i++)actualWords.put(expected.args.ids().get(i),words.getLong(64+8*i));
         var invocation=new Invocation(expected,actualWords,r,rb);
-        if(Set.of("io.stream.seek","io.file.open").contains(expected.site.service())){
+        if(Set.of("io.stream.seek","io.file.open","io.handle.close").contains(expected.site.service())){
             exactWords(invocation,R8LinuxStreamServiceIssuer.inputWords(expected.site.service()));long phase=invocation.phase();
             boolean fileOpen=expected.site.service().equals("io.file.open");
             require(phase>=R8LinuxStreamServiceIssuer.RESERVE&&phase<=(fileOpen?R8LinuxStreamServiceIssuer.START:R8LinuxStreamServiceIssuer.PUBLISH),"Actual controller service callback phase differs");
@@ -242,7 +243,7 @@ final class R8LinuxServiceCallback {
             exactWords(call,List.of("handle","effect"));call.consumed=true;return backend.flush(ticket,effect,handle,deadline);
         }
         if("io.handle.close".equals(service)){
-            exactWords(call,List.of("handle","effect"));call.consumed=true;return backend.closeHandle(ticket,effect,handle,deadline);
+            exactWords(call,R8LinuxStreamServiceIssuer.inputWords(service));require(call.phase()==R8LinuxStreamServiceIssuer.DISPATCH&&admission.key().ticket().equals(call.ticket()),"Actual stopped close callback dispatch ticket differs");call.consumed=true;return backend.closeHandle(ticket,effect,handle,deadline);
         }
         throw unavailable("Actual callback stream transition unsupported");
     }

@@ -99,7 +99,7 @@ final class R8InstalledNativeOperations {
         // The aggregate emitter itself checks protected leaves at the selected active path; unavailable registry authorities never create usable carriers.
         if(registry!=null){
             if(managed.graph()!=legal.graph()||legal.operations().stream().noneMatch(actual->actual==operation))throw invalid("Actual generated aggregate occurrence differs");
-            return null;
+            return new R8InstalledSsaCarrierAuthority(actors,operation);
         }
         return ports(operation,managed).carriers();
     }

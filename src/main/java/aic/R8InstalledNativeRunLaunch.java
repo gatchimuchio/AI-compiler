@@ -80,7 +80,7 @@ final class R8InstalledNativeRunLaunch {
                 var function=entry.function();var graph=lower.context().accepted().graph();
                 require(entry.graph()==graph&&lower.context().resourceProfile().equals(profiles.resource())
                         &&grant.target()==graph.target(),"Actual linked executable entry scope differs");
-                var values=R8NativeInputValues.read(store,input,graph,function,grant.profile(),check);
+                var values=R8NativeInputValues.readEntry(store,input,graph,function,grant.profile(),check);
                 var material=R8NativeStartupBank.prepare(store,entry.ref(),selected,values,casePrefix+"-startup",grant.profile(),check);
                 var image=linked.linked().artifact();Path executable=store.bundleRoot().resolve(R8EvidenceStore.relative(image.location())).normalize();
                 ContentRef argumentPlan=R8NativeStartupBank.arguments(store,selected,material,executable,arguments,casePrefix+"-arguments",grant.profile(),check);
@@ -90,7 +90,8 @@ final class R8InstalledNativeRunLaunch {
                 ContentRef abiPlan=R8NativeStartupBank.abiWitnessPlan(store,grant.target(),material,binding.physicalSignature(),resultType,aggregate,resultTypes,casePrefix+"-abi",grant.profile(),check);
                 var actualProfiles=new R8NativeExecutableLaunch.Profiles(profiles.target(),lower.context().targetProfile(),hostIdentity,provider,
                         profiles.resource(),resourceIdentity,matched.authorizationRef(),matched.guardRef(),abiPlan);
-                return settings(store,journal,worker,grant,operation,image,actualProfiles,argumentPlan,arguments,environment,effects,permission,casePrefix);
+                return settings(store,journal,worker,grant,operation,image,actualProfiles,argumentPlan,arguments,environment,effects,permission,casePrefix,
+                        values.stream().map(R8NativeInputValues.EntryValue::protectedSource).filter(java.util.Objects::nonNull).toList());
             };
             result.add(new R8NativeRunCoordinator.Inputs(grant,profiles.resource(),selected,List.copyOf(bound),launch,worker.deadline(),worker.deadline(),casePrefix,operationId));
         }
@@ -108,6 +109,12 @@ final class R8InstalledNativeRunLaunch {
             R8Policy.Grant grant,R8StageJournal.Operation operation,ContentRef image,R8NativeExecutableLaunch.Profiles profiles,
             ContentRef argumentPlan,List<String> arguments,Map<String,String> environment,
             Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effects,ContentRef permission,String prefix){
+        return settings(store,journal,worker,grant,operation,image,profiles,argumentPlan,arguments,environment,effects,permission,prefix,List.of());
+    }
+    private static R8NativeExecutableLaunch.Settings settings(R8EvidenceStore store,R8StageJournal journal,R8GuardWorker.Session worker,
+            R8Policy.Grant grant,R8StageJournal.Operation operation,ContentRef image,R8NativeExecutableLaunch.Profiles profiles,
+            ContentRef argumentPlan,List<String> arguments,Map<String,String> environment,
+            Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effects,ContentRef permission,String prefix,List<R8NativeEntryInput.Source> protectedInputs){
         var view=journal.view(operation);require(view.status()==R8StageJournal.Status.NOT_RUN,"Actual executable capacity must precede stage admission");
         ContentRef request=store.putNativeRunCapacityScope(prefix+"-capacity-request",operation.id(),view.latestStageRef());
         var response=worker.request(R8GuardChannel.Command.OBSERVE,Json.obj("binding_ref",worker.scope().workerBinding().wire(),
@@ -116,17 +123,37 @@ final class R8InstalledNativeRunLaunch {
         require("AIC.NativeRunCapacity/1".equals(row.get("schema"))&&worker.scope().identity().equals(row.get("identity"))
                 &&worker.scope().workerBinding().wire().equals(row.get("binding_ref"))&&operation.id().equals(row.get("operation_id"))
                 &&store.guardRef(request).wire().equals(row.get("scope_ref"))&&store.guardRef(view.latestStageRef()).wire().equals(row.get("stage_ref")),"Actual executable capacity receipt differs");
-        Path root=Path.of(Json.text(row.get("root")));require(worker.metadataRoot().equals(root)&&R8Policy.stableFileIdentity(root).equals(row.get("root_identity")),"Actual executable root identity differs");
+        Path root=Path.of(Json.text(row.get("root")));require(worker.metadataRoot().equals(root)&&R8Policy.stableDirectoryIdentity(root).equals(row.get("root_identity")),"Actual executable root identity differs");
         Map<String,Object> remaining=Json.object(row.get("remaining"));require(remaining.keySet().equals(Set.copyOf(COUNTERS)),"Actual EXECUTE counter population differs");
+        long serviceIo=0,serviceWrites=0;
+        for(var entry:effects.entrySet()){
+            String service=entry.getKey().serviceId();
+            if(Set.of("io.stream.read","io.stream.write").contains(service))serviceIo=Math.addExact(serviceIo,entry.getValue().bytes());
+            if("io.stream.write".equals(service))serviceWrites=Math.addExact(serviceWrites,entry.getValue().bytes());
+        }
+        List<R8EffectBroker.RootNeed> roots=new ArrayList<>();
+        roots.add(new R8EffectBroker.RootNeed(worker.scope().authorization(),R8Policy.RootAccess.CREATE_PRIVATE,root,true));
+        for(var source:protectedInputs){
+            R8NativeEntryInput.validateRoot(source,grant);
+            if(!"ROOT".equals(source.kind()))continue;
+            require(!source.root().startsWith(root)&&!root.startsWith(source.root()),"Protected service root overlaps compiler evidence");
+            var rootNeed=new R8EffectBroker.RootNeed(worker.scope().authorization(),source.rootAccess(),source.root(),true);
+            if(!roots.contains(rootNeed))roots.add(rootNeed);
+            for(var file:source.files()){
+                var need=new R8EffectBroker.RootNeed(worker.scope().authorization(),file.access(),file.path(source.root()),file.existing());
+                if(!roots.contains(need))roots.add(need);
+            }
+        }
+        if(serviceIo>amount(remaining,"io_bytes")||serviceWrites>amount(remaining,"filesystem_write_bytes"))throw new AicException("E_LIMIT","Actual service effect byte bound exceeds remaining EXECUTE allowance");
         long stream=Math.min(grant.profile().cap("per_file_bytes"),grant.profile().cap("artifact_bytes"));
-        long total=Math.min(amount(remaining,"io_bytes"),Math.min(amount(remaining,"total_artifact_bytes"),amount(remaining,"filesystem_write_bytes")));
+        long total=Math.min(amount(remaining,"io_bytes")-serviceIo,Math.min(amount(remaining,"total_artifact_bytes"),amount(remaining,"filesystem_write_bytes")-serviceWrites));
         long stdout=Math.min(stream,Math.min(amount(remaining,"stdout_bytes"),total/2));
         long stderr=Math.min(stream,Math.min(amount(remaining,"stderr_bytes"),total-stdout));
         require(stdout>0&&stderr>0&&amount(row,"file_entries_available")>=2,"Actual executable stream capacity unavailable");
         Output out=new Output(prefix+"-stdout",prefix+"-stdout","application/octet-stream",stdout,stdout,1);
         Output err=new Output(prefix+"-stderr",prefix+"-stderr","application/octet-stream",stderr,stderr,1);
         long streams=Math.addExact(stdout,stderr);
-        Map<String,Long> counters=Map.of("stdout_bytes",stdout,"stderr_bytes",stderr,"io_bytes",streams,"total_artifact_bytes",streams,"filesystem_write_bytes",streams);
+        Map<String,Long> counters=Map.of("stdout_bytes",stdout,"stderr_bytes",stderr,"io_bytes",Math.addExact(streams,serviceIo),"total_artifact_bytes",streams,"filesystem_write_bytes",Math.addExact(streams,serviceWrites));
         var inventory=R8ControlInventory.from(grant);
         var fields=new java.util.HashSet<>(Set.of("id","version","approval_ref","allowed_ops","filesystem_roots","authorization_expiry","process_tree_limit","child_count",
                 "aggregate_stage_budgets","per_stage_wall","per_stage_cpu","per_stage_memory","artifact_bytes","total_artifact_bytes","filesystem_write_bytes","per_path_file_count",
@@ -138,7 +165,6 @@ final class R8InstalledNativeRunLaunch {
         if(grant.host()==R8Product.Host.MACOS){var value=Json.object(row.get("mac_isolation"));Map<String,String> refs=new LinkedHashMap<>();
             Json.object(value.get("actual_evidence_refs")).forEach((key,ref)->refs.put(key,Json.text(ref)));
             mac=new R8MacGuard.HostIsolation(Json.text(value.get("os_version")),Json.text(value.get("sdk_identity")),root,Json.text(value.get("sandbox_sha256")),image.sha256(),refs);}
-        var roots=List.of(new R8EffectBroker.RootNeed(worker.scope().authorization(),R8Policy.RootAccess.CREATE_PRIVATE,root,true));
         return new R8NativeExecutableLaunch.Settings(profiles,root,root,arguments,argumentPlan,environment,roots,out,err,counters,effects,controls,permission,grant.expiry(),
                 amount(row,"wall_ms"),amount(row,"cpu_ms"),amount(row,"rss_bytes"),Math.toIntExact(amount(row,"process_limit")),streams,mac,worker.deadline(),worker.deadline(),prefix);
     }

@@ -20,12 +20,12 @@ final class R8LinuxStartupCoordinator implements R8NativeManagedLedgerBacking.Li
     }
     record Target(Local local,R8NativeLocalLedgerReservation.Result reservation,R8LinuxProtectedMapping.TargetView ledger,R8LinuxRootLedgerAccounting.Result rootAccounting,R8LinuxGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8LinuxInitialStack.Observed initialStack){
         Target{for(Object value:List.of(local,reservation,ledger,rootAccounting,gate,root,initialStack))Objects.requireNonNull(value);}
-        Ref publishInput(R8NativeRuntimeTablesBootstrap.WorkerRoot worker,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{return local.bank()==null?null:local.bank().publish(gate,worker,check);}
+        Ref publishInput(R8NativeRuntimeTablesBootstrap.WorkerRoot worker,List<R8LinuxEntryIssuance.Issued> issued,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(local.bank()!=null||issued.isEmpty(),"Actual protected entry issuance has no input-bank target");return local.bank()==null?null:local.bank().publish(gate,worker,issued,check);}
     }
     interface InstalledSource {
         LocalPlan select(Binding binding,LeaseIdentity lease,R8NativeBootstrapHeap heap,R8NativeBudgetBridge.Prior prior,List<R8EffectBroker.FileAllowance> files,R8NativeStartupSources.Retained startupSources,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         /** Allocate all remaining charged protected roots before common ledger initialization. */
-        void preallocate(LocalPlan plan,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8LinuxRuntimeBackings runtimeBackings,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        void preallocate(LocalPlan plan,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8LinuxRuntimeBackings runtimeBackings,R8LinuxStartupBank bank,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         R8NativeManagedLedgerBacking.RuntimeTransactions actualTransactions(Local local,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         /** Produce and independently observe exact runtime tables, actual physical loader/TLS/stack
          * and startup endpoint; publishInput only after selecting the actual registered worker. */
@@ -45,7 +45,7 @@ final class R8LinuxStartupCoordinator implements R8NativeManagedLedgerBacking.Li
         var mapping=R8NativeMappedLedgerFactory.map(heap,supervisor,host,plan.approvedRoot(),plan.exclusiveRoot(),plan.approvedPins(),new R8NativeMappedLedgerFactory.Linux(plan.libc()),R8LinuxProtectedMapping.roundedCharge(bytes),check);
         // The actual common-ledger controller assigns its unique role when it
         // initializes the mapping after all other startup storage is charged.
-        R8LinuxStartupBank bank=R8LinuxStartupBank.prepare(heap,supervisor,host,plan.approvedRoot(),plan.exclusiveRoot(),plan.approvedPins(),plan.libc(),check);R8LinuxRuntimeBackings runtimeBackings=new R8LinuxRuntimeBackings(heap,supervisor,host,plan);installed.preallocate(plan,heap,supervisor,runtimeBackings,check);check.check();
+        R8LinuxStartupBank bank=R8LinuxStartupBank.prepare(heap,supervisor,host,plan.approvedRoot(),plan.exclusiveRoot(),plan.approvedPins(),plan.libc(),check);R8LinuxRuntimeBackings runtimeBackings=new R8LinuxRuntimeBackings(heap,supervisor,host,plan);installed.preallocate(plan,heap,supervisor,runtimeBackings,bank,check);check.check();
         var ledger=mapping.initialize(prior,plan.workers(),plan.stopSignal(),plan.actualStop(),check);local=new Local(binding,lease,heap,supervisor,plan,mapping,ledger,bank,runtimeBackings,startupSources);
         return new R8NativeManagedLedgerBacking.Prepared(supervisor,heap,mapping,ledger,Objects.requireNonNull(installed.actualTransactions(local,check)),check);
     }

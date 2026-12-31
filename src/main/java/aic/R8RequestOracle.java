@@ -59,6 +59,9 @@ final class R8RequestOracle {
         }
         Check typedValue(ContentRef actualValue,String typeId,ValueUse use,SignatureProof signature,ContentRef domain);
         Check initialState(Map<String,Object> declaredState,SignatureProof signature,ContentRef domain);
+        default Check initialState(Map<String,Object> declaredState,SignatureProof signature,ContentRef domain,List<Map<String,Object>> arguments){
+            return initialState(declaredState,signature,domain);
+        }
         Check inputOrigin(String originKind,ContentRef origin,ContentRef rawRequest,String inputId,boolean ordinaryRaw);
         ProfileProof profile(Map<String,Object> exactProfile,ProfileUse use);
         Check referenceContract(ContentRef interpreter,Map<String,Object> semanticProfile,Map<String,Object> effectModel);
@@ -233,7 +236,7 @@ final class R8RequestOracle {
             if("UNKNOWN".equals(stateKind))inputReady=merge(inputReady,Readiness.UNKNOWN);
             else{
                 if("KNOWN".equals(stateKind))inputReady=merge(inputReady,occurrence(store,reference(state.get("value"))));
-                inputReady=merge(inputReady,resolver==null||proof==null?Readiness.UNKNOWN:requiredCheck(store,resolver.initialState(state,proof,domain)));
+                inputReady=merge(inputReady,resolver==null||proof==null?Readiness.UNKNOWN:requiredCheck(store,resolver.initialState(state,proof,domain,args)));
             }
             entries.add(new Input(id,entry,sig,args,state,origin,proof,inputReady));readiness=merge(readiness,inputReady);
         }

@@ -17,7 +17,7 @@ final class R8LinuxInstalledRuntimeTables {
     record Material(R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
                     R8NativeReceiptBootstrap.Prepared receiptPrepared,Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> receiptMappings,
                     R8NativeReceiptRetention retention,long stackGrant,long stackObservation,Ref arenaPublication,Ref servicePublication,
-                    R8NativeReceiptBootstrap.TargetGrant targetGrant,Ref ledgerCustody,List<R8LinuxServiceTerminalBootstrap.Installation> serviceInstallations,R8LinuxPublicCopyGrants.Prepared publicCopyGrants,R8LinuxServiceSourceAuthority.Pool serviceTokens){Material{receiptMappings=Map.copyOf(receiptMappings);serviceInstallations=List.copyOf(serviceInstallations);}}
+                    R8NativeReceiptBootstrap.TargetGrant targetGrant,Ref ledgerCustody,List<R8LinuxServiceTerminalBootstrap.Installation> serviceInstallations,R8LinuxPublicCopyGrants.Prepared publicCopyGrants,R8LinuxServiceSourceAuthority.Pool serviceTokens,List<R8LinuxEntryIssuance.Issued> entryIssues){Material{receiptMappings=Map.copyOf(receiptMappings);serviceInstallations=List.copyOf(serviceInstallations);entryIssues=List.copyOf(entryIssues);}}
     private final Binding binding;
     private final R8GuardSupervisor supervisor;
     private R8NativeBootstrapHeap heap;
@@ -29,6 +29,7 @@ final class R8LinuxInstalledRuntimeTables {
     private Region directory,workers,actors,workerContext,context,occurrences,outcomeDirectory,outcomeRows,arenaDirectory,arenaTable,arena,guard,eventBacking;
     private R8LinuxServiceTerminalBootstrap services;
     private R8LinuxServiceSourceAuthority.Pool serviceTokens;
+    private R8LinuxEntryIssuance entryIssuance;
     private R8LinuxServiceTerminalBootstrap.Result installedServices;
     private R8LinuxPublicCopyGrants.Reservation publicCopies;
     private R8NativeOperationGuardRoot.EventLayout eventLayout;
@@ -65,7 +66,7 @@ final class R8LinuxInstalledRuntimeTables {
     private Ref evidence(String name,String kind,Object... fields){Map<String,Object> body=new LinkedHashMap<>(Json.obj("kind",kind,"identity",binding.plan().identity(),"lease_id",heap.lease().leaseId()));for(int i=0;i<fields.length;i+=2)body.put((String)fields[i],fields[i+1]);return retain(name,body);}
 
     synchronized void preallocate(R8LinuxStartupCoordinator.LocalPlan plan,R8NativeBootstrapHeap actualHeap,R8LinuxRuntimeBackings backings,
-                                  R8NativeStartupSources.Retained retained,R8SymbolJson.Checkpoint checkpoint)throws R8ExecutionGuard.GuardFailure{
+                                  R8NativeStartupSources.Retained retained,R8LinuxStartupBank inputBank,List<R8EffectBroker.FileAllowance> files,R8SymbolJson.Checkpoint checkpoint)throws R8ExecutionGuard.GuardFailure{
         require(heap==null&&binding.equals(actualHeap.binding())&&plan.workers().size()==1,"Actual Linux table startup scope differs");
         heap=actualHeap;physical=backings;sources=retained;check=checkpoint;
         // Missing emitted callback registration is an admission failure before
@@ -95,13 +96,19 @@ final class R8LinuxInstalledRuntimeTables {
         registerBacking(context,regionContract);
         publicCopies=R8LinuxPublicCopyGrants.preallocate(binding,supervisor,registry,stackGrant,stackObservation,actorIdentity,ownerScope,lifetime,check);
         services=new R8LinuxServiceTerminalBootstrap(binding,heap,supervisor,physical,registry,sources,actorIdentity,ownerScope,scopeIdentity,lifetime,processScope,this::registerBacking,check);
-        if(!sources.services().isEmpty())serviceTokens=R8LinuxServiceSourceAuthority.preallocate(binding,supervisor,physical,registry,check);
+        if(!sources.services().isEmpty()){
+            serviceTokens=R8LinuxServiceSourceAuthority.preallocate(binding,supervisor,physical,registry,check);
+            for(var slot:serviceTokens.slots())registry.carrierIssuer("service-token",slot.id());
+            for(var slot:serviceTokens.capabilitySlots())registry.carrierIssuer("service-file",slot.id());
+        }
+        entryIssuance=R8LinuxEntryIssuance.reserve(binding,heap,supervisor,registry,sources,inputBank,files,actorIdentity,actorGeneration,ownerScope,lifetime,check);
         long tableRows=Math.max(1,Math.min(records,Math.max(depth,Math.max(1,profile.cap("native_heap")/32768))));
         directory=allocate("MEMORY_DIRECTORY",1600);registry.allocate(physical,check);Map<String,List<RecordImage>> immutable=registry.rows();
         for(var g:R8NativeSidecars.geometries().stream().filter(x->x.tableOrdinal()!=null).sorted(Comparator.comparingInt(Geometry::tableOrdinal)).toList()){
-            int initial=immutable.get(g.id()).size();int extra=g.id().equals("FreeIntervalRecord")?1:Set.of("AllocationHeader","LeaseRecord").contains(g.id())?R8LinuxPublicCopyGrants.count(publicCopies):0;if(g.id().equals("AllocationHeader"))extra=Math.addExact(extra,registry.pendingStaticAllocations());if(g.id().equals("DescriptorHeader")&&serviceTokens!=null)extra=Math.addExact(extra,serviceTokens.slots().size());int capacity=Math.toIntExact(Math.max(Math.addExact(initial,extra),tableRows));
+            int initial=immutable.get(g.id()).size();int extra=g.id().equals("FreeIntervalRecord")?1:Set.of("AllocationHeader","LeaseRecord").contains(g.id())?R8LinuxPublicCopyGrants.count(publicCopies):0;if(g.id().equals("AllocationHeader"))extra=Math.addExact(extra,registry.pendingStaticAllocations());if(g.id().equals("DescriptorHeader")){if(serviceTokens!=null)extra=Math.addExact(extra,Math.toIntExact(serviceTokens.additionalDescriptorCount()));if(entryIssuance!=null)extra=Math.addExact(extra,Math.multiplyExact(2,entryIssuance.descriptorCount()));}int capacity=Math.toIntExact(Math.max(Math.addExact(initial,extra),tableRows));
             capacities.put(g.id(),capacity);generations.put(g.id(),id());tables.put(g.id(),allocate("MEMORY_TABLE_"+g.id(),Math.multiplyExact(capacity,g.stride())));
         }
+        if(entryIssuance!=null)entryIssuance.addDescriptors(tables.get("DescriptorHeader"));
         arenaDirectory=allocate("NATIVE_ARENA_DIRECTORY",112);arenaTable=allocate("NATIVE_ARENA_TABLE",80);guard=allocate("NATIVE_OPERATION_GUARD",R8NativeOperationGuardRoot.BYTES);
         long eventCount=Math.max(1,Math.min(records,Math.min(Math.max(1,binding.stepAllowance()),Math.max(1,profile.cap("native_heap")/65536))));
         eventLayout=new R8NativeOperationGuardRoot.EventLayout(eventCount,actorCapacity,eventCount,workerCapacity,eventCount);eventBacking=allocate("NATIVE_OPERATION_EVENT_TABLES",eventLayout.bytes());
@@ -134,12 +141,14 @@ final class R8LinuxInstalledRuntimeTables {
             var observedGlobals=R8LinuxGlobalStorage.observe(target,sources.globals(),check);staticRegistration=registry.registerStatic(observedGlobals,actorIdentity,check);initialRows=registry.rows();
             publishWholeBacking(registry.backing(),registry.backingBytes(),"linux-immutable-runtime-registry");
             if(serviceTokens!=null)publishWholeBacking(serviceTokens.backing(),new byte[Math.toIntExact(serviceTokens.backing().bytes())],"linux-service-token-continuation-backing");
+            if(serviceTokens!=null&&serviceTokens.capabilityBacking()!=null)publishWholeBacking(serviceTokens.capabilityBacking(),new byte[Math.toIntExact(serviceTokens.capabilityBacking().bytes())],"linux-service-capability-continuation-backing");
             Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> mapped=mapReceipts();publishArena(mapped);
             memory=R8NativeMemoryBootstrap.initialize(binding,target.local().ledger().result(),new MemoryController(),check);publishServices();
             Ref serviceRegistry=evidence("linux-native-service-registry-binding","ACTUAL_NATIVE_RUNTIME_SERVICE_REGISTRY_BINDING","adopted_asset_sha256",Archive.sha256(R8Product.current().asset(R8ServiceRegistry.ASSET)),"actual_source_catalog_ref",sources.catalog().wire(),"actual_service_publication_ref",servicePublication.wire());
             var first=sources.modules().get(0).inputs();Sources runtimeSources=new Sources(sources,first.get("runtime_profile_ref"),serviceRegistry,first.get("guard_ref"));
             runtime=R8NativeRuntimeTablesBootstrap.initialize(binding,target.local().ledger().result(),memory,runtimeSources,new RuntimeController(),check);
-            return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,null,null,installedServices.installations(),publicCopies==null?null:new R8LinuxPublicCopyGrants.Prepared(publicCopies,target,memory,stackGrant,stackObservation,actorIdentity,ownerScope,lifetime,guard,eventBacking),serviceTokens);
+            List<R8LinuxEntryIssuance.Issued> issued=entryIssuance==null?List.of():entryIssuance.observe(target,memory,runtime.publication().roots().get(worker),check);
+            return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,null,null,installedServices.installations(),publicCopies==null?null:new R8LinuxPublicCopyGrants.Prepared(publicCopies,target,memory,stackGrant,stackObservation,actorIdentity,ownerScope,lifetime,guard,eventBacking),serviceTokens,issued);
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){physical.hold();retention.holdUnknown();throw failure;}
     }
     synchronized Material finishCustody(R8LinuxStartupCoordinator.Target target,Material material,R8SymbolJson.Checkpoint checkpoint){
@@ -149,7 +158,7 @@ final class R8LinuxInstalledRuntimeTables {
         Ref endpoint=evidence("linux-native-receipt-retention-endpoint","ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_ENDPOINT","bootstrap_reservation_ref",receiptPrepared.reservation().wire(),"retention_reservation_ref",retention.reservation().wire(),"retention_mapping_observation_ref",mapped.get(R8NativeReceiptBootstrap.Role.RETENTION).observed().wire(),"retention_authority",s(receiptPrepared.retentionAuthority()),"retention_charge",s(receiptPrepared.retention().allocation().charge()),"native_process_birth_ref",target.root().birth().observation().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"process_scope",s(processScope),"actual_reserved_evidence_slots",reservation.get("actual_reserved_evidence_slots"),"actual_ledger_custody_ref",custody.wire());
         Ref admission=retention.admit(receiptPrepared,mapped.get(R8NativeReceiptBootstrap.Role.RETENTION),target.root(),memory,endpoint);
         var grant=R8NativeReceiptBootstrap.bindTarget(receiptPrepared,heap,supervisor,accounting,target.local().ledger().result(),memory,runtime,worker,mapped.get(R8NativeReceiptBootstrap.Role.DIRECTORY),mapped.get(R8NativeReceiptBootstrap.Role.RECORDS),mapped.get(R8NativeReceiptBootstrap.Role.RETENTION),custody,admission,check);
-        retention.attach(grant);return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,grant,custody,material.serviceInstallations(),material.publicCopyGrants(),material.serviceTokens());
+        retention.attach(grant);return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,grant,custody,material.serviceInstallations(),material.publicCopyGrants(),material.serviceTokens(),material.entryIssues());
     }
     private Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> mapReceipts(){
         Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> result=new EnumMap<>(R8NativeReceiptBootstrap.Role.class);
