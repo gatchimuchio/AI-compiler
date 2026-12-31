@@ -36,14 +36,16 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
     private static String field(Path file,String prefix)throws IOException{return text(file).lines().filter(row->row.startsWith(prefix)).findFirst().orElseThrow(()->new IOException("Actual kernel field absent: "+prefix)).substring(prefix.length()).strip();}
     @Override public synchronized Admission preflight(R8ExecutionGuard.Spec spec,String provider)throws R8ExecutionGuard.GuardFailure{
         try{
-            need(PROVIDER.equals(provider)&&PROVIDER.equals(spec.control().get("providerId"))&&spec.domain()==R8ExecutionGuard.Domain.COMPILER&&"LINK".equals(spec.control().get("action")),"Installed Linux physical syscall controller presently admits the LINK operation");
+            boolean nativeRoot=spec.domain()==R8ExecutionGuard.Domain.NATIVE;
+            need(PROVIDER.equals(provider)&&PROVIDER.equals(spec.control().get("providerId"))&&(nativeRoot?Set.of("EXECUTE","VERIFY").contains(spec.control().get("action")):spec.domain()==R8ExecutionGuard.Domain.COMPILER&&"LINK".equals(spec.control().get("action"))),"Installed Linux physical syscall operation differs");
             need(spec.allowedEffects().isEmpty()&&spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease&&spec.control().get("actualNativeOutputSlots") instanceof List<?> &&spec.control().get("actualActorAuthority") instanceof R8ProtectedActorAuthority,"Actual LINK lease, rooted slots and actor authority unavailable");
             R8EffectBroker.Lease lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
-            need(lease.plan.operation()==R8EffectBroker.Operation.LINK&&spec.operationId().equals(lease.plan.operationId())&&spec.runId().equals(lease.plan.identity().get("run_id"))&&lease.id.equals(spec.control().get("effectLeaseId"))&&lease.reservation.managed()==null&&lease.reservation.effects().isEmpty()&&COUNTERS.equals(lease.reservation.counters().keySet()),"Actual LINK lease or counter population differs");
+            Set<String> reservedCounters=new HashSet<>(lease.reservation.counters().keySet());if(lease.reservation.managed()!=null)reservedCounters.addAll(lease.reservation.managed().cumulativeFields());
+            need((nativeRoot?Set.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(lease.plan.operation())&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan actual&&actual.supportsLinuxStartup():lease.plan.operation()==R8EffectBroker.Operation.LINK&&lease.reservation.managed()==null)&&spec.operationId().equals(lease.plan.operationId())&&spec.runId().equals(lease.plan.identity().get("run_id"))&&lease.id.equals(spec.control().get("effectLeaseId"))&&lease.reservation.effects().isEmpty()&&(nativeRoot?reservedCounters.containsAll(COUNTERS):COUNTERS.equals(reservedCounters)),"Actual native lease, protected runtime or counter population differs");
             need(spec.control().get("linuxPrivilegeScopeSha256") instanceof String hash&&hash.matches("[0-9a-f]{64}")&&spec.control().get("hostControlApprovalSource") instanceof String source&&!source.isBlank(),"Independently approved Linux privilege/control source unavailable");
             String caps=field(Path.of("/proc/self/status"),"CapEff:");need(new java.math.BigInteger(caps,16).testBit(19),"Actual approved supervisor CAP_SYS_PTRACE unavailable");
             R8LinuxSyscallTrace.available();int arch=R8LinuxSyscallTrace.auditArchitecture();
-            R8Policy.Grant grant=(R8Policy.Grant)spec.control().get("grant");grant.require(R8Policy.Action.LINK);
+            R8Policy.Grant grant=(R8Policy.Grant)spec.control().get("grant");grant.require(R8Policy.Action.valueOf((String)spec.control().get("action")));
             Path root=spec.approvedRoot();grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,root,true);need(root.equals(root.toRealPath()),"Actual private linker root redirected");
             Entry prior=entries.get(spec.operationId());if(prior!=null){need(prior.spec()==spec&&prior.lease()==lease,"Repeated Linux trace scope differs");return prior.admission();}
             Map<Path,Slot> slots=new LinkedHashMap<>();Set<String> names=new HashSet<>();
@@ -74,6 +76,8 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         private final CompletableFuture<Map<String,Object>> attached=new CompletableFuture<>(),exec=new CompletableFuture<>();
         private final CompletableFuture<Void> done=new CompletableFuture<>();private final Map<String,Long> calls=new TreeMap<>();
         private volatile boolean closed,denied,complete;private volatile String reason;private long entered,returned;private Pending pending;
+        private final BlockingQueue<GateRequest<?>> gateRequests=new LinkedBlockingQueue<>();private final CompletableFuture<Void> nativeResume=new CompletableFuture<>();private volatile boolean nativeReleased;private volatile Map<String,Object> exitObservation;
+        private record GateRequest<T>(Callable<T> action,CompletableFuture<T> result){void perform(){try{result.complete(action.call());}catch(Exception|LinkageError failure){result.completeExceptionally(failure);}}}
         private record Pending(String kind,Slot slot,long maximum,boolean existing,long beforeExtent,long expectedExtent){}
         Meter(Entry entry,Domain domain,int pid,int caller,String generation)throws IOException{
             this.entry=entry;this.domain=domain;this.pid=pid;this.caller=caller;this.generation=generation;proc=Path.of("/proc",Integer.toString(pid));
@@ -88,6 +92,16 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         }
         Map<String,Object> armedEvidence()throws IOException{return await(attached,deadline);}
         Map<String,Object> actualExec()throws IOException{return await(exec,deadline);}
+        private boolean nativeRoot(){return entry.spec().domain()==R8ExecutionGuard.Domain.NATIVE;}
+        private <T>T gateCall(Callable<T> action)throws IOException{need(nativeRoot()&&!nativeReleased&&!closed&&!done.isDone(),"Actual Linux native exec-stop is unavailable");actualExec();CompletableFuture<T> result=new CompletableFuture<>();gateRequests.add(new GateRequest<>(action,result));return await(result,deadline);}
+        Map<String,Object> nativeRegisters()throws IOException{return gateCall(()->{live();return R8LinuxSyscallTrace.registers(pid);});}
+        String nativeMappings()throws IOException{return gateCall(()->{live();return text(proc.resolve("maps"));});}
+        byte[] nativeRead(long address,int length)throws IOException{return gateCall(()->{live();return R8LinuxSyscallTrace.read(pid,address,length);});}
+        void nativeWrite(long address,byte[] bytes)throws IOException{byte[] exact=bytes.clone();gateCall(()->{live();need(address>0&&exact.length>0&&address<=Long.MAX_VALUE-exact.length,"Actual native memory extent differs");boolean matched=false;for(String row:text(proc.resolve("maps")).lines().toList()){String[] a=row.split("\\s+",3),range=a[0].split("-");if(range.length!=2||a.length<2)continue;long lo=Long.parseUnsignedLong(range[0],16),hi=Long.parseUnsignedLong(range[1],16);if(lo>=0&&hi>=0&&address>=lo&&address+exact.length<=hi&&a[1].startsWith("rw-")&&!a[1].contains("x")){matched=true;break;}}need(matched,"Actual writable nonexecutable target map unavailable");R8LinuxSyscallTrace.write(pid,address,exact);return null;});}
+        void releaseNative()throws IOException{gateCall(()->{nativeReleased=true;return null;});await(nativeResume,deadline);}
+        Map<String,Object> kernelExit(){if(!done.isDone())return null;return exitObservation;}
+        Map<String,Object> awaitNativeExit()throws IOException{await(done,System.nanoTime()+500_000_000L);return exitObservation;}
+        private void nativeHold()throws Exception{while(!nativeReleased&&!closed&&System.nanoTime()<deadline){GateRequest<?> request=gateRequests.poll(5,TimeUnit.MILLISECONDS);if(request!=null)request.perform();}need(nativeReleased&&!closed,"Actual protected Linux root startup never released");R8LinuxSyscallTrace.next(pid,0);nativeResume.complete(null);}
         private static <T>T await(CompletableFuture<T> value,long deadline)throws IOException{
             try{long left=deadline-System.nanoTime();need(left>0||value.isDone(),"Actual trace observation deadline exceeded");return value.get(Math.max(0,left),TimeUnit.NANOSECONDS);}
             catch(InterruptedException failure){Thread.currentThread().interrupt();throw new IOException("Actual trace observation interrupted",failure);}catch(ExecutionException|TimeoutException failure){throw new IOException("Actual trace observation unavailable",failure);}
@@ -105,12 +119,12 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 while(System.nanoTime()<deadline){
                     Integer status=R8LinuxSyscallTrace.poll(pid);if(status==null&&!executed&&caller!=pid)status=R8LinuxSyscallTrace.poll(caller);
                     if(status==null){Thread.sleep(1);continue;}
-                    if(!R8LinuxSyscallTrace.stopped(status)){complete=executed&&(pending==null||pending.slot()==null);done.complete(null);return;}
+                    if(!R8LinuxSyscallTrace.stopped(status)){exitObservation=R8LinuxSyscallTrace.terminal(status);complete=executed&&(pending==null||pending.slot()==null);done.complete(null);return;}
                     int signal=R8LinuxSyscallTrace.signal(status),event=R8LinuxSyscallTrace.event(status);
                     if(!executed){
                         need(event==R8LinuxSyscallTrace.EXEC_EVENT&&signal==5,"Unexpected kernel event before actual linker exec");verifyExec();executed=true;
-                        exec.complete(Json.obj("actual_exec_event",true,"actual_pid",Integer.toString(pid),"generation",generation,"actual_program_sha256",entry.spec().control().get("executableSha256"),"one_actual_thread",true,"actual_output_streams_observed",true));
-                        if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);continue;
+                        exec.complete(Json.obj("actual_exec_event",true,"actual_pid",Integer.toString(pid),"generation",generation,"actual_program_sha256",entry.spec().control().get("executableSha256"),"one_actual_thread",true,"actual_output_streams_observed",true,"actual_exec_stop_registers",nativeRoot()?R8LinuxSyscallTrace.registers(pid):null,"actual_exec_stop_maps",nativeRoot()?text(proc.resolve("maps")):null));
+                        if(closed){kill();continue;}if(nativeRoot())nativeHold();else R8LinuxSyscallTrace.next(pid,0);continue;
                     }
                     if(event!=0)throw new IOException("Unexpected post-exec process trace event");
                     if(signal==R8LinuxSyscallTrace.SYSCALL_STOP){
@@ -125,7 +139,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                     }
                 }
                 throw new IOException("Actual complete kernel trace terminal observation deadline exceeded");
-            }catch(Throwable failure){reason=Objects.toString(failure.getMessage(),failure.getClass().getName());attached.completeExceptionally(failure);exec.completeExceptionally(failure);complete=false;try{kill();}catch(IOException ignored){}done.complete(null);}
+            }catch(Throwable failure){reason=Objects.toString(failure.getMessage(),failure.getClass().getName());attached.completeExceptionally(failure);exec.completeExceptionally(failure);nativeResume.completeExceptionally(failure);for(GateRequest<?> request:gateRequests)request.result().completeExceptionally(failure);complete=false;try{kill();}catch(IOException ignored){}done.complete(null);}
         }
         private void kill()throws IOException{closed=true;need(leafKey.equals(Files.readAttributes(leaf,BasicFileAttributes.class,NOFOLLOW).fileKey()),"Actual linked cgroup changed before scoped stop");Files.writeString(leaf.resolve("cgroup.kill"),"1",StandardCharsets.UTF_8);}
         private void verifyExec()throws Exception{
@@ -235,7 +249,13 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 }
                 Map<String,Long> counters=Map.of("stdout_bytes",out,"stderr_bytes",err,"io_bytes",Math.addExact(out,err),"total_artifact_bytes",total,"filesystem_write_bytes",writes);
                 for(var amount:counters.entrySet())need(amount.getValue()<=entry.lease().reservation.bound(amount.getKey()),"Actual LINK cumulative counter exceeded reservation");
-                return new Settlement(domain.runId(),domain.operationId(),domain.providerId(),domain.identity(),denied?SettlementState.KNOWN_PARTIAL:SettlementState.KNOWN_COMPLETE,List.of(entry.lease().id+"-linux-trace-terminal"),receipts,Json.obj("leaseId",entry.lease().id,"actionId",entry.lease().plan.ref().artifactId(),"actorId",entry.lease().plan.actorId(),"cumulativeCounters",counters,"cumulativeFileEntries",files,"cumulativeEffects",List.of(),"unusedProved",true,"known_resource_violation",false,"actual_exec",actualExec(),"actual_trace_arm",armedEvidence(),"actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,"all_mutating_calls_observed",true,"actual_cgroup_quiescence",true,"actual_denied_syscall",reason));
+                Map<String,Object> actual=new LinkedHashMap<>(Json.obj("leaseId",entry.lease().id,"actionId",entry.lease().plan.ref().artifactId(),"actorId",entry.lease().plan.actorId(),"cumulativeCounters",counters,"cumulativeFileEntries",files,"cumulativeEffects",List.of(),"unusedProved",true,"known_resource_violation",false,"actual_exec",actualExec(),"actual_trace_arm",armedEvidence(),"actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,"all_mutating_calls_observed",true,"actual_cgroup_quiescence",true,"actual_denied_syscall",reason));
+                if(nativeRoot()){
+                    need(exitObservation!=null&&nativeReleased,"Actual protected native exit or release unavailable");var managed=(R8ProtectedNativeManagedPlan)entry.lease().reservation.managed();var terminal=managed.linuxTerminal(entry.lease(),exitObservation,counters,files);
+                    need(terminal.commonCounters().keySet().equals(entry.lease().reservation.counters().keySet())&&terminal.managedCounters().keySet().containsAll(managed.cumulativeFields())&&counters.entrySet().stream().allMatch(row->Objects.equals((managed.cumulativeFields().contains(row.getKey())?terminal.managedCounters():terminal.commonCounters()).get(row.getKey()),row.getValue()))&&terminal.managedFiles().equals(entry.lease().reservation.filesManaged()?files:Map.of()),"Actual managed and kernel syscall count evidence differs");
+                    actual.put("cumulativeCounters",terminal.commonCounters());actual.put("cumulativeFileEntries",entry.lease().reservation.filesManaged()?Map.of():files);actual.put("managedLedgerRef",terminal.actualLedger().wire());actual.put("managedCumulativeCounters",terminal.managedCounters());actual.put("managedCumulativeFileEntries",terminal.managedFiles());actual.put("unusedProved",terminal.unusedProved());actual.put("actual_native_facts",terminal.nativeFacts());actual.put("actual_kernel_exit",exitObservation);
+                }
+                return new Settlement(domain.runId(),domain.operationId(),domain.providerId(),domain.identity(),denied?SettlementState.KNOWN_PARTIAL:SettlementState.KNOWN_COMPLETE,List.of(entry.lease().id+"-linux-trace-terminal"),receipts,actual);
             }catch(IOException|RuntimeException failure){throw unknown("Actual Linux physical output settlement unavailable: "+failure.getMessage());}
         }
         private static String digest(Path path,long maximum)throws IOException{

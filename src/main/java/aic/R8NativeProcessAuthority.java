@@ -204,7 +204,15 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
                 List<String> expected=new ArrayList<>();for(Object item:Json.array(approvedOrder.get(field))){String id=approvedIds.get(Json.text(item));require(id!=null,"Installed startup registration unavailable");expected.add(id);}same(expected,startup.get(field),"approved installed startup "+field);
             }
         }
-        Map<String,Object> d10=guard.readNativeAdmissionContent(content(order.get("actual_d10_binding_ref")));same("ACTUAL_D10_NATIVE_LINK_BINDINGS",d10.get("kind"),"native dependency actual binding");same(target.id,d10.get("target"),"native dependency target");
+        Map<String,Object> d10=guard.readNativeAdmissionContent(content(order.get("actual_d10_binding_ref")));boolean independent="ACTUAL_NATIVE_CONSUMER_LINK_BINDINGS".equals(d10.get("kind"));
+        require(independent||"ACTUAL_D10_NATIVE_LINK_BINDINGS".equals(d10.get("kind")),"Actual native dependency binding differs");same(target.id,d10.get("target"),"native dependency target");
+        if(independent){
+            require(kind==R8Product.ArtifactKind.EXE&&host.grant.operation()==R8Product.Operation.RUN,"Same-run independent consumer must use authorized EXE link");
+            Map<String,Object> base=guard.readNativeAdmissionContent(content(d10.get("actual_original_binding_ref")));same("ACTUAL_D10_NATIVE_LINK_BINDINGS",base.get("kind"),"Original consumer source D10 binding");
+            for(String field:List.of("target","module_graph_ref","native_declaration_plan_ref","actual_approved_selections"))same(base.get(field),d10.get(field),"Original consumer binding scope: "+field);
+            List<Object> exact=new ArrayList<>(Json.array(base.get("locked_native_artifacts")));exact.add(d10.get("actual_consumer_source"));same(exact,d10.get("locked_native_artifacts"),"Exact original native consumer and dependency population");
+            Map<String,Object> bridge=guard.readNativeAdmissionContent(content(d10.get("actual_consumer_caller_ref")));same("ACTUAL_NATIVE_CONSUMER_SOURCE",bridge.get("kind"),"Actual encoded independent consumer source");same(guard.nativeAdmissionScope().identity(),bridge.get("identity"),"Actual consumer source run");same(Json.object(d10.get("actual_consumer_source")).get("artifact_ref"),bridge.get("original_artifact_ref"),"Actual independent caller original artifact");
+        }
         Map<String,Object> graph=guard.readNativeAdmissionContent(content(d10.get("module_graph_ref")));
         same("ResolvedModuleGraph",graph.get("kind"),"actual resolved native module graph");same(target.id,graph.get("target"),"actual resolved graph target");
         same(graph.get("native_link_plan"),d10.get("native_declaration_plan_ref"),"actual graph-bound native declaration plan");
@@ -226,7 +234,9 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
                 Map<String,Object> registration=approvedRegistrations.get(id);same(approvedSource,content(lock.get("approved_sdk_source_ref")),"installed dependency approval source");same(registration.get("id"),lock.get("approved_registration_id"),"installed approved registration identity");same(registration.get("role"),binding.get("role"),"approved installed dependency role");verifyPin(artifact,Json.object(registration.get("file")),readback);
                 same(providerSource(provider,"native-installed-registration-"+registration.get("id")),content(artifact.wire()),"approved acquired registration occurrence");
             }
-            R8NativeLinkPreparation.verifyOriginalIdentity(host.grant,artifact,readback);
+            if(Boolean.TRUE.equals(resolution.get("native_consumer_source"))){
+                require(independent&&Objects.equals(Json.object(d10.get("actual_consumer_source")).get("id"),id),"Same-run consumer dependency outside exact source selection");verifyConsumerAcquisition(guard,artifact,lock,resolution,acquisition);R8NativeLinkPreparation.verifyPrivateConsumerIdentity(host.grant,artifact,readback);
+            }else R8NativeLinkPreparation.verifyOriginalIdentity(host.grant,artifact,readback);
         }
         same(locked.keySet(),originalIds,"exact actual acquired native dependency population");
         require(originalIds.containsAll(approvedRegistrations.keySet()),"Approved installed registration population is incomplete");
@@ -300,10 +310,19 @@ final class R8NativeProcessAuthority implements R8NativeProcessBrokerProvider.Au
         same("ACTUAL_GUARDED_SOURCE_ACQUISITION",prior.get("kind"),"Initial actual dependency source acquisition");same("OBSERVED",prior.get("state"),"Initial actual dependency acquisition state");
         for(String field:List.of("identity","binding_ref","authorization_ref","source_ref","input_id","absolute_path","root_identity","file_identity","sha256","size_bytes","modified_at"))same(prior.get(field),proof.get(field),"Actual retained dependency acquisition continuity: "+field);
     }
+    private void verifyConsumerAcquisition(R8GuardSupervisor guard,ContentRef source,Map<String,Object> lock,Map<String,Object> resolution,Map<String,Object> acquisition){
+        R8GuardChannel.Ref proofRef=content(acquisition.get("proof_ref"));guard.verifyControllerNativeProof(proofRef);Map<String,Object> proof=guard.readNativeAdmissionContent(proofRef);var scope=guard.nativeAdmissionScope();
+        same("ACTUAL_GUARDED_CONSUMER_SOURCE_ACQUISITION",proof.get("kind"),"Actual same-run consumer source authority");same("OBSERVED",proof.get("state"),"Actual consumer source observed state");same(scope.identity(),proof.get("identity"),"Actual consumer source run");same(scope.workerBinding(),R8GuardChannel.Ref.read(proof.get("binding_ref")),"Actual consumer source guard");same(scope.authorization(),R8GuardChannel.Ref.read(proof.get("authorization_ref")),"Actual consumer source authorization");same(scope.authorization(),content(resolution.get("authorization_ref")),"Actual consumer dependency authorization");same(content(source.wire()),R8GuardChannel.Ref.read(proof.get("source_ref")),"Actual original source bytes");same(proofRef.sha256(),resolution.get("approval_source_identity"),"Actual consumer source approval occurrence");
+        same(content(lock.get("actual_original_stage_ref")),R8GuardChannel.Ref.read(proof.get("source_stage_ref")),"Actual original source stage");same(content(lock.get("actual_original_record_ref")),R8GuardChannel.Ref.read(proof.get("source_record_ref")),"Actual original source record");
+        for(String field:List.of("absolute_path","root_identity","file_identity"))same(acquisition.get(field),proof.get(field),"Actual consumer source acquisition continuity: "+field);
+        same(source.sha256(),proof.get("sha256"),"Actual original artifact SHA");same(source.sizeBytes(),R8Budget.unsigned(proof.get("size_bytes")),"Actual original artifact extent");
+        String kind=Json.text(lock.get("dependency_kind"));same(switch(kind){case "OBJECT"->"OBJECT";case "STATIC"->"STATIC_LIBRARY";case "SHARED"->"SHARED_LIBRARY";default->throw new AicException("E_LINK","Invalid same-run source kind");},proof.get("artifact_kind"),"Actual consumer source kind");
+    }
     private void verifyStableNativeClosure(R8GuardSupervisor guard,R8NativeRunnerPreparation.LinkedImage image){
         Map<String,Object> closure=guard.readNativeAdmissionContent(content(image.dependencyClosure().wire()));
         for(Object raw:Json.array(closure.get("actual_dependencies"))){
             Map<String,Object> row=Json.object(raw),resolution=guard.readNativeAdmissionContent(content(row.get("actual_acquisition_ref")));
+            if(Boolean.TRUE.equals(resolution.get("native_consumer_source"))){Map<String,Object> lock=guard.readNativeAdmissionContent(content(row.get("dependency_lock_ref"))),acquisition=Json.object(resolution.get("actual_acquisition"));ContentRef source=ContentRef.read(row.get("actual_image_ref"));verifyConsumerAcquisition(guard,source,lock,resolution,acquisition);R8NativeLinkPreparation.verifyPrivateConsumerIdentity(host.grant,source,Json.obj("physical_path",acquisition.get("absolute_path"),"file_identity",acquisition.get("file_identity"),"root_identity",acquisition.get("root_identity"),"sha256",source.sha256(),"size_bytes",Long.toString(source.sizeBytes())));continue;}
             if(!resolution.containsKey("declared_content_ref"))continue;
             Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition"));verifyStableAcquisitionProof(guard,resolution,acquisition);
             ContentRef source=ContentRef.read(row.get("actual_image_ref"));R8NativeLinkPreparation.verifyOriginalIdentity(host.grant,source,Json.obj("physical_path",acquisition.get("absolute_path"),"file_identity",acquisition.get("file_identity"),"root_identity",acquisition.get("root_identity"),"sha256",source.sha256(),"size_bytes",Long.toString(source.sizeBytes())));

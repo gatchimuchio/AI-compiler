@@ -123,6 +123,42 @@ final class R8LinuxManagerChannel implements AutoCloseable {
         String job=stringReply(call(managerOwner,MANAGER_PATH,MANAGER,"StopUnit","ss",body,managerOwner,deadline()),"o");
         require(job.matches("/org/freedesktop/systemd1/job/[0-9]+"),"Actual manager stop job path differs");checkManager();return job;
     }
+
+    /** Create one protected native bootstrap directly through the already authenticated manager.
+     * Unlike a systemd-run process this consumes no hidden manager-client actor. There is no
+     * ExecStartPre/Post/Stop helper: the only process created by the unit is the native root. */
+    synchronized String startNativeRoot(String name,String slice,String user,Path isolation,Path root,Path working,
+                                        List<String> gateArgv,int cpus,long wallMs,long memory,long tasks,long extent,
+                                        String supervisorUnit,boolean bindLifetime)throws IOException{
+        require(name.matches("aic-r8-[0-9a-f]{32}\\.service")&&slice.matches("[A-Za-z0-9_.-]+[.]slice")
+                &&user.matches("[A-Za-z_][A-Za-z0-9_-]*")&&!user.equals("root")&&isolation.isAbsolute()&&root.isAbsolute()
+                &&working.startsWith(root)&&!gateArgv.isEmpty()&&Path.of(gateArgv.get(0)).isAbsolute()
+                &&cpus>0&&wallMs>0&&memory>0&&tasks>0&&extent>0,"Actual native transient unit scope unavailable");
+        checkManager();Writer body=new Writer();body.string(name);body.string("fail");
+        body.array(8,()->{
+            body.property("Slice","s",()->body.string(slice));body.property("Type","s",()->body.string("exec"));
+            body.property("User","s",()->body.string(user));body.property("RootDirectory","s",()->body.string(isolation.toString()));
+            body.property("WorkingDirectory","s",()->body.string(working.toString()));body.property("BindPaths","a(ssbt)",()->body.array(8,()->{
+                body.align(8);body.string(root.toString());body.string(root.toString());body.u32(0);body.u64(0);
+            }));body.property("ReadWritePaths","as",()->body.strings(List.of(root.toString())));
+            body.property("ProtectSystem","s",()->body.string("strict"));
+            for(String field:List.of("NoNewPrivileges","ProtectControlGroups","PrivateNetwork","PrivateDevices","PrivateMounts","PrivatePIDs","RestrictSUIDSGID","MemoryOOMGroup","CPUAccounting","MemoryAccounting","TasksAccounting","RemainAfterExit"))body.property(field,"b",()->body.u32(1));
+            body.property("Delegate","b",()->body.u32(0));
+            for(String field:List.of("CapabilityBoundingSet","AmbientCapabilities","RestrictNamespaces"))body.property(field,"t",()->body.u64(0));
+            body.property("KillMode","s",()->body.string("control-group"));body.property("Restart","s",()->body.string("no"));
+            body.property("StandardInput","s",()->body.string("null"));body.property("StandardOutput","s",()->body.string("null"));body.property("StandardError","s",()->body.string("null"));
+            body.property("CPUQuotaPerSecUSec","t",()->body.u64(Math.multiplyExact((long)cpus,1_000_000L)));
+            body.property("CPUQuotaPeriodUSec","t",()->body.u64(100_000));body.property("RuntimeMaxUSec","t",()->body.u64(Math.multiplyExact(wallMs,1000L)));
+            body.property("MemoryMax","t",()->body.u64(memory));body.property("MemorySwapMax","t",()->body.u64(0));body.property("TasksMax","t",()->body.u64(tasks));
+            body.property("LimitFSIZE","t",()->body.u64(extent));body.property("LimitFSIZESoft","t",()->body.u64(extent));
+            body.property("SystemCallFilter","(bas)",()->{body.align(8);body.u32(0);body.strings(List.of("@mount","@reboot","@swap","@module","@raw-io","@privileged","ptrace","process_vm_readv","process_vm_writev","pidfd_getfd"));});
+            if(bindLifetime){body.property("BindsTo","as",()->body.strings(List.of(supervisorUnit)));body.property("After","as",()->body.strings(List.of(supervisorUnit)));}
+            body.property("ExecStart","a(sasb)",()->body.array(8,()->{body.align(8);body.string(gateArgv.get(0));body.strings(gateArgv);body.u32(0);}));
+        });
+        body.array(8,()->{}); // a(sa(sv)): no auxiliary units
+        String job=stringReply(call(managerOwner,MANAGER_PATH,MANAGER,"StartTransientUnit","ssa(sv)a(sa(sv))",body,managerOwner,deadline()),"o");
+        require(job.matches("/org/freedesktop/systemd1/job/[0-9]+"),"Actual native manager start job path differs");checkManager();return job;
+    }
     private String unitPath(String name) throws IOException {
         Writer body=new Writer();body.string(name);String path=stringReply(call(managerOwner,MANAGER_PATH,MANAGER,"GetUnit","s",body,managerOwner,deadline()),"o");
         require(path.matches("/org/freedesktop/systemd1/unit/[A-Za-z0-9_]+"),"Actual loaded systemd unit path invalid");String prior=unitPaths.putIfAbsent(name,path);require(prior==null||prior.equals(path),"Manager unit object identity changed");return path;
@@ -200,11 +236,18 @@ final class R8LinuxManagerChannel implements AutoCloseable {
     }
 
     private static final class Writer {
-        final ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        private static final class Buffer extends ByteArrayOutputStream {
+            void patch32(int at,int value){for(int i=0;i<4;i++)buf[at+i]=(byte)(value>>>(8*i));}
+        }
+        final Buffer bytes=new Buffer();
         void align(int n){while((bytes.size()&(n-1))!=0)bytes.write(0);}
         void byteValue(int b){bytes.write(b);}
         void u32(long n){align(4);for(int i=0;i<4;i++)byteValue((int)(n>>>(i*8)));}
+        void u64(long n){align(8);for(int i=0;i<8;i++)byteValue((int)(n>>>(i*8)));}
         void string(String s){byte[] value=s.getBytes(StandardCharsets.UTF_8);u32(value.length);raw(value);byteValue(0);}
+        void array(int elementAlignment,Runnable values){align(4);int marker=bytes.size();u32(0);align(elementAlignment);int begin=bytes.size();values.run();bytes.patch32(marker,bytes.size()-begin);}
+        void strings(List<String> values){array(4,()->values.forEach(this::string));}
+        void property(String name,String sig,Runnable value){align(8);string(name);signature(sig);value.run();}
         void signature(String s){byte[] value=s.getBytes(StandardCharsets.US_ASCII);byteValue(value.length);raw(value);byteValue(0);}
         void field(int code,String sig,String value){align(8);byteValue(code);signature(sig);if(sig.equals("g"))signature(value);else string(value);}
         void raw(byte[] value){bytes.writeBytes(value);}

@@ -16,12 +16,19 @@ final class R8NativeRunCoordinator {
             require(terminalDeadline-startDeadline>=0,"Native execution terminal precedes its start deadline");
         }
     }
+    @FunctionalInterface interface LaunchProducer {
+        R8NativeExecutableLaunch.Settings prepare(R8StageJournal.Operation operation,R8NativeLinkCoordinator.Result linked,ContentRef input);
+    }
     record Inputs(R8Policy.Grant grant,ContentRef resources,ContentRef input,List<ContentRef> profiles,
-                  R8NativeExecutableLaunch.Settings launch,long startDeadline,long terminalDeadline,String prefix) {
+                  LaunchProducer launch,long startDeadline,long terminalDeadline,String prefix,String operationId) {
         Inputs {
-            for(Object value:List.of(grant,resources,input,launch,prefix))Objects.requireNonNull(value);
+            for(Object value:List.of(grant,resources,input,launch,prefix,operationId))Objects.requireNonNull(value);
             profiles=List.copyOf(profiles);
-            require(!prefix.isBlank()&&terminalDeadline-startDeadline>=0,"Invalid native execution scope");
+            require(!prefix.isBlank()&&!operationId.isBlank()&&terminalDeadline-startDeadline>=0,"Invalid native execution scope");
+        }
+        Inputs(R8Policy.Grant grant,ContentRef resources,ContentRef input,List<ContentRef> profiles,
+               R8NativeExecutableLaunch.Settings launch,long startDeadline,long terminalDeadline,String prefix) {
+            this(grant,resources,input,profiles,(operation,linked,selected)->launch,startDeadline,terminalDeadline,prefix,prefix+"-execute-stage");
         }
     }
     record Result(R8StageJournal.Operation operation,R8StageJournal.Status status,ContentRef stageRecord,
@@ -109,10 +116,10 @@ final class R8NativeRunCoordinator {
             inputs.add(relocatable.artifact());inputs.add(relocatable.sourceRecord());inputs.add(journal.view(relocatable.operation()).latestStageRef());
         }
         inputs.addAll(in.profiles());
-        var operation=journal.open(R8Product.Stage.EXECUTE,linked.operation().attemptId(),in.prefix()+"-execute-stage",
+        var operation=journal.open(R8Product.Stage.EXECUTE,linked.operation().attemptId(),in.operationId(),
                 List.copyOf(inputs),predecessors);
         try {
-            Launch launch=new R8NativeExecutableLaunch(store,grant,in.launch(),check).prepare(operation,image,in.input());
+            Launch launch=new R8NativeExecutableLaunch(store,grant,in.launch().prepare(operation,linked,in.input()),check).prepare(operation,image,in.input());
             var scope=launch.scope();
             require(in.resources().equals(scope.resourceProfile()),"Native execution resource scope differs");
             inputs.addAll(List.of(scope.target(),scope.providerProfile(),scope.authorization(),scope.guard(),

@@ -52,6 +52,12 @@ final class R8SymbolCodec {
         Value root=decoder.read(decoder.registry.definition("Root"),raw,List.of());
         checkpoint.check();return new Decoded(root,format,decoder.counts(),raw,decoder.declarations,checkpoint);
     }
+    /** The adopted canonical literal codec is also used by independently acquired typed inputs. */
+    static Value decodeLiteral(Node raw,String semanticVersion,Limits limits,Checkpoint checkpoint){
+        Objects.requireNonNull(raw);Objects.requireNonNull(limits);Objects.requireNonNull(checkpoint);checkpoint.check();
+        Decoder decoder=new Decoder(R8Product.Format.CANONICAL,semanticVersion,limits,checkpoint);
+        Value result=decoder.read(decoder.registry.definition("LiteralValue"),raw,List.of());checkpoint.check();return result;
+    }
     static Value content(Value v){while(v instanceof VariantValue||v instanceof RefValue){if(v instanceof VariantValue branch)v=branch.value();else v=((RefValue)v).value();}return v;}
     static String string(Value v){v=content(v);if(!(v instanceof ScalarValue s)||s.kind()==ScalarKind.BOOLEAN)throw new IllegalArgumentException("Expected typed text syntax value");return s.text();}
     private static Fault fault(String reason,Span span,String message){return new Fault("E_SCHEMA",reason,span,null,message);}

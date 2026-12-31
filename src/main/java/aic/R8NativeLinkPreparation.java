@@ -296,12 +296,13 @@ final class R8NativeLinkPreparation {
 
     /** Ordered module-declared native dependencies are distinct from the immutable installed CRT/runtime order. */
     static List<String> declaredNativeInputs(Map<String,Object> declarations,Map<String,Object> binding,StartupOrder order){
-        require("NativeLinkDeclarationPlan".equals(declarations.get("kind"))&&"ACTUAL_D10_NATIVE_LINK_BINDINGS".equals(binding.get("kind"))
+        require("NativeLinkDeclarationPlan".equals(declarations.get("kind"))&&Set.of("ACTUAL_D10_NATIVE_LINK_BINDINGS","ACTUAL_NATIVE_CONSUMER_LINK_BINDINGS").contains(binding.get("kind"))
                 &&Objects.equals(Json.object(declarations.get("target_profile")).get("id"),binding.get("target")),"Actual native declaration/binding target differs");
         Set<String> installed=new HashSet<>();installed.addAll(order.initialCrt());installed.addAll(order.runtimeAndLibraries());installed.addAll(order.finalCrt());
         Map<String,Map<String,Object>> acquired=new LinkedHashMap<>();
         for(Object raw:Json.array(binding.get("locked_native_artifacts"))){Map<String,Object> row=Json.object(raw);require(acquired.putIfAbsent(Json.text(row.get("id")),row)==null,"Duplicate actual acquired native dependency");}
         Set<String> seen=new HashSet<>();List<String> result=new ArrayList<>();
+        if("ACTUAL_NATIVE_CONSUMER_LINK_BINDINGS".equals(binding.get("kind"))){Map<String,Object> original=Json.object(binding.get("actual_consumer_source"));String id=Json.text(original.get("id"));require(acquired.containsKey(id)&&Objects.equals(acquired.get(id),original)&&!installed.contains(id)&&seen.add(id),"Actual same-run original consumer link input differs");result.add(id);}
         for(Object raw:Json.array(declarations.get("dependencies"))){Map<String,Object> row=Json.object(raw);if(!"NATIVE_ARTIFACT".equals(row.get("identity_kind")))continue;
             ContentRef resolution=ContentRef.read(row.get("resolution_ref"));String id=resolution.artifactId();Map<String,Object> actual=acquired.get(id);
             require(actual!=null&&seen.add(id)&&resolution.wire().equals(actual.get("actual_resolution_ref"))
@@ -371,7 +372,7 @@ final class R8NativeLinkPreparation {
         Map<String,Object> observed=R8InstalledNativeLinkInputs.observedFile(store,acquisition,expected);
         if(observed==null){
             ContentRef proofRef=ContentRef.read(acquisition.get("proof_ref"));store.verifyPresent(proofRef);Map<String,Object> proof=store.readJson(proofRef);
-            if(!"ACTUAL_GUARDED_SOURCE_ACQUISITION".equals(proof.get("kind")))return observe(grant,R8Policy.RootAccess.READ_ONLY,path,expected,budget,check);
+            if(!Set.of("ACTUAL_GUARDED_SOURCE_ACQUISITION","ACTUAL_GUARDED_CONSUMER_SOURCE_ACQUISITION").contains(proof.get("kind")))return observe(grant,R8Policy.RootAccess.READ_ONLY,path,expected,budget,check);
             // The isolated worker uses actual protected source readback; the physical supervisor
             // independently rechecks the original path when authorizing the native linker.
             require("OBSERVED".equals(proof.get("state"))&&store.identity().wire().equals(proof.get("identity"))&&grant.authorizationDigest().equals(R8GuardChannel.Ref.read(proof.get("authorization_ref")).sha256())
@@ -389,8 +390,15 @@ final class R8NativeLinkPreparation {
         R8Policy.verifyIdentity(root);return actual;
     }
     static void verifyOriginalIdentity(R8Policy.Grant grant,ContentRef expected,Map<String,Object> claimed){
+        verifyOriginalIdentity(grant,expected,claimed,R8Policy.RootAccess.READ_ONLY);
+    }
+    static void verifyPrivateConsumerIdentity(R8Policy.Grant grant,ContentRef expected,Map<String,Object> claimed){
+        grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.EXECUTE);require(grant.operation()==R8Product.Operation.RUN,"Actual same-run consumer source requires RUN");
+        verifyOriginalIdentity(grant,expected,claimed,R8Policy.RootAccess.CREATE_PRIVATE);
+    }
+    private static void verifyOriginalIdentity(R8Policy.Grant grant,ContentRef expected,Map<String,Object> claimed,R8Policy.RootAccess access){
         Path path=Path.of(Json.text(claimed.get("physical_path")));
-        R8Policy.Root root=grant.approvedRoot(R8Policy.RootAccess.READ_ONLY,path,true);
+        R8Policy.Root root=grant.approvedRoot(access,path,true);
         require(expected.present()&&expected.sha256().equals(claimed.get("sha256"))&&expected.sizeBytes()==R8Budget.unsigned(claimed.get("size_bytes"))&&root.stableIdentity().equals(claimed.get("root_identity")),"Actual native input readback differs from retained acquired content or granted root");
         FileObservation current=readFile(path,root.stableIdentity(),expected,grant.profile(),()->grant.require(R8Policy.Action.READ_INPUT));
         require(current.fileIdentity().equals(claimed.get("file_identity")),"Actual native input file identity changed after acquisition");

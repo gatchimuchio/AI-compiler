@@ -212,8 +212,8 @@ final class R8LinuxGuard implements Provider {
             require(launchPreflight.ready(),launchPreflight.reason());
             session = new LinuxSession(spec, config, begin(spec, config));
             session.run.register(session.unit,spec);
-            session.reserveCompilerActors(launchPreflight);
-            session.armControls();
+            if(spec.domain()==Domain.NATIVE)session.armNativeControls(launchPreflight);
+            else{session.reserveCompilerActors(launchPreflight);session.armControls();}
             LinuxSession armed=session;
             armed.monitorPending();
             return new R8ExecutionGuard.Pending(){
@@ -324,13 +324,25 @@ final class R8LinuxGuard implements Provider {
         var match=java.util.regex.Pattern.compile("^(?:v)?([0-9]+)(?:[. ~(-]|$)").matcher(version);
         boolean privatePids=match.find()&&Integer.parseInt(match.group(1))>=257;
         boolean compiler=spec.domain()==Domain.COMPILER;
-        boolean ready=compiler&&config.nativeGate&&privatePids;
-        String reason=ready?"Actual guarded same-PID compiler launch plan available":!compiler?"Actual Linux native post-exec mapping and protected startup admission unavailable":!config.nativeGate?"Actual RV64 no-new-process and complete PRE/MAIN/POST actor authority unavailable":"Actual systemd PrivatePIDs service support unavailable";
+        boolean nativeStartup=!compiler&&spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease lease&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan managed&&managed.supportsLinuxStartup()&&spec.control().get("actualGuardSupervisor") instanceof R8GuardSupervisor&&spec.control().get("posixBrokerBinding") instanceof R8LinuxLinkMeter&&config.broker!=null;
+        boolean ready=(compiler||nativeStartup)&&config.nativeGate&&privatePids;
+        String reason=ready?"Actual guarded same-PID launch plan available":!compiler?"Actual Linux native post-exec protected startup admission unavailable":!config.nativeGate?"Actual RV64 no-new-process and complete PRE/MAIN/POST actor authority unavailable":"Actual systemd PrivatePIDs service support unavailable";
         return new Preflight(ready,reason,Json.obj("provider","AIC-HOST-LINUX-CGROUP2/1","parent",config.parent.toString(),"slice",config.slice,
                 "clock","CLOCK_BOOTTIME","state",ready?"PREFLIGHT_READY":"BLOCKED","actual_manager_channel",config.manager.evidence(),
                 "actor_ledger_run",config.actors.ledger().snapshot().runId(),"actual_actor_admission_available",ready,
-                "actor_plan",List.of("manager-client","same-PID compiler gate and exec","single stop-post gate"),"before_payload_no_new_process_filter_required",true,
+                "actor_plan",compiler?List.of("manager-client","same-PID compiler gate and exec","single stop-post gate"):List.of("authenticated manager direct root","held native exec-stop"),"before_payload_no_new_process_filter_required",true,
                 "actual_independent_workload_stop",config.independentLifetime,"actual_manager_supervisor_lifetime_bound",config.managerLifetimeBound));
+    }
+
+    /** All target access runs on the owning ptrace thread while the exact native image is stopped. */
+    static final class NativeRootGate {
+        private final R8ProtectedActorAuthority.NativeGate proof;private final R8LinuxLinkMeter.Meter meter;private final long pid;
+        NativeRootGate(R8ProtectedActorAuthority.NativeGate proof,R8LinuxLinkMeter.Meter meter,long pid){this.proof=proof;this.meter=meter;this.pid=pid;}
+        R8ProtectedActorAuthority.NativeGate proof(){return proof;}long pid(){return pid;}
+        Map<String,Object> registers()throws IOException{return meter.nativeRegisters();}
+        String mappings()throws IOException{return meter.nativeMappings();}
+        byte[] read(long address,int length)throws IOException{return meter.nativeRead(address,length);}
+        void write(long address,byte[] bytes)throws IOException{meter.nativeWrite(address,bytes);}
     }
 
     private static final class LinuxSession implements Session {
@@ -350,6 +362,8 @@ final class R8LinuxGuard implements Provider {
         R8ActorLedger.Reservation clientReservation,mainReservation,postReservation;
         R8ActorLedger.Identity clientActor,mainActor,postActor,managerActor;
         boolean creationInvoked,actorsSettled;
+        R8ActorLedger.NativeAdmission nativeSlice;R8ProtectedActorAuthority.NativeGate nativeGate;
+        R8GuardSupervisor.NativeReceiptSlot nativePermit;boolean nativePermitWritten;
         int gateFilterCount;
         R8PosixBrokerBinding.Armed effectBroker;
         R8LinuxLinkMeter.Meter linkMeter;
@@ -390,6 +404,42 @@ final class R8LinuxGuard implements Provider {
         private R8ActorLedger.Identity actorBorn(R8ActorLedger.Reservation reservation,long pid,String generation,Map<String,Object> actual){
             var identity=config.actors.liveIdentity(pid,generation);var parent=config.actors.observedPhysicalParent(pid);
             return config.actors.birth(reservation,new R8ProtectedActorAuthority.BirthObservation(spec.operationId(),identity,parent,true,actual));
+        }
+        void armNativeControls(Preflight preflight)throws Exception{
+            R8GuardSupervisor supervisor=(R8GuardSupervisor)spec.control().get("actualGuardSupervisor");
+            String gateThread="aicn-"+nonce.replace("-","").substring(0,8);byte[] permit=Json.bytes(Json.obj("permit",nonce));
+            nativePermit=supervisor.reserveNativeReceiptSlot(permit.length,permit.length);Path permitPath=supervisor.nativeReceiptSlotPath(nativePermit);require(permitPath.startsWith(config.root)&&!Files.exists(permitPath,LinkOption.NOFOLLOW_LINKS),"Actual private native permit location unavailable");
+            Map<String,Object> plan=Json.obj("nonce",nonce,"gateThread",gateThread,"permit",permitPath.toString(),"argv",spec.argv(),"environment",spec.environment(),"workingDirectory",spec.workingDirectory().toString(),"stdin",spec.stdin()==null?"":spec.stdin().toString(),"stdout",spec.stdout().toString(),"stderr",spec.stderr().toString(),"wallMs",Long.toString(spec.wallMs()));
+            var retained=supervisor.retainMetadata("actual-linux-native-bootstrap-plan",plan);Path planPath=supervisor.nativeAdmissionPath(retained);require(planPath.startsWith(config.root)&&Files.size(planPath)<=MAX_CONTROL_BYTES,"Actual private native bootstrap plan unavailable");
+            List<String> gateArgv=List.of(config.java.toString(),"-XX:ActiveProcessorCount=1","-XX:+UseSerialGC","-Xint","-XX:-UsePerfData","--add-modules","jdk.incubator.foreign","--enable-native-access=ALL-UNNAMED","-cp",config.jar.toString(),NativeBootstrap.class.getName(),planPath.toString(),retained.sha256());
+            managerActor=config.actors.liveIdentity(1,String.valueOf(config.manager.evidence().get("manager_native_generation")));var intent=new R8ActorLedger.LaunchIntent(spec.operationId(),R8ActorLedger.Domain.NATIVE,R8ActorLedger.Role.NATIVE_ROOT,managerActor,null,R8ActorLedger.Charge.PROCESS_AND_CHILD);
+            nativeSlice=config.actors.delegateNative(spec.operationId(),managerActor,R8ActorLedger.Charge.PROCESS_AND_CHILD,config.actors.preAdmission(spec,intent,preflight));
+            startBoot=boot();creationInvoked=true;String job=config.manager.startNativeRoot(unit,config.slice,config.user,config.isolation,config.root,spec.workingDirectory(),gateArgv,config.cpus,spec.wallMs(),spec.rssBytes(),actualTaskLimit(),R8ExecutionGuard.fileExtentLimit(spec),config.supervisorUnit,config.managerLifetimeBound);
+            Map<String,String> p;long tid=0;while(true){try{p=config.manager.show(unit,"Id","ControlGroup","InvocationID","MainPID","ControlPID","ActiveState","NoNewPrivileges","ProtectControlGroups","RootDirectory","PrivateNetwork","PrivateDevices","PrivateMounts","PrivatePIDs","RestrictNamespaces","RestrictSUIDSGID","Delegate","User","KillMode","ProtectSystem","CapabilityBoundingSet","AmbientCapabilities","BindPaths","ReadWritePaths","MemoryOOMGroup","BindsTo","After","LimitFSIZE","LimitFSIZESoft","Restart","RemainAfterExit","Type","PAMName");
+                if("active".equals(p.get("ActiveState"))&&Long.parseLong(p.get("MainPID"))>0){long pid=Long.parseLong(p.get("MainPID"));tid=nativeGateThread(pid,gateThread);if(tid>0)break;}
+            }catch(java.nio.file.NoSuchFileException unavailable){/* Trusted root identity has not appeared yet. */}require(elapsed(startBoot,boot())<=500_000_000L,"Actual native bootstrap observation interval exceeded");Thread.sleep(2);}
+            invocation=p.get("InvocationID");gatePid=Long.parseLong(p.get("MainPID"));gateGeneration=generation(gatePid);
+            require(invocation!=null&&invocation.matches("[0-9a-f]{32}")&&!invocation.equals("0".repeat(32))&&unit.equals(p.get("Id"))&&config.user.equals(p.get("User"))&&"no".equals(p.get("Delegate"))&&"control-group".equals(p.get("KillMode"))&&"no".equals(p.get("Restart"))&&"yes".equals(p.get("RemainAfterExit"))&&"exec".equals(p.get("Type"))&&"".equals(p.get("PAMName"))&&"0".equals(p.get("ControlPID")),"Actual native manager scope differs");
+            for(String name:List.of("ExecStartPre","ExecStartPost","ExecStop","ExecStopPost","ExecReload"))require(config.manager.commands(unit,name).isEmpty(),"Unadmitted native lifecycle command: "+name);
+            var main=config.manager.commands(unit,"ExecStart");require(main.size()==1&&!main.get(0).ignoreFailure()&&main.get(0).argv().equals(gateArgv)&&processArgv(gatePid).equals(gateArgv),"Actual native trusted gate command differs");
+            for(String name:List.of("NoNewPrivileges","ProtectControlGroups","PrivateNetwork","PrivateDevices","PrivateMounts","PrivatePIDs","RestrictSUIDSGID","MemoryOOMGroup"))require("yes".equals(p.get(name)),"Actual native isolation property missing: "+name);
+            require("strict".equals(p.get("ProtectSystem"))&&config.isolation.toString().equals(p.get("RootDirectory"))&&"yes".equals(p.get("RestrictNamespaces"))&&"".equals(p.get("CapabilityBoundingSet"))&&"".equals(p.get("AmbientCapabilities"))&&p.get("BindPaths").contains(config.root.toString())&&p.get("ReadWritePaths").contains(config.root.toString()),"Actual native root isolation differs");
+            if(config.managerLifetimeBound)require(List.of(p.get("BindsTo").split("\\s+")).contains(config.supervisorUnit)&&List.of(p.get("After").split("\\s+")).contains(config.supervisorUnit),"Actual native manager lifetime binding absent");
+            require(config.independentLifetime.equals(config.actors.linuxIndependentWorkloadStop(config.parent)),"Actual independent native workload stop scope differs");
+            String extent=Long.toString(R8ExecutionGuard.fileExtentLimit(spec));require(extent.equals(p.get("LimitFSIZE"))&&extent.equals(p.get("LimitFSIZESoft")),"Actual native file extent cap differs");
+            leaf=cgroupPath(p.get("ControlGroup"));require(leaf.getParent().equals(config.parent)&&Files.isWritable(leaf.resolve("cgroup.kill")),"Actual native leaf scope differs");leafKey=Files.readAttributes(leaf,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS).fileKey();require(leafKey!=null&&"domain".equals(read(leaf.resolve("cgroup.type")).trim()),"Actual native leaf identity unavailable");run.armed(unit);
+            require(read(leaf.resolve("memory.max")).trim().equals(Long.toString(spec.rssBytes()))&&read(leaf.resolve("memory.swap.max")).trim().equals("0")&&read(leaf.resolve("memory.oom.group")).trim().equals("1")&&read(leaf.resolve("pids.max")).trim().equals(Integer.toString(actualTaskLimit()))&&read(leaf.resolve("cpu.max")).trim().equals((config.cpus*100000L)+" 100000")&&(!Files.exists(leaf.resolve("cpu.max.burst"))||read(leaf.resolve("cpu.max.burst")).trim().equals("0")),"Actual native cgroup resource limits differ");
+            verifyNamespaceAndIsolation(gatePid);require(census(leaf).equals(List.of(gatePid))&&gateGeneration.equals(generation(gatePid)),"Actual native gate membership or generation differs");String namespace=read(PROC.resolve(Long.toString(gatePid)).resolve("status")).lines().filter(row->row.startsWith("NSpid:")).findFirst().orElseThrow();String[] ids=namespace.substring("NSpid:".length()).trim().split("\\s+");require(ids.length>1&&Long.parseLong(ids[0])==gatePid&&"1".equals(ids[ids.length-1]),"Actual native gate is not the private PID namespace root");gateFilterCount=seccompFilterCount(gatePid);require(gateFilterCount>=2,"Actual native no-child filter unavailable");
+            var identity=config.actors.liveIdentity(gatePid,gateGeneration);var parent=config.actors.observedPhysicalParent(gatePid);mainActor=config.actors.nativeRoot(nativeSlice,new R8ProtectedActorAuthority.BirthObservation(spec.operationId(),identity,parent,true,Json.obj("kind","ACTUAL_LINUX_MANAGER_NATIVE_GATE_BIRTH","manager_job",job,"unit",unit,"invocation",invocation,"pid",Long.toString(gatePid),"generation",gateGeneration,"leaf",leaf.toString(),"actual_exec_caller",Long.toString(tid),"actual_no_process_filter_count",gateFilterCount)));
+            Sample initial=sample();require(!Boolean.TRUE.equals(initial.evidence().get("resource_violation"))&&elapsed(startBoot,boot())<=500_000_000L,"Actual native startup resource observation gap");
+            brokerDomain=new R8PosixBrokerBinding.Domain(spec.runId(),spec.operationId(),"AIC-HOST-LINUX-CGROUP2/1",invocation+":"+leaf,config.root,null);linkMeter=((R8LinuxLinkMeter)spec.control().get("posixBrokerBinding")).armAtGate(config.broker,brokerDomain,gatePid,tid,gateGeneration);effectBroker=linkMeter;run.bindBroker(unit,effectBroker);
+            nativePermitWritten=true;var actualPermit=supervisor.writeNativeReceiptSlot(nativePermit,permit);require(supervisor.nativeAdmissionPath(actualPermit).equals(permitPath),"Actual native permit path differs");
+            Map<String,Object> proof=new LinkedHashMap<>(linkMeter.actualExec());proof.put("payload_released",false);proof.put("actual_domain_identity",brokerDomain.identity());proof.put("actual_manager_invocation",invocation);nativeGate=config.actors.recordNativeGate(nativeSlice,"SUSPENDED_LINUX_IMAGE",proof);config.actors.attachNativeGateAccess(nativeGate,new NativeRootGate(nativeGate,linkMeter,gatePid));
+            armEvidence=Json.obj("provider","AIC-HOST-LINUX-CGROUP2/1","unit",unit,"invocation",invocation,"leaf",leaf.toString(),"gatePid",gatePid,"gateGeneration",gateGeneration,"actualControls",p,"initialMeasurement",initial.evidence(),"actualNativeRootGate",nativeGate.evidence().wire(),"actualNativeImageSuspended",true,"payloadReleased",false,"actual_link_syscall_trace",linkMeter.armedEvidence(),"actual_native_exec_stop",proof,"cgroupReadback",Json.obj("cpu.max",read(leaf.resolve("cpu.max")).trim(),"memory.max",read(leaf.resolve("memory.max")).trim(),"memory.swap.max","0","memory.oom.group","1","pids.max",read(leaf.resolve("pids.max")).trim(),"domain","domain","actualCensus",census(leaf)),"actual_independent_workload_stop",config.independentLifetime,"actual_manager_supervisor_lifetime_bound",config.managerLifetimeBound,"actual_task_limit",actualTaskLimit(),"actual_physical_process_limit",spec.processLimit());
+        }
+        private static long nativeGateThread(long pid,String name)throws IOException{
+            long found=0;Path root=PROC.resolve(Long.toString(pid));try(var tasks=Files.newDirectoryStream(root.resolve("task"))){int seen=0;for(Path task:tasks){require(++seen<=16,"Actual native gate task population exceeds limit");if(!name.equals(read(task.resolve("comm")).trim()))continue;String status=read(task.resolve("status"));int filters=Integer.parseInt(status.lines().filter(x->x.startsWith("Seccomp_filters:")).findFirst().orElseThrow().substring("Seccomp_filters:".length()).trim());require(found==0&&status.lines().anyMatch(x->x.matches("Tgid:\\s+"+pid))&&filters>=2,"Actual native exec caller identity or filter differs");found=Long.parseLong(task.getFileName().toString());}}
+            return found;
         }
         void armControls() throws Exception {
             byte[] plan = Json.bytes(Json.obj("nonce", nonce, "argv", spec.argv(),
@@ -617,6 +667,7 @@ final class R8LinuxGuard implements Provider {
         }
         private void settleUnknownActors(){
             if(actorsSettled)return;actorsSettled=true;
+            if(nativeSlice!=null){try{if(!creationInvoked)config.actors.nativeUnstarted(nativeSlice,new R8ProtectedActorAuthority.NoCreationObservation(spec.operationId(),true,Map.of("actual_manager_creation_unstarted",true)));else{var supervisor=(R8GuardSupervisor)spec.control().get("actualGuardSupervisor");config.actors.nativeUnknown(nativeSlice,supervisor.retainMetadata("linux-native-actor-unknown",Json.obj("operation_id",spec.operationId(),"manager_creation_attempted",true,"unit",unit,"invocation",invocation)));}}catch(RuntimeException failure){complete=false;run.known=false;}return;}
             for(var reservation:java.util.Arrays.asList(clientReservation,mainReservation,postReservation)){
                 if(reservation==null)continue;
                 try{
@@ -636,7 +687,8 @@ final class R8LinuxGuard implements Provider {
             // The permit is the single admission boundary. A partial write
             // has an unknown effect and cannot be retried.
             admitted = true;
-            if (config.nativeGate) {
+            if(spec.domain()==Domain.NATIVE){config.actors.beginNativePayloadRelease(nativeSlice);linkMeter.releaseNative();config.actors.observeLinuxNativeResume(nativeSlice,nativeGate,gatePid);}
+            else if (config.nativeGate) {
                 commands.writeByte(1); commands.flush();
                 if(linkMeter!=null)linkMeter.actualExec();
                 if(!worker()&&spec.domain()!=Domain.COMPILER){
@@ -850,6 +902,7 @@ final class R8LinuxGuard implements Provider {
         }
 
         @Override public synchronized boolean exited() throws GuardFailure {
+            if(spec.domain()==Domain.NATIVE){Map<String,Object> exit=linkMeter==null?null:linkMeter.kernelExit();if(exit==null)return false;observedExitEvidence=exit;int status=Integer.parseInt((String)exit.get("native_status"));observedExit="NORMAL_EXIT".equals(exit.get("kind"))?status:128+status;return true;}
             if (!config.nativeGate||worker()||spec.domain()==Domain.COMPILER) {
                 try {
                     Map<String,String> p=config.manager.show(unit,"InvocationID","SubState","ExecMainCode","ExecMainStatus",
@@ -897,6 +950,7 @@ final class R8LinuxGuard implements Provider {
 
         @Override public synchronized Stop stop() throws GuardFailure {
             if (terminal != null) return terminal;
+            if(spec.domain()==Domain.NATIVE)return stopNative();
             try {
                 long request = boot();
                 if (launch == null) {settleUnknownActors();boolean known=!creationInvoked;run.finished(unit,known,0); return terminal = new Stop(known,known,Map.of("payloadStarted",false)); }
@@ -998,6 +1052,25 @@ final class R8LinuxGuard implements Provider {
             }
         }
 
+        private Stop stopNative(){
+            R8GuardSupervisor supervisor=(R8GuardSupervisor)spec.control().get("actualGuardSupervisor");
+            try{
+                if(nativePermit!=null&&!nativePermitWritten)supervisor.cancelUnusedNativeReceiptSlot(nativePermit);
+                if(!creationInvoked){settleUnknownActors();run.finished(unit,true,0);return terminal=new Stop(true,true,Map.of("payloadStarted",false));}
+                long request=boot();if(leaf==null){Map<String,String> p=config.manager.show(unit,"ControlGroup","InvocationID");leaf=cgroupPath(p.get("ControlGroup"));require(leaf.getParent().equals(config.parent),"Actual native failed-start cgroup scope differs");leafKey=Files.readAttributes(leaf,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS).fileKey();invocation=p.get("InvocationID");}
+                identity();if(effectBroker!=null)effectBroker.closeAdmissions();long gateClosed=boot();Map<String,Long> before=counters(leaf.resolve("cpu.stat"));long signalRequested=boot();String requestedUtc=java.time.Instant.now().toString();Files.writeString(leaf.resolve("cgroup.kill"),"1",StandardCharsets.UTF_8);long signalReturned=boot();
+                while(true){identity();if(counters(leaf.resolve("cgroup.events")).getOrDefault("populated",-1L)==0&&census(leaf).isEmpty())break;require(elapsed(request,boot())<5_000_000_000L,"Actual native cgroup did not become quiescent");Thread.sleep(5);}
+                long quiescence=boot(),stopLatency=elapsed(request,signalReturned);String observedUtc=java.time.Instant.now().toString();Map<String,Long> after=counters(leaf.resolve("cpu.stat"));require(after.get("usage_usec")>=before.get("usage_usec"),"Actual native final CPU regressed");long finalCpu=Math.multiplyExact(after.get("usage_usec"),1000L);complete&=stopLatency<=100_000_000L;
+                Map<Domain,Long> finalGroups=run.groupCpu();resourceViolation|=finalCpu>Math.multiplyExact(spec.cpuMs(),1_000_000L)||peakRss>spec.rssBytes()||elapsed(startBoot,boot())>Math.multiplyExact(spec.wallMs(),1_000_000L)||finalGroups.getOrDefault(Domain.NATIVE,0L)>30_000_000_000L||run.violation;
+                Map<String,Object> result=new LinkedHashMap<>(Json.obj("unit",unit,"invocation",invocation,"stopRequestNs",request,"stopObservedNs",boot(),"populated",0,"members",List.of(),"finalCpuStat",after,"parentFinalCpuStat",counters(config.parent.resolve("cpu.stat")),"memoryEvents",counters(leaf.resolve("memory.events")),"stopSignalLatencyNs",stopLatency,"wallNsUpper",elapsed(startBoot,boot()),"gateClosedMonoNs",gateClosed,"stopRequestedMonoNs",signalRequested,"stopRequestedAtUtc",requestedUtc,"stopReturnedMonoNs",signalReturned,"quiescenceMonoNs",quiescence,"terminationObservedAtUtc",observedUtc,"stopRequestResult","CGROUP_KILL_WRITE_OBSERVED","finalMembership",List.of(),"finalMeasuredCpuNs",finalCpu,"resource_violation",resourceViolation));
+                Map<String,Object> exit=linkMeter==null?null:linkMeter.awaitNativeExit();require(exit!=null&&mainActor!=null&&nativeSlice!=null,"Actual native root kernel terminal observation unavailable");observedExitEvidence=exit;int value=Integer.parseInt((String)exit.get("native_status"));observedExit="NORMAL_EXIT".equals(exit.get("kind"))?value:128+value;result.put("actual_native_kernel_exit",exit);
+                var managerExit=config.manager.show(unit,"InvocationID","ExecMainCode","ExecMainStatus");require(invocation.equals(managerExit.get("InvocationID"))&&Integer.parseInt(managerExit.get("ExecMainStatus"))==value&&("NORMAL_EXIT".equals(exit.get("kind"))?"1".equals(managerExit.get("ExecMainCode")):Set.of("2","3").contains(managerExit.get("ExecMainCode"))),"Actual native manager exit and ptrace terminal differ");
+                config.actors.nativeRetire(nativeSlice,mainActor,new R8ProtectedActorAuthority.TerminalObservation(spec.operationId(),mainActor,true,Json.obj("kind","ACTUAL_LINUX_NATIVE_ROOT_RETIREMENT","kernel_exit",exit,"manager_exit",managerExit,"actual_cgroup_quiescent",true,"actual_final_cpu_ns",Long.toString(finalCpu))));
+                if(effectBroker!=null){var settled=effectBroker.settlementEvidence();complete&=settled!=null&&settled.exact(brokerDomain)&&settled.complete();if(settled!=null)result.put("effectBroker",settled.evidence());}else complete=false;
+                managerStopDispatched=true;result.put("actualManagerStopJob",config.manager.stop(unit,invocation));actorsSettled=complete;if(!complete)settleUnknownActors();run.finished(unit,complete,finalCpu);return terminal=new Stop(true,complete,result);
+            }catch(Exception|LinkageError failure){complete=false;settleUnknownActors();run.finished(unit,false,0);try{if(leaf!=null){identity();Files.writeString(leaf.resolve("cgroup.kill"),"1",StandardCharsets.UTF_8);}if(!managerStopDispatched&&invocation!=null){managerStopDispatched=true;config.manager.stop(unit,invocation);}}catch(Exception ignored){}return terminal=new Stop(false,false,Json.obj("unit",unit,"error",String.valueOf(failure.getMessage())));}
+        }
+
         @Override public void close() {
             try { stop(); } catch (GuardFailure ignored) { /* uncertainty remains unpublishable */ }
         }
@@ -1027,6 +1100,18 @@ final class R8LinuxGuard implements Provider {
     }
     public static final class PostGate{
         public static void main(String[] args)throws Exception{if(args.length!=0)System.exit(126);R8LinuxClock.protectBootstrap();R8LinuxClock.installNoChildProcessFilter();Thread.sleep(5000);}
+    }
+
+    public static final class NativeBootstrap {
+        public static void main(String[] args)throws Exception{
+            require(args.length==2&&args[1].matches("[0-9a-f]{64}"),"Actual native bootstrap source differs");R8LinuxClock.protectBootstrap();Path path=Path.of(args[0]);require(path.isAbsolute()&&path.equals(path.normalize())&&Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS),"Actual native bootstrap plan path unavailable");
+            byte[] data=readLimited(path,MAX_CONTROL_BYTES);require(Archive.sha256(data).equals(args[1]),"Actual native bootstrap plan digest differs");Map<String,Object> m=Json.object(Json.parse(data));require(m.keySet().equals(Set.of("nonce","gateThread","permit","argv","environment","workingDirectory","stdin","stdout","stderr","wallMs")),"Actual native bootstrap plan shape differs");
+            Path permit=Path.of(Json.text(m.get("permit")));byte[] expected=Json.bytes(Json.obj("permit",Json.text(m.get("nonce"))));require(permit.isAbsolute()&&permit.equals(permit.normalize())&&!Files.exists(permit,LinkOption.NOFOLLOW_LINKS),"Actual native permit location differs");
+            List<String> argv=Json.array(m.get("argv")).stream().map(Json::text).toList();Map<String,String> env=new LinkedHashMap<>();Json.object(m.get("environment")).forEach((k,v)->env.put(k,Json.text(v)));
+            long deadline=Math.addExact(System.nanoTime(),TimeUnit.MILLISECONDS.toNanos(Long.parseLong(Json.text(m.get("wallMs")))));R8LinuxClock.prepareWorkerExec();R8LinuxClock.installNoChildProcessFilter();R8LinuxClock.nameNativeGateThread(Json.text(m.get("gateThread")));
+            while(!Files.exists(permit,LinkOption.NOFOLLOW_LINKS)){require(System.nanoTime()<deadline,"Actual native bootstrap permit deadline exceeded");Thread.sleep(1);}
+            require(Files.isRegularFile(permit,LinkOption.NOFOLLOW_LINKS)&&java.util.Arrays.equals(expected,readLimited(permit,expected.length)),"Actual native bootstrap permit differs");R8LinuxClock.execCompilerTool(Json.text(m.get("workingDirectory")),argv,env,Json.text(m.get("stdin")),Json.text(m.get("stdout")),Json.text(m.get("stderr")));throw new IllegalStateException("Guarded Linux native exec returned");
+        }
     }
 
     /** Product-owned trusted gate. The admitted payload is a descendant of the

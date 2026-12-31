@@ -141,7 +141,7 @@ final class R8ConstantData {
         if(node.resultType()==null||!node.resultType().id().equals("u64")||result.signum()<0||result.bitLength()>64)throw error("E_TYPE","LAYOUT_QUERY_RESULT",node,node.syntax(),"Layout query result must be exact u64");
         return R8LogicalValue.numeric(graph,node.resultType(),R8NumericValue.Scalar.fromInteger(R8NumericValue.ScalarType.of("u64"),result));
     }
-    private static R8LogicalValue.Value literal(Graph graph,Type type,RecordValue literal,long maxBytes,Checkpoint checkpoint){
+    static R8LogicalValue.Value literal(Graph graph,Type type,RecordValue literal,long maxBytes,Checkpoint checkpoint){
         checkpoint.check();String kind=text(literal,"kind");Value raw=literal.field("value");
         return switch(type.kind()){
             case BOOL,INT,FLOAT->R8LogicalValue.numeric(graph,type,literalScalar(type,literal));

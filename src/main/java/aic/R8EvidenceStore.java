@@ -249,10 +249,20 @@ final class R8EvidenceStore {
                 "binding_ref",worker.scope().workerBinding().wire(),"operation_id",operationId,
                 "identity",identity.wire()),profile.cap("per_file_bytes")),null);
     }
+    synchronized ContentRef putNativeRunCapacityScope(String artifactId,String operationId,ContentRef stage){
+        checkpointGuarded();verifyPresent(stage);
+        return putMetadata(artifactId,Json.canonicalBytes(Json.obj("schema","AIC.NativeRunCapacityScope/1",
+                "binding_ref",worker.scope().workerBinding().wire(),"operation_id",operationId,
+                "identity",identity.wire(),"stage_ref",guardRef(stage).wire()),profile.cap("per_file_bytes")),null);
+    }
     synchronized ContentRef putDependencyAcquisitionScope(String artifactId,String operationId,ContentRef source,ContentRef prior){
         checkpointGuarded();verifyPresent(source);verifyPresent(prior);
         return putMetadata(artifactId,Json.canonicalBytes(Json.obj("schema","AIC.DependencyAcquisitionScope/1","identity",identity.wire(),
                 "binding_ref",worker.scope().workerBinding().wire(),"operation_id",operationId,"source_ref",guardRef(source).wire(),"initial_acquisition_ref",guardRef(prior).wire()),profile.cap("per_file_bytes")),null);
+    }
+    synchronized ContentRef putNativeConsumerSourceScope(String artifactId,String operationId,R8Product.ArtifactKind kind,ContentRef source,ContentRef stage,ContentRef record){
+        checkpointGuarded();for(ContentRef item:List.of(source,stage,record))verifyPresent(item);
+        return putMetadata(artifactId,Json.canonicalBytes(Json.obj("schema","AIC.NativeConsumerSourceScope/1","identity",identity.wire(),"operation_id",operationId,"binding_ref",worker.scope().workerBinding().wire(),"artifact_kind",kind.name(),"source_ref",guardRef(source).wire(),"source_stage_ref",guardRef(stage).wire(),"source_record_ref",guardRef(record).wire()),profile.cap("per_file_bytes")),null);
     }
 
     synchronized ContentRef putNativeWitness(String artifactId,Map<String,Object> payload){

@@ -82,6 +82,16 @@ final class R8LinuxClock {
         catch(Throwable error){throw new IllegalStateException("Actual Linux gettid unavailable",error);}
     }
 
+    /** Give the exact Java thread that will execute execve an independently observable
+     * kernel comm value. The name contains only the random per-unit gate identifier. */
+    static void nameNativeGateThread(String name)throws Exception{
+        if(!name.matches("aicn-[0-9a-f]{8}"))throw new IllegalArgumentException("Invalid native gate thread identity");
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            long address=CLinker.toCString(name,scope).address().toRawLongValue();
+            if((int)PRCTL.invokeExact(15,address,0L,0L,0L)!=0)throw new IllegalStateException("Actual native gate thread name unavailable");
+        }catch(Throwable failure){if(failure instanceof Exception e)throw e;throw new IllegalStateException("Actual native gate thread binding unavailable",failure);}
+    }
+
     static void closeFd(int fd) throws Exception {
         try {
             if ((int) CLOSE.invokeExact(fd) != 0) throw new IllegalStateException("close PID identity handle failed");

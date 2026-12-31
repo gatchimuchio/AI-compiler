@@ -13,7 +13,7 @@ import jdk.incubator.foreign.*;
 final class R8LinuxSyscallTrace {
     private static final CLinker LINKER=CLinker.getInstance();
     private static final MemoryAddress NULL=MemoryAddress.NULL;
-    private static final int PTRACE_SEIZE=0x4206,PTRACE_SYSCALL=24,PTRACE_GET_SYSCALL_INFO=0x420e,PTRACE_PEEKDATA=2;
+    private static final int PTRACE_SEIZE=0x4206,PTRACE_SYSCALL=24,PTRACE_GET_SYSCALL_INFO=0x420e,PTRACE_PEEKDATA=2,PTRACE_POKEDATA=5,PTRACE_GETREGSET=0x4204;
     private static final int PTRACE_O_TRACESYSGOOD=1,PTRACE_O_TRACEEXEC=16,PTRACE_O_EXITKILL=0x100000;
     static final int EXEC_EVENT=4,SYSCALL_STOP=0x85;
     private static final int WALL=0x40000000,WNOHANG=1;
@@ -56,6 +56,23 @@ final class R8LinuxSyscallTrace {
     static boolean stopped(int status){return (status&0xff)==0x7f;}
     static int signal(int status){return (status>>>8)&0xff;}
     static int event(int status){return status>>>16;}
+    static java.util.Map<String,Object> terminal(int status)throws IOException{
+        int signal=status&0x7f;if(signal==0)return Json.obj("kind","NORMAL_EXIT","source","Linux waitpid trace","native_status",Integer.toString((status>>>8)&255),"raw_wait_status",Integer.toString(status));
+        if(signal!=0x7f)return Json.obj("kind","SIGNAL","source","Linux waitpid trace","native_status",Integer.toString(signal),"raw_wait_status",Integer.toString(status),"core_dumped",(status&128)!=0);
+        throw new IOException("Actual Linux trace terminal wait status unavailable");
+    }
+    static java.util.Map<String,Object> registers(int tid)throws IOException{
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            boolean x64=auditArchitecture()==0xc000003e;int expected=x64?216:272;
+            MemorySegment bytes=MemorySegment.allocateNative(expected,8,scope),iov=MemorySegment.allocateNative(16,8,scope);
+            MemoryAccess.setAddressAtOffset(iov,0,bytes.address());MemoryAccess.setLongAtOffset(iov,8,expected);
+            if(trace(PTRACE_GETREGSET,tid,1,iov.address())!=0||MemoryAccess.getLongAtOffset(iov,8)!=expected)throw new IOException("Actual Linux closed register set differs");
+            byte[] raw=bytes.toByteArray();ByteBuffer b=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);java.util.Map<String,Object> result=new java.util.LinkedHashMap<>();
+            if(x64){String[] names={"r15","r14","r13","r12","rbp","rbx","r11","r10","r9","r8","rax","rcx","rdx","rsi","rdi","orig_rax","rip","cs","rflags","rsp","ss","fs_base","gs_base","ds","es","fs","gs"};for(String name:names)result.put(name,Long.toUnsignedString(b.getLong()));}
+            else{for(int i=0;i<31;i++)result.put("x"+i,Long.toUnsignedString(b.getLong()));result.put("sp",Long.toUnsignedString(b.getLong()));result.put("pc",Long.toUnsignedString(b.getLong()));result.put("pstate",Long.toUnsignedString(b.getLong()));}
+            return Json.obj("audit_arch",Integer.toUnsignedString(auditArchitecture()),"actual_register_bytes",java.util.HexFormat.of().formatHex(raw),"registers",result);
+        }
+    }
     record Syscall(int phase,long number,long[] arguments,long result,boolean error){
         Syscall{arguments=arguments.clone();}
         @Override public long[] arguments(){return arguments.clone();}
@@ -76,6 +93,11 @@ final class R8LinuxSyscallTrace {
         byte[] bytes=new byte[length];
         for(int index=0;index<length;){long at=address+index,aligned=at&~7L;byte[] word=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(trace(PTRACE_PEEKDATA,tid,aligned,NULL)).array();int offset=(int)(at-aligned),count=Math.min(8-offset,length-index);System.arraycopy(word,offset,bytes,index,count);index+=count;}
         return bytes;
+    }
+    static void write(int tid,long address,byte[] bytes)throws IOException{
+        if(address<=0||bytes==null||bytes.length==0||bytes.length>65536||address>Long.MAX_VALUE-bytes.length)throw new IOException("Actual trace memory write outside finite extent");
+        for(int index=0;index<bytes.length;){long at=address+index,aligned=at&~7L;byte[] word=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(trace(PTRACE_PEEKDATA,tid,aligned,NULL)).array();int offset=(int)(at-aligned),count=Math.min(8-offset,bytes.length-index);System.arraycopy(bytes,index,word,offset,count);if(trace(PTRACE_POKEDATA,tid,aligned,MemoryAddress.ofLong(ByteBuffer.wrap(word).order(ByteOrder.LITTLE_ENDIAN).getLong()))!=0)throw new IOException("Actual protected target memory write unavailable");index+=count;}
+        if(!Arrays.equals(bytes,read(tid,address,bytes.length)))throw new IOException("Actual protected target memory readback differs");
     }
     static String string(int tid,long address,int maximum)throws IOException{
         if(address<=0||maximum<=0||maximum>4096)throw new IOException("Actual trace pathname extent differs");

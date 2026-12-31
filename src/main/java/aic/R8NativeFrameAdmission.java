@@ -24,7 +24,12 @@ final class R8NativeFrameAdmission {
     /** These addresses must have been read by the actual admitted runtime root provider, before user pointers are touched. */
     record Root(Reg context,Reg instance,Reg ledger,Reg directory,Reg actors,Reg services,Reg outcomes,Reg guard,
                 Reg run,Reg generation,Reg authority,Reg processScope,Reg actor,Reg actorGeneration,Reg worker,Reg workerGeneration,Reg observation,
-                R8NativeLoaderRoot.StackAdmission stack){
+                R8NativeLoaderRoot.StackAdmission stack,R8NativeLoaderRoot.InputAdmission startupInput){
+        Root(Reg context,Reg instance,Reg ledger,Reg directory,Reg actors,Reg services,Reg outcomes,Reg guard,
+             Reg run,Reg generation,Reg authority,Reg processScope,Reg actor,Reg actorGeneration,Reg worker,Reg workerGeneration,Reg observation,
+             R8NativeLoaderRoot.StackAdmission stack){
+            this(context,instance,ledger,directory,actors,services,outcomes,guard,run,generation,authority,processScope,actor,actorGeneration,worker,workerGeneration,observation,stack,null);
+        }
         Root(Reg context,Reg instance,Reg ledger,Reg directory,Reg actors,Reg services,Reg outcomes,Reg guard,
              Reg run,Reg generation,Reg authority,Reg processScope,Reg actor,Reg actorGeneration,Reg worker,Reg workerGeneration,Reg observation){
             this(context,instance,ledger,directory,actors,services,outcomes,guard,run,generation,authority,processScope,actor,actorGeneration,worker,workerGeneration,observation,null);

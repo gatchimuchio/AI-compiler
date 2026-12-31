@@ -30,7 +30,7 @@ final class R8NativeStartupEntry {
         boolean selected(){return intent.emittedKind()==ArtifactKind.EXE&&primaryModule;}
     }
     record NativeInput(Reg argc,Reg argv,Reg environment){}
-    record MainAdmission(Reg startupObservation,Reg physicalStackGrant,Reg actualInputBank,Reg inputObservation){}
+    record MainAdmission(Reg startupObservation,Reg physicalStackGrant,Reg actualInputBank,Reg inputObservation,R8NativeStartupResult.Capture resultCapture){}
     record Prepared(Frames frames,FrameTicket ticket,List<Slot> arguments){Prepared{Objects.requireNonNull(frames);Objects.requireNonNull(ticket);arguments=List.copyOf(arguments);}}
     record Started(List<Slot> arguments,Reg start,Reg committed){Started{arguments=List.copyOf(arguments);Objects.requireNonNull(start);Objects.requireNonNull(committed);}}
     enum Cause {NORMAL_RETURN,RETURN_ERROR,TYPED_EXCEPTION,TRAP,CALLEE_REFUSED,INITIALIZATION_FAILED}

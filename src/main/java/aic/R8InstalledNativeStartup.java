@@ -26,7 +26,7 @@ import static aic.R8NativeGuardLowering.*;
 
 /** Installed guarded startup producer for an explicitly declared native executable entry. */
 final class R8InstalledNativeStartup implements Provider {
-    private static final long STARTUP_ADMISSION=100, STATIC_READY=104, EXIT_INTENT=105, LOGICAL_CLOSE=106;
+    private static final long STARTUP_ADMISSION=100, STARTUP_INPUT=101, STATIC_READY=104, EXIT_INTENT=105, LOGICAL_CLOSE=106;
     private final R8NativeRuntimeTablesBootstrap.StartupSource rootSource;
     private final R8InstalledPrivateFrames frames;
     private final Installation installation;
@@ -39,10 +39,10 @@ final class R8InstalledNativeStartup implements Provider {
     }
     static StartupAdapter create(R8EvidenceStore store,Installation installation,Expected expected,R8InstalledPrivateFrames frames,Supplier<String> ids){
         var entry=expected.entry();var signature=entry.function().signature();
-        if(!signature.parameters().isEmpty()||!entry.args().slots().isEmpty())throw missing("Actual protected typed startup input bank and conversion provider unavailable");
+        if(signature.parameters().size()!=entry.args().slots().size()||signature.parameters().stream().anyMatch(p->!"COPY".equals(p.passMode()))
+                ||!R8NativeStartupBank.valueOnly(entry.args())||!R8NativeStartupBank.valueOnly(entry.result()))
+            throw missing("Actual startup managed/non-copy value transport requires protected custody");
         var result=signature.resultType();
-        if(result!=null&&!result.isVoid()&&(result.kind()!=R8TypedCore.TypeKind.INT||result.width()!=32||!result.signed()))
-            throw missing("Actual executable entry requires an explicit typed native exit conversion for this result");
         if(installation.resolved().resolution().modules().stream().anyMatch(module->!module.graph().globals().isEmpty()))
             throw missing("Actual protected general static and TLS startup registration provider unavailable");
         for(ContentRef ref:List.of(entry.ref(),entry.signature(),installation.intent().intentPlan(),installation.guard(),installation.runtime(),installation.resolved().initPlan(),installation.installedReceiptProvider()))store.verifyPresent(ref);
@@ -52,8 +52,11 @@ final class R8InstalledNativeStartup implements Provider {
         ContentRef cleanup=retain(store,installation,ids,Json.obj("kind","NATIVE_EXECUTABLE_STARTUP_CLEANUP","state","COMPILE_PLAN","actual_lifecycle_plan_ref",installation.resolved().initPlan().wire(),
                 "actual_entry_ref",entry.ref().wire(),"actual_receipt_provider_ref",installation.installedReceiptProvider().wire(),"unknown_policy","HELD_NO_RETRY","native_observation","NOT_RUN"));
         ContentRef continuation=retain(store,installation,ids,Json.obj("kind","NATIVE_EXECUTABLE_STARTUP_CONTINUATION","state","COMPILE_PLAN","actual_entry_ref",entry.ref().wire(),"physical_signature_ref",physical.wire(),
-                "actual_intent_plan_ref",installation.intent().intentPlan().wire(),"exit_conversion",result==null||result.isVoid()?"VOID_NORMAL_RETURN_ZERO":"SIGNED_I32_BITS","actual_cleanup_ref",cleanup.wire(),"native_observation","NOT_RUN"));
+                "actual_intent_plan_ref",installation.intent().intentPlan().wire(),"exit_conversion",result==null||result.isVoid()?"VOID_NORMAL_RETURN_ZERO":signedExit(result)?"SIGNED_I32_BITS":"PROTECTED_TYPED_RESULT_WITH_NORMAL_NATIVE_STATUS","args_layout_ref",entry.args().ref().wire(),"result_layout_ref",entry.result().ref().wire(),"actual_cleanup_ref",cleanup.wire(),"native_observation","NOT_RUN"));
         return new StartupAdapter(new AdapterFrame(physical,cleanup,continuation,false),false,new R8InstalledNativeStartup(installation,frames));
+    }
+    private static boolean signedExit(R8TypedCore.Type type){
+        return type!=null&&type.kind()==R8TypedCore.TypeKind.INT&&type.width()==32&&type.signed();
     }
     private static ContentRef retain(R8EvidenceStore store,Installation installation,Supplier<String> ids,Map<String,Object> value){
         return store.putBytes(ids.get(),"application/json",Json.canonicalBytes(value,installation.grant().profile().cap("per_file_bytes"),Math.toIntExact(installation.grant().profile().cap("parse_depth")),store::checkpointGuarded));
@@ -82,8 +85,18 @@ final class R8InstalledNativeStartup implements Provider {
         equal(b,input.argc(),expectedArgc,refused);pointer(b,input.argv(),8,refused);constant(b,input.environment(),0,refused);
         var stack=R8NativeRuntimeRoot.admitStack(b,root,binding.call().callee().frame().stackBound(),refused);
         Reg actual=event(b,root,root.observation(),STARTUP_ADMISSION,List.of(root.observation(),plan,stack.grantId(),stack.observation(),stack.pointer(),stack.required(),input.argc(),input.argv(),expectedArgc,bindingEntry(b,binding)),refused,unknown);
-        // No language inputs are consumed by a parameterless entry. The absent bank is canonical.
-        return new MainAdmission(actual,stack.grantId(),b.literal(0),actual);
+        var entry=binding.call().actual().entry();
+        var bank=root.startupInput();
+        if(bank==null)throw missing("Actual loader input bank coordinates unavailable");
+        Reg inputObservation=actual;
+        if(entry.args().slots().isEmpty()){
+            for(Reg coordinate:List.of(bank.frame(),bank.extent(),bank.bitmap(),bank.bitmapExtent(),bank.observation()))constant(b,coordinate,0,refused);
+        }else{
+            bindInput(b,root,entry,refused);nonzero(b,bank.observation(),refused);
+            inputObservation=event(b,root,actual,STARTUP_INPUT,List.of(actual,bank.frame(),bank.extent(),bank.bitmap(),bank.bitmapExtent(),bank.observation()),refused,unknown);
+        }
+        var capture=R8NativeStartupResult.reserve(b,root,actual,entry,refused,unknown);
+        return new MainAdmission(actual,stack.grantId(),bank.frame(),inputObservation,capture);
     }
     private static Reg bindingEntry(R8WordBuilder b,Binding binding){return b.literal(binding.call().actual().entry().functionIndex());}
     @Override public Reg initializeStatic(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Label unknown){
@@ -93,8 +106,18 @@ final class R8InstalledNativeStartup implements Provider {
     }
     @Override public R8NativeLifecycleRegistry.Authority lifecycleAuthority(){return lifecycle;}
     @Override public List<Slot> decodeArguments(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,NativeInput input,Label unknown){
-        if(!binding.call().actual().entry().args().slots().isEmpty())throw missing("Actual typed startup input provider unavailable");
-        constant(b,admitted.actualInputBank(),0,unknown);nonzero(b,admitted.inputObservation(),unknown);return List.of();
+        var entry=binding.call().actual().entry();nonzero(b,admitted.inputObservation(),unknown);
+        if(entry.args().slots().isEmpty()){constant(b,admitted.actualInputBank(),0,unknown);return List.of();}
+        equal(b,admitted.actualInputBank(),root.startupInput().frame(),unknown);
+        var bound=bindInput(b,root,entry,unknown);
+        var decoded=R8NativeValueFrame.loadFrame(b,entry.graph(),bound,unknown);
+        R8NativeValueFrame.validateCanonicalInactiveRegisters(b,entry.graph(),entry.args(),decoded,unknown);return decoded;
+    }
+    private static R8NativeValueFrame.FrameAccess bindInput(R8WordBuilder b,Root root,R8NativeHelperPlans.FunctionEntry entry,Label refused){
+        var bank=root.startupInput();var shape=entry.args();
+        constant(b,bank.extent(),shape.totalBytes(),refused);constant(b,bank.bitmapExtent(),shape.initBitmapBytes(),refused);
+        var bound=R8NativeValueFrame.bindFrame(b,shape,bank.frame(),root.instance(),"HEAP","HEAP",refused);
+        equal(b,bound.bitmap(),bank.bitmap(),refused);return bound;
     }
     @Override public Prepared prepareEntry(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Reg plan,List<Slot> decoded,Label unknown){
         var prepared=frames.prepareAdapter(b,root,binding.call(),plan,R8NativePrivateReceipts.SourceKind.ADMITTED_STARTUP_ENTRY,admitted.startupObservation(),unknown,unknown);
@@ -111,11 +134,13 @@ final class R8InstalledNativeStartup implements Provider {
         Reg terminal=frames.observeAdapterReturn(b,root,actual.ticket(),physicalStatus,unknown);
         Reg observation=frames.finishAdapter(b,root,actual.ticket(),packet.origin(),terminal,unknown);
         Reg exit=b.literal(0);
-        if(payload!=null){
-            if(payload.type().kind()!=R8TypedCore.TypeKind.INT||payload.type().width()!=32||!payload.type().signed()||payload.registers().size()!=1)throw missing("Actual checked signed i32 startup exit packet unavailable");
+        if(payload!=null&&signedExit(payload.type())){
+            if(payload.registers().size()!=1)throw missing("Actual checked signed i32 startup exit packet differs");
             b.move(exit,and(b,payload.registers().get(0),b.literal(0xffffffffL)));
         }
-        Reg intent=event(b,root,admitted.startupObservation(),EXIT_INTENT,List.of(admitted.startupObservation(),actual.ticket().ticket(),observation,exit,packet.kind(),packet.typeIndex(),packet.origin()),unknown,unknown);
+        Reg typed=R8NativeStartupResult.capture(b,root,admitted.startupObservation(),admitted.resultCapture(),binding.call().actual().entry(),
+                actual.ticket(),observation,choice,packet,payload,exit,unknown);
+        Reg intent=event(b,root,admitted.startupObservation(),EXIT_INTENT,List.of(admitted.startupObservation(),actual.ticket().ticket(),observation,exit,packet.kind(),packet.typeIndex(),packet.origin(),typed),unknown,unknown);
         return new Primary(observation,intent);
     }
     private static Primary unresolved(R8WordBuilder b){Reg absent=b.literal(0);return new Primary(absent,absent);}
@@ -133,7 +158,7 @@ final class R8InstalledNativeStartup implements Provider {
         equal(b,loadWord(b,row,16),root.instance(),bad);equal(b,loadWord(b,row,24),root.generation(),bad);
         equal(b,loadWord(b,row,40),root.actor(),bad);equal(b,loadWord(b,row,48),root.actorGeneration(),bad);equal(b,loadWord(b,row,128),root.worker(),bad);equal(b,loadWord(b,row,136),root.workerGeneration(),bad);
         equal(b,loadWord(b,row,R8NativeOperationEvents.MEMORY_PAYLOAD),admitted.startupObservation(),bad);
-        equal(b,loadWord(b,row,R8NativeOperationEvents.MEMORY_PAYLOAD+16),primary.observation(),bad);b.move(exit,loadWord(b,row,R8NativeOperationEvents.MEMORY_PAYLOAD+24));atMost(b,exit,b.literal(0xffffffffL),bad);
+        equal(b,loadWord(b,row,R8NativeOperationEvents.MEMORY_PAYLOAD+16),primary.observation(),bad);b.move(exit,loadWord(b,row,R8NativeOperationEvents.MEMORY_PAYLOAD+24));atMost(b,exit,b.literal(0xffffffffL),bad);nonzero(b,loadWord(b,row,R8NativeOperationEvents.MEMORY_PAYLOAD+56),bad);
         b.mark(next);b.move(cursor,checkedAdd(b,cursor,b.literal(1),bad));b.jump(scan);b.mark(done);nonzero(b,found,bad);release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);return exit;
     }
     @Override public Finished finishKnown(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Primary primary,Cause cause,Reg finalizationStatus,Reg reaperClosure,Label unknown){

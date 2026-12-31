@@ -19,7 +19,8 @@ final class R8NativeObjectPipeline {
     }
     record LowerRequest(Context context,R8StageJournal.Operation operation,ContentRef resource,String prefix){LowerRequest{for(Object v:List.of(context,operation,resource,prefix))Objects.requireNonNull(v);}}
     private record PreparedLower(Context context,R8StageJournal.Operation operation,R8NativeCompilation authority,R8Lowering.PreparedModule module){}
-    record Lowered(Context context,R8StageJournal.Operation operation,R8Lowering.Result actual,ContentRef registry){}
+    record Lowered(Context context,R8StageJournal.Operation operation,R8Lowering.Result actual,ContentRef registry,
+                   R8NativeStartupEntry.Selection startup){}
     record Encoded(Lowered lower,R8StageJournal.Operation operation,R8DirectEncoder.Result actual){}
     record ObjectProfiles(Map<String,Object> format,ContentRef formatRef,Map<String,Object> abi,ContentRef abiRef,
                           ContentRef sdk,ContentRef bigObj,ContentRef atom,Map<String,R8FrameMetadata.LanguagePlan> language){
@@ -224,7 +225,8 @@ final class R8NativeObjectPipeline {
         var context=prepared.context();var operation=prepared.operation();R8Lowering.Result actual=prepared.module().select(boundary);
         require(actual.legal().graph()==context.accepted().graph()&&actual.machine().mirRef().equals(journal.actualBoundOutput(operation,R8StageJournal.Role.MIR,"LEGALIZED_IR")),"Actual LOWER output differs from accepted module occurrence");
         // Finalize exact native object symbol and export plans while the actual selected placement is available.
-        context.sections().symbols(actual);return new Lowered(context,operation,actual,prepared.authority().registryProof());
+        context.sections().symbols(actual);return new Lowered(context,operation,actual,prepared.authority().registryProof(),
+                prepared.authority().material().startupSelection());
     }
 
     static Encoded encode(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,Lowered lower,

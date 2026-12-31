@@ -314,6 +314,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         return slot;
     }
     private void verifyNativeReceiptSlot(NativeReceiptSlot slot){if(slot==null||nativeReceiptSlots.get(slot.artifact())!=slot)throw rejected("Actual native receipt evidence slot belongs to another controller");}
+    synchronized Path nativeReceiptSlotPath(NativeReceiptSlot slot){verifyNativeReceiptSlot(slot);if(slot.state!=NativeReceiptSlot.State.RESERVED)throw blocked("Native receipt slot is no longer pending");return evidence.directory().resolve(slot.artifact()+".data");}
     synchronized R8GuardChannel.Ref writeNativeReceiptSlot(NativeReceiptSlot slot,byte[] actual){
         verifyNativeReceiptSlot(slot);if(slot.state!=NativeReceiptSlot.State.RESERVED||actual==null||actual.length>slot.maximumBytes()||actual.length>slot.maximumWriteBytes())throw blocked("Actual native receipt evidence write unavailable or already attempted");
         byte[] immutable=actual.clone();slot.state=NativeReceiptSlot.State.WRITING;
@@ -1342,7 +1343,9 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         R8GuardChannel.Ref scope=ref(q.body(),"observation_scope_ref");
         Map<String,Object> actual=Json.object(Json.parse(readVerifiedMetadata(scope,budget.profile().cap("per_file_bytes"),controller)));
         if("AIC.NativeLinkCapacityScope/1".equals(actual.get("schema")))return observeNativeLinkCapacity(q,scope,actual,deadline);
+        if("AIC.NativeRunCapacityScope/1".equals(actual.get("schema")))return observeNativeRunCapacity(q,scope,actual,deadline);
         if("AIC.DependencyAcquisitionScope/1".equals(actual.get("schema")))return observeDependencyAcquisition(q,actual,deadline);
+        if("AIC.NativeConsumerSourceScope/1".equals(actual.get("schema")))return observeConsumerSource(q,actual,deadline);
         if("AIC.NativeProcessObservationScope/1".equals(actual.get("schema"))){
             same(binding,R8GuardChannel.Ref.read(actual.get("binding_ref")),"native observation binding");
             same(q.body().get("operation_id"),actual.get("operation_id"),"native observation requested operation");
@@ -1373,6 +1376,23 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         }catch(AicException failure){throw failure;}catch(Exception failure){throw blocked("Actual dependency digest observation unavailable");}
         finally{budget.settle(io,known?R8Budget.Settlement.KNOWN_COMPLETE:R8Budget.Settlement.UNKNOWN,known?BigDecimal.ZERO:null);}
         R8GuardChannel.Ref measured=retainMetadata("actual-dependency-reobservation",Json.obj("kind","ACTUAL_GUARDED_SOURCE_ACQUISITION","identity",controller.identity(),"authorization_ref",controller.authorization().wire(),"binding_ref",binding.wire(),"input_id",source.artifactId(),"source_ref",source.wire(),"absolute_path",path.toString(),"root_identity",before.rootIdentity(),"file_identity",before.fileIdentity(),"size_bytes",Long.toString(before.size()),"modified_at",before.modifiedAt(),"sha256",source.sha256(),"state","OBSERVED","initial_acquisition_ref",prior.wire()));
+        return ack(q,Json.obj("observation_ref",measured.wire()),measured);
+    }
+    /** A RUN may consume its own already measured native artifact, retaining the exact bytes and source stage. */
+    private synchronized Reply observeConsumerSource(R8GuardChannel.Request q,Map<String,Object> actual,long deadline){
+        before(deadline);grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.EXECUTE);
+        if(grant.operation()!=R8Product.Operation.RUN)throw rejected("Native consumer source requires current RUN authorization");
+        same(controller.identity(),actual.get("identity"),"Actual consumer source run");same(binding,ref(actual,"binding_ref"),"Actual consumer source guard");
+        same(spec.operationId(),actual.get("operation_id"),"Actual consumer source worker operation");same(q.body().get("operation_id"),actual.get("operation_id"),"Actual consumer observation operation");
+        var kind=R8Product.ArtifactKind.valueOf(text(actual,"artifact_kind"));if(kind==R8Product.ArtifactKind.EXE)throw rejected("Independent consumer source must be a native object or library");
+        R8GuardChannel.Ref source=ref(actual,"source_ref"),stage=ref(actual,"source_stage_ref"),record=ref(actual,"source_record_ref");verifyReference(source,controller);verifyReference(stage,controller);verifyReference(record,controller);
+        Map<String,Object> producing=metadata(stage,"DP19_Evidence.draft.schema.json","StageRecord");same(controller.identity(),producing.get("identity"),"Actual source stage run");same("PASS",producing.get("status"),"Actual source writer state");same(kind==R8Product.ArtifactKind.OBJECT?"OBJECT_WRITE":"LINK",producing.get("stage"),"Actual source writer stage");
+        var outputs=Json.array(producing.get("output_refs")).stream().map(R8EvidenceStore.ContentRef::read).toList();
+        if(!outputs.containsAll(List.of(R8EvidenceManifest.guardRef(source.wire()),R8EvidenceManifest.guardRef(record.wire()))))throw rejected("Source writer stage does not bind exact output and producer record");
+        if(kind==R8Product.ArtifactKind.SHARED_LIBRARY){NativeOutputReceipt actualOutput=nativeOutputReceipts.get(source);if(actualOutput==null||actualOutput.lease().plan.operation()!=R8EffectBroker.Operation.LINK&&actualOutput.lease().plan.operation()!=R8EffectBroker.Operation.SIGN)throw blocked("Actual measured final shared library unavailable");}
+        else if(!workerPayloadReceipts.containsKey(source))throw blocked("Actual measured internal object/archive output unavailable");
+        Path path=nativeAdmissionPath(source);same(evidence.directory(),path.getParent(),"Same-run native consumer source root");var root=grant.approvedRoot(R8Policy.RootAccess.CREATE_PRIVATE,path,true);
+        String fileIdentity=R8Policy.stableFileIdentity(path);R8GuardChannel.Ref measured=retainMetadata("actual-consumer-source",Json.obj("kind","ACTUAL_GUARDED_CONSUMER_SOURCE_ACQUISITION","state","OBSERVED","identity",controller.identity(),"authorization_ref",controller.authorization().wire(),"binding_ref",binding.wire(),"artifact_kind",kind.name(),"source_ref",source.wire(),"source_stage_ref",stage.wire(),"source_record_ref",record.wire(),"absolute_path",path.toString(),"root_identity",root.stableIdentity(),"file_identity",fileIdentity,"size_bytes",Long.toString(source.sizeBytes()),"sha256",source.sha256()));
         return ack(q,Json.obj("observation_ref",measured.wire()),measured);
     }
     /** Read-only observation of the actual common budget and guarded staging scope. The native
@@ -1416,6 +1436,42 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                 "binding_ref",scope.workerBinding().wire(),"operation_id",operation,"scope_ref",requested.wire(),
                 "root",root.toString(),"root_identity",R8Policy.stableFileIdentity(root),"remaining",remaining,
                 "wall_ms",Long.toString(wall),"cpu_ms",Long.toString(cpu),"rss_bytes",Long.toString(allowance.rssBytes()),
+                "process_limit",Integer.toString(processLimit),"file_entries_available",Long.toString(budget.remainingFileEntries(grant.coveringRootIdentities(R8Policy.RootAccess.CREATE_PRIVATE,root,true))),"mac_isolation",mac));
+        return ack(q,Json.obj("observation_ref",retained.wire()),retained);
+    }
+    private synchronized Reply observeNativeRunCapacity(R8GuardChannel.Request q,R8GuardChannel.Ref requested,
+                                                        Map<String,Object> actual,long deadline){
+        before(Math.min(deadline,workerDeadlineNanos));grant.require(R8Policy.Action.EXECUTE);grant.require(R8Policy.Action.WRITE_STAGING);
+        if(grant.operation()!=R8Product.Operation.RUN)throw rejected("Native run capacity requires actual RUN authorization");
+        R8GuardChannel.Scope scope=nativeAdmissionScope();
+        same(scope.workerBinding(),ref(actual,"binding_ref"),"native run capacity binding");
+        same(scope.identity(),actual.get("identity"),"native run capacity identity");
+        String operation=text(actual,"operation_id");same(operation,q.body().get("operation_id"),"native run capacity operation");
+        R8GuardChannel.Ref stageRef=ref(actual,"stage_ref");
+        Map<String,Object> stage=metadata(stageRef,"DP19_Evidence.draft.schema.json","StageRecord");
+        same(scope.identity(),stage.get("identity"),"native run stage identity");same(operation,stage.get("operation_id"),"native run stage operation");
+        if(!"EXECUTE".equals(stage.get("stage"))||!"NOT_RUN".equals(stage.get("status"))||stages.containsKey(operation))
+            throw rejected("Native run capacity must precede executable stage admission");
+        SamplePoint sample=current();
+        if(!sample.sample().processIds().contains(workerPipe.pid())||actorLedger==null)throw blocked("Actual worker or native actor scope unavailable");
+        R8ActorLedger.Snapshot actors=actorLedger.snapshot();
+        if(actors.unresolved()||actors.knownLimitViolation()||actors.admissionsClosed())throw blocked("Actual native actor admissions unavailable");
+        int processLimit=Math.min(actors.processLimit()-actors.processSpent()-actors.processHeld(),actors.childLimit()-actors.childSpent()-actors.childHeld());
+        R8Budget.Allowance allowance=budget.allowance(R8Product.Stage.EXECUTE);
+        long wall=Math.min(allowance.wallMs(),Math.min(budget.remainingRunWallMs(),(workerDeadlineNanos-System.nanoTime())/1_000_000L));
+        if(processLimit<=0||allowance.cpuMs()<=0||wall<=0)throw new AicException("E_LIMIT","Actual EXECUTE capacity exhausted");
+        Path root=evidence.directory();grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,root,true);
+        Map<String,Object> remaining=new LinkedHashMap<>();
+        for(String field:List.of("stdout_bytes","stderr_bytes","io_bytes","total_artifact_bytes","filesystem_write_bytes"))remaining.put(field,Long.toString(budget.remaining(field)));
+        Map<String,Object> mac=null;
+        if(grant.host()==R8Product.Host.MACOS){
+            if(!(spec.control().get("macHostIsolation") instanceof R8MacGuard.HostIsolation isolation))throw blocked("Actual approved Darwin isolation unavailable");
+            mac=Json.obj("os_version",isolation.osVersion(),"sdk_identity",isolation.sdkIdentity(),"sandbox_sha256",isolation.sandboxSha256(),"actual_evidence_refs",isolation.actualEvidenceRefs());
+        }
+        R8GuardChannel.Ref retained=retainMetadata("native-run-capacity",Json.obj("schema","AIC.NativeRunCapacity/1","identity",scope.identity(),
+                "binding_ref",scope.workerBinding().wire(),"operation_id",operation,"scope_ref",requested.wire(),"stage_ref",stageRef.wire(),
+                "root",root.toString(),"root_identity",R8Policy.stableFileIdentity(root),"remaining",remaining,
+                "wall_ms",Long.toString(wall),"cpu_ms",Long.toString(allowance.cpuMs()),"rss_bytes",Long.toString(allowance.rssBytes()),
                 "process_limit",Integer.toString(processLimit),"file_entries_available",Long.toString(budget.remainingFileEntries(grant.coveringRootIdentities(R8Policy.RootAccess.CREATE_PRIVATE,root,true))),"mac_isolation",mac));
         return ack(q,Json.obj("observation_ref",retained.wire()),retained);
     }

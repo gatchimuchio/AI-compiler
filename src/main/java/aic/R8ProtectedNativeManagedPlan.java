@@ -111,6 +111,13 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
 
     boolean supportsWindowsStartup(){return binding.grant().host()==R8Product.Host.WINDOWS&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsWindowsStartup();}
     boolean supportsDarwinStartup(){return binding.grant().host()==R8Product.Host.MACOS&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsDarwinStartup();}
+    boolean supportsLinuxStartup(){return binding.grant().host()==R8Product.Host.LINUX&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsLinuxStartup();}
+    R8GuardChannel.Ref prepareLinuxTarget(Lease actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
+        require(supportsLinuxStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Linux startup managed plan or lease differs");return ((R8NativeManagedLedgerBacking)backing).prepareLinuxTarget(leaseIdentity(actual),authority,pending,launchCheck);
+    }
+    R8NativeManagedLedgerBacking.LinuxTerminal linuxTerminal(Lease actual,Map<String,Object> exit,Map<String,Long> counters,Map<String,Long> files)throws R8ExecutionGuard.GuardFailure{
+        require(supportsLinuxStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Linux managed terminal scope differs");return ((R8NativeManagedLedgerBacking)backing).linuxTerminal(leaseIdentity(actual),exit,counters,files);
+    }
     R8GuardChannel.Ref prepareWindowsTarget(Lease actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
         require(supportsWindowsStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Windows startup managed plan or lease differs");
         var ready=((R8NativeManagedLedgerBacking)backing).prepareWindowsTarget(leaseIdentity(actual),authority,pending,launchCheck);

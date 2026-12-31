@@ -112,6 +112,7 @@ final class R8RequestScope {
         ContentRef requestRef(){return input.request();}
         ContentRef planRef(){return input.plan();}
         ContentRef authorizationRef(){return input.authorization();}
+        ContentRef guardRef(){return input.guard();}
         Profiles profiles(){return input.profiles();}
         ModelScope modelScope(){if(input.model()==null)throw invalid("E_PERMISSION","Direct editor authority has no model adapter or dispatch");return input.model();}
         DirectEditInput directEdit(){return input.directEdit();}
