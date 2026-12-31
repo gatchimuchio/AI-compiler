@@ -566,23 +566,56 @@ final class R8StaticLinker {
                     // A local signature does not collide with another object's public namespace.
                     continue;
                 }
-                Set<String> memberIds = new HashSet<>(); for (Section member : group.getValue()) memberIds.add(member.id());
+                List<Section> members = new ArrayList<>(group.getValue());
+                if (mach() && root.name().matches("__aict[0-9a-f]{10}")) members.add(machTlvTemplate(object, root, signature));
+                Set<String> memberIds = new HashSet<>(); for (Section member : members) memberIds.add(member.id());
                 Set<ExternalKey> publicNames = new LinkedHashSet<>();
                 for (Symbol symbol : object.symbols().values()) {
                     if (symbol.sectionId() != null && memberIds.contains(symbol.sectionId()) && object.externalKeys().containsKey(symbol.id()))
                         publicNames.add(object.externalKeys().get(symbol.id()));
                 }
                 String equivalence = null;
-                for (Section member : group.getValue()) {
+                for (Section member : members) {
                     Object asserted = member.attributes().get("group_equivalence_sha256");
                     if (asserted == null) continue;
                     String proof = Json.text(asserted); digest(proof);
                     require(equivalence == null || equivalence.equals(proof), "Actual native group equivalence proofs differ among members"); equivalence = proof;
                 }
                 candidates.add(new GroupCandidate(object, group.getKey(), root.group().selection(), new Candidate(object, signature, key),
-                        List.copyOf(group.getValue()), root, Set.copyOf(publicNames), equivalence));
+                        List.copyOf(members), root, Set.copyOf(publicNames), equivalence));
             }
             return candidates;
+        }
+
+        /** A Darwin TLV descriptor owns its private initializer through its actual native pointer. */
+        private Section machTlvTemplate(Validated object, Section root, Symbol key) {
+            require(root.segment().equals("__DATA") && root.kind().equals("TLS_DATA") && root.logicalSize() == 24
+                    && key.kind().equals("TLS") && key.binding().equals("WEAK") && key.offset() == 0 && key.size() == 24,
+                    "Mach-O weak TLV root does not match the native descriptor");
+            List<Relocation> fields = object.unit().plan().relocations().stream().filter(r -> r.sectionId().equals(root.id())).toList();
+            require(fields.size() == 2, "Mach-O weak TLV descriptor lacks exact bootstrap/template fields");
+            Relocation bootstrap = fields.stream().filter(r -> r.offset() == 0).findFirst().orElseThrow(() -> link("Missing Mach-O TLV bootstrap"));
+            Relocation initializer = fields.stream().filter(r -> r.offset() == 16).findFirst().orElseThrow(() -> link("Missing Mach-O TLV initializer"));
+            for (Relocation field : fields) require(field.width() == 64 && field.addend().signum() == 0
+                    && field.pcAnchor().equals("ABSOLUTE"), "Mach-O weak TLV pointer field differs from native ABI");
+            Symbol thunk = object.symbols().get(bootstrap.targetId()), data = object.symbols().get(initializer.targetId());
+            require(thunk != null && thunk.name().equals("__tlv_bootstrap") && thunk.definition().equals("UNDEFINED")
+                    && data != null && data.definition().equals("SECTION") && data.binding().equals("LOCAL")
+                    && data.kind().equals("TLS") && data.offset() == 0 && "TLS_TEMPLATE".equals(data.attributes().get("native_metadata_role")),
+                    "Mach-O weak TLV does not bind its exact private initializer");
+            Section template = object.sections().get(data.sectionId());
+            require(template != null && template.group() == null && template.segment().equals("__DATA")
+                    && template.name().matches("__aicv[0-9a-f]{10}") && template.kind().equals("TLS_DATA")
+                    && data.size() <= template.logicalSize(), "Mach-O weak TLV initializer is not a private native template");
+            for (Symbol symbol : object.symbols().values()) if (template.id().equals(symbol.sectionId()))
+                require(symbol.binding().equals("LOCAL"), "Mach-O weak TLV initializer has an independently visible symbol");
+            for (Relocation field : object.unit().plan().relocations()) {
+                Symbol target = object.symbols().get(field.targetId());
+                boolean pointsToTemplate = template.id().equals(field.targetId()) || target != null && template.id().equals(target.sectionId());
+                if (pointsToTemplate) require(field.sectionId().equals(root.id()) || field.sectionId().equals(template.id()),
+                        "Mach-O weak TLV initializer is independently referenced");
+            }
+            return template;
         }
 
         private GroupAnalysis chooseGroups(boolean finish) {

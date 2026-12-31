@@ -30,9 +30,17 @@ final class R8MachO64Object {
     private static boolean weakCodeSection(String segment,String name){
         return "__TEXT".equals(segment)&&name!=null&&name.matches("__aicf[0-9a-f]{10}");
     }
+    private static boolean weakTlvSection(String segment,String name){
+        return "__DATA".equals(segment)&&name!=null&&name.matches("__aict[0-9a-f]{10}");
+    }
+    private static boolean weakTlvTemplate(String segment,String name){
+        return "__DATA".equals(segment)&&name!=null&&name.matches("__aicv[0-9a-f]{10}");
+    }
     private static NativeSection catalog(String segment,String name){
         if(weakCodeSection(segment,name))return new NativeSection(segment,name,0x80000400L);
         if(weakDataSection(segment,name))return new NativeSection(segment,name,0);
+        if(weakTlvSection(segment,name))return new NativeSection(segment,name,19);
+        if(weakTlvTemplate(segment,name))return new NativeSection(segment,name,17);
         return CATALOG.stream().filter(s->s.segment().equals(segment)&&s.name().equals(name)).findFirst().orElseThrow(()->unsupported("Unadopted Mach-O section identity "+segment+","+name));
     }
     private static final class SectionLayout {
@@ -92,20 +100,21 @@ final class R8MachO64Object {
     }
 
     private static long sectionFlags(Plan plan,Section section,Map<String,Symbol> symbols){
-        NativeSection nativeSection=catalog(section.segment(),section.name());long flags=nativeSection.flags();boolean exec=section.name().equals("__text")||weakCodeSection(section.segment(),section.name()),mutable=Set.of("DATA","BSS","TLS_DATA","TLS_BSS").contains(section.kind())&&!section.name().equals("__thread_vars");
-        Set<String> kinds=weakCodeSection(section.segment(),section.name())?Set.of("CODE"):weakDataSection(section.segment(),section.name())
+        NativeSection nativeSection=catalog(section.segment(),section.name());long flags=nativeSection.flags();boolean tlv=weakTlvSection(section.segment(),section.name()),exec=section.name().equals("__text")||weakCodeSection(section.segment(),section.name()),mutable=Set.of("DATA","BSS","TLS_DATA","TLS_BSS").contains(section.kind())&&!section.name().equals("__thread_vars")&&!tlv;
+        Set<String> kinds=tlv||weakTlvTemplate(section.segment(),section.name())?Set.of("TLS_DATA"):weakCodeSection(section.segment(),section.name())?Set.of("CODE"):weakDataSection(section.segment(),section.name())
                 ?Set.of(section.segment().equals("__TEXT")?"RODATA":"DATA"):switch(section.name()){
             case "__text"->Set.of("CODE");case "__const"->Set.of("RODATA","METADATA");case "__data"->Set.of("DATA","METADATA");case "__bss"->Set.of("BSS");case "__thread_data"->Set.of("TLS_DATA");case "__thread_bss"->Set.of("TLS_BSS");
             case "__thread_vars"->Set.of("METADATA","DATA","TLS_DATA");case "__thread_init"->Set.of("INIT_ARRAY","METADATA");case "__mod_init_func"->Set.of("INIT_ARRAY");case "__mod_term_func"->Set.of("FINI_ARRAY");case "__eh_frame","__compact_unwind"->Set.of("UNWIND");case "__gcc_except_tab"->Set.of("EXCEPTION");default->throw unsupported("Unadopted Mach-O semantic section");};
         if(!kinds.contains(section.kind())||!section.permissions().contains("READ")||section.permissions().contains("EXECUTE")!=exec||section.permissions().contains("WRITE")&&!section.segment().equals("__DATA")||mutable&&!section.permissions().contains("WRITE"))throw bad("Mach-O native section name and actual kind/permissions differ");
         if(section.group()!=null){
             Group group=section.group();Symbol key=symbols.get(group.keySymbolId());
-            if(group.parentSectionId()!=null||key==null||!section.id().equals(key.sectionId())||!"WEAK".equals(key.binding())||!Set.of("EXACT_MATCH","EQUIVALENT","COALESCED").contains(group.selection())||nativeSection.zero()||(flags&255)!=0||metadataAtomSection(section.name()))throw unsupported("Mach-O group requires an exact equivalent weak symbol and ordinary atom plan");
-            long count=plan.sections().stream().filter(s->s.group()!=null&&s.group().id().equals(group.id())).count();if(count!=1)throw unsupported("Mach-O cannot infer cross-section all-or-none atom coalescing");flags|=11;
+            if(group.parentSectionId()!=null||key==null||!section.id().equals(key.sectionId())||!"WEAK".equals(key.binding())||!Set.of("EXACT_MATCH","EQUIVALENT","COALESCED").contains(group.selection())||nativeSection.zero()||(tlv?(!key.kind().equals("TLS")||section.logicalSize()!=24):(flags&255)!=0||metadataAtomSection(section.name())))throw unsupported("Mach-O group requires an exact equivalent weak symbol and native atom plan");
+            long count=plan.sections().stream().filter(s->s.group()!=null&&s.group().id().equals(group.id())).count();if(count!=1)throw unsupported("Mach-O cannot infer cross-section all-or-none atom coalescing");if(!tlv)flags|=11;
         }
         if(weakDataSection(section.segment(),section.name())&&(section.group()==null||!Set.of("DATA","RODATA").contains(section.kind())))
             throw unsupported("Mach-O weak data section requires an exact single-atom group");
         if(weakCodeSection(section.segment(),section.name())&&section.group()==null)throw unsupported("Mach-O weak code section requires an exact single-atom group");
+        if(tlv&&section.group()==null||weakTlvTemplate(section.segment(),section.name())&&section.group()!=null)throw unsupported("Mach-O weak TLV descriptor/template group placement differs");
         Object asserted=section.attributes().get("mach_flags");if(asserted!=null&&unsignedValue(asserted)!=flags)throw bad("Actual asserted Mach-O section flags differ from typed mapping");return flags;
     }
 
@@ -131,7 +140,7 @@ final class R8MachO64Object {
             if(symbol.visibility().equals("PROTECTED")||symbol.visibility().equals("INTERNAL")&&extern||symbol.weakFallbackSymbolId()!=null)throw unsupported("Mach-O cannot infer another format's symbol visibility or weak fallback");
             switch(symbol.definition()){
                 case "SECTION"->{SectionLayout section=sections.get(symbol.sectionId());if(section==null)throw bad("Mach-O defined symbol section absent");ordinal=section.ordinal;value=plus(section.address,symbol.offset());type=extern?(hidden?31:15):14;
-                    if(weak){if(hidden||(section.flags&255)!=11||section.section.group()==null||!plan.machSubsections()&&!symbol.id().equals(section.section.group().keySymbolId()))throw unsupported("Mach-O weak definition requires exact external coalesced atom proof");desc=128;}}
+                    if(weak){boolean tlv=weakTlvSection(section.section.segment(),section.section.name())&&(section.flags&255)==19&&symbol.kind().equals("TLS");if(hidden||!tlv&&(section.flags&255)!=11||section.section.group()==null||!plan.machSubsections()&&!symbol.id().equals(section.section.group().keySymbolId()))throw unsupported("Mach-O weak definition requires exact external coalesced atom proof");desc=128;}}
                 case "ABSOLUTE"->{if(weak||hidden&&extern)throw unsupported("Unadopted Mach-O absolute weak/private-external symbol");type=extern?3:2;value=symbol.absoluteValue().longValue();}
                 case "UNDEFINED"->{if(!extern||hidden)throw unsupported("Mach-O undefined local/private-external symbol unadopted");type=1;if(weak)desc=64;}
                 case "COMMON"->{if(!symbol.binding().equals("GLOBAL")||hidden||symbol.kind().equals("FUNCTION")||symbol.kind().equals("TLS"))throw unsupported("Unadopted Mach-O tentative common definition");int exponent=Long.numberOfTrailingZeros(symbol.alignment());if(exponent>15)throw unsupported("Mach-O common alignment encoding outside 4-bit exponent");type=1;value=symbol.size();desc=exponent<<8;}
@@ -169,11 +178,14 @@ final class R8MachO64Object {
         }
         return result;
     }
-    private static boolean metadataAtomSection(String name){return Set.of("__eh_frame","__gcc_except_tab","__compact_unwind","__thread_vars","__thread_init","__mod_init_func","__mod_term_func").contains(name);}
+    private static boolean metadataAtomSection(String name){return Set.of("__eh_frame","__gcc_except_tab","__compact_unwind","__thread_vars","__thread_init","__mod_init_func","__mod_term_func").contains(name)||weakTlvSection("__DATA",name);}
     /** Specialized native section atoms follow their record grammar and exact symbol dependencies. */
     private static void specializedAtoms(Plan plan,SectionLayout section,Map<String,Symbol> symbols,R8SymbolJson.Checkpoint check){
-        if(section.raw==null||section.section.group()!=null)throw unsupported("Mach-O specialized metadata atoms require exact materialized native records");
+        boolean weakTlv=weakTlvSection(section.section.segment(),section.section.name());
+        if(section.raw==null||section.section.group()!=null&&!weakTlv)throw unsupported("Mach-O specialized metadata atoms require exact materialized native records");
         String name=section.section.name();Map<Long,Long> records=new LinkedHashMap<>();Map<String,Long> fieldAnchors=new HashMap<>();
+        if(weakTlv){Group group=section.section.group();Symbol key=group==null?null:symbols.get(group.keySymbolId());
+            if(key==null||key.offset()!=0||key.size()!=24||section.size!=24||!key.binding().equals("WEAK"))throw unsupported("Mach-O weak TLV requires one exact descriptor key");}
         if(name.equals("__eh_frame")){
             for(Relocation fix:plan.relocations())if(fix.sectionId().equals(section.section.id())&&fix.kind().endsWith("SUBTRACTOR")){
                 check.check();Symbol anchor=symbols.get(fix.targetId());if(anchor==null||!section.section.id().equals(anchor.sectionId())||!anchor.binding().equals("LOCAL")||anchor.offset()!=fix.offset()||anchor.size()!=0||fix.width()!=32||fix.pairGroup()==null||fieldAnchors.putIfAbsent(anchor.id(),anchor.offset())!=null)throw reloc("Native Mach-O CFI atom anchor does not bind exact local relocation field");
@@ -184,14 +196,14 @@ final class R8MachO64Object {
             check.check();long start=cursor.position,length;
             if(name.equals("__eh_frame")){long body=cursor.u32();metadata(body>=4&&body<0xfffffff0L,"Invalid CFI atom record extent");length=4+body;}
             else if(name.equals("__gcc_except_tab")){metadata(cursor.limit-start>=64,"Truncated Mach-O language atom header");cursor.position+=16;length=cursor.u32();metadata(length>=64,"Invalid language atom record extent");}
-            else length=switch(name){case "__compact_unwind"->32;case "__thread_vars"->24;default->8;};
+            else length=weakTlv?24:switch(name){case "__compact_unwind"->32;case "__thread_vars"->24;default->8;};
             metadata(start%8==0&&length%8==0&&length<=cursor.limit-start,"Invalid specialized Mach-O atom interval");records.put(start,length);cursor.position=integer(start+length);
         }
         for(Symbol symbol:symbols.values())if(section.section.id().equals(symbol.sectionId())){
             check.check();Long length=records.get(symbol.offset());
             boolean retainedField=fieldAnchors.containsKey(symbol.id());
             boolean boundary=length!=null&&symbol.size()<=length||symbol.offset()==section.size&&symbol.size()==0;
-            if(symbol.binding().equals("WEAK")||!retainedField&&!boundary)throw unsupported("Mach-O specialized metadata symbol is neither an actual native record boundary nor retained CFI field anchor");
+            if(symbol.binding().equals("WEAK")&&!(weakTlv&&symbol.id().equals(section.section.group().keySymbolId()))||!retainedField&&!boundary)throw unsupported("Mach-O specialized metadata symbol is neither an actual native record boundary nor retained CFI field anchor");
         }
     }
     private static Atom atom(Map<String,List<Atom>> atoms,SectionLayout section,long offset,long size){
@@ -357,7 +369,7 @@ final class R8MachO64Object {
         in.range(symoff,Math.multiplyExact(nsyms,NLIST));byte[] strings=in.raw(stroff,strsize);List<ReadSymbol> symbols=new ArrayList<>();List<Map<String,Object>> symbolRows=readSymbols(in,sections,symoff,integer(nsyms),locals,external,undefined,strings,subsections,symbols);
         List<Map<String,Object>> relocationRows=new ArrayList<>();Map<Integer,Map<Long,List<ReadRelocation>>> metadataRelocations=new HashMap<>();
         for(ReadSection section:sections)if(section.count()!=0){
-            Map<Long,List<ReadRelocation>> fields=Set.of("__eh_frame","__gcc_except_tab","__compact_unwind","__thread_vars","__thread_init","__mod_init_func","__mod_term_func").contains(section.name())?new HashMap<>():null;
+            Map<Long,List<ReadRelocation>> fields=metadataAtomSection(section.name())?new HashMap<>():null;
             readRelocations(target,in,section,sections,integer(nsyms),relocationRows,fields,subsections);if(fields!=null)metadataRelocations.put(section.ordinal(),fields);
         }
         validateMetadata(target,sections,symbols,metadataRelocations,in.check);
@@ -405,7 +417,8 @@ final class R8MachO64Object {
                 if(local?type!=14:!Set.of(15,31).contains(type))throw bad("Mach-O native symbol group and n_type differ");
                 if(sect==0||sect>sections.size())throw bad("Mach-O native n_sect is outside actual section population");ReadSection section=sections.get(sect-1);
                 if(value<section.address()||value>plus(section.address(),section.size()))throw bad("Mach-O native defined symbol value lies outside section");
-                if(desc!=0&&(desc!=128||type!=15||(section.flags()&255)!=11||metadataAtomSection(section.name())))throw bad("Mach-O native weak definition encoding differs");if(desc==128)weakSections.computeIfAbsent(sect,ignored->new ArrayList<>()).add(value);
+                boolean tlv=weakTlvSection(section.segment(),section.name())&&(section.flags()&255)==19&&section.size()==24&&value==section.address();
+                if(desc!=0&&(desc!=128||type!=15||!tlv&&((section.flags()&255)!=11||metadataAtomSection(section.name()))))throw bad("Mach-O native weak definition encoding differs");if(desc==128)weakSections.computeIfAbsent(sect,ignored->new ArrayList<>()).add(value);
             }
             result.add(symbolObservation(i,strx,name,type,sect,desc,value));
             symbols.add(new ReadSymbol(i,name,type,sect,desc,value));
@@ -417,6 +430,15 @@ final class R8MachO64Object {
                 for(ReadSymbol symbol:symbols)if(symbol.defined()&&symbol.section()==section.ordinal()&&symbol.value()!=section.address()&&symbol.value()!=section.address()+section.size()
                         &&!(weakCodeSection(section.segment(),section.name())&&symbol.type()==14))throw bad("Mach-O flag0 coalesced symbol introduces an unproven independent atom boundary");
             }
+        }
+        for(ReadSection section:sections)if(weakTlvSection(section.segment(),section.name())){
+            List<Long> keys=weakSections.get(section.ordinal());
+            if(section.size()!=24||keys==null||keys.size()!=1||keys.get(0)!=section.address())throw bad("Mach-O weak TLV section lacks its exact descriptor key");
+            for(ReadSymbol symbol:symbols)if(symbol.defined()&&symbol.section()==section.ordinal()&&symbol.type()!=14&&symbol.desc()!=128)
+                throw bad("Mach-O weak TLV descriptor has an independent public symbol");
+        }else if(weakTlvTemplate(section.segment(),section.name())){
+            for(ReadSymbol symbol:symbols)if(symbol.defined()&&symbol.section()==section.ordinal()&&symbol.type()!=14)
+                throw bad("Mach-O weak TLV initializer has an independently visible symbol");
         }
         if(!Arrays.equals(canonical.finish(),strings))throw bad("Mach-O native string table bytes or deterministic padding differ");return List.copyOf(result);
     }
@@ -485,6 +507,7 @@ final class R8MachO64Object {
         metadata(languageUses.equals(languages.keySet()),"Mach-O language tables lack exact FDE association");
         for(ReadSection section:sections){
             check.check();Map<Long,List<ReadRelocation>> fields=relocs.getOrDefault(section.ordinal(),Map.of());
+            if(weakTlvSection(section.segment(),section.name())){readTlv(section,sections,symbols,fields,check);continue;}
             switch(section.name()){
                 case "__compact_unwind"->readCompact(target,section,sections,symbols,fields,fdes,check);
                 case "__thread_vars"->readTlv(section,sections,symbols,fields,check);
@@ -630,7 +653,10 @@ final class R8MachO64Object {
             check.check();metadata(descriptors.contains((long)c.position),"Actual TLV descriptor lacks retained ABI symbol");
             ReadSymbol thunk=absolutePointer(c,fields,used,symbols);metadataReloc(thunk.name().equals("__tlv_bootstrap")&&thunk.type()==1&&thunk.value()==0&&thunk.desc()==0,"Mach-O TLV descriptor thunk must bind exact native import");
             metadata(c.bits64()==0,"Mach-O TLV descriptor runtime key must begin zero");ReadSymbol template=absolutePointer(c,fields,used,symbols);
-            metadataReloc(template.defined()&&Set.of("__thread_data","__thread_bss").contains(sections.get(template.section()-1).name()),"Mach-O TLV descriptor lacks exact template symbol");
+            metadataReloc(template.defined()&&template.section()>0,"Mach-O TLV descriptor lacks defined template symbol");
+            ReadSection data=sections.get(template.section()-1);
+            metadataReloc(Set.of("__thread_data","__thread_bss").contains(data.name())||weakTlvTemplate(data.segment(),data.name()),"Mach-O TLV descriptor lacks exact template symbol");
+            if(weakTlvSection(section.segment(),section.name()))metadataReloc(weakTlvTemplate(data.segment(),data.name())&&template.type()==14&&template.value()==data.address(),"Mach-O weak TLV requires a unique local template root");
         }
         metadataReloc(used.equals(fields.keySet()),"Unexpected Mach-O TLV descriptor relocation");
     }

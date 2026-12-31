@@ -27,7 +27,7 @@ import java.util.Set;
 /** Actual DI15 section, relocated static-template, symbol and frame-demand producer. */
 final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver {
     private static final String MEDIA="application/octet-stream",REGISTRY="DP13_FinalRelocationRegistry.jsonl";
-    private static final String ORDINARY="ORDINARY",MACH_TLV_DESCRIPTOR="MACH_TLV_DESCRIPTOR",MACH_TLS_INIT="MACH_TLS_INIT";
+    private static final String ORDINARY="ORDINARY",MACH_TLV_DESCRIPTOR="MACH_TLV_DESCRIPTOR",MACH_TLS_INIT="MACH_TLS_INIT",MACH_WEAK_TLS_TEMPLATE="MACH_WEAK_TLS_TEMPLATE";
     private static final ContentRef NONE=ContentRef.notCreated("No applicable native dependency or signature");
     record SymbolSpec(String id,String name,String binding,String visibility,String kind,ContentRef source,ContentRef dependency,
                       ContentRef signature,boolean required,Map<String,Object> attributes,Map<String,Object> abiProfile){
@@ -484,12 +484,12 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             if(weak.size()!=1||symbols.stream().anyMatch(s->!s.binding().equals("LOCAL")&&!s.binding().equals("WEAK")))
                 throw unavailable("Independent public weak aliases require distinct native coalescing keys: "+id);
             SymbolSpec key=weak.get(0);
-            if(mach()&&(!key.visibility().equals("DEFAULT")||staticImages.get(id).storage().equals("TLS")))
-                throw unavailable("Mach-O weak data requires a public non-TLS coalesced atom: "+id);
+            if(mach()&&!key.visibility().equals("DEFAULT"))
+                throw unavailable("Mach-O weak data requires a public coalesced atom: "+id);
             String format=mach()?"MACH":"COFF";
             String groupId=format.toLowerCase(Locale.ROOT)+"-weak-data-"+digest(target.id+"/"+nativeModule.key().sourceSha256()+"/"+id);
             Group group=new Group(groupId,mach()?"COALESCED":"ANY",key.id(),null);require(globalGroups.putIfAbsent(id,group)==null,"Duplicate actual native global group");
-            if(mach())require(machWeakSectionNames.putIfAbsent(group.id(),"__aicw"+digest(key.name()).substring(0,10))==null,"Duplicate Mach-O weak atom identity");
+            if(mach())require(machWeakSectionNames.putIfAbsent(group.id(),(staticImages.get(id).storage().equals("TLS")?"__aict":"__aicw")+digest(key.name()).substring(0,10))==null,"Duplicate Mach-O weak atom identity");
             ContentRef plan=evidence("weak-global-group",Json.obj("kind","NATIVE_"+format+"_WEAK_GLOBAL_GROUP","target",target.id,"global_id",id,
                     "group_id",group.id(),"selection",group.selection(),"key_symbol_id",key.id(),"native_name",key.name(),
                     "key_declaration_ref",key.source().wire(),"resolved_graph_ref",resolved.graphRef().wire(),"native_link_plan_ref",resolved.nativeLinkPlan().wire(),
@@ -942,10 +942,11 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         Buffer(String id,String kind,String variant,long alignment,Group group){
             this.id=id;this.kind=kind;this.variant=variant;this.alignment=alignment;this.group=group;
             if(mach()&&group!=null){
-                require(Set.of("CODE","DATA","RODATA").contains(kind)&&group.selection().equals("COALESCED"),
-                        "Mach-O coalescing requires one code or materialized data atom");
+                require(Set.of("CODE","DATA","RODATA","TLS_DATA").contains(kind)&&group.selection().equals("COALESCED"),
+                        "Mach-O coalescing requires one code, data or TLV descriptor atom");
                 String name=machWeakSectionNames.get(group.id());require(name!=null,"Mach-O weak atom lacks its public key spelling");
-                nativeName=new NativeName(name,Set.of("CODE","RODATA").contains(kind)?"__TEXT":"__DATA",permissions(kind,false));
+                require(!kind.equals("TLS_DATA")||variant.equals(MACH_TLV_DESCRIPTOR),"Mach-O weak TLS group must root its descriptor");
+                nativeName=new NativeName(name,Set.of("CODE","RODATA").contains(kind)?"__TEXT":"__DATA",kind.equals("TLS_DATA")?Set.of("READ"):permissions(kind,false));
             }else nativeName=nativeName(id,kind,variant);
             zero=Set.of("BSS","TLS_BSS").contains(kind);raw=zero?null:new ByteArrayOutputStream();
             maximum=zero?budget.cap("artifact_bytes"):store.payloadCapacity(payloadId(id),MEDIA);
@@ -974,7 +975,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private NativeName nativeName(String section,String kind,String variant){
         String name,segment=null;Set<String> permissions;
         if(mach()){
-            if(variant.equals(MACH_TLV_DESCRIPTOR)){require(kind.equals("TLS_DATA"),"Invalid Mach TLS descriptor kind");name="__thread_vars";segment="__DATA";permissions=Set.of("READ");}
+            if(variant.equals(MACH_WEAK_TLS_TEMPLATE)){require(kind.equals("TLS_DATA")&&section.startsWith("native-weak-tls-template-"),"Invalid Mach weak TLS template");name="__aicv"+digest(section).substring(0,10);segment="__DATA";permissions=permissions(kind,false);}
+            else if(variant.equals(MACH_TLV_DESCRIPTOR)){require(kind.equals("TLS_DATA"),"Invalid Mach TLS descriptor kind");name="__thread_vars";segment="__DATA";permissions=Set.of("READ");}
             else if(variant.equals(MACH_TLS_INIT)){require(kind.equals("INIT_ARRAY"),"Invalid Mach TLS initializer kind");name="__thread_init";segment="__DATA";permissions=Set.of("READ");}
             else{
                 require(variant.equals(ORDINARY),"Unadmitted Mach-O native section variant");
@@ -1005,7 +1007,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         return Set.of("READ");
     }
     private Buffer buffer(String section,String kind,String variant,long alignment,Group group){
-        if(mach()&&group==null&&!kind.equals("CODE"))require(section.equals(sectionId(kind,variant)),"Mach ordinary data section ID must identify canonical coalesced native section");
+        if(mach()&&group==null&&!kind.equals("CODE")&&!variant.equals(MACH_WEAK_TLS_TEMPLATE))require(section.equals(sectionId(kind,variant)),"Mach ordinary data section ID must identify canonical coalesced native section");
         Buffer prior=sections.get(section);if(prior!=null){require(prior.kind.equals(kind)&&prior.variant.equals(variant)&&Objects.equals(prior.group,group),"Actual contributions to native section have incompatible type/group");prior.alignment=Math.max(prior.alignment,alignment);return prior;}
         Buffer actual=new Buffer(section,kind,variant,alignment,group);
         for(Buffer existing:sections.values())require(!actual.nativeName.name().equals(existing.nativeName.name())||!Objects.equals(actual.nativeName.segment(),existing.nativeName.segment()),"Native section name collision requires actual coalesced plan");
@@ -1090,8 +1092,9 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             if(logicalZero&&initialized)for(byte value:store.readVerified(backing))require(value==0,"Typed zero static backing contains nonzero bytes");
             boolean deferredImports=image.relocations().stream().anyMatch(deferredStaticImports::containsKey);
             boolean runtime=image.runtimeInitializer()!=null||!image.fixups().isEmpty()||!image.activeMembers().isEmpty()||deferredImports;
-            if(mach()&&tls&&group!=null)throw unavailable("Mach native weak TLV template and descriptor need actual admitted coalesced atom binding");
-            String section=group==null?sectionId(kind,ORDINARY):"native-group-"+digest(kind+"/"+group.id()+"/"+id);
+            boolean weakTls=mach()&&tls&&group!=null;
+            String section=weakTls?"native-weak-tls-template-"+digest(machWeakSectionNames.get(group.id()))
+                    :group==null?sectionId(kind,ORDINARY):"native-group-"+digest(kind+"/"+group.id()+"/"+id);
             SymbolSpec registered=globals.get(id);String storageSymbol=mach()&&tls?tlsTemplateSymbolId(id):registered.id();
             ContentRef groupProof=globalGroupProofs.get(id);if(group!=null&&(windows()||mach()))proof(groupProof);
             ContentRef staticProof=evidence("native-static-source",Json.obj("kind","NATIVE_STATIC_TEMPLATE_SOURCE","static_data_plan_ref",actual.evidence().wire(),"global_id",id,"actual_global",row,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"section_id",section,"native_group_ref",groupProof==null?null:groupProof.wire(),"runtime_registration_required",runtime,"native_initialization_state",runtime?"PENDING_TRUSTED_INITIALIZATION":"TYPED_TEMPLATE"));
@@ -1117,7 +1120,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             SymbolSpec nativeStorage=mach()&&tls?internalData(storageSymbol,"TLS",staticProof,Json.obj("global_id",id,"native_metadata_role","TLS_TEMPLATE")):withAttributes(registered,Json.obj("global_id",id,"static_source_ref",staticProof.wire(),"runtime_initialization_pending",runtime));
             List<DataEntity> entities=new ArrayList<>();entities.add(new DataEntity(nativeStorage,0,size,alignment));
             if(!(mach()&&tls))for(SymbolSpec alias:globalAliases.getOrDefault(id,List.of()))entities.add(new DataEntity(withAttributes(alias,Json.obj("global_id",id,"static_source_ref",staticProof.wire(),"runtime_initialization_pending",runtime)),0,size,alignment));
-            contribute(new DataSpec(section,kind,ORDINARY,alignment,physicalSize,payload,group,staticProof,entities,List.of(),fieldMap,Map.of(),typedRelocations));
+            contribute(new DataSpec(section,kind,weakTls?MACH_WEAK_TLS_TEMPLATE:ORDINARY,alignment,physicalSize,payload,weakTls?null:group,staticProof,entities,List.of(),fieldMap,Map.of(),typedRelocations));
             List<Map<String,Object>> backingSymbols=new ArrayList<>();
             for(int j=0;j<image.fixups().size();j++){
                 check.check();R8ConstantData.Fixup fix=image.fixups().get(j);Map<String,Object> retainedFix=Json.object(protectedFixups.get(j));
@@ -1151,7 +1154,9 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private void machDescriptor(SymbolSpec declared,String template,ContentRef source,Map<String,Object> identity){
         SymbolSpec helper=externals.get(tlvBootstrap);if(helper==null)helper=imports.values().stream().filter(s->Objects.equals(s.id(),tlvBootstrap)).findFirst().orElse(null);
         if(helper==null||!helper.name().equals("__tlv_bootstrap")||!helper.kind().equals("FUNCTION")||!helper.dependency().present()||!helper.signature().present())throw unavailable("Actual approved Mach SDK __tlv_bootstrap import unavailable");
-        String section=sectionId("TLS_DATA",MACH_TLV_DESCRIPTOR),thunk=next("tlv-thunk"),dataField=next("tlv-template");
+        Group group=identity.get("global_id") instanceof String global?globalGroups.get(global):null;
+        String section=group==null?sectionId("TLS_DATA",MACH_TLV_DESCRIPTOR):"native-weak-tls-descriptor-"+digest(group.id());
+        String thunk=next("tlv-thunk"),dataField=next("tlv-template");
         Map<String,R8BranchPlacement.DataField> dataFields=Map.of(thunk,new R8BranchPlacement.DataField(section,0,64,8,"UNSIGNED"),dataField,new R8BranchPlacement.DataField(section,16,64,8,"UNSIGNED"));
         List<Fixup> relocations=List.of(pointer(section,thunk,helper.id(),BigInteger.ZERO,"MACH_TLV_BOOTSTRAP"),pointer(section,dataField,template,BigInteger.ZERO,"MACH_TLV_TEMPLATE"));
         Map<String,Object> attributes=new LinkedHashMap<>(identity);attributes.put("native_metadata_role","TLS_DESCRIPTOR");attributes.put("template_symbol_id",template);
@@ -1159,7 +1164,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         if(identity.containsKey("global_id")){
             List<DataEntity> entities=new ArrayList<>();entities.add(new DataEntity(actual,0,24,8));
             for(SymbolSpec alias:globalAliases.getOrDefault(Json.text(identity.get("global_id")),List.of()))entities.add(new DataEntity(withAttributes(alias,attributes),0,24,8));
-            contribute(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),null,source,entities,List.of(),dataFields,Map.of(),relocations));
+            contribute(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),group,source,entities,List.of(),dataFields,Map.of(),relocations));
         }
         else registerData(new DataSpec(section,"TLS_DATA",MACH_TLV_DESCRIPTOR,8,24,zeroTemplate(24,"tlv-template"),null,source,List.of(new DataEntity(actual,0,24,8)),List.of(),dataFields,Map.of(),relocations));
     }
@@ -1230,6 +1235,13 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 BoundSymbol key=materialized.get(buffer.group.keySymbolId());
                 require(key!=null&&key.section().equals(buffer.id)&&key.offset()==0&&buffer.size>0&&key.size()<=buffer.size,
                         "Actual Mach-O weak data key must root one complete materialized atom");
+                attrs.put("atoms",List.of(Json.obj("offset","0","size",Long.toString(buffer.size),"symbol_id",key.spec().id())));
+            }
+            if(mach()&&buffer.variant.equals(MACH_WEAK_TLS_TEMPLATE)){
+                require(buffer.entityOrder.size()==1,"Actual Mach-O weak TLS template must have one private root");
+                BoundSymbol key=materialized.get(buffer.entityOrder.get(0));
+                require(key!=null&&key.section().equals(buffer.id)&&key.offset()==0&&key.spec().binding().equals("LOCAL")
+                        &&buffer.size>0&&key.size()<=buffer.size,"Actual Mach-O weak TLS template root differs");
                 attrs.put("atoms",List.of(Json.obj("offset","0","size",Long.toString(buffer.size),"symbol_id",key.spec().id())));
             }
             ContentRef plan=evidence("native-section-plan",R8ObjectWriter.sectionPlan(buffer.id,buffer.nativeName.name(),buffer.nativeName.segment(),buffer.kind,buffer.alignment,buffer.size,permission,payload,buffer.group,attrs,List.copyOf(buffer.entityOrder),mach()?"MACH_OBJECT_ADDRESS":"SECTION_RELATIVE"));
