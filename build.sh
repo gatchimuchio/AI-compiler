@@ -6,6 +6,7 @@ build_dir="$root/build"
 java_sources="$root/src/main/java"
 javac_command=javac
 jar_command=jar
+java_command=java
 java_home=${JAVA_HOME:-}
 if [[ -z "$java_home" ]] && ! command -v javac >/dev/null && [[ -x "$HOME/.local/opt/aic-jdk17/bin/javac" ]]; then
     java_home="$HOME/.local/opt/aic-jdk17"
@@ -13,6 +14,7 @@ fi
 if [[ -n "$java_home" ]]; then
     javac_command="$java_home/bin/javac"
     jar_command="$java_home/bin/jar"
+    java_command="$java_home/bin/java"
 fi
 
 git_at_root=(git -C "$root")
@@ -21,8 +23,8 @@ if ! "${git_at_root[@]}" rev-parse --git-dir >/dev/null 2>&1 &&
     # WSL can build a Windows Git linked worktree whose gitdir uses a drive path.
     git_at_root=(git.exe -C "$(wslpath -w "$root")")
 fi
-build_inputs=(build.sh src/main tests/harness.cpp tests/abi_probe.S
-    docs/r6/02_AICompiler_R6_Design.jsonl docs/r7)
+build_inputs=(build.sh src/main src/build tests/harness.cpp tests/abi_probe.S
+    docs/r6/02_AICompiler_R6_Design.jsonl docs/r7 docs/r8-design)
 
 unknown_value() {
     printf '{"state":"UNKNOWN","reason":"%s"}' "$1"
@@ -80,11 +82,19 @@ javac_version=$(tool_version "$javac_command" -version)
 jar_version=$(tool_version "$jar_command" --version)
 
 mkdir -p -- "$build_dir"
-stage=$(mktemp -d "$build_dir/.aic-classes.XXXXXXXX")
-trap 'rm -r -- "$stage"' EXIT
+# Keep the thousands of intermediate classes on the host's native temporary filesystem.
+# The final JAR is copied to a private staging file in build_dir before publication.
+stage=$(mktemp -d "${TMPDIR:-/tmp}/aic-classes.XXXXXXXX")
+output_stage=""
+trap 'rm -r -- "$stage"; if [[ -n "$output_stage" ]]; then rm -f -- "$output_stage"; fi' EXIT
 classes="$stage/classes"
 mkdir -- "$classes"
-"$javac_command" --add-modules jdk.incubator.foreign --release 17 -encoding UTF-8 -d "$classes" "$java_sources"/aic/*.java
+"$javac_command" --add-modules jdk.incubator.foreign --release 17 -encoding UTF-8 -d "$classes" \
+    "$java_sources"/aic/*.java "$java_sources"/aic/internal/guard/*.java
+build_tools="$stage/tools"
+mkdir -- "$build_tools"
+"$javac_command" --release 17 -encoding UTF-8 -cp "$classes" -d "$build_tools" "$root/src/build/java/aic/BuildR8Resources.java"
+"$java_command" -cp "$classes:$build_tools" aic.BuildR8Resources "$root/docs/r8-design" "$classes/aic/r8"
 resources="$root/src/main/resources/aic"
 cp -- "$resources/aic-0.2-card.txt" "$resources/aic-j-0.2-candidate.1-card.txt" \
     "$resources/aic-j-0.2-candidate.1.schema.json" "$resources/target-reference-snapshots.json" "$classes/aic/"
@@ -108,5 +118,9 @@ printf '{"source_commit":%s,"source_base_commit":%s,"source_dirty":%s,"javac_ver
     "$(tool_path "$javac_command")" "$(tool_path "$jar_command")" \
     "$(known_string "$r6_schema")" "$(known_string "$r7_manifest")" > "$classes/aic/java-build.json"
 "$jar_command" --create --file "$stage/aic.jar" --main-class aic.Main -C "$classes" .
-mv -fT -- "$stage/aic.jar" "$build_dir/aic.jar"
+output_stage=$(mktemp "$build_dir/.aic-jar.XXXXXXXX")
+cp -- "$stage/aic.jar" "$output_stage"
+chmod 644 "$output_stage"
+mv -fT -- "$output_stage" "$build_dir/aic.jar"
+output_stage=""
 printf '%s\n' "$build_dir/aic.jar"
